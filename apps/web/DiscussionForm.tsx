@@ -114,6 +114,11 @@ export function useTyped(forms: readonly string[]): ReadonlySet<string> {
   const all = useSyncExternalStore(hear, () => forms.filter((one) => typedText(one)).join("\n"));
   return useMemo(() => new Set(all ? all.split("\n") : []), [all]);
 }
+/** The names of the forms with text that was never sent, whose name fits. */
+export function useTypedNames(fits: (form: string) => boolean): readonly string[] {
+  const all = useSyncExternalStore(hear, () => typedIn(fits).join("\n"));
+  return useMemo(() => (all ? all.split("\n") : []), [all]);
+}
 /**
  * Puts what was typed in one form into another, with what goes with it. Where that has a text of its
  * own both stay, one below the other. A form whose text is on its way keeps it until Hub answers.

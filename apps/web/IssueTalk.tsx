@@ -21,7 +21,6 @@ import {
   foldedIn,
   type Here,
   hearsWords,
-  type LeftRow,
   type Line,
   leftHere,
   linesIn,
@@ -49,13 +48,12 @@ import {
   takeAlong,
   text,
   typedIn,
-  typedText,
   useKept,
   useTyped,
   WriteForm,
 } from "./DiscussionForm";
 import { Fold, talkFold, useFold } from "./Fold";
-import { readNow, replyIn, useOwnReply } from "./ownReply";
+import { onIssue, readNow, replyIn, useOwnReply, useTypedAt } from "./ownReply";
 import { firstClick } from "./press";
 import { DecisionHold, PlainText } from "./Requests";
 import { Named, Said } from "./Said";
@@ -66,6 +64,7 @@ import { agoFrom } from "./time";
 import { useSight } from "./useSight";
 import type { Topics } from "./useTopics";
 import { InMessages } from "./Waiting";
+import { WentTo } from "./WentTo";
 
 /*
  * Messages on an issue, in its panel (B150, W28): each question and remark with its replies, and a
@@ -122,12 +121,16 @@ export function IssueTalk({
   const linked = available && talks ? linkedHere(project, talks, id) : [];
   const [all, setAll] = useState(false);
   const [said, tell] = useState("");
-  /** The topics the owner has written in here, also once one has gone elsewhere. */
-  const wrote = useRef(new Set<string>());
+  /**
+   * The topics that the owner has begun to write in here, also once one has gone elsewhere. One with
+   * a text that wasn't sent is known for as long as that is there, whatever they did since.
+   */
+  const typedHere = useTypedAt(onIssue(id));
+  const begun = useRef(new Set<string>());
   for (const row of rows)
-    if (keptAs(openIn(row.id), false) || typedText(replyIn(row.id))) wrote.current.add(row.id);
-    else wrote.current.delete(row.id);
-  const left = leftHere(project, talk, rows, wrote.current);
+    if (keptAs(openIn(row.id), false)) begun.current.add(row.id);
+    else begun.current.delete(row.id);
+  const left = leftHere(project, talk, rows, new Set([...begun.current, ...typedHere]));
   const typed = useTyped(
     [...rows, ...left].map((row) => replyIn(row.id)).concat(sayIn(project.id, elsewhere?.id ?? id)),
   );
@@ -186,7 +189,13 @@ export function IssueTalk({
       key={talk || !available ? "there" : "loading"}
       name={talkFold}
       at={fold}
-      note={talkNote(rows, linked.length) || (waits && "1 open")}
+      // Closed by hand it says so too, or they would look for what they wrote.
+      note={[
+        talkNote(rows, linked.length) || (waits && "1 open"),
+        typed.size > 0 && `${typed.size} not sent`,
+      ]
+        .filter(Boolean)
+        .join(", ")}
       start={waits || talkStands(rows) || typed.size > 0}
     >
       {waits && <DecisionHold project={project} item={item} lift={lift} />}
@@ -215,7 +224,12 @@ export function IssueTalk({
                 unsent={unsent.has(row.id)}
               />
             ) : row.is === "left" ? (
-              <Left key={row.id} row={row} project={project} unsent={typed.has(replyIn(row.id))} />
+              <li key={row.id} data-topic={row.id}>
+                <WentTo
+                  {...{ project, d: row.d, on: row.on }}
+                  unsent={typed.has(replyIn(row.id))}
+                />
+              </li>
             ) : (
               <Question
                 key={row.id}
@@ -319,43 +333,6 @@ function useFocusStays(within: RefObject<HTMLElement | null>) {
       ?.querySelector<HTMLElement>(`[data-topic="${was.current}"] [data-went]`)
       ?.focus({ preventScroll: true });
   });
-}
-
-/** What stays in the place of a topic that went elsewhere while the owner was writing in it. */
-function Left({
-  row: { id, d, on },
-  project,
-  unsent,
-}: {
-  row: LeftRow;
-  project: Project;
-  unsent: boolean;
-}) {
-  const answers = useAnswerDesk();
-  const open = () =>
-    answers.open(
-      project.id,
-      on
-        ? { talk: { topic: id, reply: true }, on: on.id, label: "Open" }
-        : { topic: id, label: "Open" },
-    );
-  return (
-    <li data-topic={id}>
-      <p>
-        <bdi>{quoted(d.subject, 80)}</bdi> is {on ? "on" : "among"}{" "}
-        <button type="button" className="text-link" data-went onClick={open}>
-          {on ? (
-            <>
-              {nameOf(project, on.id)} <bdi>{on.title}</bdi>
-            </>
-          ) : (
-            "the topics about the whole project"
-          )}
-        </button>{" "}
-        now.{unsent && " What you haven't sent yet is there too."}
-      </p>
-    </li>
-  );
 }
 
 /** Whoever wrote something, when, and for whom when that isn't plain. */
@@ -725,7 +702,7 @@ function Reply({
 }) {
   const { d, id, spot, open, asksYou } = at;
   const [from, setFrom] = useState(d.revision);
-  const own = useOwnReply(d, id, asksYou, from);
+  const own = useOwnReply(d, id, asksYou, { here: onIssue(spot.item.id), read: from });
   const missed = useMissed(project, spot.item.id);
   const says = open && own.answers ? "Answer" : "Reply";
   return (
@@ -747,7 +724,7 @@ function Reply({
           own.setBegun(readNow(d));
           return stop.why;
         }
-        const { seen, to } = own.goesBy(requestId, own.to?.id ?? null);
+        const { seen, to } = own.goesBy(requestId);
         const refused = own.settled(
           await write(topics, project, requestId, id, {
             ...{ type: "reply", to, seen, body: text(data, "body") },

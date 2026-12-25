@@ -466,7 +466,6 @@ function App() {
   const answers = useAnswers({
     names: () => namesOf(prefs),
     project: (id) => latest.current.find((p) => p.id === id),
-    waiting: () => discussions,
     reload: async () => adopt(await load()),
     saved: put,
     open: (projectId, target) => {

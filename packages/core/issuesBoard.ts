@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { Definition, Preferences } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
 import type { Made } from "./becomes";
@@ -27,7 +28,14 @@ import { isCheck, listed, openOn, quoted, requests } from "./requests";
 import { requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
-import { asksFirst, endsGoAhead, type Looks, stepWhy, unreadWords, unsettledSteps } from "./settle";
+import {
+  asksFirst,
+  endsGoAhead,
+  stepWhy,
+  type Unseen,
+  unseenWords,
+  unsettledSteps,
+} from "./settle";
 import { isAgentTask, takenIn } from "./tiers";
 import type { TalkAsk } from "./topics";
 import { nameOf } from "./triagePage";
@@ -220,14 +228,20 @@ export type Moved = Made & {
   talk?: TalkAsk;
   /** The step in it that has to be settled first. */
   at?: string;
+  /** What comes first, as the end of a sentence about it, also when only the last look found that. */
+  why?: string;
   /** What the owner has to say yes to first. */
   asks?: string;
   /** Agents need a new plan for it if it ever opens again. */
   ends?: true;
+  /** Nobody could say whether a question waits, so it isn't done (B150). */
+  held?: Unseen;
 };
 /**
  * Puts an issue under another status, by the write and the rules of the status in the panel. One
- * that was moved since the owner looked stays where it is. `sure` is the question they said yes to.
+ * that was moved since the owner looked stays where it is. `sure` is the question they said yes to,
+ * `talk` what waits for them in messages as the window has it, and `anyway` that they go on where
+ * the messages can't be read.
  */
 export async function moveIssue(
   sends: Sends,
@@ -241,11 +255,17 @@ export async function moveIssue(
     sure,
     now = Date.now(),
     talk: known,
-    look,
-  }: { from: string; back?: boolean; sure?: string | undefined; now?: number } & Looks,
+    anyway,
+  }: {
+    from: string;
+    back?: boolean;
+    sure?: string | undefined;
+    now?: number;
+    talk?: DiscussionsWaiting | undefined;
+    anyway?: boolean | undefined;
+  },
 ): Promise<Moved> {
-  const read = await look?.();
-  const talk = read ?? known;
+  let talk = known;
   const itemIn = (p: Project) => facts(p).items.get(id);
   const nameAt = (item: Item) =>
     prefs.stages.find((one) => one.id === statusOf(item))?.name ?? item.stage;
@@ -272,6 +292,7 @@ export async function moveIssue(
       const why = first.is === "check" ? "is waiting for a check" : first.why;
       return {
         ...no(`${name} ${why}, so it stays in ${nameAt(item)}.`),
+        why: first.why,
         ...(back ? {} : { check: true, ...(first.talk ? { talk: first.talk } : {}) }),
       };
     }
@@ -280,7 +301,7 @@ export async function moveIssue(
     const under = item && step(p, item);
     if (under) {
       const why = stepWhy(p, under);
-      return { ...no(`${name} ${why}, so ${name} stays in ${nameAt(item)}.`), at: under.id };
+      return { ...no(`${name} ${why}, so ${name} stays in ${nameAt(item)}.`), why, at: under.id };
     }
     const question = asks(p);
     if (question && question !== sure) return { ...no(question), asks: question };
@@ -288,23 +309,33 @@ export async function moveIssue(
     return no(why || text || `${name} has changed, so Hub didn't move it.`);
   };
   if (!stands(project)) return refused(project, "");
-  // Nothing goes to Done past a question that nobody could look for (B150).
-  if (look && !read && to.semantic === "Done")
-    return { ok: false, project, text: unreadWords(nameOf(project, id)) };
   let was: Item | undefined;
   let ends = false;
   /** What this window has by now can be newer than what the owner looked at. */
   let gone = false;
-  const sent = await sends.send((p) => {
-    const item = itemIn(p);
-    gone = !stands(p);
-    if (!item || gone || statusOf(item) === to.id) return undefined;
-    was = item;
-    ends = !back && to.semantic === "Done" && endsGoAhead(p, item, { review: prefs.review, now });
-    const fields = { ...fieldsOf(item), ...stageFields(prefs as Preferences, to.id) };
-    return { action: { type: "edit", id, fields } };
-  }, stands);
-  if (!sent.ok) return refused(sent.project, sent.text, sent.reason);
+  const sent = await sends.send(
+    (p) => {
+      const item = itemIn(p);
+      gone = !stands(p);
+      if (!item || gone || statusOf(item) === to.id) return undefined;
+      was = item;
+      ends = !back && to.semantic === "Done" && endsGoAhead(p, item, { review: prefs.review, now });
+      const fields = { ...fieldsOf(item), ...stageFields(prefs as Preferences, to.id) };
+      return { action: { type: "edit", id, fields } };
+    },
+    stands,
+    anyway,
+  );
+  if (!sent.ok) {
+    const { held, project: then, text } = sent;
+    if (held?.held === "asked") talk = held.talk;
+    else if (held)
+      return {
+        ...{ ok: false, project: then, held: held.held },
+        text: unseenWords(then, held.held, nameOf(then, id)),
+      };
+    return refused(then, text, sent.reason);
+  }
   if (gone) return refused(sent.project, "");
   const { project: then } = sent;
   const item = itemIn(then);

@@ -16,11 +16,11 @@ import { asksIn, replyNext } from "../../packages/core/whatNext";
 import { InBar } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
 import { discuss } from "./catalog";
-import { moreWords, type Refused, refusals, text, WriteForm } from "./DiscussionForm";
+import { moreWords, type Refused, refusals, text, typedText, WriteForm } from "./DiscussionForm";
 import { Name, Title, useIsHere } from "./InboxPanes";
-import { readNow, useOwnReply } from "./ownReply";
+import { readNow, useOwnReply, writerOf } from "./ownReply";
 import { firstClick } from "./press";
-import { PlainText } from "./Requests";
+import { PlainText, Section } from "./Requests";
 import { outcomeName } from "./TopicForms";
 import { Marks, whomWords } from "./TopicSaid";
 import { agoFrom } from "./time";
@@ -156,9 +156,14 @@ export function MessageOpen({
   const stands = closed ?? undone?.ended;
   const asks = asksIn(event);
   // The same reply as on the issue and in Messages, whichever they began it in (B150).
-  const own = useOwnReply(thread ?? undefined, id, asks, to);
+  const own = useOwnReply(thread ?? undefined, id, asks, {
+    ...{ here: "inbox" as const, about: message, read: to },
+  });
   const { begun, setBegun } = own;
   const says = asks && own.answers ? "Answer" : "Reply";
+  /** Whether what they have begun is for this one, and otherwise whom it is for (B150). */
+  const forThis = own.isFor(message);
+  const whom = forThis ? who : own.aimed && writerOf(own.aimed);
   const [error, setError] = useState("");
   const from = begun?.revision ?? to;
   const news = thread ? wroteSince(thread, from).messages : [];
@@ -319,10 +324,15 @@ export function MessageOpen({
       <InBar>
         {!thread || wide ? (
           <div className="req-form">
+            {own.has && (
+              <Section title="Your reply, not sent yet">
+                <PlainText text={typedText(own.name)} />
+              </Section>
+            )}
             {wide && (
               <p className="hint">
-                Other projects can read this too, so open the {waiting.item ? "issue" : "topic"} to
-                reply.
+                Other projects can read this too, so open the {waiting.item ? "issue" : "topic"} to{" "}
+                {own.has ? "send your reply. It's there as well." : "reply."}
               </p>
             )}
             <div className="actions">{button}</div>
@@ -340,8 +350,7 @@ export function MessageOpen({
                   caughtUp(thread, stop.first);
                   return stop.why;
                 }
-                const at = stands || message === id ? null : message;
-                const { seen, to } = own.goesBy(requestId, at);
+                const { seen, to } = own.goesBy(requestId);
                 const refused = own.settled(
                   await write(requestId, {
                     ...{ type: "reply", seen, to, body: text(data, "body") },
@@ -349,11 +358,14 @@ export function MessageOpen({
                   }),
                 );
                 if (refused) return refused;
+                const replied = `You replied to ${whom ?? everyone}.`;
                 if (asks && says === "Reply")
-                  stays(`You replied to ${who}. The question is still waiting for your answer.`);
+                  stays(`${replied} The question is still waiting for your answer.`);
+                else if (!forThis && says === "Reply")
+                  stays(`${replied} What ${who} wrote is still waiting for you.`);
                 else {
                   void goOn();
-                  done(`You replied to ${who}.`);
+                  done(replied);
                 }
                 return undefined;
               }}
@@ -377,9 +389,32 @@ export function MessageOpen({
                   </>
                 )}
               </p>
+              {!forThis && (
+                <p className="ip-since">
+                  You began this as a reply to{" "}
+                  {own.aimed ? (
+                    <>
+                      <bdi>{whom}</bdi>: <bdi>{quoted(own.aimed.text, 80)}</bdi>
+                    </>
+                  ) : (
+                    `${everyone}.`
+                  )}{" "}
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => {
+                      own.setTo(message);
+                      own.setAnswers(asks);
+                      field.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    Make it a reply to <bdi>{who === whom ? "this message" : who}</bdi>
+                  </button>
+                </p>
+              )}
               <label className="req-field">
                 <span>
-                  Reply to <bdi>{who}</bdi>
+                  Reply to <bdi>{whom ?? everyone}</bdi>
                 </span>
                 <textarea
                   ref={field}
@@ -390,7 +425,7 @@ export function MessageOpen({
                   maxLength={discussionLimits.body}
                 />
               </label>
-              <NextStep next={replyNext(waiting)} />
+              <NextStep next={replyNext({ who: whom })} />
               {asks && (
                 <label className="ip-check">
                   <input
@@ -430,4 +465,6 @@ export function MessageOpen({
     </>
   );
 }
+/** Whom a reply is for that names no message. */
+const everyone = "everyone in this topic";
 type Reply = Extract<Parameters<typeof discuss>[0], { type: "write" }>["command"]["action"];

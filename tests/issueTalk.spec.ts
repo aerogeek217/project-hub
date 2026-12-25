@@ -73,11 +73,11 @@ test("the owner reads a question on the issue and answers it there, and whoever 
   await expect(form).toHaveCount(0);
   await expect(summary(page)).toHaveText("Messages (2)");
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);
-  // The agent hears it as it reports, without asking for it.
+  // The agent hears it as it reports, without asking for it, and the owner's words come first.
   const next = report(hub, "Builder", "progress", id, { note: "Going on" });
   expect(next.said).toMatchObject([
-    { kind: "message", body: "The hinge is out of stock.", by: { kind: "Agent", name: "Nav" } },
     { kind: "answer", body: "Blue, like the front.", by: { kind: "Owner" } },
+    { kind: "message", body: "The hinge is out of stock.", by: { kind: "Agent", name: "Nav" } },
   ]);
   hub.close();
 });

@@ -41,7 +41,7 @@ import { agentMark, servedBy, stageText } from "../../packages/core/project";
 import { requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import { sessionRow } from "../../packages/core/sessionBoard";
-import { asksFirst, unreadWords, unsettledSteps } from "../../packages/core/settle";
+import { asksFirst, unsettledSteps } from "../../packages/core/settle";
 import { isQuestion } from "../../packages/core/talkHere";
 import { takenIn } from "../../packages/core/tiers";
 import type { TalkAsk } from "../../packages/core/topics";
@@ -70,7 +70,6 @@ import { useAnswerDesk } from "./Answers";
 import { StopLine, useSeen } from "./asRead";
 import { useBecomingDesk } from "./Becoming";
 import { CommitLine } from "./Commits";
-import { askedNow } from "./catalog";
 import { copyText } from "./copy";
 import { forget, useKept, useKeptForm } from "./DiscussionForm";
 import { useEpicsDesk } from "./Epics";
@@ -487,22 +486,17 @@ function Facts({
   const talk = useContext(InMessages);
   const step =
     tried && item.stage !== "Done" ? unsettledSteps(project, item, now, talk)[0] : undefined;
-  /** Nobody could say whether a question waits for them, so it wasn't closed. */
-  const [unread, setUnread] = useState(false);
   const change = (fields: Partial<ReturnType<typeof fieldsOf>>) =>
     send({ type: "edit", id, fields: { ...fieldsOf(item), ...fields } });
-  async function toStatus(chosen: string) {
+  function toStatus(chosen: string) {
     const fields = stageFields(prefs, chosen);
-    const done = fields.stage === "Done";
-    setTried(done);
-    setUnread(false);
-    // A question in the messages can have come this very moment, and changes no project (B150).
-    const read = done ? await askedNow(project.id) : talk;
     // No status answers what waits for the owner or for a check, and none ends it (B133).
-    const asks = asksFirst(project, item, fields.stage, read ?? talk);
+    const asks = asksFirst(project, item, fields.stage, talk);
+    const stays = fields.stage === "Done" && unsettledSteps(project, item, now, talk).length > 0;
+    setTried(!asks && stays);
     if (asks) toCheck(asks.talk);
-    else if (!read) setUnread(true);
-    else if (!done || !unsettledSteps(project, item, now, read).length) void change(fields);
+    // What only the last look finds is said in the bar (B150).
+    else if (!stays) void change(fields);
   }
   const parent = item.parent ? items.get(item.parent) : undefined;
   const epics = epicsFor(project, item);
@@ -524,15 +518,10 @@ function Facts({
             <select
               id={`${id}-status`}
               value={item.stageId ?? item.stage}
-              onChange={(e) => void toStatus(e.target.value)}
+              onChange={(e) => toStatus(e.target.value)}
             >
               <Options rows={prefs.stages} />
             </select>
-            {unread && (
-              <p role="alert" className="panel-first">
-                {unreadWords(nameOf(project, id))}
-              </p>
-            )}
             {step && (
               <p role="alert" className="panel-first">
                 {nameOf(project, step.id)} {step.why}, so this stays open.{" "}

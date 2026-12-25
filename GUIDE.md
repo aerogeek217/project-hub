@@ -65,7 +65,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 - **Approve and close** makes the work done. On the board it stands under **Done** for a week, and the list has it with the status **Done**. Hub never merges a pull request: when it knows of an open one, the sentence by the button says that it stays open until someone merges it. **Approve, close and add follow-ups…** also adds new issues, one per line.
 - **Send back to fix…** asks what went wrong, sends the work back and files a bug under it. The next check lists those bugs.
-- If an agent asked you something about the work, also in a message on the issue, an amber box shows the question, and you can approve once you've answered it. The same goes when you set the work to Done yourself. Under a question that Hub found in the agent's text you can also tick that it needs no answer. One in the messages you answer, or you choose **Close topic…** there. The agent gets your answer either way.
+- If an agent asked you something about the work, also in a message on the issue, an amber box shows the question, and you can approve once you've answered it. The same goes when you set the work to Done yourself. Under a question that Hub found in the agent's text you can also tick that it needs no answer. One in the messages you answer, or you choose **Close topic…** there. The agent gets your answer either way. If Hub can't check for questions just then, it changes nothing and has **Try again**. If the messages of a project are damaged, there is also a button to go on without the check, such as **Approve anyway**.
 - If other reports were merged into the work, the check shows them, so you can try those too.
 - If other issues can't start until you answer, the line below the buttons names the one, or opens a list of them. Each is a link.
 - If the work is for a requirement, you may get one check for all of it. See [Requirements](#requirements).
@@ -332,7 +332,7 @@ An agent that comes back as a new session may have to wait up to 30 minutes befo
 
 What you have to say about an issue goes on that issue. Open it, and write in the box under **Messages**. Tick **I need an answer** if you ask something. The line below the box says who will see it, which is whoever has the issue. An agent that works on it gets your message the next time it reports how far it is.
 
-Each question or remark has its own replies, so you can see at once which ones are answered. **Answer** ends a question, and **Reply** goes on without that. If an agent asks you something there, it's in your Inbox too. Answer it in either place, or choose **Close topic…** when it needs no answer. What you've typed and not sent is the same in all places, also after an agent moved the topic.
+Each question or remark has its own replies, so you can see at once which ones are answered. **Answer** ends a question, and **Reply** goes on without that. If an agent asks you something there, it's in your Inbox too. Answer it in either place, or choose **Close topic…** when it needs no answer. What you've typed and not sent is the same in all places, with whom it's for, also after an agent moved the topic. Where you wrote it, a line then says where the topic is now.
 
 - Closing an issue answers nothing. A question that is still open stays there for whoever did the work, and your approval waits while one is for you.
 - When issues are merged, the messages of both are on the one that stays.

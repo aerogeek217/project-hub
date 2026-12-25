@@ -1,12 +1,19 @@
 import { expect, test } from "vitest";
 import type { DiscussionAction } from "../packages/contracts/discussions";
-import { acceptAction, answerWords, Outbox } from "../packages/core/answers";
+import {
+  acceptAction,
+  answerWords,
+  failAction,
+  Outbox,
+  passAction,
+} from "../packages/core/answers";
 import { discussionDesk, waitingForOwner } from "../packages/core/discussionDesk";
 import { inboxRows } from "../packages/core/inboxPage";
 import { owner } from "../packages/core/issuePanel";
 import { needsYou } from "../packages/core/now";
 import { askedWords, ownerAsks, stillAsked } from "../packages/core/ownerAsks";
 import { requests } from "../packages/core/requests";
+import { afterLook, lookTwice } from "../packages/core/settle";
 import { findTopics, newsIn, saidIn, takeIn, topicRows } from "../packages/core/topics";
 import { waitsOn, whatItIs } from "../packages/core/whatNext";
 import { at, bench, setClock, uuid } from "./timed";
@@ -181,21 +188,24 @@ test("a yes isn't saved when a question was written on the issue in its five sec
   expect(b.ask(b.p, "Builder/x", "review", { id, ...fields }).ok).toBe(true);
   const [check] = [...requests(b.get(b.p)).values()];
   if (!check) throw Error("No check");
-  /** How often in a row the messages can't be read. */
+  /** How often in a row the messages can't be read, and whether they never can be. */
   let lost = 0;
+  let never = false;
   let shown = b.waiting();
   const sent: string[] = [];
-  const outbox = new Outbox({
-    async send(p, action) {
-      sent.push(action.type);
-      return { ok: true, project: p };
-    },
-    project: () => b.get(b.p),
-    async waiting() {
+  const look = () =>
+    lookTwice(async () => {
+      if (never) return { unreadable: true };
       if (lost-- > 0) throw Error("Not now");
       return b.waiting();
-    },
-    shown: () => shown,
+    });
+  const outbox = new Outbox({
+    send: (p, action, _id, anyway = false) =>
+      afterLook(p, action, { look, known: () => shown, anyway }, async () => {
+        sent.push(action.type);
+        return { ok: true, project: p };
+      }),
+    project: () => b.get(b.p),
     async reload() {},
     saved() {},
     changed() {},
@@ -214,8 +224,8 @@ test("a yes isn't saved when a question was written on the issue in its five sec
     open: { talk: { topic, reply: true }, on: id, label: "Open the question" },
     retry: true,
   });
-  const again = async () => {
-    outbox.retry(check.id);
+  const again = async (anyway = false) => {
+    outbox.retry(check.id, anyway);
     await outbox.flush();
     const [entry] = outbox.list();
     return entry && answerWords(entry, b.get(b.p));
@@ -232,11 +242,99 @@ test("a yes isn't saved when a question was written on the issue in its five sec
     text: "Your answer wasn't saved, because Hub couldn't check whether an agent asked you something about DE-1.",
     retry: true,
   });
+  // Another look can help there, so nothing offers to go on without one.
+  lost = 2;
+  expect((await again(true))?.anyway).toBeUndefined();
+  // It never helps where the messages can't be read, so there the owner can go on (ADR 0071).
+  never = true;
+  expect(await again()).toMatchObject({
+    text: "Your answer wasn't saved. Hub can't read the messages of “Demo”, so it can't tell whether somebody asked you something about DE-1 first.",
+    ...{ retry: true, anyway: "Approve anyway" },
+  });
   expect(sent).toEqual([]);
-  // One look that fails isn't the end, since Hub looks once more by itself.
-  lost = 1;
-  await again();
+  await again(true);
   expect(sent).toEqual(["close"]);
+  // One look that fails isn't the end, since Hub looks once more by itself.
+  never = false;
+  lost = 1;
+  outbox.post(b.get(b.p), {
+    ...{ id: uuid(), request: check.id, action: acceptAction(check) },
+  });
+  await outbox.flush();
+  expect(sent).toEqual(["close", "close"]);
+});
+
+test("an approval stops at a question about whatever closes with it (B150, W26)", async () => {
+  const b = await pages();
+  const id = b.issue("Rear cover");
+  const evidence = { evidence: "Photos", verification: "Tried", remaining: "None" };
+  const deliver = () => {
+    b.ask(b.p, "Builder/x", "claim", { id });
+    const fields = { note: "It fits.", ...evidence, test: "Fit it", expected: "It closes" };
+    expect(b.ask(b.p, "Builder/x", "review", { id, ...fields }).ok).toBe(true);
+    const check = [...requests(b.get(b.p)).values()].find((r) => r.on === id && !r.resolution);
+    if (!check) throw Error("No check");
+    return check;
+  };
+  const bug = uuid();
+  b.write(b.p, failAction(deliver(), "It squeaks", { id: bug, title: "It squeaks" }));
+  const check = deliver();
+  const topic = b.say("Nav/a", "Which oil?", { ...toOwner, item: "DE-2" });
+  const outbox = new Outbox({
+    send: (p, action) =>
+      afterLook(p, action, { look: async () => b.waiting(), known: () => [] }, async () => {
+        b.write(p.id, action);
+        return { ok: true, project: b.get(b.p) };
+      }),
+    project: () => b.get(b.p),
+    async reload() {},
+    saved() {},
+    changed() {},
+    leave() {},
+  });
+  outbox.post(b.get(b.p), {
+    ...{ id: uuid(), request: check.id, action: passAction(check, [], [bug]) },
+  });
+  await outbox.flush();
+  const [entry] = outbox.list();
+  expect(entry && answerWords(entry, b.get(b.p))).toMatchObject({
+    text: "Your answer wasn't saved, because Nav asked you something about DE-2 in the meantime. Answer that first.",
+    open: { talk: { topic, reply: true }, on: bug },
+  });
+  expect([id, bug].map((one) => b.item(one)?.stage)).toEqual(["Review", "To do"]);
+  // Without the bug nothing about it is in the way.
+  outbox.post(b.get(b.p), {
+    ...{ id: uuid(), request: check.id, action: passAction(check, [], []) },
+  });
+  await outbox.flush();
+  expect([id, bug].map((one) => b.item(one)?.stage)).toEqual(["Done", "To do"]);
+});
+
+test("a question that is the owner's since they have the issue keeps it from being approved (B150, W28)", async () => {
+  const b = await pages();
+  const id = b.issue("Rear cover");
+  b.write(b.p, {
+    ...{ type: "edit", id },
+    fields: { kind: "Issue", title: "Rear cover", worker: owner },
+  });
+  b.say("Nav/a", "Blue or green?", { kind: "question", item: "DE-1" });
+  // An agent can say something about it, and can't end it.
+  const [topic] = b.waiting().map((one) => one.discussion);
+  const said = b.ask(b.p, "Nav/a", "discuss", {
+    ...{ discussion: topic, action: { type: "reply", to: null, body: "Blue", answer: true } },
+  });
+  expect(said.ok).toBe(true);
+  expect(ownerAsks(b.get(b.p), [], undefined, [id], b.waiting()).talk).toMatchObject([
+    { topic, item: id, who: "Nav" },
+  ]);
+  const close = { type: "close", id } as const;
+  const look = { look: async () => b.waiting(), known: () => [] };
+  const write = async () => ({ ok: true as const, project: b.get(b.p) });
+  expect(await afterLook(b.get(b.p), close, look, write)).toMatchObject({
+    ...{ ok: false, held: "asked", asks: { topic, item: id } },
+  });
+  b.mine({ type: "reply", to: null, body: "Green", answer: true, seen: 2 }, topic);
+  expect((await afterLook(b.get(b.p), close, look, write)).ok).toBe(true);
 });
 
 test("a move shows in the topic, there and back (B150)", async () => {

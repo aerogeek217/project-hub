@@ -1,6 +1,5 @@
 import type { Project } from "../contracts";
 import type { DroppedNote } from "../contracts/context";
-import type { DiscussionsWaiting } from "../contracts/discussions";
 import { surfaceLabel } from "../contracts/harness";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { workerName } from "./agentsPage";
@@ -472,8 +471,12 @@ export function sessionNext({ session: s, harness }: SessionRow): Told {
   return told(`Answer in ${where}. Once it continues, you won't see it here any more.`, where);
 }
 /** A reply in Messages. It is never an approval, whatever it says. */
-export const replyNext = ({ who }: Pick<DiscussionsWaiting[number], "who">): Told =>
-  told(`${who} gets your reply. A reply doesn't approve any work.`, who);
+/** With nobody named it's for the topic as a whole. */
+export const replyNext = ({ who }: { who: string | undefined }): Told =>
+  told(
+    `${who ?? "Everyone in this topic"} gets your reply. A reply doesn't approve any work.`,
+    who,
+  );
 export const noteNext = ({ key }: Pick<DroppedNote, "key">): Told =>
   told(
     key

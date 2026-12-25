@@ -159,6 +159,7 @@ body:has(.answer) .panel-news{bottom:0}
 [data-fold=Messages] .discussion-form>.here-check{display:flex;grid-column:1;grid-row:2;align-items:center;gap:8px;font-size:13.5px;font-weight:400}
 [data-fold=Messages] .here-check input{flex:none;width:16px;height:16px;min-height:0;margin:0}
 [data-fold=Messages] .discussion-form>footer{grid-column:2;grid-row:2}
+[data-fold=Messages] .discussion-form:has(>.talk-answers)>:is(.here-check,footer){grid-row:3}
 [data-fold=Messages] .discussion-form textarea{width:100%;margin:0;field-sizing:content;max-height:40vh}
 [data-fold=Messages] .discussion-form footer{display:flex;gap:8px;margin:0;padding:0;border:0}
 .here-linked{display:grid;gap:6px}

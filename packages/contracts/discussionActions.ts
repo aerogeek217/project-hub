@@ -28,6 +28,8 @@ export const discussionLimits = {
   resolutions: 50,
   /** Times one discussion is shared, those that ended included. */
   shares: 50,
+  /** Times agents move one discussion. The owner can always put it back (B150). */
+  moves: 20,
 } as const;
 export const discussionKinds = ["update", "question", "decision"] as const;
 export type DiscussionKind = (typeof discussionKinds)[number];

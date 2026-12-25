@@ -25,6 +25,7 @@ import {
   discussionEntry,
   discussionResult,
   discussionsWaiting,
+  waitingFound,
 } from "../../packages/contracts/discussions";
 import {
   type Location,
@@ -68,7 +69,7 @@ import { applyLocation } from "../../packages/core/locations";
 import { InvalidPlan, isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
 import { usesOf } from "../../packages/core/removedUses";
 import { requests } from "../../packages/core/requests";
-import { lookTwice } from "../../packages/core/settle";
+import { afterLook, type Finishing, type Held, lookTwice } from "../../packages/core/settle";
 import { joined, revisionsOf } from "../../packages/core/since";
 import { applyWork, WorkError, workspace } from "../../packages/core/work";
 import { demoPicture, demoProjects, demoPulls, samples } from "./fixtures";
@@ -208,6 +209,8 @@ export async function discuss(request: DiscussionRequest): Promise<DiscussionRes
           now: new Date(),
           guest: row.projectId !== p.id,
           known: (id) => !!get(id),
+          // Only the owner writes here, so there is nobody to keep a question from.
+          waits: () => false,
           // Only the owner writes here, whatever they set.
           judged: { standard: undefined, pick: false },
         });
@@ -239,16 +242,18 @@ function said(request: DiscussionRequest, result: DiscussionResult) {
   }
   return result;
 }
-/**
- * What waits on the owner in discussions, across projects (PH-15). The demo has no agents to ask.
- * `sure` is a project it has to have read, or else it fails.
- */
-export async function loadDiscussionsWaiting(sure?: string): Promise<DiscussionsWaiting> {
-  const read = demo ? undefined : window.portfolio?.discussionsWaiting;
-  return read ? discussionsWaiting.parse(await (sure ? read(sure) : read())) : [];
+/** What the window has of that now, for when Hub can't look. */
+let waitsNow: DiscussionsWaiting = [];
+const readsWaiting = () => (demo ? undefined : window.portfolio?.discussionsWaiting);
+/** What waits on the owner in discussions, across projects (PH-15). The demo has no agents to ask. */
+export async function loadDiscussionsWaiting(): Promise<DiscussionsWaiting> {
+  const found = discussionsWaiting.parse((await readsWaiting()?.()) ?? []);
+  waitsNow = found;
+  return found;
 }
-/** The same for a last look before some work of a project is closed. Undefined when it can't be read. */
-export const askedNow = (projectId: string) => lookTwice(() => loadDiscussionsWaiting(projectId));
+/** The same for a last look before some work of a project is closed, which can be impossible. */
+export const askedNow = (projectId: string) =>
+  lookTwice(async () => waitingFound.parse((await readsWaiting()?.(projectId)) ?? []));
 export async function loadPlanning() {
   return demo
     ? readDemo().planning
@@ -449,12 +454,29 @@ export async function changeLocation(
   }
 }
 
-/** `requestId` names the write, so one that is sent again stays the same write (B60). */
+/**
+ * Every write to a project's work, of any page. `requestId` names it, so one that is sent again
+ * stays the same write (B60). Before one that finishes work Hub looks for a question to the owner
+ * in the messages, so there is no way around that (B150). `anyway` is their word to go on where the
+ * messages can't be read.
+ */
+export function submitWork(
+  p: Project,
+  action: Exclude<WorkInput, Finishing>,
+  requestId?: string,
+): Promise<WorkResult>;
+export function submitWork(
+  p: Project,
+  action: WorkInput,
+  requestId?: string,
+  anyway?: boolean,
+): Promise<WorkResult | Held>;
 export async function submitWork(
   p: Project,
   action: WorkInput,
   requestId: string = crypto.randomUUID(),
-): Promise<WorkResult> {
+  anyway = false,
+): Promise<WorkResult | Held> {
   const parsed = workCommand.safeParse({
     action,
     projectId: p.id,
@@ -463,7 +485,13 @@ export async function submitWork(
   });
   if (!parsed.success) return { ok: false, reason: "invalid" };
   try {
-    if (!demo) return workResult.parse(await window.portfolio?.work(parsed.data));
+    if (!demo)
+      return await afterLook(
+        p,
+        action,
+        { look: () => askedNow(p.id), known: () => waitsNow, anyway },
+        async () => workResult.parse(await window.portfolio?.work(parsed.data)),
+      );
     const projects = await load();
     const current = projects.find((row) => row.id === p.id);
     if (!current) return { ok: false, reason: "conflict" };

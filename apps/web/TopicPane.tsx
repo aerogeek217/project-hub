@@ -20,7 +20,6 @@ import {
   wroteSince,
 } from "../../packages/core/discussions";
 import { onlyNamed, standsOn } from "../../packages/core/issueTalk";
-import { prefixesOf } from "../../packages/core/keys";
 import { quoted } from "../../packages/core/requests";
 import { standsHere } from "../../packages/core/talkHere";
 import { toOwner } from "../../packages/core/toOwner";
@@ -52,7 +51,7 @@ import {
   useKept,
   WriteForm,
 } from "./DiscussionForm";
-import { readNow, useOwnReply } from "./ownReply";
+import { type Aimed, readNow, useOwnReply, writerOf } from "./ownReply";
 import { firstClick } from "./press";
 import { useHere } from "./Requirements";
 import { ProjectDot } from "./TopBar";
@@ -298,7 +297,7 @@ export function TopicPane({
   };
   // What was put to the owner is answered by them, unless they say that they only ask back.
   const asksYou = d.to?.kind === "Owner" && d.state === "open" && !d.answered;
-  const own = useOwnReply(d, d.id, asksYou);
+  const own = useOwnReply(d, d.id, asksYou, { here: "messages" });
   const { begun, setBegun } = own;
   /** What each request was first sent with, so sending it again is the same write. */
   const sent = useRef<{ requestId: string; read: HasRead } | null>(null);
@@ -590,9 +589,7 @@ export function TopicPane({
   const only = () => {
     const linked = d.items.flatMap((i) => (i.project ? [] : i.id));
     const [first] = d.messages;
-    const named = onlyNamed(home, `${d.subject}\n${first?.body ?? ""}`, (prefix) =>
-      others.some((p) => prefixesOf(p).includes(prefix)),
-    );
+    const named = onlyNamed(home, `${d.subject}\n${first?.body ?? ""}`);
     return (named ?? (linked.length === 1 ? standsOn(home, linked[0] ?? "") : undefined))?.id;
   };
   const where = `${home.title}${shares.length ? `, shared with ${names(shares.map((s) => readerWords(s, title)))}` : ""}`;
@@ -767,7 +764,7 @@ export function TopicPane({
                   setCaughtUp((n) => n + 1);
                   return stop.why;
                 }
-                const { seen, to } = own.goesBy(requestId, own.to?.id ?? null);
+                const { seen, to } = own.goesBy(requestId);
                 const action = {
                   ...{ type: "reply" as const, seen, to, body: text(data, "body") },
                   ...(says === "Answer" ? { answer: true as const } : {}),
@@ -827,14 +824,13 @@ export function TopicPane({
   );
 }
 
-const writerOf = (m: Message) => (m.by.kind === "Owner" ? "your own message" : nameIn(m.by));
 /** The message a reply is for, where it isn't for the topic as a whole. */
 export function ToMessage({
   to,
   show,
   everyone,
 }: {
-  to: Message | undefined;
+  to: Aimed | undefined;
   show: (id: string) => void;
   everyone: () => void;
 }) {
@@ -842,7 +838,7 @@ export function ToMessage({
   return (
     <p className="talk-answers">
       <button type="button" className="text-link" onClick={() => show(to.id)}>
-        To {writerOf(to)}: <bdi>{quoted(to.body, 80)}</bdi>
+        To {writerOf(to)}: <bdi>{quoted(to.text, 80)}</bdi>
       </button>
       <button
         type="button"

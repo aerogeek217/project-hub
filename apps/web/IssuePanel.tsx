@@ -21,6 +21,7 @@ import { Changes } from "./SessionBoard";
 import { Config, Mark } from "./Settings";
 import { type Beside, epicPage, type Navigation, type Page, type Shown } from "./Shell";
 import { ProjectDot } from "./TopBar";
+import { useHeldBack } from "./useHeldBack";
 import { useKeepsPlace } from "./useKeepsPlace";
 import { useNow } from "./useNow";
 import type { OpenTopic, Topics } from "./useTopics";
@@ -316,6 +317,7 @@ function Content({
   // It is always as it is now. What they write about it stays as they typed it (B141).
   const news = useNews(project, shown.item, !!shown.editing || writesInPanel());
   const write = useWrite(project ? [project] : [], put);
+  const heldBack = useHeldBack();
   const item =
     project && shown.item !== undefined ? workspace(project).items.get(shown.item) : undefined;
   const { entry, is, asks } = useAsks({ project, item, needs, openNeed, now });
@@ -346,11 +348,20 @@ function Content({
     );
   const p = project;
   const at = { project: p.id, ...(item ? { item: item.id } : {}) };
-  const send: Send = async (action, opened) => {
+  const send: Send = (action, opened) => sendIt(action, opened, false);
+  async function sendIt(
+    action: Parameters<Send>[0],
+    opened: Parameters<Send>[1],
+    anyway: boolean,
+  ): Promise<boolean> {
     had.current = document.activeElement;
     setBusy(true);
-    const sent = await write(p, action, opened);
+    const sent = await write(p, action, opened, anyway);
     setBusy(false);
+    if (!sent.ok && sent.held) {
+      setError("");
+      return heldBack(p, action, sent.held, (anyway) => sendIt(action, opened, anyway));
+    }
     if (!sent.ok) {
       const fields = action.type === "edit" && workspace(sent.project).items.get(action.id);
       // The form asks about these itself, beside what is typed.
@@ -368,7 +379,7 @@ function Content({
     if (made && hasPage(workspace(sent.project).items.get(made))) toPage(made);
     else if (made) nav.turn({ project: p.id, item: made }, shown);
     return true;
-  };
+  }
   /** An epic has a page (B152), which is under the form for it where that was opened from there. */
   function toPage(id: string) {
     if (nav.page.kind === "epic" && nav.page.id === id) close();

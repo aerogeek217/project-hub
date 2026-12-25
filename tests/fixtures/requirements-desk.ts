@@ -6,6 +6,7 @@ import { whyNot } from "../../packages/core/clients";
 import { fieldsOf } from "../../packages/core/control";
 import { requirements } from "../../packages/core/requirements";
 import { WorkError, workspace } from "../../packages/core/work";
+import { knewBefore } from "./finished";
 import { RequestDesk } from "./requests";
 
 const later = 1;
@@ -53,8 +54,10 @@ export class RequirementDesk extends RequestDesk {
         ? { ok: true, project: before.project }
         : { ok: false, reason: "conflict" };
     if (cmd.expectedRevision !== this.p.revision) return { ok: false, reason: "conflict" };
+    const was = this.p;
     try {
       this.act(cmd.action, later, undefined, cmd.requestId);
+      knewBefore(was, cmd.action, this.p);
       this.made.set(cmd.requestId, { action: cmd.action, project: this.p });
       return { ok: true, project: this.p };
     } catch (e) {

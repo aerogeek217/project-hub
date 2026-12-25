@@ -266,6 +266,10 @@ export const refusalWords = {
     "Give requirements as a list of up to 8, each by its key, such as PS-R3, or the owner's own ID for it.",
   criteria:
     "Give criteria as a list, each with requirement, by key or own ID, criterion, its number, met, which is yes, no or untested, and evidence if you have it.",
+  ownerAnswers:
+    "Only the owner answers this question, so it stays open. What you wrote is there as a reply, for them to read.",
+  noTalk:
+    "Hub couldn't read what is written on this issue, so none of it is here. The rest of this reply is right. Look later with discussions and item, and tell the owner if it stays like this.",
   criteriaNowhere:
     "This review closed the work without a check, so nobody reads what it says of criteria and Hub kept none of it. Say it in the review of the work above it.",
   proposal:
@@ -1064,6 +1068,22 @@ export function historySince(p: Project, since: number, limit = 50) {
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
   };
 }
+/** The last things said to sessions with a write, by the write. This process keeps them. */
+const lately = new Map<string, object>();
+const latelyKept = 200;
+/**
+ * What a session hears with a write, and the same when the write is sent again since its reply was
+ * lost: it counts as given by then (B150).
+ */
+function saidOnce<T extends object>(client: string, requestId: string, said: () => T) {
+  const key = `${client} ${requestId}`;
+  const had = lately.get(key) as T | undefined;
+  if (had) return had;
+  const now = said();
+  lately.set(key, now);
+  for (const old of [...lately.keys()].slice(0, -latelyKept)) lately.delete(old);
+  return now;
+}
 /**
  * Answer one call by a grant. `pictures` is what Hub found for it on the disk,
  * when `picturesFor` says it needs that (B61). Without it, images are refused.
@@ -1092,11 +1112,16 @@ export function dispatch(
   if (!params.success) return fail("invalid", shapeWords(operation, params.error));
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
-  const reader = { ...creator, grant: grantOf(client) };
+  const reader = { ...creator, grant: grantOf(client), client };
   const open = (name: string, project: string) => reach(name, project, true);
   const place: Place = (id) => {
-    const p = db.get(id);
-    return { key: p?.key ?? null, title: p?.title ?? "A project that is gone" };
+    try {
+      const p = db.get(id);
+      return { key: p?.key ?? null, title: p?.title ?? "A project that is gone" };
+    } catch {
+      // Something is wrong with that one, which holds up nothing here (B150).
+      return { key: null, title: "A project that Hub can't read" };
+    }
   };
   /** Finds a discussion as the caller has it in a project, each once. */
   const seat = (project: string) => {
@@ -1125,8 +1150,7 @@ export function dispatch(
   /** That a topic about the whole project names one issue, where it would be better placed (B150). */
   const aboutOne = (p: Project, d: Discussion) => {
     if (d.about || d.kind === "decision") return {};
-    const elsewhere = (prefix: string) => (db.keyOwner?.(prefix) ?? p.id) !== p.id;
-    const item = onlyNamed(p, `${d.subject}\n${d.messages[0]?.body ?? ""}`, elsewhere);
+    const item = onlyNamed(p, `${d.subject}\n${d.messages[0]?.body ?? ""}`);
     if (!item) return {};
     const key = keyOf(p, item.id);
     const call = `discuss with discussion: "${d.id}" and action: {type: "move", item: "${key}"}`;
@@ -1136,6 +1160,17 @@ export function dispatch(
         says: `This names only ${key}. If it's about that issue, put it there, where whoever has the issue hears of it: ${call}. Next time start it with item: "${key}". Leave it here if it's about the whole project.`,
       },
     };
+  };
+  /**
+   * What is written on an issue, for a reply about something else. That is read or saved by then,
+   * so it is given also when Hub can't read this, and only says so (B150).
+   */
+  const talked = <T extends object>(p: Project, read: (about: ReturnType<typeof talk>) => T) => {
+    try {
+      return read(talk(db, p, reader, open, place, { own: true }));
+    } catch {
+      return { talkFailed: refusalWords.noTalk };
+    }
   };
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
   const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
@@ -1540,7 +1575,7 @@ export function dispatch(
         ...(bugs.length ? { bugs } : {}),
         ...(unchecked ? { unchecked } : {}),
         ...sessionNow(p),
-        ...talk(db, p, reader, open, place).talk(id),
+        ...talked(p, (about) => about.talk(id)),
         activity,
         earlier: older.length > activity.length ? (activity[0]?.revision ?? null) : null,
       };
@@ -1672,12 +1707,11 @@ export function dispatch(
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
       const about = talk(db, p, reader, open, place);
       // One row for each discussion, however much there is in it (B148).
-      const { rows: said, ...left } = about.fewOnIssue(
+      const { rows: talked, ...left } = about.fewOnIssue(
         about.feed(
           about.notices().filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting")),
         ),
       );
-      const saidNow = said.slice(0, noticePage);
       return {
         ok: true,
         requestId,
@@ -1692,11 +1726,8 @@ export function dispatch(
         ),
         moreAlerts: alerts.length > alertPage,
         // Entries of discussions, which have no place in history either (PH-15).
-        discussions: about.rows(
-          saidNow.map(({ first }) => first),
-          new Map(saidNow.map(({ first, counts }) => [first.discussion.id, counts])),
-        ),
-        moreDiscussions: said.length > noticePage,
+        discussions: about.feedRows(about.page(talked, noticePage)),
+        moreDiscussions: talked.length > noticePage,
         ...left,
         events: page.map((e) => feedRow(p, e, items, numbers, by(e), delivery)),
         // Everything up to here is read: the last event of a full page, else now.
@@ -1851,6 +1882,9 @@ export function dispatch(
           requestId,
           ...afterWrite(p, now, entry, place),
           ...(entry.type === "start" ? aboutOne(p, now.d) : {}),
+          ...(action.type === "reply" && action.answer && !now.d.answered
+            ? { says: refusalWords.ownerAnswers }
+            : {}),
         };
       } catch (e) {
         // One that is not in this project, whether or not it is in another.
@@ -2175,8 +2209,6 @@ export function dispatch(
       const { note } = operations.release.parse(payload);
       action = { type: "release", id, ...(note ? { note } : {}) };
     }
-    const had = db.get(projectId);
-    const before = had && workspace(had).items.get(id)?.worker;
     const result = db.work(
       { projectId, requestId, expectedRevision, action },
       client,
@@ -2206,7 +2238,6 @@ export function dispatch(
         ? waitsFor(result, sent, workspace(result).items, standard, caller)
         : undefined;
     const hears = operation === "claim" || operation === "progress" || operation === "review";
-    const about = hears ? talk(db, now, reader, open, place) : undefined;
     return {
       ok: true,
       requestId,
@@ -2230,9 +2261,13 @@ export function dispatch(
           : { criteriaNote: refusalWords.criteriaNowhere }
         : {}),
       // What is new on the issue, which an agent that never reads its feed hears here (B150).
-      ...about?.said(id, operation === "claim" && before?.name !== creator.name),
-      ...(about && operation === "review"
-        ? openQuestionsOn(now, about.threads, id, reader, place)
+      ...(hears
+        ? talked(now, (about) => ({
+            ...saidOnce(client, requestId, () => about.said(id)),
+            ...(operation === "review"
+              ? openQuestionsOn(now, about.threads, id, reader, place)
+              : {}),
+          }))
         : {}),
     };
   } catch (error) {

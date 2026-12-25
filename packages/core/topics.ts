@@ -21,7 +21,7 @@ import {
   seenFrom,
   sharedWith,
 } from "./discussions";
-import { newsFrom, putTo, type Spot, spotOf, standsOn } from "./issueTalk";
+import { isNews, putTo, type Spot, spotOf, standsOn } from "./issueTalk";
 import { itemKeys } from "./keys";
 import { agentName, personName } from "./requests";
 import { perProject } from "./tiers";
@@ -119,7 +119,9 @@ const put = new WeakMap<Discussion, Map<string, Written>>();
  */
 export function asPut(w: Written, spot: Spot | undefined): Written {
   const { d } = w;
-  const told = spot?.holder?.kind === "Owner" && d.by.kind === "Agent" && d.at >= newsFrom(d, spot);
+  const [first] = d.messages;
+  const told =
+    spot?.holder?.kind === "Owner" && d.by.kind === "Agent" && !!first && isNews(first, spot);
   const to = d.kind !== "update" ? putTo(d, spot) : (d.to ?? (told ? spot.holder : null));
   if (to === d.to || !to) return w;
   const all = put.get(d) ?? new Map<string, Written>();

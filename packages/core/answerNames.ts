@@ -26,6 +26,16 @@ export const addMoreWords = (n: number, { pieces = 1, spot = false } = {}) =>
   `${spot ? "Add" : pieces < 1 ? "Approve and add" : "Approve, close and add"} ${n > 1 ? `${n} follow-ups` : "follow-up"}`;
 export const fixWords = "Send back to fix…";
 
+/**
+ * Going on where Hub can never read the messages of a project, and so can't tell whether somebody
+ * asked something first (B150). Each says what it does, like the button it follows.
+ */
+export const anywayWords = {
+  approve: (spot = false) => (spot ? "Looks good anyway" : "Approve anyway"),
+  status: (name: string) => `Set to ${name} anyway`,
+  epic: "Close epic anyway",
+} as const;
+
 /** A plan: `starts` is whether an agent can start as soon as it's approved. */
 export const planYes = (starts: boolean) =>
   starts ? "Approve and start work" : "Approve the plan";

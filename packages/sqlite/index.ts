@@ -16,9 +16,10 @@ import type { Image } from "../contracts/requests";
 import { workCommand } from "../contracts/work";
 import { applyChange, by, Conflict, DiskFull } from "../core";
 import { imported, recordRemote } from "../core/discovery";
-import { applyDiscussion } from "../core/discussions";
+import { applyDiscussion, Unreadable } from "../core/discussions";
 import { sortLater, texts } from "../core/ideas";
 import { keptOf, picturesOn } from "../core/images";
+import { waitsForOwner } from "../core/issueTalk";
 import { itemNumbers, namesIn, PrefixTaken, suggestPrefix } from "../core/keys";
 import { ideaWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
@@ -127,7 +128,8 @@ const alertTable = `CREATE TABLE IF NOT EXISTS alert_acknowledgement(
 /**
  * What Hub gave to whom, once for each entry of a discussion and each reader, and
  * who follows or mutes which discussion (PH-15, ADR 0059). `reader` is the owner,
- * or an agent's name. `revision` is how far the discussion was at that time.
+ * an agent's name, or for a while one of its sessions (B150). `revision` is how far the discussion
+ * was at that time.
  */
 const readerTables = `CREATE TABLE IF NOT EXISTS discussion_receipt(
  projectId TEXT NOT NULL REFERENCES project(id),entry TEXT NOT NULL REFERENCES discussion(requestId),reader TEXT NOT NULL,
@@ -138,6 +140,8 @@ CREATE TABLE IF NOT EXISTS discussion_watch(
  how TEXT NOT NULL CHECK(how IN ('follow','mute')),revision INTEGER NOT NULL CHECK(revision>0),at TEXT NOT NULL,
  PRIMARY KEY(projectId,discussionId,reader)
 ) STRICT,WITHOUT ROWID;`;
+/** How long Hub keeps what one session was given, beside its name (B150, ADR 0079). */
+const sessionsKept = 30 * 24 * 60 * 60 * 1000;
 /**
  * The projects the owner took out of Hub, and when (B145, ADR 0072). A row here is all there is to
  * it: nothing of the project is changed or deleted, and putting it back takes the row away.
@@ -388,12 +392,19 @@ const sharedIds =
   "SELECT discussionId FROM discussion WHERE json_extract(record,'$.type')='share' AND json_extract(record,'$.guest.project')=?1";
 const shareIndex =
   "CREATE INDEX IF NOT EXISTS discussion_share ON discussion(json_extract(record,'$.guest.project'),discussionId) WHERE json_extract(record,'$.type')='share'";
+function entryIn(record: string) {
+  try {
+    return discussionEntry.parse(JSON.parse(record));
+  } catch (e) {
+    throw new Unreadable(e);
+  }
+}
 /** Rows in the order of discussion and revision, as each discussion's entries. */
 function threads(rows: Record<string, unknown>[]) {
   const all = new Map<string, { home: string; entries: DiscussionEntry[] }>();
   for (const row of rows) {
     const id = String(row.discussionId);
-    const entry = discussionEntry.parse(JSON.parse(String(row.record)));
+    const entry = entryIn(String(row.record));
     const thread = all.get(id);
     if (thread) thread.entries.push(entry);
     else all.set(id, { home: String(row.projectId), entries: [entry] });
@@ -568,6 +579,14 @@ export async function openCatalog(
       if (v !== 41) db.exec("PRAGMA user_version=41");
     });
     db.exec("PRAGMA foreign_keys=ON");
+    // What a session was given matters while it runs. Its name keeps it for good (B150).
+    try {
+      db.prepare("DELETE FROM discussion_receipt WHERE reader LIKE 'session:%' AND at<?").run(
+        new Date(Date.now() - sessionsKept).toISOString(),
+      );
+    } catch {
+      // Hub opens all the same, with a few rows too many until the next time.
+    }
     function readPreferences() {
       return preferences.parse(
         JSON.parse(String(db.prepare("SELECT record FROM definitions WHERE id=1").get()?.record)),
@@ -1061,6 +1080,10 @@ export async function openCatalog(
             guest: home !== cmd.projectId,
             full,
             known: (id) => !!get(id),
+            waits(d, about) {
+              const p = get(home);
+              return !!p && waitsForOwner(p, d, about);
+            },
             // New work closes nothing, so there is no draw to make (B63).
             judged: { standard: prefs.review, pick: false },
           });
@@ -1087,7 +1110,7 @@ export async function openCatalog(
       receipts(projectId: string, only: string | null = null) {
         return db
           .prepare(
-            `SELECT entry,reader,revision,at FROM discussion_receipt WHERE projectId=?1 AND ${inHub("projectId")} AND (?2 IS NULL OR discussionId=?2) ORDER BY at,entry,reader`,
+            `SELECT entry,reader,revision,at FROM discussion_receipt WHERE projectId=?1 AND ${inHub("projectId")} AND (?2 IS NULL OR discussionId=?2) AND reader NOT LIKE 'session:%' ORDER BY at,entry,reader`,
           )
           .all(projectId, only)
           .map((row) => ({
@@ -1095,6 +1118,22 @@ export async function openCatalog(
             reader: String(row.reader),
             revision: Number(row.revision),
             at: String(row.at),
+          }));
+      },
+      /**
+       * What sessions were given of a project's discussions, which is kept beside what their names
+       * were (B150). For another session than this one it only says that there was one.
+       */
+      heard(projectId: string, session: string) {
+        return db
+          .prepare(
+            `SELECT entry,MAX(CASE WHEN reader=?2 THEN revision END) revision,MAX(CASE WHEN reader=?2 THEN at END) at FROM discussion_receipt WHERE projectId=?1 AND ${inHub("projectId")} AND reader LIKE 'session:%' GROUP BY entry`,
+          )
+          .all(projectId, session)
+          .map((row) => ({
+            entry: String(row.entry),
+            revision: row.revision === null ? null : Number(row.revision),
+            at: row.at === null ? null : String(row.at),
           }));
       },
       /**
@@ -1116,7 +1155,8 @@ export async function openCatalog(
           const at = new Date().toISOString();
           for (const { entry, discussion, revision } of fresh)
             add.run(projectId, entry, reader, discussion, revision, at);
-          talks.read(projectId);
+          // The window shows who has read what by name, so this changes nothing there.
+          if (!reader.startsWith("session:")) talks.read(projectId);
         });
       },
       /** What a reader follows and mutes in a project (PH-15). */
@@ -1132,11 +1172,14 @@ export async function openCatalog(
             from: Number(row.revision),
           }));
       },
-      /** Everything kept for readers of discussions, as stored, for an export (PH-15). */
+      /**
+       * Everything kept for readers of discussions, as stored, for an export (PH-15). What a session
+       * was given is there by its name.
+       */
       readers: () => ({
         receipts: db
           .prepare(
-            "SELECT projectId,entry,reader,discussionId,revision,at FROM discussion_receipt ORDER BY projectId,at,entry,reader",
+            "SELECT projectId,entry,reader,discussionId,revision,at FROM discussion_receipt WHERE reader NOT LIKE 'session:%' ORDER BY projectId,at,entry,reader",
           )
           .all()
           .map((row) => ({ ...row })),

@@ -96,9 +96,11 @@ test("a text is about one issue only when it names no other work (B150)", async 
   const { p, issue, get } = await talk();
   const id = issue("Rear cover");
   issue("Front cover");
-  const named = (text: string) => onlyNamed(get(p), text, (prefix) => prefix === "XY")?.id;
-  expect(named("DE-1 rattles, and de-1 squeaks in UTF-8")).toBe(id);
-  for (const text of ["Nothing here", "DE-1 and DE-2", "DE-1 needs XY-3", "DE-99 is gone"])
+  const named = (text: string) => onlyNamed(get(p), text)?.id;
+  expect(named("DE-1 rattles, and de-1 squeaks")).toBe(id);
+  // Whatever looks like other work counts, whether there is any or not.
+  const other = ["DE-1 needs XY-3", "DE-1 in UTF-8", "DE-1 and DE-99"];
+  for (const text of ["Nothing here", "DE-1 and DE-2", "DE-99 is gone", ...other])
     expect(named(text), text).toBeUndefined();
 });
 
@@ -139,11 +141,13 @@ test("whoever has the issue hears what is new as it reports, each message once (
   mine({ type: "reply", to: null, body: "And the short screws." }, settled.discussion);
   const bodies = (reply: Reply) => reply.said?.map((r: Reply) => r.body);
   const first = report("Half way");
-  expect([bodies(first), first.moreSaid]).toEqual([["Remark 1", "Remark 2", "Remark 3"], 3]);
+  // The owner's words come first, and then the oldest.
+  const order = ["And the short screws.", "Remark 1", "Remark 2"];
+  expect([bodies(first), first.moreSaid]).toEqual([order, 3]);
   const second = b.ask(p, "Builder/x", "review", { id, note: "Done", ...evidence });
   expect(second.ok).toBe(true);
   expect([bodies(second), second.moreSaid]).toEqual([
-    ["Remark 4", "Remark 5", "And the short screws."],
+    ["Remark 3", "Remark 4", "Remark 5"],
     undefined,
   ]);
   // Nobody else's report has it.
@@ -393,18 +397,22 @@ test("one cursor gives everything once, from issues and topics, also through a m
   expect(changes.at(-2)).toMatchObject({ on: { key: "DE-1" }, by: { name: "App" } });
 });
 
-test("moving an old topic to an issue tells nobody (B150)", async () => {
+test("moving an old topic to an issue tells whoever has the issue, once (B150)", async () => {
   const b = await talk();
   const { p, issue, say, feed } = b;
   const id = issue("Rear cover");
   b.ask(p, "Builder/x", "claim", { id });
+  b.ask(p, "Other/o", "feed");
   at(1);
   const topic = { kind: "update", subject: "Hinges", to: null, audience: "project" };
   const old = say("App/one", { type: "start", body: "An old remark.", ...topic });
   at(2);
   say("App/one", { type: "move", item: "DE-1" }, old.discussion);
-  expect(feed("Builder/x")).toEqual([]);
+  expect(b.ask(p, "Builder/x", "progress", { id, note: "On" }).said).toMatchObject([
+    { body: "An old remark.", on: { key: "DE-1" }, by: { name: "App" }, given: null },
+  ]);
   expect(b.ask(p, "Builder/x", "progress", { id, note: "On" })).not.toHaveProperty("said");
+  for (const who of ["Builder/x", "Other/o"]) expect(feed(who), who).toEqual([]);
   at(3);
   say("Nav/z", { type: "reply", to: null, body: "Still true." }, old.discussion);
   expect(feed("Builder/x").map((r) => r.body)).toEqual(["Still true."]);

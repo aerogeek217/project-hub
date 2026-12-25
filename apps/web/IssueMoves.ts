@@ -3,6 +3,7 @@ import type { Project } from "../../packages/contracts";
 import type { DiscussionsWaiting } from "../../packages/contracts/discussions";
 import type { Definition, Preferences } from "../../packages/contracts/preferences";
 import { type Item, orderMost } from "../../packages/contracts/work";
+import { anywayWords } from "../../packages/core/answerNames";
 import { backlogIds, placed, placeIssue } from "../../packages/core/backlog";
 import { moveIssue, reopenAsks } from "../../packages/core/issuesBoard";
 import { pictureId } from "../../packages/core/picture";
@@ -10,8 +11,7 @@ import type { Sends } from "../../packages/core/sends";
 import { asksFirst } from "../../packages/core/settle";
 import type { TalkAsk } from "../../packages/core/topics";
 import { workspace } from "../../packages/core/work";
-import { askedNow } from "./catalog";
-import { lineOf, type SavingDesk, useSaving } from "./useSaving";
+import { lineOf, onward, type SavingDesk, useSaving } from "./useSaving";
 
 /** What the owner moves on the board and in the backlog (B133). */
 export type IssueMoves = {
@@ -62,45 +62,50 @@ export function useIssueMoves({
     });
   const showOrders = () =>
     setPlacing(new Map([...orders.current].map(([id, { ids }]) => [id, ids])));
+  async function move(p: Project, id: string, to: Definition, from: string, anyway = false) {
+    const item = workspace(p).items.get(id);
+    const waits = item && asksFirst(p, item, to.semantic as Item["stage"], talk);
+    if (waits) return openAsk(p, id, waits.talk);
+    const go = (sure: string | undefined) => {
+      const now = desk.project(p.id) ?? p;
+      return run(pictureId(p, id), to.id, () =>
+        moveIssue(sendsFor(now), now, id, to, prefs, { from, sure, talk, anyway }),
+      );
+    };
+    const first = to.semantic === "Done" ? undefined : reopenAsks(p, id);
+    if (first && !(await sureOf(first))) return;
+    let sent = await go(first);
+    // Something else would be lost by now.
+    while (sent?.asks) {
+      if (!(await sureOf(sent.asks))) return;
+      sent = await go(sent.asks);
+    }
+    if (!sent) return;
+    // It was sent off while the owner moved it.
+    if (sent.check) return openAsk(sent.project, id, sent.talk);
+    const { project, held } = sent;
+    const back = prefs.stages.find((one) => one.id === sent.undo);
+    const undo =
+      back &&
+      undoing(project, id, back, (now, was) =>
+        moveIssue(sendsFor(now), now, id, was, prefs, { from: to.id, back: true, talk }),
+      );
+    say({
+      ...lineOf(project, id, sent.at),
+      text: sent.text,
+      ...(undo ? { undo: () => void undo() } : {}),
+      // Nobody could say whether a question waits on it (B150).
+      ...onward(held, anywayWords.status(to.name), (anyway) =>
+        move(desk.project(p.id) ?? project, id, to, from, anyway),
+      ),
+    });
+  }
   return {
     doing,
     placing,
     said,
     asks,
-    async move(p, id, to, from) {
-      const item = workspace(p).items.get(id);
-      const waits = item && asksFirst(p, item, to.semantic as Item["stage"], talk);
-      if (waits) return openAsk(p, id, waits.talk);
-      const looks = { talk, look: () => askedNow(p.id) };
-      const go = (sure: string | undefined) => {
-        const now = desk.project(p.id) ?? p;
-        return run(pictureId(p, id), to.id, () =>
-          moveIssue(sendsFor(now), now, id, to, prefs, { from, sure, ...looks }),
-        );
-      };
-      const first = to.semantic === "Done" ? undefined : reopenAsks(p, id);
-      if (first && !(await sureOf(first))) return;
-      let sent = await go(first);
-      // Something else would be lost by now.
-      while (sent?.asks) {
-        if (!(await sureOf(sent.asks))) return;
-        sent = await go(sent.asks);
-      }
-      if (!sent) return;
-      // It was sent off while the owner moved it.
-      if (sent.check) return openAsk(sent.project, id, sent.talk);
-      const back = prefs.stages.find((one) => one.id === sent.undo);
-      const undo =
-        back &&
-        undoing(sent.project, id, back, (now, was) =>
-          moveIssue(sendsFor(now), now, id, was, prefs, { from: to.id, back: true, ...looks }),
-        );
-      say({
-        ...lineOf(sent.project, id, sent.at),
-        text: sent.text,
-        ...(undo ? { undo: () => void undo() } : {}),
-      });
-    },
+    move: (p, id, to, from) => move(p, id, to, from),
     async place(p, id, before) {
       const had = orders.current.get(p.id);
       const ids = placed(backlogIds(p, prefs.priorities, had?.ids), id, before);

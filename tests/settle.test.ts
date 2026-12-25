@@ -6,9 +6,12 @@ import {
   closeEpic,
   closingOf,
   type LeftTo,
+  reopenEpic,
   undoClose,
+  undoReopen,
 } from "../packages/core/epicClose";
 import { type Change, changeMany, fitsOf, undoMany, whyNot } from "../packages/core/issueChanges";
+import { owner } from "../packages/core/issuePanel";
 import { askRow, moveIssue } from "../packages/core/issuesBoard";
 import { issueRows, noteOf } from "../packages/core/issuesPage";
 import { needsYou } from "../packages/core/now";
@@ -260,30 +263,83 @@ const inTalk = (d: IdeaDesk, item: string, line = "Blue or green?"): Discussions
   };
 };
 
-test("a question in the messages keeps an issue where it is, as one with choices does (B150, W26)", async () => {
+test("a question in the messages keeps an issue from Done, and from nothing else (B150, W26)", async () => {
   const d = new IdeaDesk(now);
   const [knob, panel] = [d.issue("Smooth the knob"), d.issue("Draw the panel")];
   const step = d.issue("Sand it", { kind: "Subtask", parent: panel });
   const talk = [inTalk(d, knob), { ...inTalk(d, panel), event: `mention@${crypto.randomUUID()}` }];
   const had = all(d);
-  for (const to of ["Done", "Doing"])
-    expect(
-      await moveIssue(writes(d), d.p, knob, stage(to), prefs, { from: "To do", talk }),
-    ).toMatchObject({
-      ...{ ok: false, check: true, talk: { topic: talk[0]?.discussion, item: knob } },
-      text: "SY-1 waits for your answer, so it stays in To do.",
-    });
+  const move = (id: string, to: string, from: string, talk: DiscussionsWaiting) =>
+    moveIssue(writes(d), d.p, id, stage(to), prefs, { from, talk });
+  expect(await move(knob, "Done", "To do", talk)).toMatchObject({
+    ...{ ok: false, check: true, talk: { topic: talk[0]?.discussion, item: knob } },
+    text: "SY-1 waits for your answer, so it stays in To do.",
+  });
   expect(all(d)).toBe(had);
   // One in the step of another issue comes first there too. Being named asks nothing.
   const under = [inTalk(d, step)];
-  expect(
-    (await moveIssue(writes(d), d.p, panel, stage("Done"), prefs, { from: "To do", talk: under }))
-      .text,
-  ).toBe("SY-2 has SY-3 in it, which waits for your answer, so SY-2 stays in To do.");
+  expect((await move(panel, "Done", "To do", under)).text).toBe(
+    "SY-2 has SY-3 in it, which waits for your answer, so SY-2 stays in To do.",
+  );
+  // It finishes nothing to start on it, to give it to somebody or to hold it.
+  expect((await move(knob, "Doing", "To do", talk)).ok).toBe(true);
+  expect((await move(knob, "Review", "Doing", talk)).ok).toBe(true);
+  expect((await move(knob, "To do", "Review", talk)).ok).toBe(true);
+  const tune = d.issue("Play a tune", { kind: "Epic" });
+  for (const change of [
+    { to: "who", who: owner },
+    { to: "epic", epic: tune },
+    { to: "hold", reason: "Not now" },
+    { to: "unhold" },
+    { to: "park" },
+  ] satisfies Change[]) {
+    expect(whyNot(d.p, d.item(knob), change, { now: at, talk })).toBeUndefined();
+    const made = await changeMany(writes(d), d.p, [knob], change, { ...context, talk });
+    expect([change.to, made.ok, made.text]).toEqual([change.to, true, made.text]);
+    d.p = made.project;
+  }
   const done = { to: "status", id: "Done" } as const;
+  d.act({ type: "accept", id: knob }, -1);
   const many = await changeMany(writes(d), d.p, [knob, panel], done, { ...context, talk });
   expect(many.text).toContain("Moved 1 of 2 issues to Done. SY-1 waits for your answer.");
   expect(many.left).toEqual([{ id: knob, why: "waits for your answer" }]);
+  // Nothing finishes what is done, so it opens again with its question.
+  const over = [inTalk(d, panel)];
+  expect((await move(panel, "To do", "Done", over)).ok).toBe(true);
+});
+
+test("Hub looks for a question before each of several goes to Done (B150, W26)", async () => {
+  const d = new IdeaDesk(now);
+  const ids = ["Smooth the knob", "Draw the panel", "Fit the feet"].map((one) => d.issue(one));
+  const [knob = "", panel = "", feet = ""] = ids;
+  let talk: DiscussionsWaiting = [];
+  const sends = writes(
+    d,
+    () => {
+      // It is asked while the first one is saved, so the window knows nothing of it.
+      talk = [inTalk(d, panel)];
+    },
+    async () => talk,
+  );
+  const done = { to: "status", id: "Done" } as const;
+  const many = await changeMany(sends, d.p, ids, done, context);
+  expect(many.text).toContain("Moved 2 of 3 issues to Done. SY-2 waits for your answer.");
+  expect(many.left).toEqual([{ id: panel, why: "waits for your answer" }]);
+  expect(ids.map((id) => d.item(id).stage)).toEqual(["Done", "To do", "Done"]);
+  // Undo that would close one again stops at it as well.
+  const back = { to: "status", id: "To do" } as const;
+  const opened = await moveIssue(writes(d), d.p, knob, stage(back.id), prefs, { from: "Done" });
+  expect(opened.undo).toBe("Done");
+  talk = [inTalk(d, knob)];
+  const again = writes(d, undefined, async () => talk);
+  const undone = await moveIssue(again, d.p, knob, stage("Done"), prefs, {
+    ...{ from: "To do", back: true },
+  });
+  expect(undone).toMatchObject({
+    ok: false,
+    text: "SY-1 waits for your answer, so it stays in To do.",
+  });
+  expect(d.item(feet).stage).toBe("Done");
 });
 
 test("an epic isn't closed past a question in its messages or in those of what is in it (B150, W26)", async () => {
@@ -305,32 +361,99 @@ test("an epic isn't closed past a question in its messages or in those of what i
     expect(kept.text).toContain("waits for your answer, so “Play a tune” stays open.");
   }
   expect(all(d)).toBe(had);
+  // Or while its issues go where the owner said, which stays so.
+  const asked = [inTalk(d, tune)];
+  const last = writes(d, undefined, async () => asked);
+  const late = await closeEpic(last, d.p, tune, none, [knob], { ...context, look: async () => [] });
+  expect(late).toMatchObject({ ok: false, at: tune });
+  expect(late.text).toBe(
+    "Took SY-2 out of the epic. SY-1 waits for your answer, so “Play a tune” stays open.",
+  );
+  expect(d.item(tune).stage).toBe("To do");
 });
 
-test("nothing goes to Done when nobody could look for a question (B150, W26)", async () => {
+test("taking back that an epic was opened again closes it past no question (B150, W26)", async () => {
+  const d = new IdeaDesk(now);
+  const tune = d.issue("Play a tune", { kind: "Epic" });
+  expect((await closeEpic(writes(d), d.p, tune, undefined, [], context)).ok).toBe(true);
+  const { was } = await reopenEpic(writes(d), d.p, tune, undefined, { prefs });
+  if (!was) throw Error("Nothing to take back");
+  const sends = writes(d, undefined, async () => [inTalk(d, tune)]);
+  expect(await undoReopen(sends, d.p, tune, undefined, was, { prefs })).toMatchObject({
+    ok: false,
+    text: "Nav asked you something about SY-1, so nothing was changed. Answer that first.",
+  });
+  expect(d.item(tune).stage).toBe("To do");
+  expect((await undoReopen(writes(d), d.p, tune, undefined, was, { prefs })).ok).toBe(true);
+  expect(d.item(tune).stage).toBe("Done");
+});
+
+test("nothing goes to Done when nobody can say whether a question waits (B150, W26)", async () => {
   const d = new IdeaDesk(now);
   const tune = d.issue("Play a tune", { kind: "Epic" });
   const [knob, panel] = [d.issue("Smooth the knob"), d.issue("Draw the panel")];
   const had = all(d);
   let looks = 0;
-  const look = () =>
+  const failed = () =>
     lookTwice(async () => {
       looks++;
       throw Error("Not now");
     });
-  const says = (name: string) =>
-    `Hub couldn't check whether an agent asked you something about ${name}, so nothing was changed. Try again.`;
-  const move = (to: string) =>
-    moveIssue(writes(d), d.p, knob, stage(to), prefs, { from: "To do", look });
-  expect(await move("Done")).toMatchObject({ ok: false, text: says("SY-2") });
-  expect(looks).toBe(2);
+  const never = () => lookTwice(async () => ({ unreadable: true as const }));
   const done = { to: "status", id: "Done" } as const;
-  const many = await changeMany(writes(d), d.p, [knob, panel], done, { ...context, look });
-  expect(many).toMatchObject({ ok: false, text: says("them"), changed: [] });
-  expect(many.left.map(({ id }) => id)).toEqual([knob, panel]);
-  const epic = await closeEpic(writes(d), d.p, tune, undefined, [], { ...context, look });
-  expect(epic).toMatchObject({ ok: false, text: says("“Play a tune”") });
+  const move = (look: typeof failed, to: string, anyway?: boolean) =>
+    moveIssue(writes(d, undefined, look), d.p, knob, stage(to), prefs, {
+      ...{ from: "To do", anyway },
+    });
+  for (const [held, look, says] of [
+    [
+      "unread",
+      failed,
+      (name: string) =>
+        `Hub couldn't check whether an agent asked you something about ${name}, so nothing was changed.`,
+    ],
+    [
+      "unreadable",
+      never,
+      (name: string) =>
+        `Hub can't read the messages of “${d.p.title}”, so it can't tell whether somebody asked you something about ${name} first. Nothing was changed.`,
+    ],
+  ] as const) {
+    expect(await move(look, "Done")).toMatchObject({ ok: false, held, text: says("SY-2") });
+    // The owner goes on past messages that nobody can ever read, and not past a look that failed.
+    if (held === "unread") {
+      expect(looks).toBe(2);
+      expect((await move(look, "Done", true)).ok).toBe(false);
+    }
+    const sends = writes(d, undefined, look);
+    const many = await changeMany(sends, d.p, [knob, panel], done, context);
+    expect(many).toMatchObject({ ok: false, held, text: says("them"), changed: [], left: [] });
+    expect(many.rest).toEqual([knob, panel]);
+    const epic = await closeEpic(sends, d.p, tune, undefined, [], { ...context, look });
+    expect(epic).toMatchObject({ ok: false, held, text: says("“Play a tune”") });
+  }
   expect(all(d)).toBe(had);
-  // Whatever closes nothing goes by what the window has.
-  expect((await move("Doing")).ok).toBe(true);
+  const sends = writes(d, undefined, never);
+  const anyway = { ...context, look: never, anyway: true };
+  expect((await changeMany(sends, d.p, [knob, panel], done, anyway)).text).toContain(
+    "Moved 2 issues to Done.",
+  );
+  expect((await closeEpic(sends, d.p, tune, undefined, [], anyway)).ok).toBe(true);
+  // Whatever finishes nothing needs no look.
+  expect((await moveIssue(sends, d.p, knob, stage("Doing"), prefs, { from: "Done" })).ok).toBe(
+    true,
+  );
+});
+
+test("it says how far several got when Hub couldn't look any more (B150, W26)", async () => {
+  const d = new IdeaDesk(now);
+  const ids = ["Smooth the knob", "Draw the panel", "Fit the feet"].map((one) => d.issue(one));
+  let left = 1;
+  const sends = writes(d, undefined, async () => (left-- > 0 ? [] : "unread"));
+  const done = { to: "status", id: "Done" } as const;
+  const many = await changeMany(sends, d.p, ids, done, context);
+  expect(many.text).toContain(
+    "Moved 1 of 3 issues to Done. Hub couldn't check whether an agent asked you something about the other 2, so nothing more was changed.",
+  );
+  expect(many).toMatchObject({ rest: ids.slice(1), held: "unread" });
 });

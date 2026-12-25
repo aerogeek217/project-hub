@@ -107,6 +107,7 @@ import {
   unsaved,
 } from "./Triage";
 import { age, ago } from "./time";
+import { useHeldBack } from "./useHeldBack";
 import { useInSight } from "./useInSight";
 import { useKeepsPlace } from "./useKeepsPlace";
 import { useNarrow } from "./useNarrow";
@@ -601,9 +602,17 @@ export function InboxPage({
     }
   };
   const write = useWrite(projects, update);
-  async function work(p: Project, action: WorkInput, done: string) {
-    const sent = await write(p, action);
+  const heldBack = useHeldBack();
+  async function work(one: string, p: Project, action: WorkInput, done: string, anyway = false) {
+    const sent = await write(p, action, undefined, anyway);
+    if (!sent.ok && sent.held) {
+      // The bar says why, and what they press there goes on from here.
+      say("");
+      void heldBack(p, action, sent.held, (anyway) => work(one, p, action, done, anyway));
+      return false;
+    }
     say(sent.ok ? done : sent.text);
+    if (sent.ok) finish(one);
     return sent.ok;
   }
   const settleCall = (one: string, request: Extract<InboxRequest, { id: string }>) =>
@@ -631,9 +640,7 @@ export function InboxPage({
       if (result.outcome === "accepted") refresh(await load().catch(() => projects));
     });
   const settleWork = (one: string, p: Project, action: WorkInput, done: string) =>
-    act(async () => {
-      if (await work(p, action, done)) finish(one);
-    });
+    act(async () => void (await work(one, p, action, done)));
   const snooze = (one: string, p: Project) => {
     const today = localDay(new Date());
     const from =

@@ -39,6 +39,8 @@ const outcomes = 5;
 /** The text of an outcome, or of a message in the feed, where only its start is wanted. */
 const listText = 300;
 export const feedText = 500;
+/** The same of the others in a row about an issue, which has several (B150). */
+export const alsoText = 300;
 
 export type DiscussionQuery = {
   id?: string | undefined;
@@ -98,6 +100,18 @@ function writers({ entries, home, project }: Thread, reader: Reader, place: Plac
         };
 }
 type Named = ReturnType<typeof writers>;
+/** The same in short: who it was, from which other project, and whether that was the reader. */
+function writer(t: Thread, reader: Reader, place: Place) {
+  const named = writers(t, reader, place);
+  return (v: Voice) => {
+    const { kind, name, ...rest } = named(v);
+    return {
+      ...{ kind, name },
+      ...("project" in rest ? { project: rest.project } : {}),
+      ...("you" in rest ? { you: rest.you } : {}),
+    };
+  };
+}
 const short = (text: string) => {
   const { note, ...cut } = brief(text);
   return { body: note, ...cut };
@@ -147,20 +161,21 @@ function outcome(d: Discussion, r: Resolution, named: Named, max = 1500) {
 }
 /**
  * Who else can read it (PH-14). Its own project also gets the ID to stop each
- * sharing with, and the number of the first message it gives.
+ * sharing with, and the number of the first message it gives. Beyond `most` they are only counted.
  */
-function audience({ d, home }: Thread, place: Place) {
+function audience({ d, home }: Thread, place: Place, most = Number.POSITIVE_INFINITY) {
   const open = sharedWith(d);
   if (!open.length) return {};
   const first = (since: number) => d.messages.find((m) => m.revision >= since)?.number ?? null;
   return {
     shared: {
       ...(d.guest ? { from: place(home) } : {}),
-      with: open.map((s) => ({
+      with: open.slice(0, most).map((s) => ({
         project: place(s.project),
         name: s.name,
         ...(d.guest ? {} : { id: s.id, first: first(s.since) }),
       })),
+      ...(open.length > most ? { more: open.length - most } : {}),
       // Messages before the first that is shared with the reader.
       ...(d.guest?.hidden ? { hidden: d.guest.hidden } : {}),
     },
@@ -256,10 +271,13 @@ const delivered = (all: MessageDelivery[], place: Place) =>
 const around = 300;
 /** Why it was reopened, which nothing else in the row says. */
 const reasonText = 1500;
+/** A row about an issue names so many linked ones and other projects, and counts the rest (B150). */
+const [rowItems, rowShares, rowTitle] = [3, 2, 60];
 /**
  * One thing in a discussion that waits on someone, or news for the reader
  * (PH-15). `delivery` is told of what waits on another agent, and `given` is when
- * the reader's name first got this.
+ * the reader's name first got this. `toldAgain` says that it was told of the reopening, and `also`
+ * are the other messages that are new on an issue (B150).
  */
 export function noticeRow(
   p: Project,
@@ -270,31 +288,42 @@ export function noticeRow(
   more: {
     delivery?: DeliveryState | undefined;
     given: { at: string; revision: number } | undefined;
+    toldAgain: boolean;
     feed?: FeedCount;
+    also: readonly Notice[];
   },
 ) {
   const { discussion: d, message: m, resolution: r } = n;
-  const by = writers(t, reader, place);
+  const by = writers(t, reader, (id) => inShort(id));
   const parent = m && m.number > 1 ? d.messages.find((x) => x.id === m.to) : undefined;
   const ended = d.resolutions.at(-1)?.ended;
   const again = ended?.how === "reopened" ? ended : null;
   const first = d.messages.some((x) => x.id === d.id) ? d.id : (d.messages[0]?.id ?? d.id);
   const link = m?.id ?? (n.kind === "outcome" ? r?.answer : null) ?? first;
-  const { feed, given } = more;
+  const { feed, given, also } = more;
+  const linked = linkedWork(d);
+  // A row about an issue has more in it, and stays short whatever that is.
+  const few = !!feed && !!spotOf(p, d);
+  const most = few ? rowItems : linked.length;
+  const inShort: Place = (id) => {
+    const { key, title } = place(id);
+    return { key, title: few ? clip(title, rowTitle) : title };
+  };
+  const why = few ? around : reasonText;
   const said = m?.body ?? (n.kind === "outcome" ? r?.text : undefined);
   // The feed is read again and again, so what the reader has had by then isn't said again.
   const had = !!feed && !!given;
-  const why = n.kind === "outcome" && r ? r.rationale : undefined;
+  const reasons = n.kind === "outcome" && r ? r.rationale : undefined;
   const text = {
     ...(said === undefined ? {} : feed ? startOf(said, feedText) : short(said)),
-    ...(why === undefined ? {} : { rationale: clip(why, around) }),
-    ...(why !== undefined && why.length > around ? { cut: true as const } : {}),
+    ...(reasons === undefined ? {} : { rationale: clip(reasons, around) }),
+    ...(reasons !== undefined && reasons.length > around ? { cut: true as const } : {}),
     ...(parent
       ? { replyTo: { number: parent.number, ...(feed ? {} : startOf(parent.body, around)) } }
       : {}),
   };
   // Why it asks again, unless it was given out since.
-  const toldWhy = had && given.revision >= (again?.revision ?? 0);
+  const toldWhy = had && more.toldAgain;
   const reason = again?.reason ?? "";
   const reopened =
     again && !toldWhy && (n.kind === "reopened" || m?.id === d.id)
@@ -302,8 +331,8 @@ export function noticeRow(
           reopened: {
             by: by(again.by),
             at: again.at,
-            reason: clip(reason, reasonText),
-            ...(reason.length > reasonText ? { cut: true as const } : {}),
+            reason: clip(reason, why),
+            ...(reason.length > why ? { cut: true as const } : {}),
           },
         }
       : {};
@@ -322,11 +351,27 @@ export function noticeRow(
     to: n.to,
     ...(had ? {} : text),
     ...reopened,
-    ...(linkedWork(d).length ? { items: linkedWork(d).map((i) => itemKey(p, i.id)) } : {}),
+    ...(also.length ? { also: also.flatMap((one) => alsoIn(t, one, reader, inShort)) } : {}),
+    ...(linked.length ? { items: linked.slice(0, most).map((i) => itemKey(p, i.id)) } : {}),
+    ...(linked.length > most ? { moreItems: linked.length - most } : {}),
     ...(more.delivery ? { delivery: more.delivery } : {}),
-    ...audience(t, place),
+    ...audience(t, inShort, few ? rowShares : undefined),
     given: given?.at ?? null,
   };
+}
+/** Another message in such a row, with what it is to the reader where that is more than news. */
+function alsoIn(t: Thread, { kind, message: m }: Notice, reader: Reader, place: Place) {
+  if (!m) return [];
+  const start = startOf(m.body, alsoText);
+  return [
+    {
+      ...{ id: m.id, number: m.number, by: writer(t, reader, place)(m.by), at: m.at },
+      ...(kind === "message" ? {} : { kind }),
+      ...(m.answer && kind !== "answer" ? { answer: true as const } : {}),
+      ...start,
+      ...("cut" in start ? { link: messageLink(t.d.id, m.id) } : {}),
+    },
+  ];
 }
 /** Of a row that stands for a whole discussion: how much that is, and what wasn't read of it. */
 export type FeedCount = { count: number; unread: number };
@@ -589,34 +634,42 @@ export const openIn = (p: Project, threads: readonly Thread[]) =>
     .filter(({ d }) => d.kind !== "update" && d.state === "open" && !d.answered)
     .filter(({ d }) => !overWith(d, spotOf(p, d)))
     .sort((a, b) => a.d.at.localeCompare(b.d.at) || a.d.id.localeCompare(b.d.id));
-/** The start of a message on an issue, with the way to all of it. */
-function line(t: Thread, m: Message, reader: Reader, place: Place, max: number) {
-  const { kind, name, ...rest } = writers(t, reader, place)(m.by);
+/** The start of a message or an outcome on an issue, with the way to all of it. */
+function line(t: Thread, m: Written, reader: Reader, place: Place, max: number) {
   return {
     discussion: t.d.id,
     link: messageLink(t.d.id, m.id),
-    by: { kind, name, ...("you" in rest ? { you: true as const } : {}) },
+    by: writer(t, reader, place)(m.by),
     at: m.at,
     ...startOf(m.body, max),
   };
 }
+type Written = { id: string; by: Voice; at: string; body: string };
 const openLine = (p: Project, t: Thread, reader: Reader, place: Place, max: number) => {
   const [m] = t.d.messages;
   if (!m) return [];
   return [{ ...line(t, m, reader, place, max), to: putTo(t.d, spotOf(p, t.d)) }];
 };
-/** What `inspect` says of the talk on an issue. `shown` are the messages it gave whole. */
+/**
+ * What `inspect` says of the talk on an issue: the open questions, and the last that was written,
+ * also how a topic ended. `shown` is what it gave whole.
+ */
 export function talkOn(p: Project, threads: readonly Thread[], reader: Reader, place: Place) {
   const open = openIn(p, threads);
   const first = open.slice(0, talkOpen);
   const asked = new Set(first.map(({ d }) => d.id));
+  type Line = Written & { revision: number; answer?: boolean; outcome?: true };
   const latest = threads
-    .flatMap((t) => t.d.messages.map((m) => ({ t, m })))
+    .flatMap((t) => {
+      const r = t.d.resolution;
+      const ended = r ? [{ ...r, body: r.text, answer: false, outcome: true as const }] : [];
+      return [...t.d.messages, ...ended].map((m: Line) => ({ t, m }));
+    })
     .filter(({ m }) => !asked.has(m.id))
     .sort((a, b) => a.m.at.localeCompare(b.m.at) || a.m.revision - b.m.revision)
     .slice(-talkLatest);
   const shown = [
-    ...first.flatMap((t) => t.d.messages.slice(0, 1).map((m) => ({ t, m }))),
+    ...first.flatMap((t) => t.d.messages.slice(0, 1).map((m: Line) => ({ t, m }))),
     ...latest,
   ];
   return {
@@ -627,6 +680,7 @@ export function talkOn(p: Project, threads: readonly Thread[], reader: Reader, p
       latest: latest.map(({ t, m }) => ({
         ...line(t, m, reader, place, talkText),
         ...(m.answer ? { answer: true as const } : {}),
+        ...(m.outcome ? { outcome: true as const } : {}),
       })),
     },
     shown: shown.filter(({ m }) => m.body.length <= talkText),

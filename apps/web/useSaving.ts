@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Made } from "../../packages/core/becomes";
+import type { Unseen } from "../../packages/core/settle";
 import { nameOf } from "../../packages/core/triagePage";
 import type { Told } from "./Answers";
 
@@ -17,6 +18,18 @@ export const lineOf = (p: Project, id: string, first = id) => ({
   id,
   projectId: p.id,
   open: { item: first, label: `Open ${nameOf(p, first)}` },
+});
+/**
+ * What the owner can do when nobody could say whether a question waits: look again, or go on where
+ * that never helps, by a button that says what it does (B150).
+ */
+export const onward = (
+  held: Unseen | undefined,
+  label: string,
+  go: (anyway: boolean) => unknown,
+): Pick<Told, "again" | "anyway"> => ({
+  ...(held ? { again: () => void go(false) } : {}),
+  ...(held === "unreadable" ? { anyway: { label, go: () => void go(true) } } : {}),
 });
 /** What the owner moves on a page, there at once while Hub saves it, and Undo in the bar (B132, B133). */
 export function useSaving<What>({ project, say, waitFor }: SavingDesk) {

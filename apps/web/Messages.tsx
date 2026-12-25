@@ -24,7 +24,7 @@ import { demo, discuss } from "./catalog";
 import { isUnsure, refusalWords, typedText } from "./DiscussionForm";
 import { Divider } from "./Divider";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
-import { replyIn } from "./ownReply";
+import { replyIn, useTypedAt } from "./ownReply";
 import { useHere } from "./Requirements";
 import { Said } from "./Said";
 import type { Page } from "./Shell";
@@ -35,6 +35,7 @@ import { age } from "./time";
 import { useSame } from "./useCrew";
 import { useStill } from "./useStill";
 import type { Grant, TopicNote, Topics } from "./useTopics";
+import { WentTo } from "./WentTo";
 import "./messages.css";
 
 /**
@@ -311,6 +312,11 @@ export function Messages(props: MessagesProps) {
   const elsewhere = topics.rows.filter(
     (row) => row.listed && !chosen.includes(row) && (row.waits || row.toYou),
   );
+  /** Those they have a reply in that they wrote here and never sent, and that are on an issue now. */
+  const typedHere = useTypedAt("messages");
+  const gone = topics.rows.filter(
+    ({ id, on }) => on && typedHere.has(id) && id !== here && !drawn.some((row) => row.id === id),
+  );
   const news = newsIn(chosen);
   /** Agents wrote something new where the owner has no part, which "For you" leaves out. */
   const newElsewhere = chosen.some((row) => row.listed && !row.yours && row.fresh > 0);
@@ -456,6 +462,11 @@ export function Messages(props: MessagesProps) {
         </div>
       </div>
       <div className="ip-rows">
+        {gone.map(({ id, d, project, on }) => (
+          <div key={id} className="talk-none">
+            <WentTo {...{ project, d, on: on?.spot.item }} unsent />
+          </div>
+        ))}
         <ul aria-label="Topics">
           {drawn.map((row) => (
             <li key={row.id}>

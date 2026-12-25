@@ -6,11 +6,12 @@ import {
   type DiscussionsWaiting,
   discussionRequest,
   type Voice,
+  type WaitingFound,
 } from "../contracts/discussions";
 import { hiddenIn } from "./clients";
 import { type Notice, namesIn, notices, readerKey } from "./discussionInbox";
 import { type DiscussionShelf, dealtWith, readable } from "./discussionReading";
-import { DiscussionError, reopeningsIn, voiceName, whoFrom } from "./discussions";
+import { DiscussionError, reopeningsIn, Unreadable, voiceName, whoFrom } from "./discussions";
 import type { Thread } from "./discussionTools";
 import { Conflict, clip, storageWhy } from "./index";
 import { spotOf } from "./issueTalk";
@@ -118,8 +119,8 @@ function aboutOf({ kind, message, resolution, discussion }: Notice) {
  * them are on issues, what becomes of those counts too, so `revision` is the project's (B150).
  */
 type Waits = {
-  /** It couldn't be read, so more can wait there than is known. */
-  unread?: true;
+  /** It couldn't be read now, or never can be, so more can wait there than is known. */
+  unread?: "now" | "ever";
   of: string[];
   talked: string;
   revision?: number | undefined;
@@ -141,15 +142,26 @@ function projectIn(store: DiscussionStore, projectId: string) {
 function waitsOrLast(store: DiscussionStore, projectId: string, last: Waits | undefined): Waits {
   try {
     return waitsIn(store, projectId);
-  } catch {
-    // Its messages can't be read either. What waited there when they last could still does, and the
-    // next look tries again.
-    return { unread: true, of: [], talked: "unread", rows: last?.rows ?? [] };
+  } catch (e) {
+    const none = { of: [], talked: "unread" };
+    // Nobody can open or answer a question that can't be read any more, so it stands in no way.
+    if (e instanceof Unreadable) return { ...none, unread: "ever", rows: [] };
+    // What waited there when they last could be read still does, and the next look tries again.
+    return { ...none, unread: "now", rows: last?.rows ?? [] };
+  }
+}
+/** What only goes by what the store gave already. What is wrong with that stays wrong. */
+function given<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    throw new Unreadable(e);
   }
 }
 function waitsIn(store: DiscussionStore, projectId: string): Waits {
+  const stored = store.discussions(projectId);
   // One that is shared is in the Inbox once, in its own project.
-  const threads = readable({ discussions: store.discussions }, projectId, null);
+  const threads = given(() => readable({ discussions: () => stored }, projectId, null));
   // An agent of a project it is shared with can deal with it as well.
   const guests = threads.flatMap(({ d }) => d.shares.map((s) => s.project));
   const of = [...new Set([projectId, ...guests])];
@@ -164,7 +176,8 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
     const id = spot(d)?.item.id;
     return id ? { item: id } : {};
   };
-  const rows = notices(all, owner, namesIn(all), { ...kept, spot })
+  const found = given(() => notices(all, owner, namesIn(all), { ...kept, spot }));
+  const rows = found
     .filter((n) => n.state === "waiting")
     .map((n) => ({
       projectId,
@@ -178,24 +191,34 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
       since: n.at,
     }));
   const revision = onIssues ? (p?.revision ?? unknown) : undefined;
-  return { of, talked, revision, rows, ...(revision === unknown ? { unread: true as const } : {}) };
+  return { of, talked, revision, rows, ...(revision === unknown ? { unread: "now" } : {}) };
 }
 /**
  * What waits on the owner in discussions: questions and decisions put to them, mentions, answers
  * for them to settle, and what came of a question of theirs until they have read it (PH-15, B148).
  * Oldest first. Only the discussions of a project where something changed are read again (B141).
- * `sure` is a project whose questions somebody is about to go by, so it fails when that one can't be
- * read (B150).
+ * `sure` is a project whose questions somebody is about to go by. It fails when that one can't be
+ * read now, and says so when its messages never can be (B150, ADR 0071).
  */
 export function waitingForOwner(
   store: DiscussionStore,
   projects: Iterable<string>,
+  sure: string | undefined,
+): WaitingFound;
+export function waitingForOwner(
+  store: DiscussionStore,
+  projects: Iterable<string>,
+): DiscussionsWaiting;
+export function waitingForOwner(
+  store: DiscussionStore,
+  projects: Iterable<string>,
   sure?: string,
-): DiscussionsWaiting {
+): WaitingFound {
   const titleOf = (id: string) => projectIn(store, id)?.title;
   const had = known.get(store) ?? new Map<string, Waits>();
   known.set(store, had);
-  return [...projects]
+  let never = false;
+  const rows = [...projects]
     .flatMap((projectId) => {
       const last = had.get(projectId);
       const same =
@@ -204,7 +227,10 @@ export function waitingForOwner(
         (last.revision === undefined || projectIn(store, projectId)?.revision === last.revision);
       const waits = same ? last : waitsOrLast(store, projectId, last);
       had.set(projectId, waits);
-      if (waits.unread && projectId === sure) throw Error("The messages can't be read");
+      if (projectId === sure) {
+        if (waits.unread === "now") throw Error("The messages can't be read now");
+        never = waits.unread === "ever";
+      }
       return waits.rows.map(({ by, since, ...row }) => ({
         ...row,
         who: whoFrom(by, titleOf, (by) =>
@@ -214,4 +240,5 @@ export function waitingForOwner(
       }));
     })
     .sort((a, b) => a.since.localeCompare(b.since));
+  return never ? { unreadable: true } : rows;
 }

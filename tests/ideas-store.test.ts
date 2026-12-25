@@ -973,7 +973,7 @@ test("the demo sorts what an older one stored once, and leaves a new one alone",
     // From now on Later is planned, and stays so when the page is opened again.
     const { submitWork } = demo;
     const result = await submitWork(p, later("A clock"));
-    if (!result.ok) throw Error(result.reason);
+    if (!result.ok) throw Error(JSON.stringify(result));
     const again = await browser(read());
     const [q] = await again.demo.load();
     const items = [...workspace(q as Project).items.values()];
