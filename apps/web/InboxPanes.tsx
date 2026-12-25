@@ -1071,8 +1071,6 @@ function Refuse({
 }
 /** Where the owner's words to an approval or an old review are kept. */
 export const noteOf = (row: string) => `refuse:${row}`;
-/** And their reply to what waits in a discussion. */
-export const replyTo = (event: string) => `message:${event}:reply`;
 
 /** Something an agent may only do once the owner allows it. The window of the desktop decides, and shows the same. */
 export function ApproveOpen({

@@ -40,6 +40,7 @@ import type { OldIdea } from "../../packages/core/oldIdeas";
 import { forCoordinator, quoted, type Request, requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
+import { topicWith } from "../../packages/core/topics";
 import {
   answerMany,
   decidedWords,
@@ -76,12 +77,12 @@ import {
   ProposalOpen,
   ReviewOpen,
   RevisitOpen,
-  replyTo,
   SessionOpen,
   VerifyOpen,
 } from "./InboxPanes";
 import { MessageOpen } from "./MessageOpen";
 import { OldIdeas } from "./OldIdeas";
+import { replyIn } from "./ownReply";
 import { OwnerOpened } from "./Pulls";
 import { alone, CopyText, EndedPane, KeptNote, keptOf, Section } from "./Requests";
 import { useSendAny } from "./Requirements";
@@ -1028,7 +1029,7 @@ export function InboxPage({
 
   function body(): ReactNode {
     if (!here) return null;
-    if (over || !row) return <Gone {...{ here, row, projects, now }} check={kept} />;
+    if (over || !row) return <Gone {...{ here, row, projects, topics, now }} check={kept} />;
     const { opens } = row;
     const ask = { asked: asked(row), now, openDiscussion };
     switch (opens.pane) {
@@ -1579,12 +1580,14 @@ function Gone({
   row,
   check,
   projects,
+  topics,
   now,
 }: {
   here: string;
   row: InboxRow | undefined;
   check: Check | undefined;
   projects: Project[];
+  topics: Topics;
   now: number;
 }) {
   const answers = useAnswerDesk();
@@ -1622,11 +1625,14 @@ function Gone({
       </>
     );
   }
+  // Their reply to a message is kept with its topic, and is there and on the issue as well (B150).
+  const [, project = "", event = ""] = here.split(":");
+  const topic = topicWith(topics.talks, project, event.split("@")[1]);
   return (
     <>
       <h2 tabIndex={-1}>{row ? <Said text={row.title} /> : "This isn't here any more"}</h2>
       <p>{goneWords(row)}</p>
-      <YourNote text={note || typedText(replyTo(here.split(":").slice(2).join(":")))} />
+      <YourNote text={note || (topic && typedText(replyIn(topic)))} />
     </>
   );
 }

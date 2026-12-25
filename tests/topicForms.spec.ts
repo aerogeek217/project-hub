@@ -68,7 +68,7 @@ test("a topic goes from open to answered to closed, and back (PH-12)", async ({ 
   await expect(replyText(page)).toHaveAccessibleName("Your reply to Flight");
   await replyText(page).fill("Yes, 50 Hz.");
   await reply(page).getByLabel("This answers the question").check();
-  await reply(page).getByRole("button", { name: "Reply", exact: true }).click();
+  await reply(page).getByRole("button", { name: "Answer", exact: true }).click();
   await expect(said(page, 4)).toContainText("Flight wrote: ");
   await expect(said(page, 4)).toContainText("Meant as the answer");
   await expect(replyText(page)).toHaveValue("");

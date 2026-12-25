@@ -316,6 +316,15 @@ export function writtenIn(talks: ReadonlyMap<string, Talk>, id: string) {
   }
   return undefined;
 }
+/** The topic of a project that has an entry in it, by their IDs. */
+export const topicWith = (
+  talks: ReadonlyMap<string, Talk> | undefined,
+  project: string,
+  entry: string | undefined,
+) =>
+  [...(talks?.get(project)?.topics.values() ?? [])].find(({ entries }) =>
+    entries.some(({ id }) => id === entry),
+  )?.d.id;
 /** A topic as a project reads it: its own whole, and of another project's what is shared with it. */
 export function topicIn(talks: ReadonlyMap<string, Talk>, project: string, id: string) {
   const own = talks.get(project)?.topics.get(id);

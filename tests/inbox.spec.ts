@@ -708,7 +708,7 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await expect(title(page)).toHaveText("Speed control");
   await openRow(page, "The case colour");
   await pane(page).getByRole("textbox").fill("Dark green is fine.");
-  await press(page, "Reply");
+  await press(page, "Answer");
   await expect(did(page)).toContainText("You replied to Builder.");
   await expect(row(page, "The case colour")).toHaveCount(0);
   await openRow(page, "from-the-train.txt");
@@ -1041,7 +1041,7 @@ test("what the owner was writing is there to copy when what it was for ends (W22
   await expect(row(page, "The case colour")).toHaveCount(0, soon);
   await expect(pane(page)).toContainText("This isn't waiting for you any more.");
   await expect(pane(page).getByRole("textbox")).toHaveValue("Dark green, but matt.");
-  await expect(pane(page).getByRole("button", { name: "Reply" })).toBeDisabled();
+  await expect(pane(page).getByRole("button", { name: "Answer" })).toBeDisabled();
 });
 
 test("the keys go on to the next one from Undo, and typing keeps the focus (W22)", async ({
@@ -1095,7 +1095,7 @@ test("what couldn't be saved says which one it was once the owner has gone on (W
   await openRow(page, "The case colour");
   await expect(answers(page)).toContainText("Shelves open from chat");
   await pane(page).getByRole("textbox").fill("Fine");
-  await press(page, "Reply");
+  await press(page, "Answer");
   await openRow(page, "Volume jumps");
   await expect(answers(page)).toContainText("The case colour");
   await press(page, "Add to backlog");

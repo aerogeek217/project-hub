@@ -5,6 +5,7 @@ import { spotOf } from "../packages/core/issueTalk";
 import {
   foldedIn,
   hearsWords,
+  leftHere,
   linesIn,
   linkedHere,
   placesOf,
@@ -236,4 +237,37 @@ test("a long topic folds its middle, but nothing that is new to the owner (B150)
   expect(folded(row().fresh)).toBe(0);
   for (let i = 7; i <= 40; i++) b.say("Builder/x", `Reply ${i}`, {}, topic);
   expect(folded(row().fresh)).toBe(20);
+});
+
+test("a topic with a reply that wasn't sent always shows, and one that left keeps its place (B150)", async () => {
+  const b = await talk();
+  const id = b.issue("Rear cover");
+  b.issue("Front cover");
+  const said = [1, 2, 3, 4, 5].map((n) => b.say("Nav/a", `Remark ${n}`));
+  b.seeAll();
+  const rows = b.rows(id);
+  const had = placesOf(rows);
+  const written = new Set([said[0] ?? ""]);
+  expect(talkList(rows, had, false)).toMatchObject({ older: 2 });
+  const list = talkList(rows, had, false, written);
+  expect(b.words(list.shown)).toEqual(["Remark 1", "Remark 3", "Remark 4", "Remark 5"]);
+  expect(list.older).toBe(1);
+  expect(leftHere(b.get(b.p), b.read(), rows, written)).toEqual([]);
+  // The coordinator puts it on the other issue, and later among the topics about the project.
+  const move = (item: string | null) =>
+    b.ask(b.p, "Nav/a", "discuss", { discussion: said[0], action: { type: "move", item } });
+  const now = () => {
+    const rows = b.rows(id);
+    const left = leftHere(b.get(b.p), b.read(), rows, written);
+    return talkList([...rows, ...left], placesOf([...rows, ...left], had), false, written).shown;
+  };
+  move("DE-2");
+  expect(now()).toMatchObject([
+    { is: "left", id: said[0], on: { title: "Front cover" } },
+    ...[{ is: "topic" }, { is: "topic" }, { is: "topic" }],
+  ]);
+  move(null);
+  expect(now()[0]).toMatchObject({ is: "left", on: undefined });
+  move("DE-1");
+  expect(now()[0]).toMatchObject({ is: "topic", id: said[0] });
 });

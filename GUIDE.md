@@ -53,7 +53,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 | **Check** | Finished work to check, or a plan before an agent starts | **Approve and close**, **Approve, close and add follow-ups…** or **Send back to fix…**. For a plan, **Approve and start work** or **Send back for changes…** |
 | **Allow** | Something an agent may only do with your yes, such as moving a folder | **Allow…**, then confirm, or **Deny…** with a comment |
 | **New** | A report, an idea, or a note someone left | See [New bugs and ideas](#new-bugs-and-ideas) |
-| **Message** | A question or an answer to you in [Messages](#messages), a question to you on an issue, or how an agent closed a topic of yours | **Reply**, or **Mark as seen** |
+| **Message** | A question or an answer to you in [Messages](#messages), a question to you on an issue, or how an agent closed a topic of yours | **Answer** or **Reply**, or **Mark as seen** |
 | **Session** | A session that waits for you | Answer it where it runs |
 | **Handoff** | Work an agent handed to a person | Open it |
 
@@ -63,7 +63,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 - **Approve and close** makes the work done. On the board it stands under **Done** for a week, and the list has it with the status **Done**. Hub never merges a pull request: when it knows of an open one, the sentence by the button says that it stays open until someone merges it. **Approve, close and add follow-ups…** also adds new issues, one per line.
 - **Send back to fix…** asks what went wrong, sends the work back and files a bug under it. The next check lists those bugs.
-- If an agent asked you something about the work, also in a message on the issue, an amber box shows the question, and you can approve once you've answered it. The same goes when you set the work to Done yourself. Under a question that Hub found in the agent's text you can also tick that it needs no answer. One in the messages you answer, or you close that topic there. The agent gets your answer either way.
+- If an agent asked you something about the work, also in a message on the issue, an amber box shows the question, and you can approve once you've answered it. The same goes when you set the work to Done yourself. Under a question that Hub found in the agent's text you can also tick that it needs no answer. One in the messages you answer, or you choose **Close topic…** there. The agent gets your answer either way.
 - If other reports were merged into the work, the check shows them, so you can try those too.
 - If other issues can't start until you answer, the line below the buttons names the one, or opens a list of them. Each is a link.
 - If the work is for a requirement, you may get one check for all of it. See [Requirements](#requirements).
@@ -330,7 +330,7 @@ An agent that comes back as a new session may have to wait up to 30 minutes befo
 
 What you have to say about an issue goes on that issue. Open it, and write in the box under **Messages**. Tick **I need an answer** if you ask something. The line below the box says who will see it, which is whoever has the issue. An agent that works on it gets your message the next time it reports how far it is.
 
-Each question or remark has its own replies, so you can see at once which ones are answered. **Answer** ends a question, and **Reply** goes on without that. If an agent asks you something there, it's in your Inbox too. Answer it in either place.
+Each question or remark has its own replies, so you can see at once which ones are answered. **Answer** ends a question, and **Reply** goes on without that. If an agent asks you something there, it's in your Inbox too. Answer it in either place, or choose **Close topic…** when it needs no answer. What you've typed and not sent is the same in all places, also after an agent moved the topic.
 
 - Closing an issue answers nothing. A question that is still open stays there for whoever did the work, and your approval waits while one is for you.
 - When issues are merged, the messages of both are on the one that stays.

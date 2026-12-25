@@ -46,7 +46,10 @@ export async function pickFor(page: Page, n: number, name: string) {
 }
 export async function send(page: Page, text: string) {
   await replyText(page).fill(text);
-  await reply(page).getByRole("button", { name: "Reply", exact: true }).click();
+  // It is called by whether it answers a question.
+  await reply(page)
+    .getByRole("button", { name: /^(Reply|Answer)$/ })
+    .click();
 }
 export async function openTopic(page: Page, says: string | RegExp) {
   await goTo(page, "Messages");

@@ -62,7 +62,7 @@ test("the owner reads a question on the issue and answers it there, and whoever 
   await expect(asked(page)).toContainText("A question from Builder.");
   await expect(asked(page)).toContainText("“Blue or green?”");
   await expect(threads(page)).not.toContainText("Waiting");
-  await question.getByRole("button", { name: "Answer", exact: true }).click();
+  await question.getByRole("button", { name: "Answer: “Blue or green?”", exact: true }).click();
   const form = question.getByRole("form", { name: "Your answer" });
   await expect(form.getByRole("textbox")).toBeFocused();
   await form.getByRole("textbox").fill("Blue, like the front.");
@@ -314,7 +314,7 @@ test("a topic that is shared says who else reads the reply (B150, PH-14)", async
   await open(page, "Rear cover");
   const topic = thread(page, "Which bus?");
   await expect(topic).toContainText("Every agent in Radio and Air data can read this.");
-  await topic.getByRole("button", { name: "Answer", exact: true }).click();
+  await topic.getByRole("button", { name: "Answer: “Which bus?”", exact: true }).click();
   await topic.getByRole("textbox").fill("The first one.");
   await topic.getByRole("button", { name: "Answer", exact: true }).click();
   await expect(topic).toContainText("Answered");

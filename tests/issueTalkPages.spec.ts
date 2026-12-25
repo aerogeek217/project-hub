@@ -269,3 +269,92 @@ test("a question that names nobody comes to the owner once they have the issue (
   await expect(thread(page, "Which hinge?").getByRole("button", { name: "Answer" })).toBeVisible();
   hub.close();
 });
+
+test("Messages says what is true when all there is stands on issues, or was read (B150, B148)", async ({
+  page,
+}) => {
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = grants;
+      hub.issue("Rear cover");
+      hub.agent("Nav", "discuss", on("RA-1", "The hinge squeaks."));
+    },
+  });
+  await goTo(page, "Messages");
+  await expect(view(page)).toContainText("No topics here", soon);
+  await expect(view(page)).toContainText(
+    "Everything your agents and you wrote so far is on an issue.",
+  );
+  await expect(view(page)).not.toContainText("Nobody has written");
+  // Something for them on an issue, which they have read since.
+  hub.agent("Nav", "discuss", on("RA-1", "The paint is here, @Owner."));
+  hub.agent("Nav", "discuss", start("How we name files", "By date.", news));
+  await open(page, "Rear cover");
+  await expect(thread(page, "The paint is here")).toBeVisible(soon);
+  await thread(page, "The paint is here").getByRole("button", { name: "Mark as seen" }).click();
+  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);
+  await goTo(page, "Messages");
+  await showWhose(page, "For you");
+  await expect(topics(page)).toHaveCount(0);
+  await expect(view(page)).toContainText("Nothing new for you here.");
+  await expect(view(page)).toContainText(
+    "You've read what was written to you. What is about an issue is on that issue.",
+  );
+  await expect(view(page)).not.toContainText("only written to each other");
+  hub.close();
+});
+
+test("a search under For you says how many more there are, also when it finds some (B150, B148)", async ({
+  page,
+}) => {
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = grants;
+      hub.issue("Rear cover");
+      hub.agent("Nav", "discuss", start("Hinges", "Which hinge, @Owner?", news));
+      hub.agent("Nav", "discuss", start("Suppliers", "The hinge maker closed.", news));
+      hub.agent("Nav", "discuss", on("RA-1", "The hinge squeaks."));
+    },
+  });
+  await goTo(page, "Messages");
+  await showWhose(page, "For you");
+  const search = view(page).getByRole("searchbox", { name: "Search messages" });
+  await search.fill("hinge");
+  await expect(topics(page)).toHaveCount(1);
+  await expect(view(page)).toContainText("2 more topics match under All topics.");
+  await view(page).getByRole("button", { name: "Show them" }).click();
+  await expect(topics(page)).toHaveCount(3);
+  await expect(view(page)).not.toContainText("under All topics");
+  await expect(search).toHaveValue("hinge");
+  hub.close();
+});
+
+test("a reply begun in Messages is still there after its topic went to an issue (B150)", async ({
+  page,
+}) => {
+  let id = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = grants;
+      hub.issue("Rear cover");
+      ({ discussion: id } = hub.agent("Nav", "discuss", start("Hinges", "Which hinge?", asks)));
+      hub.agent("Nav", "discuss", start("Paint", "Matte.", news));
+    },
+  });
+  await goTo(page, "Messages");
+  await showWhose(page, "All topics");
+  await topicRow(page, "Hinges").click();
+  await topic(page).getByRole("textbox", { name: "Your reply" }).fill("The brass one, since");
+  hub.agent("Nav", "discuss", { discussion: id, action: { type: "move", item: "RA-1" } });
+  await expect(topic(page)).toContainText("moved this to", soon);
+  await goTo(page, "Agents");
+  await goTo(page, "Messages");
+  await expect(topic(page).getByRole("textbox", { name: "Your reply" })).toHaveValue(
+    "The brass one, since",
+  );
+  await open(page, "Rear cover");
+  await expect(thread(page, "Which hinge?").getByRole("textbox")).toHaveValue(
+    "The brass one, since",
+  );
+  hub.close();
+});

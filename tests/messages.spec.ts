@@ -167,7 +167,7 @@ test("a decision for the owner is in the Inbox and in Messages, and an answer in
   hub.agent("App", "discuss", start("Which map?", "Paper?", toOwner));
   await expect(title(page)).toHaveText("Which map?", soon);
   await pane(page).getByRole("textbox").fill("Paper");
-  await bar(page).getByRole("button", { name: "Reply", exact: true }).click();
+  await bar(page).getByRole("button", { name: "Answer", exact: true }).click();
   await expect(waits(page)).toHaveText("Empty");
   await openTopic(page, /Which map/);
   await expect(topicRow(page, /Which map/)).not.toContainText("Waiting for your answer");

@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import type { Item } from "../contracts/work";
 import { type Discussion, isOver } from "./discussions";
 import { overWith, type Spot, spotOf, standsOn } from "./issueTalk";
 import { isPlan } from "./plans";
@@ -78,9 +79,26 @@ export const talkRows = (p: Project, talk: Talk | undefined, item: string): Talk
       : [],
   ),
 ];
-const asksYou = (row: TalkRow) =>
-  row.is === "topic" ? row.at.asksYou : row.request.resolution === undefined;
-const isOpen = (row: TalkRow) => (row.is === "topic" ? row.at.open : asksYou(row));
+/** A topic that left the issue while the owner was writing in it here, and where it is now. */
+export type LeftRow = { is: "left"; id: string; d: Discussion; on: Item | undefined };
+/** Those of `written` that aren't on this issue any more. */
+export const leftHere = (
+  p: Project,
+  talk: Talk | undefined,
+  rows: readonly TalkRow[],
+  written: Iterable<string>,
+): LeftRow[] =>
+  [...written].flatMap((id): LeftRow[] => {
+    const at = talk?.topics.get(id);
+    if (!at || rows.some((row) => row.id === id)) return [];
+    return [{ is: "left", id, d: at.d, on: spotOf(p, at.d)?.item }];
+  });
+type Row = TalkRow | LeftRow;
+const asksYou = (row: Row) =>
+  row.is === "topic"
+    ? row.at.asksYou
+    : row.is === "question" && row.request.resolution === undefined;
+const isOpen = (row: Row) => (row.is === "topic" ? row.at.open : asksYou(row));
 
 /** Where a row is in the list, and whether it shows before the owner asks for the older ones. */
 export type Place = { rank: number; when: string; shows: boolean };
@@ -93,15 +111,16 @@ const lastNew = 10;
  * once they are answered, and what comes in meanwhile goes to the end (W21).
  */
 export function placesOf(
-  rows: readonly TalkRow[],
+  rows: readonly Row[],
   had?: ReadonlyMap<string, Place>,
 ): ReadonlyMap<string, Place> {
-  const when = (row: TalkRow) => {
+  const when = (row: Row) => {
     if (row.is === "question") return row.request.resolution?.at ?? row.request.at;
+    if (row.is === "left") return row.d.last;
     // An open question goes by when it was asked, and the rest by when they were written in last.
     return row.at.open ? row.at.d.at : row.at.d.last;
   };
-  const news = (row: TalkRow) => row.is === "topic" && row.at.fresh.length > 0;
+  const news = (row: Row) => row.is === "topic" && row.at.fresh.length > 0;
   const rest = rows
     .filter((row) => !isOpen(row))
     .sort((a, b) => when(b).localeCompare(when(a)) || a.id.localeCompare(b.id));
@@ -119,13 +138,21 @@ export function placesOf(
     }),
   );
 }
-/** The rows in their places: those that show, and how many are left out with how many new ones. */
-export function talkList(
-  rows: readonly TalkRow[],
+/**
+ * The rows in their places: those that show, and how many are left out with how many new ones. One
+ * with a text of the owner's that was never sent, by the IDs in `unsent`, is never left out.
+ */
+export function talkList<R extends Row>(
+  rows: readonly R[],
   places: ReadonlyMap<string, Place>,
   all: boolean,
+  unsent: ReadonlySet<string> = new Set(),
 ) {
-  const at = (row: TalkRow) => places.get(row.id) ?? { rank: 3, when: "", shows: true };
+  const place = (row: Row) => places.get(row.id) ?? { rank: 3, when: "", shows: true };
+  const at = (row: Row) => {
+    const { shows, ...where } = place(row);
+    return { ...where, shows: shows || unsent.has(row.id) };
+  };
   const sorted = [...rows].sort((a, b) => {
     const [x, y] = [at(a), at(b)];
     return x.rank - y.rank || x.when.localeCompare(y.when) || a.id.localeCompare(b.id);

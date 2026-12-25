@@ -21,8 +21,9 @@ import {
 } from "../../packages/core/topics";
 import { useAnswerDesk } from "./Answers";
 import { demo, discuss } from "./catalog";
-import { refusalWords } from "./DiscussionForm";
+import { refusalWords, typedText } from "./DiscussionForm";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
+import { replyIn } from "./ownReply";
 import { useHere } from "./Requirements";
 import { Said } from "./Said";
 import type { Page } from "./Shell";
@@ -121,8 +122,9 @@ export function Messages(props: MessagesProps) {
     const back = page.chosen !== undefined;
     const others = back && page.chosen !== chosenIds;
     const left = others && row && choice.size && !row.projects.some((id) => choice.has(id));
-    // One on an issue that they have read by then isn't among these topics any more.
-    const over = back && row && !row.listed && !page.words;
+    // One on an issue that they have read by then isn't among these topics any more, unless they
+    // have a reply in it that wasn't sent.
+    const over = back && row && !row.listed && !page.words && !typedText(replyIn(row.id));
     return left || over ? undefined : page.id;
   });
   const [came] = useState<TopicFilter>({
@@ -311,11 +313,14 @@ export function Messages(props: MessagesProps) {
   const news = newsIn(chosen);
   /** Agents wrote something new where the owner has no part, which "For you" leaves out. */
   const newElsewhere = chosen.some((row) => row.listed && !row.yours && row.fresh > 0);
-  /** What matches among everything, when nothing of the owner's does. */
-  const beyond = useMemo(
-    () => (whose === "you" && !found.length ? findTopics(chosen, asked).length : 0),
-    [whose, found, chosen, asked],
-  );
+  /** How many more match among all topics, while For you is chosen. */
+  const beyond = useMemo(() => {
+    if (whose !== "you" || !filtered) return 0;
+    const had = new Set(found);
+    return findTopics(chosen, asked).filter((row) => !had.has(row)).length;
+  }, [whose, filtered, found, chosen, asked]);
+  /** They took part on some issue, and have read what is there. */
+  const readOnIssues = chosen.some((row) => row.yours && !row.listed);
   const unreadable = topics.failed && !topics.rows.length;
   const can = demo || !!window.portfolio?.discuss;
   const startNew = () => openRow(newTopic, true);
@@ -348,6 +353,10 @@ export function Messages(props: MessagesProps) {
     return { ...row, onClick };
   };
 
+  const empty = emptyWords({
+    ...{ elsewhere: topics.rows.length > 0, onIssues: chosen.length > 0, of: page.of },
+    some: choice.size > 0,
+  });
   const list = showsList && (
     <div className="ip-list">
       <div className="ip-list-head">
@@ -483,7 +492,9 @@ export function Messages(props: MessagesProps) {
         {!listed.length && among.length > 0 && (
           <p className="talk-none">
             {!filtered
-              ? "Nobody has written to you here yet."
+              ? readOnIssues
+                ? "Nothing new for you here."
+                : "Nobody has written to you here yet."
               : beyond
                 ? `Nothing for you matches. ${beyondWords(beyond)}`
                 : "No topics match."}{" "}
@@ -496,8 +507,16 @@ export function Messages(props: MessagesProps) {
             </button>
           </p>
         )}
+        {listed.length > 0 && beyond > 0 && (
+          <p className="talk-none">
+            {beyond} more {beyond === 1 ? "topic matches" : "topics match"} under All topics.{" "}
+            <button type="button" className="text-link" onClick={showBeyond}>
+              {showWords(beyond)}
+            </button>
+          </p>
+        )}
         {narrow && !among.length && !topics.loading && !topics.failed && (
-          <p className="talk-none">{emptyWords(topics.rows.length > 0, page.of)}</p>
+          <p className="talk-none">{empty}</p>
         )}
         {can && !topics.loading && !unreadable && projects.length > 0 && !filter.words.trim() && (
           <p className="talk-none">{elsewhereWords}</p>
@@ -633,7 +652,9 @@ export function Messages(props: MessagesProps) {
             </h2>
             <p>
               {!filtered
-                ? "So far your agents have only written to each other."
+                ? readOnIssues
+                  ? "You've read what was written to you. What is about an issue is on that issue."
+                  : "So far your agents have only written to each other."
                 : beyond
                   ? beyondWords(beyond)
                   : "Nothing fits both what you searched for and what you chose on the left."}
@@ -658,14 +679,16 @@ export function Messages(props: MessagesProps) {
               ? "Hub couldn't read your messages"
               : here
                 ? "Hub can't find this topic"
-                : "No messages yet"}
+                : chosen.length
+                  ? "No topics here"
+                  : "No messages yet"}
           </h2>
           <p role={unreadable ? "alert" : undefined}>
             {unreadable
               ? "Nothing is lost. They show up here once Hub can read them again."
               : here
                 ? "Its project may have been deleted, or Hub couldn't read it just now."
-                : emptyWords(topics.rows.length > 0, page.of)}
+                : empty}
           </p>
           {(here || unreadable) && (
             <div className="actions">
@@ -734,11 +757,27 @@ function forThemThere(n: number, of: number, waits: boolean) {
   if (of === 1) return `, which ${one}`;
   return `, and ${n === of ? `all of them ${more}` : n === 1 ? `one of them ${one}` : `${n} of them ${more}`}`;
 }
-function emptyWords(elsewhere: boolean, of: string | undefined) {
+function emptyWords({
+  elsewhere,
+  onIssues,
+  of,
+  some,
+}: {
+  /** There are messages in other projects. */
+  elsewhere: boolean;
+  /** There are messages here, and all of them are on issues. */
+  onIssues: boolean;
+  /** The one project this is about. */
+  of: string | undefined;
+  /** Only some projects are chosen. */
+  some: boolean;
+}) {
+  const where = of ? "in this project" : some ? "in the projects you've chosen" : "so far";
+  if (onIssues) return `Everything your agents and you wrote ${where} is on an issue.`;
   if (demo)
     return "There are no messages in this demo. In the desktop app, what your agents write to each other and to you shows up here.";
   return elsewhere
-    ? `Nobody has written anything in ${of ? "this project yet" : "the projects you've chosen"}.`
+    ? `Nobody has written anything ${where}${of ? " yet" : ""}.`
     : "When your agents write to each other or to you, you'll read it here. You can start a topic yourself, too.";
 }
 

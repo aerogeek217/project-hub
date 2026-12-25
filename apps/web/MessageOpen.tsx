@@ -16,16 +16,9 @@ import { asksIn, replyNext } from "../../packages/core/whatNext";
 import { InBar } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
 import { discuss } from "./catalog";
-import {
-  isKept,
-  moreWords,
-  type Refused,
-  refusals,
-  text,
-  useKept,
-  WriteForm,
-} from "./DiscussionForm";
-import { Name, replyTo, Title, useIsHere } from "./InboxPanes";
+import { moreWords, type Refused, refusals, text, WriteForm } from "./DiscussionForm";
+import { Name, Title, useIsHere } from "./InboxPanes";
+import { readNow, useOwnReply } from "./ownReply";
 import { firstClick } from "./press";
 import { PlainText } from "./Requests";
 import { outcomeName } from "./TopicForms";
@@ -162,12 +155,12 @@ export function MessageOpen({
   /** When the row is about either, where it stands among the messages. */
   const stands = closed ?? undone?.ended;
   const asks = asksIn(event);
-  const [answers, setAnswers] = useKept(`message:${event}:answers`, true);
+  // The same reply as on the issue and in Messages, whichever they began it in (B150).
+  const own = useOwnReply(thread ?? undefined, id, asks, to);
+  const { begun, setBegun } = own;
+  const says = asks && own.answers ? "Answer" : "Reply";
   const [error, setError] = useState("");
-  /** How far they had read when they began to type. */
-  const begunAs = `${replyTo(event)}:read`;
-  const [begun, setBegun] = useKept<number | undefined>(begunAs, undefined);
-  const from = begun ?? to;
+  const from = begun?.revision ?? to;
   const news = thread ? wroteSince(thread, from).messages : [];
   const list = useRef<HTMLOListElement>(null);
   /** A message to bring into sight, once it is there. */
@@ -183,7 +176,7 @@ export function MessageOpen({
   }, [aim]);
   /** The owner has it before them now, so what they send next goes by it. */
   const caughtUp = (d: Discussion, first: Message | undefined) => {
-    if (begun !== undefined) setBegun(d.revision);
+    if (begun) setBegun(readNow(d));
     setTo(d.revision);
     if (first) setAim({ message: first.id });
   };
@@ -192,7 +185,13 @@ export function MessageOpen({
     const { messages, outcome } = wroteSince(d, from);
     if (!messages.length && !outcome) return undefined;
     caughtUp(d, messages[0]);
-    return { reason: "changed", why: moreWords(messages.map((m) => nameIn(m.by))) };
+    return {
+      reason: "changed",
+      why: moreWords(
+        messages.map((m) => nameIn(m.by)),
+        says,
+      ),
+    };
   };
   // A reply that others can read is written where Hub says who they are.
   const wide = !!thread && (thread.shares.some((s) => !s.ended) || !!thread.guest);
@@ -280,8 +279,6 @@ export function MessageOpen({
     if (!here.current) answersDesk.tell({ about: waiting.subject, text: why, projectId });
     return { reason: result.reason, why };
   };
-  /** What each reply went by when it was first sent, so that sending it again is the same write. */
-  const sent = useRef<{ requestId: string; seen: number }>(undefined);
   const field = useRef<HTMLTextAreaElement>(null);
   const button = (
     <button type="button" className="soft" onClick={open}>
@@ -334,26 +331,25 @@ export function MessageOpen({
           <>
             <WriteForm
               label="Reply"
-              button="Reply"
-              draft={replyTo(event)}
-              typed={() => {
-                if (!isKept(begunAs)) setBegun(to);
-              }}
+              button={says}
+              draft={own.name}
+              typed={own.typed}
               save={async (data, requestId) => {
-                const again = sent.current?.requestId === requestId ? sent.current : undefined;
-                const news = again ? undefined : waits(thread);
-                if (news) return news;
-                const { seen } = again ?? { seen: thread.revision };
-                sent.current = { requestId, seen };
-                const refused = await write(requestId, {
-                  ...{ type: "reply", seen, body: text(data, "body") },
-                  to: stands || message === id ? null : message,
-                  ...(asks && answers ? { answer: true } : {}),
-                });
-                // Without an answer it may have been saved, so it stays as it was sent.
-                if (refused?.reason !== "storage") sent.current = undefined;
+                const stop = own.waits(requestId, says);
+                if (stop) {
+                  caughtUp(thread, stop.first);
+                  return stop.why;
+                }
+                const at = stands || message === id ? null : message;
+                const { seen, to } = own.goesBy(requestId, at);
+                const refused = own.settled(
+                  await write(requestId, {
+                    ...{ type: "reply", seen, to, body: text(data, "body") },
+                    ...(says === "Answer" ? { answer: true } : {}),
+                  }),
+                );
                 if (refused) return refused;
-                if (asks && !answers)
+                if (asks && says === "Reply")
                   stays(`You replied to ${who}. The question is still waiting for your answer.`);
                 else {
                   void goOn();
@@ -367,7 +363,7 @@ export function MessageOpen({
                 {news.length > 0 && (
                   <>
                     <bdi>{nameList([...new Set(news.map((m) => nameIn(m.by)))], 2)}</bdi> wrote more
-                    {begun !== undefined && " while you were writing"}.{" "}
+                    {begun && " while you were writing"}.{" "}
                     <button
                       type="button"
                       className="text-link"
@@ -399,8 +395,8 @@ export function MessageOpen({
                 <label className="ip-check">
                   <input
                     type="checkbox"
-                    checked={answers}
-                    onChange={(e) => setAnswers(e.target.checked)}
+                    checked={own.answers}
+                    onChange={(e) => own.setAnswers(e.target.checked)}
                   />
                   This answers the question
                 </label>

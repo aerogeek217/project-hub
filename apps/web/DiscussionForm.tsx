@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -50,8 +51,13 @@ const kept = new Map<string, unknown>();
 type Sending = { busy: boolean; error: string; turn: number };
 const idle: Sending = { busy: false, error: "", turn: 0 };
 const sends = new Map<string, Sending>();
-/** The forms that are on the page. */
-const shown = new Set<string>();
+/** The forms that are on the page, and in how many places: a topic can be open here and on its issue. */
+const shown = new Map<string, number>();
+const show = (name: string, by: 1 | -1) => {
+  const n = (shown.get(name) ?? 0) + by;
+  if (n) shown.set(name, n);
+  else shown.delete(name);
+};
 const hearers = new Set<() => void>();
 const hear = (tell: () => void) => {
   hearers.add(tell);
@@ -97,6 +103,38 @@ export const typedText = (form: string) =>
   ((kept.get(form) as Partial<Draft> | undefined)?.fields ?? [])
     .flatMap(([name, value]) => (name === "body" ? value.trim() || [] : []))
     .join("");
+/** Which of these forms have text in them that was never sent. */
+export function useTyped(forms: readonly string[]): ReadonlySet<string> {
+  const all = useSyncExternalStore(hear, () => forms.filter((one) => typedText(one)).join("\n"));
+  return useMemo(() => new Set(all ? all.split("\n") : []), [all]);
+}
+/**
+ * Puts what was typed in one form into another, with what goes with it. Where that has a text of its
+ * own both stay, one below the other. A form whose text is on its way keeps it until Hub answers.
+ */
+export function takeAlong(from: string, to: string) {
+  const text = typedText(from);
+  if (!text || sends.get(from)?.busy) return;
+  const has = typedText(to);
+  const [one, other] = [kept.get(from), kept.get(to)] as (Draft | undefined)[];
+  if (!one) return;
+  const beside = [...kept].flatMap(([key, value]): [string, unknown][] =>
+    key.startsWith(`${from}:`) ? [[key.slice(from.length), value]] : [],
+  );
+  const body = (draft: Draft, next: string): Draft => ({
+    ...draft,
+    fields: draft.fields.map(([name, value]) => [name, name === "body" ? next : value]),
+  });
+  forget(from);
+  kept.set(to, other && has ? body(other, `${has}\n\n${text}`) : one);
+  if (!has) sends.delete(to);
+  for (const [key, value] of beside)
+    if (!has || !kept.has(`${to}${key}`)) kept.set(`${to}${key}`, value);
+  changed();
+}
+/** The forms with a text that was never sent, whose name fits. */
+export const typedIn = (fits: (form: string) => boolean) =>
+  [...kept.keys()].filter((form) => fits(form) && typedText(form));
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 /** Every field with its value. A box without its tick is one too, since the owner may have taken it off. */
 const fieldsIn = (form: HTMLFormElement): Fields =>
@@ -187,17 +225,28 @@ export function WriteForm({
   const form = useRef<HTMLFormElement>(null);
   const fresh = useRef<string>(crypto.randomUUID());
   const was = () => kept.get(name) as Draft | undefined;
+  /** What was typed here last, so that only what is typed in another place is put in. */
+  const mine = useRef<Draft>(undefined);
   const keep = () => {
     if (!form.current) return;
-    kept.set(name, {
+    mine.current = {
       requestId: was()?.requestId ?? fresh.current,
       fields: fieldsIn(form.current),
-    } satisfies Draft);
+    };
+    kept.set(name, mine.current);
+    changed();
   };
+  const typedNow = useSyncExternalStore(hear, was);
+  useLayoutEffect(() => {
+    if (!form.current || typedNow === mine.current) return;
+    mine.current = typedNow;
+    if (typedNow) fill(form.current, typedNow.fields);
+    else form.current.reset();
+  }, [typedNow]);
   useEffect(() => {
-    shown.add(name);
+    show(name, 1);
     return () => {
-      shown.delete(name);
+      show(name, -1);
       if (!draft) forget(name);
     };
   }, [name, draft]);

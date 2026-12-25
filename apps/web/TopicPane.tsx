@@ -1,14 +1,5 @@
 import { ArrowDown, ArrowLeft, ArrowUp, Ellipsis, X } from "lucide-react";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Told } from "../../packages/contracts/crew";
 import {
@@ -20,7 +11,6 @@ import { saidBy } from "../../packages/core/crew";
 import { deliveries } from "../../packages/core/discussionInbox";
 import {
   type Discussion,
-  fold,
   isOver,
   type Message,
   messageLink,
@@ -54,7 +44,6 @@ import { discuss, load } from "./catalog";
 import { copyText } from "./copy";
 import {
   isKept,
-  moreWords,
   type Refused,
   refusals,
   refusalWords,
@@ -62,6 +51,7 @@ import {
   useKept,
   WriteForm,
 } from "./DiscussionForm";
+import { readNow, useOwnReply } from "./ownReply";
 import { firstClick } from "./press";
 import { useHere } from "./Requirements";
 import { ProjectDot } from "./TopBar";
@@ -100,13 +90,6 @@ import { accessOf, type Grant, type TopicNote, type Topics } from "./useTopics";
 
 /** What in a form can be typed in or chosen. */
 const fields = "input,select,textarea";
-/** Where the unsent reply to a topic is kept. */
-const replyIn = (topic: string) => `${topic}:reply`;
-const readNow = (d: Discussion): HasRead => ({
-  revision: d.revision,
-  outcome: d.resolution?.id ?? null,
-  readers: sharedWith(d).map((s) => `${s.project}/${fold(s.name ?? "")}`),
-});
 /** What a write goes by: all of it when nothing new is there to read, else what was read. */
 function goesBy(d: Discussion, read: HasRead): HasRead {
   const { messages, outcome } = wroteSince(d, read.revision);
@@ -312,12 +295,10 @@ export function TopicPane({
     into.current = true;
     setPanel(next);
   };
-  /** The message a reply answers. Null is the topic as a whole. */
-  const [toId, setToId] = useKept<string | null>(`${replyIn(d.id)}:to`, null);
-  const to = d.messages.find((m) => m.id === toId && m.id !== d.id);
-  /** Who could read the reply when it was begun. */
-  const begunAs = `${replyIn(d.id)}:read`;
-  const [begun, setBegun] = useKept<HasRead | undefined>(begunAs, undefined);
+  // What was put to the owner is answered by them, unless they say that they only ask back.
+  const asksYou = d.to?.kind === "Owner" && d.state === "open" && !d.answered;
+  const own = useOwnReply(d, d.id, asksYou);
+  const { begun, setBegun } = own;
   /** What each request was first sent with, so sending it again is the same write. */
   const sent = useRef<{ requestId: string; read: HasRead } | null>(null);
   /** Rises when a refusal showed the owner what is new. */
@@ -384,16 +365,9 @@ export function TopicPane({
     const again = sent.current?.requestId === requestId ? sent.current : null;
     const now = again ?? { requestId, read: goesBy(d, had) };
     const action = typeof make === "function" ? make(now.read) : make;
-    const says = action.type === "reply" || action.type === "reopen";
-    if (says && readNow(d).readers.some((who) => !had.readers.includes(who))) {
+    if (action.type === "reopen" && readNow(d).readers.some((who) => !had.readers.includes(who))) {
       setCaughtUp((n) => n + 1);
       return wider;
-    }
-    // Something came since they began to write, so it is read before an answer goes out (B141).
-    const news = action.type === "reply" && !again ? wroteSince(d, now.read.revision) : undefined;
-    if (news?.messages.length || news?.outcome) {
-      setCaughtUp((n) => n + 1);
-      return { reason: "changed", why: moreWords(news.messages.map((m) => nameIn(m.by))) };
     }
     sent.current = now;
     const { item, from } = more;
@@ -504,7 +478,7 @@ export function TopicPane({
     },
     reply: (m) => {
       setPanel(undefined);
-      setToId(m.id === d.id ? null : m.id);
+      own.setTo(m.id === d.id ? undefined : m.id);
       toReply.current = true;
       again((n) => n + 1);
     },
@@ -608,6 +582,9 @@ export function TopicPane({
     );
   };
   const stands = on ? standsHere(d, on.spot) : standsWords(d);
+  // On an issue the first answer ends it, so a later reply isn't another one (B150).
+  const canAnswer = asks && !(on && isOver(d));
+  const says = canAnswer && own.answers ? "Answer" : "Reply";
   /** The one issue it is about, where it says so in its words or by its link. */
   const only = () => {
     const linked = d.items.flatMap((i) => (i.project ? [] : i.id));
@@ -777,42 +754,71 @@ export function TopicPane({
               {panel === "share" && <ShareForm {...forms} projects={others} stop={stop} />}
             </div>
           ) : (
-            <ReplyForm
-              {...{ d, to, show }}
-              // On an issue the first answer ends it, so a later reply isn't another one (B150).
-              asks={asks && !(on && isOver(d))}
-              field={`${base}-reply`}
-              everyone={() => {
-                setToId(null);
-                document.getElementById(`${base}-reply`)?.focus();
-              }}
-              typed={() => {
-                if (!isKept(begunAs)) setBegun(readNow(asIs.current));
-              }}
+            <WriteForm
+              label="Reply"
+              button={says}
+              draft={own.name}
+              typed={own.typed}
               missed={missed("reply")}
               save={async (data, requestId) => {
-                const refused = await submit(
-                  ({ revision }) => ({
-                    type: "reply",
-                    seen: revision,
-                    body: text(data, "body"),
-                    to: to?.id ?? null,
-                    ...(data.get("answer") ? { answer: true } : {}),
-                    ...known,
-                  }),
-                  begun ?? readNow(d),
-                  requestId,
-                );
+                const stop = own.waits(requestId, says);
+                if (stop) {
+                  setCaughtUp((n) => n + 1);
+                  return stop.why;
+                }
+                const { seen, to } = own.goesBy(requestId, own.to?.id ?? null);
+                const action = {
+                  ...{ type: "reply" as const, seen, to, body: text(data, "body") },
+                  ...(says === "Answer" ? { answer: true as const } : {}),
+                  ...known,
+                };
+                const refused = own.settled(await write({ requestId, discussion: d.id, action }));
                 if (!refused) setSaid({ text: "" });
+                else if (refused.reason !== "storage") setCaughtUp((n) => n + 1);
                 return refused;
               }}
             >
-              {toSee && (
-                <button type="button" className="soft" onClick={firstClick(() => seenIt(toSee))}>
-                  Mark as seen
-                </button>
+              <ToMessage
+                to={own.to}
+                show={show}
+                everyone={() => {
+                  own.setTo(undefined);
+                  document.getElementById(`${base}-reply`)?.focus();
+                }}
+              />
+              <textarea
+                id={`${base}-reply`}
+                aria-label={own.to ? `Your reply to ${writerOf(own.to)}` : "Your reply"}
+                name="body"
+                rows={2}
+                required
+                placeholder="Write a reply"
+                maxLength={discussionLimits.body}
+              />
+              {(canAnswer || toSee) && (
+                <div className="talk-options">
+                  {canAnswer && (
+                    <label className="ip-check">
+                      <input
+                        type="checkbox"
+                        checked={own.answers}
+                        onChange={(e) => own.setAnswers(e.target.checked)}
+                      />
+                      {d.kind === "decision" ? "This is my decision" : "This answers the question"}
+                    </label>
+                  )}
+                  {toSee && (
+                    <button
+                      type="button"
+                      className="soft"
+                      onClick={firstClick(() => seenIt(toSee))}
+                    >
+                      Mark as seen
+                    </button>
+                  )}
+                </div>
               )}
-            </ReplyForm>
+            </WriteForm>
           )}
         </div>
       </div>
@@ -820,70 +826,32 @@ export function TopicPane({
   );
 }
 
-function ReplyForm({
-  d,
+const writerOf = (m: Message) => (m.by.kind === "Owner" ? "your own message" : nameIn(m.by));
+/** The message a reply is for, where it isn't for the topic as a whole. */
+export function ToMessage({
   to,
-  asks,
-  field,
-  everyone,
   show,
-  typed,
-  missed,
-  save,
-  children,
+  everyone,
 }: {
-  d: Discussion;
   to: Message | undefined;
-  asks: boolean;
-  field: string;
-  everyone: () => void;
   show: (id: string) => void;
-  typed: () => void;
-  missed: (refused: Refused) => void;
-  save: Parameters<typeof WriteForm>[0]["save"];
-  children: ReactNode;
+  everyone: () => void;
 }) {
-  // What was put to the owner is answered by them, unless they say that they only ask back.
-  const forMe = d.to?.kind === "Owner" && d.state === "open" && !d.answered;
-  const whom = to && (to.by.kind === "Owner" ? "your own message" : nameIn(to.by));
+  if (!to) return null;
   return (
-    <WriteForm label="Reply" button="Reply" draft={replyIn(d.id)} {...{ typed, missed, save }}>
-      {to && (
-        <p className="talk-answers">
-          <button type="button" className="text-link" onClick={() => show(to.id)}>
-            To {whom}: <bdi>{quoted(to.body, 80)}</bdi>
-          </button>
-          <button
-            type="button"
-            className="talk-dots"
-            aria-label="Reply to everyone instead"
-            title="Reply to everyone instead"
-            onClick={everyone}
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
-        </p>
-      )}
-      <textarea
-        id={field}
-        aria-label={whom ? `Your reply to ${whom}` : "Your reply"}
-        name="body"
-        rows={2}
-        required
-        placeholder="Write a reply"
-        maxLength={discussionLimits.body}
-      />
-      {(asks || children) && (
-        <div className="talk-options">
-          {asks && (
-            <label className="ip-check">
-              <input type="checkbox" name="answer" defaultChecked={forMe} />
-              {d.kind === "decision" ? "This is my decision" : "This answers the question"}
-            </label>
-          )}
-          {children}
-        </div>
-      )}
-    </WriteForm>
+    <p className="talk-answers">
+      <button type="button" className="text-link" onClick={() => show(to.id)}>
+        To {writerOf(to)}: <bdi>{quoted(to.body, 80)}</bdi>
+      </button>
+      <button
+        type="button"
+        className="talk-dots"
+        aria-label="Reply to everyone instead"
+        title="Reply to everyone instead"
+        onClick={everyone}
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
+    </p>
   );
 }
