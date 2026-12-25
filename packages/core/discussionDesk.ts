@@ -13,6 +13,7 @@ import { type DiscussionShelf, dealtWith, readable } from "./discussionReading";
 import { DiscussionError, reopeningsIn, voiceName, whoFrom } from "./discussions";
 import type { Thread } from "./discussionTools";
 import { Conflict, clip } from "./index";
+import { spotOf } from "./issueTalk";
 import { agentName } from "./requests";
 import { WorkError } from "./work";
 
@@ -111,8 +112,16 @@ function aboutOf({ kind, message, resolution, discussion }: Notice) {
   if (message) return { id: message.id, text: message.body };
   return { id: resolution?.id ?? discussion.id, text: resolution?.text ?? "" };
 }
-/** What waits in the discussions of a project, for as long as nothing changes in them. */
-type Waits = { of: string[]; talked: string; rows: (Omit<Row, "who"> & { by: Voice })[] };
+/**
+ * What waits in the discussions of a project, for as long as nothing changes in them. Where some of
+ * them are on issues, what becomes of those counts too, so `revision` is the project's (B150).
+ */
+type Waits = {
+  of: string[];
+  talked: string;
+  revision?: number | undefined;
+  rows: (Omit<Row, "who"> & { by: Voice })[];
+};
 type Row = DiscussionsWaiting[number];
 const known = new WeakMap<DiscussionStore, Map<string, Waits>>();
 function waitsIn(store: DiscussionStore, projectId: string): Waits {
@@ -125,10 +134,17 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
   const kept = keptFor(store, projectId, threads);
   if (!kept) return { of, talked, rows: [] };
   const all = threads.map((t) => t.d);
-  const rows = notices(all, owner, namesIn(all), kept)
+  const p = all.some((d) => d.about) ? store.get(projectId) : undefined;
+  const spot = (d: Thread["d"]) => p && spotOf(p, d);
+  const onIssue = (d: Thread["d"]) => {
+    const id = spot(d)?.item.id;
+    return id ? { item: id } : {};
+  };
+  const rows = notices(all, owner, namesIn(all), { ...kept, spot })
     .filter((n) => n.state === "waiting")
     .map((n) => ({
       projectId,
+      ...onIssue(n.discussion),
       event: n.event,
       discussion: n.discussion.id,
       message: aboutOf(n).id,
@@ -137,7 +153,7 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
       by: n.by,
       since: n.at,
     }));
-  return { of, talked, rows };
+  return { of, talked, revision: p?.revision, rows };
 }
 /**
  * What waits on the owner in discussions: questions and decisions put to them, mentions, answers
@@ -161,7 +177,10 @@ export function waitingForOwner(
   return [...projects]
     .flatMap((projectId) => {
       const last = had.get(projectId);
-      const same = last && store.talked?.(last.of) === last.talked;
+      const same =
+        last &&
+        store.talked?.(last.of) === last.talked &&
+        (last.revision === undefined || store.get(projectId)?.revision === last.revision);
       const waits = same ? last : waitsIn(store, projectId);
       had.set(projectId, waits);
       return waits.rows.map(({ by, since, ...row }) => ({

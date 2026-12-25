@@ -169,6 +169,8 @@ export const discussionsWaiting = z
     /** The message it is about, or what closed or reopened a question of the owner's (B148). */
     message: id,
     subject: z.string(),
+    /** The issue it stands on, by ID, where the owner reads and answers it (B150). */
+    item: id.optional(),
     /** What was asked or answered, as one line. */
     line: z.string(),
     who: z.string(),

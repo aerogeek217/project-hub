@@ -12,6 +12,7 @@ import {
   sharedWith,
 } from "./discussions";
 import { brief, clip } from "./index";
+import { overWith, putTo, spotOf, standsOn } from "./issueTalk";
 import { formatKey, itemNumbers } from "./keys";
 import { workspace } from "./work";
 
@@ -115,6 +116,13 @@ const itemKey = (p: Project, id: string) => ({
   id,
   key: formatKey(p.key, itemNumbers(p).get(id), id),
 });
+/** The issue a discussion shows on now, for its own project (B150, ADR 0079). */
+const onIssue = (p: Project, d: Discussion) => {
+  const spot = spotOf(p, d);
+  return spot ? { on: itemKey(p, spot.item.id) } : {};
+};
+/** The work it is linked to besides. */
+const linkedWork = (d: Discussion) => d.items.filter((i) => i.project || i.id !== d.about);
 /**
  * An outcome in a list: its text is cut like a note. The one that stands is given whole when its
  * discussion is read, and an earlier one when its `link` is.
@@ -175,7 +183,8 @@ function row(p: Project, t: Thread, named: Named, view: ReaderView, place: Place
     messages: d.messages.length,
     unread: view.unread(d),
     ...(view.watch(d.id) ? { watch: view.watch(d.id) } : {}),
-    items: d.items.map((i) => itemKey(p, i.id)),
+    ...onIssue(p, d),
+    items: linkedWork(d).map((i) => itemKey(p, i.id)),
     resolution: d.resolution && outcome(d, d.resolution, named, listText),
     ...audience(t, place),
   };
@@ -183,10 +192,12 @@ function row(p: Project, t: Thread, named: Named, view: ReaderView, place: Place
 const isTo = (d: Discussion, name: string) =>
   !!d.to && fold(d.to.kind === "Owner" ? "owner" : d.to.name) === fold(name);
 /** Open, unanswered, and for this reader to answer: put to its name, or to nobody in particular. */
-function waitsFor(d: Discussion, reader: Reader) {
-  if (d.state !== "open" || d.answered) return false;
+function waitsFor(p: Project, d: Discussion, reader: Reader) {
+  const spot = spotOf(p, d);
+  if (d.state !== "open" || d.answered || overWith(d, spot)) return false;
   if (d.by.kind === "Agent" && d.by.grant === reader.grant) return false;
-  return !d.to || (d.to.kind === "Agent" && isTo(d, reader.name));
+  const to = putTo(d, spot);
+  return !to || (to.kind === "Agent" && fold(to.name) === fold(reader.name));
 }
 /** The discussions that match a query, the last written to first. */
 export function listDiscussions(
@@ -199,6 +210,8 @@ export function listDiscussions(
 ) {
   const { text, show, kind, item, to, waiting, offset = 0 } = query;
   const read = new Map(all.map((t) => [t.d.id, t]));
+  // What is about merged work or a step stands on another issue, and is found from either.
+  const home = item && standsOn(p, item)?.id;
   // Only what the reader can read is searched and counted.
   const found = findDiscussions(
     all.map((t) => t.d),
@@ -209,9 +222,9 @@ export function listDiscussions(
     },
   ).filter(
     ({ discussion: d }) =>
-      (!item || d.items.some((i) => i.id === item)) &&
+      (!item || d.items.some((i) => i.id === item) || (!!home && spotOf(p, d)?.item.id === home)) &&
       (!to || isTo(d, to)) &&
-      (!waiting || waitsFor(d, reader)),
+      (!waiting || waitsFor(p, d, reader)),
   );
   const page = found.slice(offset, offset + listPage);
   return {
@@ -301,6 +314,7 @@ export function noticeRow(
     ...feed,
     discussion: d.id,
     subject: d.subject,
+    ...onIssue(p, d),
     link: messageLink(d.id, link),
     ...(m ? { message: { id: m.id, number: m.number } } : {}),
     by: by(n.by),
@@ -308,7 +322,7 @@ export function noticeRow(
     to: n.to,
     ...(had ? {} : text),
     ...reopened,
-    ...(d.items.length ? { items: d.items.map((i) => itemKey(p, i.id)) } : {}),
+    ...(linkedWork(d).length ? { items: linkedWork(d).map((i) => itemKey(p, i.id)) } : {}),
     ...(more.delivery ? { delivery: more.delivery } : {}),
     ...audience(t, place),
     given: given?.at ?? null,
@@ -442,7 +456,7 @@ export function wholeDiscussion(
       ...delivered(view.delivery(d, m), place),
     })),
     nextFrom: next?.number ?? null,
-    items: d.items.map((i) => ({
+    items: linkedWork(d).map((i) => ({
       ...itemKey(p, i.id),
       title: items.get(i.id)?.title ?? null,
       created: i.created,
@@ -482,7 +496,7 @@ export function changedDiscussions(
     const what = () => {
       switch (e.type) {
         case "start":
-          return { number: 1, kind: e.kind, to: e.to, ...short(e.body) };
+          return { number: 1, kind: e.kind, to: e.to, ...onIssue(p, d), ...short(e.body) };
         case "reply":
           return {
             number: number(e.id),
@@ -507,7 +521,8 @@ export function changedDiscussions(
         case "followUp":
           return { item: itemKey(p, e.item) };
         case "move":
-          return { on: e.item && itemKey(p, e.item) };
+          // Where it was put. It can stand elsewhere by now.
+          return { on: e.item && itemKey(p, standsOn(p, e.item)?.id ?? e.item) };
         case "share":
         case "unshare": {
           const s = d.shares.find((x) => x.id === (e.type === "share" ? e.id : e.share));
@@ -543,10 +558,12 @@ export function changedDiscussions(
 }
 /**
  * What a write leaves, without the discussion's revision or a cursor: someone
- * else may have written just before, and the writer has not read that.
+ * else may have written just before, and the writer has not read that. On an
+ * issue it says which, and at the start who hears of it (B150).
  */
-export function afterWrite(t: Thread, entry: DiscussionEntry, place: Place) {
+export function afterWrite(p: Project, t: Thread, entry: DiscussionEntry, place: Place) {
   const { d } = t;
+  const spot = spotOf(p, d);
   const message = d.messages.find((m) => m.id === entry.id);
   return {
     discussion: d.id,
@@ -555,8 +572,73 @@ export function afterWrite(t: Thread, entry: DiscussionEntry, place: Place) {
           message: { id: message.id, number: message.number, link: messageLink(d.id, message.id) },
         }
       : {}),
+    ...onIssue(p, d),
+    ...(entry.type === "move" && !spot ? { on: null } : {}),
+    ...(entry.type === "start" && spot ? { to: putTo(d, spot) } : {}),
     state: d.state,
     answered: d.answered,
     ...audience(t, place),
+  };
+}
+/** So much of a message is shown with its issue, and so many of them (B150). */
+export const talkText = 300;
+const [talkOpen, talkLatest, askedText] = [5, 3, 120];
+/** The questions that are still open in some topics, the first one asked first. */
+export const openIn = (p: Project, threads: readonly Thread[]) =>
+  threads
+    .filter(({ d }) => d.kind !== "update" && d.state === "open" && !d.answered)
+    .filter(({ d }) => !overWith(d, spotOf(p, d)))
+    .sort((a, b) => a.d.at.localeCompare(b.d.at) || a.d.id.localeCompare(b.d.id));
+/** The start of a message on an issue, with the way to all of it. */
+function line(t: Thread, m: Message, reader: Reader, place: Place, max: number) {
+  const { kind, name, ...rest } = writers(t, reader, place)(m.by);
+  return {
+    discussion: t.d.id,
+    link: messageLink(t.d.id, m.id),
+    by: { kind, name, ...("you" in rest ? { you: true as const } : {}) },
+    at: m.at,
+    ...startOf(m.body, max),
+  };
+}
+const openLine = (p: Project, t: Thread, reader: Reader, place: Place, max: number) => {
+  const [m] = t.d.messages;
+  if (!m) return [];
+  return [{ ...line(t, m, reader, place, max), to: putTo(t.d, spotOf(p, t.d)) }];
+};
+/** What `inspect` says of the talk on an issue. `shown` are the messages it gave whole. */
+export function talkOn(p: Project, threads: readonly Thread[], reader: Reader, place: Place) {
+  const open = openIn(p, threads);
+  const first = open.slice(0, talkOpen);
+  const asked = new Set(first.map(({ d }) => d.id));
+  const latest = threads
+    .flatMap((t) => t.d.messages.map((m) => ({ t, m })))
+    .filter(({ m }) => !asked.has(m.id))
+    .sort((a, b) => a.m.at.localeCompare(b.m.at) || a.m.revision - b.m.revision)
+    .slice(-talkLatest);
+  const shown = [
+    ...first.flatMap((t) => t.d.messages.slice(0, 1).map((m) => ({ t, m }))),
+    ...latest,
+  ];
+  return {
+    talk: {
+      count: threads.length,
+      open: first.flatMap((t) => openLine(p, t, reader, place, talkText)),
+      ...(open.length > first.length ? { moreOpen: open.length - first.length } : {}),
+      latest: latest.map(({ t, m }) => ({
+        ...line(t, m, reader, place, talkText),
+        ...(m.answer ? { answer: true as const } : {}),
+      })),
+    },
+    shown: shown.filter(({ m }) => m.body.length <= talkText),
+  };
+}
+/** The questions that nobody answered, for whoever finishes the work or closes it (B150). */
+export function leftOpen(p: Project, threads: readonly Thread[], reader: Reader, place: Place) {
+  const open = openIn(p, threads);
+  if (!open.length) return {};
+  const rows = open.slice(0, talkOpen).flatMap((t) => openLine(p, t, reader, place, askedText));
+  return {
+    openQuestions: rows,
+    ...(open.length > rows.length ? { moreOpenQuestions: open.length - rows.length } : {}),
   };
 }

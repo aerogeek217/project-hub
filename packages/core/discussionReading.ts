@@ -15,6 +15,7 @@ import {
 import {
   type Discussion,
   entryShown,
+  isOver,
   onceShown,
   readDiscussion,
   type Seat,
@@ -24,11 +25,15 @@ import {
   changePage,
   type FeedCount,
   feedText,
+  leftOpen,
   noticeRow,
   type Place,
   type ReaderView,
   type Thread,
+  talkOn,
 } from "./discussionTools";
+import { spotOf, standsOn } from "./issueTalk";
+import { itemKeys } from "./keys";
 import { workspace } from "./work";
 
 /**
@@ -130,6 +135,24 @@ export function handOver(
     // It counts as not given out, and comes again.
   }
 }
+/** The topics that show on the issue of some work. A guest's stand on none (B150). */
+export function onIssueOf(p: Project, threads: readonly Thread[], id: string) {
+  const at = standsOn(p, id)?.id;
+  return threads.filter((t) => !t.project && !!at && spotOf(p, t.d)?.item.id === at);
+}
+/**
+ * The questions on an issue that nobody answered, for whoever finishes it or closes it. A step has
+ * none of its own, so closing one says nothing (B150).
+ */
+export const openQuestionsOn = (
+  p: Project,
+  threads: readonly Thread[],
+  id: string,
+  reader: Agent,
+  place: Place,
+) => (standsOn(p, id)?.id === id ? leftOpen(p, onIssueOf(p, threads, id), reader, place) : {});
+/** So many rows about one issue at a time, in the feed and in the reply to a write (B150). */
+const issueRows = 3;
 /** A project's discussions as one reader has them, with what is kept beside them (PH-15). */
 export function talk(
   db: DiscussionShelf,
@@ -179,25 +202,39 @@ export function talk(
       const t = threads.get(d.id);
       if (!t) return [];
       const kept = { receipts, dealt: dealt.filter((k) => k.id === d.id) };
-      return deliveries(d, m, namesFor(t), kept, (name, project) => reach(name, project ?? t.home));
+      const has = (name: string, project: string | null) => reach(name, project ?? t.home);
+      return deliveries(d, m, namesFor(t), kept, has, spot(d));
     },
   };
-  return {
+  const spot = (d: Discussion) => spotOf(p, d);
+  const kept = { receipts, dealt, watches };
+  /** Its place in the discussion, since two can be written at the same moment. */
+  const order = ({ kind, message, resolution: r }: Notice) =>
+    message?.revision ?? (kind === "reopened" ? r?.ended?.revision : r?.revision) ?? 0;
+  /** Not given to the reader yet. A reopening is said of an outcome it may well have had. */
+  const isNew = (n: Notice) => {
+    const had = mine.get(n.message?.id ?? n.resolution?.id ?? "");
+    return !had || (n.kind === "reopened" && had.revision < order(n));
+  };
+  /**
+   * What is for the reader. With `begun` it has only just taken the work on some issue, so what
+   * was written there before is for it as well.
+   */
+  const found = (begun = false) =>
+    [
+      ...notices(
+        own.map((t) => t.d),
+        reader,
+        names,
+        { ...kept, spot, begun },
+      ),
+      ...all.filter((t) => t.project).flatMap((t) => notices([t.d], as(t), namesFor(t), kept)),
+    ].sort(inOrder);
+  const reading = {
     threads: all,
     view,
     thread: (id: string) => threads.get(id),
-    notices: () =>
-      [
-        ...notices(
-          own.map((t) => t.d),
-          reader,
-          names,
-          { receipts, dealt, watches },
-        ),
-        ...all
-          .filter((t) => t.project)
-          .flatMap((t) => notices([t.d], as(t), namesFor(t), { receipts, dealt, watches })),
-      ].sort(inOrder),
+    notices: () => found(),
     /**
      * Rows for the feed and the queue, which hand over what they are about. In the feed one row
      * stands for all there is in a discussion, and `counts` says how much that is.
@@ -234,14 +271,6 @@ export function talk(
     feed(list: Notice[]) {
       const all = new Map<string, Notice[]>();
       for (const n of list) all.set(n.discussion.id, [...(all.get(n.discussion.id) ?? []), n]);
-      /** Its place in the discussion, since two can be written at the same moment. */
-      const order = ({ kind, message, resolution: r }: Notice) =>
-        message?.revision ?? (kind === "reopened" ? r?.ended?.revision : r?.revision) ?? 0;
-      /** Not given to the reader yet. A reopening is said of an outcome it may well have had. */
-      const isNew = (n: Notice) => {
-        const had = mine.get(n.message?.id ?? n.resolution?.id ?? "");
-        return !had || (n.kind === "reopened" && had.revision < order(n));
-      };
       return [...all.values()]
         .flatMap((some) => {
           some.sort((a, b) => order(a) - order(b));
@@ -266,8 +295,73 @@ export function talk(
         })
         .sort((a, b) => inOrder(a.first, b.first));
     },
+    /**
+     * The same with no more than a few rows about one issue: what the reader hasn't had comes
+     * first, so the next read gives what this one left out, and `more` counts that (B150).
+     */
+    fewOnIssue(rows: FeedRow[]) {
+      const by = new Map<string, FeedRow[]>();
+      for (const row of rows) {
+        const id = spot(row.first.discussion)?.item.id;
+        if (id) by.set(id, [...(by.get(id) ?? []), row]);
+      }
+      const left = new Set<FeedRow>();
+      const rank = ({ first }: FeedRow) => (isNew(first) ? 0 : 2) + (first.mine ? 0 : 1);
+      const more = [...by].flatMap(([id, all]) => {
+        const over = all.sort((a, b) => rank(a) - rank(b)).slice(issueRows);
+        for (const row of over) left.add(row);
+        return over.length ? [{ id, key: itemKeys(p).get(id) ?? id, count: over.length }] : [];
+      });
+      return {
+        rows: rows.filter((row) => !left.has(row)),
+        ...(more.length ? { moreOnIssue: more } : {}),
+      };
+    },
+    /**
+     * What is new for the reader on the issue it writes about, each once, so that it hears it
+     * without looking for it (B150). When it has just begun, the last of the earlier remarks are in
+     * it as well, but nothing that is settled.
+     */
+    said(id: string, begun: boolean) {
+      const here = new Set(onIssueOf(p, own, id).map((t) => t.d.id));
+      const list = found(begun).filter(
+        (n) => n.mine && here.has(n.discussion.id) && !(begun && isOver(n.discussion)),
+      );
+      const fresh = reading.feed(list).filter(({ first }) => isNew(first));
+      const [waits, news] = [
+        fresh.filter(({ first }) => first.state === "waiting"),
+        fresh.filter(({ first }) => first.state !== "waiting"),
+      ];
+      if (begun) news.reverse();
+      const some = [...waits, ...news].slice(0, issueRows);
+      if (!some.length) return {};
+      const counts = new Map(some.map(({ first, counts }) => [first.discussion.id, counts]));
+      return {
+        said: reading.rows(
+          some.map(({ first }) => first),
+          counts,
+        ),
+        ...(fresh.length > some.length ? { moreSaid: fresh.length - some.length } : {}),
+      };
+    },
+    /** What `inspect` says of the talk on an issue, or nothing where there is none (B150). */
+    talk(id: string) {
+      const here = onIssueOf(p, own, id);
+      if (!here.length) return {};
+      const { talk, shown } = talkOn(p, here, reader, place);
+      const given = shown.map(({ t, m }) => ({
+        ...{ discussion: t.d.id, entry: m.id, revision: t.d.revision },
+        by: m.by,
+      }));
+      const [first] = here;
+      if (first) handOver(db, first, reader, given);
+      return { talk };
+    },
   };
+  return reading;
 }
+/** A row of the feed: what comes first in a discussion for the reader, and how much there is. */
+type FeedRow = { first: Notice; counts: FeedCount };
 /**
  * Where a reader is in the discussions it can read: the last entry of them that it
  * can read. It gives away nothing written elsewhere (PH-14).

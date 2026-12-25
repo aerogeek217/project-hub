@@ -49,6 +49,7 @@ import {
 } from "../../packages/core/clients";
 import { closedSays } from "../../packages/core/coordinators";
 import { crewIn, saidBy } from "../../packages/core/crew";
+import { openQuestionsOn, readable } from "../../packages/core/discussionReading";
 import { fold } from "../../packages/core/discussions";
 import { askWho, guideWithoutLinks } from "../../packages/core/guide";
 import { Gate } from "../../packages/core/inbox";
@@ -652,8 +653,13 @@ export class Sessions {
         if (info.scope && target !== undefined && target !== info.scope.projectId)
           return fail("forbidden", { why: refusalWords.otherProject });
         // An owner session may name an item or a requirement by key alone; its prefix
-        // selects the project.
-        const named = operation === "propose" ? args.of : args.id;
+        // selects the project. A topic on an issue names that (B150).
+        const named =
+          operation === "propose"
+            ? args.of
+            : operation === "discuss"
+              ? field(args.action, "item")
+              : args.id;
         const prefix = typeof named === "string" ? prefixIn(named) : undefined;
         const projectId =
           info.scope?.projectId ?? target ?? (prefix && this.db.keyOwner?.(prefix)) ?? "";
@@ -673,8 +679,13 @@ export class Sessions {
         };
         const issued = { ...request, payload: args };
         const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
+        // What the runner looks at under an agent's session wasn't given to that agent, which would
+        // miss it otherwise (B156, B150).
+        const db: Owner = isRunner(parsed.data.client)
+          ? Object.create(this.db, { receive: { value: undefined } })
+          : this.db;
         const send = (found?: Pictures) => {
-          const reply = dispatch(this.db, grant, issued, found, reach);
+          const reply = dispatch(db, grant, issued, found, reach);
           if (!reply.ok) fail(field(reply, "reason"));
           else if (!reads.has(operation)) this.changed(projectId);
           const guide = operation === "standard" && !("topic" in args);
@@ -877,6 +888,13 @@ export class Sessions {
         const standard = { review: this.db.preferences().review, now: Date.now() };
         const type = cmd?.action.type;
         if (type === "triage") return triageReply(changed, asker, standard);
+        // Closing an issue answers nothing that was asked there (B150).
+        if (type === "close" && touched) {
+          const reader = { kind: "Agent" as const, name: info.name, grant: info.id };
+          const threads = readable(this.db, changed.id, info.name);
+          const place = () => ({ key: changed.key ?? null, title: changed.title });
+          return openQuestionsOn(changed, threads, touched, reader, place);
+        }
         if (type !== "create" && type !== "claim" && type !== "edit") return undefined;
         const { items } = workspace(changed);
         const item = touched ? items.get(touched) : undefined;

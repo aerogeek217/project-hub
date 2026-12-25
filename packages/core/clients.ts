@@ -1,10 +1,11 @@
 import type { Project } from "../contracts";
 import { envelope, type Grant, noticeName, operations, release } from "../contracts/clients";
-import type {
-  DiscussionCommand,
-  DiscussionEntry,
-  DiscussionInput,
-  Voice,
+import {
+  type DiscussionCommand,
+  type DiscussionEntry,
+  type DiscussionInput,
+  startText,
+  type Voice,
 } from "../contracts/discussions";
 import { evaluationLimits, imageType } from "../contracts/evaluation";
 import { groomAction } from "../contracts/groom";
@@ -23,10 +24,11 @@ import {
   type DiscussionShelf,
   entriesSince,
   handOver,
+  openQuestionsOn,
   readable,
   talk,
 } from "./discussionReading";
-import { DiscussionError, discussionWords } from "./discussions";
+import { type Discussion, DiscussionError, discussionWords } from "./discussions";
 import {
   afterWrite,
   changedDiscussions,
@@ -41,6 +43,7 @@ import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
 import { author, brief, Conflict, list } from "./index";
+import { onlyNamed } from "./issueTalk";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { heldByEpic } from "./later";
 import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
@@ -295,7 +298,10 @@ function shapeWords(
   if (field("requirements")) return refusalWords.requirementList;
   if (field("criteria")) return refusalWords.criteria;
   if (operation === "groom") return hiddenIn(error) ?? groomWords.shape;
-  return hiddenIn(error) ?? (operation === "triage" ? refusalWords.triage : undefined);
+  const hidden = hiddenIn(error);
+  if (hidden || operation !== "discuss")
+    return hidden ?? (operation === "triage" ? refusalWords.triage : undefined);
+  return error.issues.some((i) => i.message === startText) ? startText : undefined;
 }
 /** Whether an agent's input names an image anywhere in it (B61). */
 export function namesImages(value: unknown, depth = 0): boolean {
@@ -1095,6 +1101,21 @@ export function dispatch(
     const says = item && whoChecks(p, item, items, now, { agent: creator.name, client });
     return says ? { whoChecks: says } : {};
   };
+  /** That a topic about the whole project names one issue, where it would be better placed (B150). */
+  const aboutOne = (p: Project, d: Discussion) => {
+    if (d.about || d.kind === "decision") return {};
+    const elsewhere = (prefix: string) => (db.keyOwner?.(prefix) ?? p.id) !== p.id;
+    const item = onlyNamed(p, `${d.subject}\n${d.messages[0]?.body ?? ""}`, elsewhere);
+    if (!item) return {};
+    const key = keyOf(p, item.id);
+    const call = `discuss with discussion: "${d.id}" and action: {type: "move", item: "${key}"}`;
+    return {
+      onlyAbout: {
+        key,
+        says: `This names only ${key}. If it's about that issue, put it there, where whoever has the issue hears of it: ${call}. Next time start it with item: "${key}". Leave it here if it's about the whole project.`,
+      },
+    };
+  };
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
   const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
   /** The item a write is about, for saying why it was refused. */
@@ -1498,6 +1519,7 @@ export function dispatch(
         ...(bugs.length ? { bugs } : {}),
         ...(unchecked ? { unchecked } : {}),
         ...sessionNow(p),
+        ...talk(db, p, reader, open, place).talk(id),
         activity,
         earlier: older.length > activity.length ? (activity[0]?.revision ?? null) : null,
       };
@@ -1620,8 +1642,10 @@ export function dispatch(
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
       const about = talk(db, p, reader, open, place);
       // One row for each discussion, however much there is in it (B148).
-      const said = about.feed(
-        about.notices().filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting")),
+      const { rows: said, ...left } = about.fewOnIssue(
+        about.feed(
+          about.notices().filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting")),
+        ),
       );
       const saidNow = said.slice(0, noticePage);
       return {
@@ -1643,6 +1667,7 @@ export function dispatch(
           new Map(saidNow.map(({ first, counts }) => [first.discussion.id, counts])),
         ),
         moreDiscussions: said.length > noticePage,
+        ...left,
         events: page.map((e) => feedRow(p, e, items, numbers, by(e), delivery)),
         // Everything up to here is read: the last event of a full page, else now.
         cursor: cursorAt(p, more ? (page.at(-1)?.event ?? from) : p.revision),
@@ -1789,8 +1814,14 @@ export function dispatch(
           !!grant.full,
         );
         const now = seat(projectId)(discussion ?? entry.id);
-        if (!now) return fail("unavailable");
-        return { ok: true, requestId, ...afterWrite(now, entry, place) };
+        const p = db.get(projectId);
+        if (!now || !p) return fail("unavailable");
+        return {
+          ok: true,
+          requestId,
+          ...afterWrite(p, now, entry, place),
+          ...(entry.type === "start" ? aboutOne(p, now.d) : {}),
+        };
       } catch (e) {
         // One that is not in this project, whether or not it is in another.
         if (e instanceof Conflict && e.why === "unknown") return fail("unavailable");
@@ -2114,6 +2145,8 @@ export function dispatch(
       const { note } = operations.release.parse(payload);
       action = { type: "release", id, ...(note ? { note } : {}) };
     }
+    const had = db.get(projectId);
+    const before = had && workspace(had).items.get(id)?.worker;
     const result = db.work(
       { projectId, requestId, expectedRevision, action },
       client,
@@ -2142,6 +2175,8 @@ export function dispatch(
       opened && sent && grant.full
         ? waitsFor(result, sent, workspace(result).items, standard, caller)
         : undefined;
+    const hears = operation === "claim" || operation === "progress" || operation === "review";
+    const about = hears ? talk(db, now, reader, open, place) : undefined;
     return {
       ok: true,
       requestId,
@@ -2163,6 +2198,11 @@ export function dispatch(
         ? opened
           ? citedKeys(result, workspace(result).items.get(id))
           : { criteriaNote: refusalWords.criteriaNowhere }
+        : {}),
+      // What is new on the issue, which an agent that never reads its feed hears here (B150).
+      ...about?.said(id, operation === "claim" && before?.name !== creator.name),
+      ...(about && operation === "review"
+        ? openQuestionsOn(now, about.threads, id, reader, place)
         : {}),
     };
   } catch (error) {

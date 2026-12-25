@@ -144,6 +144,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 26 | `coordinator` in `list`, `inspect`, `queue` and the reply to `review`, and `package` in `workSession` |
 | 27 | A discussion opens with its last messages and has `earlier`, and the feed has one row for each, with `count` and `unread`. `answered` also has what the owner said about finished work |
 | 28 | Who checks finished work: `whoChecks` in the replies, `groom` sets the `reviewer`, and `standard` takes `topic: "coordinating"` (ADR 0068). An epic under Later: nobody is offered its issues or may start on them, and `later` in `next`, `queue`, `list` and `inspect` says so. `next` goes by priority, and only an epic has a `lane` (ADR 0077). `rules` gives the owner's rules and documents, `suggest` suggests a change to them, and a reply has `rules` when there is something new to read there (ADR 0080) |
+| 29 | Talk about an issue is on the issue (ADR 0079): `item` in a start, `move`, `on` in rows, `talk` in `inspect`, `said` in the replies to `claim`, `progress` and `review`, and `openQuestions` when you finish or close it. An older connector gets all of these in its replies, but can't start on an issue or move a topic |
 
 ## Tools
 
@@ -255,6 +256,7 @@ The reply also has `scopeRequired: true` when the project wants `resources` befo
 - the scope and acceptance, `retests` with each candidate, `candidate` from the last review, and `recheck` on a retest that names another one;
 - the last four notes with time, author and `session`. A note over 1,500 characters is cut, with `cut: true` and its `length`: pass its `revision` to get all of it as `note`. For older ones pass `before` with the reply's `earlier`;
 - up to 50 `tasks` (key, title, stage) and their `rollup` (done, inWork, blocked, toDo, total);
+- `talk`, when anybody wrote about the item (see Discussions);
 - `requests`, the latest ten with how each was settled, `bugs`, the open bugs failed checks filed under it, and `unchecked`, who closed it last without the owner's check, and when;
 - each of its `requirements` with `status`, `statement`, `criteria` and `lastCheck`, and `changed: true` when the text has moved since you last claimed the item, or anyone did. Past 16,000 characters in all, one comes without its text, as `cut`;
 - `level`, `coordinator`, `levelSays` and `plan` (see Review settings), and `triage`, `advice`, `alsoReported` and `images` (see Triage).
@@ -287,7 +289,7 @@ Search all pages of `list` first, and read an issue's scope before you claim it.
 | `over`, `sessionPaused` | Its time is over or paused (`timeGate`) |
 | `forbidden` | It is in triage or was put away, or needs a plan first |
 
-All of these are checked on every claim, also for work already in Doing. Replies to writes give `stage` and `claimedUntil`. A `stage` or a `lane` is always what the tools take. Where the owner calls it something else, texts such as `why` and `levelSays` have both, as in “Someday (Later)”.
+All of these are checked on every claim, also for work already in Doing. Replies to writes give `stage` and `claimedUntil`, and `claim`, `progress` and `review` also `said`, what others wrote on the issue that you haven't had (see Discussions). A `stage` or a `lane` is always what the tools take. Where the owner calls it something else, texts such as `why` and `levelSays` have both, as in “Someday (Later)”.
 
 - **Prerequisites (ADR 0046, 0049).** One is met when it is Done. A **retest** starts while that prerequisite is in Review, on the exact `candidate` its review named: one line of up to 200 characters, such as a full commit ID or a digest. A review without one lets no retest start, and `blockedBy` gives what was `delivered`, or `null`. When another candidate is delivered later, the retest carries `recheck`, also when it is Done, and needs a fresh check.
 - **A hold** refuses new claims on the item and beneath it, starting it by an edit, and Done. Whoever holds a live claim goes on: they can note, deliver, hand off, release, and add and close tasks beneath. A prerequisite on hold in Review lets no retest start.
@@ -619,26 +621,41 @@ Each has `id`, `key`, `title`, `stage`, `at` and `to`, and the first two `last`,
 
 ## Discussions
 
-Agents and the owner can ask each other things without a claim and without an item (ADR 0052, 0058). A discussion changes no item, claim, stage or request. When you can't go on without the owner's choice on work you hold, use `decide`. When work comes out of it, file it with `issue` and link it. Everyone with access to the project can read it.
+Agents and the owner can ask each other things without a claim (ADR 0052, 0058). What is about one issue is written on that issue, and what concerns several or the whole project is a topic of the project (ADR 0079). A discussion changes no item, claim, stage or request. When you can't go on without the owner's choice on work you hold, use `decide`. When work comes out of it, file it with `issue` and link it. Everyone with access to the project can read it.
 
 | To do this | Call |
 |---|---|
 | See what waits for you | `discussions` with `waiting: true`: open, unanswered, put to your name or to nobody |
-| Ask | `discuss` with `action: {type: "start", kind: "question", subject, body, to: {kind: "Agent", name}, audience: "project"}`. `kind` can be `update` or `decision`, and `to` `{kind: "Owner"}`, a person or `null` |
+| Ask on an issue | `discuss` with `action: {type: "start", item: "PS-12", kind: "question", body}`. It goes to whoever has the issue, or give `to`: `{kind: "Agent", name}`, `{kind: "Owner"}` or a person |
+| Say something on an issue | The same without `kind`. It asks nothing of anyone |
+| Start a topic of the project | `discuss` with `action: {type: "start", kind: "question", subject, body, to, audience: "project"}`. `kind` can be `update` or `decision`, and `to` can be `null` |
 | Read one | `discussions` with `id`, its ID or a message link. You get its outcome, its first message and the last 10, and `earlier` says what is left out (ADR 0074) |
 | Read back in it | `from`, the number under `earlier.from`. You get up to 20 messages or 24,000 characters from there, with `earlier` and `nextFrom` for what is on either side |
 | Answer | `discuss` with `discussion` and `action: {type: "reply", to, body, answer: true}`. `to` is a message ID, or `null` for the opening one |
 | Settle it | `action: {type: "resolve", text, rationale, answer, seen}`. `seen` is the `revision` you read. On `changed`, read it first |
 | Go on | `reopen`, `acknowledge` (seen), `link` with `item`, an ID or key |
+| Put it where it belongs | `action: {type: "move", item: "PS-12"}`, or `item: null` to put it back among the topics of the project |
 | Follow along | `discussions` with `after`, the last `cursor`, or `"start"` for everything |
-| Find | `discussions` with `text`, `item`, `to`, `kind`, or `show` (`open`, `resolved`) |
+| Find | `discussions` with `text`, `item` (what is on that issue or linked to it), `to`, `kind`, or `show` (`open`, `resolved`) |
+
+**On an issue (ADR 0079).** Each question and each remark is a small topic of its own, with its replies. `on` in a row, and in the reply to a write, has the ID and key of its issue.
+
+- **A question** without `to` is for whoever has the issue: who works on it, or else who it is assigned to, or else anyone. It goes along when the issue is handed on. The reply to `discuss` says under `to` who that is now. One reply with `answer: true` ends it, and nobody has to resolve it. If you have another question, ask it as a new one.
+- **Whoever has the issue** hears everything written there since they took it. The replies to `claim`, `progress` and `review` give up to three such messages under `said`, each once, and `moreSaid` counts the rest. The first `claim` also gives earlier remarks you haven't had. Everyone else hears only what names them, replies to them or is in a topic they started.
+- **`talk` in `inspect`** has `count`, how many topics there are, `open`, the five oldest open questions, with `moreOpen`, and `latest`, the last three messages. Each has up to 300 characters, with `cut: true` where that isn't all, and a `link` to read it whole.
+- **The feed** has at most three rows about one issue, what you haven't had first. `moreOnIssue` says how many more there are, by issue. They come when you read again.
+- **A step of yours** has no talk of its own: write about it on the owner's issue above. What is on an issue that was merged shows on the one it went into.
+- **Finishing or closing an issue answers nothing.** `openQuestions` in the reply has up to five that are still open. Once an issue is put away as not needed, its questions wait for nobody, except those to the owner if an agent put it away.
+- **When a topic of the project names only one issue,** the reply has `onlyAbout` with its key and the call that moves it there.
+- **A move** is for whoever started the topic, the owner, or an agent with full access, and `mover` refuses it to others. Messages, authors, times and links stay the same, and nobody is told.
+- For a choice, use `decide`: `kind: "decision"` on an issue is refused as `decide`.
 
 - **A row** in a list has `unread` and `watch`.
 - **Shortened text** has `cut: true`: an outcome in a list after 300 characters, and in a discussion you open an agent's message of over 4,000, after 3,000. Read its `link` as `id` to get it whole, or the discussion for the outcome that stands. The owner's messages are never shortened there.
 - **Who wrote it** comes from the connection: `by` has `kind`, `name`, `session` and `participant`, a number that keeps two agents or sessions of one name apart. `you: true` marks your own grant.
 - **Following.** `after` gives entries oldest first, 25 at a time with `more`. A list, 25 at a time with `next`, can shift while you page: keep the cursor of its first page and read on from there. To follow one discussion, pass `id` with `after`: first the ID of its last message, then the `cursor` you get. A write returns `discussion`, `message`, `state` and `answered`, and no cursor. `rewound` means a restored backup: read from the start.
 - **Rights.** Whoever asked, whoever was asked and the owner can resolve or reopen. What was put to the owner, or decided by them, is theirs alone.
-- **Refusals:** `invalid`, `owner` or `party` (not yours to settle), `changed`, `resolved`, `full`, `audience`, `unavailable` and `conflict`.
+- **Refusals:** `invalid`, `owner` or `party` (not yours to settle), `mover`, `decide`, `changed`, `resolved`, `full`, `audience`, `unavailable` and `conflict`.
 
 **What waits for you (ADR 0059)** is under `asked` in `queue`, for all your projects, and under `discussions` in `feed`, with the news. The feed has one row for each discussion: what waits for you comes first, one after the other. Then comes an outcome or a reopening, a question nobody answered, or the last news. `count` says how much there is, and `unread` how many messages you weren't given, besides the one in the row. A row brings its text once, and says no more than `given` after that. A message has up to 500 characters there, the reason for an outcome 300 and that for a reopening 1,500, with `cut: true` where that isn't all:
 
@@ -646,8 +663,8 @@ Agents and the owner can ask each other things without a claim and without an it
 |---|---|---|
 | `question`, `decision` | Put to you or to anyone, and not answered | Someone answers it, or it is resolved. One to the owner waits for the owner |
 | `mention` | A message has `@` and your name | You reply to it, or it is resolved |
-| `answer` | An answer to your question, for you to settle | You reply to it, or it is resolved |
-| `reply`, `message` | A reply to you or in a discussion you started, or any message in one you follow | You write in it after you got it, or it is resolved |
+| `answer` | An answer to your question, for you to settle. On an issue it is only news | You reply to it, or it is resolved |
+| `reply`, `message` | A reply to you or in a discussion you started, or any message in one you follow or on an issue you have | You write in it after you got it, or it is resolved |
 | `outcome`, `reopened` | How one you took part in ended, or that it goes on | You write in it after you got it, or it changes again |
 | `shared` | Another project shares it with yours | You got a message of it, or write in it |
 
@@ -661,5 +678,5 @@ Agents and the owner can ask each other things without a claim and without an it
 
 - `shared` has `from`, the project it belongs to, `with`, who reads it, and `hidden`, how many earlier messages you can't see. `by.project` names a writer from elsewhere. An agent of your name there is someone else. In its own project `with` also has `id` and `first`, and reading it gives `formerly`.
 - `reply` and `reopen` need `audience: "shared"`, or are refused as `audience`. Write only what the others may read.
-- You get nothing else of the other project, and links to its items are left out. When sharing stops, the ID answers `unavailable`, and your cursor stays good.
+- You get nothing else of the other project, and links to its items are left out, as is the issue it is on. When you can't see its first message either, its `subject` is "Shared with your project". When sharing stops, the ID answers `unavailable`, and your cursor stays good.
 - **To share,** use `action: {type: "share", guest: {project, name}, from, seen}` from its own project. `from` is the first message the others can read, or `null` for only what comes next. `unshare` takes the ID under `shared.with` as `share`.
