@@ -217,8 +217,9 @@ for (const size of sizes)
     await expect(line).toHaveCount(1);
     await expect(line).toContainText("Sounds of its own");
     await expect(line.locator("p")).toHaveText(
-      "Pocket Synth: Nobody has worked on this for 2 hours. PS-10 waits for your answer. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12 waits for PS-10. 1 more waits for something else.",
+      "Pocket Synth: PS-10 waits for your answer. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12 waits for PS-10. 1 more is open.",
     );
+    await expect(line.locator(".agents-by")).toHaveText("for 2 hours");
     // It is quiet, since the question is in the Inbox: no amber here, and no count in the menu.
     expect(await line.evaluate((e) => getComputedStyle(e).color)).not.toBe("rgb(138, 75, 0)");
     if (size.width >= 900) expect(await amber(page)).toEqual(Array(3).fill("Waiting for you"));
@@ -241,6 +242,93 @@ for (const size of sizes)
     if (size.width < 900) return;
     await leave(page);
     await expect(line).toHaveCount(0);
+  });
+
+for (const size of sizes)
+  test(`no link in such a line moves while the owner reads at ${size.width}x${size.height} (B163, B141)`, async ({
+    page,
+  }) => {
+    const ids: string[] = [];
+    let epic = "";
+    let up: number | undefined;
+    const hub = await openAgents(page, {
+      size,
+      before: ({ synth, pad, desktop }) => {
+        const said = desktop.access;
+        desktop.access = (cmd) => ({ ...said(cmd), ...(up ? { upSince: up } : {}) });
+        epic = synth.issue("Sounds of its own that a player can draw and keep", { kind: "Epic" });
+        for (const title of ["Wave", "Knob", "Free", "Label", "Stand", "Lamp"])
+          ids.push(synth.issue(title, { parent: epic }));
+        synth.takes(ids[0] ?? "", "Tester", -118);
+        synth.act({ type: "hold", id: ids[1] ?? "", reason: "The knobs come on Friday." }, -117);
+        const other = pad.issue("A new case", { kind: "Epic" });
+        pad.takes(pad.issue("Pick a color", { parent: other }), "Tester", -119);
+      },
+    });
+    if (size.width < 900) await agent(page, /^Overview/).click();
+    const line = part(page, "Work that has stopped").getByRole("listitem").first();
+    const words = line.locator("p");
+    const time = line.locator(".agents-by");
+    await expect(time).toHaveText("for 118 minutes");
+    await title(page).click();
+    /** Where each link of the line and each heading of the page is. */
+    const places = () =>
+      pane(page)
+        .locator(".agents-stopped button, h3")
+        .evaluateAll((all) =>
+          all.map((one) => {
+            const { left, top } = one.getBoundingClientRect();
+            return `${one.textContent} ${Math.round(left)} ${Math.round(top)}`;
+          }),
+        );
+    const had = await places();
+    const text = (await words.innerText()).trim();
+    expect(text).toBe(
+      "Pocket Synth: PS-10 waits for somebody to go on with it. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12, PS-13 and PS-14 wait for somebody to take them. 1 more is open.",
+    );
+    // Time passes while they read, and "119 minutes" becomes "2 hours".
+    for (const passed of [45_000, 45_000, 35_000]) {
+      await title(page).hover({ position: { x: passed / 9_000, y: 5 } });
+      await page.clock.runFor(passed);
+    }
+    await title(page).hover();
+    await expect(time).toHaveText("for 2 hours");
+    expect(await places()).toEqual(had);
+    // The computer slept. Nobody has worked for that, so the words are the same.
+    up = await page.evaluate(() => Date.now());
+    hub.changed();
+    await page.clock.runFor(3_000);
+    await expect(words).toHaveText(text);
+    expect(await places()).toEqual(had);
+    // An agent takes one issue out while the pointer is on it, lets one wait, and adds one.
+    const gone = line.getByRole("button", { name: "PS-12", exact: true });
+    const box = await gone.boundingBox();
+    const [x, y] = [(box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2];
+    await page.mouse.move(x, y);
+    const edits = (at: number, title: string, more: object) => {
+      const fields = { kind: "Issue" as const, title, ...more };
+      hub.synth.act({ type: "edit", id: ids[at] ?? "", fields }, 1, "Planner");
+    };
+    edits(2, "Free", {});
+    edits(3, "Label", { parent: epic, dependencies: [ids[0]] });
+    const more = { kind: "Issue" as const, title: "One more", parent: epic };
+    hub.synth.act({ type: "create", fields: more }, 1, "Planner");
+    hub.changed();
+    await expect(line.locator("s")).toHaveText(["PS-12", "PS-13"], soon);
+    expect(await places()).toEqual(had.filter((one) => !one.startsWith("PS-12 ")));
+    await expect(words).toHaveText(
+      `${text.replace(" 1 more is open.", "")} PS-12 isn't part of this any more. PS-13 waits for PS-10 now. 2 more are open.`,
+    );
+    // What has no room ends as other rows do.
+    await expect(line).toHaveAttribute("data-tight", "");
+    expect(await words.evaluate((e) => getComputedStyle(e, "::after").content)).toBe('"…"');
+    // Whoever presses there opens nothing else.
+    await page.mouse.click(x, y);
+    await expect(issue(page)).toHaveCount(0);
+    expect(await fits(page)).toEqual([]);
+    // It is in its place anew once they ask for it.
+    await newer(page).click();
+    await expect(line.locator("s")).toHaveCount(0);
   });
 
 test("the owner reads of stopped work only when no agent hears of it (B163)", async ({ page }) => {
@@ -270,15 +358,15 @@ test("the owner reads of stopped work only when no agent hears of it (B163)", as
   });
   const lines = part(page, "Work that has stopped").getByRole("listitem");
   await expect(lines).toHaveText([
-    /^MP-\d Parts to printMacro Pad: Nobody has worked on this for 90 minutes\. MP-\d waits for somebody to go on with it\. Lead coordinates this, but it isn't connected\.$/,
-    /^Issues picked for the work sessionPocket Synth: Nobody has worked on this for 70 minutes\. PS-9 waits for somebody to go on with it\. Scribe coordinates this, but it isn't connected\.$/,
+    /^Issues picked for the work sessionfor 70 minutesPocket Synth: PS-9 waits for somebody to go on with it\. Scribe coordinates this, but it isn't connected\.$/,
+    /^MP-\d Parts to printfor 90 minutesMacro Pad: MP-\d waits for somebody to go on with it\. Lead coordinates this, but it isn't connected\.$/,
   ]);
   expect(await fits(page)).toEqual([]);
   // Its coordinator comes back, and hears of it from now on.
   await title(page).click();
   hub.connect("Lead");
   hub.changed();
-  await expect(lines.first()).toContainText("Macro Pad: Lead is connected again.", soon);
+  await expect(lines.last()).toContainText("Macro Pad: Lead is connected again.", soon);
   await leave(page);
   await expect(lines).toHaveCount(1);
   // Nobody can work while agents are paused.

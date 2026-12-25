@@ -4,7 +4,7 @@ import { assignmentClock, type Stint, timeGate } from "./assignments";
 import { feedEvents } from "./feed";
 import { epicOf, heldByEpic, type Inactive, restsWith } from "./later";
 import { planOn, type Standard } from "./levels";
-import { type Stop, stopsOf } from "./stops";
+import { type Dealt, type Stop, stoppedAt, stopsOf, toldOf } from "./stops";
 import { agentTasks, perProject, takenIn } from "./tiers";
 import { blockedBy, reserved, workAbove, workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
@@ -55,11 +55,49 @@ export type Alert = About &
   );
 /** Whether an agent finds it in its feed: that work has stopped only the one that coordinates it. */
 export const isFor = (a: Alert, agent: string) => a.kind !== "stopped" || a.to === agent;
-/** Those for an agent. Whoever hears that work has stopped isn't told of a late report in there. */
-export function alertsFor(alerts: readonly Alert[], agent: string): Alert[] {
+/**
+ * Those for an agent, by what it has dealt with. Whoever hears that work has stopped isn't told of a
+ * late report in there, nor of the same issues with their work session: not then, and not later while
+ * nobody has worked on them, also when the stop itself is away since Hub has only just started.
+ */
+export function alertsFor(
+  p: Project,
+  alerts: readonly Alert[],
+  agent: string,
+  dealt: readonly Dealt[],
+): Alert[] {
   const all = alerts.filter((a) => isFor(a, agent));
-  const told = new Set(all.flatMap((a) => (a.kind === "stopped" ? a.open : [])));
-  return all.filter((a) => a.kind !== "late" || !told.has(a.id));
+  const now = new Set(all.flatMap((a) => (a.kind === "stopped" ? a.open : [])));
+  const told = toldOf(p, dealt);
+  return all.flatMap((a): Alert[] => {
+    if (a.kind === "late") return now.has(a.id) || told(a.id, a.last) ? [] : [a];
+    if (a.kind !== "stopped" || workspace(p).items.has(a.id)) return [a];
+    const event = stoppedAt(a.event) ?? 0;
+    const open = a.open.filter((id) => !told(id, { event }));
+    return open.length ? [{ ...a, open }] : [];
+  });
+}
+/** Of five places, how many are for what is urgent, for what has stopped, and for what can start. */
+const places = [
+  { of: 3, is: ({ kind }: Alert) => kind !== "stopped" && kind !== "ready" },
+  { of: 1, is: ({ kind }: Alert) => kind === "stopped" },
+  { of: 1, is: ({ kind }: Alert) => kind === "ready" },
+];
+/**
+ * The first `most` of some alerts, what is urgent before what has stopped and that before what can
+ * start. When there are more, each kind has its share, and the others get what it doesn't need. So
+ * no number of one kind hides that there is another.
+ */
+export function firstAlerts<T extends { a: Alert }>(rows: readonly T[], most: number): T[] {
+  const kinds = places.map(({ of, is }) => ({ of, rows: rows.filter(({ a }) => is(a)), gets: 0 }));
+  let left = Math.min(most, rows.length);
+  while (left > 0)
+    for (const kind of kinds) {
+      const more = Math.min(kind.of, kind.rows.length - kind.gets, left);
+      kind.gets += more;
+      left -= more;
+    }
+  return kinds.flatMap(({ rows, gets }) => rows.slice(0, gets));
 }
 type Freed = { at: string; event: number; type: WorkEvent["type"]; id: string };
 
@@ -219,10 +257,9 @@ export function freeSince(
 }
 
 /**
- * Every alert that holds at a given time, in the order of the times they are about, and what has
- * stopped last, since that can be long ago. `standard`
- * is how much the owner checks by default: in Hands-on, work isn't ready until they have
- * approved a plan for it (B63). A yes to that plan is in the feed already, and one to a plan for
+ * Every alert that holds at a given time, in the order of the times they are about, and then what
+ * has stopped, the last one first. `firstAlerts` has the order in the feed. `standard` is how much
+ * the owner checks by default: in Hands-on, work isn't ready until they have approved a plan (B63). A yes to that plan is in the feed already, and one to a plan for
  * the work above it frees this item with no entry of its own. `up` is since when agents could work.
  */
 export function alertsOf(

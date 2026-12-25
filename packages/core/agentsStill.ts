@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import { type Definition, display } from "../contracts/preferences";
 import type { Run } from "../contracts/runs";
-import type { Item, ReviewSetting } from "../contracts/work";
+import type { Item } from "../contracts/work";
 import {
   type AgentAccess,
   type AgentOrder,
@@ -15,13 +15,21 @@ import {
 import type { Choice } from "./choice";
 import { type Ready, readyToDispatch, restingWork } from "./control";
 import { type CrewInput, silentRuns } from "./crew";
+import { onHold } from "./focus";
 import { claimed } from "./issuePanel";
 import { goneWords } from "./issuesPage";
 import type { Inactive } from "./later";
-import { heard } from "./levels";
 import { runsSince } from "./runs";
-import { type StoppedRow, stoppedRows } from "./stopWaits";
-import type { There } from "./trail";
+import { type Stop, standing, stoppedAt, stopsOf } from "./stops";
+import {
+  hears,
+  type StoppedRow,
+  type StopsBy,
+  stoppedRow,
+  stoppedRows,
+  stoppedStill,
+} from "./stopWaits";
+import { setAside } from "./tiers";
 import { type DecidedRow, decidedRows } from "./triagePage";
 import { workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
@@ -52,7 +60,7 @@ export type AgentsFrom = {
    * What says which work has stopped: how much the owner checks, who is there, and since when agents
    * could work. Left out in the demo, where nobody works, and while agents are paused.
    */
-  stops?: { review: ReviewSetting | undefined; there: There | undefined; up: number } | undefined;
+  stops?: Pick<StopsBy, "review" | "there" | "up"> | undefined;
   /** What is about all of them, worked out once it is asked for. */
   about: () => AgentsAbout;
 };
@@ -130,6 +138,25 @@ function workNow(
   const left = why(is);
   return { ...row, project: p, item: is, ...(left ? { left } : {}) };
 }
+/** Why a line isn't among what has stopped, or nothing while nobody has worked on it. */
+function stoppedLeft(
+  p: Project,
+  { stop: was, away }: StoppedRow,
+  item: Item | undefined,
+  stop: Stop | undefined,
+  now: number,
+) {
+  if (stop?.to)
+    return `${stop.to} ${away?.name === stop.to ? "is connected again" : "coordinates this now"}`;
+  if (item && onHold(item)) return "On hold now";
+  if (item?.lane === "Later") return "Under Later now";
+  if (item && setAside(item)) return "No longer planned";
+  if (!item && openSession(projectSessions(p), new Date(now))?.id !== was.id)
+    return "The work session is over";
+  const { went, open } = standing(p, was.id);
+  if (went > (stoppedAt(was.event) ?? 0)) return "No longer stopped";
+  return open.length ? undefined : "Nothing in it is open any more";
+}
 /** Everything about all of them where it stood, with what each says as it is now (B141). */
 export function aboutNow(
   had: AgentsAbout,
@@ -139,6 +166,7 @@ export function aboutNow(
     stages,
     projects,
     stops,
+    inactive,
   }: AgentsFrom & { stages: readonly Definition[]; projects: readonly Project[] },
 ): AgentsAbout {
   const is = about();
@@ -175,18 +203,23 @@ export function aboutNow(
     },
     sessions: had.sessions,
     stopped: had.stopped.map((row) => {
-      const same = is.stopped.find(({ id }) => id === row.id);
-      if (same) return same;
       const p = projects.find(({ id }) => id === row.project.id);
       const item = row.item && p && workspace(p).items.get(row.item.id);
       if (!p || (row.item && !item)) return { ...row, left: goneWords };
-      const back = row.away && heard(stops?.there, row.away.name);
-      const left = back ? `${row.away?.name} is connected again` : "No longer stopped";
-      return {
-        ...row,
-        ...{ project: p, left: item?.stage === "Done" ? moved(item) : left },
-        ...(item ? { item } : {}),
-      };
+      // While agents are paused none is there, and the owner has only just paused them.
+      if (!stops) return row;
+      // Hub that started, or a computer that woke, takes a line from the list for a while. It
+      // stays here, since nobody has worked on it for that.
+      const by = { ...stops, inactive, now, up: 0 };
+      const stop = stopsOf(p, by, by).find(({ id }) => id === row.stop.id);
+      const still = (one: Stop) => stoppedStill(row, stoppedRow(p, one, by));
+      if (stop && !hears(stop, stops.there)) return still(stop);
+      const left = item?.stage === "Done" ? moved(item) : stoppedLeft(p, row, item, stop, now);
+      if (left) return { ...row, project: p, ...(item ? { item } : {}), left };
+      // Such as after the work session went on: nobody has worked, so it stands as it was.
+      const { open } = standing(p, row.stop.id);
+      const at = new Date(row.since).toISOString();
+      return still({ ...row.stop, at, to: row.away?.name ?? null, open });
     }),
     ready: had.ready,
     resting: had.resting,
@@ -243,7 +276,9 @@ export function seenOf(from: AgentsFrom, { list, overview }: AgentsShown) {
     const fold = <T>(rows: readonly T[], of: (row: T) => unknown, on: boolean) =>
       seen.push(rows.length > 0, on && rows.map(of));
     seen.push(sessions, giving && ready().map(({ item }) => item.id));
-    part(stopped, ({ id }) => id, most("stopped"));
+    // The links in a line have places too.
+    const links = ({ id, groups }: StoppedRow) => [id, groups.map(({ one, ids }) => [one, ids])];
+    part(stopped, links, most("stopped"));
     part(next, work, most("next"));
     part(finished, work, most("finished"));
     fold(decidedRows(chosen, new Date(now)), ({ id }) => id, open("decided"));

@@ -573,7 +573,7 @@ The owner sees each change with its reason in the project's backlog, under Issue
 
 `state` is `waiting`, then `settled` with the event that settled it, or `info`. `to` is `owner`, a name, or `null`. On a `return`, `outcome` is `failed` from the owner's check and `changes` from a reviewer.
 
-**Alerts (ADR 0056)** are what time brought, or what another item freed. They come with every reply until you acknowledge them or they no longer hold, 25 at a time with `moreAlerts`.
+**Alerts (ADR 0056)** are what time brought, or what another item freed. They come with every reply until you acknowledge them or they no longer hold, 25 at a time with `moreAlerts`: what is urgent first, then what has stopped, then what is `ready`.
 
 | `kind` | When | `event` |
 |---|---|---|

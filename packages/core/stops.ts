@@ -7,7 +7,7 @@ import { levelOf, openWork } from "./levels";
 import { agentMade, perProject, setAside, takenIn, taskAmong } from "./tiers";
 import { inWork } from "./waits";
 import { workAbove, workspace } from "./work";
-import { sessionClock } from "./workSession";
+import { projectSessions, sessionClock } from "./workSession";
 
 /**
  * Work that has stopped (B163, ADR 0056): some of an epic is done or begun, some is still open, and
@@ -37,6 +37,10 @@ type Mark = { event: number; at: string };
 type Log = {
   /** The entry with which work on each epic, and in each session's issues, last went on. */
   last: ReadonlyMap<string, Mark>;
+  /** The same for only what somebody did: a session that starts or goes on is no work yet. */
+  went: ReadonlyMap<string, number>;
+  /** The entry with which each item, or something it is in, last came where it is. */
+  placed: ReadonlyMap<string, number>;
   /** The epics with something in them that somebody has worked on. */
   begun: ReadonlySet<string>;
   /** What is open in each epic, without what is in an epic of its own in there. */
@@ -47,9 +51,11 @@ type Log = {
   turned: readonly (Mark & { from: string; to: string })[];
   /** The session that was started last, as it is now. */
   session: WorkSession | undefined;
+  /** The epics that an item is in now. */
+  epics: (item: Item) => ReadonlySet<string>;
 };
 
-/** Entries that are work on an item by themselves. Any other is when it changes the status. */
+/** Entries that are work on an item by themselves. Any other is when it changes an issue's status. */
 const working = new Set<WorkEvent["type"]>([
   "claim",
   "progress",
@@ -86,6 +92,8 @@ const log = perProject((p): Log => {
   const open = new Map<string, Set<string>>();
   const worked = new Set<string>();
   const last = new Map<string, Mark>();
+  const went = new Map<string, number>();
+  const placed = new Map<string, number>();
   const turned: Log["turned"][number][] = [];
   let session: WorkSession | undefined;
 
@@ -115,13 +123,14 @@ const log = perProject((p): Log => {
     if (value === undefined) map.delete(id);
     else map.set(id, value);
   };
-  /** Puts these where they belong by now. */
-  const settle = (ids: Iterable<string>, mark: Mark) => {
+  /** Puts these where they belong by now. `moved` is whether that can be elsewhere. */
+  const settle = (ids: Iterable<string>, mark: Mark, moved: boolean) => {
     /** Whether each epic had anything open before. */
     const had = new Map<string, boolean>();
     for (const id of ids) {
       const item = items.get(id);
       if (!item) continue;
+      if (moved) placed.set(id, mark.event);
       const [was, is] = [openIn.get(id), openAt(item)];
       if (was !== is) {
         for (const epic of [was, is])
@@ -135,8 +144,10 @@ const log = perProject((p): Log => {
       put(within, id, epic);
       // Work that comes into an epic has begun that, and goes on there while somebody has it.
       const live = !!item.lease && Date.parse(item.lease.until) > Date.parse(mark.at);
-      for (const one of epicsOf(item))
+      for (const one of epicsOf(item)) {
         if (live || (worked.has(id) && !last.has(one))) last.set(one, mark);
+        if (live) went.set(one, mark.event);
+      }
     }
     for (const [epic, some] of had)
       if (!some && open.get(epic)?.size && last.has(epic)) last.set(epic, mark);
@@ -158,7 +169,7 @@ const log = perProject((p): Log => {
       if (asked.get(id) === epic) continue;
       put(asked, id, epic);
       const linked = [...items.values()].filter((i) => i.cites?.includes(id));
-      settle(new Set(linked.flatMap((i) => [...withUnder(i.id)])), mark);
+      settle(new Set(linked.flatMap((i) => [...withUnder(i.id)])), mark, true);
     } else if (work.type === "session") {
       session = work.session;
       if (work.act !== "start" && work.act !== "resume") continue;
@@ -175,20 +186,25 @@ const log = perProject((p): Log => {
         if (was?.parent) under.get(was.parent)?.delete(item.id);
         if (item.parent) add(under, item.parent, item.id);
       }
-      const begins = working.has(type) || (was?.stage ?? "To do") !== item.stage;
+      // An epic that is only moved itself has begun nothing.
+      const begins = working.has(type) || (isWork(item) && (was?.stage ?? "To do") !== item.stage);
       if (begins) for (const one of [item, ...workAbove(item, items)]) worked.add(one.id);
       const moved =
         was?.kind !== item.kind ||
         was.parent !== item.parent ||
         was.suggestion !== item.suggestion ||
         was.cites?.join() !== item.cites?.join();
-      settle(moved ? withUnder(item.id) : [item.id], mark);
+      settle(moved ? withUnder(item.id) : [item.id], mark, moved);
       if (begins || talk.has(type)) {
         const on = [...epicsOf(item)];
         if (session && inWork(item, items, session.package?.items ?? [])) on.push(session.id);
-        for (const one of on) if (begins || last.has(one)) last.set(one, mark);
+        for (const one of on)
+          if (begins || last.has(one)) {
+            last.set(one, mark);
+            went.set(one, event);
+          }
       }
-      const later = (i: Item) => i.lane === "Later" || onHold(i);
+      const later = (i: Item) => i.lane === "Later" || i.stage === "Done" || onHold(i);
       if (was && last.has(item.id) && later(was) && !later(item)) last.set(item.id, mark);
     }
   }
@@ -197,14 +213,14 @@ const log = perProject((p): Log => {
   const claims = [...items.values()].flatMap((item) =>
     item.lease ? [{ item, until: Date.parse(item.lease.until), epics: epicsOf(item) }] : [],
   );
-  return { last, begun, open, claims, turned, session };
+  return { last, went, placed, begun, open, claims, turned, session, epics: epicsOf };
 });
 
 /**
- * Everything in a project that has stopped at `now`, in milliseconds. `review` is how much the owner
- * checks by default, and who coordinates there. `up` is since when agents could work: a time when
- * Hub was closed, the computer slept or agents were paused doesn't count, since nobody could work
- * then. An epic under Later, on hold or in a paused session or project hasn't stopped.
+ * Everything in a project that has stopped at `now`, in milliseconds, the last one first. `review`
+ * is how much the owner checks by default, and who coordinates there. `up` is since when agents
+ * could work: a time when Hub was closed, the computer slept or agents were paused doesn't count,
+ * since nobody could work then. An epic under Later, on hold or in a paused session or project hasn't stopped.
  */
 export function stopsOf(
   p: Project,
@@ -252,5 +268,57 @@ export function stopsOf(
     const left = openWork(p, picked, items).filter((item) => !told.has(item.id) && !held(item));
     if (left.length) stop(mark, { id: goes.id, to, open: left.map(({ id }) => id) });
   }
-  return stops.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  return stops.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+/** With which entry somebody last worked on an epic, or in the session's issues, and what is open. */
+export function standing(p: Project, id: string) {
+  const { went, open, session } = log(p);
+  const picked = session?.id === id ? (session.package?.items ?? []) : undefined;
+  const left = picked && openWork(p, picked, workspace(p).items).map((item) => item.id);
+  return { went: went.get(id) ?? 0, open: left ?? [...(open.get(id) ?? [])] };
+}
+
+/** What an agent dealt with, by the name of the alert. */
+export type Dealt = Pick<Stop, "id" | "event">;
+/** The entry in the name of a stop, or nothing for another alert. */
+export function stoppedAt(event: string) {
+  const [, revision] = /^stopped@(\d+)$/.exec(event) ?? [];
+  return revision === undefined ? undefined : Number(revision);
+}
+/**
+ * Whether an agent has heard of some work with a stop that it dealt with: that was about an epic or a
+ * session which the work was in by then, and nobody has worked on it since, whatever else goes on
+ * there. `last` is the entry with which work on it last went on, or when that was.
+ */
+export function toldOf(p: Project, dealt: readonly Dealt[]) {
+  const stops = dealt.flatMap(({ id, event }) => {
+    const at = stoppedAt(event);
+    return at === undefined ? [] : [{ id, event: at }];
+  });
+  if (!stops.length) return () => false;
+  const { items } = workspace(p);
+  const { epics, placed } = log(p);
+  const sessions = projectSessions(p);
+  const names = new Set(stops.map(({ event }) => event));
+  const times = new Map(
+    p.history.flatMap(({ revision, at }) =>
+      names.has(revision) ? [[revision, Date.parse(at)] as const] : [],
+    ),
+  );
+  return (id: string, last: { event: number } | { at: string }) => {
+    const item = items.get(id);
+    if (!item) return false;
+    const over = epics(item);
+    return stops.some((stop) => {
+      const picked = sessions.get(stop.id)?.package?.items;
+      return (
+        (picked
+          ? inWork(item, items, picked)
+          : over.has(stop.id) && (placed.get(id) ?? 0) <= stop.event) &&
+        ("at" in last
+          ? Date.parse(last.at) <= (times.get(stop.event) ?? 0)
+          : last.event <= stop.event)
+      );
+    });
+  };
 }

@@ -400,9 +400,10 @@ test("an issue that is in an epic by its requirement counts where it was when it
   const moved = `stopped@${revision(d)}`;
   expect(d.stops()).toMatchObject([{ id: epic, event: went, open: 1 }]);
   at(60);
+  // The one that stopped last comes first.
   expect(d.stops()).toMatchObject([
-    { id: epic, event: went, open: 1 },
     { id: other, event: moved, open: 2 },
+    { id: epic, event: went, open: 1 },
   ]);
 });
 
@@ -683,14 +684,12 @@ test("without a coordinator that is there the owner reads it on Agents, in their
   expect(rows(here("Lead"))).toMatchObject([
     {
       ...{ key: "DE-1", since: Date.parse(iso(0)), item: { id: epic } },
-      waits: {
-        groups: [
-          { for: "your answer", issues: ["DE-2"], more: 0 },
-          { for: "a hold to end: “Parts”", issues: ["DE-3"], more: 0 },
-          { for: "somebody to take it", issues: ["DE-4"], more: 0 },
-        ],
-        rest: 1,
-      },
+      groups: [
+        { one: "your answer", issues: ["DE-2"] },
+        { one: "a hold to end: “Parts”", issues: ["DE-3"] },
+        { one: "somebody to take it", issues: ["DE-4"] },
+      ],
+      more: 1,
     },
   ]);
   expect(rows(here("Lead"))[0]).not.toHaveProperty("away");
@@ -699,9 +698,8 @@ test("without a coordinator that is there the owner reads it on Agents, in their
   for (const id of [asked, held, free]) d.edit(id, { stage: "Done" });
   at(60);
   const [last] = rows([]);
-  expect(last?.waits.groups).toEqual([
-    { for: "you, since you have it", issues: ["DE-5"], more: 0 },
-  ]);
+  expect(last?.groups).toMatchObject([{ one: "you, since you have it", issues: ["DE-5"] }]);
+  expect(last?.groups[0]).not.toHaveProperty("name");
   expect(d.item(mine)?.stage).toBe("To do");
   // Once one is chosen it is that agent's, unless Hub doesn't hear from it.
   d.own({ type: "level", level: null, coordinator: "Lead" });
@@ -710,6 +708,212 @@ test("without a coordinator that is there the owner reads it on Agents, in their
   expect(rows([])).toMatchObject([
     { away: { name: "Lead", says: "Lead coordinates this, but it isn't connected." } },
   ]);
+});
+
+test("an epic that was only moved itself hasn't begun, and moving it later is no work (B163)", async () => {
+  const d = await desk();
+  const epic = d.epic("Tape machine");
+  const id = d.in(epic, "Record");
+  for (const stage of ["Doing", "To do", "Doing"]) d.edit(epic, { stage });
+  at(60);
+  expect(d.names()).toEqual([]);
+  d.claim(id);
+  d.leave(id);
+  at(90);
+  const [event] = d.names();
+  expect(event).toBeDefined();
+  d.edit(epic, { stage: "Review" });
+  expect(d.names()).toEqual([event]);
+  // One that was done and is open again hasn't stopped until nobody took it up for a while.
+  d.edit(id, { stage: "Done" });
+  d.edit(epic, { stage: "Done" });
+  d.in(epic, "Play");
+  at(200);
+  d.edit(epic, { stage: "To do" });
+  expect(d.names()).toEqual([]);
+  at(230);
+  expect(d.names()).toHaveLength(1);
+});
+
+test("what was handed over waits for whoever has it now, and for the owner in the Inbox (B163)", async () => {
+  const d = await desk();
+  const give = (id: string, recipient: string, kind: string) => {
+    d.claim(id);
+    d.does(builder, "handoff", { id, recipient, kind, note: "Yours" });
+  };
+  const epic = d.epic("Tape machine");
+  const id = d.in(epic, "Record");
+  give(id, "Owner", "Human");
+  at(30);
+  expect(d.stops()).toMatchObject([
+    {
+      waits: [{ for: "the owner, who has it", issues: ["DE-2"] }],
+      says: expect.stringMatching(/All of it waits for the owner, who has it in the Inbox\./),
+    },
+  ]);
+  give(d.in(epic, "Play"), "Fixer", "Agent");
+  give(d.in(epic, "Rewind"), "Sam", "Human");
+  at(60);
+  const [stop] = d.stops();
+  expect(stop?.waits).toEqual([
+    { for: "Fixer to start on it", issues: ["DE-3"] },
+    { for: "Sam, who has it", issues: ["DE-4"] },
+    { for: "the owner, who has it", issues: ["DE-2"] },
+  ]);
+  expect(stop?.says).toContain("See that the work goes on.");
+  // What the owner took themselves isn't in their Inbox.
+  for (const key of ["Play", "Rewind"]) {
+    const one = d.get(d.p).history.flatMap(({ work: w }) => (w && "item" in w ? [w.item] : []));
+    d.edit(one.find(({ title }) => title === key)?.id ?? "", { stage: "Done" });
+  }
+  d.edit(id, { stage: "Doing", worker: { kind: "Human", name: "Owner" } });
+  at(90);
+  expect(d.stops()).toMatchObject([{ waits: [{ for: "the owner, who has it" }] }]);
+  expect(d.stops()[0]?.says).toContain("See that the work goes on.");
+});
+
+test("no number of other alerts hides that work has stopped, nor the other way round (B163)", async () => {
+  const d = await desk();
+  const kinds = (payload: object = {}) => {
+    const all = d.feed(lead, payload).map(({ kind }) => kind as string);
+    return ["late", "stopped", "ready"].map((kind) => all.filter((one) => one === kind).length);
+  };
+  const stopped = (title: string) => {
+    const epic = d.epic(title);
+    const id = d.in(epic, `Part of ${title}`);
+    d.claim(id);
+    d.leave(id);
+    return epic;
+  };
+  const session = d.start(480);
+  const first = stopped("Tape machine");
+  const planned = d.epic("Radio");
+  for (let i = 0; i < 26; i++) {
+    const id = d.in(planned, `Tune ${i}`);
+    d.own({ type: "hold", id, reason: "Parts" });
+    d.own({ type: "unhold", id });
+  }
+  at(30);
+  expect(kinds()).toEqual([0, 1, 24]);
+  expect(d.feed()[0]).toMatchObject({ kind: "stopped", id: first });
+  // As at the first read of an old project: what stopped last is there, and so is what can start.
+  for (let i = 0; i < 30; i++) stopped(`Old ${i}`);
+  at(60);
+  const last = stopped("Today");
+  at(90);
+  expect(kinds()).toEqual([0, 13, 12]);
+  expect(d.feed()[0]).toMatchObject({ kind: "stopped", id: last });
+  expect(d.ask(d.p, lead, "feed", {}).moreAlerts).toBe(true);
+  // What is urgent comes first, and leaves room for both.
+  for (let i = 0; i < 20; i++) {
+    const id = d.issue(`Timed ${i}`);
+    d.assign(id, session, { minutes: 380, checkpoint: 20 });
+    d.claim(id);
+  }
+  at(115);
+  expect(kinds()).toEqual([15, 5, 5]);
+  expect(d.feed().map(({ kind }) => kind as string)).toEqual([
+    ...Array(15).fill("late"),
+    ...Array(5).fill("stopped"),
+    ...Array(5).fill("ready"),
+  ]);
+});
+
+test("a late report that a stop told of doesn't come back, however often Hub starts (B163)", async () => {
+  const d = await desk();
+  const epic = d.epic("Tape machine");
+  const [id, other] = [d.in(epic, "Record"), d.in(epic, "Play")];
+  const session = d.start(480);
+  d.assign(id, session, { minutes: 400, checkpoint: 20 });
+  d.claim(id);
+  const hub = await running(d);
+  const all = async () => ((await hub.call("feed")).alerts as Reply[]).map((a) => a.event);
+  hub.until(45);
+  const [event] = await all();
+  expect(await all()).toEqual([expect.stringMatching(/^stopped@/)]);
+  await hub.call("acknowledge", { id: epic, event });
+  expect(await all()).toEqual([]);
+  // A pause, a night, and another start of Hub.
+  hub.sessions.pause(true);
+  expect(await all()).toEqual([]);
+  hub.sessions.pause(false);
+  expect(await all()).toEqual([]);
+  hub.until(80);
+  at(200);
+  expect(await all()).toEqual([]);
+  hub.sessions.close();
+  const again = await running(d);
+  expect((await again.call("feed")).alerts).toEqual([]);
+  // Nor once somebody works on something else in there.
+  d.claim(other);
+  expect((await again.call("feed")).alerts).toEqual([]);
+  // Work on it goes on, and the next report is late.
+  d.claim(id);
+  at(225);
+  expect((await again.call("feed")).alerts).toMatchObject([{ kind: "late", id }]);
+  again.sessions.close();
+  // Before anybody heard of a stop, the late report is there right after Hub starts.
+  at(260);
+  d.up(Date.now());
+  expect(d.feed().map((a) => a.kind)).toEqual(["late"]);
+});
+
+test("a late report on an issue that came into the epic after its stop is told (B163)", async () => {
+  const d = await desk();
+  const [epic, other] = [d.epic("Tape machine"), d.epic("Radio")];
+  const [part, id] = [d.in(epic, "Record"), d.in(other, "Tune")];
+  const session = d.start(480);
+  d.assign(id, session, { minutes: 400, checkpoint: 50 });
+  d.claim(id);
+  d.claim(part);
+  d.leave(part);
+  at(35);
+  const stop = d.stops().find((one) => one.id === epic);
+  d.deal(epic, stop?.event as string);
+  d.edit(id, { parent: epic });
+  d.claim(part);
+  at(60);
+  expect(d.feed().map((a) => [a.kind, a.id])).toEqual([["late", id]]);
+});
+
+test("what an agent heard with the epic it doesn't hear again with the work session (B163)", async () => {
+  const d = await desk({ coordinator: "Fixer", there: here("Lead", "Builder", "Fixer") });
+  const fixer = "Fixer/one";
+  const [epic, alone] = [d.epic("Tape machine"), d.epic("Radio")];
+  const [picked, other, elsewhere] = [
+    d.in(epic, "Record"),
+    d.in(epic, "Play"),
+    d.in(alone, "Tune"),
+  ];
+  d.begin("start", {
+    objectives: ["Tape"],
+    coordinator: { kind: "Agent", name: "Fixer" },
+    timeZone: "UTC",
+    length: { type: "minutes", minutes: 600 },
+    package: { level: "delegated", items: [picked, elsewhere] },
+  });
+  d.claim(picked);
+  d.leave(picked);
+  at(30);
+  // The epic tells of one, and the session of what nobody has started elsewhere.
+  const [told, rest] = d.stops(fixer);
+  expect([told, rest]).toMatchObject([
+    { id: epic, open: 2 },
+    { open: 1, key: null },
+  ]);
+  d.deal(epic, told?.event as string, fixer);
+  expect(d.stops(fixer)).toEqual([rest]);
+  // Somebody goes on with another issue of the epic, and nobody with those of the session.
+  d.claim(other);
+  expect(d.stops(fixer)).toEqual([rest]);
+  d.deal(rest?.id as string, rest?.event as string, fixer);
+  expect(d.stops(fixer)).toEqual([]);
+  d.claim(picked);
+  d.leave(picked);
+  at(45);
+  d.says(other);
+  at(60);
+  expect(d.stops(fixer)).toMatchObject([{ key: null, open: 2 }]);
 });
 
 test("the runner starts no coordinator for it (B163)", async () => {

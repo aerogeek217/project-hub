@@ -12,7 +12,7 @@ import { groomAction } from "../contracts/groom";
 import { defaults, type ProjectStatus } from "../contracts/preferences";
 import { hiddenText, type Image, inert, requestLimits } from "../contracts/requests";
 import type { DocumentEntry, Item, ReviewSetting, WorkInput } from "../contracts/work";
-import { type Alert, alertsFor, alertsOf, isFor } from "./alerts";
+import { type Alert, alertsFor, alertsOf, firstAlerts, isFor } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { queueFor, returnedBug } from "./control";
@@ -1654,7 +1654,8 @@ export function dispatch(
         all.some((a) => a.agent === to) ? "acknowledged" : reachable ? "queued" : "unavailable";
       const kept = db.alertAcknowledgements?.(projectId) ?? [];
       const holds = alertsOf(p, now, standard.review, lead, inactive(), db.upSince?.());
-      const alerts = alertsFor(holds, creator.name)
+      const own = kept.filter(({ agent }) => agent === creator.name);
+      const alerts = alertsFor(p, holds, creator.name, own)
         .filter((a) => !mine || a.to === creator.name)
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
@@ -1675,9 +1676,9 @@ export function dispatch(
         delivery: { to, reachable },
         // Not entries, so `after` has no say in them: each is here until it is
         // dealt with or no longer holds.
-        alerts: alerts
-          .slice(0, alertPage)
-          .map(({ a, all }) => alertRow(p, a, items, all, delivery, { standard, there: there() })),
+        alerts: firstAlerts(alerts, alertPage).map(({ a, all }) =>
+          alertRow(p, a, items, all, delivery, { standard, there: there() }),
+        ),
         moreAlerts: alerts.length > alertPage,
         // Entries of discussions, which have no place in history either (PH-15).
         discussions: about.rows(

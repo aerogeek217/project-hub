@@ -16,9 +16,9 @@ import { canTake, type Ready, readyToDispatch } from "../../packages/core/contro
 import { claimed } from "../../packages/core/issuePanel";
 import { goneWords } from "../../packages/core/issuesPage";
 import { itemKeys } from "../../packages/core/keys";
-import { agentName, listed, uncheckedWords } from "../../packages/core/requests";
+import { agentName, uncheckedWords } from "../../packages/core/requests";
 import { sessionBoard } from "../../packages/core/sessionBoard";
-import type { StoppedRow } from "../../packages/core/stopWaits";
+import type { StopGroup, StoppedRow } from "../../packages/core/stopWaits";
 import { type DecidedRow, triageId } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { Beside, key, type PaneProps, Part, Rows, WorkLink, workNotes } from "./AgentPane";
@@ -190,9 +190,12 @@ export function Overview({
   );
 }
 
-/** An epic, or the issues of a work session, that nobody works on, with what it waits for (B163). */
+/**
+ * An epic, or the issues of a work session, that nobody works on, with what it waits for (B163). All
+ * that can change while the owner reads comes after the links, or beside the title, so none moves.
+ */
 function Stopped({
-  row: { project, item, key: name, since, waits, away, left },
+  row: { project, item, key: name, since, groups, gone, other, says = [], more, away, left },
   now,
   many,
   open,
@@ -203,24 +206,24 @@ function Stopped({
   many: boolean;
   open: PaneProps["open"];
 }) {
-  const { groups, rest } = waits;
   return (
-    <li className="agents-sorted" data-keeps>
-      {item ? (
-        <WorkLink
-          work={{
-            ...{ project, item },
-            ...(name ? { key: name } : {}),
-            ...(left === goneWords ? { gone: true as const } : {}),
-          }}
-          at="agents-stopped"
-          open={open}
-        />
-      ) : (
-        <p>
-          <b>Issues picked for the work session</b>
-        </p>
-      )}
+    <li className="agents-stopped" data-keeps>
+      <div>
+        {item ? (
+          <WorkLink
+            work={{
+              ...{ project, item },
+              ...(name ? { key: name } : {}),
+              ...(left === goneWords ? { gone: true as const } : {}),
+            }}
+            at="agents-stopped"
+            open={open}
+          />
+        ) : (
+          <b className="agents-work">Issues picked for the work session</b>
+        )}
+        {!left && <span className="agents-by">for {lasted(since, now)}</span>}
+      </div>
       <p>
         {many && (
           <>
@@ -231,33 +234,59 @@ function Stopped({
           <Named text={`${left}.`} name={away?.name} />
         ) : (
           <>
-            Nobody has worked on this for {lasted(since, now)}.
-            {groups.map(({ for: what, issues, more, name: who }) => (
-              <Fragment key={what}>
-                {" "}
-                <KeyText text={listed(more ? [...issues, `${more} more`] : issues)} />{" "}
-                {issues.length > 1 ? "wait" : "waits"} for{" "}
-                {who !== undefined ? (
-                  <Named text={what} name={who} />
-                ) : what.includes("“") ? (
-                  <Said text={what} />
-                ) : (
-                  <KeyText text={what} />
-                )}
-                .
+            {groups.map((group) => (
+              <Fragment key={group.one}>
+                <Waits {...{ group, gone, other }} />{" "}
               </Fragment>
             ))}
-            {rest > 0 && ` ${rest} more ${rest === 1 ? "waits" : "wait"} for something else.`}
-            {away && (
-              <>
-                {" "}
-                <Named text={away.says} name={away.name} />
-              </>
-            )}
+            {says.map(({ text, name: who }) => (
+              <Fragment key={text}>
+                <Named text={text} name={who} />{" "}
+              </Fragment>
+            ))}
+            {more > 0 && `${more} more ${more === 1 ? "is" : "are"} open. `}
+            {away && <Named text={away.says} name={away.name} />}
           </>
         )}
       </p>
     </li>
+  );
+}
+/** A sentence with a few issues and what they wait for. What isn't so any more is struck through. */
+function Waits({
+  group: { one, many, ids, issues, name },
+  gone,
+  other,
+}: { group: StopGroup } & Pick<StoppedRow, "gone" | "other">) {
+  const what = issues.length > 1 ? many : one;
+  const over = (id: string | undefined) => !!id && (!!gone?.has(id) || !!other?.has(id));
+  const words = (
+    <>
+      {issues.length > 1 ? "wait" : "waits"} for{" "}
+      {name !== undefined ? (
+        <Named text={what} name={name} />
+      ) : what.includes("“") ? (
+        <Said text={what} />
+      ) : (
+        <KeyText text={what} />
+      )}
+      .
+    </>
+  );
+  return (
+    <>
+      {issues.map((key, i) => {
+        const id = ids[i];
+        const link = id && gone?.has(id) ? <b>{key}</b> : <KeyText text={key} />;
+        return (
+          <Fragment key={key}>
+            {i > 0 && (i === issues.length - 1 ? " and " : ", ")}
+            {over(id) ? <s>{link}</s> : link}
+          </Fragment>
+        );
+      })}{" "}
+      {ids.every(over) ? <s>{words}</s> : words}
+    </>
   );
 }
 
