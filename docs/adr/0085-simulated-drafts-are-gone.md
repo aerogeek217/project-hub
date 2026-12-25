@@ -9,7 +9,7 @@ Accepted for B170, with A01 to A04. Replaces ADR 0010, which is in Git up to com
 **Decision.**
 
 - **The drafts go with everything behind them:** the simulated model, the template, the made-up money and the package that held them.
-- **What it stored stays.** The table `inference_usage` has only days, tasks and made-up cents. No row is deleted, nothing reads it, and it goes along in backups. Older schema steps still create it, so this needs no new schema.
+- **What it stored stays.** The table `inference_usage` has only days, tasks and made-up cents. No row is deleted, and it goes along in backups. Older schema steps still create it, and the check of a catalog still looks for it, so this needs no new schema.
 - **What the owner used of a draft** is an ordinary change of the project and stays in its history.
 - **Agents lose `draft` and `usage`** in `desktop`, and get the answer any unknown method gets. That is tools level 35. Their other rights stay.
 - **A01 to A03 now say what the real AI help keeps to:** ADR 0020 for keys, prices and limits, and ADR 0075 for suggestions.

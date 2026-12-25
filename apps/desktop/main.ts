@@ -187,9 +187,9 @@ app
         nodeIntegration: false,
       },
     });
-    // Each part of Hub below tidies up once when the window closes. They are more than the ten
-    // listeners that Node takes for a leak.
-    win.setMaxListeners(20);
+    // Each part of Hub below tidies up once when the window closes. With Electron's own listener
+    // that is more than the ten that Node takes for a leak.
+    win.setMaxListeners(15);
     // The page hears that something was saved, and then reads what (B141, W21).
     news = newsTo(win.webContents);
     store.onSaved(() => news());

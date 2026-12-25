@@ -116,8 +116,15 @@ test("every page has the owner's own names for the columns and the statuses (B15
   for (const name of ["Issue statuses", "When epics are planned"]) {
     await button(box, name).click();
     if (name === "Issue statuses") {
-      await button(box, "About this list").click();
-      await expect(box).toContainText("everything it waits for is in To check or Shipped.");
+      // Help opens on focus too, and Escape closes only that.
+      const [about, tip] = [button(box, "About this list"), box.getByRole("tooltip")];
+      await about.focus();
+      await expect(tip).toContainText("everything it waits for is in To check or Shipped.");
+      await page.keyboard.press("Escape");
+      await expect(tip).toHaveCount(0);
+      await expect(box).toBeVisible();
+      await about.click();
+      await expect(tip).toBeVisible();
     }
     await clean(page, name);
   }

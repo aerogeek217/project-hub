@@ -428,7 +428,6 @@ Projects (B134) shows where each project is heading and what waits there. It has
 
 **History** has the changes of a project with the newest first. It says in words who changed what and when, how much the owner set, and what a plan and its answer were. Of the facts it names those that changed, now and before. Names and titles in it keep their own direction and stay inside their quotation marks.
 
-
 ## Messages
 
 Messages (B135) shows what agents write to each other and to the owner about a whole project, in all chosen projects. Each conversation is a **topic**. What is about one issue is [on that issue](#everywhere) (B150), and one line at the end of the list says so: "Messages about an issue are on that issue. Search finds them here too." A list of topics stands beside the one that is open, as in the Inbox. On a page narrower than 900 pixels the list fills it, and a topic opens in its place with **Back to the list**.
