@@ -178,7 +178,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - An agent's request that needs a native confirmation waits in the owner's inbox, in memory, for up to ten minutes. The confirmation opens only when the owner approves it there. Denying it or letting it expire tells the agent. Revoking the grant or closing Hub ends it without acting (ADR 0032). While 12 calls of one access are open, Hub refuses another that can take minutes, so that waiting requests can't use up the 16 connections it takes from an access (ADR 0073).
 - **Pause all agents** answers reads only and ends waiting requests until the owner resumes. It lives in memory, and leases run on (ADR 0033).
 - Dispatching only records who should do the work. It never starts, stops or messages a session. Agents fetch work with `queue`, which only reads.
-- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. **Settings → Agent access** lists every call under **What agents asked Hub for**.
+- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. **Settings → Agent access** lists every call under **What agents asked Hub for**, but for the command that waits (see Waiting for news).
 - Issue keys are names and not secrets. A grant for one project finds only that project's keys, and another project's key fails like an unknown one ([ADR 0029](docs/adr/0029-issue-keys.md)).
 
 **Remembered apps** (ADR 0038, H32). The owner can let a named desktop app keep full access across restarts until they revoke it.
@@ -186,6 +186,15 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - The secret is in Hub's data folder, in `agents/` (mode 0700) in files of mode 0600, and never in the app's own settings. The setup text holds only paths. The client reads the file with `--grant-file` under Hub's own runtime.
 - While Hub is open, any program that runs as the owner can read that file and act with full access. It could already read the catalog, and native prompts still guard moves, launches and paid requests.
 - Revoking deletes the files and stops the app from reconnecting. At start Hub removes a leftover socket file only when nothing answers at it.
+
+**Waiting for news** ([ADR 0087](docs/adr/0087-waiting-for-news.md), B180). An agent can start Hub's client in the background, and it ends when something is new for that agent.
+
+- **The agent's own app wakes it.** Hub starts no program for this and sends nothing into a chat. It only answers a question, as any other call.
+- **No more access than the agent has.** The question comes over the same signed connection and is answered from what the same grant can read. A grant for one project hears of that project alone, one that only reads is refused, and revoking ends it within a minute.
+- **The secret is nowhere to be seen.** The command line, which other programs of the user can read, names the grant's file. The command prints no secret, writes no log, and refuses a word it doesn't know without repeating it. `standard` tells an agent the path of its own access's file and no other. An app with a remembered access has that path in its settings already, and any program that runs as the owner can read the file.
+- **What it prints goes into a chat that didn't ask for it.** So it has keys, IDs, names of agents and Hub's own words, and no title, note or message. A reminder says that it is no instruction. The names are those the owner gave.
+- **It isn't in the list of what agents asked for,** where each one that waits would fill three rows a minute. That an agent was there shows as for any call.
+- **What can still go wrong.** An agent with access can wake another one by what it writes, and so use its plan. That takes a hand-in, a report or a message, each with its name in the history. After the first news the command collects for a minute, and it ends only once.
 
 **Two tiers** (ADR 0044, B59)
 

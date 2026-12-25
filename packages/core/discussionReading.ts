@@ -139,7 +139,14 @@ export function dealtWith(
  * An agent as a reader of discussions: its name, the grant it reads with, and the session it is as
  * its claims have it.
  */
-export type Agent = { kind: "Agent"; name: string; grant: string; client: string };
+export type Agent = {
+  kind: "Agent";
+  name: string;
+  grant: string;
+  client: string;
+  /** Said only by one that waits: see `Reader`. */
+  session?: string | undefined;
+};
 const clientOf = ({ grant, session }: { grant: string; session?: string | undefined }) =>
   session ? `${grant}/${session}` : grant;
 /**
@@ -410,6 +417,7 @@ export function talk(
     view,
     thread: (id: string) => threads.get(id),
     notices: found,
+    isNew,
     /** A row for each of these, as the queue has them. It hands over what they are about. */
     rows: (list: readonly Notice[]) => give(list.flatMap((n) => written(n, {}) ?? [])),
     /**

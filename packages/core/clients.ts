@@ -114,6 +114,7 @@ import {
 } from "./triageTools";
 import { asRead } from "./undo";
 import { undoSays } from "./undoNews";
+import { waitingGuide } from "./waiting";
 import { whoChecks } from "./whoChecks";
 import {
   blockedBy,
@@ -1304,7 +1305,12 @@ function answerTo(
     const data = params.data;
     if (operation === "standard") {
       const { topic } = operations.standard.parse(payload);
-      const standard = topic === "coordinating" ? coordinatingGuide : agentGuide;
+      const standard =
+        topic === "coordinating"
+          ? coordinatingGuide
+          : topic === "waiting"
+            ? waitingGuide()
+            : agentGuide;
       return { ok: true, requestId, hub: release, standard };
     }
     if (operation === "images") {

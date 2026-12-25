@@ -24,7 +24,7 @@ export const tools = `- \`list\` finds work by \`stage\`, by \`epic\`, by \`who\
 - \`queue\` gives under \`asked\` what waits for you there. \`discussions\` finds and reads all of it: look with \`waiting: true\` when you start.
 - The owner can share one discussion with another project, if you ask them. Write nothing there that is only for yours.
 - \`takenBack\` in a reply is an answer that the owner took back. Go on as if it had never been given.
-- Hub never wakes you: look again yourself.`;
+- Hub starts no agent, but it can wake you: \`standard\` with \`topic: "waiting"\` gives a command that ends when something new is there for you. Run it in the background instead of looking again and again.`;
 
 export const ownerSees = `## What the owner sees
 

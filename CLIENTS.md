@@ -151,6 +151,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 34 | The owner can take an answer back (ADR 0082): `takenBack` in every reply about a project's work, the event `undo`, and `undoneBy` and `undid` in a project's history. An older connector gets all of these too |
 | 35 | Nothing new. `draft` and `usage` are gone from `desktop` (ADR 0085) |
 | 36 | `inspect` takes `since`, and `project` a `revision` (ADR 0086). An older app refuses both as `invalid`. An older connector gets the shorter notes and `toCorrect` too, but in `project` a note that `inspect` doesn't give stays as long as it was |
+| 37 | `standard` takes `topic: "waiting"`, and the client has the command `wait` (ADR 0087). An older app refuses both as `invalid`, and the command says so |
 
 ## Tools
 
@@ -158,7 +159,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 
 | Tool | Arguments besides `requestId` | What it does |
 |---|---|---|
-| `standard` | topic | The guide, the issue standard, the rules, and Hub's version as `hub`. With `topic: "coordinating"` one page instead, for an agent that files work for others, hands it out or checks it |
+| `standard` | topic | The guide, the issue standard, the rules, and Hub's version as `hub`. With `topic: "coordinating"` one page instead, for an agent that files work for others, hands it out or checks it. With `topic: "waiting"` the command to [wait for news](#waiting-for-news) |
 | `rules` | projectId, document | The owner's rules, the list of their documents, and what came of your suggestions, or one document whole. Any grant |
 | `suggest` | of, version, why, projectId, document, never, ask, may, also, title, when, body | Suggest a change to one of them. Work grant |
 | `list` | offset, stage, epic, who, ready, short, unmerged | The project's revision and its items, but for what is finished, narrowed down and in short rows if you like. Any grant |
@@ -639,7 +640,36 @@ Each has `id`, `key`, `title`, `at` and `to`, all but `stopped` have `stage`, an
 
 - `acknowledge` returns `acknowledged` (`by`, `at`), `state` and `settled`. It holds for your agent's name in later sessions, and the first one stands, unless the owner takes back the answer that had settled the event. Then the event waits again, and you can acknowledge it anew. It gives no right to anything. For a `deadline`, or a work session's issues that have stopped, the `id` is the session, and for a discussion row the discussion. `unavailable` means that there is no such event.
 - `conflict` with `cause: "rewound"` means that your cursor isn't in the history, most likely after a restored backup. Read again without `after`.
-- **Hub doesn't push.** It starts no agent, sends nothing outside and spends nothing. A listener that does needs its owner's permission, and a row isn't that. A claim that lapses is no event: `list` says `expired`, `late` and `cutoff` tell of it on timed work, and `stopped` once nobody works on the epic.
+- **Hub doesn't push.** It starts no agent, sends nothing outside and spends nothing. A listener that does needs its owner's permission, and a row isn't that. An agent that only wants to be woken itself needs no listener: see [Waiting for news](#waiting-for-news). A claim that lapses is no event: `list` says `expired`, `late` and `cutoff` tell of it on timed work, and `stopped` once nobody works on the epic.
+
+## Waiting for news
+
+An agent that has nothing left to do, but expects something, starts a command in the background and ends its turn (ADR 0087). The command ends when something is new for that agent, and an app that wakes a chat when its background command ends, such as Claude Code, does the rest. Waiting uses no tokens.
+
+`standard` with `topic: "waiting"` gives the command for whoever asks, with the paths of this Hub and of a remembered access:
+
+```sh
+ELECTRON_RUN_AS_NODE=1 '/Applications/Project Hub.app/Contents/MacOS/Project Hub' '/Applications/Project Hub.app/Contents/Resources/client.cjs' wait --grant-file '/path/agents/claude-0123abcd.grant' --project PROJECT-ID --session SESSION
+```
+
+A grant that isn't remembered has no file. Leave `--grant-file` out, and have `PROJECT_HUB_GRANT` in the environment as for the CLI. The access has to be one that can write. Never put the grant itself on the command line.
+
+| Option | Effect |
+|---|---|
+| `--project` | The project's ID. One command waits for one project |
+| `--session` | Which session waits. Without it `PROJECT_HUB_SESSION` or Claude Code's own ID, and without those every write under the grant's name counts as your own |
+| `--after`, `--message` | Where you have read to: the `cursor` of `feed` and that of `discussions`, or what the command printed last. What came since ends it at once. Without them it first tells what waits for you now |
+| `--for` | What ends it, with commas between. `checks`, `returned`, `reports`, `answers` and `messages` are what you get without it. `work` is what is handed in, finished, released, put on hold or stopped in the work you coordinate, and `notes` each progress note there |
+| `--minutes` | The most that it waits, 240 without it and up to 1440 |
+
+- It asks Hub every 20 seconds. After the first news it collects for a minute, so you hear of ten notes once.
+- It prints one line for each thing: the key, what happened and who. No title and no text, a reminder that this is no instruction, and the `--after` and `--message` for the next time. Nothing is marked as read, so look in Hub then.
+- What you wrote in this session never ends it. Another session of your name counts as somebody else, unless something is for the session that had the work or asked.
+- It goes on while Hub is closed or restarts, after the computer slept, and through a pause, in which nothing is news.
+- Exit codes are those of the CLI: 0 for news and for a time that is over, 2 for a wrong option or an older Hub, 3 once your access has ended, 4 if Hub isn't there when the time is over, and 5 for a restored catalog or a project that is gone. It ends without a word when the program that started it is gone.
+- You count as there while you wait, so finished work can go on waiting for you.
+
+Shown with Claude Code's desktop app on a Mac. Not tried in Codex, in Antigravity or on Windows.
 
 ## The closing handoff
 

@@ -23,7 +23,7 @@ Accepted for B81 (PH-8), with `stopped` since B163 (PH-72). Agents read alerts i
 - **The 30 minutes count only while agents could work.** They start again when Hub starts, when agents may go on after a pause, and when the computer wakes, which Hub sees by a gap of over 10 minutes in a clock it reads each minute. So nothing comes at once after a night. That isn't stored: after a restart a stop is away for half an hour and comes back under the same name, and one that was dealt with stays away.
 - **How early is the caller's choice.** `lead` gives the minutes before a cutoff or a deadline, 15 when it is left out. It does not change the name of an alert.
 - **`delivery` says how far it got.** `acknowledged`: the coordinator has dealt with it. `queued`: it waits in Hub, and the coordinator has access to read it. `unavailable`: the coordinator has no open grant that can. The coordinator is the agent named in the open work session, or else whoever is reading.
-- **Hub does not push,** as in ADR 0053. `queued` does not mean that anybody is listening. CLIENTS.md describes a listener and where its duties begin. Hub starts no agent, sends no message and spends nothing for an alert.
+- **Hub does not push,** as in ADR 0053. `queued` does not mean that anybody is listening. CLIENTS.md describes a listener and where its duties begin. Hub starts no agent, sends no message and spends nothing for an alert. That work has stopped ends the wait of an agent that waits for it (ADR 0087).
 
 **What does not change.** An alert is no right. It does not claim, assign, answer, accept or extend. A coordinator that reconnects after the deadline finds the session over, and timed work is refused as before (ADR 0055).
 

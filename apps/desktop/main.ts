@@ -789,6 +789,7 @@ app
     });
     let granting = false;
     const rules = rulesHere({ store, profile, readOnly: smoke });
+    const clientScript = join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs");
     const agents = new Sessions(
       store,
       (caller, method, ...args) => {
@@ -804,6 +805,7 @@ app
       links.opens,
       new AgentRules(rules, store),
       commits,
+      { runtime: process.execPath, script: clientScript },
     );
     // Projects as a whole (B145, ADR 0072): one that starts from a folder, and one that goes out of
     // Hub or comes back. Renderer only, not a client method, so no agent can do or read any of it.
@@ -876,7 +878,7 @@ app
       const parsed = access.safeParse(args[0]);
       if (args.length !== 1 || !parsed.success) throw Error("Invalid request");
       const action = parsed.data;
-      const script = join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs");
+      const script = clientScript;
       const status = () => ({
         ...agents.status(),
         saved: store.saved(),

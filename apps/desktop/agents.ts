@@ -23,6 +23,7 @@ import type { CommitsResult } from "../../packages/contracts/commits";
 import { discovery } from "../../packages/contracts/discovery";
 import { locationAction } from "../../packages/contracts/locations";
 import { moveCommand } from "../../packages/contracts/moves";
+import type { WaitReply } from "../../packages/contracts/news";
 import {
   type PlanningEntry,
   type PlanningResult,
@@ -30,6 +31,7 @@ import {
 } from "../../packages/contracts/planning";
 import { type Preferences, preferences } from "../../packages/contracts/preferences";
 import { shortcut } from "../../packages/contracts/shortcuts";
+import { waitCall } from "../../packages/contracts/wait";
 import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, Conflict, holderSession, list, storageWhy } from "../../packages/core";
 import {
@@ -66,6 +68,8 @@ import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { searchesMost, searchWords } from "../../packages/core/searchReply";
 import { thereIn, withAsker } from "../../packages/core/trail";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
+import { waitCommand, waitingGuide } from "../../packages/core/waiting";
+import { waitReply } from "../../packages/core/waitNews";
 import { thereMs } from "../../packages/core/waits";
 import { whoChecks } from "../../packages/core/whoChecks";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
@@ -387,6 +391,8 @@ export class Sessions {
     private rules?: AgentRules,
     /** Reads whether finished work is merged (B164). Without it an agent hears that Hub can't. */
     private commits?: Pick<CommitsSource, "list">,
+    /** The program that runs the client, for the command that waits (B180). */
+    private client?: { runtime: string; script: string },
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
@@ -612,6 +618,7 @@ export class Sessions {
    * it is older than this app, or that its claim named no session (B71).
    */
   private async route(info: SessionInfo, input: unknown, authorize: () => void) {
+    if (field(input, "operation") === "wait") return this.waits(info, input, authorize);
     const parsed = agentEnvelope.safeParse(input);
     // Not a call of the agent's but of its connector, so nobody was heard from (B156).
     if (parsed.success && parsed.data.operation === "rules" && !this.left(info)) {
@@ -632,6 +639,46 @@ export class Sessions {
         ? { outdated: true, hub: release, connector: client?.version ?? null }
         : {}),
     };
+  }
+  /**
+   * Answers the command an agent waits with: what is new for it since the place it read to (B180,
+   * ADR 0087). It comes every 20 seconds from each one that waits, so it isn't in the activity list.
+   * The agent counts as there meanwhile, since news wakes it. In a pause nothing is news.
+   */
+  private waits(info: SessionInfo, input: unknown, authorize: () => void): WaitReply {
+    if (this.left(info)) this.close(info.id);
+    authorize();
+    const parsed = waitCall.safeParse(input);
+    if (!parsed.success)
+      return { ok: false, reason: "invalid", why: wrongInput(parsed.error, input) };
+    const { data } = parsed;
+    const { requestId, session, payload } = data;
+    const projectId = info.scope?.projectId ?? payload.projectId ?? "";
+    if (info.scope && payload.projectId !== undefined && payload.projectId !== projectId)
+      return { ok: false, reason: "forbidden", why: refusalWords.otherProject, requestId };
+    this.hear(info, session);
+    if (this.paused) return { ok: true, requestId, paused: true };
+    const grant = {
+      client: session ? `${info.id}/${session}` : info.id,
+      projectId,
+      write: info.scope?.write ?? true,
+      name: info.name,
+      full: !info.scope,
+    };
+    const db: Owner = Object.create(this.db, { upSince: { value: () => this.upSince() } });
+    const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
+    try {
+      return waitReply(db, grant, data, reach);
+    } catch {
+      return { ok: false, reason: "failed", why: refusalWords.failed, requestId };
+    }
+  }
+  /** The page about waiting, with the command for whoever asks. */
+  private waitingPage(info: SessionInfo, session: string | undefined, project: string) {
+    if (!this.client) return waitingGuide();
+    const { grantFile } = info;
+    const about = { ...this.client, grantFile, session, project: project || undefined };
+    return waitingGuide({ command: waitCommand(about), file: !!grantFile });
   }
   /** When the owner gave a remembered access, which is before Hub opened it now. */
   private given = new WeakMap<SessionInfo, number>();
@@ -769,6 +816,8 @@ export class Sessions {
           const guide = operation === "standard" && !("topic" in args);
           if (guide && reply.ok && this.links?.() === false)
             Object.assign(reply, { standard: guideWithoutLinks });
+          if (operation === "standard" && args.topic === "waiting" && reply.ok)
+            Object.assign(reply, { standard: this.waitingPage(info, session, projectId) });
           const first = operation === "standard" || operation === "queue";
           // What the runner asks under an agent's session isn't the agent's (B156).
           if (first && reply.ok && !isRunner(client))

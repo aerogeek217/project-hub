@@ -10,6 +10,7 @@ import {
   watching,
 } from "./discussionActions";
 import { groomFields } from "./groom";
+import { sessionPattern } from "./news";
 import {
   concernList,
   helperNamed,
@@ -99,8 +100,8 @@ export const operations = {
     words: z.string().trim().min(1).max(200),
     offset: z.int().nonnegative().optional(),
   }),
-  /** Without a topic it is the whole guide. A topic is one page of its own (B155). */
-  standard: z.strictObject({ topic: z.enum(["coordinating"]).optional() }),
+  /** Without a topic it is the whole guide. A topic is one page of its own (B155, B180). */
+  standard: z.strictObject({ topic: z.enum(["coordinating", "waiting"]).optional() }),
   /**
    * `before` pages back through activity: pass the previous reply's `earlier` (B51).
    * `revision` returns the one note written at that revision, whole (B71).
@@ -459,7 +460,7 @@ export const tools = {
  * The harness session a client process speaks for (ADR 0043). Sessions on one
  * grant hold their own claims. It separates cooperating sessions; it is not a credential.
  */
-export const session = z.string().regex(/^[A-Za-z0-9._:-]{1,64}$/);
+export const session = z.string().regex(sessionPattern);
 /** The release these sources build. A test keeps it equal to package.json. */
 export const release = "0.19.0";
 /**
@@ -468,7 +469,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 36;
+export const toolsLevel = 37;
 /** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
 export const stageLevel = 32;
 /** From this level on `project` takes a `revision`, to read a note whole that it cut (B171). */
