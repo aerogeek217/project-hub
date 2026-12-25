@@ -194,7 +194,7 @@ async function run(settings: Settings, given: { once?: boolean; forget?: boolean
       const timer = setInterval(look, ms);
       return () => clearInterval(timer);
     },
-    leave: () => process.exit(130),
+    leave: () => void allPrinted().then(() => process.exit(130)),
   };
   // When its time is up it has done what the owner asked, so that is no error, as with Ctrl-C.
   let code = 0;

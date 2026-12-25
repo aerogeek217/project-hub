@@ -435,6 +435,7 @@ trial(
     const fifth = w.runner({
       startedAt: async () => 5,
       findRun: async () => undefined,
+      mayBe: () => false,
       stopTree: async (pid) => void stops.push(pid),
     });
     await fifth.recover();

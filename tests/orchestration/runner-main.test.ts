@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { endCommand, system } from "../../apps/runner/processes";
-import { lockState } from "../../apps/runner/state";
+import { emptyState, lockState, writeState } from "../../apps/runner/state";
 import { evilMark, until, type World, world } from "./fixtures/runnerWorld";
 
 /*
@@ -293,6 +293,49 @@ test.skipIf(process.platform === "win32")(
       expect(w.reports.runs()).toMatchObject([{ run: agent.run, state: "stopped" }]);
     } finally {
       runner.child.kill("SIGKILL");
+      await w.close();
+    }
+  },
+  slow,
+);
+
+test.skipIf(process.platform === "win32")(
+  "a second Ctrl-C names an agent that nobody can say anything about before it leaves (B165)",
+  async () => {
+    const w = await world();
+    const agent = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
+    let runner: ReturnType<typeof begin> | undefined;
+    try {
+      const ids = [w.add(), w.add()];
+      const { pid = 0 } = agent;
+      // Of the second one not even a number was written down.
+      const runs = ids.map((id, i) => ({
+        ...{ run: crypto.randomUUID(), role: "worker" as const, service: "claude" as const },
+        ...{ projectId: w.id, id, key: w.key(id), tries: 0, at: Date.now() },
+        ...(i ? {} : { pid }),
+      }));
+      writeState(w.state, { ...emptyState(), runs });
+      const [bin, asked] = [join(w.dir, "bin"), join(w.dir, "asked")];
+      mkdirSync(bin);
+      writeFileSync(join(bin, "ps"), `#!/bin/sh\n: > '${asked}'\nexec sleep 30\n`, { mode: 0o755 });
+      runner = begin(w, ["--for", "1h"], {}, [], ["env", `PATH=${bin}:${process.env.PATH}`]);
+      await until(() => existsSync(asked), "the look");
+      runner.child.kill("SIGINT");
+      await until(() => runner?.said.out.includes("Stopping."), "the word");
+      runner.child.kill("SIGINT");
+      expect(await runner.over).toBe(130);
+      const [first = "", second = ""] = ids.map(
+        (id) =>
+          `${w.key(id)}: it isn't certain that its last agent has ended, so its claim stays. To make sure, restart the computer.`,
+      );
+      expect(runner.said.out).toContain(
+        `${first} Or, if process ${pid} is still that agent, type: ${endCommand(pid)}\n`,
+      );
+      expect(runner.said.out).toContain(`${second}\n`);
+      expect(await system.startedAt(pid)).toBeTypeOf("number");
+    } finally {
+      runner?.child.kill("SIGKILL");
+      agent.kill("SIGKILL");
       await w.close();
     }
   },

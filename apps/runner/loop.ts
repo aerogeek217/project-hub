@@ -313,23 +313,32 @@ export class Runner {
     }
   }
   /** The program of a run that an earlier runner started, if it still runs. */
-  private async find(r: RunState): Promise<{ pid: number; began: number } | undefined | Unknown> {
+  private async find(r: RunState) {
+    const found = await this.seek(r);
+    // Nothing outlives a restart of the computer.
+    return found === "unknown" && this.d.system.restarted(r.began ?? r.at) ? undefined : found;
+  }
+  private async seek(r: RunState): Promise<{ pid: number; began: number } | undefined | Unknown> {
     const { system } = this.d;
-    if (r.pid !== undefined && r.began !== undefined) {
-      const at = await system.startedAt(r.pid);
-      // One of these two is certain, and so is nothing.
+    const { pid, began } = r;
+    if (pid !== undefined) {
+      const at = await system.startedAt(pid);
+      // That no program has this number is certain, whatever else the system doesn't say.
       if (at === undefined || at === "unknown") return at;
-      if (sameStart(at, r.began)) return { pid: r.pid, began: r.began };
+      if (began !== undefined && sameStart(at, began)) return { pid, began };
     }
     // The runner may have been ended before it had written those down.
-    return system.findRun(r.run);
+    const found = await system.findRun(r.run);
+    return !found && pid !== undefined && system.mayBe(pid, began) ? "unknown" : found;
   }
   /** Whether a program that an earlier runner left still runs. */
   private async isLeft(run: string): Promise<boolean | Unknown> {
+    const { system } = this.d;
     const one = this.left.get(run);
-    const at = one && (await this.d.system.startedAt(one.pid));
+    const at = one && (await system.startedAt(one.pid));
+    if (!one || at === undefined) return false;
     if (at === "unknown") return at;
-    return !!one && at !== undefined && sameStart(at, one.began);
+    return sameStart(at, one.began) || (system.mayBe(one.pid, one.began) && "unknown");
   }
   /**
    * Ends the program that an earlier runner left for a run. Gives whether it still runs, or may:
@@ -347,8 +356,9 @@ export class Runner {
       return goes !== false;
     }
     const found = await this.find(r);
+    const so = r.key ? "nothing starts on it" : "no other one starts";
     if (found === "unknown") {
-      if (!this.stopping) this.tell(r.run, unseen(r, r.key && "nothing starts on it"));
+      if (!this.stopping) this.tell(r.run, unseen(r, so));
       return true;
     }
     this.tell(r.run, undefined);
@@ -369,8 +379,7 @@ export class Runner {
     }
     this.clearing--;
     if (goes === false) system.endRest(pid);
-    else if (!this.stopping)
-      say(unended(r, pid, r.key ? "nothing starts on it" : "no other one starts"));
+    else if (!this.stopping) say(unended(r, pid, so));
     return goes !== false;
   }
   /** Only for one that was just seen to be ours. */
@@ -476,6 +485,7 @@ export class Runner {
       await this.watch();
       await this.debts();
       await this.signs();
+      await Promise.all([...this.live.values()].map(({ run }) => this.noteStart(run)));
       if (this.accepting && !this.ending()) await this.fill();
       this.tell("hub", undefined);
     } catch (error) {
@@ -813,8 +823,9 @@ export class Runner {
     const rest = this.state.rests[service];
     if (rest && rest.until <= now()) delete this.state.rests[service];
     else if (rest) return false;
-    // With those of an earlier runner that still run. Two of Codex would spoil its sign-in.
-    const runs = this.state.runs.filter((r) => !r.over);
+    // With those of an earlier runner that were seen to run. Two of Codex would spoil its sign-in.
+    // One that nobody can say anything about keeps only its own item waiting.
+    const runs = this.state.runs.filter((r) => this.live.has(r.run) || this.left.has(r.run));
     const here = runs.filter((r) => r.service === service).length;
     return !!program && runs.length < settings.atOnce && here < program.atOnce;
   }
@@ -1006,12 +1017,24 @@ export class Runner {
     if (one.program.pid !== undefined) {
       run.pid = one.program.pid;
       this.save();
-      const began = await system.startedAt(run.pid);
-      if (typeof began === "number") run.began = began;
+      await this.noteStart(run);
     }
     this.save();
     pruneLogs(settings.state, new Set(this.live.keys()));
     return one;
+  }
+
+  /**
+   * Notes when a program was started, to know it again after a crash. The system may not say so at
+   * once, so each pass asks again.
+   */
+  private async noteStart(run: RunState) {
+    if (run.pid === undefined || run.began !== undefined) return;
+    const began = await this.d.system.startedAt(run.pid);
+    // Once it has ended, the number may be another program's.
+    if (typeof began !== "number" || !this.live.has(run.run)) return;
+    run.began = began;
+    this.save();
   }
 
   /* ---- The coordinator ---- */
@@ -1170,10 +1193,7 @@ export class Runner {
     for (const r of runs) {
       if (r.over) continue;
       this.trouble = true;
-      // This runner's own, or one that was looked at just before.
-      const pid = this.live.get(r.run)?.program.pid ?? this.left.get(r.run)?.pid;
-      const so = r.key && "its claim stays";
-      this.d.say(pid === undefined ? unseen(r, so) : unended(r, pid, so));
+      this.sayStays(r);
     }
     const owed = [...runs.filter((r) => r.over), ...again.filter((a) => a.owes)];
     const keys = [...new Set(owed.flatMap(({ key }) => key ?? []))];
@@ -1186,32 +1206,49 @@ export class Runner {
       `${keys.join(", ")} may still be claimed, because ${why}. The next start of the runner releases ${claims}.`,
     );
   }
+  /** Names an agent that may go on after the runner: its own, or one of an earlier runner. */
+  private sayStays(r: RunState) {
+    const pid = this.live.get(r.run)?.program.pid ?? this.left.get(r.run)?.pid;
+    const so = r.key && "its claim stays";
+    this.d.say(pid === undefined ? unseen(r, so) : unended(r, pid, so));
+  }
   /** Gives programs less time to end, such as when the system gives the runner little. */
   hurry(grace: number) {
     this.grace = Math.min(this.grace, grace);
   }
   /**
    * Ends every program at once. The next start takes the runs up again. It is done when the system
-   * has been told, or after a moment.
+   * has been told, or after a moment. What it couldn't look at by then is named.
    */
   async kill() {
     const { system, wait } = this.d;
     this.stopping = true;
     const ends = [...this.live.values()].map((one) => one.program.stop(true));
-    for (const [run, { pid }] of this.left)
+    const unsure = new Set(this.state.runs.filter((r) => !r.over && !this.live.has(r.run)));
+    for (const r of unsure) {
+      const left = this.left.get(r.run);
+      // It was looked at a while ago, and its number may be another program's by now.
+      const look = left
+        ? this.isLeft(r.run).then((ours) => (ours === true ? left : ours))
+        : this.find(r);
       ends.push(
-        // It was looked at a while ago, and its number may be another program's by now.
-        this.isLeft(run).then((ours) => (ours === true ? system.stopTree(pid, true) : undefined)),
+        look.then((found) => {
+          if (found === "unknown") return;
+          unsure.delete(r);
+          if (found) return system.stopTree(found.pid, true);
+        }),
       );
+    }
     await Promise.race([Promise.allSettled(ends), wait(killWait)]);
+    for (const r of unsure) this.sayStays(r);
   }
 }
 /** What the owner reads about a program that nothing ends, and how they can end it. */
 const unended = ({ key }: RunState, pid: number, so?: string) =>
   `${key ?? "The coordinator"}: its agent couldn't be ended and may still be working${so ? `, so ${so}` : ""}. To end it yourself, type: ${endCommand(pid)}`;
-/** What the owner reads when the system doesn't say whether an agent has ended. */
+/** What the owner reads when nobody can say whether an agent has ended, and what they can do. */
 const unseen = ({ key, pid }: RunState, so?: string) =>
-  `${key ?? "The coordinator"}: this computer doesn't say whether its last agent has ended${so ? `, so ${so}` : ""}.${pid === undefined ? "" : ` It was process ${pid}.`}`;
+  `${key ?? "The coordinator"}: it isn't certain that its last agent has ended${so ? `, so ${so}` : ""}. To make sure, restart the computer.${pid === undefined ? "" : ` Or, if process ${pid} is still that agent, type: ${endCommand(pid)}`}`;
 /** Stands in for the end of a program until there is one. */
 const never = new Promise<{ code: number | null }>(() => {});
 

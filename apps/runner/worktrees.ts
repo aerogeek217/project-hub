@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { command, type Reply } from "./command";
 import { branchOf } from "./programs";
 import type { ProjectSettings } from "./settings";
@@ -45,11 +45,13 @@ const gitWithout =
       },
     );
   };
-const real = (path: string) => {
+/** Where a path leads, also when the folder itself was deleted. */
+const real = (path: string): string => {
   try {
     return realpathSync.native(path);
   } catch {
-    return path;
+    const up = dirname(path);
+    return up === path ? path : join(real(up), basename(path));
   }
 };
 const same = (a: string, b: string) =>
@@ -107,8 +109,9 @@ export function worktrees(state: string, make = true) {
       const branch = head(branchOf(key));
       const all = await listed(git, folder);
       const here = all.find((w) => same(w.path, path));
+      // Also when its folder was deleted by hand, since Git goes by what it wrote down itself.
+      notHalf(here, key);
       if (existsSync(path)) {
-        notHalf(here, key);
         if (here?.branch === branch) return path;
         throw new WorktreeError(
           here
@@ -135,9 +138,9 @@ export function worktrees(state: string, make = true) {
     async check({ folder, base }: ProjectSettings, key: string, run: string) {
       const path = this.checkPath(key, run);
       const all = await listed(git, folder);
+      const here = all.find((w) => same(w.path, path));
+      notHalf(here, key);
       if (existsSync(path)) {
-        const here = all.find((w) => same(w.path, path));
-        notHalf(here, key);
         const at = here && (await commitOf(path, "HEAD"));
         if (at) return { path, at };
         throw new WorktreeError(`A folder is in the place of the check of ${key}.`);

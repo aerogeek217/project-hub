@@ -118,7 +118,7 @@ At the start it says when it will stop, with the date when that isn't today. The
 - Its last lines name an item whose claim Hub couldn't release, such as when Hub is closed. The next start tries again. A claim that nobody releases runs out by itself within 30 minutes.
 - They also name an agent that couldn't be ended, with the command to end it yourself. Do that soon, because it may still be working. If the command doesn't help either, restart the computer.
 
-**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once. Ctrl-Z, which halts other programs, doesn't halt the runner, because its agents would go on past the time.
+**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once, and names an agent that may still go on. Ctrl-Z, which halts other programs, doesn't halt the runner, because its agents would go on past the time.
 
 **When it can't write its file,** such as on a full disk, it stops its runs in the same way and says why. Without that file it couldn't clear up after a crash.
 
@@ -153,7 +153,12 @@ It stops a run that has met the limit, so that it doesn't go on with usage that 
 
 ## After a crash
 
-Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it can identify as its own. If it can't end that one, it says how you can. Until it is sure that the session has ended, the runner starts nothing on that item, so that two sessions never work in one folder, and counts it as one of those that may run at once.
+Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it can identify as its own. If it can't end that one, it says how you can. Until then it starts nothing on that item, so that two sessions never work in one folder, and counts the session as one of those that may run at once.
+
+Sometimes it can't be sure that the session has ended, such as when the computer doesn't answer, or when a program with the same number runs that may be the agent under another name. Then it leaves that item alone, says so, and goes on with the others. This is how you free the item:
+
+- **Restart the computer.** That ends every session, and the next start of the runner goes on with the item.
+- **Or end the session yourself.** The runner names the process and the command, `kill -9 -4242` on a Mac or Linux and `taskkill /F /T /PID 4242` on Windows. Look first whether that is still the agent, with `ps -p 4242` or `tasklist /FI "PID eq 4242"`, because the command ends whatever has that number now. Windows may refuse to end a protected program. Then it isn't the agent, and only a restart helps.
 
 What the session had started, such as a test run, ends with it. If the session itself had already ended, the runner can't be sure what is left of it. Then it says that something may still be running, with the command to end it.
 
@@ -179,7 +184,7 @@ A worktree stays if you merged with a squash, because its commits aren't in the 
 git worktree remove /Users/me/hub-runner/worktrees/PS-12
 ```
 
-If the runner says that a worktree is only half made, Git is still making it or was ended in the middle of that. If it stays like that, use the same command with `-f -f` after `remove`.
+If the runner says that a worktree is only half made, Git is still making it or was ended in the middle of that. If it stays like that, use the same command with `-f -f` after `remove`. Do that also when you have deleted its folder yourself.
 
 To remove everything, stop the runner, remove the worktrees like that, and delete the `state` folder. The branches stay until you delete them.
 

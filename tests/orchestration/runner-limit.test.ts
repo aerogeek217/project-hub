@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -8,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, uptime } from "node:os";
 import { delimiter, join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { drive } from "../../apps/runner/drive";
@@ -22,7 +22,7 @@ import {
   timeKeeper,
 } from "../../apps/runner/limit";
 import type { Deps } from "../../apps/runner/loop";
-import { endCommand, type System, system } from "../../apps/runner/processes";
+import { endCommand, type System, sameStart, system } from "../../apps/runner/processes";
 import type { State } from "../../apps/runner/state";
 import { worktrees } from "../../apps/runner/worktrees";
 import { pause, until, type World, world } from "./fixtures/runnerWorld";
@@ -759,17 +759,23 @@ function madeUp() {
       standIns.push(one);
       return { pid, over, stop: async (force) => void stops.push(force) };
     },
+    // That no program has a number is always known.
     startedAt: async (pid) =>
-      asks.mute ? ("unknown" as const) : there.has(pid) ? 5000 : undefined,
+      there.has(pid) ? (asks.mute ? ("unknown" as const) : 5000) : undefined,
     findRun: async () => (asks.mute ? "unknown" : undefined),
+    mayBe: () => false,
+    restarted: () => false,
     endRest: (pid) => void asks.rests.push(pid),
     hasRest: async () => false,
     stopTree: async (pid, force) => void programs[pid - 4242]?.stops.push(force),
   };
   return { programs, there, change, asks };
 }
+/** What the runner says when nobody can say whether the last agent of an item has ended. */
+const unsure = (key: string, pid: number, so: string) =>
+  `${key}: it isn't certain that its last agent has ended, so ${so}. To make sure, restart the computer. Or, if process ${pid} is still that agent, type: ${endCommand(pid)}`;
 /** Leaves the state of a runner that was killed while these items were being worked on. */
-function crashed(w: World, ...left: { id: string; pid: number; began: number }[]) {
+function crashed(w: World, ...left: { id: string; pid: number; began?: number }[]) {
   const runs = left.map(({ id, pid, began }) => ({
     ...{ run: crypto.randomUUID(), role: "worker", service: "claude", projectId: w.id },
     ...{ id, key: w.key(id), tries: 0, at: w.now, pid, began },
@@ -934,9 +940,10 @@ trial(
     const key = w.key(first);
     const named = `${key}: its agent couldn't be ended and may still be working, so its claim stays. To end it yourself, type: ${endCommand(4242)}`;
     /** Nothing was started beside it, and nothing of it was forgotten. */
-    const stays = ({ state }: { state: State }) => {
-      expect(programs).toHaveLength(1);
-      expect(state).toMatchObject({ runs: [{ run, pid: 4242 }], again: [] });
+    const stays = ({ state }: { state: State }, started = 1) => {
+      expect(programs).toHaveLength(started);
+      expect(state.runs[0]).toMatchObject({ run, pid: 4242 });
+      expect(state.again.filter((a) => a.id === first)).toEqual([]);
       expect(w.item(first).lease).not.toBeNull();
       expect(w.lines.join("\n")).not.toContain("put back in line");
     };
@@ -952,23 +959,32 @@ trial(
     expect(programs[0]?.stops).toEqual([false]);
     stays(one.runner);
 
-    // From the start of the next runner there is no answer, so it doesn't touch that process.
+    // From the start of the next runner there is no answer, so it doesn't touch that process. Only
+    // one may run at once, but what nobody has seen to run takes no place from the other item.
     w.lines.length = 0;
     const next = start(w, {}, change);
     for (let i = 0; i < 3; i++) {
       w.later(5 * minute);
       await next.runner.pass();
     }
-    const unseen = `${key}: this computer doesn't say whether its last agent has ended, so`;
-    expect(w.lines).toEqual([`${unseen} nothing starts on it. It was process 4242.`]);
+    expect(w.lines).toEqual([
+      unsure(key, 4242, "nothing starts on it"),
+      `${w.key(second)}: started a worker (claude).`,
+    ]);
+    // docs/runner.md says the same, for this system too.
+    expect(readFileSync("docs/runner.md", "utf8")).toContain(`\`${endCommand(4242)}\``);
+    stays(next.runner, 2);
+    expect(next.runner.state.runs[1]).toMatchObject({ id: second });
     next.outside.ask();
+    programs[1]?.end();
     await next.over;
-    expect(w.lines.at(-1)).toBe(`${unseen} its claim stays. It was process 4242.`);
+    expect(w.lines.at(-1)).toBe(unsure(key, 4242, "its claim stays"));
     expect(next.runner.trouble).toBe(true);
     expect(programs[0]?.stops).toEqual([false]);
-    stays(next.runner);
+    stays(next.runner, 2);
 
-    // Now the answers come and go. Once it is seen again it is ended by force, and only once.
+    // Now the answers come and go. Once it is seen again it is ended by force, and only once. It
+    // was seen to run, so it does take the one place there is.
     asks.mute = false;
     const last = start(w, {}, change);
     await until(() => programs[0]?.stops.length === 2, "the first word to stop");
@@ -980,31 +996,139 @@ trial(
       w.later(5 * minute);
       await last.runner.pass();
       expect(programs[0]?.stops).toEqual([false, false, true]);
-      stays(last.runner);
+      stays(last.runner, 2);
     }
     // It has ended, and the item is free.
     asks.mute = false;
     programs[0]?.end();
-    await until(() => programs.length > 1, "a start");
-    expect(last.runner.state.runs).toMatchObject([{ run, id: first }]);
-    expect(second).not.toBe(first);
+    await until(() => programs.length > 2, "a start");
+    expect(w.lines).toContain(`${key}: a worker was interrupted. It is put back in line.`);
     last.outside.ask();
-    programs[1]?.end();
+    programs[2]?.end();
     await last.over;
   },
   { settings: () => ({ atOnce: 1 }) },
 );
 
 trial(
+  "an agent is known to be gone without an answer when its number is, or after a restart (B165)",
+  async (w) => {
+    const id = w.add();
+    const { programs, change, asks } = madeUp();
+    asks.mute = true;
+    // The runner was killed before it had written down when the agent started.
+    let at = 0;
+    const starts = async (left: number, more: Partial<System> = {}) => {
+      at = w.now;
+      crashed(w, { id, pid: left });
+      const before = programs.length;
+      const { over, outside } = start(w, {}, { ...change, ...more });
+      await until(() => programs.length > before, "a start");
+      outside.ask();
+      programs.at(-1)?.end();
+      await over;
+    };
+    await starts(77);
+    // Now a program has the number, but no agent outlives a restart of the computer.
+    change.start?.({} as never);
+    const since: number[] = [];
+    await starts(programs.at(-1)?.pid ?? 0, { restarted: (then) => since.push(then) > 0 });
+    expect(since).toEqual([at]);
+    expect(w.lines.join("\n")).not.toMatch(/certain|couldn't/);
+    // As the system itself says it.
+    expect(system.restarted(Date.now())).toBe(false);
+    expect(system.restarted(Date.now() - uptime() * 1000 - minute)).toBe(true);
+  },
+);
+
+trial("when an agent started is asked again until the system says it (B165)", async (w) => {
+  w.add();
+  const { programs, change, asks } = madeUp();
+  asks.mute = true;
+  const { over, outside, runner } = start(w, {}, change);
+  const began = () =>
+    JSON.parse(readFileSync(join(w.state, "runner.json"), "utf8")).runs.map(
+      (r: { began?: number }) => r.began,
+    );
+  await until(() => runner.due > w.now, "the first pass");
+  expect(began()).toEqual([undefined]);
+  asks.mute = false;
+  w.later(5 * minute);
+  await runner.pass();
+  expect(began()).toEqual([5000]);
+  outside.ask();
+  programs[0]?.end();
+  await over;
+});
+
+trial(
+  "nothing starts beside an agent that gave its process another name (B165)",
+  async (w) => {
+    const id = w.add();
+    const key = w.key(id);
+    const { programs, change } = madeUp();
+    const { mayBe } = system;
+    const named = `process.title = "made-up"; setInterval(() => {}, 60_000)`;
+    const agent = spawn(process.execPath, ["-e", named], { detached: true, stdio: "ignore" });
+    const beside = spawn(process.execPath, ["-e", named], { stdio: "ignore" });
+    const { pid = 0 } = agent;
+    try {
+      crashed(w, { id, pid });
+      const { startedAt, findRun } = system;
+      const { over, outside, runner } = start(
+        w,
+        {},
+        { ...change, startedAt, findRun, mayBe, restarted: () => false },
+      );
+      for (let i = 0; i < 2; i++) {
+        w.later(5 * minute);
+        await runner.pass();
+      }
+      expect(w.lines).toEqual([unsure(key, pid, "nothing starts on it")]);
+      expect(programs).toEqual([]);
+      expect(await alive(pid)).toBe(true);
+      // A start that doesn't fit shows that it is another one, except where setting the clock moves it.
+      const began = Number(await startedAt(pid));
+      expect(mayBe(pid, began - hour)).toBe(process.platform === "linux");
+      expect(sameStart(began, began - 4000)).toBe(process.platform === "linux");
+      expect(sameStart(began, began - 9000)).toBe(false);
+      // No agent of a runner is in the group of another program.
+      expect(mayBe(beside.pid ?? 0, undefined)).toBe(false);
+      // The owner types what they were told.
+      expect(spawnSync("sh", ["-c", endCommand(pid)]).status).toBe(0);
+      await until(async () => !(await alive(pid)), "its end");
+      expect(mayBe(pid, undefined)).toBe(false);
+      w.later(5 * minute);
+      await until(() => programs.length, "a start");
+      outside.ask();
+      programs[0]?.end();
+      await over;
+    } finally {
+      agent.kill("SIGKILL");
+      beside.kill("SIGKILL");
+    }
+  },
+  { here: posix },
+);
+
+trial(
   "a second Ctrl-C ends an agent of a crash only while it is still that one (B165)",
   async (w) => {
     const id = w.add();
-    let began: number | "unknown" = 5000;
+    let began: number | "unknown" | "slow" | "moved" = 5000;
+    const answers: (() => void)[] = [];
     let told = () => {};
     const stops: boolean[] = [];
     const change: Partial<System> = {
-      startedAt: async () => began,
+      startedAt: async () =>
+        began === "slow"
+          ? new Promise((done) => answers.push(() => done(undefined)))
+          : began === "moved"
+            ? 9_000_000
+            : began,
       findRun: async () => undefined,
+      // Where the clock was set, a start that doesn't fit shows nothing.
+      mayBe: () => began === "moved",
       endRest: () => {},
       hasRest: async () => false,
       stopTree(_, force) {
@@ -1018,6 +1142,8 @@ trial(
     for (const [now, kills] of [
       [9_000_000, false],
       ["unknown", false],
+      ["slow", false],
+      ["moved", false],
       [5000, true],
     ] as const) {
       crashed(w, { id, pid: 4242, began: 5000 });
@@ -1036,10 +1162,49 @@ trial(
       }
       await until(() => outside.left === 1, "the end at once");
       expect(stops).toHaveLength(kills ? 3 : 2);
+      // Before it leaves, it names the one that it can't tell about.
+      const line = `${w.key(id)}: its agent couldn't be ended and may still be working, so its claim stays. To end it yourself, type: ${endCommand(4242)}`;
+      if (!kills) expect(w.lines.includes(line)).toBe(typeof now === "string");
+      w.lines.length = 0;
+      began = 9_000_000;
+      for (const answer of answers) answer();
       await over;
     }
   },
 );
+
+trial("a second Ctrl-C during the first look names only what isn't certain (B165)", async (w) => {
+  const [ours, gone, mute] = [w.add(), w.add(), w.add()];
+  const { programs, change } = madeUp();
+  change.start?.({} as never);
+  crashed(w, { id: ours, pid: 4242 }, { id: gone, pid: 77 }, { id: mute, pid: 78 });
+  let answer = (_at: undefined) => {};
+  let looks = 0;
+  const { over, outside } = start(
+    w,
+    {},
+    {
+      ...change,
+      startedAt: async (pid) => {
+        if (pid === 77) return undefined;
+        // The first look at it goes on and on.
+        if (pid === 4242 && ++looks === 1)
+          return new Promise((done) => {
+            answer = done;
+          });
+        return pid === 78 ? "unknown" : 5000;
+      },
+      findRun: async () => ({ pid: 4242, began: 5000 }),
+    },
+  );
+  outside.ask();
+  outside.ask();
+  await until(() => outside.left, "the end at once");
+  expect(programs[0]?.stops).toEqual([true]);
+  expect(w.lines).toEqual(["Stopping.", unsure(w.key(mute), 78, "its claim stays")]);
+  answer(undefined);
+  await over;
+});
 
 trial(
   "what an ended agent may have left running is named before a new one starts there (B165)",
@@ -1197,7 +1362,15 @@ trial(
     expect(await trees.work(project, key)).toBe(path);
     const mark = join(w.repo, ".git", "worktrees", key, "locked");
     writeFileSync(mark, "initializing");
-    await expect(trees.work(project, key)).rejects.toThrow(`${key} is only half made`);
+    const half = `${key} is only half made. docs/runner.md says how to remove it.`;
+    await expect(trees.work(project, key)).rejects.toThrow(half);
+    // The same when the owner has deleted its folder, and then the command from there helps.
+    rmSync(path, { recursive: true });
+    await expect(trees.work(project, key)).rejects.toThrow(half);
+    expect(readFileSync("docs/runner.md", "utf8")).toContain("with `-f -f` after `remove`");
+    const remove = ["-C", w.repo, "worktree", "remove", "-f", "-f", path];
+    expect(spawnSync("git", remove).status).toBe(0);
+    expect(await trees.work(project, key)).toBe(path);
   },
   { here: posix },
 );

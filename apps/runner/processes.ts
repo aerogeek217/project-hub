@@ -66,7 +66,7 @@ function endRest(pid: number) {
  */
 async function hasRest(pid: number, began: number): Promise<boolean> {
   // After a new start of the computer the number means something else.
-  if (windows || began < Date.now() - uptime() * 1000) return false;
+  if (windows || restarted(began)) return false;
   // The system gives no number away that a group still has. So a program with it is another's.
   if ((await startedAt(pid)) !== undefined) return false;
   try {
@@ -178,8 +178,16 @@ export const start: Start = ({ command, args, cwd, env, log, onLine, onLife }) =
 };
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-/** Two readings of one start can differ by a second, since the system rounds them. */
-export const sameStart = (a: number, b: number) => Math.abs(a - b) <= 2000;
+/** Linux works out a start from the computer's clock, so it moves along when that is set. */
+const moves = process.platform === "linux";
+/**
+ * Two readings of one start can differ by a second, since the system rounds them, and on Linux by
+ * as much as its clock was set. A few seconds are safe there, because a number comes round only
+ * after tens of thousands of other programs.
+ */
+export const sameStart = (a: number, b: number) => Math.abs(a - b) <= (moves ? 5000 : 2000);
+/** Whether the computer was started since then, which has ended every program of before. */
+const restarted = (at: number) => at < Date.now() - uptime() * 1000;
 
 /**
  * The system didn't say, such as when `ps` failed or took too long. That is an answer of its own:
@@ -203,8 +211,12 @@ export async function startedAt(pid: number): Promise<number | undefined | Unkno
   if (!Number.isSafeInteger(pid) || pid <= 1 || !isThere(pid)) return undefined;
   let text: string;
   if (windows)
-    text = (await powershell(`(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`))
-      .out;
+    // Of a protected program only the second one says it.
+    text = (
+      await powershell(
+        `$at = (Get-Process -Id ${pid}).StartTime; if (!$at) { $at = (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CreationDate }; $at.ToUniversalTime().ToString('o')`,
+      )
+    ).out;
   else {
     const { ok, out } = await ask("ps", ["-o", "stat=,lstart=", "-p", String(pid)]);
     const [state = "", ...began] = ok ? out.trim().split(/\s+/) : [];
@@ -254,6 +266,25 @@ export async function findRun(
   return undefined;
 }
 
+/**
+ * Whether a program may be an agent although nothing shows it, since a program can change its own
+ * command line. An agent is this user's and leads a group. A start that doesn't fit rules it out,
+ * except where that moves with the clock. Windows keeps the first command line, so there `findRun`
+ * is enough.
+ */
+function mayBe(pid: number, began: number | undefined): boolean {
+  if (windows || (began !== undefined && !moves)) return false;
+  try {
+    process.kill(pid, 0);
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** What the loop needs of the system, so that tests can put something else in its place. */
-export const system = { start, startedAt, findRun, stopTree, endRest, hasRest };
+export const system = {
+  ...{ start, startedAt, findRun, mayBe, restarted, stopTree, endRest, hasRest },
+};
 export type System = typeof system;
