@@ -1,3 +1,4 @@
+import type { DiscussionsWaiting } from "../../packages/contracts/discussions";
 import type { HarnessSession } from "../../packages/contracts/harness";
 import type { Action, PlanningEntry } from "../../packages/contracts/planning";
 import { defaults } from "../../packages/contracts/preferences";
@@ -16,14 +17,14 @@ import { useIssueMoves } from "./IssueMoves";
 import { IssuePanel, Main } from "./IssuePanel";
 import { Issues } from "./Issues";
 import { type IssuesView, issueViews } from "./IssuesHead";
-import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
+import { useAskedOf, useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
 import { useKeys } from "./KeyText";
 import { useKeepUp } from "./keepUp";
 import { useKeptIdeas } from "./keptIdeas";
 import { LooseIdea } from "./LooseIdea";
 import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote } from "./Menu";
-import { Messages, newTopic } from "./Messages";
+import { Messages } from "./Messages";
 import { MoveDialog } from "./Moves";
 import { PictureHost } from "./Pictures";
 import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
@@ -57,7 +58,7 @@ import { useIssues } from "./useIssues";
 import { useMoments, useNow } from "./useNow";
 import { lineOf } from "./useSaving";
 import { useTopics } from "./useTopics";
-import { Checked, Connected, Leads } from "./Waiting";
+import { Checked, Connected, InMessages, Leads } from "./Waiting";
 import { Watch } from "./Watches";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
@@ -83,7 +84,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createRoot, type Root } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
 import { agentsByProject, agentsView, menuWords } from "../../packages/core/agentsPage";
-import { freshest } from "../../packages/core/answers";
+import { freshest, type TalkAt } from "../../packages/core/answers";
 import type { Becomes } from "../../packages/core/becomes";
 import { rowOf } from "../../packages/core/checks";
 import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packages/core/choice";
@@ -142,6 +143,7 @@ function Providers({
   coordinator,
   there,
   leads,
+  waiting,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
@@ -153,6 +155,7 @@ function Providers({
   coordinator: boolean | undefined;
   there: There | undefined;
   leads: readonly string[] | undefined;
+  waiting: DiscussionsWaiting;
   children: React.ReactNode;
 }) {
   return (
@@ -163,11 +166,13 @@ function Providers({
             <Checked.Provider value={coordinator}>
               <Connected.Provider value={there}>
                 <Leads.Provider value={leads}>
-                  <PictureHost>
-                    <BecomingOf value={becoming}>
-                      <EpicsOf value={epics}>{children}</EpicsOf>
-                    </BecomingOf>
-                  </PictureHost>
+                  <InMessages.Provider value={waiting}>
+                    <PictureHost>
+                      <BecomingOf value={becoming}>
+                        <EpicsOf value={epics}>{children}</EpicsOf>
+                      </BecomingOf>
+                    </PictureHost>
+                  </InMessages.Provider>
                 </Leads.Provider>
               </Connected.Provider>
             </Checked.Provider>
@@ -297,7 +302,7 @@ function App() {
   const holds = useHoldsByProject(harness);
   // What needs the owner and who does what, once for the menu and the pages.
   const ideasKept = useKeptIdeas(entries);
-  const discussions = useDiscussionsWaiting(projects, activity.state);
+  const [discussions, askAgain] = useDiscussionsWaiting(projects, activity.state);
   const nowData = useNowData({
     projects,
     inbox,
@@ -320,6 +325,7 @@ function App() {
   );
   const agentsAt = useMemo(() => agentsByProject(everyone), [everyone]);
   const topics = useTopics(projects, discussions, activity, page.kind === "messages");
+  useAskedOf(topics.rows, askAgain);
   const issuesOf = useIssues();
   const issues = issuesOf(about?.id);
   const cards = useProjectsPage();
@@ -348,8 +354,22 @@ function App() {
     [nav.go],
   );
   /** A topic in Messages, whatever is chosen there, at one message of it when that is named. */
-  function openTopic(_project: string, id: string, message?: string) {
+  function openInMessages(id: string, message?: string) {
     nav.go({ kind: "messages", id, ...(message ? { message } : {}) });
+  }
+  /** What is written on an issue: in its panel, or on the page of an epic (B150). */
+  function openTalk(p: Project, on: string, talk: TalkAt) {
+    const now = latest.current.find(({ id }) => id === p.id) ?? p;
+    if (!hasPage(workspace(now).items.get(on))) return nav.show({ project: p.id, item: on, talk });
+    const { page } = nav;
+    if (page.kind === "epic" && page.id === on) nav.replace({ ...page, talk, again: Date.now() });
+    else nav.go(epicPage(p.id, on, page, talk));
+  }
+  /** A topic where it is: on its issue, or in Messages. */
+  function openTopic(_project: string, id: string, message?: string) {
+    const { on, project } = topics.rows.find((row) => row.id === id) ?? {};
+    if (!on || !project) return openInMessages(id, message);
+    openTalk(project, on.spot.item.id, { topic: id, ...(message ? { message } : {}) });
   }
   const keysOf = useKeys(projects, openItem);
   // The palette opens a doc or a note on the project's Docs page, as one Back step (B66).
@@ -454,12 +474,12 @@ function App() {
         else openItem(p, target.item);
       } else if ("requirement" in target) openRequirement(p, target.requirement);
       else if ("entry" in target) openInbox(triageId(p, target.entry));
-      else if ("topic" in target) openTopic(p.id, target.topic);
+      else if ("topic" in target) openInMessages(target.topic);
+      else if ("talk" in target) openTalk(p, target.on, target.talk);
       else if ("check" in target) openAsk(p, target.check);
       else if ("requirementFrom" in target)
         nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
-      else if ("askAbout" in target)
-        nav.go({ kind: "messages", id: newTopic, about: { project: p.id, item: target.askAbout } });
+      else if ("askAbout" in target) openTalk(p, target.askAbout, { ask: true });
       else openRequest(p, target.request);
     },
     restart: start,
@@ -782,6 +802,7 @@ function App() {
       coordinator={activity.coordinator}
       there={activity.there}
       leads={activity.leads}
+      waiting={discussions}
     >
       <Menu
         loaded={!!projects}
@@ -929,6 +950,8 @@ function App() {
               key={page.id}
               project={about}
               id={page.id}
+              talk={page.talk && { ...page.talk, turn: page.again ?? 0 }}
+              shown={() => nav.keep({ ...page, talk: undefined, again: undefined })}
               needs={nowData.needs}
               triage={nowData.triage}
               working={nowData.moves}

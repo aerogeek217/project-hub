@@ -5,18 +5,20 @@ import { requestRowId } from "../../packages/core/checks";
 import { leftWaiting, ownersNow } from "../../packages/core/coordinatorPage";
 import { inboxRows } from "../../packages/core/inboxPage";
 import { heldLine } from "../../packages/core/levelPage";
-import type { NeedKind, NeedRow } from "../../packages/core/now";
+import { type NeedKind, type NeedRow, waitingId } from "../../packages/core/now";
 import { startLine } from "../../packages/core/planPage";
 import { quoted } from "../../packages/core/requests";
 import { waitsInTriage } from "../../packages/core/tiers";
+import { waitsFor } from "../../packages/core/topics";
 import { triageRows } from "../../packages/core/triagePage";
 import { type Told, waitsOn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
+import { useAnswerDesk } from "./Answers";
 import type { Asks } from "./IssueView";
 import { Said } from "./Said";
 import { Config, useNames } from "./Settings";
 import { useStandard } from "./useNow";
-import { Checked, Connected } from "./Waiting";
+import { Checked, Connected, InMessages } from "./Waiting";
 import { WhatItIs } from "./WhatNext";
 
 /** What waits is a session of a program or a note, which no project has. */
@@ -63,11 +65,16 @@ export function useAsks({
     [project, item, standard, there],
   );
   // What a new bug or an idea asks is what the panel itself asks below, so nothing leads away from there.
+  const waiting = useContext(InMessages);
+  const answers = useAnswerDesk();
   const own = needs.filter(
     (row) =>
       row.projectId === project?.id && item && row.itemId === item.id && row.kind !== "triage",
   );
-  const need = own.find(({ kind }) => goWords[kind]) ?? own[0];
+  const asksIt = ({ id }: NeedRow) =>
+    waiting.some((one) => waitingId(one) === id && waitsFor(one) === "asks");
+  // A check or a question, before something that only names them.
+  const need = own.find(({ kind }) => goWords[kind]) ?? own.find(asksIt) ?? own[0];
   const { is, asked } = useMemo(() => {
     if (!project || !item) return {};
     const projects = [project];
@@ -75,12 +82,17 @@ export function useAsks({
     const left = leftWaiting(projects, { standard: review, coordinator, now });
     const owners = ownersNow(projects, { standard: review, there, now });
     const triage = entry ? [entry] : [];
-    const rows = inboxRows({ projects, triage, left, owners, standard: review, there, now });
+    const discussions = waiting.filter((one) => one.projectId === project.id && one.item);
+    const at = { projects, triage, left, owners, discussions };
+    const rows = inboxRows({ ...at, standard: review, there, now });
     // The one the button leads to, before any other.
     const first = rows.filter(({ id }) => id === need?.id);
     const is = waitsOn([...first, ...rows], item.id, { standard, there });
     return { is, asked: first.length ? is : undefined };
-  }, [project, item, entry, prefs.review, standard, there, coordinator, now, need?.id]);
+  }, [project, item, entry, prefs.review, standard, there, coordinator, now, need?.id, waiting]);
+  /** What waits in the messages on it, which they read and answer right there (B150). */
+  const written = waiting.find((one) => waitingId(one) === need?.id);
+  const question = !!written && waitsFor(written) === "asks";
   const holds = !!project && !!item?.heldFor && need?.id === requestRowId(project, item.heldFor);
   const asks: Asks | undefined = project &&
     item &&
@@ -99,9 +111,14 @@ export function useAsks({
             ? heldLine(project, item)
             : need.kind === "decide"
               ? quoted(need.title)
-              : undefined,
-      go: goWords[need.kind] ?? "Open in the Inbox",
-      open: () => openNeed(need),
+              : written && quoted(written.line),
+      go: written ? (question ? "Answer" : "Read it") : (goWords[need.kind] ?? "Open in the Inbox"),
+      open: () => {
+        if (!written) return openNeed(need);
+        const { discussion: topic, message } = written;
+        const talk = { topic, message, ...(question ? { reply: true as const } : {}) };
+        answers.open(project.id, { talk, on: item.id, label: "Open" });
+      },
     };
   return { entry, is, asks };
 }

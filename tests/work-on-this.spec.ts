@@ -2,7 +2,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import { desk, hears, open, openPicture, sideways } from "./fixtures/idea-page";
 import { openRow, pane } from "./fixtures/inbox";
-import { chooseMore, fold, goTo, ideaIn, issue, ready, view } from "./fixtures/nav";
+import { chooseMore, goTo, ideaIn, issue, ready, view } from "./fixtures/nav";
 
 /* The one step for a new bug or an idea (B153, ADR 0077), in the Inbox and in the panel. A stubbed
    desktop answers by the store's rules. Everything in it is made up. */
@@ -186,34 +186,37 @@ test("a question about an idea goes to whoever had it, with its number, and it s
   let id = "";
   const hub = await openHub(page, {
     before: (hub) => {
+      hub.grants = [{ name: "App" }];
       ({ id } = hub.idea("Softer attack") as unknown as { id: string });
     },
   });
   await ready(page);
   await find(page, "ra-1");
   await chooseMore(ideaIn(page), "Ask something first…");
-  const form = view(page).getByRole("complementary", { name: "New topic" });
-  await expect(form.getByLabel("Title")).toHaveValue("About RA-1: Softer attack");
-  await expect(form.getByLabel("Who is it for?")).toHaveValue("@App");
+  // It is written on the idea itself, to the agent that had it (B150).
+  const talk = issue(page).locator('details[data-fold="Messages"]');
+  const form = talk.getByRole("form", { name: "Write about this issue" });
+  await expect(form.getByRole("textbox")).toBeFocused();
+  await expect(form.getByRole("checkbox", { name: "I need an answer" })).toBeChecked();
+  await expect(form).toContainText("App will see this.");
   await shot(page, "ask");
-  await form.getByLabel("Message").fill("Which knob would set it?");
-  await button(form, "Start topic").click();
-  await expect(
-    view(page).getByRole("heading", { name: "About RA-1: Softer attack" }),
-  ).toBeVisible();
-  // The idea leads to it, and nothing about it was decided.
+  await form.getByRole("textbox").fill("Which knob would set it?");
+  await button(form, "Send").click();
+  await expect(talk.getByRole("list", { name: "Messages about this" })).toContainText(
+    "Waiting for App to answer",
+  );
+  // It is there the next time, and nothing about the idea was decided.
+  await goTo(page, "Agents");
   await find(page, "ra-1");
   await expect(ideaIn(page)).toBeVisible();
-  await fold(page, "Messages");
-  await expect(issue(page).getByRole("list", { name: "Topics about this" })).toContainText(
-    "About RA-1: Softer attack",
-  );
+  await expect(talk).toContainText("Which knob would set it?");
   const { work } = hub.list().projects[0]?.history.at(-1) ?? {};
   expect(work).toMatchObject({ type: "create", item: { id } });
   // A new topic is about nothing until the owner says so.
   await goTo(page, "Messages");
   await button(view(page), "New topic").click();
-  await expect(form.getByLabel("Title")).toHaveValue("");
+  const topic = view(page).getByRole("complementary", { name: "New topic" });
+  await expect(topic.getByLabel("Title")).toHaveValue("");
   hub.close();
 });
 

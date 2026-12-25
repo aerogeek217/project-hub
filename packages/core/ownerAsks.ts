@@ -1,15 +1,19 @@
 import type { Project } from "../contracts";
+import type { DiscussionsWaiting } from "../contracts/discussions";
 import { type AnswerInput, cleaned, type Draft } from "./answers";
 import { checkText, sentBy } from "./checks";
+import { standsOn } from "./issueTalk";
 import { isPlan } from "./plans";
 import { questionsIn } from "./questions";
 import { openOn, optionTitle, quoted, type Request, requests } from "./requests";
+import { waitsFor } from "./topics";
 
 /**
  * What an agent asks the owner about work they are about to approve (B144, W26), so that no
- * approval goes past a question they didn't see. There are two kinds. One the agent asked
- * properly is a request of its own on the same work. The other stands somewhere in what the
- * agent wrote, and gets a field of its own, whose text goes along with the answer.
+ * approval goes past a question they didn't see. There are three kinds. One the agent asked
+ * properly is a request of its own on the same work. Another stands in the messages on the issue
+ * (B150). The last stands somewhere in what the agent wrote, and gets a field of its own, whose
+ * text goes along with the answer.
  */
 
 /** The questions in the text of one check or plan, and who wrote them. */
@@ -37,26 +41,39 @@ export function textAsks(p: Project, r: Request): TextAsk[] {
     { request: r.id, who: reviewed?.by ?? "", questions: theirs },
   ].filter(({ questions }) => questions.length > 0);
 }
+/** A question to the owner in the messages on an issue. */
+export type TalkAsk = { topic: string; item: string; who: string; text: string };
 export type OwnerAsks = {
   /** Those of their own that are still open on the work, the first one asked first. */
   open: Request[];
+  /** Those in the messages on the issue, oldest first, when there are any. */
+  talk?: TalkAsk[];
   inText: TextAsk[];
 };
 /**
  * What the owner has to answer before they approve what these requests ask for, or some `work`
  * that no request asks about. `given` is whether they answered one in this window, which may not
- * be saved yet.
+ * be saved yet. `waiting` is what waits for them in messages.
  */
 export function ownerAsks(
   p: Project,
   about: readonly Request[],
   given: (request: string) => boolean = () => false,
   work: readonly string[] = [],
+  waiting: DiscussionsWaiting = [],
 ): OwnerAsks {
-  const open = [...new Set([...about.map((r) => r.on), ...work])]
+  const all = [...new Set([...about.map((r) => r.on), ...work])];
+  // What is written about an agent's own step is on the issue above it.
+  const on = new Set(all.map((id) => standsOn(p, id)?.id));
+  const talk = waiting.flatMap((w): TalkAsk[] =>
+    w.projectId === p.id && w.item && on.has(w.item) && waitsFor(w) === "asks"
+      ? [{ topic: w.discussion, item: w.item, who: w.who, text: w.line }]
+      : [],
+  );
+  const open = all
     .flatMap((on) => openOn(p, on))
     .filter((r) => r.kind === "decide" && !isPlan(r) && !given(r.id));
-  return { open, inText: about.flatMap((r) => textAsks(p, r)) };
+  return { open, ...(talk.length ? { talk } : {}), inText: about.flatMap((r) => textAsks(p, r)) };
 }
 
 /** The questions in the text, which a draft keeps beside the answer to them. */
@@ -70,7 +87,7 @@ export const isFor = (asked: OwnerAsks, { replyTo = [] }: Draft) =>
  */
 export type Left = "open" | "text" | "new";
 export function stillAsked(asked: OwnerAsks, draft: Draft): Left | undefined {
-  if (asked.open.length) return "open";
+  if (asked.open.length || asked.talk?.length) return "open";
   if (!asked.inText.length) return undefined;
   const said = !!cleaned(draft.reply ?? "");
   if (isFor(asked, draft)) return draft.noReply || said ? undefined : "text";
@@ -82,7 +99,7 @@ export const askedWords = (asked: OwnerAsks, left: Left, { replyTo = [] }: Draft
   const fresh = asked.inText.find(({ questions }) => questions.some((q) => !replyTo.includes(q)));
   const who =
     left === "open"
-      ? (one?.by.agent ?? "An agent")
+      ? (one?.by.agent ?? asked.talk?.[0]?.who ?? "An agent")
       : ((left === "new" ? fresh : asked.inText[0])?.who ?? "");
   return {
     text: {

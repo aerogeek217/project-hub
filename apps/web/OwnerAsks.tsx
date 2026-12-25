@@ -1,4 +1,4 @@
-import { Fragment, useId } from "react";
+import { Fragment, useContext, useId } from "react";
 import type { Project } from "../../packages/contracts";
 import { textLimits } from "../../packages/contracts/requests";
 import type { Draft } from "../../packages/core/answers";
@@ -17,6 +17,7 @@ import { useAnswerDesk } from "./Answers";
 import { KeyText } from "./KeyText";
 import { alone, onlySpace, PlainText, useDraft } from "./Requests";
 import { Named } from "./Said";
+import { InMessages } from "./Waiting";
 
 /**
  * What an agent asks the owner about work they are about to approve (B144, W26). It stands in a box
@@ -34,11 +35,12 @@ export function useOwnerAsks(
   work: readonly string[] = [],
 ) {
   const answers = useAnswerDesk();
+  const waiting = useContext(InMessages);
   const given = (id: string) => {
     const state = answers.of(id)?.state;
     return state === "waiting" || state === "sending" || answers.savedHere(id);
   };
-  return ownerAsks(project, about, given, work);
+  return ownerAsks(project, about, given, work, waiting);
 }
 
 const place = "[data-ask]";
@@ -75,26 +77,36 @@ export function AnswerFirst({
 /** The word on a field that has to be filled in before its button does anything. */
 export const Needed = () => <span className="needed">(needed)</span>;
 
-/** The questions that are requests of their own, each with the way to answer it. */
+/** The questions of their own, in a request or in a message, each with the way to answer it. */
 export function OpenAsks({ project, asked }: { project: Project; asked: OwnerAsks }) {
   const id = useId();
   const answers = useAnswerDesk();
+  const all = [
+    ...asked.open.map((r) => ({
+      ...{ id: r.id, who: r.by.agent ?? "An agent", text: r.raise.decide?.question ?? "" },
+      to: { request: r.id, label: "Answer it" },
+    })),
+    ...(asked.talk ?? []).map(({ topic, item, who, text }) => ({
+      ...{ id: topic, who, text },
+      to: { talk: { topic, reply: true as const }, on: item, label: "Answer it" },
+    })),
+  ];
   return (
     <>
-      {asked.open.map((r, i) => (
-        <section className="asks-first" key={r.id} aria-labelledby={`${id}-${r.id}`}>
-          <h3 id={`${id}-${r.id}`}>
-            <bdi>{r.by.agent ?? "An agent"}</bdi> asked you something about this
+      {all.map(({ id: ask, who, text, to }, i) => (
+        <section className="asks-first" key={ask} aria-labelledby={`${id}-${ask}`}>
+          <h3 id={`${id}-${ask}`}>
+            <bdi>{who}</bdi> asked you something about this
           </h3>
-          <PlainText text={r.raise.decide?.question ?? ""} />
+          <PlainText text={text} />
           <div className="actions">
             <button
               type="button"
               className="primary"
               data-ask={i === 0 || undefined}
               data-answer={i === 0 || undefined}
-              data-nav={`ask:${r.id}`}
-              onClick={() => answers.open(project.id, { request: r.id, label: "Answer it" })}
+              data-nav={`ask:${ask}`}
+              onClick={() => answers.open(project.id, to)}
             >
               Answer it
             </button>
@@ -144,7 +156,7 @@ export function AsksFirst({
             <textarea
               rows={2}
               maxLength={textLimits.note}
-              data-ask={!asked.open.length || undefined}
+              data-ask={!(asked.open.length || asked.talk) || undefined}
               data-answer={left === "text" || anew || undefined}
               aria-describedby={anew ? `${id}-new` : undefined}
               value={draft.reply ?? ""}

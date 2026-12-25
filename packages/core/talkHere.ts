@@ -1,31 +1,25 @@
 import type { Project } from "../contracts";
 import { type Discussion, isOver } from "./discussions";
-import { overWith, putTo, type Spot, spotOf, standsOn } from "./issueTalk";
+import { overWith, type Spot, spotOf, standsOn } from "./issueTalk";
 import { isPlan } from "./plans";
 import { agentName, personName, type Request, requests } from "./requests";
 import { toOwner } from "./toOwner";
-import { nameIn, newIn, type Said, saidIn, type Talk, topicsAbout, type Written } from "./topics";
+import {
+  asPut,
+  nameIn,
+  newIn,
+  type Said,
+  saidIn,
+  type Talk,
+  topicsAbout,
+  type Written,
+} from "./topics";
 
 /*
  * The talk on an issue as its panel shows it (B150, W28, ADR 0079): what is there and in which
  * order, how each topic stands, and who hears of what the owner writes. Pure.
  */
 
-const put = new WeakMap<Discussion, Map<string, Written>>();
-/**
- * A topic as it stands on its issue now: a question that names nobody is put to whoever has the
- * issue. It is the same one for as long as that is so, and the topic itself when nothing differs.
- */
-export function asPut(w: Written, spot: Spot | undefined): Written {
-  const to = w.d.kind === "update" ? w.d.to : putTo(w.d, spot);
-  if (to === w.d.to || !to) return w;
-  const all = put.get(w.d) ?? new Map<string, Written>();
-  put.set(w.d, all);
-  const key = JSON.stringify(to);
-  const had = all.get(key) ?? { entries: w.entries, d: { ...w.d, to } };
-  all.set(key, had);
-  return had;
-}
 /** Whether somebody should still answer it. */
 export const waitsStill = (d: Discussion, spot: Spot | undefined) =>
   d.kind !== "update" && !isOver(d) && !d.answered && !overWith(d, spot);
@@ -167,13 +161,21 @@ export function standsHere(d: Discussion, spot: Spot): string {
 
 /**
  * Who hears of what the owner writes on an issue, for the line below the box, and the name in it.
- * `reaches` says whether an agent of that name has access now.
+ * `reaches` says whether an agent of that name has access now, and `to` is an agent it is written to.
  */
 export function hearsWords(
   { holder, item }: Spot,
   asks: boolean,
   reaches: (name: string) => boolean,
+  to?: string,
 ): { text: string; name?: string } {
+  if (to !== undefined) {
+    const name = agentName(to);
+    const text = reaches(to)
+      ? "will see this."
+      : "isn't connected now. It will see this once it is.";
+    return { text: `${name} ${text}`, name };
+  }
   if (holder?.kind === "Agent") {
     const name = agentName(holder.name);
     const text = reaches(holder.name)

@@ -135,6 +135,7 @@ body:has(.answer) .panel-news{bottom:0}
 .here-list{gap:12px}
 .here-list>li{display:grid;gap:8px;min-width:0;padding:10px 12px;border:1px solid #dde3de;border-radius:10px}
 .here-list>li[data-open]{border-color:#9db8ab}
+.here-title{font-size:14px;font-weight:650;overflow-wrap:anywhere}
 .here-said{gap:10px}
 .here-said>li{display:grid;gap:3px;justify-items:start;min-width:0;outline:none}
 .here-said>li:focus-visible{border-radius:10px;outline:3px solid #329681;outline-offset:3px}

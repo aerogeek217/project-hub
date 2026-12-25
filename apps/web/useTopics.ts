@@ -248,3 +248,5 @@ export function useTopics(
   };
 }
 export type Topics = ReturnType<typeof useTopics>;
+/** Goes to a topic where it is: on its issue, or in Messages. At one message of it when that is named. */
+export type OpenTopic = (project: string, topic: string, message?: string) => void;

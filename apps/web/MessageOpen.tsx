@@ -141,7 +141,10 @@ export function MessageOpen({
   const answersDesk = useAnswerDesk();
   const here = useIsHere();
   const { projectId, discussion: id, message, event, who } = waiting;
-  const found = topicIn(topics.talks ?? new Map(), projectId, id);
+  // As it stands on its issue, where it is put to whoever has that (B150).
+  const found =
+    topics.rows.find((row) => row.id === id)?.d ??
+    topicIn(topics.talks ?? new Map(), projectId, id);
   // The list can be a moment ahead of the topics.
   const whole =
     found &&
@@ -282,7 +285,7 @@ export function MessageOpen({
   const field = useRef<HTMLTextAreaElement>(null);
   const button = (
     <button type="button" className="soft" onClick={open}>
-      Open the topic
+      {waiting.item ? "Open the issue" : "Open the topic"}
     </button>
   );
   return (
@@ -320,7 +323,10 @@ export function MessageOpen({
         {!thread || wide ? (
           <div className="req-form">
             {wide && (
-              <p className="hint">Other projects can read this topic too, so open it to reply.</p>
+              <p className="hint">
+                Other projects can read this too, so open the {waiting.item ? "issue" : "topic"} to
+                reply.
+              </p>
             )}
             <div className="actions">{button}</div>
           </div>

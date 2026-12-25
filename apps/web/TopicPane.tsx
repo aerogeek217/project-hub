@@ -21,6 +21,7 @@ import { deliveries } from "../../packages/core/discussionInbox";
 import {
   type Discussion,
   fold,
+  isOver,
   type Message,
   messageLink,
   reopeningsIn,
@@ -28,7 +29,10 @@ import {
   sharedWith,
   wroteSince,
 } from "../../packages/core/discussions";
+import { onlyNamed, standsOn } from "../../packages/core/issueTalk";
+import { prefixesOf } from "../../packages/core/keys";
 import { quoted } from "../../packages/core/requests";
+import { standsHere } from "../../packages/core/talkHere";
 import { toOwner } from "../../packages/core/toOwner";
 import {
   firstNew,
@@ -45,6 +49,7 @@ import {
   type Waiting,
   waitsFor,
 } from "../../packages/core/topics";
+import { useAnswerDesk } from "./Answers";
 import { discuss, load } from "./catalog";
 import { copyText } from "./copy";
 import {
@@ -65,6 +70,7 @@ import {
   type HasRead,
   LinkForm,
   MakeForm,
+  MoveForm,
   outcomeName,
   type Panel,
   ReopenForm,
@@ -112,6 +118,7 @@ const panels: Record<Panel, string> = {
   link: "Link an issue to this topic",
   make: "Make an issue from this topic",
   share: "Share this topic",
+  move: "Move this topic to an issue",
 };
 const wider: Refused = { reason: "audience", why: refusals.audience ?? "" };
 /** The model an agent named for itself, or that was named for its run. */
@@ -168,12 +175,13 @@ export function TopicPane({
   note,
   tell,
 }: TopicPaneProps) {
-  const { d, project: home } = topic;
+  const { d, project: home, on } = topic;
   const here = useHere();
   const base = useId();
   const pane = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const { title } = topics;
+  const answers = useAnswerDesk();
   const asIs = useRef(d);
   asIs.current = d;
   const { entries } = topic;
@@ -464,14 +472,14 @@ export function TopicPane({
       const access = (name: string, id: string | null | undefined) =>
         accessOf(grants, name, id ?? home.id);
       const reads = (name: string, id: string | null) => access(name, id).length > 0;
-      const far = deliveries(d, m, namesFor(home, talk), beside, reads);
+      const far = deliveries(d, m, namesFor(home, talk), beside, reads, on?.spot);
       // One who is only named can be in any project that takes part.
       const all = [home.id, ...sharedWith(d).map((s) => s.project)];
       return reachOf(m, far, title, ({ name, project }) =>
         (project ? [project] : all).every((id) => access(name, id).every((g) => !g.heard)),
       );
     },
-    [d, talk, home, grants, title],
+    [d, on, talk, home, grants, title],
   );
   const { rows } = topics;
   const live = useMemo((): Live => {
@@ -535,6 +543,19 @@ export function TopicPane({
     ...(standing ? [{ label: "Reopen…", run: () => openPanel("reopen") }] : []),
     { label: "Link an issue…", run: () => openPanel("link") },
     { label: "Make an issue from this…", run: () => openPanel("make") },
+    { label: `Move to ${on ? "another" : "an"} issue…`, run: () => openPanel("move") },
+    ...(on
+      ? [
+          {
+            label: `Move off ${on.key}`,
+            run: () =>
+              void act(
+                { type: "move", item: null },
+                "Moved. It's among the topics about the whole project.",
+              ),
+          },
+        ]
+      : []),
     ...(others.length || shares.length
       ? [
           {
@@ -586,7 +607,16 @@ export function TopicPane({
       </button>
     );
   };
-  const stands = standsWords(d);
+  const stands = on ? standsHere(d, on.spot) : standsWords(d);
+  /** The one issue it is about, where it says so in its words or by its link. */
+  const only = () => {
+    const linked = d.items.flatMap((i) => (i.project ? [] : i.id));
+    const [first] = d.messages;
+    const named = onlyNamed(home, `${d.subject}\n${first?.body ?? ""}`, (prefix) =>
+      others.some((p) => prefixesOf(p).includes(prefix)),
+    );
+    return (named ?? (linked.length === 1 ? standsOn(home, linked[0] ?? "") : undefined))?.id;
+  };
   const where = `${home.title}${shares.length ? `, shared with ${names(shares.map((s) => readerWords(s, title)))}` : ""}`;
   return (
     <aside className="inbox-detail talk" aria-label="Topic" data-nav={topic.id} ref={pane}>
@@ -597,9 +627,24 @@ export function TopicPane({
           </button>
         )}
         <h2 id={`${base}-title`} tabIndex={-1}>
-          <bdi>{d.subject}</bdi>
+          <bdi>{topic.title}</bdi>
         </h2>
         <p className="talk-facts">
+          {on && (
+            <button
+              type="button"
+              className="ip-key"
+              aria-label={`Open ${on.key}`}
+              data-nav={`topic-on:${d.id}`}
+              onClick={() =>
+                answers.open(home.id, {
+                  ...{ talk: { topic: d.id }, on: on.spot.item.id, label: "Open" },
+                })
+              }
+            >
+              {on.key}
+            </button>
+          )}
           <ProjectDot id={home.id} />{" "}
           <span className="talk-where" title={shares.length ? where : undefined}>
             <bdi>{home.title}</bdi>
@@ -728,11 +773,14 @@ export function TopicPane({
               )}
               {panel === "link" && <LinkForm {...forms} />}
               {panel === "make" && <MakeForm {...forms} />}
+              {panel === "move" && <MoveForm {...forms} suggested={on ? undefined : only()} />}
               {panel === "share" && <ShareForm {...forms} projects={others} stop={stop} />}
             </div>
           ) : (
             <ReplyForm
-              {...{ d, to, asks, show }}
+              {...{ d, to, show }}
+              // On an issue the first answer ends it, so a later reply isn't another one (B150).
+              asks={asks && !(on && isOver(d))}
               field={`${base}-reply`}
               everyone={() => {
                 setToId(null);

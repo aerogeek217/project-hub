@@ -8,6 +8,7 @@ import {
 import type { Item } from "../../packages/contracts/work";
 import { clip } from "../../packages/core";
 import { type Discussion, type Share, seenFrom, sharedWith } from "../../packages/core/discussions";
+import { standsOn } from "../../packages/core/issueTalk";
 import { agentName, quoted } from "../../packages/core/requests";
 import { issuesIn, nameIn } from "../../packages/core/topics";
 import { type Refused, text, useKept, WriteForm } from "./DiscussionForm";
@@ -33,7 +34,7 @@ export type HasRead = {
   /** Who could read what is written, by project and name (PH-14). */
   readers: string[];
 };
-export type Panel = "close" | "reopen" | "link" | "make" | "share";
+export type Panel = "close" | "reopen" | "link" | "make" | "share" | "move";
 export type Send = (
   make: DiscussionInput | ((read: HasRead) => DiscussionInput),
   requestId: string,
@@ -279,6 +280,52 @@ export function LinkForm({
     </WriteForm>
   );
 }
+/**
+ * Puts a topic on an issue (B150). `suggested` is the one it names or is linked to, which is chosen
+ * from the start. An agent's own step isn't there, since what is written about that is on the issue
+ * above it, nor is one that was merged into another.
+ */
+export function MoveForm({
+  d,
+  draft,
+  cancel,
+  send,
+  missed,
+  home,
+  suggested,
+}: FormProps & { home: Project; suggested: string | undefined }) {
+  const { items, keys } = issuesIn(home);
+  const now = d.about && standsOn(home, d.about)?.id;
+  const others = [...items.values()].filter(
+    ({ id }) => id !== now && standsOn(home, id)?.id === id,
+  );
+  const of = useChoice(
+    `${draft}:item`,
+    others.map((i) => ({ id: i.id, name: `${keys.get(i.id)} ${i.title}` })),
+    suggested,
+  );
+  const why = of.gone
+    ? `${of.gone.name.split(" ")[0]} can't be chosen any more. Choose another issue.`
+    : "";
+  return (
+    <WriteForm
+      label={`Move to ${now ? "another" : "an"} issue`}
+      button="Move"
+      {...{ draft, cancel, missed }}
+      save={async (_, requestId) => why || send({ type: "move", item: of.id }, requestId)}
+    >
+      <ChoiceField
+        label="Issue"
+        placeholder={others.length ? "Choose an issue" : "This project has no other issues."}
+        of={of}
+        gone={why}
+      />
+      <p className="hint">
+        Everyone's messages and their links stay as they are, and you can move it back.
+      </p>
+    </WriteForm>
+  );
+}
 const noIssues: Pick<ReturnType<typeof issuesIn>, "items" | "keys"> = {
   items: new Map(),
   keys: new Map(),
@@ -505,7 +552,6 @@ type Made = { id: string; subject: string; project: string };
 export function NewTopic({
   draft,
   projects,
-  about,
   start,
   agents,
   reaches,
@@ -517,8 +563,6 @@ export function NewTopic({
 }: {
   draft: string;
   projects: readonly Project[];
-  /** The issue or idea it is about, which it is linked to, with whom it is for (B153). */
-  about?: { item: string; subject: string; to: string | undefined } | undefined;
   /** The project it is for, until the owner chooses another or begins to write. */
   start: string | undefined;
   /** The agents Hub knows in a project. */
@@ -542,7 +586,7 @@ export function NewTopic({
   const gone = goneProject(of.gone);
   const project = of.id;
   /** Nobody, somebody who is named below, or `@` with an agent of the project. */
-  const [to, setTo] = useKept(`${draft}:to`, about?.to ? `@${about.to}` : "");
+  const [to, setTo] = useKept(`${draft}:to`, "");
   const known = project ? agents(project) : [];
   // Who was chosen stays, whoever has access by now.
   const chosen = to.startsWith("@") ? to.slice(1) : undefined;
@@ -580,13 +624,6 @@ export function NewTopic({
           };
           const refused = await write(project, { requestId, discussion: null, action });
           if (refused) return refused;
-          // It is there already by now, so a link that isn't saved is no reason to send it again.
-          if (about && project === start)
-            await write(project, {
-              requestId: crypto.randomUUID(),
-              discussion: requestId,
-              action: { type: "link", item: about.item },
-            });
           const made = { id: requestId, subject: subject.current, project };
           (here.current ? opened : started)(made);
           return undefined;
@@ -633,12 +670,7 @@ export function NewTopic({
         )}
         <label>
           Title
-          <input
-            name="subject"
-            required
-            defaultValue={about?.subject.slice(0, discussionLimits.subject)}
-            maxLength={discussionLimits.subject}
-          />
+          <input name="subject" required maxLength={discussionLimits.subject} />
         </label>
         <label>
           Message

@@ -74,7 +74,7 @@ import { useEpicsDesk } from "./Epics";
 import { checksFold, Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
 import { type CameBy, IdeaView } from "./IdeaView";
-import { IssueTalk } from "./IssueTalk";
+import { IssueTalk, type TalkAim } from "./IssueTalk";
 import { Markdown } from "./Markdown";
 import { AnswerFirst, OpenAsks, toQuestion, useOwnerAsks } from "./OwnerAsks";
 import { BugPictures } from "./Pictures";
@@ -189,6 +189,7 @@ export function IssueView({
   asks,
   openTopic,
   topics,
+  talk,
   page,
   ...props
 }: Props & {
@@ -203,8 +204,10 @@ export function IssueView({
   work?: CameBy | undefined;
   /** What it asks the owner, which stands above the title. Undefined when it asks nothing. */
   asks: Asks | undefined;
-  openTopic: (id: string) => void;
+  openTopic: (id: string, message?: string) => void;
   topics: Topics;
+  /** What of its messages it opens at. */
+  talk?: TalkAim | undefined;
 }) {
   const { project, item, now, send, select } = props;
   const { id } = item;
@@ -260,6 +263,7 @@ export function IssueView({
         <IssueTalk
           key={id}
           {...{ project, item, now, topics, openTopic, select }}
+          aim={talk}
           told={asks?.id}
           lift={() => void send({ type: "unhold", id })}
         />

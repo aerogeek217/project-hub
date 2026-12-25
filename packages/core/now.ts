@@ -19,6 +19,7 @@ import {
 } from "./focus";
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { holderSession } from "./index";
+import { itemKeys } from "./keys";
 import { isPlan } from "./plans";
 import { facts, type Heard, shownUnder } from "./rollup";
 import { ruleWaits } from "./ruleWaits";
@@ -110,6 +111,14 @@ export type NeedsInput = {
   /** Who with full access Hub has heard from, once that is known. */
   there?: There | undefined;
 };
+/** The name that what waits in a discussion goes by, in every list of what waits for the owner. */
+export const waitingId = ({ projectId, event }: DiscussionsWaiting[number]) =>
+  `discuss:${projectId}:${event}`;
+/** The issue it stands on, by its ID and its key, where it stands on one (B150). */
+export function onIssue(p: Project | undefined, { item }: DiscussionsWaiting[number]) {
+  const key = p && item ? itemKeys(p).get(item) : undefined;
+  return { ...(key ? { key } : {}), ...(item ? { itemId: item } : {}) };
+}
 /**
  * What is the owner's, each piece of work once (B138). What was handed to a person has its row for
  * that. What is in Review without a check has the row of any such review, which says why it is
@@ -244,9 +253,10 @@ export function needsYou(input: NeedsInput): NeedRow[] {
   }));
   const asked: NeedRow[] = (input.discussions ?? []).map((w) => ({
     kind: "discuss",
-    id: `discuss:${w.projectId}:${w.event}`,
+    id: waitingId(w),
     title: w.subject,
     projectId: w.projectId,
+    ...onIssue(byId.get(w.projectId), w),
     message: { discussion: w.discussion, id: w.message },
     since: Date.parse(w.since),
   }));

@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import { discussionLimits } from "../../packages/contracts/discussions";
+import { type DiscussionInput, discussionLimits } from "../../packages/contracts/discussions";
 import { readDiscussion } from "../../packages/core/discussions";
 import type { InboxRow } from "../../packages/core/inboxPage";
 import { clip } from "../../packages/core/index";
 import type { Request } from "../../packages/core/requests";
 import { discuss, discussed } from "./catalog";
-import { forget, type Refused, refusals, text, useKept, WriteForm } from "./DiscussionForm";
+import { forget, type Refused, refusalWords, text, WriteForm } from "./DiscussionForm";
 import { onePress } from "./Requests";
 import { agoFrom } from "./time";
 
 /**
  * Asking an agent something before answering its question or its plan (B126, W22). It starts a
- * discussion about the same work, put to whoever asked, by the write that Discussions has. The
- * question itself stays open, and nothing here answers it.
+ * topic on the same work, put to whoever asked. The question itself stays open, and nothing here
+ * answers it.
  */
 
 /** Only the desktop has agents that could read it, and only a named one can be asked. */
@@ -106,41 +106,24 @@ export function AskFirst({
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const draft = `ask:${r.id}`;
-  /** The write that links it to the work, one for each time it is sent. */
-  const [linking, setLinking] = useKept<string | undefined>(`${draft}:link`, undefined);
   useEffect(() => field.current?.focus({ preventScroll: true }), []);
   const { agent } = r.by;
   if (!agent) return null;
   async function save(data: FormData, requestId: string): Promise<Refused | undefined> {
-    const link = linking ?? crypto.randomUUID();
-    setLinking(link);
-    const write = async (
-      requestId: string,
-      rest: { discussion: string | null; action: Action },
-    ) => {
-      const result = await discuss({
-        type: "write",
-        command: { requestId, projectId: project.id, ...rest },
-      });
-      if (result.ok) return undefined;
-      const { reason, why = refusals[reason] ?? refusals.storage } = result;
-      return { reason, why };
-    };
-    const start: Action = {
+    const action: DiscussionInput = {
       type: "start",
+      // It is on the work that it's about, where they read the answer (B150).
+      item: r.on,
       kind: "question",
       subject: clip(about.replace(/\s+/g, " ").trim(), discussionLimits.subject),
       body: text(data, "body"),
       to: { kind: "Agent", name: agent ?? "" },
       audience: "project",
     };
-    // Sent again after a failure, each keeps its ID, so neither is saved twice.
-    const refused =
-      (await write(requestId, { discussion: null, action: start })) ??
-      (await write(link, { discussion: requestId, action: { type: "link", item: r.on } }));
-    if (refused) return refused;
+    const command = { requestId, projectId: project.id, discussion: null, action };
+    const result = await discuss({ type: "write", command });
+    if (!result.ok) return { reason: result.reason, why: refusalWords(result.reason, result.why) };
     forget(draft);
-    setLinking(undefined);
     close();
     return undefined;
   }
@@ -174,4 +157,3 @@ export function AskFirst({
     </>
   );
 }
-type Action = Extract<Parameters<typeof discuss>[0], { type: "write" }>["command"]["action"];

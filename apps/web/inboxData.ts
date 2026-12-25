@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { AccessState } from "../../packages/contracts/clients";
 import {
@@ -19,10 +19,12 @@ import type { RulesState } from "../../packages/contracts/rules";
 import type { ReviewSetting } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
 import { leftWaiting, type OwnersNow, ownersNow } from "../../packages/core/coordinatorPage";
+import { isOver } from "../../packages/core/discussions";
 import { type SessionHold, sessionRows } from "../../packages/core/harness";
 import { moving, needsYou } from "../../packages/core/now";
 import { type KeptHere, oldIdeas } from "../../packages/core/oldIdeas";
 import { ideasOf } from "../../packages/core/picture";
+import type { Topic } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
 import { triageRows, waitedLong } from "../../packages/core/triagePage";
 import { localDay } from "../../packages/core/work";
@@ -146,7 +148,23 @@ export function useDiscussionsWaiting(
   useEffect(() => {
     if (moved) catchUp.current?.look();
   }, [moved]);
-  return waiting;
+  return [waiting, useCallback(() => void catchUp.current?.look(), [])] as const;
+}
+/**
+ * Whom an open question on an issue is for changes with who has that issue, and nobody writes a
+ * message then (B150). So what waits is read again when that is somebody else.
+ */
+export function useAskedOf(rows: readonly Topic[], look: () => void) {
+  const now = JSON.stringify(
+    rows.flatMap(({ id, on, d, waits }) =>
+      on && (waits || (d.kind !== "update" && !isOver(d)))
+        ? [[id, on.spot.item.id, on.spot.holder, on.spot.away]]
+        : [],
+    ),
+  );
+  useEffect(() => {
+    if (now !== "[]") look();
+  }, [now, look]);
 }
 /**
  * What was an agent's to check and is the owner's by now (B138). The clock alone can make it so,

@@ -588,15 +588,16 @@ function Deed({
           </>
         );
       default: {
-        const p = projects.find((p) => p.id === (one.project ?? home.id));
+        if (one.item === null) return "moved this back among the topics about the whole project";
+        const p = projects.find((p) => p.id === ((one.is !== "moved" && one.project) || home.id));
         const { items, keys } = p ? issuesIn(p) : {};
         const item = items?.get(one.item);
-        const made = one.is === "made";
+        const did = { made: "made", linked: "linked", moved: "moved this to" }[one.is];
         // It can be gone, or so new that this window doesn't have it yet.
-        if (!p || !item) return `${made ? "made" : "linked"} an issue Hub can't show right now`;
+        if (!p || !item) return `${did} an issue Hub can't show right now`;
         return (
           <>
-            {made ? "made an issue from this topic:" : "linked"}{" "}
+            {one.is === "made" ? "made an issue from this topic:" : did}{" "}
             <button
               type="button"
               className="text-link"

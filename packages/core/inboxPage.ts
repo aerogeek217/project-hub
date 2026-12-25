@@ -17,7 +17,15 @@ import { checkerOf, type LeftWaiting, type LeftWhy, type OwnersNow } from "./coo
 import { forNextUp } from "./focus";
 import type { SessionRow } from "./harness";
 import { planWaits, type Standard } from "./levels";
-import { amount, type NeedKind, type NeedsInput, ownersOnce, sessionWork } from "./now";
+import {
+  amount,
+  type NeedKind,
+  type NeedsInput,
+  onIssue,
+  ownersOnce,
+  sessionWork,
+  waitingId,
+} from "./now";
 import { type OldIdea, oldTitle, whereWords } from "./oldIdeas";
 import { isPlan } from "./plans";
 import { facts } from "./rollup";
@@ -50,7 +58,8 @@ export type Opens =
   | { pane: "approve"; request: PendingRequest }
   | { pane: "session"; row: SessionRow }
   | { pane: "plan" | OwnerRow["kind"]; row: OwnerRow }
-  | { pane: "discuss"; waiting: DiscussionsWaiting[number] }
+  /** `key` is that of the issue it stands on (B150). */
+  | { pane: "discuss"; waiting: DiscussionsWaiting[number]; key?: string }
   | { pane: "entry"; row: EntryRow }
   | { pane: "proposal"; row: ProposalRow }
   /** The reports and ideas of one project that has more than three, all in `row.entries` (B64). */
@@ -352,20 +361,25 @@ const waits = {
     ),
   // It holds up no work, and doesn't say whether whoever wrote it goes on meanwhile.
   discuss: ({ discussions, byId }) =>
-    discussions.map((waiting) =>
-      row(
-        { pane: "discuss", waiting },
+    discussions.map((waiting) => {
+      const p = byId.get(waiting.projectId);
+      const { key, ...on } = onIssue(p, waiting);
+      const known = key ? { key } : {};
+      return row(
+        { pane: "discuss", waiting, ...known },
         {
-          id: `discuss:${waiting.projectId}:${waiting.event}`,
+          id: waitingId(waiting),
           title: waiting.subject,
           projectId: waiting.projectId,
-          project: byId.get(waiting.projectId)?.title ?? null,
+          project: p?.title ?? null,
+          ...on,
+          ...known,
           who: waiting.who,
           since: time(waiting.since),
           stops: false,
         },
-      ),
-    ),
+      );
+    }),
   // The work itself is finished. What comes after it, or writes the same files, can't start.
   verify: (read) =>
     of(read, "verify").map((r) => {

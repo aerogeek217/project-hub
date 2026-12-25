@@ -239,13 +239,14 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
       return request ? requestIs(p, request, now) : told("A question from an agent.");
     }
     case "discuss": {
-      const { event, who } = opens.waiting;
+      const { event, who, item } = opens.waiting;
+      const on = opens.key ? ` on ${opens.key}` : "";
+      const where = item ? on : " in Messages";
       if (event.startsWith("reopened@"))
-        return told(`${who} reopened what you asked in Messages.`, who);
-      if (event.startsWith("outcome@"))
-        return told(`${who} answered what you asked in Messages.`, who);
+        return told(`${who} reopened what you asked${where}.`, who);
+      if (event.startsWith("outcome@")) return told(`${who} answered what you asked${where}.`, who);
       return told(
-        asksIn(event) ? `A question from ${who} in Messages.` : `A message from ${who}.`,
+        asksIn(event) ? `A question from ${who}${where}.` : `A message from ${who}${on}.`,
         who,
       );
     }
@@ -344,6 +345,9 @@ export function waitsOn(
       opens.pane === "verify" && opens.row.check?.requests.find((one) => one.on === item);
     if (piece) return requestIs(opens.row.project, piece, now);
     // Where a session or an approval belongs to an issue, that is no answer about the issue.
+    if (itemId === item && opens.pane === "discuss")
+      // The issue is the one they are looking at.
+      return whatItIs({ pane: opens.pane, waiting: opens.waiting }, now);
     if (itemId === item && opens.pane !== "session" && opens.pane !== "approve")
       return whatItIs(opens, now);
   }

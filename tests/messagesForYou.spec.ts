@@ -112,11 +112,11 @@ test("the owner's topics stand first and quote what is for them, and a choice sh
   await expect(bus).toContainText("Systems to you: Forty euros, all in");
   await expect(view(page).locator(".talk-count")).toContainText("3 of 4 topics");
   const whose = view(page).getByRole("group", { name: "Which topics" });
-  await expect(whose.getByRole("button")).toHaveText(["For you1 new", /Everything/]);
-  await expect(whose.getByRole("button", { name: "Everything" })).toHaveAccessibleName(
-    "Everything, agents wrote something new",
+  await expect(whose.getByRole("button")).toHaveText(["For you1 new", /All topics/]);
+  await expect(whose.getByRole("button", { name: "All topics" })).toHaveAccessibleName(
+    "All topics, agents wrote something new",
   );
-  await showWhose(page, "Everything");
+  await showWhose(page, "All topics");
   // The one with news for them is over the ones that agents wrote in later.
   await expect
     .poll(() => names(page))
@@ -138,7 +138,7 @@ test("the owner's topics stand first and quote what is for them, and a choice sh
     .toEqual(["Which map?", "Which plug?", "Which pin?", "Which bus?"]);
   await page.reload();
   await goTo(page, "Messages");
-  await expect(whose.getByRole("button", { name: "Everything" })).toHaveAttribute(
+  await expect(whose.getByRole("button", { name: "All topics" })).toHaveAttribute(
     "aria-pressed",
     "true",
     soon,
@@ -160,7 +160,7 @@ test("where only agents have written, everything shows until the owner chooses (
   await expect.poll(() => names(page), soon).toEqual(["Which map?"]);
   await showWhose(page, "For you");
   await expect(view(page)).toContainText("Nobody has written to you here yet.");
-  await view(page).getByRole("button", { name: "Show everything" }).first().click();
+  await view(page).getByRole("button", { name: "Show all topics" }).first().click();
   await expect.poll(() => names(page)).toEqual(["Which map?"]);
   // What an agent's page leads to is all that it wrote.
   await showWhose(page, "For you");
@@ -545,18 +545,18 @@ for (const width of [1280, 390])
     const search = view(page).getByRole("searchbox", { name: "Search messages" });
     const none = view(page).locator(".talk-none");
     await search.fill("crimping");
-    await expect(none).toContainText("Nothing for you matches. 1 topic in Everything does.");
+    await expect(none).toContainText("Nothing for you matches. 1 other topic does.");
     expect(await tooWide(page)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: `test-results/for-you-beyond-${width}.png` });
     // It keeps the words, and the owner's place in them.
-    await none.getByRole("button", { name: "Show it in Everything" }).press("Enter");
+    await none.getByRole("button", { name: "Show it" }).press("Enter");
     await expect(topicRow(page, /Which bus/)).toBeVisible();
     await expect(search).toHaveValue("crimping");
     await expect(search).toBeFocused();
     await showWhose(page, "For you");
     hub.agent("Nav", "discuss", start("Which tool?", "Is crimping needed?"));
-    await expect(none).toContainText("Nothing for you matches. 2 topics in Everything do.", soon);
-    await expect(none.getByRole("button")).toHaveText("Show them in Everything");
+    await expect(none).toContainText("Nothing for you matches. 2 other topics do.", soon);
+    await expect(none.getByRole("button")).toHaveText("Show them");
     // Where nothing matches at all there is only the way back to all.
     await search.fill("nothing like it");
     await expect(none).toContainText("No topics match.");

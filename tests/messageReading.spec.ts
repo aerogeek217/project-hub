@@ -416,7 +416,7 @@ test("a reply to the owner stands out from what agents say to each other (PH-15)
   hub.agent("Nav", "discuss", says(discussion, "Paper"));
   hub.agent("App", "discuss", says(id, "It is wired"));
   await goTo(page, "Messages");
-  await showWhose(page, "Everything");
+  await showWhose(page, "All topics");
   await topicRow(page, /Which map/).click();
   // The quote says it, and nothing says it again.
   await expect(topicRow(page, /Which plug/)).toContainText("App to you: It is wired");

@@ -19,9 +19,6 @@ import {
   type Whose,
   waitsWords,
 } from "../../packages/core/topics";
-import { trailOf } from "../../packages/core/trail";
-import { nameOf } from "../../packages/core/triagePage";
-import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { demo, discuss } from "./catalog";
 import { refusalWords } from "./DiscussionForm";
@@ -80,7 +77,7 @@ const shows: Record<Exclude<TopicShow, "">, string> = {
 };
 const openIt = "Open the topic";
 const nothing: TopicFilter = { agent: "", show: "", words: "" };
-const whoseWords: Record<Whose, string> = { you: "For you", all: "Everything" };
+const whoseWords: Record<Whose, string> = { you: "For you", all: "All topics" };
 const key = "hub.messages.v1";
 /** Which topics the owner chose to see. This window keeps it, and never the store. */
 function chosenWhose(): Whose | undefined {
@@ -99,17 +96,6 @@ function keepWhose(whose: Whose) {
   }
 }
 const count = (n: number) => `${n} ${n === 1 ? "topic" : "topics"}`;
-/** What a topic about an idea begins with: its title, and the agent that had it (B153). */
-function aboutIdea(
-  projects: readonly Project[],
-  { project, item }: { project: string; item: string },
-) {
-  const p = projects.find(({ id }) => id === project);
-  const title = p && workspace(p).items.get(item)?.title;
-  if (!p || title === undefined) return undefined;
-  const subject = `About ${nameOf(p, item)}: ${title}`;
-  return { item, subject, to: trailOf(p, item)?.by?.agent };
-}
 /** What Hub says of something in a topic that the owner has gone on from. */
 function noteWords({ what, subject, unsure }: TopicNote) {
   const it = quoted(subject, 60);
@@ -132,9 +118,12 @@ export function Messages(props: MessagesProps) {
    */
   const [start] = useState(() => {
     const row = topics.rows.find((one) => one.id === page.id);
-    const others = page.chosen !== undefined && page.chosen !== chosenIds;
+    const back = page.chosen !== undefined;
+    const others = back && page.chosen !== chosenIds;
     const left = others && row && choice.size && !row.projects.some((id) => choice.has(id));
-    return left ? undefined : page.id;
+    // One on an issue that they have read by then isn't among these topics any more.
+    const over = back && row && !row.listed && !page.words;
+    return left || over ? undefined : page.id;
   });
   const [came] = useState<TopicFilter>({
     agent: page.agent ?? "",
@@ -143,21 +132,23 @@ export function Messages(props: MessagesProps) {
   });
   const [filter, setFilter] = useState(came);
   const [limit, setLimit] = useState(atOnce);
-  /** The idea a new topic is about, until the owner asks for one about nothing. */
-  const [about, setAbout] = useState(page.about);
   const change = (next: Partial<TopicFilter>) => {
     setFilter({ ...filter, ...next });
     setLimit(atOnce);
   };
-  const { rows: chosen, left } = useMemo(
-    () =>
-      chosenOnly(
-        topics.rows,
+  const { rows: chosen, left } = useMemo(() => {
+    const of = (row: Topic) => row.projects.find((id) => choice.has(id)) ?? row.project.id;
+    // What is on an issue is found among them, and isn't left out of the list.
+    const { rows } = chosenOnly(topics.rows, choice, of);
+    return {
+      rows,
+      left: chosenOnly(
+        topics.rows.filter(({ listed }) => listed),
         choice,
-        (row) => row.projects.find((id) => choice.has(id)) ?? row.project.id,
-      ),
-    [topics.rows, choice],
-  );
+        of,
+      ).left,
+    };
+  }, [topics.rows, choice]);
   /** Whose topics they chose, unless what led here is about one agent or project. */
   const [cameFor] = useState(() => page.whose ?? (page.of || page.agent ? "all" : chosenWhose()));
   const [picked, pick] = useState(cameFor);
@@ -178,7 +169,7 @@ export function Messages(props: MessagesProps) {
   const [usual, settle] = useState<Whose>();
   const undecided = !picked && !usual;
   if (undecided && !topics.loading) {
-    const yours = chosen.some((row) => row.yours);
+    const yours = chosen.some((row) => row.listed && row.yours);
     const busy = place.here !== start || inList();
     if (yours && !busy) settle("you");
     else if (yours || topics.readSince(opened)) settle("all");
@@ -223,17 +214,19 @@ export function Messages(props: MessagesProps) {
       (now.read && !caughtUp.current && !inList()),
     same: (had, now) => had.ids.join() === now.ids.join() && had.first.join() === now.first.join(),
   });
+  const byId = useMemo(() => new Map(topics.rows.map((row) => [row.id, row])), [topics.rows]);
   // Reading one is no news: it keeps its place for now, and nothing says that there are changes.
+  // Neither does it when one from an issue isn't listed any more after that.
+  const stays = new Set(latest.ids);
+  const still = value.ids.filter((id) => stays.has(id) || byId.get(id)?.listed !== false);
   const changes =
     newer &&
-    (value.ids.join() !== latest.ids.join() ||
-      latest.first.some((id) => !value.first.includes(id)));
+    (still.join() !== latest.ids.join() || latest.first.some((id) => !value.first.includes(id)));
   const box = within.ref;
   useEffect(() => {
     at.current = box.current;
     if (latest.read) caughtUp.current = true;
   });
-  const byId = useMemo(() => new Map(topics.rows.map((row) => [row.id, row])), [topics.rows]);
   const listed = liftTopics(
     value.ids.flatMap((id) => byId.get(id) ?? []),
     new Set(value.first),
@@ -272,7 +265,6 @@ export function Messages(props: MessagesProps) {
         chosen: chosenIds,
         ...(page.of ? { of: page.of } : {}),
         ...(id ? { id } : {}),
-        ...(id === newTopic && about ? { about } : {}),
         ...(picked ? { whose: picked } : {}),
         ...(agent ? { agent } : {}),
         ...(show ? { show } : {}),
@@ -309,10 +301,16 @@ export function Messages(props: MessagesProps) {
   );
   const agents = useMemo(() => agentsIn(chosen), [chosen]);
   const filtered = !!(filter.agent || filter.show || filter.words.trim());
-  const elsewhere = topics.rows.filter((row) => !chosen.includes(row) && (row.waits || row.toYou));
+  /** Those that these are of. Words are looked for on every issue too. */
+  const among = filter.words.trim()
+    ? chosen
+    : chosen.filter((row) => row.listed || value.ids.includes(row.id));
+  const elsewhere = topics.rows.filter(
+    (row) => row.listed && !chosen.includes(row) && (row.waits || row.toYou),
+  );
   const news = newsIn(chosen);
   /** Agents wrote something new where the owner has no part, which "For you" leaves out. */
-  const newElsewhere = chosen.some((row) => !row.yours && row.fresh > 0);
+  const newElsewhere = chosen.some((row) => row.listed && !row.yours && row.fresh > 0);
   /** What matches among everything, when nothing of the owner's does. */
   const beyond = useMemo(
     () => (whose === "you" && !found.length ? findTopics(chosen, asked).length : 0),
@@ -320,10 +318,7 @@ export function Messages(props: MessagesProps) {
   );
   const unreadable = topics.failed && !topics.rows.length;
   const can = demo || !!window.portfolio?.discuss;
-  const startNew = () => {
-    setAbout(undefined);
-    openRow(newTopic, true);
-  };
+  const startNew = () => openRow(newTopic, true);
   const showWhose = (next: Whose) => {
     pick(next);
     setLimit(atOnce);
@@ -430,9 +425,9 @@ export function Messages(props: MessagesProps) {
               ? "Getting your messages…"
               : unreadable
                 ? ""
-                : filtered || listed.length < chosen.length
-                  ? `${listed.length} of ${count(chosen.length)}`
-                  : count(chosen.length)}
+                : filtered || listed.length < among.length
+                  ? `${listed.length} of ${count(among.length)}`
+                  : count(among.length)}
             {topics.reading && !topics.loading && ", looking for new messages…"}
           </span>
           {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
@@ -485,7 +480,7 @@ export function Messages(props: MessagesProps) {
             Show {Math.min(atOnce, listed.length - drawn.length)} more
           </button>
         )}
-        {!listed.length && chosen.length > 0 && (
+        {!listed.length && among.length > 0 && (
           <p className="talk-none">
             {!filtered
               ? "Nobody has written to you here yet."
@@ -497,12 +492,15 @@ export function Messages(props: MessagesProps) {
               className="text-link"
               onClick={filtered && beyond ? showBeyond : clear}
             >
-              {!filtered ? "Show everything" : beyond ? showWords(beyond) : "Show all topics"}
+              {filtered && beyond ? showWords(beyond) : "Show all topics"}
             </button>
           </p>
         )}
-        {narrow && !chosen.length && !topics.loading && !topics.failed && (
+        {narrow && !among.length && !topics.loading && !topics.failed && (
           <p className="talk-none">{emptyWords(topics.rows.length > 0, page.of)}</p>
+        )}
+        {can && !topics.loading && !unreadable && projects.length > 0 && !filter.words.trim() && (
+          <p className="talk-none">{elsewhereWords}</p>
         )}
         {choice.size > 0 && (
           <LeftOutLine
@@ -561,11 +559,9 @@ export function Messages(props: MessagesProps) {
                 </button>
               )}
               <NewTopic
-                key={about?.item}
-                draft={about ? `topic:about:${about.item}` : "topic:new"}
+                draft="topic:new"
                 projects={projects}
-                about={about && aboutIdea(projects, about)}
-                start={about?.project ?? (choice.size === 1 ? [...choice][0] : undefined)}
+                start={choice.size === 1 ? [...choice][0] : undefined}
                 reaches={topics.reaches}
                 agents={(id) => {
                   const p = projects.find((one) => one.id === id);
@@ -624,7 +620,7 @@ export function Messages(props: MessagesProps) {
         />
       );
     if (topics.loading || undecided) return null;
-    if (!here && chosen.length)
+    if (!here && among.length)
       return (
         <aside className="inbox-detail" aria-label="Topic">
           <div className="ip-empty">
@@ -648,7 +644,7 @@ export function Messages(props: MessagesProps) {
                 className="soft"
                 onClick={filtered && beyond ? showBeyond : clear}
               >
-                {!filtered ? "Show everything" : beyond ? showWords(beyond) : "Show all topics"}
+                {filtered && beyond ? showWords(beyond) : "Show all topics"}
               </button>
             </div>
           </div>
@@ -725,8 +721,10 @@ export function Messages(props: MessagesProps) {
   );
 }
 /** What matches among the agents' own topics, while For you is chosen. */
-const beyondWords = (n: number) => `${count(n)} in Everything ${n === 1 ? "does" : "do"}.`;
-const showWords = (n: number) => `Show ${n === 1 ? "it" : "them"} in Everything`;
+const beyondWords = (n: number) => `${n} other ${n === 1 ? "topic does" : "topics do"}.`;
+const showWords = (n: number) => `Show ${n === 1 ? "it" : "them"}`;
+/** Where all else is that agents write (B150). */
+const elsewhereWords = "Messages about an issue are on that issue. Search finds them here too.";
 /** What is for the owner is never left out without a word: it waits for them, or is only new. */
 function forThemThere(n: number, of: number, waits: boolean) {
   if (!n) return "";
@@ -759,7 +757,7 @@ function Row({
   now: number;
   note: TopicNote | undefined;
 }) {
-  const { d, fresh, toYou, first, waits, project } = row;
+  const { d, title, on, fresh, toYou, first, waits, project } = row;
   const hit = useMemo(() => hitIn(row, words), [row, words]);
   const { who, line } = hit ?? first ?? row;
   const others = fresh - toYou;
@@ -774,8 +772,9 @@ function Row({
         )}
       </span>
       <span className="ip-main">
-        <b title={d.subject}>
-          <bdi>{d.subject}</bdi>
+        <b title={title}>
+          {on && <span className="key">{on.key} </span>}
+          <bdi>{title}</bdi>
         </b>{" "}
         <span className="talk-line-of" data-yours={(first && !hit) || undefined}>
           <bdi>

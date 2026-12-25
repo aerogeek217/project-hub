@@ -1,10 +1,20 @@
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import { type DiscussionInput, discussionLimits } from "../../packages/contracts/discussions";
 import type { Item } from "../../packages/contracts/work";
+import type { TalkAt } from "../../packages/core/answers";
 import { cutText, requestRowId, settledWords } from "../../packages/core/checks";
 import { sharedWith, wroteSince } from "../../packages/core/discussions";
 import { spotOf } from "../../packages/core/issueTalk";
+import { waitingId } from "../../packages/core/now";
 import { heldQuestion, optionTitle, type Request } from "../../packages/core/requests";
 import {
   foldedIn,
@@ -23,12 +33,14 @@ import {
   talkStands,
 } from "../../packages/core/talkHere";
 import { toAgents, toOwner } from "../../packages/core/toOwner";
-import { nameIn, standsWords, topicIn } from "../../packages/core/topics";
+import { nameIn, standsWords, topicIn, waitsFor } from "../../packages/core/topics";
+import { trailOf } from "../../packages/core/trail";
 import { nameOf } from "../../packages/core/triagePage";
 import { useAnswerDesk } from "./Answers";
 import { demo, discuss } from "./catalog";
 import { moreWords, type Refused, refusalWords, text, useKept, WriteForm } from "./DiscussionForm";
-import { Fold, talkFold } from "./Fold";
+import { Fold, talkFold, useFold } from "./Fold";
+import { firstClick } from "./press";
 import { DecisionHold, PlainText } from "./Requests";
 import { Named, Said } from "./Said";
 import { outcomeName } from "./TopicForms";
@@ -37,6 +49,7 @@ import { type Live, Marks, Text, whomWords } from "./TopicSaid";
 import { agoFrom } from "./time";
 import { useSight } from "./useSight";
 import type { Topics } from "./useTopics";
+import { InMessages } from "./Waiting";
 
 /*
  * Messages on an issue, in its panel (B150, W28): each question and remark with its replies, and a
@@ -52,15 +65,20 @@ type Desk = {
   openTopic: (topic: string, message?: string) => void;
 };
 
+/** What led here: a topic, or the box for a question. A new turn shows it once more. */
+export type TalkAim = TalkAt & { turn: number };
+
 export function IssueTalk({
   project,
   item,
+  aim,
   told,
   lift,
   select,
   ...desk
 }: Desk & {
   item: Item;
+  aim: TalkAim | undefined;
   /** What of it stands above the title with the way to answer it, by its row in the Inbox. */
   told: string | undefined;
   /** Takes the work off hold without an answer. */
@@ -95,6 +113,22 @@ export function IssueTalk({
       ?.querySelector<HTMLElement>(`[data-topic="${first?.id}"] [data-entry]`)
       ?.focus({ preventScroll: true });
   });
+  const waiting = useContext(InMessages);
+  const toldIn = waiting.find((one) => waitingId(one) === told)?.discussion;
+  const [, setOpen] = useFold(talkFold);
+  /** What led here, once the messages are there to show it in. */
+  const [goal, setGoal] = useState<TalkAim>();
+  const fold = useRef<HTMLDetailsElement>(null);
+  const ready = !!talk;
+  useEffect(() => {
+    if (!aim || !ready) return;
+    setOpen(true);
+    const at = "topic" in aim ? rows.find((row) => row.id === aim.topic) : undefined;
+    if (at && !places.get(at.id)?.shows) setAll(true);
+    setGoal(aim);
+    // It can have gone to another place since.
+    if ("topic" in aim && !at) fold.current?.querySelector("summary")?.focus();
+  }, [aim?.turn, ready]);
   if (!available && !rows.length && !item.heldFor) return null;
   const at = { ...desk, project };
   // One from before questions had a record of their own has only what the hold says.
@@ -105,6 +139,7 @@ export function IssueTalk({
       // Whether it stands open is settled once the messages are there.
       key={talk || !available ? "there" : "loading"}
       name={talkFold}
+      at={fold}
       note={talkNote(rows, linked.length) || (waits && "1 open")}
       start={waits || talkStands(rows)}
     >
@@ -125,7 +160,13 @@ export function IssueTalk({
         <ul className="here-list" aria-label="Messages about this" ref={list}>
           {shown.map((row) =>
             row.is === "topic" ? (
-              <Topic key={row.id} at={row.at} {...at} />
+              <Topic
+                key={row.id}
+                at={row.at}
+                {...at}
+                aim={goal && "topic" in goal && goal.topic === row.id ? goal : undefined}
+                told={row.at.asksYou && row.id === toldIn}
+              />
             ) : (
               <Question
                 key={row.id}
@@ -184,7 +225,7 @@ export function IssueTalk({
           </button>
         </p>
       ) : (
-        talk && <Write {...at} item={item} />
+        talk && <Write {...at} item={item} aim={goal && "ask" in goal ? goal : undefined} />
       )}
     </Fold>
   );
@@ -311,7 +352,22 @@ function Words({ text, ...at }: Parameters<typeof Text>[0]) {
 }
 
 /** One question or remark, with its replies and a form for the owner's. */
-function Topic({ at, project, topics, now, openTopic }: Desk & { at: Here }) {
+function Topic({
+  at,
+  project,
+  topics,
+  now,
+  openTopic,
+  aim,
+  told,
+}: Desk & {
+  at: Here;
+  /** What led here is this topic. */
+  aim: Extract<TalkAt, { topic: string }> | undefined;
+  /** That it waits for their answer stands above the title. */
+  told: boolean;
+}) {
+  const answers = useAnswerDesk();
   const { d, id, spot, fresh } = at;
   const { talks } = topics;
   const lines = linesIn(at);
@@ -401,11 +457,42 @@ function Topic({ at, project, topics, now, openTopic }: Desk & { at: Here }) {
     into.current = true;
     setReplies(to);
   };
-  const stands = standsHere(d, spot);
+  useEffect(() => {
+    if (!aim) return;
+    box.current?.scrollIntoView({ block: "nearest" });
+    if (!aim.reply || d.state === "resolved") return reveal(aim.message ?? id);
+    // Where the form is open already, nothing is drawn again for it.
+    if (replies) box.current?.querySelector("textarea")?.focus();
+    else turn(true);
+  }, [aim]);
+  const stands = told ? "" : standsHere(d, spot);
+  /** What waits for them here and isn't a question: it goes once they say that they have seen it. */
+  const toSee = useContext(InMessages).find(
+    (one) =>
+      one.discussion === id &&
+      waitsFor(one) !== "asks" &&
+      d.messages.some((m) => m.id === one.message),
+  )?.message;
+  const missed = useMissed(project, spot.item.id);
+  const marking = useRef(false);
+  const seenIt = async (message: string) => {
+    if (marking.current) return;
+    marking.current = true;
+    const action = { type: "acknowledge", message } as const;
+    const refused = await write(topics, project, crypto.randomUUID(), id, action);
+    marking.current = false;
+    if (refused) missed(refused);
+    else reveal(message);
+  };
   const folded = lines.filter((one) => middle.includes(one.id));
   const readers = audienceOf(at, project, topics);
   return (
     <li ref={box} data-topic={id} data-open={at.open || undefined}>
+      {d.named && (
+        <p className="here-title">
+          <bdi>{d.subject}</bdi>
+        </p>
+      )}
       <ol className="here-said">
         {lines.map((one) => {
           if (!middle.includes(one.id)) return line(one);
@@ -440,11 +527,16 @@ function Topic({ at, project, topics, now, openTopic }: Desk & { at: Here }) {
               {at.asksYou ? "Answer" : "Reply"}
             </button>
           )}
+          {toSee && (
+            <button type="button" className="soft" onClick={firstClick(() => void seenIt(toSee))}>
+              Mark as seen
+            </button>
+          )}
           <button
             type="button"
             className="text-link"
             data-nav={`topic:${id}`}
-            onClick={() => openTopic(id)}
+            onClick={() => answers.open(project.id, { topic: id, label: "Open" })}
           >
             Open in Messages
           </button>
@@ -533,13 +625,32 @@ function Reply({
 }
 
 /** Where the owner writes something new on the issue: a remark, or a question. */
-function Write({ project, topics, item }: Desk & { item: Item }) {
+function Write({
+  project,
+  topics,
+  item,
+  aim,
+}: Desk & {
+  item: Item;
+  /** Set when they came to ask something. */
+  aim: TalkAt | undefined;
+}) {
   const draft = `issue:${project.id}:${item.id}:say`;
   const [asks, setAsks] = useKept(`${draft}:asks`, false);
+  /** The agent it is written to, where that isn't left to who has the issue. */
+  const [to, setTo] = useKept<string | undefined>(`${draft}:to`, undefined);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!aim) return;
+    setAsks(true);
+    // Nobody has an idea yet, so it goes to the agent that had it (B153).
+    if (!spot?.holder) setTo(trailOf(project, item.id)?.by?.agent);
+    field.current?.focus();
+  }, [aim]);
   const line = useId();
   const missed = useMissed(project, item.id);
   const spot = spotOf(project, { about: item.id });
-  const hears = spot && hearsWords(spot, asks, (name) => topics.reaches(name, project.id));
+  const hears = spot && hearsWords(spot, asks, (name) => topics.reaches(name, project.id), to);
   return (
     <WriteForm
       label="Write about this issue"
@@ -550,10 +661,12 @@ function Write({ project, topics, item }: Desk & { item: Item }) {
         write(topics, project, requestId, null, {
           ...{ type: "start", item: item.id, body: text(data, "body") },
           ...(asks ? { kind: "question" } : {}),
+          ...(to === undefined ? {} : { to: { kind: "Agent", name: to } }),
         })
       }
     >
       <textarea
+        ref={field}
         name="body"
         aria-label="Your message"
         aria-describedby={line}
@@ -568,6 +681,21 @@ function Write({ project, topics, item }: Desk & { item: Item }) {
       </label>
       <p className="here-stands" id={line}>
         {hears && <Named text={hears.text} name={hears.name} />}
+        {to !== undefined && (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => {
+                setTo(undefined);
+                field.current?.focus();
+              }}
+            >
+              Ask everyone instead
+            </button>
+          </>
+        )}
       </p>
     </WriteForm>
   );

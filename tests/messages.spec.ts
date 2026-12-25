@@ -67,7 +67,7 @@ test("the topics of all projects are listed, the last written first, and one is 
   await goTo(page, "Messages");
   // First only those the owner has a part in.
   await expect(topics(page)).toHaveText([/Which map/], soon);
-  await showWhose(page, "Everything");
+  await showWhose(page, "All topics");
   // The first is open beside them, so it is read.
   await expect(topics(page)).toHaveText(
     [
@@ -119,7 +119,7 @@ for (const inList of [false, true])
     read();
     const whose = view(page).getByRole("group", { name: "Which topics" });
     await expect(
-      whose.getByRole("button", { name: inList ? "Everything" : "For you" }),
+      whose.getByRole("button", { name: inList ? "All topics" : "For you" }),
     ).toHaveAttribute("aria-pressed", "true", soon);
     if (inList) await expect(newer(page)).toBeVisible();
     else await expect(topics(page)).toHaveText([/Which map/]);
@@ -144,7 +144,7 @@ test("a decision for the owner is in the Inbox and in Messages, and an answer in
   await expect(waiting).toContainText("Waiting for your answer");
   // What was read in the Inbox is no longer new.
   await expect(waiting).not.toContainText("new for you");
-  await showWhose(page, "Everything");
+  await showWhose(page, "All topics");
   await expect(topicRow(page, /Not yours/)).toContainText("1 new between agents.");
   await expect(topicRow(page, /Not yours/)).not.toContainText("Waiting");
   await view(page).getByRole("combobox", { name: "Show" }).selectOption("Waiting for you");
@@ -431,7 +431,7 @@ test("what an agent answered the owner waits until they have seen it (PH-15)", a
   const mine = { requestId: id, projectId: hub.id, discussion: null };
   hub.discuss({ type: "write", command: { ...mine, ...start("Which bus?", "Is it wired?") } });
   await goTo(page, "Messages");
-  await showWhose(page, "Everything");
+  await showWhose(page, "All topics");
   await topicRow(page, /Other/).click();
   await expect(topicRow(page, /Which bus/)).toContainText("You: Is it wired?");
   hub.agent("App", "discuss", says(id, "It is", { answer: true }));

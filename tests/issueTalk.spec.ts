@@ -12,6 +12,8 @@ const threads = (page: Page) => talk(page).getByRole("list", { name: "Messages a
 /** One topic, by something that is said in it. */
 const thread = (page: Page, says: string | RegExp) =>
   threads(page).locator(":scope > li").filter({ hasText: says });
+/** What waits for the owner, above the title. */
+const asked = (page: Page) => issue(page).locator(".panel-asks");
 const box = (page: Page) => talk(page).getByRole("form", { name: "Write about this issue" });
 /** An agent writes about an issue by its key. */
 const on = (item: string, body: string, more: object = {}) => ({
@@ -56,8 +58,10 @@ test("the owner reads a question on the issue and answers it there, and whoever 
   ]);
   const question = thread(page, "Blue or green?");
   await expect(question).toContainText("Builder");
-  await expect(question).toContainText("Waiting for your answer");
-  await expect(thread(page, "The hinge")).not.toContainText("Waiting");
+  // That it waits for them stands once, above the title (W26).
+  await expect(asked(page)).toContainText("A question from Builder.");
+  await expect(asked(page)).toContainText("“Blue or green?”");
+  await expect(threads(page)).not.toContainText("Waiting");
   await question.getByRole("button", { name: "Answer", exact: true }).click();
   const form = question.getByRole("form", { name: "Your answer" });
   await expect(form.getByRole("textbox")).toBeFocused();
@@ -65,7 +69,7 @@ test("the owner reads a question on the issue and answers it there, and whoever 
   await form.getByRole("button", { name: "Answer", exact: true }).click();
   await expect(question).toContainText("Blue, like the front.");
   await expect(question).toContainText("Answered");
-  await expect(question).not.toContainText("Waiting for your answer");
+  await expect(asked(page)).toHaveCount(0, soon);
   await expect(form).toHaveCount(0);
   await expect(summary(page)).toHaveText("Messages (2)");
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);
@@ -179,8 +183,10 @@ test("what agents wrote on an issue is read once the owner has seen it there (B1
   const hub = await openHub(page, {
     before: (hub) => {
       hub.grants = grants;
-      hub.issue("Rear cover");
-      hub.agent("Nav", "discuss", on("RA-1", "The hinge is out of stock, @Owner."));
+      const action = { type: "start", item: hub.issue("Rear cover"), body: "Is the hinge here?" };
+      const command = { requestId: crypto.randomUUID(), projectId: hub.id, discussion: null };
+      hub.discuss({ type: "write", command: { ...command, action } });
+      hub.agent("Nav", "discuss", answers(command.requestId, "The hinge is out of stock."));
     },
   });
   await goTo(page, "Agents");

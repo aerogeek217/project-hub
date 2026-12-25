@@ -9,7 +9,7 @@ export const topics = (page: Page) =>
 export const topicRow = (page: Page, says: string | RegExp) =>
   topics(page).getByRole("button", { name: says });
 /** Shows the owner's topics, or all of them. */
-export const showWhose = (page: Page, whose: "For you" | "Everything") =>
+export const showWhose = (page: Page, whose: "For you" | "All topics") =>
   view(page)
     .getByRole("group", { name: "Which topics" })
     .getByRole("button", { name: whose })

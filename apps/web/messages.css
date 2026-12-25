@@ -23,6 +23,7 @@
 .messages .ip-row[data-state=yours] .ip-main b{font-weight:700}
 .messages .ip-row .ip-age{display:grid;gap:4px;justify-items:end}
 .talk-line-of{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;color:#55625c}
+.messages .ip-main b .key{margin-right:3px;font-size:13px;color:#14513f}
 .talk-line-of[data-yours]{font-weight:500;color:#16211d}
 .messages .ip-where{flex-wrap:wrap;gap:0 10px}
 .messages .ip-where bdi{flex:0 1 auto}
@@ -41,6 +42,7 @@
 .ip .talk .talk-head h2{font-size:20px;text-wrap:pretty}
 /* Each of the two lines under the title is one, however much is in it, so the messages stay where they are. */
 .talk-facts{display:flex;align-items:baseline;gap:5px;grid-column:1;min-width:0;font-size:13px;color:#55625c;white-space:nowrap}
+.talk-facts .ip-key{flex:none;margin-right:6px;font-size:13px}
 .talk-facts .project-dot{flex:none;width:8px;height:8px;margin-right:2px;border-radius:2px}
 .talk-facts>span:not(.project-dot){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .talk-facts>.talk-where{flex-shrink:4}

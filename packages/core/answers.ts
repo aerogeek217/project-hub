@@ -612,6 +612,8 @@ export class Outbox {
   }
 }
 
+/** A topic on an issue with one message of it, or with the form to reply. Or the box for a question. */
+export type TalkAt = { topic: string; message?: string; reply?: true } | { ask: true };
 /** Where an answer's line leads: a decision in Docs, an item, a request to answer, or a requirement (B62). */
 export type Target = { label: string } & (
   | { doc: string }
@@ -623,8 +625,10 @@ export type Target = { label: string } & (
   | { entry: string }
   /** The form for a requirement that is made from something in triage (B64). */
   | { requirementFrom: string }
-  /** The form for a new topic about something in triage or an idea, by the item (B153). */
+  /** The box on something in triage or an idea, for a question about it, by the item (B153). */
   | { askAbout: string }
+  /** What is written on an issue, there, and what of it to show (B150). */
+  | { talk: TalkAt; on: string }
   /** An idea that belongs to no project (B65). */
   | { idea: string }
   /** A topic in Messages, or its form for a new one (B135). */

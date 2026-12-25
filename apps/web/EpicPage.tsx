@@ -1,4 +1,4 @@
-import { type CSSProperties, useContext, useId, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import {
@@ -45,7 +45,8 @@ import { EpicGoing, useEpicsDesk } from "./Epics";
 import { FoldsOf, useFold } from "./Fold";
 import type { IssueMoves } from "./IssueMoves";
 import { useHeadHeight } from "./IssuesHead";
-import { IssueView, Troubles, When } from "./IssueView";
+import type { TalkAim } from "./IssueTalk";
+import { type Asks, IssueView, Troubles, When } from "./IssueView";
 import { KeepsSize } from "./KeepsSize";
 import { MoreMenu } from "./MoreMenu";
 import { Asked } from "./Requirements";
@@ -58,7 +59,7 @@ import { useOrder } from "./useOrder";
 import { useRows } from "./useRows";
 import { useStill } from "./useStill";
 import { useTicks } from "./useTicks";
-import type { Topics } from "./useTopics";
+import type { OpenTopic, Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
 import { WhatItIs } from "./WhatNext";
 import type { Send } from "./WorkForm";
@@ -86,7 +87,10 @@ type Props = {
   /** Opens other work: an issue beside the page, and another epic as a page. */
   openItem: (p: Project, item: string) => void;
   openNeed: (row: string) => void;
-  openTopic: (project: string, topic: string) => void;
+  openTopic: OpenTopic;
+  /** What of its messages it opens at, and that this has been shown (B150). */
+  talk: TalkAim | undefined;
+  shown: () => void;
   openRequirement: (p: Project, requirement: string) => void;
   /** The form for all of its fields, beside the page. */
   edit: () => void;
@@ -140,6 +144,8 @@ function Epic({
   openItem,
   openNeed,
   openTopic,
+  talk,
+  shown,
   openRequirement,
   edit,
   agentWork,
@@ -451,8 +457,8 @@ function Epic({
         <FoldsOf.Provider value={folds}>
           <Changes.Provider value={changes}>
             <About
-              {...{ project: p, item, now, update, select, topics }}
-              openTopic={(topic) => openTopic(p.id, topic)}
+              {...{ project: p, item, now, update, select, topics, talk, shown, asks }}
+              openTopic={(topic, message) => openTopic(p.id, topic, message)}
               openRequirement={(one) => openRequirement(p, one)}
             />
           </Changes.Provider>
@@ -567,15 +573,26 @@ function About({
   update,
   select,
   topics,
+  talk,
+  shown,
+  asks,
   openTopic,
   openRequirement,
-}: Pick<Props, "project" | "now" | "update" | "topics"> & {
+}: Pick<Props, "project" | "now" | "update" | "topics" | "talk" | "shown"> & {
   item: Item;
+  asks: Asks | undefined;
   select: (id: string) => void;
-  openTopic: (topic: string) => void;
+  openTopic: (topic: string, message?: string) => void;
   openRequirement: (requirement: string) => void;
 }) {
-  const [fold] = useFold("About this epic");
+  const [fold, setOpen] = useFold("About this epic");
+  const turn = talk?.turn;
+  useEffect(() => {
+    if (turn === undefined) return;
+    setOpen(true);
+    // Back brings them to the page as they left it, and not to this once more.
+    shown();
+  }, [turn]);
   const { send, error, busy } = useSend(project, update);
   const asked = askedOf(project, item.id);
   const met = metWords(asked);
@@ -586,9 +603,8 @@ function About({
         <fieldset className="panel-body work epic-about" disabled={busy}>
           {error && <p role="alert">{error}</p>}
           <IssueView
-            {...{ project, item, now, send, select, openTopic, topics }}
+            {...{ project, item, now, send, select, openTopic, topics, talk, asks }}
             entry={undefined}
-            asks={undefined}
             page={
               asked.length > 0 && (
                 <section className="panel-part epic-asked" aria-label="What must be true">

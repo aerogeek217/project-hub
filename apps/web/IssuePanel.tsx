@@ -22,7 +22,7 @@ import { type Beside, epicPage, type Navigation, type Page, type Shown } from ".
 import { ProjectDot } from "./TopBar";
 import { useKeepsPlace } from "./useKeepsPlace";
 import { useNow } from "./useNow";
-import type { Topics } from "./useTopics";
+import type { OpenTopic, Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
 import { WhatItIs } from "./WhatNext";
 import { useNews, WhileWriting } from "./WhileWriting";
@@ -96,7 +96,7 @@ type Props = {
   openProject: (p: Project) => void;
   /** What is known about it that isn't work (B134). */
   openDetails: (p: Project) => void;
-  openTopic: (projectId: string, topic: string) => void;
+  openTopic: OpenTopic;
   /** Opens other work: an issue here, and an epic as a page. */
   openItem: (p: Project, item: string) => void;
   /** What was said in every project, for the topics the issue is linked to. */
@@ -132,10 +132,12 @@ export function IssuePanel({
   latest.current = nav;
   const { turn, left, fold } = shown ?? {};
   const work = !!shown?.work;
+  /** Its messages show what of them led here, and take the focus (B150). */
+  const talk = !!shown?.talk && !left;
   useKeepsPlace(panel, turn);
   // What opened the next one, on the way back to it. Else its heading.
   useEffect(() => {
-    if (turn === undefined) return;
+    if (turn === undefined || talk) return;
     panel.current?.scrollTo(0, 0);
     const part =
       fold && panel.current?.querySelector<HTMLDetailsElement>(`[data-fold="${CSS.escape(fold)}"]`);
@@ -158,7 +160,7 @@ export function IssuePanel({
         panel.current?.querySelector<HTMLElement>(".work-form [name=title]") ??
         panel.current?.querySelector<HTMLElement>("h2")
       )?.focus({ preventScroll: true });
-  }, [turn, left, fold, work]);
+  }, [turn, left, fold, work, talk]);
   const open = turn !== undefined;
   /** What was open in it is closed again the next time. */
   function close() {
@@ -470,8 +472,9 @@ function Content({
               asks={asks}
               send={send}
               select={(id) => openItem(p, id)}
-              openTopic={(topic) => openTopic(p.id, topic)}
+              openTopic={(topic, message) => openTopic(p.id, topic, message)}
               topics={topics}
+              talk={shown.talk && !shown.left ? { ...shown.talk, turn: shown.turn } : undefined}
             />
           </FoldsOf.Provider>
         )}

@@ -10,6 +10,7 @@ import { namesIn } from "./discussionInbox";
 import {
   type Discussion,
   fold,
+  isOver,
   linkedTo,
   type Message,
   messageLinks,
@@ -20,6 +21,7 @@ import {
   seenFrom,
   sharedWith,
 } from "./discussions";
+import { newsFrom, putTo, type Spot, spotOf } from "./issueTalk";
 import { itemKeys } from "./keys";
 import { agentName, personName } from "./requests";
 import { perProject } from "./tiers";
@@ -93,9 +95,37 @@ export type Waiting = DiscussionsWaiting[number];
 export const waitsFor = ({ event }: Pick<Waiting, "event">): Waits =>
   reasons[event.slice(0, event.indexOf("@"))] ?? "names";
 
+const put = new WeakMap<Discussion, Map<string, Written>>();
+/**
+ * A topic as it stands on its issue now: a question that names nobody is put to whoever has the
+ * issue, and so is a remark by an agent when the owner has it. It is the same one for as long as
+ * that is so, and the topic itself when nothing differs.
+ */
+export function asPut(w: Written, spot: Spot | undefined): Written {
+  const { d } = w;
+  const told = spot?.holder?.kind === "Owner" && d.by.kind === "Agent" && d.at >= newsFrom(d, spot);
+  const to = d.kind !== "update" ? putTo(d, spot) : (d.to ?? (told ? spot.holder : null));
+  if (to === d.to || !to) return w;
+  const all = put.get(d) ?? new Map<string, Written>();
+  put.set(d, all);
+  const key = JSON.stringify(to);
+  const had = all.get(key) ?? { entries: w.entries, d: { ...d, to } };
+  all.set(key, had);
+  return had;
+}
+
 /** A row of the list. */
 export type Topic = Written & {
   id: string;
+  /** What the row and the page call it: its title, or that of its issue where it has none. */
+  title: string;
+  /** Where it stands, when that is on an issue (B150). */
+  on?: { spot: Spot; key: string };
+  /**
+   * It is among the topics of the page. One on an issue is only while something in it is new to the
+   * owner that doesn't wait in the Inbox. Otherwise only a search or a link finds it here.
+   */
+  listed: boolean;
   /** The project it lives in. */
   project: Project;
   /** That one and those it is shared with, for the choice of projects. */
@@ -207,6 +237,7 @@ export function topicRows(
   waiting: readonly Waiting[] = [],
 ): Topic[] {
   const waits = new Map<string, Waits>();
+  const inInbox = new Set(waiting.map((w) => w.message));
   for (const w of waiting) {
     const had = waits.get(w.discussion);
     const why = waitsFor(w);
@@ -214,16 +245,27 @@ export function topicRows(
   }
   return read
     .flatMap(({ project, talk: { topics, seen, muted } }) =>
-      [...topics].map(([id, w]): Topic => {
+      [...topics].map(([id, topic]): Topic => {
+        const spot = spotOf(project, topic.d);
+        const w = asPut(topic, spot);
         const { last, projects, others, own } = aboutOf(w);
         const { d, entries } = w;
         const why = waits.get(id);
-        const fresh = seen && !muted.has(id) ? unreadIn(others, seen) : [];
+        const unread = seen && !muted.has(id) ? unreadIn(others, seen) : [];
         const theirs = toOwner(d);
+        // What an issue asks the owner is in the Inbox, and counts only there. The list of what
+        // waits can be a moment behind, so an open question to them is left out by itself.
+        const asks = d.kind !== "update" && d.to?.kind === "Owner" && !isOver(d);
+        const fresh = spot
+          ? unread.filter((x) => !inInbox.has(x.id) && !(asks && x.id === d.id))
+          : unread;
         const toYou = fresh.filter((x) => theirs.has(x.id));
         const [first] = toYou;
         return {
           ...{ id, project, projects: [project.id, ...projects], who: nameIn(last.by) },
+          title: spot && !d.named ? spot.item.title : d.subject,
+          ...(spot ? { on: { spot, key: issuesIn(project).keys.get(spot.item.id) ?? "" } } : {}),
+          listed: !spot || toYou.length > 0,
           ...{ d, entries, line: last.text, at: last.at },
           ...{ fresh: fresh.length, toYou: toYou.length },
           yours: own > 0 || theirs.size > 0 || d.to?.kind === "Owner",
@@ -236,10 +278,13 @@ export function topicRows(
     )
     .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
 }
-/** What the menu says of all of them: how much is written to the owner, and whether agents wrote. */
+/**
+ * What the menu says of all that the page lists: how much is written to the owner, and whether
+ * agents wrote.
+ */
 export const newsIn = (rows: readonly Topic[]) => ({
   toYou: rows.reduce((sum, row) => sum + row.toYou, 0),
-  others: rows.some((row) => row.fresh > row.toYou),
+  others: rows.some((row) => row.listed && row.fresh > row.toYou),
 });
 /** The same rows with those on top that are in `first`, both parts in the order they were in. */
 export const liftTopics = (rows: readonly Topic[], first: ReadonlySet<string>): Topic[] => [
@@ -290,8 +335,9 @@ export type Whose = "you" | "all";
 export type TopicFilter = { agent: string; show: TopicShow; words: string; whose?: Whose };
 const names = (row: Written) => aboutOf(row).people.map(nameIn);
 /**
- * The rows that match, in the order they are in. Every word has to be somewhere in a topic. A link
- * to a message finds its topic whatever the filters say.
+ * The rows that match, in the order they are in. Every word has to be somewhere in a topic, or be
+ * the key or the title of its issue. Words find what is on an issue too, which isn't listed without
+ * them. A link to a message finds its topic whatever the filters say.
  */
 export function findTopics(
   rows: readonly Topic[],
@@ -313,14 +359,15 @@ export function findTopics(
     if (show === "waits" && !row.waits) return false;
     if (show === "open" && d.state !== "open") return false;
     if (show === "closed" && d.state !== "resolved") return false;
-    if (!holds) return true;
+    if (!holds) return row.listed;
     facts.words ??= fold(
       [
         ...[d.subject, ...names(row), ...d.messages.map((m) => m.body)],
         ...d.resolutions.flatMap((r) => [r.text, r.rationale, r.ended?.reason ?? ""]),
       ].join("\n"),
     );
-    return holds(facts.words);
+    const { on } = row;
+    return holds(on ? `${fold(`${on.key} ${on.spot.item.title}`)}\n${facts.words}` : facts.words);
   });
 }
 /** Whether a text has each of the words. Undefined without any. */
@@ -360,6 +407,8 @@ export type Said = { id: string; revision: number; by: Voice; at: string } & (
   | { is: "closed"; outcome: Resolution; changed: boolean; from?: Message }
   | { is: "reopened"; reason: string }
   | { is: "linked" | "made"; item: string; project: string | null }
+  /** To an issue, or with none back among the topics about the project. */
+  | { is: "moved"; item: string | null }
   | { is: "shared"; share: Share; from: "start" | "later" | "now" }
   | { is: "unshared"; share: Share }
 );
@@ -396,6 +445,8 @@ export function saidIn({ d, entries }: Written): Said[] {
         const is = e.type === "link" ? "linked" : "made";
         return [{ ...mark, is, item: e.item, project: e.project ?? null }];
       }
+      case "move":
+        return [{ ...mark, is: "moved", item: e.item }];
       case "share": {
         const share = shares.get(id);
         if (!share) return [];

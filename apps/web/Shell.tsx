@@ -20,6 +20,7 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { DocHit } from "../../packages/contracts/docs";
 import type { Item } from "../../packages/contracts/work";
+import type { TalkAt } from "../../packages/core/answers";
 import { namesOf } from "../../packages/core/names";
 import type { IdeaAt } from "../../packages/core/oldIdeas";
 import { whenName, whenOf } from "../../packages/core/picture";
@@ -78,6 +79,9 @@ export type Page =
       project: string;
       /** Set when the page or the Details of its project led here, which it then belongs to. */
       of?: string;
+      /** What of its messages it opens at (B150), and set anew to show that once more. */
+      talk?: TalkAt;
+      again?: number;
     }
   | {
       kind: "agents";
@@ -111,8 +115,6 @@ export type Page =
       of?: string;
       /** The topic to open, and a message in it to show first (PH-12). */
       id?: string;
-      /** The idea that a new topic is about (B153). */
-      about?: { project: string; item: string };
       message?: string;
       /** The projects that were chosen as the owner left it, for a topic that was open then. */
       chosen?: string;
@@ -136,8 +138,9 @@ export const projectOf = (page: Page) =>
 export const onlyOn = (page: Page) =>
   page.kind === "project" ? page.id : page.kind === "agents" ? page.projectId : projectOf(page);
 /** The page of an epic, which stands under Projects where the owner was there with its project. */
-export const epicPage = (project: string, id: string, from: Page): Page => ({
+export const epicPage = (project: string, id: string, from: Page, talk?: TalkAt): Page => ({
   ...{ kind: "epic", project, id },
+  ...(talk ? { talk, again: Date.now() } : {}),
   ...(menuOf(from) === "portfolio" && onlyOn(from) === project ? { of: project } : {}),
 });
 /** The menu entry a page stands under. */
@@ -157,6 +160,8 @@ export type Beside = {
   editing?: true;
   /** The fold of it that opens and takes the focus, by its name (B133). */
   fold?: string;
+  /** What of its messages it opens at (B150). */
+  talk?: TalkAt;
   /**
    * An idea opens at "Work on this?" (B153): with the epic it was dropped on, or as the first of
    * several the owner goes through, with the `rest` of them.
