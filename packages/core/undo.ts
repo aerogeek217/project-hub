@@ -702,6 +702,17 @@ export function tookBack(p: Project, { work: by, revision: at }: Entry): TookBac
   };
 }
 let small = 0;
+/** Entries as they stood at a revision, and as a project that is none that is there. */
+function stood(p: Project, entries: readonly Entry[], revision: number): Project {
+  const history = entries
+    .filter((e) => e.revision <= revision)
+    .map((e) => (e.undone && e.undone.by > revision ? { ...e, work: e.undone.work } : e));
+  // What is kept for each project goes by its ID and revision.
+  return { ...p, id: "", revision: --small, history };
+}
+/** A whole project as somebody read it at a revision (B171). */
+export const asRead = (p: Project, revision: number) =>
+  revision === p.revision ? p : stood(p, p.history, revision);
 /**
  * A project with only what one thing went through until a revision, and with what counted at that
  * time. It is for reading that thing as it stood then, and nothing else in it can be asked for.
@@ -709,12 +720,11 @@ let small = 0;
 export function asOf(p: Project, revision: number, id: string): Project {
   const { on, serves } = trails(p);
   const all = [id, ...(serves.get(id) ?? [])].flatMap((one) => on.get(one) ?? []);
-  const history = [...new Set(all)]
-    .filter((e) => e.revision <= revision)
-    .sort((a, b) => a.revision - b.revision)
-    .map((e) => (e.undone && e.undone.by > revision ? { ...e, work: e.undone.work } : e));
-  // What is kept for each project goes by its ID and revision, so this is none that is there.
-  return { ...p, id: "", revision: --small, history };
+  return stood(
+    p,
+    [...new Set(all)].sort((a, b) => a.revision - b.revision),
+    revision,
+  );
 }
 /** The entries on a thing after a revision that still count. */
 export const entriesSince = (p: Project, id: string, revision: number) =>

@@ -586,6 +586,23 @@ export function talk(
         ...(closed && (rows.length || beginning) ? { closedTopics: closed } : {}),
       };
     },
+    /**
+     * Whether the talk on an issue is as it was when somebody read the project as it is in `past`
+     * (B171): nothing was written there since, no topic came or went, and nothing about the work
+     * changed what is said of it, such as whom an open question is for.
+     */
+    silent(id: string, past: Project) {
+      const here = onIssueOf(p, own, id);
+      const at = past.history.at(-1)?.at;
+      if (!here.length || !at) return false;
+      const later = own
+        .flatMap((t) => t.entries.map((e) => ({ t, e })))
+        .filter(({ e }) => e.at >= at);
+      if (later.some(({ t, e }) => e.type === "move" || here.includes(t))) return false;
+      const said = (of: Project, on: readonly Thread[]) =>
+        JSON.stringify(talkOn(of, on, reader, place).talk);
+      return said(p, here) === said(past, onIssueOf(past, own, id));
+    },
     /** What `inspect` says of the talk on an issue, or nothing where there is none (B150). */
     talk(id: string) {
       const here = onIssueOf(p, own, id);

@@ -17,6 +17,7 @@ import {
   type SessionInfo,
   tools,
   toolsLevel,
+  wholeLevel,
 } from "../../packages/contracts/clients";
 import type { CommitsResult } from "../../packages/contracts/commits";
 import { discovery } from "../../packages/contracts/discovery";
@@ -32,6 +33,7 @@ import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, Conflict, holderSession, list, storageWhy } from "../../packages/core";
 import {
+  changeAt,
   claimLost,
   dispatch,
   hiddenIn,
@@ -56,6 +58,7 @@ import { type HeardBack, hearsBack, takenBackIn } from "../../packages/core/hear
 import { HowOften } from "../../packages/core/howOften";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
+import { shortHistory } from "../../packages/core/known";
 import { InvalidPlan, journalFor } from "../../packages/core/planning";
 import { isSpot, requestRef, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
@@ -876,22 +879,23 @@ export class Sessions {
         };
       }
       if (operation === "project") {
-        const { projectId, since } = tools.project.parse(payload);
+        const { projectId, since, revision } = tools.project.parse(payload);
         const p = this.db.get(projectId);
         if (!p) return missing();
         names(p);
         const hears = takenBackIn(hearsBack(holder, p, requestId, heard));
-        if (since !== undefined)
-          return {
-            ok: true,
-            requestId,
-            id: p.id,
-            title: p.title,
-            revision: p.revision,
-            ...historySince(p, since),
-            ...hears,
-          };
-        return { ok: true, requestId, project: p, ...hears };
+        const head = { ok: true, requestId, id: p.id, title: p.title, revision: p.revision };
+        if (revision !== undefined) {
+          const change = changeAt(p, revision);
+          return change
+            ? { ...head, change, ...hears }
+            : fail("unavailable", { why: "The project has no change with that revision." });
+        }
+        // One from before can read whole only what `inspect` gives (B171).
+        const whole = (client?.tools ?? 0) >= wholeLevel;
+        if (since !== undefined) return { ...head, ...historySince(p, since, 50, whole), ...hears };
+        const project = shortHistory(p, (inspected) => !inspected && !whole);
+        return { ok: true, requestId, project, ...hears };
       }
       if (operation === "schema") {
         const { method } = tools.schema.parse(payload);

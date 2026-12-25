@@ -61,9 +61,10 @@ import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
 import { type HeardBack, hearsBack, takenBackIn } from "./hearsBack";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
-import { author, brief, Conflict, DiskFull, list } from "./index";
+import { author, brief, Conflict, DiskFull, glimpse, list } from "./index";
 import { onlyNamed } from "./issueTalk";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
+import { gave, knownFrom, newIn } from "./known";
 import { heldByEpic } from "./later";
 import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
 import { narrowed, onePage, shortRow, type Wanted } from "./listing";
@@ -111,6 +112,7 @@ import {
   triageReply,
   wholeEntry,
 } from "./triageTools";
+import { asRead } from "./undo";
 import { undoSays } from "./undoNews";
 import { whoChecks } from "./whoChecks";
 import {
@@ -129,6 +131,7 @@ import {
   reservedBy,
   returned,
   scopeRequired,
+  sentBack,
   sharing,
   takenBack,
   WorkError,
@@ -1064,72 +1067,89 @@ function closingRow(p: Project, { item, assignment: a, worker, note, waits, ...r
 const feedPage = 25;
 const requestPage = 25;
 /**
- * History after a revision, one line per change, for the full-access `project` read (B51). What
- * Hub sorted when it was updated is no change to tell of, and could fill page after page (B65).
+ * One change of a project, for the full-access `project` read. `cut` says what stays of its note,
+ * by whether `inspect` gives it whole.
  */
-export function historySince(p: Project, since: number, limit = 50) {
+function changeRow(
+  p: Project,
+  one: Project["history"][number],
+  cut: (inspected: boolean) => typeof brief,
+) {
+  const numbers = itemNumbers(p);
+  const e = asWritten(one);
+  const { work } = e;
+  const item = work && "item" in work ? work.item : undefined;
+  const note = work && "note" in work ? work.note : undefined;
+  // Which requirement changed and how, so an agent sees whether what it builds has (B62).
+  const { act, requirement } = work?.type === "requirement" ? work : {};
+  const view = requirement && requirements(p).get(requirement.id);
+  return {
+    revision: e.revision,
+    at: e.at,
+    by: author(e),
+    ...(e.session ? { session: e.session } : {}),
+    type: work?.type ?? (e.location ? "location" : e.launch ? "launch" : "project"),
+    // The revision at which the owner took this back, and what that changed (B166).
+    ...(one.undone ? { undoneBy: one.undone.by } : {}),
+    ...(work?.type === "undo" ? { undid: work.answer, says: undoSays(p, e) } : {}),
+    ...(item
+      ? {
+          id: item.id,
+          key: formatKey(p.key, numbers.get(item.id), item.id),
+          title: item.title,
+          stage: item.stage,
+        }
+      : {}),
+    ...(requirement && view
+      ? {
+          act,
+          id: requirement.id,
+          key: requirementKey(p, view),
+          title: requirement.title,
+          state: requirement.state,
+        }
+      : {}),
+    ...(note ? cut(!!item && !one.undone)(note) : {}),
+    // Named apart from the entry's `session`, the agent session that wrote it (PH-2).
+    ...(work?.type === "session"
+      ? { workSession: { id: work.session.id, act: work.act, end: work.session.end } }
+      : {}),
+    // A retest moved to another candidate: which prerequisite, from what, to what (B75).
+    ...(work && "retest" in work && work.retest
+      ? {
+          retest: {
+            ...work.retest,
+            dependency: formatKey(
+              p.key,
+              numbers.get(work.retest.dependency),
+              work.retest.dependency,
+            ),
+          },
+        }
+      : {}),
+    // The minutes an assignment allowed before and after (PH-3).
+    ...(work && "assigned" in work && work.assigned ? { assigned: work.assigned } : {}),
+  };
+}
+/**
+ * History after a revision, one line per change (B51), its notes cut short (B171). What Hub sorted
+ * when it was updated is no change to tell of, and could fill page after page (B65). `whole` is
+ * whether the caller can read any note whole. An older one can do that only for what `inspect` has.
+ */
+export function historySince(p: Project, since: number, limit = 50, whole = true) {
   const after = p.history.filter((e) => e.revision > since && !sortedByHub(e));
   const page = after.slice(0, limit);
-  const numbers = itemNumbers(p);
   return {
-    history: page.map((one) => {
-      const e = asWritten(one);
-      const { work } = e;
-      const item = work && "item" in work ? work.item : undefined;
-      const note = work && "note" in work ? work.note : undefined;
-      // Which requirement changed and how, so an agent sees whether what it builds has (B62).
-      const { act, requirement } = work?.type === "requirement" ? work : {};
-      const view = requirement && requirements(p).get(requirement.id);
-      return {
-        revision: e.revision,
-        at: e.at,
-        by: author(e),
-        ...(e.session ? { session: e.session } : {}),
-        type: work?.type ?? (e.location ? "location" : e.launch ? "launch" : "project"),
-        // The revision at which the owner took this back, and what that changed (B166).
-        ...(one.undone ? { undoneBy: one.undone.by } : {}),
-        ...(work?.type === "undo" ? { undid: work.answer, says: undoSays(p, e) } : {}),
-        ...(item
-          ? {
-              id: item.id,
-              key: formatKey(p.key, numbers.get(item.id), item.id),
-              title: item.title,
-              stage: item.stage,
-            }
-          : {}),
-        ...(requirement && view
-          ? {
-              act,
-              id: requirement.id,
-              key: requirementKey(p, view),
-              title: requirement.title,
-              state: requirement.state,
-            }
-          : {}),
-        ...(note ? brief(note) : {}),
-        // Named apart from the entry's `session`, the agent session that wrote it (PH-2).
-        ...(work?.type === "session"
-          ? { workSession: { id: work.session.id, act: work.act, end: work.session.end } }
-          : {}),
-        // A retest moved to another candidate: which prerequisite, from what, to what (B75).
-        ...(work && "retest" in work && work.retest
-          ? {
-              retest: {
-                ...work.retest,
-                dependency: formatKey(
-                  p.key,
-                  numbers.get(work.retest.dependency),
-                  work.retest.dependency,
-                ),
-              },
-            }
-          : {}),
-        // The minutes an assignment allowed before and after (PH-3).
-        ...(work && "assigned" in work && work.assigned ? { assigned: work.assigned } : {}),
-      };
-    }),
+    history: page.map((one) =>
+      changeRow(p, one, (inspected) => (inspected || whole ? glimpse : brief)),
+    ),
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
   };
+}
+/** The change made at a revision, with its note whole (B171). */
+export function changeAt(p: Project, revision: number) {
+  const one = p.history.find((e) => e.revision === revision);
+  return one && changeRow(p, one, () => (note) => ({ note }));
 }
 /** The last things said to sessions with a write, by the write. This process keeps them. */
 const lately = new Map<string, object>();
@@ -1550,73 +1570,99 @@ function answerTo(
     }
     if (operation === "inspect") {
       if (!may.texts) return noRead();
-      const { id: ref, before, revision: at } = operations.inspect.parse(payload);
+      const { id: ref, before, revision: at, since } = operations.inspect.parse(payload);
       const id = resolveItem(db, projectId, ref);
       const p = db.get(projectId);
       const items = p ? workspace(p).items : undefined;
       const item = items?.get(id);
       if (!item || !p || !items) return fail("unavailable");
       const numbers = itemNumbers(p);
-      // Notes with time and author, four at a time, newest last (B51).
-      const notes = p.history.flatMap((entry) => {
+      const noted = p.history.filter(
+        ({ work }) => work && "item" in work && work.item.id === id && work.note,
+      );
+      const noteRow = (entry: Project["history"][number], cut: typeof brief) => {
         const { revision, at, work } = entry;
-        return work && "item" in work && work.item.id === id && work.note
-          ? [
-              {
-                revision,
-                at,
-                by: author(entry),
-                ...(entry.session ? { session: entry.session } : {}),
-                type: work.type,
-                ...triagedIn(p, work),
-                ...brief(work.note),
-              },
-            ]
-          : [];
-      });
+        const note = work && "note" in work ? work.note : undefined;
+        return {
+          revision,
+          at,
+          by: author(entry),
+          ...(entry.session ? { session: entry.session } : {}),
+          type: work?.type,
+          ...(work ? triagedIn(p, work) : {}),
+          ...(note ? cut(note) : {}),
+        };
+      };
       if (at !== undefined) {
         // One note, whole: `brief` cut it in the activity above (B71).
-        const entry = p.history.find((e) => e.revision === at);
-        const work = entry?.work;
-        if (!entry || !work || !("item" in work) || work.item.id !== id || !work.note)
-          return fail("unavailable");
+        const entry = noted.find((e) => e.revision === at);
+        if (!entry) return fail("unavailable");
         return {
           ok: true,
           requestId,
           revision: p.revision,
           id,
           key: keyOf(p, id),
-          note: {
-            revision: at,
-            at: entry.at,
-            by: author(entry),
-            ...(entry.session ? { session: entry.session } : {}),
-            type: work.type,
-            ...triagedIn(p, work),
-            note: work.note,
-          },
+          note: noteRow(entry, (note) => ({ note })),
         };
       }
-      const older = before === undefined ? notes : notes.filter((n) => n.revision < before);
-      const activity = older.slice(-4);
-      // The agent tasks under it, oldest first, and how they stand (B59).
-      const tasks = tasksOf(p, item)
-        .sort((a, b) => (numbers.get(a.id) ?? 0) - (numbers.get(b.id) ?? 0))
-        .slice(0, 50)
-        .map((t) => ({ key: keyOf(p, t.id), title: t.title, stage: t.stage }));
-      // Its requests, the latest ten with how each was settled, and the bugs
-      // failed checks filed under it that are still open (B60).
-      const asked = [...requests(p).values()]
-        .filter((r) => r.on === id || r.raise.about === id)
-        .slice(-10)
-        .map((r) => requestRow(p, r, items));
+      // The long parts, which can be the same for days.
+      const longParts = (p: Project, item: Item) => {
+        const { items } = workspace(p);
+        const numbers = itemNumbers(p);
+        // Its requests with how each was settled (B60).
+        const asked = [...requests(p).values()].filter((r) => r.on === id || r.raise.about === id);
+        return {
+          description: item.description,
+          ...adviceFor(p, item),
+          ...alsoReported(p, item),
+          // The owner's pictures of a bug they reported.
+          ...imagesNamed(p, picturesOn(p, id)?.images),
+          ...servedBy(p, item, creator.name),
+          // The agent tasks under it, oldest first, and how they stand (B59).
+          tasks: tasksOf(p, item)
+            .sort((a, b) => (numbers.get(a.id) ?? 0) - (numbers.get(b.id) ?? 0))
+            .slice(0, 50)
+            .map((t) => ({ key: keyOf(p, t.id), title: t.title, stage: t.stage })),
+          requests: asked.map((r) => requestRow(p, r, items)),
+        };
+      };
+      // What the caller has from its last look isn't said again, if it asks for that (B171).
+      const from = knownFrom(client, p, id, since);
+      const past = from === undefined ? undefined : asRead(p, from);
+      const was = past && workspace(past).items.get(id);
+      if (before === undefined && db.heardBack !== null) gave(client, p, id);
+      const { parts, leftOut } = was
+        ? newIn(longParts(p, item), longParts(past, was))
+        : { parts: longParts(p, item), leftOut: [] };
+      const { description, requests: asks = [], ...long } = parts;
+      // The latest ten.
+      const asked = asks.slice(-10);
+      // Its notes, four at a time, newest last (B51). Only the newest is there at length.
+      const fits = noted.filter(
+        ({ revision }) => revision < (before ?? Infinity) && revision > (from ?? 0),
+      );
+      const page = fits.slice(-4);
+      const activity = page.map((e) => noteRow(e, e === noted.at(-1) ? brief : glimpse));
+      if (from !== undefined && noted.some(({ revision }) => revision <= from))
+        leftOut.push("activity");
+      // The bugs that failed checks filed under it and that are still open (B60).
       const bugs = [...items.values()]
         .filter((i) => i.found && i.parent === id && i.stage !== "Done" && !setAside(i))
         .map((i) => ({ id: i.id, key: keyOf(p, i.id), title: i.title, stage: i.stage }));
       const unchecked = closedUnchecked(p, id);
       const ready = readiness(p, item, items, numbers, returned(p), creator.name);
-      // What a check of whole requirements found wanting, with the owner's note (B62).
+      // Why it was sent back, whole, and what a check of whole requirements found wanting (B62).
       const back = ready.returned;
+      const sent = sentBack(p, id);
+      const failed = unmetAt(p, sent?.entry.revision ?? 0);
+      const reason = { ...("unmet" in failed ? { unmet: failed.unmet } : {}), note: sent?.note };
+      // Once somebody has claimed it, whoever has the work corrects it by that (B171).
+      const corrects = !back && sent;
+      const said = talked(p, (about) =>
+        past && about.silent(id, past) ? { silent: true } : about.talk(id),
+      );
+      if ("silent" in said) leftOut.push("talk");
       // How much the owner checks here, and what that means for this agent (B63).
       const standard = standards();
       const caller = {
@@ -1637,7 +1683,8 @@ function answerTo(
         id,
         key: keyOf(p, id),
         title: item.title,
-        description: item.description,
+        ...(was ? { since: from, leftOut } : {}),
+        ...(description === undefined ? {} : { description }),
         stage: item.stage,
         ...placing(p, item, numbers),
         ...toldOf(p, item, items, standard),
@@ -1647,10 +1694,6 @@ function answerTo(
         // How it stands with the plan the owner approves before work starts there (B63).
         ...(plan ? { plan: plan.state } : {}),
         ...(entry ? { triage: wholeEntry(p, item, entry) } : {}),
-        ...adviceFor(p, item),
-        ...alsoReported(p, item),
-        // The owner's pictures of a bug they reported.
-        ...imagesNamed(p, picturesOn(p, id)?.images),
         dependencies: item.dependencies,
         ...(item.retests.length
           ? {
@@ -1661,19 +1704,21 @@ function answerTo(
             }
           : {}),
         ...ready,
-        ...(back ? { returned: { ...back, ...unmetAt(p, back.revision) } } : {}),
-        ...servedBy(p, item, creator.name),
+        ...(back ? { returned: { ...back, ...reason } } : {}),
+        ...(corrects
+          ? { toCorrect: { revision: sent.entry.revision, by: author(sent.entry), ...reason } }
+          : {}),
+        ...long,
         ...holding(item, client, lastLeaseEvents(p)),
         ...wholeAssignment(p, item, standard),
-        tasks,
         rollup: rollupOf(p, item),
         ...(asked.length ? { requests: asked } : {}),
         ...(bugs.length ? { bugs } : {}),
         ...(unchecked ? { unchecked } : {}),
         ...sessionNow(p),
-        ...talked(p, (about) => about.talk(id)),
+        ...("silent" in said ? {} : said),
         activity,
-        earlier: older.length > activity.length ? (activity[0]?.revision ?? null) : null,
+        earlier: fits.length > page.length ? (page[0]?.revision ?? null) : null,
       };
     }
     if (operation === "list") {

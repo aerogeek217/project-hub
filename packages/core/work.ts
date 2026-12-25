@@ -563,6 +563,20 @@ export function returned(p: Project) {
   }
   return pending;
 }
+/**
+ * The return that sent an item back and still stands: nobody has handed the work in again. Unlike
+ * `returned` it outlasts the claim, since whoever has the work now corrects it by that (B171).
+ */
+export function sentBack(p: Project, id: string) {
+  let back: { entry: Project["history"][number]; note: string | undefined } | undefined;
+  for (const entry of p.history) {
+    const { work } = entry;
+    if (!work || !("item" in work) || work.item.id !== id) continue;
+    if (work.type === "return") back = { entry, note: work.note };
+    else if (work.item.stage === "Review" || work.item.stage === "Done") back = undefined;
+  }
+  return back;
+}
 /** Why an agent's write is refused, in plain words, beside the reason itself (B60). */
 const why = {
   decisionHold: "This work waits for the owner's decision. Only the owner lifts that hold.",

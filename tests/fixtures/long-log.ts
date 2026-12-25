@@ -3,7 +3,7 @@ import type { DiscussionEntry } from "../../packages/contracts/discussions";
 import type { DiscussionShelf } from "../../packages/core/discussionReading";
 
 /** A random number that is the same each time, so that a slow search can be looked at again. */
-function dice(seed: number) {
+export function dice(seed: number) {
   let a = seed;
   return () => {
     a = (a + 0x6d2b79f5) | 0;

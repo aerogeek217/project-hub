@@ -100,13 +100,16 @@ export function clip(text: string, max: number) {
   const split = text.length > max && /[\uD800-\uDBFF]/.test(text.charAt(max - 1));
   return text.slice(0, split ? max - 1 : max);
 }
+type Cut = { note: string; cut?: true; length?: number };
 /** Notes in lists stay short. A cut one says so, with its full length (B71). */
-const noteLimit = 1500;
-export function brief(note: string): { note: string; cut?: true; length?: number } {
-  return note.length > noteLimit
-    ? { note: clip(note, noteLimit), cut: true, length: note.length }
-    : { note };
-}
+const shorten = (note: string, to: number, over = to): Cut =>
+  note.length > over ? { note: clip(note, to), cut: true, length: note.length } : { note };
+export const brief = (note: string) => shorten(note, 1500);
+/**
+ * What an agent gets of a note that isn't the newest: enough to see whether to read it (B171). A
+ * few words more stay, since to read them would cost a call.
+ */
+export const glimpse = (note: string) => shorten(note, 200, 250);
 /** The session in a claim holder, `<grant>/<session>`; none for a grant alone (ADR 0043). */
 export function holderSession(holder: string) {
   const part = holder.split("/")[1];

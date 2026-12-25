@@ -104,11 +104,13 @@ export const operations = {
   /**
    * `before` pages back through activity: pass the previous reply's `earlier` (B51).
    * `revision` returns the one note written at that revision, whole (B71).
+   * `since` leaves out what the caller has from its last look, at that revision (B171).
    */
   inspect: z.strictObject({
     id: ref,
     before: z.number().int().positive().optional(),
     revision: z.number().int().positive().optional(),
+    since: z.number().int().positive().optional(),
   }),
   issue: z.strictObject({
     expectedRevision: write.expectedRevision,
@@ -423,8 +425,15 @@ export const manyWait =
 export const tools = {
   ...operations,
   projects: z.strictObject({ offset: z.int().nonnegative().optional() }),
-  /** With `since`, history after that revision in brief, without the project (B51). */
-  project: z.strictObject({ projectId, since: z.int().nonnegative().optional() }),
+  /**
+   * With `since`, history after that revision in brief, without the project (B51). `revision`
+   * returns the one change made at that revision, with its note whole (B171).
+   */
+  project: z.strictObject({
+    projectId,
+    since: z.int().nonnegative().optional(),
+    revision: z.int().positive().optional(),
+  }),
   /**
    * Report an agent run to the owner: that it started, still runs, or how it ended (B116). It
    * changes no project, so it is taken while agents are paused, too. Full access only.
@@ -459,9 +468,11 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 35;
+export const toolsLevel = 36;
 /** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
 export const stageLevel = 32;
+/** From this level on `project` takes a `revision`, to read a note whole that it cut (B171). */
+export const wholeLevel = 36;
 const runnerMark = "+runner";
 /**
  * What the runner says it is. It looks at an issue under the session of the agent that it starts,

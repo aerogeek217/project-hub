@@ -645,7 +645,10 @@ test("work that comes back from a failed check says which criteria weren't met, 
     expect(row()?.returned).toMatchObject(back);
     const shown = row() as { returned?: { note?: string } } | undefined;
     expect(shown?.returned?.note?.length).toBeLessThanOrEqual(1500);
-    expect(c.send("inspect", { id }).returned).toMatchObject(back);
+    // In `inspect` it is whole (B171).
+    const { returned } = c.send("inspect", { id });
+    expect(returned).toMatchObject({ unmet: back.unmet, note });
+    for (const field of ["cut", "length"]) expect(returned).not.toHaveProperty(field);
     // The bug is work on the same requirement, and says the same of it.
     const bug = c.send("inspect", { id: "PS-3" }).requirements;
     expect(bug).toMatchObject([
@@ -673,6 +676,7 @@ test("work that comes back from a failed check says which criteria weren't met, 
     claim(id);
     expect(row()).toBeUndefined();
     expect(c.send("inspect", { id })).not.toHaveProperty("returned");
+    expect(c.send("inspect", { id })).toMatchObject({ toCorrect: { unmet: back.unmet, note } });
     expect(c.send("inspect", { id }).requirements?.[0]).toMatchObject({
       lastCheck: { met: false, unmet: [2, 3] },
     });

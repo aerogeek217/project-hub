@@ -150,6 +150,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 33 | `search`. An older app refuses it as `invalid`, and the connector says so (ADR 0084) |
 | 34 | The owner can take an answer back (ADR 0082): `takenBack` in every reply about a project's work, the event `undo`, and `undoneBy` and `undid` in a project's history. An older connector gets all of these too |
 | 35 | Nothing new. `draft` and `usage` are gone from `desktop` (ADR 0085) |
+| 36 | `inspect` takes `since`, and `project` a `revision` (ADR 0086). An older app refuses both as `invalid`. An older connector gets the shorter notes and `toCorrect` too, but in `project` a note that `inspect` doesn't give stays as long as it was |
 
 ## Tools
 
@@ -162,7 +163,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `suggest` | of, version, why, projectId, document, never, ask, may, also, title, when, body | Suggest a change to one of them. Work grant |
 | `list` | offset, stage, epic, who, ready, short, unmerged | The project's revision and its items, but for what is finished, narrowed down and in short rows if you like. Any grant |
 | `search` | words, offset | What has a few words, finished work included, the best first. Any grant |
-| `inspect` | id, before, revision | One item in full. Work grant |
+| `inspect` | id, since, before, revision | One item in full, or with `since` what is new about it. Work grant |
 | `queue` | None | What waits for you, in every project you can read |
 | `next` | offset | Planned work in the order the owner wants it done, and what keeps each from starting. Any grant |
 | `issue` | expectedRevision, title, scope, acceptance, dependencies, retests, resources, requirements | Report something outside the issue you hold. It waits in triage |
@@ -193,7 +194,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | Tool | Arguments | Result |
 |---|---|---|
 | `projects` | offset | Up to 50 summaries and the next offset |
-| `project` | projectId, since | The project, linked locations, notes and history. With `since`, a revision, only what came after: one line for each change with time, author, `session`, type, key and note, 50 at a time with `next`. One the owner took back has `undoneBy`, the revision that did it, and that one has `undid` and `says` |
+| `project` | projectId, since, revision | The project, linked locations, notes and history. With `since`, a revision, only what came after: one line for each change with time, author, `session`, type, key and note, 50 at a time with `next`. A note is cut there after about 200 characters, with `cut: true` and its `length`. `revision` gives the one change made at that revision as `change`, with all of its note. One the owner took back has `undoneBy`, the revision that did it, and that one has `undid` and `says` |
 | `schema` | method | The JSON schema of the method's input, or null for none |
 | `desktop` | method, input, jpeg for `save` | The result of a desktop command. One that changed a project gives only its ID, title, key and revision, and a `work` result the item as well |
 
@@ -283,12 +284,20 @@ The reply also has `scopeRequired: true` when the project wants `resources` befo
 **`inspect`** gives the same and also:
 
 - the scope and acceptance, `retests` with each candidate, `candidate` from the last review, and `recheck` on a retest that names another one;
-- the last four notes with time, author and `session`. A note over 1,500 characters is cut, with `cut: true` and its `length`: pass its `revision` to get all of it as `note`. For older ones pass `before` with the reply's `earlier`;
+- the last four notes as `activity`, with time, author and `session`. The newest has up to 1,500 characters and the others about 200. One that is cut has `cut: true` and its `length`: pass its `revision` to get all of it as `note`. For older ones pass `before` with the reply's `earlier`;
+- `returned`, for work that was sent back and that nobody has claimed since, and `toCorrect` once somebody has, until it is handed in again: the `revision`, `by`, and the whole reason as `note`, however old it is. After a failed check they also have `unmet`, the criteria not met for each requirement;
 - up to 50 `tasks` (key, title, stage) and their `rollup` (done, inWork, blocked, toDo, total);
 - `talk`, when anybody wrote about the item (see Discussions);
 - `requests`, the latest ten with how each was settled, `bugs`, the open bugs failed checks filed under it, and `unchecked`, who closed it last without the owner's check, and when;
 - each of its `requirements` with `status`, `statement`, `criteria` and `lastCheck`, and `changed: true` when the text has moved since you last claimed the item, or anyone did. Past 16,000 characters in all, one comes without its text, as `cut`;
 - `level`, `coordinator`, `levelSays` and `plan` (see Review settings), and `triage`, `advice`, `alsoReported` and `images` (see Triage).
+
+**To read an item again,** pass `since`, the `revision` of your last `inspect` of it, and you get what is new (B171, [ADR 0086](docs/adr/0086-shorter-replies.md)).
+
+- **`leftOut`** names what is as you know it: `description`, `requirements`, `requests`, `tasks`, `talk`, `advice`, `alsoReported`, `images`, and `activity` for the older notes. A list comes with the rows that are new or have changed, and is in `leftOut` as well if there are others. When a row is gone, the whole list comes. What is neither in the reply nor in `leftOut` isn't there any more.
+- **Always there** is where the item stands, how much the owner checks and what that means for you, the plan, triage, whoever has it, what is in its way, why it was sent back, `bugs` and `unchecked`.
+- **Leave `since` out to get everything again,** as after your session was summarized.
+- `since` in the reply is the revision that Hub went by. It is earlier than yours if Hub gave your session the item earlier. Without it the reply is whole: your session hasn't read the item since Hub was started.
 
 **`queue`** gives up to 50 rows, oldest first, each with its project, revision, key, stage, `level`, `coordinator`, `plan`, open blockers, `hold`, `request`, `requirements` and lease. Claim one before you work on it, but not to review it or to decide on a report. A row is there because of one or more of these:
 
