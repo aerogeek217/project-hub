@@ -32,7 +32,7 @@ Hub opens on the **Inbox**, which lists what needs you.
 - **The bar above every page** has the projects to show, the search and **New issue**. On the pages of one project it says **Only Pocket Synth** instead, and what you chose is back when you leave them.
 - **Back** or Escape takes you to where you were.
 - **Drag the line** between a list and what's open beside it to give either one more room. The left edge of an issue's panel moves too. A double-click on the line gives you the usual width back.
-- **Click outside a popup** to close it. If you typed something there that isn't saved, Hub asks first.
+- **Click outside a popup** to close it. If something you typed or ticked there isn't saved, Hub asks first. The forms for a new issue and for a work session don't ask, since they keep your text for next time.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
 - **Every page keeps up by itself** while agents work, also while you write. If an agent changes the issue you're writing about, the end of its panel says who changed what. What you save goes on top of that, and Hub asks you only if the same field was changed. If Hub can't read your projects for ten seconds, a box says how old what you see is, with **Try again**. If it's one project, the box names it.
 - **You never answer something you haven't seen.** If an agent sends a newer version while you're reading, the buttons wait until you press **Show it**. If it writes more while you type a reply, Hub shows you that first, and you press **Reply** again.

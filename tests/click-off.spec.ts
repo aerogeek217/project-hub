@@ -36,7 +36,19 @@ test("a click outside closes Settings, and asks first when something there isn't
   await expect(settingsButton(page)).toBeFocused();
 
   await settingsButton(page).click();
+  // Typed back as it was, nothing would be lost.
+  const was = await field.inputValue();
   await field.fill("Running");
+  await field.fill(was);
+  await outside(page);
+  await expect(settings).toHaveCount(0);
+
+  await settingsButton(page).click();
+  await field.fill("Running");
+  // The second press of a double-click isn't an answer to a question the owner hasn't read.
+  await page.mouse.dblclick(6, 450);
+  await expect(asks(page)).toBeVisible();
+  await button(page, "Keep editing").click();
   for (const close of [
     () => outside(page),
     () => page.keyboard.press("Escape"),
@@ -108,6 +120,13 @@ test("ticked projects aren't lost by a click outside Find projects (B168)", asyn
   await expect(find).toHaveCount(0);
   await findProjects(page);
   await look();
+  // What is filled in for one that isn't ticked would be lost as well.
+  await find.getByRole("button", { name: "Desk Lamp", exact: true }).click();
+  await find.getByLabel("Project title").fill("Lamp");
+  await outside(page);
+  await expect(asks(page)).toContainText("Close this without adding the project you changed?");
+  await button(page, "Go back").click();
+  await expect(find.getByLabel("Project title")).toHaveValue("Lamp");
   await find.getByRole("checkbox", { name: "Select Desk Lamp" }).check();
   await outside(page);
   await expect(asks(page)).toContainText("Close this without adding the projects you ticked?");

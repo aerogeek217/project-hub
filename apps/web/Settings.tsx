@@ -128,7 +128,7 @@ export function Settings({
   const unsaved = chosen !== undefined && !sameSetting(chosen, standard);
   /** Where the owner was going when something else here isn't saved, which Hub asks about first. */
   const [asks, ask] = useState<{ go: () => void }>();
-  const changed = () => p !== original || !!name.trim() || holdsUnsaved(ref.current);
+  const changed = () => !alike(p, original) || !!name.trim() || holdsUnsaved(ref.current);
   const levelsTab = useRef<HTMLButtonElement>(null);
   const [removing, remove] = useState("");
   const [panel, panelSet] = useState("definitions");
@@ -188,10 +188,8 @@ export function Settings({
   /** Goes elsewhere, but not past what the owner chose or typed and hasn't saved (B63, B168). */
   function leave(go: () => void) {
     if (busy) return;
-    if (!unsaved) {
-      if (changed()) return ask({ go });
-      return go();
-    }
+    if (changed()) return ask({ go });
+    if (!unsaved) return go();
     panelSet("levels");
     say(unsavedLevels);
     // What was pressed may be gone with the page it was on.

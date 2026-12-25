@@ -1202,6 +1202,12 @@ test("desktop settings manage watch scope and provider permissions with a synthe
   await page.getByLabel("Look through it by itself").uncheck();
   await page.getByLabel("Every how many minutes").fill("10");
   await page.getByLabel("Folders to skip wherever they are").fill("Generated");
+  // None of it is lost by a stray click or Escape (B168).
+  await page.mouse.click(6, 500);
+  await click("Keep editing");
+  await page.keyboard.press("Escape");
+  await click("Keep editing");
+  await expect(page.getByLabel("Every how many minutes")).toHaveValue("10");
   await click("Save");
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await click("AI providers");
@@ -1636,6 +1642,8 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await click("Project locations");
   await click("Add location");
   await page.getByLabel("Location name").fill("Archive");
+  await page.mouse.click(6, 500);
+  await click("Keep editing");
   await page.getByRole("checkbox", { name: "Completed", exact: true }).check();
   await click("Choose folder");
   await expect(page.getByText("F:\\Completed", { exact: true })).toBeVisible();

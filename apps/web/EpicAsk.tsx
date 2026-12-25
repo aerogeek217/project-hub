@@ -7,7 +7,7 @@ import { holdsUnsaved, showDialog } from "./showDialog";
 
 /*
  * What Hub has to know before it changes issues from the page of their epic (B152): which other epic,
- * or why something is on hold. Escape and Cancel change nothing.
+ * or why something is on hold. Closing it changes nothing.
  */
 
 function Ask({
@@ -33,6 +33,11 @@ function Ask({
     ref.current?.close();
     leave();
   }
+  /** By Escape or a click outside, which ask before a reason is lost. */
+  function away() {
+    if (holdsUnsaved(ref.current)) ask(true);
+    else close();
+  }
   return (
     <dialog
       ref={ref}
@@ -41,15 +46,15 @@ function Ask({
       onClose={(e) => e.target === e.currentTarget && close()}
       onCancel={(e) => {
         // A click outside. Escape is heard below, before the browser says it here.
-        if (e.target !== e.currentTarget || !holdsUnsaved(ref.current)) return;
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
-        ask(true);
+        away();
       }}
       onKeyDown={(e) => {
         // Said at once, so that the next Escape doesn't go to the page as if this was still open.
-        if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing) return;
+        if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing || sure) return;
         e.preventDefault();
-        close();
+        away();
       }}
     >
       <h2 id={id}>{title}</h2>

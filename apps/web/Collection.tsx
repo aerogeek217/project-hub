@@ -185,7 +185,9 @@ export function Collection({
     <>
       <div
         className={reviewing ? "collection final-review" : "collection"}
-        data-unsaved={chosen.length > 0 || undefined}
+        data-unsaved={
+          chosen.length ? "ticked" : items.some((i) => changes.has(i.location.id)) || undefined
+        }
       >
         <div hidden={reviewing}>
           <ImportTree

@@ -117,8 +117,8 @@ test("the issue panel has the same line at its left, beside a list and over a pa
   const width = () => wide(page, issue(page));
   expect(await width()).toBe(460);
   await issue(page).getByLabel("Title", { exact: true }).fill("Wire the jack");
-  await drag(page, edge(page), -100);
-  expect(await width()).toBe(560);
+  await drag(page, edge(page), -60);
+  expect(await width()).toBe(520);
   await expect(issue(page).getByLabel("Title", { exact: true })).toHaveValue("Wire the jack");
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   const beside = await view(page).boundingBox();
@@ -129,8 +129,52 @@ test("the issue panel has the same line at its left, beside a list and over a pa
   expect(await width()).toBe(1100 - 208 - 420);
   await edge(page).dblclick();
   expect(await width()).toBe(460);
+  // Beside the page it never takes the room that the titles in the backlog need.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await drag(page, edge(page), -900);
+  expect(await width()).toBe(1280 - 208 - 532);
+  await edge(page).dblclick();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(edge(page)).toBeHidden();
   expect(await width()).toBe(390);
+  hub.close();
+});
+
+test("a panel that closes in the middle of a drag leaves nothing behind (B167)", async ({
+  page,
+}) => {
+  const hub = await openHub(page, opening);
+  await goTo(page, "Issues");
+  await issuesView(page, "List");
+  await choose(page, "Radio");
+  const cursor = () => page.evaluate(() => getComputedStyle(document.body).cursor);
+  await newTask(page);
+  const box = await edge(page).boundingBox();
+  if (!box) throw Error("No line");
+  await page.mouse.move(box.x + 4, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 60, box.y + 300);
+  expect(await cursor()).toBe("col-resize");
+  await page.keyboard.press("Escape");
+  await expect(issue(page)).toHaveCount(0);
+  expect(await cursor()).toBe("auto");
+  await page.mouse.up();
+  // Broken off, so it's as wide as it was.
+  await newTask(page);
+  expect(await wide(page, issue(page))).toBe(460);
+  hub.close();
+});
+
+test("the width lasts until Hub closes where nothing can be stored (B167)", async ({ page }) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw Error("Full");
+    };
+  });
+  const hub = await openHub(page, opening);
+  await goTo(page, "Messages");
+  await drag(page, line(page), 100);
+  await goTo(page, "Inbox");
+  expect(await wide(page)).toBe(480);
   hub.close();
 });

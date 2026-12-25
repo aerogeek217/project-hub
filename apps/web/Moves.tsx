@@ -47,6 +47,7 @@ function PlaceForm({
   return (
     <form
       className="place-form"
+      data-fields
       onSubmit={(e) => {
         e.preventDefault();
         const fields = new FormData(e.currentTarget);
@@ -298,6 +299,10 @@ export function MoveDialog({
       aria-label="Move project folder"
       onCancel={(e) => {
         if (busy) e.preventDefault();
+      }}
+      onKeyDown={(e) => {
+        // Before the browser hears it: pressed again, it would close it while the folder moves.
+        if (busy && e.key === "Escape") e.preventDefault();
       }}
       onClose={(e) => {
         e.stopPropagation();

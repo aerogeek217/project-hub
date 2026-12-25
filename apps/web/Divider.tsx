@@ -10,7 +10,11 @@ const key = "hub.widths.v1";
 const step = 24;
 const root = () => document.documentElement;
 
-function kept(): Partial<Record<Side, number>> {
+type Widths = Partial<Record<Side, number>>;
+/** What couldn't be stored, which lasts until the page closes. */
+let unstored: Widths | undefined;
+const kept = () => unstored ?? stored();
+function stored(): Widths {
   try {
     const had: unknown = JSON.parse(localStorage.getItem(key) ?? "{}");
     if (typeof had !== "object" || !had) return {};
@@ -25,11 +29,13 @@ function kept(): Partial<Record<Side, number>> {
   }
 }
 function keep(side: Side, width: number | undefined) {
+  const { [side]: _, ...rest } = kept();
+  const next = width ? { ...rest, [side]: width } : rest;
   try {
-    const { [side]: _, ...rest } = kept();
-    localStorage.setItem(key, JSON.stringify(width ? { ...rest, [side]: width } : rest));
+    localStorage.setItem(key, JSON.stringify(next));
+    unstored = undefined;
   } catch {
-    // Storage is full or blocked: it lasts until the page closes.
+    unstored = next;
   }
 }
 /** Shows it at this width, or at the usual one. */
@@ -52,8 +58,18 @@ export function Divider({ side, label }: { side: Side; label: string }) {
     return Math.round(side === "list" ? box.left + 4 - start : root().clientWidth - box.right + 5);
   };
   useLayoutEffect(() => {
+    const look = () => setWidth(real());
     show(side, kept()[side]);
-    setWidth(real());
+    look();
+    window.addEventListener("resize", look);
+    return () => {
+      window.removeEventListener("resize", look);
+      // Gone in the middle of a drag, as when Escape closes the panel: nobody lets go of it then.
+      if (!drag.current) return;
+      drag.current = undefined;
+      delete root().dataset.dividing;
+      show(side, kept()[side]);
+    };
   }, [side]);
   /** Tries a width, and says which one there was room for. */
   function set(next: number | undefined) {
@@ -81,8 +97,8 @@ export function Divider({ side, label }: { side: Side; label: string }) {
     if (!now) return;
     drag.current = undefined;
     delete root().dataset.dividing;
-    if (off) set(now.had);
-    else if (event.clientX !== now.from) keep(side, real());
+    if (off || event.clientX === now.from) set(now.had);
+    else keep(side, real());
   }
   function usual() {
     set(undefined);
@@ -106,6 +122,7 @@ export function Divider({ side, label }: { side: Side; label: string }) {
       aria-label={label}
       aria-valuenow={width}
       aria-valuemin={0}
+      aria-valuemax={Math.max(width, root().clientWidth)}
       aria-valuetext={`${width} pixels`}
       tabIndex={0}
       title="Drag to change the width. Double-click for the usual width."

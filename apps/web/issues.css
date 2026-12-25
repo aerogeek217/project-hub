@@ -232,9 +232,9 @@ dialog.close-epic{width:min(500px,94%);padding:22px;font-size:15px;line-height:1
 }
 
 /* The lines of the head are the same with the panel beside the list, so no row moves when it opens. */
-@media(min-width:1200px){.issues-hint:has(>.issue-filters){max-width:calc(100vw - var(--menu) - 516px)}}
+@media(min-width:1200px){.issues-hint:has(>.issue-filters){max-width:calc(100vw - var(--menu) - var(--panel-now) - 56px)}}
 @media(min-width:1200px) and (max-width:1439px){
-.issues-head:has(.issue-filters) .issues-top{max-width:calc(100vw - var(--menu) - 516px)}
+.issues-head:has(.issue-filters) .issues-top{max-width:calc(100vw - var(--menu) - var(--panel-now) - 56px)}
 /* Close together, so that all five stay on one line. */
 .issues-hint:has(>.issue-filters){column-gap:6px}
 .issues-hint .issue-filters>:is(select,input){padding-inline:8px}

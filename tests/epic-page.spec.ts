@@ -465,7 +465,12 @@ test("the rest is under … in the row, or says there why it can't be done (B152
   await button(why, "Put on hold").press("Enter");
   await expect(why).toBeVisible();
   await why.getByRole("textbox", { name: "Reason" }).fill("Waiting for parts");
-  await page.keyboard.press("Enter");
+  // Neither Escape nor a click outside loses the reason (B168).
+  for (const leave of [() => page.keyboard.press("Escape"), () => page.mouse.click(6, 500)]) {
+    await leave();
+    await button(page.getByRole("alertdialog"), "Keep writing").click();
+  }
+  await why.getByRole("textbox", { name: "Reason" }).press("Enter");
   await expect(issueRow(page, "Wire the jack")).toContainText("On hold: Waiting for parts");
   await button(await menuOf(page, "SY-6 Wire the jack"), "Take off hold").click();
   await expect(issueRow(page, "Wire the jack")).not.toContainText("On hold");

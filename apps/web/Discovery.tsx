@@ -117,11 +117,13 @@ export function DiscoveryView({
     };
   }, []);
 
-  const [asks, ask] = useState(false);
-  /** Closes it, and asks first while projects are ticked that aren't added yet (B168). */
+  const [asks, ask] = useState("");
+  /** Closes it, and asks first while projects are ticked or filled in and not added yet (B168). */
   function leave() {
-    if (holdsUnsaved(ref.current)) ask(true);
-    else close();
+    if (!holdsUnsaved(ref.current)) close();
+    else if (ref.current?.querySelector("[data-unsaved=ticked]"))
+      ask("Close this without adding the projects you ticked?");
+    else ask("Close this without adding the project you changed?");
   }
   async function scan(action: "scan" | "watched" = "scan") {
     setBusy(true);
@@ -155,8 +157,6 @@ export function DiscoveryView({
         // The browser closes a dialog for good when Escape is pressed again, whatever it was told.
         if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing || asks) return;
         if (!busy && !holdsUnsaved(ref.current)) return;
-        // A menu of the tree is open, and closes itself.
-        if (ref.current?.querySelector(":popover-open")) return;
         e.preventDefault();
         if (!busy) leave();
       }}
@@ -252,11 +252,11 @@ export function DiscoveryView({
       </fieldset>
       {asks && (
         <SureDialog
-          text="Close this without adding the projects you ticked?"
+          text={asks}
           yes="Close without adding"
           no="Go back"
           answer={(sure) => {
-            ask(false);
+            ask("");
             if (sure) close();
           }}
         />
@@ -309,6 +309,7 @@ function Review({
   return (
     <form
       className="single-import"
+      data-unsaved={title !== item.title || undefined}
       onSubmit={async (e) => {
         e.preventDefault();
         if (!checked) return;
