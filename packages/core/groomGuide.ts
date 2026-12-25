@@ -2,8 +2,7 @@
  * What the workflow guide says about taking what is next and about grooming (B114, B115). In a
  * file of its own, and put into guide.ts by name.
  */
-export const nextTools = `- \`next\` lists planned work in the order the owner wants it done, each with \`ready\` or what is in the way under \`bars\`. If \`paused\` is true, start nothing.
-- \`groom\` changes the backlog, for an agent that coordinates (see Keeping the backlog in order). \`run\` is for programs that start agents: they report each run with it.`;
+export const nextTools = `- If \`next\` says \`paused: true\`, start nothing.`;
 
 export const grooming = `## Keeping the backlog in order
 
