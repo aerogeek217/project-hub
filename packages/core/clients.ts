@@ -12,7 +12,7 @@ import { groomAction } from "../contracts/groom";
 import { defaults, type ProjectStatus } from "../contracts/preferences";
 import { hiddenText, type Image, inert, requestLimits } from "../contracts/requests";
 import type { DocumentEntry, Item, ReviewSetting, WorkInput } from "../contracts/work";
-import { type Alert, alertsOf } from "./alerts";
+import { type Alert, alertsFor, alertsOf, firstAlerts, isFor } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { queueFor, returnedBug } from "./control";
@@ -74,6 +74,7 @@ import {
   wholeRequirement,
 } from "./requirementTools";
 import { facts, rollupOf, tasksOf } from "./rollup";
+import { stoppedSays } from "./stopWaits";
 import { agentTasks, setAside, sortedByHub, takenIn } from "./tiers";
 import { type There, waitsAbove, withAsker } from "./trail";
 import { triageWords } from "./triage";
@@ -145,6 +146,12 @@ export interface Owner extends DiscussionShelf {
    * wait for one of them (B64, B129). Left out it is nobody.
    */
   there?(): There;
+  /**
+   * Since when agents could work, in milliseconds: Hub has run since then, on a computer that was
+   * awake, with agents free to go on. Infinite while the owner has paused them. Left out it is
+   * always (B163).
+   */
+  upSince?(): number;
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
@@ -899,8 +906,18 @@ function alertRow(
   items: ReadonlyMap<string, Item>,
   acknowledged: AlertAcknowledgement[],
   delivery: Delivery,
+  now: { standard: Standard; there: There | undefined },
 ) {
   const item = items.get(a.id);
+  const { id, event, kind, at, to } = a;
+  if (kind === "stopped")
+    return {
+      ...{ event, kind, id, at, to, key: item ? keyOf(p, id) : null, title: item?.title ?? null },
+      ...stoppedSays(p, a, now),
+      // It is only in the feed of the agent that it is for.
+      delivery: "queued" as const,
+      ...dealtWith(acknowledged),
+    };
   return {
     ...a,
     key: item ? keyOf(p, a.id) : null,
@@ -1636,7 +1653,9 @@ export function dispatch(
       const delivery: Delivery = (all) =>
         all.some((a) => a.agent === to) ? "acknowledged" : reachable ? "queued" : "unavailable";
       const kept = db.alertAcknowledgements?.(projectId) ?? [];
-      const alerts = alertsOf(p, now, standard.review, lead, inactive())
+      const holds = alertsOf(p, now, standard.review, lead, inactive(), db.upSince?.());
+      const own = kept.filter(({ agent }) => agent === creator.name);
+      const alerts = alertsFor(p, holds, creator.name, own)
         .filter((a) => !mine || a.to === creator.name)
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
@@ -1657,9 +1676,9 @@ export function dispatch(
         delivery: { to, reachable },
         // Not entries, so `after` has no say in them: each is here until it is
         // dealt with or no longer holds.
-        alerts: alerts
-          .slice(0, alertPage)
-          .map(({ a, all }) => alertRow(p, a, items, all, delivery)),
+        alerts: firstAlerts(alerts, alertPage).map(({ a, all }) =>
+          alertRow(p, a, items, all, delivery, { standard, there: there() }),
+        ),
         moreAlerts: alerts.length > alertPage,
         // Entries of discussions, which have no place in history either (PH-15).
         discussions: about.rows(
@@ -1862,9 +1881,9 @@ export function dispatch(
         if (!p || !db.acknowledgeAlert || !(item || projectSessions(p).has(id)))
           return fail("unavailable");
         const { review } = db.preferences();
-        const holds = alertsOf(p, new Date(), review, Number.POSITIVE_INFINITY, inactive()).some(
-          (a) => a.id === id && a.event === event,
-        );
+        // Not less than the feed gives, so also what has stopped right after Hub started.
+        const all = alertsOf(p, new Date(), review, Number.POSITIVE_INFINITY, inactive());
+        const holds = all.some((a) => a.id === id && a.event === event && isFor(a, creator.name));
         const before = db
           .alertAcknowledgements?.(projectId)
           .some((k) => k.id === id && k.event === event && k.agent === creator.name);

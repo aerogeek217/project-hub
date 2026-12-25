@@ -27,7 +27,7 @@ The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at
 | discussion | One row for each entry of a discussion, only added: `requestId` (primary key), `discussionId` with `revision` (unique), `projectId`, `record`, `command`, and `place`, its order over the whole catalog, which is never shown (ADR 0052, 0058). The index `discussion_share` finds what is shared with a project |
 | discussion_receipt, discussion_watch | When Hub first gave an entry to a reader, and who follows or mutes a discussion. `reader` is `owner`, `agent/` and a name in lower case, or for a guest `agent:`, its project's ID, `/` and the name (ADR 0059, 0060) |
 | acknowledgement | The feed events an agent has dealt with: `requestId`, `projectId`, `event` (a history revision), `agent`, `client`, `at`. One for each event and agent, and the first stands (ADR 0053) |
-| alert_acknowledgement | The same for alerts and discussion rows, by `item` and the name of the `event`, such as `ready@41`. `item` is the item, the work session or the discussion (ADR 0056) |
+| alert_acknowledgement | The same for alerts and discussion rows, by `item` and the name of the `event`, such as `ready@41` or `stopped@52`. `item` is the item, the work session or the discussion (ADR 0056) |
 | removed_project | `projectId` and `at`, for each project the owner took out of Hub. Every read and write leaves those out. Nothing else of them changes, and putting one back deletes its row (ADR 0072) |
 | project_search | A full-text index of title and brief, kept in step on every write |
 

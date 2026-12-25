@@ -80,6 +80,8 @@ const lastOf = perProject((p) => {
   }
   return last;
 });
+/** Whether some open work was handed to whoever has it, who hasn't gone on with it yet. */
+export const handedOver = (p: Project, { id }: Item) => lastOf(p).get(id)?.type === "handoff";
 
 /**
  * What waits on the owner, oldest first within each kind. Every open question

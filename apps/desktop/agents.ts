@@ -333,6 +333,8 @@ function outcome(value: unknown) {
 }
 /** How many sessions Hub keeps for a grant. Two would do to tell that one isn't an entry's author. */
 const heardMost = 20;
+/** Hub looks at the clock each minute, so after a gap this long the computer slept (B163). */
+const sleptMs = 10 * 60_000;
 
 export { thereMs };
 export class Sessions {
@@ -380,6 +382,7 @@ export class Sessions {
       changedIn: Object.fromEntries(this.changedIn),
       paused: this.paused,
       ...(this.lastPause ? { pause: this.lastPause } : {}),
+      ...(this.paused ? {} : { upSince: this.upSince() }),
       ...(this.workflow
         ? {
             runs: this.workflow.runs(),
@@ -427,6 +430,8 @@ export class Sessions {
   private noted = new Map<string, number>();
   /** What the clock said when Hub last looked. */
   private latest = 0;
+  /** Since when agents could work, but for a pause: Hub started, the computer woke, or a pause ended. */
+  private free = 0;
   /**
    * What it says now. Once it was set back, everything Hub heard goes back with it. So nobody was
    * heard from in the future, or counts as there for longer. When it is set forward that looks like a
@@ -435,6 +440,7 @@ export class Sessions {
   private clock() {
     const at = this.now();
     const back = this.latest - at;
+    if (Math.abs(back) > sleptMs) this.free = at;
     this.latest = at;
     if (back > 0)
       for (const { info } of this.active.values()) {
@@ -443,6 +449,18 @@ export class Sessions {
         for (const [session, was] of times ?? []) times?.set(session, was - back);
       }
     return at;
+  }
+  /** Looks at the clock, which `main` has it do each minute. */
+  tick() {
+    this.clock();
+  }
+  /**
+   * Since when agents could work: without a break Hub ran, the computer was awake and they weren't
+   * paused (B163). It isn't kept, so half an hour in which nobody works counts from Hub's start.
+   */
+  upSince() {
+    this.clock();
+    return this.paused ? Number.POSITIVE_INFINITY : this.free;
   }
   /** Notes that a grant was used, and by which session. Only once the call was let through. */
   private hear(info: SessionInfo, session = "") {
@@ -504,6 +522,7 @@ export class Sessions {
     if (on && !this.paused)
       this.lastPause = { from: had?.to && at - had.to < leaseMs ? had.from : at };
     else if (!on && this.paused && had) this.lastPause = { ...had, to: at };
+    if (!on && this.paused) this.free = at;
     this.paused = on;
     if (on) this.gate.close(undefined, "paused");
   }
@@ -681,9 +700,10 @@ export class Sessions {
         const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
         // What the runner looks at under an agent's session wasn't given to that agent, which would
         // miss it otherwise (B156, B150).
-        const db: Owner = isRunner(parsed.data.client)
-          ? Object.create(this.db, { receive: { value: undefined } })
-          : this.db;
+        const db: Owner = Object.create(this.db, {
+          upSince: { value: () => this.upSince() },
+          ...(isRunner(parsed.data.client) ? { receive: { value: undefined } } : {}),
+        });
         const send = (found?: Pictures) => {
           const reply = dispatch(db, grant, issued, found, reach);
           if (!reply.ok) fail(field(reply, "reason"));

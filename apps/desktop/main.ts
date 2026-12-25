@@ -850,6 +850,8 @@ app
     });
     coordinator = () => agents.coordinator();
     there = () => agents.there();
+    // So that it knows of a computer that slept (B163).
+    setInterval(() => agents.tick(), 60_000).unref();
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
     const remembered = rememberedApps(profile);
     if (!smoke)

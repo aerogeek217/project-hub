@@ -14,7 +14,8 @@ import { openPackage } from "./workSession";
 
 type Items = ReadonlyMap<string, Item>;
 /** The epic each requirement the owner agreed to belongs to. */
-const askedIn = perProject((p): ReadonlyMap<string, string> => {
+export type Asked = ReadonlyMap<string, string>;
+const askedIn = perProject((p): Asked => {
   const out = new Map<string, string>();
   for (const { record } of requirements(p).values())
     if (record.state === "accepted" && record.capability) out.set(record.id, record.capability);
@@ -22,9 +23,15 @@ const askedIn = perProject((p): ReadonlyMap<string, string> => {
 });
 /**
  * The planned epic an issue counts in, as on its card (picture.ts, rule 3): the nearest above it,
- * or else that of the first requirement it is linked to. An epic counts in itself.
+ * or else that of the first requirement it is linked to. An epic counts in itself. `asked` is for
+ * a replay, which has the requirements as they were then.
  */
-export function epicOf(p: Project, item: Item, items: Items): Item | undefined {
+export function epicOf(
+  p: Project,
+  item: Item,
+  items: Items,
+  asked: Asked = askedIn(p),
+): Item | undefined {
   const planned = (i: Item | undefined) => (i?.kind === "Epic" && takenIn(i) ? i : undefined);
   const chain = new Map<string, Item>();
   for (let at: Item | undefined = item; at && !chain.has(at.id); ) {
@@ -34,7 +41,7 @@ export function epicOf(p: Project, item: Item, items: Items): Item | undefined {
   }
   for (const { cites = [] } of chain.values())
     for (const cited of cites) {
-      const epic = planned(items.get(askedIn(p).get(cited) ?? ""));
+      const epic = planned(items.get(asked.get(cited) ?? ""));
       if (epic) return epic;
     }
   return undefined;
