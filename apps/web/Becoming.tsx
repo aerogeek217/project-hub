@@ -46,12 +46,13 @@ export function useBecoming({
   sendsFor,
   say,
   waitFor,
+  goBack,
   lanes,
 }: SavingDesk & {
   sendsFor: (p: Project) => Sends;
   lanes: Definition[];
 }): Becoming {
-  const { doing, run, undoing } = useSaving<Doing>({ project, say, waitFor });
+  const { doing, run, undoing } = useSaving<Doing>({ project, waitFor, goBack });
   const laneName = (id: string) => display(lanes, id);
   /** What the bar says of an answer, with Undo for it. */
   function tell(id: string, made: Made) {
@@ -94,7 +95,7 @@ export function useBecoming({
       say({
         ...lineOf(sent.project, id),
         text: sent.text,
-        ...(undo ? { undo: () => void undo() } : {}),
+        ...(undo ? { undo } : {}),
       });
       return sent.ok;
     },

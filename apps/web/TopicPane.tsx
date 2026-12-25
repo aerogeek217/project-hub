@@ -259,7 +259,7 @@ export function TopicPane({
   }, [topic]);
   // Who is at the end stays there when something comes in or the reply takes more room. Nobody else
   // is moved (B148).
-  useFoot(scroll);
+  useFoot(scroll, "messages");
   useStaysAtEnd(scroll, topic, () => newIn(topic, seen).map(placeOf), unfolded);
 
   const [opened, setOpened] = useKept<{ panel: Panel; at: number; read: HasRead } | undefined>(

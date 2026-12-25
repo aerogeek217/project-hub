@@ -35,7 +35,7 @@ export function ownerWrites(
 export function undo(d: IdeaDesk, of: number | string | undefined, sends = ownerWrites(d)) {
   const event = typeof of === "string" ? eventOf(d.p, of) : of;
   if (event === undefined) throw Error("Nothing to take back");
-  return takeBack(sends, d.p, event, ({ stage }) => stage);
+  return takeBack(sends, d.p, event, { status: ({ stage }) => stage });
 }
 /** Undo of several, the last one first, as the bar does. */
 export async function undoEach(d: IdeaDesk, events: readonly number[]) {

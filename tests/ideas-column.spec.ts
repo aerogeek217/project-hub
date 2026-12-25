@@ -306,7 +306,7 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   expect(d.item(breath).suggestion).toBe("accepted");
   await expect(button(bar(page), "Undo")).toBeVisible();
   await button(ideaIn(page), "Keep for later").click();
-  await expect(bar(page)).toContainText("Kept “A box for the stage” for later.");
+  await expect(bar(page)).toContainText("You kept “A box for the stage” for later.");
   await expect(ideas(page)).not.toContainText("untouched for a month");
   await expect(title(page)).toBeFocused();
   // It is remembered on this computer.

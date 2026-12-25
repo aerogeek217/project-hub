@@ -460,14 +460,6 @@ export function RequirementPanel({
   useEffect(() => {
     if (!checks) setChecking(undefined);
   }, [checks]);
-  const waiting = given === "waiting";
-  const waited = useRef(waiting);
-  useEffect(() => {
-    // Undo had the focus and is gone, so what it was about has it again.
-    if (waited.current && !waiting && document.activeElement === document.body)
-      heading.current?.focus({ preventScroll: true });
-    waited.current = waiting;
-  }, [waiting]);
   const check = useMemo(() => ({ requests: [], requirements: [view], closes: [] }), [view]);
   async function act(action: WorkInput) {
     const sent = await send.send(() => ({ action }));
@@ -533,6 +525,7 @@ export function RequirementPanel({
     <section
       className="work-detail req-panel"
       aria-labelledby="requirement"
+      data-about={`${project.id}:${id}`}
       data-by={proposed ? "agent" : undefined}
       data-stops
       ref={box}
@@ -589,7 +582,7 @@ export function RequirementPanel({
           {line}
         </p>
       ))}
-      {!checks && <LastAnswer project={latest} id={id} />}
+      <LastAnswer project={latest} id={id} waits={!!checks} />
       {checks ? (
         <div className="req-checking">
           {record.statement && <PlainText text={record.statement} />}

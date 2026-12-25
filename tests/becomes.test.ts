@@ -32,7 +32,7 @@ const lane = (id: string) => id;
 /** Undo, on the newest state of the project. */
 function back(sends: Sends, d: IdeaDesk, made: Made) {
   if (!made.ok || made.event === undefined) throw Error(`Nothing to take back: ${made.text}`);
-  return takeBack(sends, d.p, made.event, ({ stage }) => stage);
+  return takeBack(sends, d.p, made.event, { status: ({ stage }) => stage });
 }
 const mine = (d: IdeaDesk, title: string, more: object = {}) =>
   d.act(
@@ -112,7 +112,7 @@ for (const [name, make] of Object.entries(kinds)) {
           epic: `${named} is now an epic under Later.`,
           issue: `${named} is now an issue in “Sound”.`,
           alone: `${named} is in the backlog now.`,
-          drop: `${named} won't be done. You can still find it in Issues by its number.`,
+          drop: `You decided not to do ${named}. You can still find it in Issues by its number.`,
         }[to],
       );
       const is = d.item(id);
@@ -161,7 +161,7 @@ test("the link to a requirement goes back in the same write, or nothing does (H3
   const whole = fails((a) => a.type === "undo");
   const sends = writer(d, whole.hook);
   expect(await back(sends, d, made)).toMatchObject({
-    ...{ ok: false, text: "refused: storage", again: true },
+    ...{ ok: false, text: "Hub couldn't confirm that your Undo was saved.", again: true },
   });
   expect(d.item(id)).toMatchObject({ parent: sound, cites: [tune], suggestion: "accepted" });
   whole.mend();
@@ -285,7 +285,7 @@ test("an idea that waits is kept, and Undo lets it wait for an answer again (B13
   const id = d.idea("Glow in the dark");
   const sends = writer(d);
   const made = await become(sends, d.p, id, { to: "idea" }, lane);
-  expect(made).toMatchObject({ ok: true, text: "Kept SY-1 for later." });
+  expect(made).toMatchObject({ ok: true, text: "You kept SY-1 for later." });
   expect(d.item(id).suggestion).toBe("parked");
   await back(sends, d, made);
   expect(d.item(id).suggestion).toBe("open");
@@ -399,7 +399,7 @@ test("an epic moves to another lane and back, and keeps all else (B132)", async 
   await moveTo(sends, d.p, id, "Now", lane);
   expect(d.sent).toHaveLength(sent);
   expect(await moveTo(sends, d.p, id, "Next", lane, { from: "Now" })).toMatchObject({
-    text: "Moved SY-1 back to Next.",
+    text: "Undone. SY-1 is back under Next.",
   });
   // Undo of a move says so when somebody moved it since.
   d.change(id, { lane: "Later" }, 5);
@@ -440,7 +440,7 @@ test("Undo of a move that didn't get through can go again, and one that is no us
   expect(await moveTo(writer(d, down.hook), d.p, id, "Now", lane, { from: "Later" })).toMatchObject(
     {
       ok: false,
-      text: "refused: storage",
+      text: "Hub couldn't confirm that your Undo was saved.",
       rest: "Now",
     },
   );

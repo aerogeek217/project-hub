@@ -10,6 +10,7 @@ import { eventOf } from "../packages/core/undo";
 import {
   answerLine,
   givenBy,
+  sinceThat,
   takeBack,
   takeWork,
   toldOf,
@@ -24,7 +25,7 @@ import { ownerWrites, undo } from "./fixtures/owner-writes";
 
 const now = new Date("2026-12-22T12:00:00.000Z");
 const state = { now: now.getTime() };
-const stage = ({ stage }: Item) => stage;
+const view = { status: ({ stage }: Item) => stage };
 const uuid = () => crypto.randomUUID();
 const last = (d: IdeaDesk) => d.p.revision;
 /** Finished work that waits for a check, and the owner's approval of it. */
@@ -123,14 +124,14 @@ test("Undo goes by the newest state, and an agent that was faster is named", asy
   d.issue("Draw the panel");
   const sends = ownerWrites(d);
   sends.see(read);
-  expect(await takeBack(sends, read, event, stage)).toMatchObject({
+  expect(await takeBack(sends, read, event, view)).toMatchObject({
     ok: true,
     text: "Undone. SY-1 waits for your check again.",
   });
   // Pressed in another window, which still has it as given.
   const revision = d.p.revision;
   const other = ownerWrites(d);
-  expect(await takeBack(other, read, event, stage)).toMatchObject({
+  expect(await takeBack(other, read, event, view)).toMatchObject({
     ok: true,
     text: "You've taken that back already.",
   });
@@ -141,7 +142,7 @@ test("Undo goes by the newest state, and an agent that was faster is named", asy
   const stale = d.p;
   const late = ownerWrites(d);
   d.act({ type: "comment", id: second.id, note: "It hums" } as WorkInput, 1, "Builder");
-  const no = await takeBack(late, stale, given, stage);
+  const no = await takeBack(late, stale, given, view);
   expect(no).toMatchObject({ ok: false, text: "Builder has written about SY-3 since." });
   expect(no.again).toBeUndefined();
   expect(d.item(second.id).stage).toBe("Done");
@@ -153,7 +154,7 @@ test("a reply that got lost takes it back once, and what wasn't saved can be tri
   const event = last(d);
   const sends = ownerWrites(d);
   d.lost = 1;
-  expect(await takeBack(sends, d.p, event, stage)).toMatchObject({
+  expect(await takeBack(sends, d.p, event, view)).toMatchObject({
     ok: true,
     text: "Undone. SY-1 waits for your check again.",
   });
@@ -161,9 +162,9 @@ test("a reply that got lost takes it back once, and what wasn't saved can be tri
   const second = approved(d, "Tune the filter");
   const given = last(d);
   d.down = 2;
-  expect(await takeBack(sends, d.p, given, stage)).toMatchObject({ ok: false, again: true });
+  expect(await takeBack(sends, d.p, given, view)).toMatchObject({ ok: false, again: true });
   expect(d.item(second.id).stage).toBe("Done");
-  expect(await takeBack(sends, d.p, given, stage)).toMatchObject({ ok: true });
+  expect(await takeBack(sends, d.p, given, view)).toMatchObject({ ok: true });
 });
 
 test("what the bar says of a write is there only when that was an answer", () => {
@@ -185,6 +186,80 @@ test("what the bar says of a write is there only when that was an answer", () =>
   expect(toldOf(d.p, high)).toBeUndefined();
 });
 
+test("the bar says how things stand now, and goes when there is nothing left to say", async () => {
+  const { d, id } = approved();
+  const event = last(d);
+  const says = (...events: number[]) =>
+    sinceThat(
+      (events.length ? events : [event]).map((one) => ({ p: d.p, event: one })),
+      () => state,
+      () => view,
+    );
+  expect(says()).toEqual({ undo: true });
+  // Taken back in another window, it says the same there.
+  await undo(d, event);
+  expect(says()).toEqual({ text: "Undone. SY-1 waits for your check again.", back: true });
+
+  // Sent back, taken up, and handed in again: the last of these is what counts.
+  d.act({ type: "return", id, note: "It's rough" }, -9);
+  const back = last(d);
+  expect(says(back)).toEqual({ undo: true });
+  d.claim(id, -8);
+  expect(says(back)).toMatchObject({
+    text: "You sent SY-1 back. Builder has already started on this.",
+    ...{ by: "Builder", offers: [{ does: "take", item: id }] },
+  });
+  expect(says(back).open).toBeUndefined();
+  const again = d.act({ type: "review", id, note: "Smooth", release: true }, -7, "Builder");
+  expect(says(back)).toMatchObject({
+    text: "You sent SY-1 back. Builder has handed it in again.",
+    open: { request: again, label: "Open the check" },
+  });
+
+  // Once the owner has gone on themselves there is nothing left to say of it.
+  d.act({ type: "close", id, request: again } as WorkInput, -6);
+  expect(says(back)).toEqual({ over: true });
+  // A project that left Hub has nothing to take back either.
+  expect(
+    sinceThat(
+      [{ p: undefined, event }],
+      () => state,
+      () => view,
+    ),
+  ).toEqual({ over: true });
+  // One of several can go back for as long as any can.
+  const other = approved(d, "Draw the panel");
+  const both = [last(d), back] as const;
+  expect(says(...both)).toEqual({ undo: true });
+  d.act(
+    { type: "edit", id: other.id, fields: { ...fieldsOf(d.item(other.id)), title: "Draw both" } },
+    -1,
+    "Builder",
+  );
+  expect(says(...both)).toEqual({ more: "They can't be taken back any more." });
+});
+
+test("a newer plan or a question is what the bar leads to", () => {
+  const d = new IdeaDesk(now);
+  d.handsOn();
+  const id = d.issue("Smooth the knob");
+  const request = d.plan(id, "Sand it", "It's rough");
+  d.act({ type: "answer", id, request, outcome: "answered", choice: 1, note: "Not sand" }, -15);
+  const event = last(d);
+  const says = () =>
+    sinceThat(
+      [{ p: d.p, event }],
+      () => state,
+      () => view,
+    );
+  expect(says()).toEqual({ undo: true });
+  const newer = d.plan(id, "File it", "It's quicker");
+  expect(says()).toMatchObject({
+    text: "You sent back the plan for SY-1. Builder has sent a newer plan.",
+    open: { request: newer, label: "Open the plan" },
+  });
+});
+
 test("the Inbox knows which row waits again", async () => {
   const { d, id, request } = approved();
   const event = last(d);
@@ -197,7 +272,7 @@ test("the Inbox knows which row waits again", async () => {
   await undo(d, dropped);
   expect(waitsAgain(d.p, dropped)[0]).toBe(triageId(d.p, hum));
   // Nothing comes back for an answer that stands.
-  expect(waitsAgain(d.p, 1)).toEqual([d.p.id]);
+  expect(waitsAgain(d.p, 1)).toEqual([]);
 });
 
 test("what the owner typed is known from the log, for the form it was typed in", async () => {

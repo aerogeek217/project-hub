@@ -165,39 +165,11 @@ html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
 .owner-check label,.work .owner-check label{display:inline-flex;align-items:center;gap:8px;width:auto;border:0;padding:0;background:none;font-size:13px;font-weight:600;color:#22332f}
 .owner-check input,.work .owner-check input{width:auto;flex:none;margin:0;accent-color:#1b6b55}
 .owner-check small{font-size:12px;font-weight:400}
-/* The owner's answers: one bar at the bottom of every page. The page keeps room to scroll past it. */
-.answers{position:fixed;left:calc(50% + var(--menu)/2);bottom:14px;transform:translateX(-50%);z-index:30;width:min(560px,calc(100vw - var(--menu) - 24px))}
-.answer+.answer,.answers [role=alert]+[role=status]>.answer:first-child{margin-top:8px}
-.answer{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:11px 14px;border-radius:11px;background:#17332d;color:white;font-size:14px;box-shadow:0 8px 26px #10252140}
-.answer span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
-.answer[data-wide]{position:relative;column-gap:4px}
-.answer[data-wide]>span{flex-basis:100%;padding-right:26px}
-.answer[data-wide]>span+button:not(.answer-undo,.answer-close){margin-left:-6px}
-.answer b{display:block;font-weight:650}
-.answer button{font-weight:650;color:#bfe6d8;border-radius:6px;padding:4px 6px}
-.answer button:hover{color:white}
-.answer button:focus-visible{outline:3px solid #7fd0b6}
-.answer .answer-undo{color:#17332d;background:white;padding:6px 14px;border-radius:8px}
-.answer .answer-undo:hover{background:#e2efe9;color:#17332d}
-.answer .answer-close{display:grid;padding:5px}
-.answer[data-wide]>.answer-close{position:absolute;top:8px;right:8px}
-/* With a button beside Undo, a narrow window has no room for the way to close it on the same line. */
-@media(max-width:480px){
-.answer:has(>button:not(.answer-undo,.answer-close)){position:relative;column-gap:4px}
-.answer:has(>button:not(.answer-undo,.answer-close))>span{flex-basis:100%;padding-right:26px}
-.answer:has(>button:not(.answer-undo,.answer-close))>span+button:not(.answer-undo){margin-left:-6px}
-.answer:has(>button:not(.answer-undo,.answer-close))>.answer-close{position:absolute;top:8px;right:8px}
-}
-.answers [role=alert]{color:inherit}
-.answer[data-state=refused]{background:white;color:#7a2a18;border:1px solid #d9a99c}
-.answer[data-state=refused] button{color:#14513f}
-.answer[data-state=refused] button:hover{color:#14513f;text-decoration:underline}
-/* --answers is the bar's height, from AnswerBar: what has focus never hides behind it either. */
-body:has(.answer) main{padding-bottom:calc(var(--answers,92px) + 28px)}
-html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 /* The last answer on the page of what it was about, with Undo or with what still works (B166). */
 .last-answer{display:grid;gap:8px;padding:9px 14px;border-radius:9px;background:#eef5f1;font-size:13.5px;line-height:1.5;color:#22332f;overflow-wrap:anywhere}
-.last-answer p{margin:0;white-space:normal}
+.last-answer p{margin:0;white-space:normal;border-radius:4px}
+.last-answer p:focus{outline:none}
+.last-answer p:focus-visible{outline:3px solid #329681;outline-offset:3px}
 .last-answer .text-link{display:inline;margin-left:8px;padding:2px 0;font-size:inherit;font-weight:650}
 .last-answer .actions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
 /* Triage (B64). What an answer did, with its Undo, stands above the list, on the project's page as well. */

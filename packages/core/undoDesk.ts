@@ -1,9 +1,9 @@
 import type { Project } from "../contracts";
 import type { DiscussionsWaiting } from "../contracts/discussions";
-import type { Item } from "../contracts/work";
 import { fixWords } from "./answerNames";
 import { nameOf, needName, requestRowId, rowOf } from "./checks";
-import { agentName, openOn } from "./requests";
+import { isPlan } from "./plans";
+import { agentName, openOn, requests, whoDid } from "./requests";
 import { requirements } from "./requirements";
 import type { Sends } from "./sends";
 import { asking, heldBy } from "./settle";
@@ -23,7 +23,7 @@ import {
   undoWords,
   type Wrote,
 } from "./undo";
-import { undoneText } from "./undoNews";
+import { type HowMany, type OwnersView, undoFailed, undoneMany, undoneText } from "./undoNews";
 import { workspace } from "./work";
 
 /*
@@ -69,8 +69,13 @@ export type Now = {
   /** The priorities there are in Settings. */
   priorities?: readonly { id: string }[];
 };
-/** What the owner reads of an answer beside it: nothing more while Undo is there. */
-export type Way = { undo: true } | { undo?: undefined; ended: Ended; offers: Offer[] };
+/**
+ * What the owner reads of an answer beside it: nothing more while Undo is there. `open` leads to
+ * what waits for them again.
+ */
+export type Way =
+  | { undo: true }
+  | { undo?: undefined; ended: Ended; offers: Offer[]; open?: { request: string; label: string } };
 
 const thingIn = ({ entries }: Answer) => {
   const work = entries.at(-1)?.work;
@@ -104,6 +109,28 @@ function offersFor(p: Project, on: string | undefined, ended: Ended, { talk, now
   return out;
 }
 /**
+ * How things stand once an answer can't go back any more. What ended that is old news as soon as
+ * the work is with the owner again, so then this says that, with the way there.
+ */
+function sinceThen(p: Project, answer: Answer, on: string | undefined, ended: Ended) {
+  const mine = on === undefined ? [] : openOn(p, on).filter((r) => !r.for);
+  const r = mine.filter(({ revision }) => revision > answer.event).at(-1);
+  if (!r) return { ended };
+  const by = whoDid(r.by);
+  const plan = isPlan(r);
+  const like = [...requests(p).values()].filter(
+    (one) => one.on === r.on && one.kind === r.kind && isPlan(one) === plan,
+  );
+  const again = like.some(({ revision }) => revision < r.revision);
+  const [did, label] = plan
+    ? [again ? "sent a newer plan" : "sent a plan", "Open the plan"]
+    : r.kind === "decide"
+      ? ["asked you something", "Open the question"]
+      : [`handed it in${again ? " again" : ""}`, "Open the check"];
+  const text = `${by} has ${did}.`;
+  return { ended: { ...ended, text, by, owner: false }, open: { request: r.id, label } };
+}
+/**
  * Whether an answer can be taken back now, or what ended that and what still works. `on` is what
  * the reader looks at. Undefined once it was taken back, and for what isn't an answer.
  */
@@ -118,7 +145,59 @@ export function wayBack(p: Project, event: number, on?: string, state: Now = {})
     (lost
       ? { text: undoWords.priority, revision: answer.event, owner: true, at: answer.at }
       : undefined);
-  return ended ? { ended, offers: offersFor(p, at, ended, state) } : { undo: true };
+  return ended
+    ? { ...sinceThen(p, answer, at, ended), offers: offersFor(p, at, ended, state) }
+    : { undo: true };
+}
+
+/**
+ * What the bar says of answers that are saved. One of several can go back for as long as any can.
+ * After that `text` is the whole sentence, or `more` what follows on the one that is there already.
+ */
+export type Since = {
+  undo?: true;
+  text?: string;
+  more?: string;
+  by?: string | undefined;
+  offers?: readonly Offer[];
+  open?: { request: string; label: string };
+  /** It went back, in another window. */
+  back?: true;
+  /** There is nothing left to say, so the bar goes. */
+  over?: true;
+};
+export function sinceThat(
+  all: readonly { p: Project | undefined; event: number }[],
+  stateOf: (p: Project) => Now,
+  view: (p: Project) => OwnersView,
+): Since {
+  const ways = all.map(({ p, event }) => p && wayBack(p, event, undefined, stateOf(p)));
+  if (ways.some((way) => way?.undo)) return { undo: true };
+  if (all.length > 1) return { more: "They can't be taken back any more." };
+  const [{ p, event } = { p: undefined, event: 0 }] = all;
+  const [way] = ways;
+  if (!p) return { over: true };
+  if (!way || way.undo) {
+    const by = p.history.find(({ revision }) => revision === event)?.undone?.by;
+    const entry = p.history.find(({ revision }) => revision === by);
+    // Else it was no answer, so there is nothing to add to what is said of it.
+    return entry ? { text: undoneText(p, entry, view(p)), back: true } : {};
+  }
+  const { ended, offers, open } = way;
+  // They went on themselves, and the bar said so then.
+  const answer = answerAt(p, event);
+  const on = answer && thingIn(answer);
+  if (
+    ended.text !== undoWords.priority &&
+    (ended.owner ? !offers.length : on && wentOn(p, on, ended))
+  )
+    return { over: true };
+  const said = saidOf(p, event)?.text;
+  return {
+    ...(said ? { text: `${said} ${ended.text}` } : { more: ended.text }),
+    ...{ by: ended.by, offers },
+    ...(open ? { open } : {}),
+  };
 }
 
 /** How long the page of something says why the last answer on it can't be taken back any more. */
@@ -138,7 +217,11 @@ export function answerLine(p: Project, id: string, state: Now = {}): AnswerLine 
   const { ended } = way;
   if ((state.now ?? Date.now()) - Date.parse(ended.at) > endedMs) return undefined;
   if (openOn(p, id).some((r) => !r.for)) return undefined;
-  const since = p.history.some(
+  return !ended.owner && wentOn(p, id, ended) ? undefined : line;
+}
+/** Whether the owner did something with it themselves after what ended their answer. */
+const wentOn = (p: Project, id: string, ended: Ended) =>
+  p.history.some(
     ({ actor, work, revision }) =>
       actor === "Owner" &&
       revision > ended.revision &&
@@ -146,27 +229,37 @@ export function answerLine(p: Project, id: string, state: Now = {}): AnswerLine 
       (("item" in work && work.item.id === id) ||
         (work.type === "requirement" && work.requirement.id === id)),
   );
-  return since && !ended.owner ? undefined : line;
-}
 
 /**
  * The rows of the Inbox where what an answer was about can wait again now that it was taken back,
- * the likeliest first: a request, something in triage, or a project whose day has come.
+ * the likeliest first: a request, something in triage, or a project that the owner had put off.
  */
 export function waitsAgain(p: Project, event: number): string[] {
-  const { answer, takes } = undoOf(p, event) ?? {};
-  const work = p.history.flatMap(({ revision, work, undone }) =>
-    takes?.includes(revision) || revision === answer ? [undone?.work ?? work] : [],
-  );
-  const asked = work.flatMap((w) => (w && "resolve" in w ? (w.resolve ?? []) : []));
-  const things = work.flatMap((w) =>
-    w && "item" in w ? [w.item.id] : w?.type === "requirement" ? [w.requirement.id] : [],
-  );
+  const work = wasPart(p, event);
+  const asked = work.flatMap((w) => ("resolve" in w ? (w.resolve ?? []) : []));
   return [
     ...asked.map(({ id }) => rowOf(p, id)),
-    ...things.flatMap((id) => [triageId(p, id), requestRowId(p, id)]),
-    p.id,
+    ...gaveBack(p, event).flatMap((id) => [triageId(p, id), requestRowId(p, id)]),
+    ...(work.some((w) => w.type === "snooze") ? [p.id] : []),
   ];
+}
+/** What an answer that was taken back was about, by its ID, the last that it wrote on first. */
+export const gaveBack = (p: Project, event: number): string[] => [
+  ...new Set(
+    wasPart(p, event)
+      .flatMap((w) =>
+        "item" in w ? [w.item.id] : w.type === "requirement" ? [w.requirement.id] : [],
+      )
+      .reverse(),
+  ),
+];
+/** What it had written, as it was before it was taken back. */
+function wasPart(p: Project, event: number) {
+  const { answer, takes } = undoOf(p, event) ?? {};
+  return p.history.flatMap(
+    ({ revision, work, undone }) =>
+      (takes?.includes(revision) || revision === answer ? (undone?.work ?? work) : undefined) ?? [],
+  );
 }
 /** The entry that took back the answer another entry is part of. */
 function undoOf(p: Project, event: number) {
@@ -202,6 +295,13 @@ export type TakenBack = {
   text: string;
   /** Nobody could say whether it was saved, or it wasn't, so Undo is worth another try. */
   again?: true;
+  /** How what it gave back stands, to say of several at once. */
+  many?: HowMany;
+};
+/** The answer to a note goes back with the file it came in, or without that. */
+const noteWords = {
+  back: "Undone. The note is waiting for you again.",
+  left: "Undone. Hub couldn't put the note's file back, so the note doesn't come up in the Inbox again.",
 };
 /**
  * Takes an answer back, on the newest state of its project. An agent that wrote something else
@@ -211,7 +311,7 @@ export async function takeBack(
   sends: Sends,
   project: Project,
   event: number,
-  status: (item: Item) => string,
+  view: OwnersView,
 ): Promise<TakenBack> {
   const sent = await sends.send(
     (p) => (takenBack(p, event) ? undefined : { action: { type: "undo", event } }),
@@ -225,14 +325,20 @@ export async function takeBack(
   );
   if (entry) {
     // Nothing was left to write when another window did it, and much can have happened since.
-    const text = sent.ok && !sent.part ? undoWords.already : undoneText(now, entry, status);
-    return { ok: true, project: now, text };
+    const text =
+      sent.ok && !sent.part
+        ? undoWords.already
+        : sent.ok && sent.note
+          ? noteWords[sent.note]
+          : undoneText(now, entry, view);
+    return { ok: true, project: now, text, many: undoneMany(now, entry, view) };
   }
   if (sent.ok) return { ok: false, project: now, text: undoWords.none };
   const found = undoable(now, event);
   if ("why" in found) return { ok: false, project: now, text: found.why };
   return {
-    ...{ ok: false, project: now, text: sent.why ?? sent.text },
+    ...{ ok: false, project: now },
+    text: sent.why ?? undoFailed(sent).text,
     // The store saw a message that this window hasn't read yet, which stays in the way.
     ...(sent.reason === "invalid" ? {} : { again: true as const }),
   };

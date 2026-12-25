@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
+import { linkEvent } from "../packages/contracts/links";
 import type { WorkInput } from "../packages/contracts/work";
 import { overview } from "./fixtures/agents";
 import { moreAbout, notSorted, openRow, pane, row, rows, title, waits } from "./fixtures/inbox";
@@ -44,7 +45,7 @@ async function reason(page: Page) {
 const changed = "This has changed since you read it, so nothing was saved.";
 /** The bar, with what came of the last answer and its Undo (B166), and what it says. */
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
-const said = (page: Page) => bar(page).locator(".answer > span");
+const said = (page: Page) => bar(page).locator(".answer-text");
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/triage-${name}.png`, fullPage: true });
 /** Nothing scrolls sideways, not the page and not what is in it. */
@@ -196,7 +197,7 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
     await expect(title(page)).toHaveText(/Hum at 50 Hz/);
   };
   await button(pane(page), "Add to backlog").click();
-  await expect(said(page)).toHaveText("Added. SY-2 is in the backlog.");
+  await expect(said(page)).toHaveText("SY-2 is in the backlog now.");
   await expect(rows(page)).toHaveCount(2);
   // The one that takes its place comes up, and not what was just answered.
   await expect(title(page)).toHaveText(/A second voice/);
@@ -205,7 +206,7 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
 
   await button(pane(page), "Keep for later").click();
   await expect(bar(page)).toContainText(
-    "Kept SY-2 for later. You'll find it under Ideas on the board.",
+    "You kept SY-2 for later. You'll find it under Ideas on the board.",
   );
   await back();
 
@@ -213,7 +214,7 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
   await expect(pane(page)).toContainText("Builder will read this.");
   await button(pane(page), "Won't do").click();
   await expect(bar(page)).toContainText(
-    "SY-2 won't be done. You can still find it in Issues by its number.",
+    "You decided not to do SY-2. You can still find it in Issues by its number.",
   );
   expect(d.sent.at(-1)).toEqual({
     type: "triage",
@@ -231,7 +232,7 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
   await what.fill("supply");
   await shot(page, "merge");
   await button(pane(page), /Quiet the supply/).click();
-  await expect(bar(page)).toContainText("Merged SY-2 into SY-1.");
+  await expect(bar(page)).toContainText("You merged SY-2 into SY-1.");
   await back();
   await expectNeedYou(page, 3);
 });
@@ -248,14 +249,14 @@ test("what the owner dropped, kept and accepted is where Hub says it is (B139)",
     [
       "Hum at 50 Hz",
       "Won't do",
-      "SY-1 won't be done. You can still find it in Issues by its number.",
+      "You decided not to do SY-1. You can still find it in Issues by its number.",
     ],
     [
       "It buzzes",
       "Keep for later",
-      "Kept SY-2 for later. You'll find it under Ideas on the board.",
+      "You kept SY-2 for later. You'll find it under Ideas on the board.",
     ],
-    ["The knob sticks", "Add to backlog", "Added. SY-3 is in the backlog."],
+    ["The knob sticks", "Add to backlog", "SY-3 is in the backlog now."],
   ] as const) {
     await openRow(page, name);
     await button(pane(page), answer).click();
@@ -290,7 +291,7 @@ test("one press does what an agent advised, unless it says something else by the
   await expect(pane(page)).toContainText("Scout suggests merging this into SY-1.");
   await expect(pane(page)).toContainText(same);
   await button(pane(page), "Merge into SY-1").click();
-  await expect(bar(page)).toContainText("Merged SY-2 into SY-1.");
+  await expect(bar(page)).toContainText("You merged SY-2 into SY-1.");
   expect(d.sent).toEqual([{ type: "triage", id: hum, outcome: "merge", into: power }]);
 
   // Another agent says otherwise while the owner reads what the first one said.
@@ -308,7 +309,7 @@ test("one press does what an agent advised, unless it says something else by the
   await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText("Tester suggests adding this to the backlog.");
   await button(pane(page), "Add to backlog").click();
-  await expect(bar(page)).toContainText("Added. SY-3 is in the backlog.");
+  await expect(bar(page)).toContainText("SY-3 is in the backlog now.");
 });
 
 test("what an agent suggests is one of the answers, and another one is how to say no (W26, B139)", async ({
@@ -358,7 +359,7 @@ test("what an agent suggests is one of the answers, and another one is how to sa
   await page.keyboard.type("It still hums at night.");
   await shot(page, "suggested");
   await button(pane(page), "Add to backlog").click();
-  await expect(bar(page)).toContainText("Added. SY-1 is in the backlog.");
+  await expect(bar(page)).toContainText("SY-1 is in the backlog now.");
   const note = "It still hums at night.";
   expect(d.sent).toEqual([{ type: "triage", id: hum, outcome: "accept", note }]);
 });
@@ -468,7 +469,7 @@ test("an answer goes only for what the owner read (B64)", async ({ page }) => {
   await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText("the case glows");
   await button(pane(page), "Add to backlog").click();
-  await expect(bar(page)).toContainText("Added. SY-1 is in the backlog.");
+  await expect(bar(page)).toContainText("SY-1 is in the backlog now.");
   expect(d.item(hum)).toMatchObject({ suggestion: "accepted" });
 });
 
@@ -575,7 +576,7 @@ test("the list works by keyboard, and a key alone answers nothing (B64)", async 
   await expect(button(pane(page), "Add to backlog")).toBeFocused();
   expect(d.sent).toEqual([]);
   await page.keyboard.press("Enter");
-  await expect(bar(page)).toContainText("Added. SY-2 is in the backlog.");
+  await expect(bar(page)).toContainText("SY-2 is in the backlog now.");
   await expect(title(page)).toHaveText(/Hiss at night/);
   // Merged by keyboard alone. Escape closes the box, not the page.
   await rows(page).first().focus();
@@ -603,7 +604,7 @@ test("the list works by keyboard, and a key alone answers nothing (B64)", async 
   await page.keyboard.type("supply");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(bar(page)).toContainText("Merged SY-3 into SY-1.");
+  await expect(bar(page)).toContainText("You merged SY-3 into SY-1.");
   await expect(title(page)).toHaveText(/Buzz at night/);
   // The last one leaves the page with somewhere to be.
   await rows(page).first().focus();
@@ -640,7 +641,7 @@ test("everything fits and can be pressed on a narrow page (B64)", async ({ page 
   await page.keyboard.press("Escape");
   await button(pane(page), "Keep for later").click();
   await expect(bar(page)).toContainText(
-    "Kept SY-2 for later. You'll find it under Ideas on the board.",
+    "You kept SY-2 for later. You'll find it under Ideas on the board.",
   );
   await expect(bar(page)).toBeInViewport();
   await button(bar(page), "Undo").click();
@@ -736,7 +737,7 @@ test("a report that looks like other work can be merged into it, and its require
   await expect(pane(page)).toContainText("<img src=x");
   await expect(pane(page).locator("img")).toHaveCount(0);
   await button(near.first(), "Merge into SY-1").click();
-  await expect(bar(page)).toContainText("Merged SY-3 into SY-1.");
+  await expect(bar(page)).toContainText("You merged SY-3 into SY-1.");
   await expect(bar(page)).toContainText("SY-3 was for SY-R1, and SY-1 isn't linked to it.");
   await button(bar(page), "Link SY-1").click();
   await expect(bar(page)).toContainText("Linked SY-1. It's for SY-R1 now.");
@@ -781,7 +782,7 @@ test("an answer that fails says so, and says it elsewhere once the owner has lef
   // The bar has said it, so the page doesn't as well.
   await expect(line(page)).toHaveText("");
   await button(pane(page), "Won't do").click();
-  await expect(bar(page)).toContainText("SY-1 won't be done.");
+  await expect(bar(page)).toContainText("You decided not to do SY-1.");
 });
 
 test("an item's panel says where it stands, and brings it back (B64)", async ({ page }) => {
@@ -803,7 +804,7 @@ test("an item's panel says where it stands, and brings it back (B64)", async ({ 
   await expect(last).toContainText(/^You kept this for later at .+\.Undo$/);
   await expect(idea).toContainText("Next year");
   await button(last, "Undo").click();
-  await expect(last).toHaveCount(0);
+  await expect(last).toHaveText("Undone. SY-2 isn't sorted yet, as before.");
   await expect(ticket("A strap")).toContainText("Not sorted yet");
   await expect(idea).toContainText("Scout's idea, ");
   await expect(idea).toContainText("Nobody has sorted this yet. You can also decide yourself.");
@@ -836,10 +837,10 @@ test("a proposed requirement is read and answered on the Inbox like the rest (B6
   await expect(pane(page)).toContainText("Three reports are about it.");
   await button(pane(page), "Approve the requirement").click();
   // What came of it is said in the same place as for the reports, and the next one opens.
-  await expect(said(page)).toContainText("SY-R1 is approved.");
+  await expect(said(page)).toContainText("You approved SY-R1.");
   await expect(title(page)).toHaveText("Hum at 50 Hz");
   await button(pane(page), "Add to backlog").click();
-  await expect(said(page)).toHaveText("Added. SY-1 is in the backlog.");
+  await expect(said(page)).toHaveText("SY-1 is in the backlog now.");
   await expectNeedYou(page, 0);
 });
 
@@ -926,9 +927,10 @@ test("a few can be ticked by key, and what was advised is done for each (B64)", 
   await expect(rows(page)).toHaveText(each([]));
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   await button(bar(page), "Undo all 2").click();
-  await expect(said(page)).toHaveText("Both are waiting for you again.");
+  await expect(said(page)).toHaveText("Undone. Both are waiting for you again.");
   await expect(rows(page)).toHaveText(each([/Hiss at night/, /Pop at night/]));
-  await expect(tick(page, "Hiss at night")).not.toBeChecked();
+  // They are ticked as they were, so another answer to both is one press (B166).
+  for (const name of ["Hiss", "Pop"]) await expect(tick(page, `${name} at night`)).toBeChecked();
   expect(d.item(record).suggestion).toBeUndefined();
 });
 
@@ -1030,7 +1032,7 @@ test("what the owner typed and ticked, and where they were, is there when they c
   await expect(button(many(page), "Won't do (1)")).toBeVisible();
   // Saved, the note has gone out and is no start for the next answer.
   await button(pane(page), "Won't do").click();
-  await expect(bar(page)).toContainText("SY-2 won't be done.");
+  await expect(bar(page)).toContainText("You decided not to do SY-2.");
   expect(d.sent).toEqual([{ type: "triage", id: hiss, outcome: "drop", note: "Not ours" }]);
   await button(bar(page), "Undo").click();
   await expect(title(page)).toHaveText(/Hiss at night/);
@@ -1067,7 +1069,7 @@ test("a reason goes with its own report when several are answered at once (B64)"
   await expect(why(page)).toHaveValue("Twice this week");
   // Taken back they have theirs again, as one taken back by itself does.
   await button(bar(page), "Undo all 2").click();
-  await expect(said(page)).toHaveText("Both are waiting for you again.");
+  await expect(said(page)).toHaveText("Undone. Both are waiting for you again.");
   await rows(page).nth(2).click();
   await expect(title(page)).toHaveText(/Hiss at night/);
   await expect(why(page)).toHaveValue("Not ours");
@@ -1109,7 +1111,7 @@ test("a report that changed since its reason was typed says so when the owner is
   await expect(rows(page)).toHaveCount(2);
   await expect(rows(page).filter({ hasText: again })).toHaveCount(0);
   await button(pane(page), "Won't do").click();
-  await expect(bar(page)).toContainText("SY-1 won't be done.");
+  await expect(bar(page)).toContainText("You decided not to do SY-1.");
   expect(d.sent).toEqual([{ type: "triage", id: hum, outcome: "drop", note: "Not ours, but hot" }]);
 });
 
@@ -1149,7 +1151,7 @@ test("what came of several is there after a look at another page, with Undo all 
   await expect(rows(page)).toHaveText(each([/Pop at night/]));
   await expect(title(page)).toHaveText(/Pop at night/);
   await button(bar(page), "Undo all 2").click();
-  await expect(said(page)).toHaveText("Both are waiting for you again.");
+  await expect(said(page)).toHaveText("Undone. Both are waiting for you again.");
   expect(stands()).toEqual(["open", "open", "open"]);
 
   // Back after it is done, the line still waits for them, until they have seen it.
@@ -1160,13 +1162,13 @@ test("what came of several is there after a look at another page, with Undo all 
   await expect(said(page)).toHaveText("All 3 are marked as won't do.");
   await expect(rows(page)).toHaveText(each([]));
   await button(bar(page), "Undo all 3").click();
-  await expect(said(page)).toHaveText("All 3 are waiting for you again.");
+  await expect(said(page)).toHaveText("Undone. All 3 are waiting for you again.");
   await expect(rows(page)).toHaveCount(8);
   // It stays until the next one, or until they close it.
   await leave(page);
   await back();
   await expect(rows(page)).toHaveCount(8);
-  await expect(said(page)).toHaveText("All 3 are waiting for you again.");
+  await expect(said(page)).toHaveText("Undone. All 3 are waiting for you again.");
   await button(bar(page), "Close this message").click();
   await expect(bar(page)).toHaveCount(0);
 });
@@ -1181,32 +1183,42 @@ test("an earlier answer can be taken back while several are being saved (B64)", 
   several(d);
   await open(page, d);
   await unfold(page);
+  let go = () => {};
+  /** Takes the first one back on its issue, and lets go of what is being saved. */
+  const firstBack = async () => {
+    await page.evaluate(
+      (name) => window.dispatchEvent(new CustomEvent(name, { detail: "SY-1" })),
+      linkEvent,
+    );
+    await button(issue(page).locator(".last-answer"), "Undo").click();
+    await expect(said(page)).toHaveText(["Taking it back…"]);
+    go();
+    await expect.poll(() => d.item(hum).suggestion).toBe("open");
+    await button(issue(page), "Close").click();
+  };
   await expect(title(page)).toHaveText(/Hum at night/);
   await button(pane(page), "Won't do").click();
-  await expect(bar(page)).toContainText("SY-1 won't be done.");
+  await expect(bar(page)).toContainText("You decided not to do SY-1.");
   for (const name of ["Hiss", "Pop"]) await tick(page, `${name} at night`).check();
-  let go = slowly(d);
+  go = slowly(d);
   await button(many(page), "Keep for later (2)").click();
   await expect(many(page)).toContainText("Saving 1 of 2…");
-  await button(bar(page), "Undo").click();
-  go();
-  // Each says what it did, and what can be taken back of the two still can.
-  await expect(said(page)).toHaveText([
-    "Undone. SY-1 is waiting for you again.",
-    "Both are kept for later.",
-  ]);
+  // The bar tells of the last thing the owner did. The one before has its Undo on its issue (B166).
+  await expect(said(page)).toHaveText(["Saving 1 of 2…"]);
+  await firstBack();
+  await expect.poll(() => rest.map((id) => d.item(id).suggestion)).toEqual(["parked", "parked"]);
   await expect(rows(page)).toHaveText(each([/Hum at night/]));
   expect(d.item(hum).suggestion).toBe("open");
-  expect(rest.map((id) => d.item(id).suggestion)).toEqual(["parked", "parked"]);
+  await expect(said(page)).toHaveText(["Both are kept for later."]);
   await button(bar(page), "Undo all 2").click();
-  await expect(said(page)).toHaveText(["Both are waiting for you again."]);
+  await expect(said(page)).toHaveText(["Undone. Both are waiting for you again."]);
   await expect(rows(page)).toHaveCount(8);
 
   // The same when the others are done before it.
   await rows(page).nth(1).click();
   await expect(title(page)).toHaveText(/Hum at night/);
   await button(pane(page), "Won't do").click();
-  await expect(said(page)).toHaveText(/^SY-1 won't be done\./);
+  await expect(said(page)).toHaveText(/^You decided not to do SY-1\./);
   for (const name of ["Hiss", "Pop"]) await tick(page, `${name} at night`).check();
   go = slowly(d);
   await button(many(page), "Keep for later (2)").click();
@@ -1214,19 +1226,18 @@ test("an earlier answer can be taken back while several are being saved (B64)", 
   go();
   go = slowly(d);
   await expect(many(page)).toContainText("Saving 2 of 2…");
-  await button(bar(page), "Undo").click();
   go();
-  await expect(said(page)).toHaveText([
-    "Undone. SY-1 is waiting for you again.",
-    "Both are kept for later.",
-  ]);
+  await expect(said(page)).toHaveText(["Both are kept for later."]);
   // While those go back, no Undo is there that would do nothing.
   go = slowly(d);
   await button(bar(page), "Undo all 2").click();
-  await expect(said(page).last()).toHaveText("Taking them back, 1 of 2…");
+  await expect(said(page)).toHaveText(["Taking them back, 1 of 2…"]);
   await expect(bar(page).getByRole("button", { name: /^Undo/ })).toHaveCount(0);
   go();
-  await expect(said(page)).toHaveText(["Both are waiting for you again."]);
+  await expect(said(page)).toHaveText(["Undone. Both are waiting for you again."]);
+  go = slowly(d);
+  await firstBack();
+  await expect(said(page)).toHaveText(["Undone. SY-1 is waiting for you again."]);
   await expect(rows(page)).toHaveCount(8);
 });
 
@@ -1369,7 +1380,7 @@ for (const width of [1280, 360])
     // Whoever checks the work it went into sees all of it, before they answer.
     await chooseMore(pane(page), "Merge into another issue…");
     await button(pane(page), /Quiet the supply/).click();
-    await expect(bar(page)).toContainText("Merged SY-2 into SY-1.");
+    await expect(bar(page)).toContainText("You merged SY-2 into SY-1.");
     await meanwhile(page, () => d.deliver(power, 1));
     await openRow(page, /^Check/);
     const told = [
@@ -1547,7 +1558,9 @@ test("a parked idea opens from above the epics, and is planned there (B64, B132)
   await idea.click();
   await button(stands, "Add to backlog").click();
   await expect(stands).toHaveCount(0);
-  await expect(issue(page).locator(".last-answer")).toContainText("You added this to the plan at ");
+  await expect(issue(page).locator(".last-answer")).toContainText(
+    "You added this to the backlog at ",
+  );
   expect(d.item(strap).suggestion).toBe("accepted");
 });
 
@@ -1595,7 +1608,7 @@ test("work under a report is told before an answer leaves it stuck (B64)", async
   // It is told and never refused.
   await button(pane(page), "Keep for later").click();
   await expect(bar(page)).toContainText(
-    "Kept SY-1 for later. You'll find it under Ideas on the board. SY-2 is still under SY-1. Move it somewhere else so that agents can work on it.",
+    "You kept SY-1 for later. You'll find it under Ideas on the board. SY-2 is still under SY-1. Move it somewhere else so that agents can work on it.",
   );
 });
 

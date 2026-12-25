@@ -26,6 +26,7 @@ import type { Sends } from "./sends";
 import { type Look, type Unseen, unseenWords, unsettled, unsettledSteps } from "./settle";
 import { takenIn } from "./tiers";
 import { nameOf, titleShown } from "./triagePage";
+import { undoFailed } from "./undoNews";
 
 /*
  * How the owner closes an epic and opens it again (W21, B152). Only they do, and only like this: an
@@ -218,7 +219,7 @@ function whyOpen(p: Project, first: readonly Left[]) {
   ]);
 }
 function closedWords(p: Project, epic: Item, to: LeftTo | undefined, gone: readonly Item[]) {
-  const closed = `Closed ${titled(epic)}.`;
+  const closed = `You closed ${titled(epic)}.`;
   const [one] = gone;
   if (!to || !one) return closed;
   const kinds = kindsOf(
@@ -296,6 +297,10 @@ export async function undoReopen(
     return { action: { type: "edit", id, fields: { ...fieldsOf(item), ...back } } };
   }, stands);
   if (!sent.ok)
-    return stands(sent.project) ? { ...newer(sent.project), text: sent.text } : newer(sent.project);
-  return { ok: true, project: sent.project, text: `${nameOf(sent.project, id)} is closed again.` };
+    return { ...newer(sent.project), ...(stands(sent.project) ? undoFailed(sent) : {}) };
+  return {
+    ok: true,
+    project: sent.project,
+    text: `Undone. ${nameOf(sent.project, id)} is closed again.`,
+  };
 }

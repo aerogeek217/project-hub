@@ -1,7 +1,8 @@
-import { useId, useMemo } from "react";
+import { useId, useMemo, useRef } from "react";
 import type { Project } from "../../packages/contracts";
 import { atTime } from "../../packages/core/dates";
 import { lineFor, useAnswerDesk } from "./Answers";
+import { onlyOnce } from "./answerFocus";
 import { firstClick } from "./press";
 import { Named, Said } from "./Said";
 import { useNow } from "./useNow";
@@ -16,28 +17,57 @@ export function useLastAnswer(project: Project, id: string) {
 /**
  * "You approved this at 11:20", with Undo for as long as that works. After that it says who did what
  * since, with a button for each thing that still works. The bar says the same of the last answer.
+ * Taken back, here or in the bar, it says so in the same place until the owner goes elsewhere: an
+ * older answer, with an Undo of its own, never comes up under the pointer. `waits` is for a page
+ * that shows a check now, where only that is left to say.
  */
-export function LastAnswer({ project, id }: { project: Project; id: string }) {
+export function LastAnswer({
+  project,
+  id,
+  waits = false,
+}: {
+  project: Project;
+  id: string;
+  waits?: boolean;
+}) {
   const answers = useAnswerDesk();
   const line = useLastAnswer(project, id);
   const says = useId();
-  if (!line) return null;
-  const { event, words, at, way } = line;
-  const said = `You ${words} ${atTime(at)}.`;
+  const text = useRef<HTMLParagraphElement>(null);
+  const last = useRef<number>(undefined);
+  if (line && line.event > (last.current ?? 0)) last.current = line.event;
+  const given = { projectId: project.id, event: last.current ?? 0 };
+  const since = last.current && !answers.takes(given) ? answers.since([given]) : undefined;
+  const undone = last.current && (since ? since.back && since.text : "Taking it back…");
+  const box = { className: "last-answer", "data-about": `${project.id}:${id}` };
+  const words = { className: "last-text", tabIndex: -1, ref: text };
+  if (undone)
+    return (
+      <div {...box}>
+        <p {...words}>
+          <Said text={undone} />
+        </p>
+      </div>
+    );
+  if (!line || waits) return null;
+  const { words: did, at, way } = line;
+  function undo() {
+    onlyOnce();
+    answers.takeBack([given], lineFor(project, id));
+    text.current?.focus({ preventScroll: true });
+  }
   return (
-    <div className="last-answer">
-      <p>
+    <div {...box}>
+      <p {...words}>
         <span id={says}>
-          <Said text={said} />
+          <Said text={`You ${did} ${atTime(at)}.`} />
         </span>
         {way.undo ? (
           <button
             type="button"
             className="text-link"
             aria-describedby={says}
-            onClick={firstClick(() =>
-              answers.takeBack([{ projectId: project.id, event }], lineFor(project, id)),
-            )}
+            onClick={firstClick(undo)}
           >
             Undo
           </button>

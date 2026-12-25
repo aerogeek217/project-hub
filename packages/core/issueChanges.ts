@@ -16,8 +16,9 @@ import type { Sends, Sent } from "./sends";
 import { asksFirst, heldBy, stepWhy, type Unseen, unseenWords, unsettledSteps } from "./settle";
 import { takenIn, waitsInTriage } from "./tiers";
 import { ownerTriage, stranded } from "./triage";
-import { answerEntry, nameOf, readOfEntry, titleShown } from "./triagePage";
+import { answerEntry, nameOf, ofAll, readOfEntry, titleShown } from "./triagePage";
 import { eventOf } from "./undo";
+import { undoUnsure } from "./undoNews";
 
 /*
  * What the owner changes about an issue right in its row, for one or for several at once (W21,
@@ -381,7 +382,9 @@ function didWords(p: Project, change: Change, ids: readonly string[], of: number
   const is = ids.length === 1 ? "is" : "are";
   switch (change.to) {
     case "status":
-      return `Moved ${what} to ${display([...names.stages], change.id)}.`;
+      return names.stages.find(({ id }) => id === change.id)?.semantic === "Done"
+        ? `You closed ${what}.`
+        : `Moved ${what} to ${display([...names.stages], change.id)}.`;
     case "priority":
       return change.id === undefined
         ? `${what} ${is === "is" ? "has" : "have"} the priority of the project now.`
@@ -401,9 +404,9 @@ function didWords(p: Project, change: Change, ids: readonly string[], of: number
     case "unhold":
       return `Took ${what} off hold.`;
     case "park":
-      return `Kept ${what} for later.`;
+      return `You kept ${what} for later.`;
     case "drop":
-      return `${what} won't be done.`;
+      return `You decided not to do ${what}.`;
   }
 }
 type Names = Pick<Preferences, "stages" | "priorities">;
@@ -509,7 +512,8 @@ function stillSo(p: Project, { id, change, was }: Changed, now: number) {
   return isThere(item, change, now);
 }
 type Undone =
-  { ok: true; project: Project } | { ok: false; project: Project; why: string; stop?: true };
+  | { ok: true; project: Project }
+  | { ok: false; project: Project; why: string; stop?: true; unsure?: boolean };
 async function undoOne(
   sends: Sends,
   project: Project,
@@ -527,8 +531,11 @@ async function undoOne(
     const to = prefs.stages.find((one) => one.id === statusOf(was));
     if (!to) return newer(project);
     const options = { from: change.id, back: true };
-    const { ok, project: then, text } = await moveIssue(sends, project, id, to, prefs, options);
-    return ok ? { ok, project: then } : { ok, project: then, why: endWords(text) };
+    const moved = await moveIssue(sends, project, id, to, prefs, options);
+    const { ok, project: then, text } = moved;
+    if (ok) return { ok, project: then };
+    const unsure = moved.unsure ? { unsure: true, stop: true as const } : {};
+    return { ok, project: then, why: endWords(text), ...unsure };
   }
   const back = (item: Item): WorkInput | undefined => {
     if (change.to === "hold") return { type: "unhold", id };
@@ -550,11 +557,30 @@ async function undoOne(
     if (one.ok || !same(one.project)) return newer(one.project);
     const { project: then, reason, text } = one;
     const why = (reason && refusalText(then, id, reason, namesOf(prefs))) || text;
-    const stop = reason === "storage" ? { stop: true as const } : {};
-    return { ok: false, project: then, why: endWords(why), ...stop };
+    const unsure = one.unsure !== undefined;
+    const stop = unsure || reason === "storage" ? { stop: true as const } : {};
+    return { ok: false, project: then, why: endWords(why), ...stop, unsure };
   };
   if (gone || !sent.ok) return fail(sent);
   return { ok: true, project: sent.project };
+}
+/** Where things are again that went back together: "Both are back in To do". */
+function backWords(
+  p: Project,
+  back: readonly string[],
+  changed: readonly Changed[],
+  { stages }: Names,
+) {
+  const [id = ""] = back;
+  const one = changed.length === 1;
+  const item = itemIn(p, id);
+  const single = back.length === 1;
+  const at = back.map((one) => itemIn(p, one)).map((now) => now && statusOf(now));
+  const where =
+    item && changed[0]?.change.to === "status" && at.every((one) => one === at[0])
+      ? `back in ${display([...stages], statusOf(item))}`
+      : `as ${single ? "it was" : "they were"} before`;
+  return `${one ? nameOf(p, id) : ofAll(back.length, changed.length)} ${single ? "is" : "are"} ${where}`;
 }
 /** Takes back what was changed, the last one first. What somebody has changed since stays. */
 export async function undoMany(
@@ -566,25 +592,27 @@ export async function undoMany(
   let p = project;
   const left: Left[] = [];
   const back: string[] = [];
+  const { prefs } = context;
   let rest: Changed[] = [];
+  let unsure = false;
   const last = [...changed].reverse();
   for (const [at, one] of last.entries()) {
     const undone = await undoOne(sends, p, one, context);
     p = undone.project;
     if (undone.ok) back.push(one.id);
     else {
-      left.push({ id: one.id, why: undone.why });
+      unsure = !!undone.unsure;
+      if (!unsure) left.push({ id: one.id, why: undone.why });
       if (undone.stop) {
         rest = last.slice(at).reverse();
         break;
       }
     }
   }
-  const [only] = back;
-  const what = back.length === 1 && only ? nameOf(p, only) : `${back.length} ${kindsOf(p, back)}`;
   const text = [
-    ...(back.length ? [`${what} ${back.length === 1 ? "is" : "are"} as before.`] : []),
+    ...(back.length ? [`Undone. ${backWords(p, back, changed, prefs)}.`] : []),
     ...(left.length ? [leftWords(p, left)] : []),
+    ...(unsure ? [undoUnsure] : []),
   ].join(" ");
-  return { ok: !left.length, project: p, text, ...(rest.length ? { rest } : {}) };
+  return { ok: !left.length && !unsure, project: p, text, ...(rest.length ? { rest } : {}) };
 }

@@ -80,7 +80,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 ### Undo
 
-**You can undo every decision** for as long as no agent has acted on it: an approval, a plan, an answer, a requirement, a report, an idea, Done, Won't do or a closed epic. **Undo** is in the bar at the bottom, on every page, until your next decision or until you close the line. It is also on the issue itself, even after you've closed Hub: "You approved this at 11:20 AM." with **Undo** beside it.
+**You can undo every decision** for as long as no agent has acted on it: an approval, a plan, an answer, a requirement, a report, an idea, Done, Won't do or a closed epic. **Undo** is in the bar at the bottom, on every page, until your next decision or until you close the line. It is also on the issue itself, for your earlier decisions too and even after you've closed Hub: "You approved this at 11:20 AM." with **Undo** beside it.
 
 - **Everything goes back,** also what the answer made, such as a bug or follow-ups. The request waits in the Inbox again, with what you had typed.
 - **Agents that could have read your answer are told** that you took it back, and what holds now.

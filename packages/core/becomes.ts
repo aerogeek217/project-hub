@@ -18,6 +18,7 @@ import {
   titleShown,
 } from "./triagePage";
 import { eventOf } from "./undo";
+import { undoFailed } from "./undoNews";
 import { workspace } from "./work";
 
 /*
@@ -39,7 +40,8 @@ export type Becomes =
 /** `event` is the answer it was, for taking that back (B166). */
 export type Made =
   | { ok: true; project: Project; text: string; event?: number | undefined }
-  | { ok: false; project: Project; text: string };
+  /** `unsure` where nobody could say whether it was saved, so the same is worth another try. */
+  | { ok: false; project: Project; text: string; unsure?: true };
 
 const itemsOf = (p: Project) => workspace(p).items;
 const itemOf = (p: Project, id: string) => itemsOf(p).get(id);
@@ -71,8 +73,8 @@ export function becomesWrong(p: Project, id: string, to: Becomes, now: Date) {
 function madeText(p: Project, id: string, to: Becomes, laneName: (lane: string) => string) {
   const name = nameOf(p, id);
   if (to.to === "epic") return `${name} is now an epic under ${laneName(to.lane)}.`;
-  if (to.to === "idea") return `Kept ${name} for later.`;
-  if (to.to === "merge") return `Merged ${name} into ${nameOf(p, to.into)}.`;
+  if (to.to === "idea") return `You kept ${name} for later.`;
+  if (to.to === "merge") return `You merged ${name} into ${nameOf(p, to.into)}.`;
   if (to.to === "drop") return droppedWords(name);
   const epic = to.epic && itemOf(p, to.epic);
   if (epic) return `${name} is now an issue in ${quoted(epic.title, titleShown)}.`;
@@ -234,14 +236,15 @@ export async function moveTo(
   }, stands);
   if (!sent.ok) {
     const again = from !== undefined && stands(sent.project) ? { rest: lane } : {};
-    return { ok: false, project: sent.project, text: sent.text, ...again };
+    const no = from === undefined ? { text: sent.text } : undoFailed(sent);
+    return { ok: false, project: sent.project, ...no, ...again };
   }
   const name = nameOf(sent.project, id);
   const had = from ?? itemOf(seen, id)?.lane;
   const text =
     was === undefined && had !== lane
       ? `${name} is under ${laneName(lane)} already.`
-      : `Moved ${name} ${from === undefined ? "" : "back "}to ${laneName(lane)}.${
+      : `${from === undefined ? `Moved ${name} to` : `Undone. ${name} is back under`} ${laneName(lane)}.${
           was === undefined || was === had
             ? ""
             : ` It had been moved to ${laneName(was)} since you read it.`

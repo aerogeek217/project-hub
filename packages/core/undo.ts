@@ -4,7 +4,7 @@ import { type Item, orderMost, type WorkEvent } from "../contracts/work";
 import { blockedBy } from "./blockers";
 import { itemKeys } from "./keys";
 import { isPlan, planChoice } from "./plans";
-import { isSpot, quoted, requests, whoDid } from "./requests";
+import { isSpot, quoted, type Request, requests, whoDid } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import { perProject } from "./tiers";
 import { orderKept, reserved, reservedBy, sharing, workspace } from "./work";
@@ -239,6 +239,9 @@ export function endedBy(
         ? `${whoDid(e) === "You" ? "You've taken" : `${whoDid(e)} has taken`} the same files for ${name(id)} since.`
         : `${didWords(p, e, name(id))}${name(id) === it || !how ? "" : `, ${how}`}.`,
     ...madeBy(e),
+    ...(e.work?.type === "claim" || e.work?.type === "progress"
+      ? { by: tookIt(now.get(id), e) }
+      : {}),
     on: id,
   });
   const plain = (e: Entry, what: string): Ended => ({
@@ -371,6 +374,18 @@ const needName = (p: Project, { id, title }: Requirement) => {
   return view ? requirementKey(p, view) : quoted(title, 60);
 };
 const begun = (i: Item | undefined) => i?.stage === "Doing" || i?.stage === "Review";
+/** What became of work that `who` took, as it is now and not as it was when they began. */
+function takenWords(item: Item | undefined, who: string, it: string) {
+  if (item?.stage === "Done") return `${who} has already finished ${it}`;
+  if (item?.stage === "Review") return `${who} has handed ${it} in since`;
+  if (item?.stage === "To do") return `${who} started on ${it} and gave it back since`;
+  return `${who} has already started on ${it}`;
+}
+/** Who that is by now: somebody else can have it, after the one who took it first gave it back. */
+const tookIt = (item: Item | undefined, e: Pick<Entry, "actor" | "agent">) =>
+  item?.stage === "Doing" && item.worker?.kind === "Agent"
+    ? whoDid({ actor: "Agent", agent: item.worker.name })
+    : whoDid(e);
 /** "Builder has already started on this", without the full stop. */
 function didWords(p: Project, { work, actor, agent }: Entry, it: string) {
   const who = whoDid({ actor, agent });
@@ -381,11 +396,12 @@ function didWords(p: Project, { work, actor, agent }: Entry, it: string) {
     case "create":
       return `${has} added ${it} since`;
     case "claim":
-      return `${has} already started on ${it}`;
-    case "progress":
-      return `${has} already worked on ${it}`;
+    case "progress": {
+      const now = workspace(p).items.get(item.id);
+      return takenWords(now, tookIt(now, { actor, agent }), it);
+    }
     case "review":
-      return it === "this" ? `${has} sent a newer version since` : `${has} already finished ${it}`;
+      return it === "this" ? `${has} handed this in since` : `${has} already finished ${it}`;
     case "ask":
       if (raise?.decide?.plan)
         return `${has} sent a newer plan${it === "this" ? "" : ` for ${it}`} since`;
@@ -422,9 +438,10 @@ function begunBy(p: Project, item: Item, work: ItemWork) {
 
 /**
  * What an answer said, as it follows "You": "approved this". Undefined for what isn't an answer,
- * which has no line of its own. `it` is what the work is called there.
+ * which has no line of its own. `it` is what the work is called there. An `agent` may know no
+ * titles, and has other words for the backlog.
  */
-function gaveWords(p: Project, work: WorkEvent, it = "this"): string | undefined {
+function gaveWords(p: Project, work: WorkEvent, it: string, agent = false): string | undefined {
   if (work.type === "requirement") return needWords(work, it);
   if (work.type === "snooze") return `put ${it} off`;
   if (!onItem(work)) return undefined;
@@ -434,18 +451,20 @@ function gaveWords(p: Project, work: WorkEvent, it = "this"): string | undefined
   const spot = !!r && isSpot(r);
   switch (work.type) {
     case "answer":
-      if (said?.outcome === "dismissed") return `dismissed the question about ${it}`;
-      if (r && isPlan(r))
+      if (r && isPlan(r) && said?.outcome !== "dismissed")
         return said?.choice === planChoice.go
           ? `approved the plan for ${it}`
           : `sent back the plan for ${it}`;
-      return said?.outcome === "answered" ? `answered the question about ${it}` : `approved ${it}`;
+      if (said?.outcome === "dismissed") return `dismissed ${askedWords(r, it, agent)}`;
+      return said?.outcome === "answered"
+        ? `answered ${askedWords(r, it, agent)}`
+        : `approved ${it}`;
     case "close":
       return spot ? `said ${it} looks good` : r ? `approved ${it}` : `closed ${it}`;
     case "return":
       return `sent ${it} back`;
     case "accept":
-      return `added ${it} to the plan`;
+      return plannedWords(it, item, agent);
     case "dismiss":
       return `decided not to do ${it}`;
     case "triage": {
@@ -458,7 +477,7 @@ function gaveWords(p: Project, work: WorkEvent, it = "this"): string | undefined
       if (outcome === "drop") return `decided not to do ${it}`;
       if (outcome === "back")
         return item.suggestion === "parked" ? `made ${it} an idea again` : `put ${it} back`;
-      return under ? `added ${it} to ${key(under)}` : `added ${it} to the plan`;
+      return under ? `added ${it} to ${key(under)}` : plannedWords(it, item, agent);
     }
     case "edit":
       return item.stage === "Done" ? `closed ${it}` : undefined;
@@ -466,6 +485,16 @@ function gaveWords(p: Project, work: WorkEvent, it = "this"): string | undefined
       return undefined;
   }
 }
+/** What was asked: for the owner in its own words, for an agent by the work it was about. */
+export const askedWords = (r: Request | undefined, it: string, agent = false) =>
+  r?.raise.decide && !isPlan(r) && !agent
+    ? quoted(r.raise.decide.question, 60)
+    : `the ${r && isPlan(r) ? "plan for" : "question about"} ${it}`;
+export const plannedWords = (it: string, { kind, stage }: Item, agent = false) => {
+  if (agent) return `added ${it} to the plan`;
+  if (kind === "Epic") return `made ${it} an epic`;
+  return stage === "To do" ? `added ${it} to the backlog` : `planned ${it}`;
+};
 function needWords({ act, requirement: r }: RequirementWork, it: string) {
   if (act === "verify") return `checked ${it}, and it's met`;
   if (act === "fail") return `checked ${it}, and it isn't met`;
@@ -478,10 +507,16 @@ function needWords({ act, requirement: r }: RequirementWork, it: string) {
  * What an entry of the owner says as an answer, beside what it was about as it stood before that.
  * Undefined for a change that is none, such as new words for a requirement.
  */
-function answered(p: Project, work: WorkEvent, had: Item | Requirement | undefined, it = "this") {
+function answered(
+  p: Project,
+  work: WorkEvent,
+  had: Item | Requirement | undefined,
+  it = "this",
+  agent = false,
+) {
   if (work.type !== "requirement") {
     const over = work.type === "edit" && had && "stage" in had && had.stage === "Done";
-    return over ? undefined : gaveWords(p, work, it);
+    return over ? undefined : gaveWords(p, work, it, agent);
   }
   const { requirement: r, act } = work;
   const was = had && "state" in had ? had : undefined;
@@ -520,11 +555,11 @@ export function lastAnswerOn(p: Project, id: string) {
 }
 
 /** What an answer said, as it follows "You", with what it was about called `it`. */
-export function answerWords(p: Project, answer: Answer, it: string) {
+export function answerWords(p: Project, answer: Answer, it: string, agent = false) {
   const work = answer.entries.at(-1)?.work;
   const thing = work && thingOf(work);
   const had = thing && (answer.items.get(thing.id) ?? answer.records.get(thing.id));
-  return work && thing && answered(p, work, had, it);
+  return work && thing && answered(p, work, had, it, agent);
 }
 
 /** The order of the backlog with each of these back at its place, or undefined when it's right as it is. */
@@ -589,7 +624,7 @@ export function undoEntries(p: Project, answer: Answer, revision: number): WorkE
 export type TookBack = {
   /** What the answer was about, first the one that names it. */
   ids: string[];
-  /** What the answer said of a thing by that name, as it follows who gave it: "approved PS-4". */
+  /** What the answer said of a thing by that name, for an agent, as it follows who gave it: "approved PS-4". */
   words: (it: string) => string;
   /** It was only a comment, which changed nothing on what it was about. */
   wrote?: true;
@@ -625,7 +660,7 @@ export function tookBack(p: Project, { work: by, revision: at }: Entry): TookBac
   }
   return {
     ids: [...new Set([main.id, ...things.map(({ id }) => id)])],
-    words: (it) => answered(p, main.work, main.had, it) ?? `changed ${it}`,
+    words: (it) => answered(p, main.work, main.had, it, true) ?? `changed ${it}`,
     ...(main.work.type === "comment" ? { wrote: true } : {}),
   };
 }

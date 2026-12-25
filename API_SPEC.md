@@ -80,7 +80,7 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 | `cite` | `add` and `remove` links to requirements. An agent can only add |
 | `propose` | An agent's: `fields`, `why` and `of` |
 | `session` | Owner: `start` (`objectives`, `coordinator` or null, `timeZone`, `length` as `minutes` or `until`, and with an agent as coordinator `package`: a `level` and the IDs of its `items`), `pause`, `resume`, `extend` (`was` and the new `end`) or `finish`. The requestId becomes the session's ID (ADR 0051) |
-| `undo` | Owner: takes back an answer whole. `event` is the revision of any entry of it. When an agent or the owner has gone on from it, it is `invalid` with who did what, and nothing changes (ADR 0082) |
+| `undo` | Owner: takes back an answer whole. `event` is the revision of any entry of it. When an agent or the owner has gone on from it, it is `invalid` with who did what, and nothing changes. For an answer to a note the reply has `note`: `back` when its file is where it was, or `left` (ADR 0082) |
 | `ownerCheck` | Owner: `on` or off |
 | `level` | Owner: `level`, or null to follow the one above, for the project or the area in `capability`. For the project also `coordinator`: the one agent that closes what others finish, by name, or null for that of the other projects |
 | `requirement` | Owner: writes one from `fields`, with `from` the note or entry it was made from, which that settles. With `id` it changes fields or the `state`, and `same` says that only the wording changed |

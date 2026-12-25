@@ -101,7 +101,7 @@ test("Keep for later gives an idea another month, decides nothing and tells no a
   const kept = await become(writer(d), d.p, id, { to: "idea" }, (one) => one);
   expect(kept).toMatchObject({
     ok: true,
-    text: "Kept SY-1 for later. Hub brings it up again in a month.",
+    text: "You kept SY-1 for later. Hub brings it up again in a month.",
   });
   // There is nothing to take back, and an Undo would take back what they had said before.
   expect(kept.ok && kept.event).toBeUndefined();

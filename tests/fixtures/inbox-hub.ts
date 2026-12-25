@@ -200,7 +200,8 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
         // As main does: a note that was made an issue waits again once that is taken back.
         if (result?.ok && cmd.action.type === "undo")
           for (const [id, { note, event }] of answered)
-            if (note.projectId === cmd.projectId && event === cmd.action.event) noteBack(id);
+            if (note.projectId === cmd.projectId && event === cmd.action.event && noteBack(id))
+              return { ...result, note: "back" as const };
         return result;
       },
       discuss: (cmd: unknown) => discuss(cmd),

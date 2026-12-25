@@ -42,7 +42,8 @@ import {
   triageWords,
   type WaitsFor,
 } from "./triage";
-import { eventOf } from "./undo";
+import { eventOf, plannedWords } from "./undo";
+import { asBefore, type HowMany } from "./undoNews";
 import { workspace } from "./work";
 
 /*
@@ -944,20 +945,31 @@ export async function backEntry(
   if (sent.ok || !sent.changed) return sent;
   return { ...sent, text: newerWords(nameOf(sent.project, id)) };
 }
-/** What is said once several answers were taken back, with why the others weren't. */
-export const undoneWords = (back: number, of: number, left: readonly string[]) =>
-  [`${ofAll(back, of)} waiting for you again.`, ...some(left, "aren't.")].join(" ");
-/** The start of a sentence about these: "Both are", "All 3 are", "2 of 3 are" or "None of them is". */
-function ofAll(n: number, of: number) {
+/**
+ * What is said once several things went back together: "Undone. Both are back in To do." `back` is
+ * how each of them stands now, and `left` why others don't.
+ */
+export function undoneWords(back: readonly HowMany[], of: number, left: readonly string[]) {
+  const [first, ...rest] = back;
+  const same = first && rest.every(({ many }) => many === first.many) ? first : asBefore;
+  const words = first
+    ? [`Undone. ${ofAll(back.length, of)} ${rest.length ? same.many : same.one}.`]
+    : [`${of === 2 ? "Neither of them" : "None of them"} could be undone.`];
+  return [...words, ...some(left, "stay as they are.")].join(" ");
+}
+/** The start of a sentence about several: "Both", "All 3" or "2 of 3". */
+export const ofAll = (n: number, of: number) =>
+  n < of ? `${n} of ${of}` : n === 2 ? "Both" : `All ${n}`;
+/** The same with its verb: "Both are", "1 of 3 is" or "None of them is". */
+function areAll(n: number, of: number) {
   if (!n) return of === 1 ? "It isn't" : "None of them is";
-  if (n < of) return `${n} of ${of} ${n === 1 ? "is" : "are"}`;
-  return n === 1 ? "It's" : `${n === 2 ? "Both" : `All ${n}`} are`;
+  return of === 1 ? "It's" : `${ofAll(n, of)} ${n === 1 ? "is" : "are"}`;
 }
 /** How the owner still gets to what was dropped, and to what is kept for later. */
 export const droppedAt = "You can still find it in Issues by its number.";
 export const keptAt = "You'll find it under Ideas on the board.";
 /** What became of one that won't be done. */
-export const droppedWords = (name: string) => `${name} won't be done. ${droppedAt}`;
+export const droppedWords = (name: string) => `You decided not to do ${name}. ${droppedAt}`;
 /** Whether the backlog shows some work, as it is or as an answer would leave it. */
 export const inBacklog = (p: Project, item: Item, now = Date.now()) =>
   forNextUp(p, item) &&
@@ -972,15 +984,14 @@ function answeredText(p: Project, id: string, { outcome, into, under, kind }: Tr
     return item?.suggestion === "parked"
       ? `${name} is an idea again. ${keptAt}`
       : `${name} is waiting for you again.`;
-  if (outcome === "merge" && into) return `Merged ${name} into ${nameOf(p, into)}.`;
-  if (outcome === "park") return `Kept ${name} for later. ${keptAt}`;
+  if (outcome === "merge" && into) return `You merged ${name} into ${nameOf(p, into)}.`;
+  if (outcome === "park") return `You kept ${name} for later. ${keptAt}`;
   if (outcome === "drop") return droppedWords(name);
   if (kind === "Epic")
-    return `Added. ${name} is an epic now${under ? `, under ${nameOf(p, under)}` : ""}.`;
+    return `${name} is an epic now${under ? `, under ${nameOf(p, under)}` : ""}.`;
   const above = under ?? item?.parent;
-  if (above) return `Added. ${name} is under ${nameOf(p, above)} now.`;
-  if (item?.stage !== "To do") return `Added ${name} to the plan.`;
-  return `Added. ${name} is ${inBacklog(p, item) ? "in the backlog" : "planned now"}.`;
+  if (above) return `${name} is under ${nameOf(p, above)} now.`;
+  return `${name} is ${item && inBacklog(p, item) ? "in the backlog" : "planned"} now.`;
 }
 function stuckAfter(
   p: Project,
@@ -1077,6 +1088,8 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
       const view = requirements(p).get(into.id);
       return `${who} made this ${view ? `requirement ${requirementKey(p, view)}` : "a requirement"}`;
     }
+    const own = by || under ? undefined : items.get(id);
+    if (outcome === "accept" && own) return `You ${plannedWords("this", own)}`;
     if (outcome === "accept")
       return `${who} added this to ${under ? nameOf(p, under) : "the plan"}${turned}`;
     const at = landed(id, items);
@@ -1346,7 +1359,7 @@ export async function answerMany(
     step(row, sent);
   }
   const text = [
-    `${ofAll(saved.length, picks.length)} ${manyWords[what].done}.`,
+    `${areAll(saved.length, picks.length)} ${manyWords[what].done}.`,
     ...ownByMany(away, away.length === 1 ? "It also covers" : "They also cover"),
     ...some(left, "weren't."),
     ...some(after, "left something waiting."),

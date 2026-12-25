@@ -585,7 +585,7 @@ test("a move writes what the status in the panel writes, and can be taken back (
     from: "Doing",
     back: true,
   });
-  expect(back.text).toBe("Moved SY-3 back to To do.");
+  expect(back.text).toBe("Undone. SY-3 is back in To do.");
   expect(back.undo).toBeUndefined();
   // What the store refuses stays where it is, and says why.
   const stuck = await moveIssue(writes(d), d.p, jack, stage("Doing"), prefs, { from: "To do" });
@@ -659,7 +659,8 @@ test("nobody waits on what the owner put in Review, so it moves like anything el
       d.change(id, { stage: "Review" }, -20);
       expect(waitsForCheck(d.p, d.item(id))).toBe(false);
       const moved = await moveIssue(writes(d), d.p, id, stage(to), prefs, { from: "Review" });
-      expect(moved).toMatchObject({ ok: true, text: `Moved SY-1 to ${to}.` });
+      const said = to === "Done" ? "You closed SY-1." : `Moved SY-1 to ${to}.`;
+      expect(moved).toMatchObject({ ok: true, text: said });
       expect(d.item(id).stage).toBe(to);
       // Done is an answer to it, which goes back as any other does (B166).
       if (to === "Done") {
@@ -671,7 +672,7 @@ test("nobody waits on what the owner put in Review, so it moves like anything el
         const back = { from: to, back: true };
         expect(await moveIssue(writes(d), d.p, id, stage("Review"), prefs, back)).toMatchObject({
           ok: true,
-          text: "Moved SY-1 back to Review.",
+          text: "Undone. SY-1 is back in Review.",
         });
       }
       expect(d.item(id).stage).toBe("Review");
@@ -739,7 +740,7 @@ test("what the owner put in Review goes back, unless somebody sent it since (B13
       moveIssue(writes(d), d.p, id, stage(from), prefs, { from: "Review", back: true });
     const moved = await moveIssue(writes(d), d.p, id, stage("Review"), prefs, { from });
     expect(moved).toMatchObject({ ok: true, undo: from });
-    expect(await back()).toMatchObject({ ok: true, text: `Moved SY-1 back to ${from}.` });
+    expect(await back()).toMatchObject({ ok: true, text: `Undone. SY-1 is back in ${from}.` });
     expect(d.item(id).stage).toBe(from);
     await moveIssue(writes(d), d.p, id, stage("Review"), prefs, { from });
     d.deliver(id, -1);

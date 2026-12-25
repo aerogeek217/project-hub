@@ -196,12 +196,13 @@ export function LooseIdea(props: Props) {
     const line = { id, projectId: "", open: { idea: id, label: "Open" } };
     const name = quoted(idea.title, 60);
     work?.done?.();
-    const undo = async () => {
-      answers.say({ ...line, text: "Taking it back…", busy: true });
-      const back = await plan({ type: "back", ideaId: id });
-      answers.say({ ...line, text: back.ok ? `${name} is an idea again.` : back.text });
-    };
-    answers.say({ ...line, text: `${name} won't be done.`, undo: () => void undo() });
+    const undo = () =>
+      answers.goBack(line, async () => {
+        const back = await plan({ type: "back", ideaId: id });
+        if (back.ok) return { ok: true, text: `Undone. ${name} is an idea again.` };
+        return { ok: false, text: back.text, again: true };
+      });
+    answers.say({ ...line, text: `You decided not to do ${name}.`, undo });
   }
 
   /** Puts it in a project, where it becomes what the owner chose, and goes on there with them. */

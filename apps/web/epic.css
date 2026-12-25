@@ -102,7 +102,6 @@
 .epic-several .epic-x{margin-left:auto}
 .epic-page:has(>.epic-several)>.epic-body{padding-bottom:calc(32px + var(--answers,0px))}
 main:has(.epic-several){padding-bottom:0!important}
-body:has(.epic-several) .answers{bottom:71px}
 html:has(.epic-several){scroll-padding-bottom:71px}
 html:has(.epic-several):has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 92px)}
 .epic-add-open{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:0 20px;border-bottom:1px solid #eaeeeb;font-size:14px;font-weight:500;text-align:left;color:#14513f}

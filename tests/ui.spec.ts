@@ -3081,7 +3081,7 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await page.keyboard.press("d");
   await page.keyboard.type("Add a test");
   await bar(page).getByRole("button", { name: "Send back" }).click();
-  await expect(told("You sent back SY-1.")).toBeVisible();
+  await expect(told("You sent SY-1 back.")).toBeVisible();
 
   // j and k go through the list, and what is open goes with them.
   await openRow(page, "Desk");
@@ -3096,7 +3096,7 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await expect(title(page)).toHaveText("Look at Desk again");
   await expect(pane(page)).toContainText("Order bulbs");
   await page.keyboard.press("e");
-  await expect(told("Hub asks you about “Desk” again in 7 days.")).toBeVisible();
+  await expect(told("You put “Desk” off. Hub asks you about it again in 7 days.")).toBeVisible();
   await expect(row(page, "Order bulbs")).toHaveCount(0);
   expect(
     (await calls())

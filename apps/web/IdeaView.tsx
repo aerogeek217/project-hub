@@ -22,6 +22,7 @@ import {
   whoseWords,
 } from "../../packages/core/triagePage";
 import { useAnswerDesk } from "./Answers";
+import { staysIn } from "./answerFocus";
 import { StopLine, useSeen } from "./asRead";
 import { useBecomingDesk } from "./Becoming";
 import { OwnText, PlainText } from "./Requests";
@@ -91,11 +92,7 @@ export function IdeaView(props: Props) {
   async function go(to: Becomes) {
     const panel = box.current?.closest("aside");
     if (await become(project, item.id, to)) work?.done?.();
-    // The button that was pressed is gone, and the focus stays in the panel.
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body)
-        panel?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
-    });
+    staysIn(panel);
   }
   const touched = drawnAsIdea(item) && !row ? lastTouched(project, item) : undefined;
   const lines = [

@@ -1048,7 +1048,7 @@ test("the owner makes an idea of planned work at every level, and only they plan
       b.act({ type: "accept", id });
       expect(item(), what).toMatchObject({ suggestion: "accepted", lane: "Next" });
       expect(outOfPlan(b.state.p, item())).toBe(false);
-      expect(decidedWords(b.state.p, id)?.words).toBe("You added this to the plan.");
+      expect(decidedWords(b.state.p, id)?.words).toBe("You added this to the backlog.");
       expect(ownersIn(b.state.p, item(), items(b)), what).toBe("accepted");
       // Taken back, that is the idea as well, and never something for triage (B132).
       expect(refusal(() => b.act(call, asCoordinator)).reason, what).toBe("forbidden");

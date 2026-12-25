@@ -116,14 +116,17 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   // The one that somebody has moved on since stays where that put it.
   d.change(started, { parent: null }, 2);
   expect(await taken(moved)).toMatchObject({
-    text: "SY-3 is as before. SY-7 has changed since, so it stays as it is.",
+    text: "Undone. 1 of 2 is as it was before. SY-7 has changed since, so it stays as it is.",
   });
   expect(d.item(knob).parent).toBe(tune);
   expect(d.item(started).parent).toBeNull();
 
   const high = await change([knob, paint], { to: "priority", id: "High" });
   expect(high.text).toBe("Set the priority of 2 issues to High.");
-  expect(await taken(high)).toMatchObject({ ok: true, text: "2 issues are as before." });
+  expect(await taken(high)).toMatchObject({
+    ok: true,
+    text: "Undone. Both are as they were before.",
+  });
   expect(d.item(knob).priority).toBeUndefined();
 
   const given = await change([paint], { to: "who", who: builder });
@@ -135,7 +138,7 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   // Kept for later and back it stands in the epic it was in.
   const had = d.item(paint);
   const kept = await change([paint, knob], { to: "park" });
-  expect(kept.text).toBe("Kept 2 issues for later.");
+  expect(kept.text).toBe("You kept 2 issues for later.");
   expect(d.item(paint)).toMatchObject({ suggestion: "parked", parent: tune });
   expect(kept.changed).toEqual([]);
   expect(await undoEach(d, kept.events)).toEqual([
@@ -145,7 +148,7 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   expect(d.item(paint)).toEqual({ ...had, revision: d.item(paint).revision });
 
   const gone = await change([knob], { to: "drop" });
-  expect(gone.text).toBe("SY-3 won't be done.");
+  expect(gone.text).toBe("You decided not to do SY-3.");
   await undoEach(d, gone.events);
   expect(d.item(knob)).toMatchObject({ parent: tune, stage: "To do" });
 
@@ -186,6 +189,17 @@ test("when Hub can't save any more it stops and says where (B152)", async () => 
   d.down = 0;
   await undoMany(writes(d), d.p, made.changed, context);
   expect(d.item(knob).priority).toBeUndefined();
+  // Undo that gets lost says so of itself, and goes on from there (B166).
+  const to: Change = { to: "status", id: "Doing" };
+  const two = await changeMany(writes(d), d.p, [knob, paint], to, context);
+  d.down = 100;
+  const lost = await undoMany(writes(d), d.p, two.changed, context);
+  expect(lost).toMatchObject({ ok: false, text: "Hub couldn't confirm that your Undo was saved." });
+  expect(lost.rest?.map(({ id }) => id)).toEqual([knob, paint]);
+  d.down = 0;
+  expect(await undoMany(writes(d), d.p, lost.rest ?? [], context)).toMatchObject({
+    ...{ ok: true, text: "Undone. Both are back in To do." },
+  });
 });
 
 test("an epic is closed once the owner says where its open issues go (B152)", async () => {
@@ -229,7 +243,7 @@ test("an epic is closed once the owner says where its open issues go (B152)", as
   const closed = await close({ to: "epic", epic: box });
   expect(closed).toMatchObject({
     ok: true,
-    text: "Closed “Play a tune”. The 4 open issues are in “Print the case” now.",
+    text: "You closed “Play a tune”. The 4 open issues are in “Print the case” now.",
   });
   expect(d.item(tune).stage).toBe("Done");
   expect(whenOf(d.item(tune), prefs.lanes)).not.toBe("Now");
@@ -249,7 +263,7 @@ test("with everything done an epic closes at once, and it can be opened again (B
   const closing = closingOf(d.p, tune, now.getTime());
   expect(closing).toMatchObject({ first: [], stay: [{ id: cited }], unmet: ["SY-R1"] });
   const made = await closeEpic(writes(d), d.p, tune, { to: "none" }, [cited], context);
-  expect(made).toMatchObject({ ok: true, text: "Closed “Play a tune”." });
+  expect(made).toMatchObject({ ok: true, text: "You closed “Play a tune”." });
   expect(titles(d, tune)).toEqual(["Trim it", "Warm it up"]);
 
   const again = await reopenEpic(writes(d), d.p, tune, "Next", { prefs });
@@ -257,6 +271,6 @@ test("with everything done an epic closes at once, and it can be opened again (B
   expect(d.item(tune)).toMatchObject({ stage: "To do", lane: "Next" });
   if (!again.was) throw Error("Nothing to take back");
   const shut = await undoReopen(writes(d), d.p, tune, "Next", again.was, { prefs });
-  expect(shut).toMatchObject({ ok: true, text: "SY-1 is closed again." });
+  expect(shut).toMatchObject({ ok: true, text: "Undone. SY-1 is closed again." });
   expect(d.item(tune)).toMatchObject({ stage: "Done", lane: "Now" });
 });

@@ -229,7 +229,7 @@ const writer = (d: IdeaDesk) =>
 /** Undo, on the newest state of the project. */
 function back(d: IdeaDesk, made: Made) {
   if (!made.ok || made.event === undefined) throw Error(`Nothing to take back: ${made.text}`);
-  return takeBack(writer(d), d.p, made.event, ({ stage }) => stage);
+  return takeBack(writer(d), d.p, made.event, { status: ({ stage }) => stage });
 }
 test("an issue nobody has started goes back to the ideas, and Undo plans it where it was (B153)", async () => {
   const d = new IdeaDesk(now);

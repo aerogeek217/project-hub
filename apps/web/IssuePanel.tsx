@@ -1,5 +1,13 @@
 import { ArrowLeft, Bug, Lightbulb, X } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useReducer, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import { fieldsOf } from "../../packages/core/control";
 import { hasPage } from "../../packages/core/epicPage";
@@ -14,6 +22,7 @@ import { toldOf } from "../../packages/core/undoDesk";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { AsksLine, useAsks } from "./Asks";
+import { lastPressed, staysIn } from "./answerFocus";
 import { forget } from "./DiscussionForm";
 import { Divider } from "./Divider";
 import { FoldsOf } from "./Fold";
@@ -140,7 +149,11 @@ export function IssuePanel({
   const work = !!shown?.work;
   /** Its messages show what of them led here, and take the focus (B150). */
   const talk = !!shown?.talk && !left;
-  useKeepsPlace(panel, turn);
+  const answered = useKeepsPlace(panel, turn);
+  const { turn: answer } = useAnswerDesk();
+  useLayoutEffect(() => {
+    if (answer && lastPressed() === "panel") answered();
+  }, [answer, answered]);
   // What opened the next one, on the way back to it. Else its heading.
   useEffect(() => {
     if (turn === undefined || talk) return;
@@ -211,6 +224,7 @@ export function IssuePanel({
         className="issue-panel"
         aria-label={shown.idea ? "Idea" : shown.item ? "Issue" : "New issue"}
         data-beside={(hasRoom(nav.page) && !over) || undefined}
+        data-about={`${shown.project}:${shown.item}`}
         ref={panel}
       >
         <Keys.Provider value={keys}>
@@ -334,11 +348,7 @@ function Content({
     const at = document.activeElement;
     if (at && at !== document.body && at !== from) return;
     if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
-    if (document.activeElement !== from)
-      body.current
-        ?.closest("aside")
-        ?.querySelector<HTMLElement>("h2")
-        ?.focus({ preventScroll: true });
+    return staysIn(body.current?.closest("aside"));
   }, [busy]);
   if (!project || (shown.item !== undefined && !item))
     return (

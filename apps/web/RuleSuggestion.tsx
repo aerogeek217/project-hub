@@ -16,7 +16,7 @@ import {
 } from "../../packages/core/rulesPage";
 import { ruleWaitId } from "../../packages/core/ruleWaits";
 import { InBar } from "./AnswerForm";
-import { useAnswerDesk } from "./Answers";
+import { useAnswerDesk, type WentBack } from "./Answers";
 import { StopLine, useAsRead } from "./asRead";
 import { forget, keep, useKept } from "./DiscussionForm";
 import { useIsHere } from "./InboxPanes";
@@ -42,20 +42,19 @@ function useAnswered(send: Rules["send"]) {
     };
     // Sent again after no answer came, it is the same write.
     const requestId = crypto.randomUUID();
-    const back = async () => {
-      answers.say({ ...line, text: "Taking it back…", busy: true });
+    // In the Inbox, or on the page of the rules.
+    const rows = [line.id, suggestionRow(one.id)];
+    const back = async (): Promise<WentBack> => {
       const reply = await send({ type: "undo", requestId, answer });
       const { text, again } = undoneAnswer(reply, approve, one);
-      answers.say({ ...line, text, ...(again ? { undo: () => void back() } : {}) });
-      if (!reply.ok) return;
-      if (note) {
+      if (reply.ok && note) {
         keep(`rule-note:${one.id}`, note);
         keep(`rule-note:${one.id}:open`, true);
       }
-      // In the Inbox, or on the page of the rules.
-      answers.reopen([line.id, suggestionRow(one.id)]);
+      if (reply.ok) answers.reopen(rows);
+      return { ok: reply.ok, text, ...(again ? { again: true } : {}) };
     };
-    answers.say({ ...line, text, undo: () => void back() });
+    answers.say({ ...line, text, undo: () => answers.goBack(line, back, rows) });
   };
 }
 /**

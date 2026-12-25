@@ -428,7 +428,7 @@ test("a card goes to another status by dragging it or by its menu, with Undo (H3
   expect(d.item(panel).stage).toBe("Doing");
   expect(d.sent.at(-1)).toMatchObject({ type: "edit", id: panel, fields: { stage: "Doing" } });
   await button(bar(page), "Undo").click();
-  await expect(bar(page)).toContainText("Moved SY-3 back to To do.");
+  await expect(bar(page)).toContainText("Undone. SY-3 is back in To do.");
   await expect(cards(page, "To do")).toContainText(["Draw the panel"]);
   expect(d.item(panel).stage).toBe("To do");
 
@@ -591,7 +591,7 @@ test("what an agent put in Review by hand opens its check, and what the owner pu
   await openIssues(page, "Board");
   await row(page, "Print the case").dragTo(column(page, "Done"));
   await expect(cards(page, "Done")).toHaveText(["Print the case"]);
-  await expect(bar(page)).toContainText("Moved SY-2 to Done.");
+  await expect(bar(page)).toContainText("You closed SY-2.");
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText("Undone. SY-2 is back in Review.");
   await expect(cards(page, "Review")).toContainText(["Print the case"]);
@@ -677,7 +677,7 @@ test("what can't be put back as it was asks first, and offers no Undo (H33, B133
   await row(page, "Order the knobs").dragTo(column(page, "Review"));
   await expect(cards(page, "Review")).toHaveText(["Order the knobs"]);
   await button(bar(page), "Undo").click();
-  await expect(bar(page)).toContainText(/Moved SY-\d+ back to Done\./);
+  await expect(bar(page)).toContainText(/Undone\. SY-\d+ is back in Done\./);
   await expect(cards(page, "Done")).toHaveText(["Order the knobs"]);
   expect(d.item(plain).stage).toBe("Done");
 });

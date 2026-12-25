@@ -124,7 +124,7 @@ test("a lane of the owner's own can be called Done or Ideas, and stays a lane (B
     targetPosition: { x: 60, y: 8 },
   });
   await expect(cards(page, done)).toHaveText(["Count the parts", "Etch the board"]);
-  await expect(bar(page)).toContainText("Closed “Count the parts”.");
+  await expect(bar(page)).toContainText("You closed “Count the parts”.");
   expect(d.item(put)).toMatchObject({ stage: "Done", lane: mine });
 });
 
@@ -201,7 +201,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await close.click();
   await expect(cards(page, done)).toHaveText(["Play a tune", "Etch the board"]);
   await expect(bar(page)).toContainText(
-    "Closed “Play a tune”. The 2 open issues are in “Print the case” now.",
+    "You closed “Play a tune”. The 2 open issues are in “Print the case” now.",
   );
   expect(d.item(play).stage).toBe("Done");
   expect([filter, knob].map((id) => d.item(id).parent)).toEqual([box, box]);
@@ -305,7 +305,7 @@ for (const width of [1280, 390])
     expect(await ask.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
     await button(ask, "Close epic").click();
     await expect(bar(page)).toContainText(
-      "Closed “Play a tune”. The 4 open issues and epics are in “Follow a clock” now.",
+      "You closed “Play a tune”. The 4 open issues and epics are in “Follow a clock” now.",
     );
     expect(d.item(play).stage).toBe("Done");
     expect(d.item(loop)).toMatchObject({ parent: clock, stage: "To do" });

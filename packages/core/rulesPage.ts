@@ -99,11 +99,13 @@ export function howLong(fields: readonly RuleField[]) {
   return `${letters(long)} in ${count(lines.length)} ${lines.length === 1 ? "line" : "lines"}`;
 }
 /** What came of the owner's answer to one, for the line that says it. */
-export function answeredWords(approve: boolean, { isNew }: SuggestionWords, hidden = 0) {
-  if (!approve) return isNew ? "Dropped. Nothing was added." : "The old text stays.";
+export function answeredWords(approve: boolean, { isNew, title }: SuggestionWords, hidden = 0) {
+  const what = quoted(title);
+  if (!approve)
+    return isNew ? `You dropped ${what}. Nothing was added.` : `You kept the old text of ${what}.`;
   const said = isNew
-    ? "Added. Agents find it in their list."
-    : "Changed. Agents get it from now on.";
+    ? `You added ${what}. Agents find it in their list.`
+    : `You approved the change to ${what}. Agents get it from now on.`;
   return hidden ? `${said} ${leftOutSaid(hidden)}` : said;
 }
 /**
@@ -115,7 +117,7 @@ export function undoneAnswer(
   approved: boolean,
   { about, by }: Pick<RuleSuggested, "about" | "by">,
 ): { text: string; again?: true } {
-  const waits = `${by}'s suggestion waits for you again.`;
+  const waits = `${by}'s suggestion is waiting for you again.`;
   if (reply.ok)
     return {
       text: !approved

@@ -731,7 +731,7 @@ test("a spot check is passed from Agents (B63, B131)", async ({ page }) => {
   await button(pane(page), "Looks good").click();
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 looks good to you. It stays closed.");
+  await expect(bar(page)).toContainText("You said SY-1 looks good. It stays closed.");
   expect(d.sent).toEqual([{ type: "close", id: trim.id, request: trim.spot }]);
   await expect(title(page)).toHaveText(/Tune the filter$/);
   // What they checked is no more among what they didn't.
@@ -760,10 +760,10 @@ test("a spot check is failed with a bug, and none is lost when an agent is faste
   // The answer never gets there. The bar leads back to the check, with the words still in it.
   d.down = 1;
   await button(pane(page), "Send back").click();
-  await expect(bar(page)).toContainText("You sent back SY-1. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("You sent SY-1 back. Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText(
-    "Hub can't tell whether your answer was saved. It's still here, so try again.",
+    "Hub couldn't confirm that your answer was saved. It's still here, so try again.",
   );
   await goTo(page, "Issues");
   await button(bar(page), "Open").click();
@@ -772,7 +772,9 @@ test("a spot check is failed with a bug, and none is lost when an agent is faste
   await expect(pane(page)).toContainText(says);
   await expect(wrong).toHaveValue("It drifts when warm");
   await button(bar(page), "Try again").click();
-  await expect(bar(page)).toContainText("SY-1 is back with Builder, with bug SY-3.");
+  await expect(bar(page)).toContainText(
+    "You sent SY-1 back. It's back with Builder, with bug SY-3.",
+  );
   expect(d.sent).toMatchObject([
     { type: "return", id: trim.id, request: trim.spot, note: "It drifts when warm" },
   ]);
@@ -825,7 +827,9 @@ test("a spot check of one piece leads to the check of its whole requirement, and
   await openRow(page, "Stay in tune");
   await expect(title(page)).toHaveText("Stay in tune");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-2 is back with Builder, with bug SY-3.");
+  await expect(bar(page)).toContainText(
+    "You sent SY-2 back. It's back with Builder, with bug SY-3.",
+  );
   await expect(pane(page)).toContainText("SY-R1 also needs SY-2, which isn't done yet.");
   expect(d.sent).toMatchObject([{ type: "return", request: trim.spot }]);
 });
@@ -858,7 +862,7 @@ test("a spot check that is left alone goes by itself, and can still be answered 
   await button(item, "Looks good").click();
   await expect(bar(page)).toContainText("You said SY-1 looks good.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 looks good to you. It stays closed.");
+  await expect(bar(page)).toContainText("You said SY-1 looks good. It stays closed.");
   await expect(item).toContainText("you approved it");
 });
 
@@ -881,7 +885,7 @@ test("the spot check in front of the owner stays past its two weeks, picked or n
   await button(pane(page), "Looks good").click();
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 looks good to you. It stays closed.");
+  await expect(bar(page)).toContainText("You said SY-1 looks good. It stays closed.");
   await expect(title(page)).toHaveText(/Tune the filter$/);
   expect(d.sent).toEqual([{ type: "close", id: trim.id, request: trim.spot }]);
   // The last one stays as well, for as long as they are here.
@@ -925,7 +929,7 @@ test("a spot check that ended first shows all the owner wrote, wherever they com
   await expect(pane(page).getByLabel("What went wrong")).toHaveValue("It drifts when warm");
   await button(pane(page), "Send back").click();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is back with Third, with bug SY-2.");
+  await expect(bar(page)).toContainText("You sent SY-1 back. It's back with Third, with bug SY-2.");
   await expect(bar(page)).not.toContainText("Your note is kept.");
 });
 
@@ -947,7 +951,7 @@ test("work the owner passed with its whole requirement isn't put before them aga
   await button(pane(page), "Approve and close").click();
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-R1 is met. SY-1 is closed.");
+  await expect(bar(page)).toContainText("You checked SY-R1, and it's met. SY-1 is closed.");
   await expect(looks(page)).toHaveCount(0);
   await overview(page);
   await expect(closed).toHaveCount(0);
@@ -959,7 +963,7 @@ test("work the owner passed with its whole requirement isn't put before them aga
   await expect(item).toContainText("Worth a look");
   await button(item, "Looks good").click();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-2 looks good to you. It stays closed.");
+  await expect(bar(page)).toContainText("You said SY-2 looks good. It stays closed.");
   expect(d.sent.at(-1)).toEqual({ type: "close", id: trim.id, request: trim.spot });
 });
 
@@ -1047,7 +1051,7 @@ test("spot checks work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("d");
   await page.keyboard.type("It clicks");
   await button(pane(page), "Send back").press("Enter");
-  await expect(bar(page)).toContainText("You sent back SY-3.");
+  await expect(bar(page)).toContainText("You sent SY-3 back.");
   await page.clock.runFor(5200);
   await expect(inbox(page)).toContainText("You've answered everything");
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
@@ -1756,7 +1760,7 @@ test("the owner takes it themselves (B63)", async ({ page }) => {
   await accept(page).click();
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is approved and closed.");
+  await expect(bar(page)).toContainText("You approved SY-1. It's closed now.");
   expect(d.sent).toEqual([{ type: "close", id: ids[0], request: sentIn[0] }]);
 
   // The next one goes back, with what has to change and no bug.
@@ -1771,7 +1775,7 @@ test("the owner takes it themselves (B63)", async ({ page }) => {
   await change(page).fill("It clicks when I turn it");
   await shot(page, "coordinator-return");
   await button(pane(page), "Send back").click();
-  await expect(bar(page)).toContainText("You sent back SY-2. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("You sent SY-2 back. Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
   const back = { type: "return", id: ids[1], request: sentIn[1] };
   expect(d.sent.at(-1)).toEqual({ ...back, note: "It clicks when I turn it" });
@@ -1825,7 +1829,7 @@ test("an open bug and a problem reported since are read before the owner accepts
   await expect(accept(page)).not.toHaveAttribute("aria-disabled", "true");
   await accept(page).click();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is approved and closed.");
+  await expect(bar(page)).toContainText("You approved SY-1. It's closed now.");
   await openProject(page);
   await projectIssues(page);
   await expect(button(view(page), /It hums/)).toBeVisible();
@@ -1884,7 +1888,7 @@ test("accepting the last piece leads to its requirement, which still needs a che
   await accept(page).click();
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText(
-    "SY-1 is approved and closed. SY-R1 still needs your check.",
+    "You approved SY-1. It's closed now. SY-R1 still needs your check.",
   );
   await button(bar(page), "Check it").click();
   await expect(view(page).locator("#requirement")).toContainText("Stay in tune");
@@ -1915,7 +1919,7 @@ test("a check that goes to a coordinator while its answer waits leads there with
   await button(pane(page), "Send back to fix…").click();
   await pane(page).getByLabel("What went wrong").fill("It hums at 50 Hz");
   await button(pane(page), "Send back").click();
-  await expect(bar(page)).toContainText("You sent back SY-1. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("You sent SY-1 back. Hub saves this in 5 seconds.");
   await meanwhile(page, again(trim));
   await page.clock.runFor(1000);
   const moved = "again, and this time a coordinator checks it, so your answer wasn't saved.";
@@ -1927,7 +1931,7 @@ test("a check that goes to a coordinator while its answer waits leads there with
   await expect(change(page)).toHaveValue("It hums at 50 Hz");
   await button(pane(page), "Send back").click();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is back with Builder.");
+  await expect(bar(page)).toContainText("You sent SY-1 back. It's back with Builder.");
   expect(d.sent.at(-1)).toMatchObject({ type: "return", id: trim, note: "It hums at 50 Hz" });
 
   // A Pass has nothing to take along, and the pane that is still open says the same.
@@ -1953,7 +1957,7 @@ test("a double click accepts one piece, and opens the form to return one (B63)",
   await accept(page).dblclick();
   await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is approved and closed.");
+  await expect(bar(page)).toContainText("You approved SY-1. It's closed now.");
   // The second press answered nothing, whatever stood under it by then.
   await expect(title(page)).toHaveText("Tune the filter");
   await expect(accept(page)).toBeEnabled();
@@ -1966,7 +1970,7 @@ test("a double click accepts one piece, and opens the form to return one (B63)",
   await change(page).fill("It clicks");
   await button(pane(page), "Send back").dblclick();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-2 is back with Builder.");
+  await expect(bar(page)).toContainText("You sent SY-2 back. It's back with Builder.");
   await expect(title(page)).toHaveText("Fit the jack");
   await expect(sendBack(page)).toBeVisible();
   await page.clock.runFor(6000);
@@ -2035,7 +2039,7 @@ test("work that waits for a coordinator is settled in its panel too (B63)", asyn
   await expect(button(issue(page), "Send back")).toHaveCount(0);
   await button(on, "Approve and close").click();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is approved and closed.");
+  await expect(bar(page)).toContainText("You approved SY-1. It's closed now.");
   expect(d.sent).toEqual([{ type: "close", id: ids[0], request: sentIn[0] }]);
 });
 
@@ -2177,7 +2181,7 @@ for (const width of [1280, 360])
     await page.keyboard.type("Too quiet");
     await fits(page, width, pane(page));
     await button(pane(page), "Send back").press("Enter");
-    await expect(bar(page)).toContainText("You sent back SY-2. Hub saves this in 5 seconds.");
+    await expect(bar(page)).toContainText("You sent SY-2 back. Hub saves this in 5 seconds.");
     await page.clock.runFor(5200);
     expect(d.sent).toEqual([
       { type: "close", id: ids[0], request: sentIn[0] },

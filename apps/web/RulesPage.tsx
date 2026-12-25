@@ -620,7 +620,7 @@ function Pane({
   const scroll = useRef<HTMLDivElement>(null);
   const [bar, setBar] = useState<HTMLElement | null>(null);
   useInSight(scroll);
-  useFoot(scroll);
+  useFoot(scroll, "rules");
   // Nothing here goes into a fold of what isn't needed for the answer.
   const slots = useMemo(() => (bar ? { bar, more: bar } : undefined), [bar]);
   useEffect(() => {

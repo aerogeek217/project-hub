@@ -193,7 +193,7 @@ test("a suggestion with hidden characters shows them by name and saves without t
   await shot(page, "suggestion");
   await press(page, "Approve the change");
   await expect(bar(page)).toContainText(
-    "Changed. Agents get it from now on. One hidden character was left out.",
+    "You approved the change to “Rules for every project”. Agents get it from now on. One hidden character was left out.",
   );
   const now = () => d.rules({ type: "read" }).state?.texts[0];
   expect(JSON.stringify(now()?.text)).toContain("Oil the deck.");
@@ -201,11 +201,11 @@ test("a suggestion with hidden characters shows them by name and saves without t
   // Taken back, the old text counts again and the suggestion is open (B166).
   await bar(page).getByRole("button", { name: "Undo" }).click();
   await expect(bar(page)).toContainText(
-    "Undone. The old text counts again, and Builder's suggestion waits for you again.",
+    "Undone. The old text counts again, and Builder's suggestion is waiting for you again.",
   );
   expect(now()).toMatchObject({ n: 1, text: boatyard });
   await expect(row(page, /^Builder suggests/)).toHaveAttribute("aria-current", "true");
-  await expect(title(page)).toBeFocused();
+  await expect(row(page, /^Builder suggests/)).toBeFocused();
   // Once somebody has gone on from it, it stays, and the line says who.
   await press(page, "Approve the change");
   d.suggests({ of: "shared", version: 3, why: "Shorter.", also: "Be brief." }, "Scout");
@@ -246,7 +246,7 @@ test("the owner edits a suggestion or keeps the old text, with a note (B156)", a
   await press(page, "Add a note");
   await pane(page).getByLabel("Note for Builder (optional)").fill("We have engines.");
   await press(page, "Drop");
-  await expect(bar(page)).toContainText("Dropped. Nothing was added.");
+  await expect(bar(page)).toContainText("You dropped “Oars”. Nothing was added.");
   expect(d.ruleEntries.at(-1)).toMatchObject({ outcome: "kept", note: "We have engines." });
 });
 
@@ -290,10 +290,10 @@ test("a suggestion is answered in the Inbox, and Edit leads to the editor of the
   await press(page, "Cancel");
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await detail.getByRole("button", { name: "Keep the old text" }).click();
-  await expect(bar(page)).toContainText("The old text stays.");
+  await expect(bar(page)).toContainText("You kept the old text of “Rules for every project”.");
   await expect(inbox.getByRole("button", { name: /Builder suggests/ })).toHaveCount(0);
   await bar(page).getByRole("button", { name: "Undo" }).click();
-  await expect(bar(page)).toContainText("Undone. Builder's suggestion waits for you again.");
+  await expect(bar(page)).toContainText("Undone. Builder's suggestion is waiting for you again.");
   await expect(detail.getByRole("heading", { level: 2 })).toHaveText("Rules for every project");
   await detail.getByRole("button", { name: "Keep the old text" }).click();
   await expect(inbox.getByRole("button", { name: /Builder suggests/ })).toHaveCount(0);
@@ -446,7 +446,7 @@ test("a suggestion can't be approved over rules that aren't confirmed, and says 
   await press(page, "Add a note");
   await pane(page).getByLabel("Note for Builder (optional)").fill("Not now.");
   await press(page, "Keep the old text");
-  await expect(bar(page)).toContainText("The old text stays.");
+  await expect(bar(page)).toContainText("You kept the old text of “Rules for every project”.");
   await row(page, /^Scout suggests/).click();
   await warns.getByRole("button", { name: "See what to confirm" }).click();
   await expect(title(page)).toHaveText("Confirm your rules");
@@ -454,7 +454,7 @@ test("a suggestion can't be approved over rules that aren't confirmed, and says 
   await row(page, /^Scout suggests/).click();
   await expect(warns).toHaveCount(0);
   await press(page, "Approve the change");
-  await expect(bar(page)).toContainText("Changed.");
+  await expect(bar(page)).toContainText("You approved the change to ");
 });
 
 test("rules that are missing after a restore are named (B156)", async ({ page }) => {

@@ -323,7 +323,7 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
   await page.screenshot({ path: "test-results/epic-later-begun-1280.png" });
   // What nobody has planned goes to the epic, since the backlog doesn't have it.
   await button(view(page), "Add SY-14 to the epic").click();
-  await expect(bar(page)).toContainText("Added. SY-14 is under SY-2 now.");
+  await expect(bar(page)).toContainText("SY-14 is under SY-2 now.");
   // Another epic in it has a page of its own, and this one is on the way back.
   await button(part(page, "inside"), "Pick a color").click();
   await expect(heading(page)).toHaveText("Pick a color");
@@ -584,6 +584,8 @@ test("several issues change at once, and what doesn't fit is named and stays tic
   await button(bar(page), "Undo").click();
   await expect(issueRow(page, "Smooth the knob").locator(".epic-priority")).toContainText("High");
   expect(d.item(jack).priority).toBeFalsy();
+  // They are ticked again, to do something else with them (B166).
+  await expect(ticked(page)).toContainText("2 ticked");
 
   // How many of them each choice fits is there before the owner makes it.
   for (const name of ["SY-3 Trim the oscillator", "SY-5 Smooth the knob", "SY-6 Wire the jack"])
@@ -610,6 +612,10 @@ test("several issues change at once, and what doesn't fit is named and stays tic
     expect(d.item(id).stage).toBe("To do");
     expect(d.item(id).suggestion).not.toBe("dismissed");
   }
+  await expect(ticked(page)).toContainText("4 ticked");
+  for (const name of ["SY-5 Smooth the knob", "SY-6 Wire the jack"])
+    await boxOf(page, name).uncheck();
+  await boxOf(page, "SY-8 Paint the case in two colors").uncheck();
 
   // A check is never answered for several, and a choice that fits none of them says why.
   const status = await forAll(page, "Status");
@@ -671,6 +677,9 @@ test("X ticks, Shift takes all between, and Escape takes the ticks off first (W6
   await expect(ticked(page)).toHaveCount(0);
   await button(bar(page), "Undo").click();
   for (const id of [knob, jack, pots]) await expect.poll(() => d.item(id).hold).toBeFalsy();
+  await expect(ticked(page)).toContainText("3 ticked");
+  await page.keyboard.press("Escape");
+  await expect(ticked(page)).toHaveCount(0);
 
   // What nobody has sorted can go to another epic with others, and no choice adds it to the backlog.
   await boxOf(page, "SY-11 The knob squeaks when it's cold").check();
@@ -796,7 +805,7 @@ for (const width of [1280, 390])
     await page.screenshot({ path: `test-results/epic-page-close-${width}.png` });
     await button(ask, "Close epic").click();
     await expect(bar(page)).toContainText(
-      "Closed “Play a tune”. The 4 open issues are in “Print the case” now.",
+      "You closed “Play a tune”. The 4 open issues are in “Print the case” now.",
     );
     const again = button(view(page), "Open again");
     await expect(again).toBeFocused();
@@ -829,7 +838,7 @@ test("an epic with everything done closes with one click, and Undo opens it agai
   await openTune(page);
   // A double click doesn't open it again.
   await button(view(page), "Close epic").dblclick();
-  await expect(bar(page)).toContainText("Closed “Play a tune”.");
+  await expect(bar(page)).toContainText("You closed “Play a tune”.");
   await expect(button(view(page), "Open again")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(d.item(tune).stage).toBe("Done");

@@ -39,8 +39,10 @@ import {
 import { itemKeys } from "../../packages/core/keys";
 import { isSpot, quoted, type Request } from "../../packages/core/requests";
 import { bugPictures } from "../../packages/core/triagePage";
+import { AnswerLine } from "./AnswerBar";
 import { More, useSlots } from "./AnswerForm";
-import { AnswerLine, focusPlace, useAnswerDesk } from "./Answers";
+import { useAnswerDesk } from "./Answers";
+import { focusPlace } from "./answerFocus";
 import { askPicture } from "./catalog";
 import { Section } from "./Requests";
 import { Said } from "./Said";

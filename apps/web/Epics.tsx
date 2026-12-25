@@ -47,6 +47,7 @@ import { facts } from "../../packages/core/rollup";
 import type { Sends } from "../../packages/core/sends";
 import { answerEntry, nameOf, readOfEntry, titleShown } from "../../packages/core/triagePage";
 import { givenBy } from "../../packages/core/undoDesk";
+import type { WentBack } from "./Answers";
 import { askedNow } from "./catalog";
 import { Named } from "./Said";
 import { SureDialog } from "./SureDialog";
@@ -92,7 +93,7 @@ export function useEpics({
   talk: DiscussionsWaiting;
   openItem: (p: Project, item: string) => void;
 }): EpicsDesk & { dialog: ReactNode } {
-  const { project, say, waitFor } = desk;
+  const { project, say, waitFor, goBack } = desk;
   const { doing, run, undoing } = useSaving<Doing>(desk);
   const [closing, ask] = useState<{ project: string; id: string }>();
   const [sure, sureOf] = useState<{ text: string; answer: (yes: boolean) => void }>();
@@ -174,7 +175,7 @@ export function useEpics({
     say({
       ...lineOf(made.project, id),
       text: made.text,
-      ...(undo ? { undo: () => void undo() } : {}),
+      ...(undo ? { undo } : {}),
     });
     return made.ok;
   }
@@ -218,16 +219,19 @@ export function useEpics({
     } finally {
       marked(false);
     }
-    const back = (from: Project, changed: Changed[]) => async () => {
+    const back = (from: Project, changed: Changed[]) => async (): Promise<WentBack> => {
       const now = today(from);
-      const text = ids.length === 1 ? `Taking back ${nameOf(now, only)}…` : "Taking it back…";
-      say({ ...line, text, busy: true });
-      const undone = undoMany(sendsFor(now), now, changed, context(now));
-      waitFor(undone.then(({ ok }) => ok));
-      const { project: then, text: said, rest } = await undone;
-      say({ ...line, text: said, ...(rest ? { undo: () => void back(then, rest)() } : {}) });
+      const {
+        ok,
+        project: then,
+        text,
+        rest,
+      } = await undoMany(...([sendsFor(now), now, changed, context(now)] as const));
+      return { ok, text, ...(rest ? { again: back(then, rest) } : {}) };
     };
-    const undo = made.changed.length ? back(made.project, made.changed) : undefined;
+    const undo = made.changed.length
+      ? () => goBack(line, back(made.project, made.changed), ids)
+      : undefined;
     // The way to what has to be settled first, which can be a step in one of them.
     const [stop] = made.left;
     const first = stop && lineOf(made.project, only, stop.at ?? stop.id).open;
@@ -236,7 +240,7 @@ export function useEpics({
       ...line,
       ...(first ? { open: first } : {}),
       text: made.text,
-      ...(undo ? { undo: () => void undo() } : {}),
+      ...(undo ? { undo } : {}),
       ...(made.events.length
         ? { given: made.events.map((event) => ({ projectId: p.id, event })) }
         : {}),

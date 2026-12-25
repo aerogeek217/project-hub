@@ -93,7 +93,7 @@ export function useIssueMoves({
     say({
       ...lineOf(project, id, sent.at),
       text: sent.text,
-      ...(undo ? { undo: () => void undo() } : {}),
+      ...(undo ? { undo } : {}),
       ...(sent.ok && sent.event !== undefined
         ? { given: [{ projectId: project.id, event: sent.event }] }
         : {}),

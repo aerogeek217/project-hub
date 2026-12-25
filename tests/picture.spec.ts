@@ -186,7 +186,7 @@ test("a card goes to another column by its menu, at once and with Undo (W21, B13
   await expect(card(page, "Play a tune")).toContainText("1 of 2 done");
   await button(bar(page), "Undo").click();
   await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
-  await expect(bar(page)).toContainText("Moved SY-1 back to Now.");
+  await expect(bar(page)).toContainText("Undone. SY-1 is back under Now.");
   expect(d.item(play).lane).toBe("Now");
 
   // Escape closes the menu alone.
@@ -210,17 +210,17 @@ test("a card goes to another column by its menu, at once and with Undo (W21, B13
   await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
   await expect(menu).toBeFocused();
   expect(d.item(play).lane).toBe("Now");
-  // Undo that doesn't get through stays, for when it does.
+  // Undo that doesn't get through can be tried again.
   d.down = 0;
   await menu.click();
   await button(view(page), "Move to Later").click();
   await expect(bar(page)).toContainText("Moved SY-1 to Later.");
   d.down = 9;
   await button(bar(page), "Undo").last().click();
-  await expect(bar(page)).not.toContainText(/Moved|Taking back/);
+  await expect(bar(page)).toContainText("Hub couldn't confirm that your Undo was saved.");
   d.down = 0;
-  await button(bar(page), "Undo").last().click();
-  await expect(bar(page)).toContainText("Moved SY-1 back to Now.");
+  await button(bar(page), "Try again").click();
+  await expect(bar(page)).toContainText("Undone. SY-1 is back under Now.");
   expect(d.item(play).lane).toBe("Now");
 });
 
@@ -614,7 +614,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   await expect(what(page)).toContainText("I'd wait a year");
   // It is an answer like the others, said in the bar with its Undo, and isn't there twice.
   await button(what(page), "Keep for later").click();
-  await expect(bar(page)).toContainText(/Kept SY-\d+ for later\./);
+  await expect(bar(page)).toContainText(/You kept SY-\d+ for later\./);
   await expect(panel.locator(".last-answer")).toHaveText(
     /^You kept this for later at \d+:\d\d [AP]M\.Undo$/,
   );
@@ -656,14 +656,14 @@ test("the panel says where an idea came from, and each thing it can become can b
 
   await button(what(page), "Keep for later").click();
   await expect(idea(page, "A second voice")).not.toContainText("Waiting for you");
-  await expect(bar(page)).toContainText(/Kept SY-\d+ for later\./);
+  await expect(bar(page)).toContainText(/You kept SY-\d+ for later\./);
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "A second voice")).toContainText("Waiting for you");
 
   await button(what(page), "Won't do").click();
   await expect(idea(page, "A second voice")).toHaveCount(0);
   await expect(bar(page)).toContainText(
-    /SY-\d+ won't be done\. You can still find it in Issues by its number\./,
+    /You decided not to do SY-\d+\. You can still find it in Issues by its number\./,
   );
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "A second voice")).toBeVisible();

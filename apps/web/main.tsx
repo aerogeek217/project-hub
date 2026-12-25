@@ -4,7 +4,8 @@ import type { Action, PlanningEntry } from "../../packages/contracts/planning";
 import { defaults } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
 import { AgentsPage } from "./AgentsPage";
-import { AnswerBar, Answers, useAnswers } from "./Answers";
+import { AnswerBar } from "./AnswerBar";
+import { Answers, useAnswers } from "./Answers";
 import { type Becoming, BecomingOf, useBecoming } from "./Becoming";
 import { useChatLinks } from "./ChatLinks";
 import { type AgentView, agentViews, ClientAccess, useActivity } from "./ClientAccess";
@@ -83,6 +84,7 @@ import "./levels.css";
 import "./release.css";
 import "./report.css";
 import "./inboxPage.css";
+import "./answers.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
@@ -120,6 +122,7 @@ import {
 import { firstSaved, workflowRow } from "../../packages/core/savedWorkflows";
 import { newsIn, type TalkAsk } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
+import { decides } from "../../packages/core/triage";
 import { nameOf, triageId } from "../../packages/core/triagePage";
 import { takeWork } from "../../packages/core/undoDesk";
 import { workspace } from "../../packages/core/work";
@@ -493,6 +496,11 @@ function App() {
     },
     restart: start,
     sends: (p) => sendsFor(p),
+    sorts: (p, item) => {
+      const standard = { review: prefs.review, now: Date.now() };
+      const there = demo ? [] : activity.there;
+      return (decides(p, item, workspace(p).items, standard, there) ?? "owner") === "owner";
+    },
     now: (p) => ({
       wrote: agentsWrote(
         p,
@@ -520,13 +528,17 @@ function App() {
   }
   /** Puts a removed project back (B145). What to say of it is in the bar too, unless Hub couldn't. */
   async function putBack(id: string, title: string): Promise<PutBack> {
+    const back = await bringBack(id, title);
+    if (back.ok) answers.say({ id: `removed:${id}`, projectId: id, text: back.text });
+    return back;
+  }
+  async function bringBack(id: string, title: string): Promise<PutBack> {
     const reply = await askProjects({ type: "putBack", projectId: id }).catch(() => undefined);
     if (reply?.type !== "back") return { ok: false, text: notBack(title) };
     const p = reply.project;
     const text = backWords(p, reply.also);
     adopt([p, ...latest.current.filter((one) => one.id !== p.id)]);
     cards.made(p, choice);
-    answers.say({ id: `removed:${p.id}`, projectId: p.id, text });
     return { ok: true, text };
   }
   /**
@@ -546,11 +558,12 @@ function App() {
     adopt(latest.current.filter((one) => one.id !== p.id));
     nav.open("portfolio");
     const undo = async () => {
-      const { ok, text } = await putBack(p.id, p.title);
-      if (ok) chosenAgain();
-      else answers.say({ ...line, text, undo: () => void undo() });
+      const { ok, text } = await bringBack(p.id, p.title);
+      if (!ok) return { ok, text, again: true as const };
+      chosenAgain();
+      return { ok, text: `Undone. ${text}` };
     };
-    answers.say({ ...line, text: removedWords(p), undo: () => void undo() });
+    answers.say({ ...line, text: removedWords(p), undo: () => answers.goBack(line, undo) });
   }
   /**
    * One of the owner's writes to the journal of ideas (B65). Agents write there too, so what it
@@ -599,24 +612,16 @@ function App() {
   /** The same for an idea that belongs to no project. */
   function keptFree({ id, title }: { id: string; title: string }) {
     const line = { id, projectId: "", open: { idea: id, label: "Open" } };
-    const undo = async () => {
-      answers.say({ ...line, text: "Taking it back…", busy: true });
-      const { text, again } = await undoFree(plan, journal.current ?? [], id);
-      answers.say({ ...line, text, ...(again ? { undo: () => void undo() } : {}) });
-    };
-    answers.say({ ...line, text: savedFree(title), undo: () => void undo() });
+    const undo = () => answers.goBack(line, () => undoFree(plan, journal.current ?? [], id));
+    answers.say({ ...line, text: savedFree(title), undo });
   }
   /** Says in the bar what was saved, on whichever page the owner is, with Undo for as long as that shows. */
   function reported({ project, id }: SavedReport, kind: ReportKind) {
     put(project);
     const name = nameOf(project, id);
     const line = { id, projectId: project.id, open: { item: id, label: `Open ${name}` } };
-    const undo = async () => {
-      answers.say({ ...line, text: `Taking back ${name}…`, busy: true });
-      const { text, again } = await undoReport(sendsFor(project), id);
-      answers.say({ ...line, text, ...(again ? { undo: () => void undo() } : {}) });
-    };
-    answers.say({ ...line, text: savedAs(project, id, kind), undo: () => void undo() });
+    const undo = () => answers.goBack(line, () => undoReport(sendsFor(project), id));
+    answers.say({ ...line, text: savedAs(project, id, kind), undo });
   }
   /** Opens the issue a link in a chat names, as the palette does. False when nothing has the key (B128). */
   async function openKey(key: string) {
@@ -641,6 +646,7 @@ function App() {
     sendsFor,
     say: answers.say,
     waitFor: answers.waitFor,
+    goBack: answers.goBack,
     lanes: prefs.lanes,
   });
   const moves = useIssueMoves({
@@ -648,6 +654,7 @@ function App() {
     sendsFor,
     say: answers.say,
     waitFor: answers.waitFor,
+    goBack: answers.goBack,
     prefs,
     talk: discussions,
     openAsk,
@@ -657,6 +664,7 @@ function App() {
     sendsFor,
     say: answers.say,
     waitFor: answers.waitFor,
+    goBack: answers.goBack,
     prefs,
     talk: discussions,
     openItem,

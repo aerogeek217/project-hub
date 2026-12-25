@@ -35,6 +35,7 @@ import type { Sends } from "../../packages/core/sends";
 import { nameOf, type TriageRow } from "../../packages/core/triagePage";
 import type { Told } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
+import { useAnswerDesk } from "./Answers";
 import { AsksLine, useAsks } from "./Asks";
 import { useKept } from "./DiscussionForm";
 import { EpicAdd } from "./EpicAdd";
@@ -271,10 +272,21 @@ function Epic({
   }
   const makes = (row: EpicRow, to: Change) =>
     act(row, ["[data-does=more] button", ".pick"], () => change(p, [row.item.id], to));
+  // What was changed together was ticked, and is again once the owner took that back.
+  const { back: undone } = useAnswerDesk();
+  const changed = useRef<readonly string[]>([]);
+  const cameBack = useRef(undone);
+  useEffect(() => {
+    if (!undone || cameBack.current === undone) return;
+    cameBack.current = undone;
+    const again = changed.current.filter((one) => undone.ticks?.includes(one));
+    if (again.length) set([...new Set([...ticked, ...again])]);
+  }, [undone, set, ticked]);
   /** One change to all that is ticked. What it doesn't fit stays ticked. */
   async function changeAll(to: Change) {
     const made = await change(p, ticked, to);
     if (!made) return;
+    changed.current = ticked;
     set([...made.left.map((one) => one.id), ...made.rest]);
     requestAnimationFrame(() => {
       // The bar can be gone with its last tick.

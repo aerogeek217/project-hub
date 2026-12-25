@@ -31,7 +31,7 @@ export function useHeldBack() {
           : undefined;
       const done = name
         ? `Moved ${nameOf(p, id)} to ${name}.`
-        : `${nameOf(p, id)} is approved and closed.`;
+        : `You approved ${nameOf(p, id)}. It's closed now.`;
       const label = name ? anywayWords.status(name) : anywayWords.approve();
       const tell = (held: Held) => {
         const text = heldWords(p, action, held);

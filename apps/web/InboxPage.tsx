@@ -55,12 +55,14 @@ import {
   triageId,
 } from "../../packages/core/triagePage";
 import { givenBy } from "../../packages/core/undoDesk";
+import { undoUnsure } from "../../packages/core/undoNews";
 import { cameWhy, ownersWhy, reviewerNote, whatItIs } from "../../packages/core/whatNext";
 import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
 import { localDay, workspace } from "../../packages/core/work";
 import { Slots } from "./AnswerForm";
-import { aboutOf, focusPlace, useAnswerDesk } from "./Answers";
+import { aboutOf, manyId, useAnswerDesk } from "./Answers";
 import { askedWords, useAsked } from "./AskFirst";
+import { focusPlace, lastPressed } from "./answerFocus";
 import { NewLine, openedAsNew, type Stop, StopLine } from "./asRead";
 import { load } from "./catalog";
 import { forget, noteOf, typedText, useKept } from "./DiscussionForm";
@@ -96,7 +98,7 @@ import { TalkLines } from "./TalkLines";
 import { LeftOutLine } from "./TopBar";
 import { AfterLine, EntryPane, ManyBar, putBack, SettledPane, settle, unsaved } from "./Triage";
 import { age, ago } from "./time";
-import { useFoot } from "./useFoot";
+import { barFollows, useFoot } from "./useFoot";
 import { useHeldBack } from "./useHeldBack";
 import { useInSight } from "./useInSight";
 import { useKeepsPlace } from "./useKeepsPlace";
@@ -403,6 +405,12 @@ export function InboxPage({
   };
   /** Answers on their way, by what the outbox calls them, with the row that Undo opens again. */
   const sent = useRef(new Map<string, { id: string; all: string[]; whole: boolean }>());
+  /**
+   * Whether what is open came up by itself, after an answer. Only then does Undo open what was
+   * answered in its place (B166): what the owner opened, or went on with, stays.
+   */
+  const cameUp = useRef(false);
+  const mayReopen = () => (cameUp.current || !here) && lastPressed() === "page";
   const show = (next: string | undefined, by: "owner" | "agent" = "owner") => {
     late.current = undefined;
     setOpenId(next);
@@ -421,6 +429,7 @@ export function InboxPage({
     const next = follows(here);
     turn({ taken: false });
     show(next && unfoldedAt(next));
+    cameUp.current = true;
     if (!next) setUp(false);
   }, [leaving]);
   useLayoutEffect(() => {
@@ -431,7 +440,7 @@ export function InboxPage({
       const done = whole ? answers.wholeHere(all) : all.some((one) => answers.savedHere(one));
       // Undone, it is open again. A refused one is in the list, and the bar says so. With a
       // picture open the owner looks at that, so then it is only in the list.
-      if (entry || done || document.querySelector("dialog[open]")) continue;
+      if (entry || done || document.querySelector("dialog[open]") || !mayReopen()) continue;
       // An agent can have split or joined the check since, so it asks what it would ask now.
       held.current = undefined;
       show(id);
@@ -471,6 +480,7 @@ export function InboxPage({
     filtered.current = filters;
     if (!here || line.some((one) => one.id === here)) return;
     turned.current = true;
+    cameUp.current = false;
     show(undefined);
     setUp(false);
   });
@@ -500,6 +510,8 @@ export function InboxPage({
   });
   function openRow(next: string) {
     reopens.current = [];
+    cameUp.current = false;
+    if (next !== here) barFollows();
     // Opened again, it shows what the row asks now.
     renew.current = next === here;
     show(next);
@@ -522,6 +534,8 @@ export function InboxPage({
     const group = inGroup(view, next);
     if (group && !unfolded.includes(group.id)) setUnfolded([...unfolded, group.id]);
     reopens.current = [];
+    cameUp.current = false;
+    barFollows();
     // What had the focus goes with what was open. The next key is heard all the same.
     if (right.current?.contains(document.activeElement)) right.current.focus();
     show(unfoldedAt(next));
@@ -531,6 +545,7 @@ export function InboxPage({
   const backTo = useRef<string>(undefined);
   function back() {
     backTo.current = here;
+    cameUp.current = false;
     setUp(false);
   }
   useEffect(() => {
@@ -624,6 +639,8 @@ export function InboxPage({
   }
   const settleCall = (one: string, request: Extract<InboxRequest, { id: string }>) =>
     act(async () => {
+      // It is the last thing they answer, and it has no Undo, so none stands there for one before it.
+      answers.pass();
       if (request.type === "approve") say("Answer in the window that Hub has just opened.");
       const result = await inbox.send(request);
       say(result?.outcome ? said[result.outcome] : unreached);
@@ -646,35 +663,31 @@ export function InboxPage({
           text: `The note is ${key ? `a comment on ${key}` : "an issue"} now. Its file is in the folder “done”.`,
           ...(event === undefined ? {} : { given: [{ projectId, event, row: one }] }),
         });
-      else tell({ ...line, text: noted.dismissed, undo: () => void noteBack(one, note) });
+      else tell({ ...line, text: noted.dismissed, undo: () => noteBack(one, note) });
       finish(one);
       // The next load shows it, if this one doesn't.
       if (done === "accepted") refresh(await load().catch(() => projects));
     });
   /** A note that was dismissed has nothing in a project, so its file is all there is to bring back. */
-  async function noteBack(row: string, note: string) {
-    const line = { id: row, projectId: "" };
-    tell({ ...line, text: "Taking it back…", busy: true });
-    const result = await inbox.note({ type: "back", id: note });
-    const back = result?.outcome === "back";
-    tell({
-      ...line,
-      text: back
-        ? "Undone. The note waits for you again."
+  const noteBack = (row: string, note: string) =>
+    answers.goBack({ id: row, projectId: "" }, async () => {
+      const result = await inbox.note({ type: "back", id: note });
+      const ok = result?.outcome === "back";
+      if (ok) answers.reopen([row]);
+      const text = ok
+        ? "Undone. The note is waiting for you again."
         : result
           ? "Hub couldn't bring the note back. Its file is in the folder “done”."
-          : unreached,
-      ...(result ? {} : { undo: () => void noteBack(row, note) }),
+          : undoUnsure;
+      return { ok, text, ...(result ? {} : { again: true }) };
     });
-    if (back) answers.reopen([row]);
-  }
   const settleWork = (one: string, p: Project, action: WorkInput, done: string) =>
     act(async () => void (await work(one, p, action, done)));
   const snooze = (one: string, p: Project) => {
     const today = localDay(new Date());
     const from =
       p.revisitDate && p.revisitDate > today ? new Date(`${p.revisitDate}T12:00:00`) : new Date();
-    const words = `Hub asks you about ${quoted(p.title)} again in 7 days.`;
+    const words = `You put ${quoted(p.title)} off. Hub asks you about it again in 7 days.`;
     void settleWork(one, p, { type: "snooze", date: localDay(from, 7) }, words);
   };
 
@@ -712,7 +725,7 @@ export function InboxPage({
     const ids = manyCalls(ticked, what).map(({ row }) => row.id);
     if (running || !ids.length) return;
     let done = 0;
-    const id = "triage";
+    const id = manyId;
     const projectId = ticked[0]?.project.id ?? "";
     const step = () => {
       desk.run({ done, of: ids.length });
@@ -755,20 +768,31 @@ export function InboxPage({
   }, [settled, here]);
   // What the owner took back waits for them again, so that opens, where they can answer it another way.
   const cameBack = useRef(answers.back);
+  const ticksBack = useRef<readonly string[]>([]);
   useLayoutEffect(() => {
     if (answers.back && cameBack.current !== answers.back) {
       cameBack.current = answers.back;
-      const { rows: ids } = answers.back;
-      reopens.current = ids;
+      const { rows: ids, ticks: had } = answers.back;
+      reopens.current = mayReopen() ? ids : [];
+      ticksBack.current = had ?? [];
       for (const one of ids) desk.settled.delete(one);
       // Its file is back by now, and Hub looks for that only every few seconds.
       if (ids.some((one) => one.startsWith("drop:"))) void inbox.note({ type: "status" });
       setGone((had) => (ids.some((one) => had.has(one)) ? new Set() : had));
     }
+    // What was answered together was ticked, and is again.
+    const ticked = groupsIn(view)
+      .flatMap((group) => group.entries)
+      .filter((entry) => ticksBack.current.includes(entry.id));
+    if (ticked.length) {
+      ticksBack.current = ticksBack.current.filter((one) => !ticked.some(({ id }) => id === one));
+      desk.tick(ticked, true);
+    }
     const next = reopens.current.find((one) => find(one));
     // With a picture open the owner looks at that, so then it is only in the list.
     if (!next || document.querySelector("dialog[open]")) return;
     reopens.current = [];
+    if (!mayReopen()) return;
     held.current = undefined;
     show(unfoldedAt(next));
     setUp(true);
@@ -1240,7 +1264,7 @@ export function InboxPage({
                 here,
                 p,
                 { type: "return", id: item.id, note: `${changesRequested} ${why}` },
-                `You sent back ${what}.`,
+                `You sent ${what} back.`,
               )
             }
           />
@@ -1296,7 +1320,18 @@ export function InboxPage({
       {list || <h1 className="sr-only">Inbox</h1>}
       {list && !narrow && <Divider side="list" label="Width of the list" />}
       {(!narrow || showsPane) && (
-        <div className="ip-right" tabIndex={-1} ref={right}>
+        <div
+          className="ip-right"
+          tabIndex={-1}
+          ref={right}
+          // They went on with it, so it stays.
+          onPointerDownCapture={() => {
+            cameUp.current = false;
+          }}
+          onInputCapture={() => {
+            cameUp.current = false;
+          }}
+        >
           {showsPane ? (
             <OwnerOpened.Provider value={mine === here}>
               <Pane
@@ -1464,7 +1499,7 @@ function Pane({
   const scroll = useRef<HTMLDivElement>(null);
   useInSight(scroll);
   useKeepsPlace(scroll, nav);
-  useFoot(scroll);
+  useFoot(scroll, "inbox");
   const slots = useMemo(() => (bar && more ? { bar, more } : undefined), [bar, more]);
   useEffect(() => {
     if (slots) drawn();

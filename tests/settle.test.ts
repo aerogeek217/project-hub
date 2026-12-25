@@ -129,7 +129,7 @@ test("what becomes of a step while the epic closes is said, and Undo has all of 
   const made = await closeEpic(sends.asOne(first), d.p, tune, drop, [knob, panel], context);
   expect(made).toMatchObject({
     ok: false,
-    text: "1 of 2 issues won't be done. SY-3 has SY-4 in it, which is with Builder. “Play a tune” stays open.",
+    text: "You decided not to do 1 of 2 issues. SY-3 has SY-4 in it, which is with Builder. “Play a tune” stays open.",
   });
   expect(await undo(d, first)).toMatchObject({ ok: true, text: "Undone. SY-2 is back in To do." });
   const planned = { parent: tune, stage: "To do" };
@@ -174,7 +174,7 @@ test("Undo of a closed epic brings back what an earlier try had put away (B150, 
   expect(ids.map((id) => d.item(id).suggestion)).toEqual(["dismissed", "dismissed"]);
   // "Try again" goes on with the same answer.
   const once = await closeEpic(writes(d).asOne(part), d.p, tune, drop, [], context);
-  expect(once).toMatchObject({ ok: true, text: "Closed “Play a tune”." });
+  expect(once).toMatchObject({ ok: true, text: "You closed “Play a tune”." });
   expect(await undo(d, part)).toMatchObject({
     ok: true,
     text: "Undone. SY-1 is open again. SY-2 and SY-3 are as before too.",
@@ -232,7 +232,7 @@ test("Undo gives back a plan the owner approved, whatever ended it (B63, B152, B
   const said = () => goAhead(d.p, d.item(knob), workspace(d.p).items).state;
   expect(said()).toBe("approved");
   const moved = await moveIssue(writes(d), d.p, knob, stage("Done"), prefs, { from: "To do" });
-  expect(moved).toMatchObject({ ok: true, text: "Moved SY-1 to Done." });
+  expect(moved).toMatchObject({ ok: true, text: "You closed SY-1." });
   expect(await undo(d, moved.ok ? moved.event : undefined)).toMatchObject({
     ok: true,
     text: "Undone. SY-1 is back in To do.",
@@ -276,7 +276,7 @@ test("closing an epic asks about the epics and milestones in it, and closes none
   const made = await closeEpic(sends, d.p, tune, { to: "epic", epic: box }, seen, context);
   expect(made).toMatchObject({
     ok: true,
-    text: "Closed “Play a tune”. The 3 open epics and milestones are in “Print the case” now.",
+    text: "You closed “Play a tune”. The 3 open epics and milestones are in “Print the case” now.",
   });
   for (const id of [loop, show, empty])
     expect(d.item(id)).toMatchObject({ parent: box, stage: "To do" });
@@ -336,7 +336,7 @@ test("a question in the messages keeps an issue from Done, and from nothing else
   const done = { to: "status", id: "Done" } as const;
   d.act({ type: "accept", id: knob }, -1);
   const many = await changeMany(writes(d), d.p, [knob, panel], done, { ...context, talk });
-  expect(many.text).toContain("Moved 1 of 2 issues to Done. SY-1 waits for your answer.");
+  expect(many.text).toContain("You closed 1 of 2 issues. SY-1 waits for your answer.");
   expect(many.left).toEqual([{ id: knob, why: "waits for your answer" }]);
   // Nothing finishes what is done, so it opens again with its question.
   const over = [inTalk(d, panel)];
@@ -358,7 +358,7 @@ test("Hub looks for a question before each of several goes to Done (B150, W26)",
   );
   const done = { to: "status", id: "Done" } as const;
   const many = await changeMany(sends, d.p, ids, done, context);
-  expect(many.text).toContain("Moved 2 of 3 issues to Done. SY-2 waits for your answer.");
+  expect(many.text).toContain("You closed 2 of 3 issues. SY-2 waits for your answer.");
   expect(many.left).toEqual([{ id: panel, why: "waits for your answer" }]);
   expect(ids.map((id) => d.item(id).stage)).toEqual(["Done", "To do", "Done"]);
   // Undo that would close one again stops at it as well.
@@ -471,7 +471,7 @@ test("nothing goes to Done when nobody can say whether a question waits (B150, W
   const sends = writes(d, undefined, never);
   const anyway = { ...context, look: never, anyway: true };
   expect((await changeMany(sends, d.p, [knob, panel], done, anyway)).text).toContain(
-    "Moved 2 issues to Done.",
+    "You closed 2 issues.",
   );
   expect((await closeEpic(sends, d.p, tune, undefined, [], anyway)).ok).toBe(true);
   // Whatever finishes nothing needs no look.
@@ -488,7 +488,7 @@ test("it says how far several got when Hub couldn't look any more (B150, W26)", 
   const done = { to: "status", id: "Done" } as const;
   const many = await changeMany(sends, d.p, ids, done, context);
   expect(many.text).toContain(
-    "Moved 1 of 3 issues to Done. Hub couldn't check whether an agent asked you something about the other 2, so nothing more was changed.",
+    "You closed 1 of 3 issues. Hub couldn't check whether an agent asked you something about the other 2, so nothing more was changed.",
   );
   expect(many).toMatchObject({ rest: ids.slice(1), held: "unread" });
 });

@@ -637,7 +637,7 @@ test("many entries of one project are one row, which unfolds to answer one or se
   await expect(entries).toHaveCount(4);
   await expect(title(page)).toHaveText("Moon drifts");
   await press(page, "Add to backlog");
-  await expect(answers(page)).toContainText("Added");
+  await expect(answers(page)).toContainText("OS-1 is in the backlog now.");
   // With three left they stand by themselves, and the next of them is open.
   await expect(title(page)).toHaveText("Labels overlap");
   await expect(row(page, "Zoom forgets")).toBeVisible();
@@ -815,6 +815,15 @@ test("on a narrow page the list and what is open take turns, and nothing is too 
   await expect(title(page)).toHaveText("Sweep agent");
   await back();
   await expect(row(page, "Which filter")).toHaveCount(0);
+  // They went back to the list, so Undo leaves that and leads to the row it brought back (B166).
+  await answers(page).getByRole("button", { name: "Undo" }).click();
+  await expect(row(page, "Which filter")).toBeFocused();
+  await expect(title(page)).toHaveCount(0);
+  await row(page, "Which filter").click();
+  await expect(pane(page).getByRole("radio", { name: /Low-pass/ })).toBeChecked();
+  // With the next one still open, Undo brings back the one before.
+  await press(page, "Answer");
+  await expect(title(page)).toHaveText("Sweep agent");
   await answers(page).getByRole("button", { name: "Undo" }).click();
   await expect(title(page)).toHaveText("Which filter should the synth start with?");
   // The focus comes a moment after the words, and Escape is heard only where that is.

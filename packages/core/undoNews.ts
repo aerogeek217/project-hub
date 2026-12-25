@@ -6,13 +6,22 @@ import { formatKey, itemNumbers } from "./keys";
 import { isPlan } from "./plans";
 import { isSpot, listed, quoted, requests } from "./requests";
 import { requirementKey, requirements } from "./requirements";
-import { answerWords, asOf, entriesSince, lastAnswerOn, putAwayBy, tookBack } from "./undo";
-import { workspace } from "./work";
+import type { Sent } from "./sends";
+import {
+  answerWords,
+  askedWords,
+  asOf,
+  entriesSince,
+  lastAnswerOn,
+  putAwayBy,
+  tookBack,
+} from "./undo";
+import { revisit, workspace } from "./work";
 
 /*
  * What agents hear of an answer that the owner took back (B166, ADR 0082): what it was and what
  * holds now, in a sentence. It gives nobody a right and names work by its key alone, so any grant
- * may read it. Pure.
+ * may read it. The owner reads how things stand in the same words. Pure.
  */
 
 type Entry = Project["history"][number];
@@ -25,13 +34,30 @@ const nameOf = (p: Project, id: string) =>
   requirements(p).has(id) || itemNumbers(p).has(id)
     ? keyOf(p, id)
     : quoted(workspace(p).items.get(id)?.title ?? "this", 60);
-/** Who reads it: whose answer it is that something waits for, and what they call a status. */
-type Reader = { whose: string; status: (item: Item) => string };
+/**
+ * Who reads it: whose answer it is that something waits for, what they call a status, and whether
+ * an entry in triage waits for them. For the owner that is one that is in the Inbox.
+ */
+type Reader = { whose: string; status: (item: Item) => string; sorts?: (item: Item) => boolean };
 const agents: Reader = { whose: "their", status: ({ stage }) => stage };
-/** How something stands now that the answer about it is gone, as a sentence without its full stop. */
-function holds(p: Project, id: string, it: string, { whose, status }: Reader): string {
-  const is = it === "it" ? "it's" : `${it} is`;
-  const the = (what: string, how: string) => `the ${what}${it === "it" ? "" : ` ${how} ${it}`}`;
+/** How something stands now, as what follows its name, and the same of several of them. */
+type Stands = {
+  one: string;
+  many: string;
+  /** What it is that waits, where that isn't the thing itself: "the plan for". */
+  the?: string;
+  /** What the owner knows that by, such as the question in its own words. */
+  name?: string;
+};
+const both = (
+  one: string,
+  many = one.replace(/^is /, "are ").replace(/^waits /, "wait "),
+): Stands => ({ one, many });
+export const asBefore = both("is as it was before", "are as they were before");
+/** How something stands now that the answer about it is gone. */
+function standsNow(p: Project, id: string, { whose, status, sorts }: Reader): Stands {
+  const owner = whose === "your";
+  const answer = both(`waits for ${whose} answer again`);
   const checks = (on: string) => {
     const [check] = [...requests(p).values()].filter(
       (r) => r.on === on && !r.resolution && !isSpot(r) && r.kind !== "decide",
@@ -39,37 +65,50 @@ function holds(p: Project, id: string, it: string, { whose, status }: Reader): s
     if (!check) return undefined;
     const by = check.for;
     const who = !by ? whose : by.kind === "Agent" ? `${by.name}'s` : "a coordinator's";
-    return `${it} waits for ${who} check again`;
+    return both(`waits for ${who} check again`);
   };
   const need = requirements(p).get(id);
   if (need) {
     const { pending, state } = need.record;
-    if (pending) return `${the("change", "to")} waits for ${whose} answer again`;
-    if (state === "proposed") return `${it} waits for ${whose} answer again`;
-    if (state === "dropped") return `${is} dropped again`;
-    if (state === "deferred") return `${is} kept for later again`;
+    if (pending) return { ...answer, the: "the change to" };
+    if (state === "proposed") return answer;
+    if (state === "dropped") return both("is dropped again");
+    if (state === "deferred") return both("is kept for later again");
     const [check] = need.work.flatMap((on) => checks(on) ?? []);
-    return check ?? `${it} stands as it did before`;
+    return check ?? both("stands as it did before", "stand as they did before");
   }
   const item = workspace(p).items.get(id);
-  if (!item) return `${is} as it was before`;
+  if (!item) return asBefore;
   const asked = [...requests(p).values()].find(
     (r) => r.on === id && !r.resolution && r.kind === "decide",
   );
   if (asked)
-    return isPlan(asked)
-      ? `${the("plan", "for")} waits for ${whose} answer again`
-      : `${the("question", "about")} waits for ${whose} answer again`;
+    return {
+      ...{ ...answer, the: isPlan(asked) ? "the plan for" : "the question about" },
+      ...(owner && !isPlan(asked) ? { name: askedWords(asked, "") } : {}),
+    };
   const check = checks(id);
   if (check) return check;
-  if (item.suggestion === "open")
-    return `${is} ${whose === "your" ? "waiting for you" : "in triage"} again`;
+  if (owner && [...requests(p).values()].some((r) => r.on === id && !r.resolution && isSpot(r)))
+    return both("is worth a look again", "are worth a look again");
+  if (item.suggestion === "open") {
+    if (!owner) return both("is in triage again");
+    return sorts?.(item) === false
+      ? both("isn't sorted yet, as before", "aren't sorted yet, as before")
+      : both("is waiting for you again");
+  }
   if (item.suggestion === "parked")
-    return `${is} ${whose === "your" ? "an idea" : "kept for later"} again`;
-  if (item.suggestion === "dismissed") return `${is} marked as won't do again`;
-  if (item.hold) return `${is} on hold again`;
-  if (item.kind === "Epic" && item.stage !== "Done") return `${is} open again`;
-  return `${is} back in ${status(item)}`;
+    return owner ? both("is an idea again", "are ideas again") : both("is kept for later again");
+  if (item.suggestion === "dismissed") return both("is marked as won't do again");
+  if (item.hold) return both("is on hold again");
+  if (item.kind === "Epic" && item.stage !== "Done") return both("is open again");
+  return both(`is back in ${status(item)}`);
+}
+/** The same as a sentence without its full stop, about something called `it`. */
+function holds(p: Project, id: string, it: string, reader: Reader): string {
+  const { one, the } = standsNow(p, id, reader);
+  if (the) return it === "it" ? `the ${the.split(" ")[1]} ${one}` : `${the} ${it} ${one}`;
+  return it === "it" ? `it ${one}`.replace(/^it is /, "it's ") : `${it} ${one}`;
 }
 /** Until when a project is put off, as the end of a sentence about it. */
 const offUntil = (p: Pick<Project, "revisitDate">) =>
@@ -128,25 +167,67 @@ export function undoHeard(p: Project, entry: Entry) {
   if (id === undefined || back.wrote || !entriesSince(p, id, entry.revision).length)
     return undoSays(p, entry);
   const last = lastAnswerOn(p, id)?.answer;
-  const next = last && last.event > entry.revision && answerWords(p, last, "it");
+  const next = last && last.event > entry.revision && answerWords(p, last, "it", true);
   if (!next) return `${start}. ${isNow(p, id)}${end}`;
   const same = next === back.words("it") ? " again" : "";
   return `${start}, then ${next}${same}. What they said last counts.${end}`;
 }
-/** The same for the owner, who has just done it, in the bar. `status` is what they call one. */
-export function undoneText(p: Project, entry: Entry, status: Reader["status"]) {
+/** What the owner calls a status, and whether what is in triage waits in their Inbox. */
+export type OwnersView = Pick<Reader, "status" | "sorts">;
+/** The day a project was put off to has come, so the Inbox asks the owner about it. */
+const isDue = (p: Project) => revisit([p], new Date()).length > 0;
+const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+/** How the thing that an `undo` entry gave back stands now, for the owner. Undefined for a comment. */
+function givenBack(p: Project, entry: Entry, view: OwnersView) {
+  const { ids: [id] = [], wrote } = tookBack(p, entry) ?? {};
+  if (id === undefined)
+    return isDue(p)
+      ? both("is waiting for you again")
+      : both(`is ${offUntil(p)} again`, "are as they were before");
+  if (wrote) return undefined;
+  if (putAwayBy(p, entry, id)) return both("is put away");
+  return standsNow(p, id, { whose: "your", ...view });
+}
+/** The same for the owner, who has just done it: "Undone.", and how things stand now. */
+export function undoneText(p: Project, entry: Entry, view: OwnersView) {
   const { ids: [id, ...rest] = [], wrote } = tookBack(p, entry) ?? {};
-  if (id === undefined) return `Undone. ${quoted(p.title)} is ${offUntil(p)} again.`;
-  if (wrote) return `Undone. The comment on ${nameOf(p, id)} is gone again.`;
-  const now = putAwayBy(p, entry, id)
-    ? `${nameOf(p, id)} is put away`
-    : holds(p, id, nameOf(p, id), { whose: "your", status });
+  const stands = givenBack(p, entry, view);
+  if (id === undefined || !stands)
+    return wrote && id !== undefined
+      ? `Undone. The comment on ${nameOf(p, id)} is gone again.`
+      : `Undone. ${quoted(p.title)} ${stands?.one}.`;
+  const number = itemNumbers(p);
+  rest.sort((a, b) => (number.get(a) ?? 0) - (number.get(b) ?? 0));
   const names = rest.slice(0, most).map((one) => nameOf(p, one));
   if (rest.length > most) names.push(`${rest.length - most} more`);
-  return `Undone. ${now.charAt(0).toUpperCase()}${now.slice(1)}.${
+  return `Undone. ${capital(whatWaits(stands, nameOf(p, id)))} ${stands.one}.${
     names.length ? ` ${listed(names)} ${rest.length > 1 ? "are" : "is"} as before too.` : ""
   }`;
 }
+/** The same where nothing was written yet, so these stand as they did all along. */
+export function undoneNow(p: Project, ids: readonly string[], view: OwnersView) {
+  const [first, ...rest] = ids.map((id) => ({
+    ...{ id, name: nameOf(p, id) },
+    stands: standsNow(p, id, { whose: "your", ...view }),
+  }));
+  if (!first) return "Undone.";
+  const { stands, name } = first;
+  if (rest.length && rest.every((one) => one.stands.many === stands.many))
+    return `Undone. ${listed([name, ...rest.map((one) => one.name)])} ${stands.many}.`;
+  return `Undone. ${capital(whatWaits(stands, name))} ${stands.one}.`;
+}
+/** What it is that waits, by the name the owner knows: "the plan for PS-4". */
+const whatWaits = ({ the, name }: Stands, thing: string) =>
+  name ?? (the ? `${the} ${thing}` : thing);
+/** What is said when nobody could tell whether Undo got through. */
+export const undoUnsure = "Hub couldn't confirm that your Undo was saved.";
+/** Why something wasn't put back as it was. Then it names the Undo, not what it wrote for it. */
+export const undoFailed = ({ unsure, text }: Extract<Sent, { ok: false }>) =>
+  unsure === undefined ? { text } : { text: undoUnsure, unsure: true as const };
+/** The same to say of several at once: "is back in To do", or "are back in To do". */
+export type HowMany = { one: string; many: string };
+export const undoneMany = (p: Project, entry: Entry, view: OwnersView): HowMany =>
+  givenBack(p, entry, view) ?? asBefore;
 /** An answer that was taken back, for a session that hears of it: the event that says so, and what of it. */
 export type Heard = { revision: number; says: string };
 /** How many of them one reply tells of. */

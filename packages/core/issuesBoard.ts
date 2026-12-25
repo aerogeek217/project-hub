@@ -33,6 +33,7 @@ import { isAgentTask, takenIn } from "./tiers";
 import type { TalkAsk } from "./topics";
 import { nameOf } from "./triagePage";
 import { eventOf } from "./undo";
+import { undoFailed } from "./undoNews";
 
 /*
  * The board (W21, B133): a column for each status, and what it does when the owner puts a card in
@@ -322,13 +323,20 @@ export async function moveIssue(
         ...{ ok: false, project: then, held: held.held },
         text: unseenWords(then, held.held, nameOf(then, id)),
       };
+    // Taken back, it is the Undo that nobody is sure of.
+    if (back && sent.unsure !== undefined) return { ok: false, project: then, ...undoFailed(sent) };
     return refused(then, text, sent.reason);
   }
   if (gone) return refused(sent.project, "");
   const { project: then } = sent;
   const item = itemIn(then);
   const same = was && item && statusOf(item) === to.id && onlyStatus(was, item);
-  const text = `Moved ${nameOf(then, id)} ${back ? "back " : ""}to ${to.name}.`;
+  const name = nameOf(then, id);
+  const text = back
+    ? `Undone. ${name} is back in ${to.name}.`
+    : to.semantic === "Done"
+      ? `You closed ${name}.`
+      : `Moved ${name} to ${to.name}.`;
   // Done is the owner's answer to it, which goes back as any other (B166).
   if (to.semantic === "Done")
     return { ok: true, project: then, text, event: eventOf(then, sent.part) };
