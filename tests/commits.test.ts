@@ -13,7 +13,13 @@ import {
   standing,
   unsure,
 } from "../packages/contracts/commits";
-import { commitIn, finishedIssues, type Named, namedCommits } from "../packages/core/commitNames";
+import {
+  commitIn,
+  finishedIssues,
+  type Named,
+  namedCommits,
+  unclearCommit,
+} from "../packages/core/commitNames";
 import {
   commitRow,
   commitsOf,
@@ -50,107 +56,139 @@ describe("the commit a hand-in names", () => {
     [a, a],
     [`Commit ${a.toUpperCase()} on work/keys`, a],
     ["work/keys@1a2b3c4d5e", "1a2b3c4d5e"],
-    ["v0.4.1-12-g1a2b3c4", "1a2b3c4"],
-    ["v1.2.0+1a2b3c4", "1a2b3c4"],
-    ["1a2b3c4-dirty", "1a2b3c4"],
-    [`1aaaaaa (${a})`, a],
-    [`https://github.com/demo/sample/commit/${a}`, a],
-    // One in 27 short IDs has only digits.
-    ["20261224", "20261224"],
-    ["1234567 on work/keys", "1234567"],
-    ["defaced", "defaced"],
+    ["ph-12, commit 1a2b3c4", "1a2b3c4"],
+    ["1a2b3c4 (main)", "1a2b3c4"],
+    // One in thirty has no letter in it.
+    ["1234567", "1234567"],
+    ["`1a2b3c4` on branch keys", "1a2b3c4"],
     ["fix/1234abc-login at 1a2b3c4", "1a2b3c4"],
-  ])("finds one in %s", (text, commit) => {
+    [`https://github.com/demo/sample/commit/${a}`, a],
+    [`https://github.com/demo/sample/pull/12/commits/${a}`, a],
+    [`[1aaaaaa](https://example.com/demo/sample/-/commit/${a})`, a],
+  ])("is all that the field for it holds: %s", (text, commit) => {
     expect(commitIn(text, true)).toBe(commit);
   });
   test.each([
     "v0.4.1",
     "the green build",
-    "the defaced page",
     "1a2b3c",
     `sha256:${"1a".repeat(32)}`,
-    "sha256:1a2b3c4d5e6f",
-    "MD5 1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d",
     "1a2b3c4d-1a2b-4a2b-8a2b-1a2b3c4d5e6f",
+    // A date and a word.
+    "20261224",
+    "2026122401",
+    "defaced",
     // Parts of other names.
     "fix/1234abc-login",
     "demo:7c9f8b6d5",
     "build-1a2b3c4",
-    "#1234567",
-    // Two of them don't say which was delivered, and a range or a step back is another one.
+    "v0.4.1-12-g1a2b3c4",
+    "v1.2.0+1a2b3c4",
+    // Two of them, a range or a step back.
     "1a2b3c4..2b3c4d5",
-    "1a2b3c4...main",
     "1a2b3c4~2",
+    "1a2b3c4^",
     `${sha("a")} and ${sha("b")}`,
-    "20261224 20261225",
-    "build 20261224 of 1a2b3c4",
-    // Another commit than the one that was handed in.
-    "work/keys from 1a2b3c4",
+    `[2bbbbbb](https://github.com/demo/sample/commit/${a})`,
+    // Something more than one commit, or another one.
+    "1a2b3c4-dirty",
+    "main 1a2b3c4 + uncommitted changes",
+    "1a2b3c4 (main), not committed",
+    "working tree on 1a2b3c4",
+    "patch against 1a2b3c4",
+    "1a2b3c4 is main, changes in stash",
     "based on 1a2b3c4",
-    "reverts 1a2b3c4",
-    "since 1a2b3c4",
-  ])("finds none in %s", (text) => {
+    "base 1a2b3c4",
+    "ph-12 (base 1a2b3c4)",
+    "1a2b3c4 on hold",
+  ])("isn't in a field that holds anything else: %s", (text) => {
     expect(commitIn(text, true)).toBeUndefined();
   });
   test.each([
-    "Commit 1a2b3c4",
-    "Commit: 1a2b3c4",
-    "**Commit:** `1a2b3c4`",
-    "- **Commit**: `1a2b3c4` on `work/keys`",
-    "Commit hash 1a2b3c4",
-    "commit SHA: 1a2b3c4",
-    "The commit is 1a2b3c4",
-    "Committed as 1a2b3c4",
-    "It is committed as `1a2b3c4`.",
-    "Pushed as commit `1a2b3c4`, all 1234567 tests pass",
-    "| Commit | 1a2b3c4 |",
-    "Branch work/keys at commit 1a2b3c4",
-    "Added undo for renames in commit 1a2b3c4.",
-    "Tests pass.\nCommit 1a2b3c4\nNothing is left (commit 1a2b3c4).",
-  ])("takes the one a longer text hands in: %s", (text) => {
-    expect(commitIn(text, false)).toBe("1a2b3c4");
-  });
-  test("takes a longer one, also from a link", () => {
-    const at = `https://github.com/demo/sample/commit/${a}`;
-    expect(commitIn(`All in commit [1aaaaaa](${at})`, false)).toBe(a);
-    expect(commitIn(`Evidence: ${at}`, false)).toBe(a);
-    expect(commitIn(`Commit ${"1".repeat(40)}`, false)).toBe("1".repeat(40));
+    `Commit ${a} on local branch ph-1-a4-tuning`,
+    `Commit ${a} on ph-1-a4-tuning`,
+    `Commit ${a} on branch ph-1-notes in the repo at /some/folder.v2. Before the fix the new test failed.`,
+    `Commit ${a}`,
+    `Commit: ${a}`,
+    `**Commit:** \`${a}\``,
+    `- **Commit**: \`${a}\` on \`work/keys\``,
+    `1. Committed as ${a} on main. The working tree is clean.`,
+    `Committed in ${a}; 214 tests pass`,
+    `* Delivered in commit ${a} (work/keys).`,
+    `Commit: https://github.com/demo/sample/commit/${a}`,
+    `All tests pass.\r\n\r\ncommit: ${a}\r\nNo uncommitted changes.`,
+    `Pull request #12, commit ${a}`,
+    `Pull request https://github.com/demo/sample/pull/12 (commit ${a}).`,
+    // The same one twice, and the longer ID counts.
+    `Commit 1aaaaaa\nCommitted as ${a}.`,
+  ])("stands at the start of a line of a longer text: %s", (text) => {
+    expect(commitIn(text, false)).toBe(a);
   });
   test.each([
     "1a2b3c4",
     "All 1234567 tests pass, see 1a2b3c4",
-    "commits 1a2b3c4 and commit 2b3c4d5",
-    "Commit 1a2b3c4, on top of 2b3c4d5",
-    "commit 1234567",
-    "commit defaced",
-    "Image demo:7c9f8b6d5",
-    "from commit 1a2b3c4",
-    "Everything since commit 1a2b3c4 works",
-    "before commit 1a2b3c4",
-    "fixed by commit 1a2b3c4",
-    "a fix for commit 1a2b3c4",
-    "Reverts the change in commit 1a2b3c4",
-    "Fixes what was brought in with commit 1a2b3c4",
-    "The crash was introduced in commit 1a2b3c4",
-    "The bug in commit 1a2b3c4 is gone",
+    "The commit is 1a2b3c4",
+    "Fixed in commit 1a2b3c4",
+    "Root cause: commit 1a2b3c4",
     "Commit 1a2b3c4 broke this",
-    "Commit 1a2b3c4 is the parent",
-    "Rebased onto commit 1a2b3c4",
-    "The parent commit 1a2b3c4",
-    "It isn't in commit 1a2b3c4",
-    "Same as commit 1a2b3c4",
-    "main is at commit 1a2b3c4",
-    "commit 1a2b3c4..2b3c4d5",
-    "commit 1a2b3c4~1",
-    "Commit 1a2b3c4. It reverts commit 2b3c4d5.",
-  ])("takes none from a text about another one: %s", (text) => {
+    "Commit 1a2b3c4 on main",
+    "Commit 1a2b3c4, on top of 2b3c4d5",
+    "Commit: 1a2b3c4 and what is in the stash",
+    "Commit: 1a2b3c4\nCommit: 2b3c4d5",
+    "Commit: 20261224",
+    "Base commit: 1a2b3c4",
+    "> Commit: 1a2b3c4",
+    "PH-12: commit 1a2b3c4",
+    "Pull request #12, commit 1a2b3c4, brought the bug",
+    // What a program printed.
+    `\`\`\`\ncommit ${a}\n\`\`\``,
+    `commit ${a}\nAuthor: Test`,
+    // Something isn't committed, or it was taken back.
+    "Commit: 1a2b3c4\nThe tests aren't committed yet.",
+    "Commit: 1a2b3c4\nThe rest is in the working tree.",
+    "Commit: 1a2b3c4\nNo uncommitted changes, except notes.md.",
+    "Changes are uncommitted, on commit 1a2b3c4",
+    "Commit: 1a2b3c4\nReverted, since the tests failed.",
+  ])("isn't taken out of a sentence, or beside doubt: %s", (text) => {
     expect(commitIn(text, false)).toBeUndefined();
   });
   test("is quick with a long text made to keep it busy", () => {
     const started = performance.now();
-    for (const part of ["commit ", "1a2b3c4 ", "““((**", "a-1-g", "https://", "sha256:"])
+    for (const part of [
+      "commit ",
+      "1a2b3c4 ",
+      "““((**",
+      "a-1-g",
+      "a/",
+      "no uncommitted ",
+      "\n- ",
+    ]) {
       commitIn(part.repeat(20_000 / part.length), false);
+      commitIn(`commit 1a2b3c4 on ${part.repeat(900 / part.length)}!`, false);
+      commitIn(`${part.repeat(900 / part.length)}!`, true);
+    }
     expect(performance.now() - started).toBeLessThan(1500);
+  });
+  test("comes from the field, when nothing in the text speaks against it", () => {
+    const b = bench();
+    const names = (candidate: string | undefined, text: string) => {
+      const id = b.file("Find items");
+      b.deliver(id, text, candidate === undefined ? {} : { candidate });
+      return namedCommits(b.state.p, id)[0]?.commit ?? unclearCommit(b.state.p, id);
+    };
+    expect(names(a, "It works, see 2b3c4d5 for the first try. That one was reverted.")).toBe(a);
+    expect(names(a, `Commit ${a} on ph-1-notes`)).toBe(a);
+    expect(names(undefined, "Commit: 1a2b3c4")).toBe("1a2b3c4");
+    // It says so when something looks like a commit and isn't clear, and nothing without one.
+    expect(names(a, "Commit: 2b3c4d5")).toBe("loose");
+    expect(names(a, "1aaaaaa was reverted, since the tests failed.")).toBe("loose");
+    expect(names("main at 1a2b3c4 and more", "It works")).toBe("loose");
+    expect(names(undefined, "The bug came in with 1a2b3c4.")).toBe("loose");
+    expect(names(a, "Notes aren't committed.")).toBe("open");
+    expect(names("1a2b3c4-dirty", "It works")).toBe("open");
+    expect(names("v2", "It works, but nothing is committed.")).toBeUndefined();
+    expect(names("1234567", "It works")).toBe("1234567");
+    expect(names("v2", "All 1234567 rows are there.")).toBeUndefined();
   });
 });
 
@@ -160,12 +198,12 @@ test("goes by the last hand-in of what is in Review or Done", () => {
   if (!one || !two || !three || !four) throw Error("No issues");
   b.deliver(one, "It works", { candidate: "1a2b3c4" });
   b.state.now += 60_000;
-  b.deliver(two, "Pushed as commit 2b3c4d5");
+  b.deliver(two, "Committed as 2b3c4d5");
   b.state.now += 60_000;
   b.deliver(three, "No commit");
   expect(namedCommits(b.state.p)).toEqual([
-    { item: two, commit: "2b3c4d5" },
-    { item: one, commit: "1a2b3c4" },
+    { item: two, commit: "2b3c4d5", waits: true },
+    { item: one, commit: "1a2b3c4", waits: true },
   ]);
   expect(finishedIssues(b.state.p)).toHaveLength(3);
   // Sent back it isn't finished, and handed in again the new commit counts.
@@ -182,9 +220,9 @@ test("goes by the last hand-in of what is in Review or Done", () => {
   move(one, "One", "To do");
   b.state.now += 60_000;
   b.deliver(one, "Now it does", { candidate: "3c4d5e6" });
-  expect(namedCommits(b.state.p, one)).toEqual([{ item: one, commit: "3c4d5e6" }]);
+  expect(namedCommits(b.state.p, one)).toEqual([{ item: one, commit: "3c4d5e6", waits: true }]);
   b.pass(one);
-  expect(namedCommits(b.state.p)[0]).toMatchObject({ item: one, commit: "3c4d5e6" });
+  expect(namedCommits(b.state.p)[0]).toEqual({ item: one, commit: "3c4d5e6" });
   // The steps an agent takes under an issue aren't in the owner's list.
   const as = { client: "g/one", agent: "Builder" };
   b.claim(four);
