@@ -106,6 +106,31 @@ export function answeredWords(approve: boolean, { isNew }: SuggestionWords, hidd
     : "Changed. Agents get it from now on.";
   return hidden ? `${said} ${leftOutSaid(hidden)}` : said;
 }
+/**
+ * What came of taking an answer back (B166). `by` is whose suggestion it was, and `approved`
+ * whether it had changed the text.
+ */
+export function undoneAnswer(
+  reply: RulesResult,
+  approved: boolean,
+  { about, by }: Pick<RuleSuggested, "about" | "by">,
+): { text: string; again?: true } {
+  const waits = `${by}'s suggestion waits for you again.`;
+  if (reply.ok)
+    return {
+      text: !approved
+        ? `Undone. ${waits}`
+        : `Undone. ${shownAs(reply.state, about) ? "The old text counts again, and" : "Agents don't get it any more, and"} ${waits}`,
+    };
+  if (reply.reason !== "changed") return { text: wentWrong(reply), again: true };
+  const now = reply.state && shownAs(reply.state, about);
+  const next = reply.state?.suggestions.find(
+    (one) => aboutKey(one.about) === aboutKey(about) && one.base === now?.n,
+  );
+  return {
+    text: `${next ? `${next.by} has suggested another change to it` : "You've changed it"} since, so it stays as it is. You can go back to an earlier version of it under How agents work.`,
+  };
+}
 /** How long a text is, of what there is room for. */
 export function lengthSaid(about: RuleAbout, text: RuleText) {
   const [has, most] = isSet(text)

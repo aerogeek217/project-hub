@@ -86,23 +86,39 @@ export type RulesView = {
   suggestions: Map<string, Suggested>;
   /** The document that is the owner's message for one of the three. */
   roles: Map<RuleRole, string>;
+  /** The highest number a text has had, also of a version that was taken back since. */
+  last: Map<string, number>;
 };
+/** What an answer to a suggestion wrote, by the suggestion and the version it made. */
+const madeBy = (suggestion: string | undefined, n: number | undefined) => `${suggestion}:${n}`;
 export function rulesIn(entries: readonly RuleEntry[]): RulesView {
   const texts: RulesView["texts"] = new Map();
   const suggestions: RulesView["suggestions"] = new Map();
   const roles: RulesView["roles"] = new Map();
-  let documents = 0;
+  const last: RulesView["last"] = new Map();
+  const undone = new Set(entries.flatMap((e) => (e.type === "undo" ? [e.answer] : [])));
+  const gone = new Set(
+    entries.flatMap((e) =>
+      e.type === "answer" && undone.has(e.id) ? [madeBy(e.suggestion, e.n)] : [],
+    ),
+  );
+  const numbers = new Map<string, number>();
   for (const entry of entries) {
     if (entry.type === "version") {
       const key = aboutKey(entry.about);
+      last.set(key, entry.n);
+      // Its number is never given to another text, so agents can tell the two apart.
+      if (entry.about.kind === "document" && !numbers.has(key)) numbers.set(key, numbers.size + 1);
+      if (entry.from && gone.has(madeBy(entry.from, entry.n))) continue;
       const had = texts.get(key);
+      const number = numbers.get(key);
       if (had) {
         had.versions.push(entry);
         had.now = entry;
       } else
         texts.set(key, {
           about: entry.about,
-          ...(entry.about.kind === "document" ? { number: ++documents } : {}),
+          ...(number === undefined ? {} : { number }),
           versions: [entry],
           now: entry,
         });
@@ -115,12 +131,12 @@ export function rulesIn(entries: readonly RuleEntry[]): RulesView {
       if (entry.document === undefined) roles.delete(entry.role);
       else roles.set(entry.role, entry.document);
     } else if (entry.type === "suggestion") suggestions.set(entry.id, { entry });
-    else {
+    else if (entry.type === "answer" && !undone.has(entry.id)) {
       const suggested = suggestions.get(entry.suggestion);
       if (suggested) suggested.answer = entry;
     }
   }
-  return { texts, suggestions, roles };
+  return { texts, suggestions, roles, last };
 }
 /** Whom a document is the owner's message for. */
 export const roleOf = ({ roles }: RulesView, document: string) =>
@@ -134,6 +150,10 @@ const waitingIn = (view: RulesView) =>
   [...view.suggestions.values()].filter(({ answer }) => !answer).map(({ entry }) => entry);
 
 export { waitingIn as waitingSuggestions };
+
+/** Whether an agent has suggested a change to a version, and so read it and gone on from it (B166). */
+export const goneOn = (view: RulesView, { about, n }: Pick<RuleVersion, "about" | "n">) =>
+  waitingIn(view).find((one) => one.base === n && aboutKey(one.about) === aboutKey(about));
 
 /** A text written on top of `read`, put on what it says by now: what the writer left alone stays as it is. */
 export function onNow(read: RuleText, written: RuleText, now: RuleText): RuleText {
@@ -209,6 +229,25 @@ export function applyRules(
     return [...(off ? [off] : []), ...(role ? [{ ...mark, id: own, role, document }] : [])];
   };
 
+  if (cmd.type === "undo") {
+    const given = entries.find(({ id }) => id === cmd.answer);
+    // A text that the owner saved in their own words has its earlier versions to go back to.
+    if (given?.type !== "answer" || given.outcome === "changed") throw new RulesRefused("invalid");
+    // Another window was faster.
+    if (entries.some((e) => e.type === "undo" && e.answer === given.id))
+      return { added: [], hidden: 0 };
+    const { about } = view.suggestions.get(given.suggestion)?.entry ?? {};
+    const record = about && view.texts.get(aboutKey(about));
+    const made = record?.versions.find(({ n, from }) => n === given.n && from === given.suggestion);
+    /** A document that is new with it goes, which it can't as the owner's message for somebody. */
+    const marked =
+      about?.kind === "document" && record?.versions.length === 1 && roleOf(view, about.document);
+    // What it made goes only while that is what counts, and nobody has gone on from it.
+    const on = made && (record?.now !== made || marked || goneOn(view, made));
+    if (on || record?.away) throw new RulesRefused("changed");
+    const { requestId, answer } = cmd;
+    return { added: [{ type: "undo", id: requestId, ...stamp, answer }], hidden: 0 };
+  }
   if (cmd.type === "role") {
     const { document, role, requestId } = cmd;
     const record = view.texts.get(aboutKey({ kind: "document", document }));
@@ -288,7 +327,7 @@ export function applyRules(
     };
   }
   if (!record && about.kind === "document") room();
-  const n = last + 1;
+  const n = (view.last.get(aboutKey(about)) ?? 0) + 1;
   const approves = cmd.type === "answer";
   const version: RuleEntry = {
     ...{ type: "version", id: approves ? id() : cmd.requestId, ...stamp, about, n, text },

@@ -9,21 +9,55 @@ import {
   howLong,
   shownAs,
   suggestionWords,
+  undoneAnswer,
   wentWrong,
   wrongWith,
   yesWaitsSaid,
 } from "../../packages/core/rulesPage";
+import { ruleWaitId } from "../../packages/core/ruleWaits";
 import { InBar } from "./AnswerForm";
+import { useAnswerDesk } from "./Answers";
 import { StopLine, useAsRead } from "./asRead";
-import { forget, useKept } from "./DiscussionForm";
+import { forget, keep, useKept } from "./DiscussionForm";
 import { useIsHere } from "./InboxPanes";
 import { firstClick } from "./press";
 import { onePress } from "./Requests";
+import { suggestionRow } from "./RuleEditor";
 import { Marked, RuleBeside } from "./RuleSaid";
 import type { Rules } from "./rulesData";
 import { Named } from "./Said";
 import { NextStep, whatId } from "./WhatNext";
 
+/**
+ * Says in the bar what the owner answered to a suggestion, with Undo for as long as the line is
+ * there (B166). Whether that still works is for Hub to say, and the line then says why not.
+ */
+function useAnswered(send: Rules["send"]) {
+  const answers = useAnswerDesk();
+  type Given = { one: RuleSuggested; answer: string; approve: boolean; text: string; note: string };
+  return ({ one, answer, approve, text, note }: Given) => {
+    const line = {
+      id: ruleWaitId(one.id),
+      projectId: one.about.kind === "project" ? one.about.project : "",
+    };
+    // Sent again after no answer came, it is the same write.
+    const requestId = crypto.randomUUID();
+    const back = async () => {
+      answers.say({ ...line, text: "Taking it back…", busy: true });
+      const reply = await send({ type: "undo", requestId, answer });
+      const { text, again } = undoneAnswer(reply, approve, one);
+      answers.say({ ...line, text, ...(again ? { undo: () => void back() } : {}) });
+      if (!reply.ok) return;
+      if (note) {
+        keep(`rule-note:${one.id}`, note);
+        keep(`rule-note:${one.id}:open`, true);
+      }
+      // In the Inbox, or on the page of the rules.
+      answers.reopen([line.id, suggestionRow(one.id)]);
+    };
+    answers.say({ ...line, text, undo: () => void back() });
+  };
+}
 /**
  * What an agent suggests for the owner's rules (B156): why, and what counts now beside what it would
  * be, as plain text. The same in the Inbox and on the page of the rules. Nothing is saved before
@@ -50,9 +84,10 @@ export function SuggestionOpen({
   edit: (one: RuleSuggested, read: number) => void;
   /** To the list of what the owner has yet to confirm. */
   confirm: () => void;
-  /** It was answered. Says what came of it. */
+  /** It was answered. Says what came of it, which the bar does too, with Undo. */
   done: (text: string) => void;
 }) {
+  const say = useAnswered(send);
   const id = useId();
   const n = shownAs(state, latest.about)?.n ?? 0;
   const asRead = useAsRead({ one: latest, state }, `${latest.id}:${n}`);
@@ -74,8 +109,9 @@ export function SuggestionOpen({
     const wrong = approve ? wrongWith(one.about, one.text) : undefined;
     if (wrong) return setError(`${wrong} You can do that with Edit.`);
     setBusy(true);
+    const answer = crypto.randomUUID();
     const reply = await send({
-      ...{ type: "answer", requestId: crypto.randomUUID(), suggestion: one.id },
+      ...{ type: "answer", requestId: answer, suggestion: one.id },
       ...{ approve, read: now?.n ?? 0 },
       ...(note.trim() ? { note } : {}),
     });
@@ -85,7 +121,9 @@ export function SuggestionOpen({
       return;
     }
     forget(draft);
-    done(answeredWords(approve, words, reply.hidden));
+    const text = answeredWords(approve, words, reply.hidden);
+    say({ one, answer, approve, text, note });
+    done(text);
   }
   return (
     <>
