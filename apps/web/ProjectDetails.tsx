@@ -26,6 +26,7 @@ import { rulesFor } from "../../packages/core/standard";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { Artwork, hasCover } from "./Artwork";
+import { CommitList } from "./Commits";
 import { demo } from "./catalog";
 import { copyText } from "./copy";
 import { CoverDesigner, Repository } from "./Discovery";
@@ -448,6 +449,7 @@ function Details({
               opened={page.github}
               update={update}
             />
+            <CommitList project={project} now={now} openItem={openItem} />
             {!demo && <Shortcuts project={project} />}
             {!demo && <CoverDesigner project={project} update={update} />}
             <Draft project={project} update={update} />

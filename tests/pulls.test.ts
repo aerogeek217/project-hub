@@ -228,6 +228,7 @@ test("a pull request keeps only plain, short facts, and its description is dropp
     title: "Find items",
     author: "octo-builder",
     branch: "claude/change-41",
+    into: "main",
     state: "open",
     sha: shaOf(41),
     items: [id],
@@ -1215,7 +1216,8 @@ test("a read changes nothing in the project, and no result lets an agent close w
   expect(JSON.stringify(state.p)).toBe(before);
   expect(may(state.p)).toEqual(was);
   expect(was.may.ok).toBe(false);
-  // Nothing that writes, decides or answers agents reads this evidence.
+  // Nothing that writes, decides or answers agents reads this evidence itself. For the list of
+  // commits that aren't in the main branch, main only says that one was merged (B164).
   const from = (folder: string) =>
     readdirSync(folder, { recursive: true, encoding: "utf8" })
       .filter((name) => name.endsWith(".ts") && !/(?:pulls|githubKey)\.ts$/.test(name))

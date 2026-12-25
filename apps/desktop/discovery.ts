@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Worker } from "node:worker_threads";
 import type { DiscoveryResult } from "../../packages/contracts";
+import type { CommitsTask } from "../../packages/contracts/commits";
 import {
   type Candidate,
   type Decisions,
@@ -64,7 +65,9 @@ type Task =
       locations: Location[];
       synced: "read" | "skip";
       milliseconds: number;
-    };
+    }
+  /** What a project's Git folders say of the commits its issues delivered (B164). */
+  | { kind: "commits"; task: CommitsTask };
 export function inspectTask(workerData: Task) {
   return new Promise<unknown>((resolve, reject) => {
     // Node worker startup needs a real file in packaged builds.

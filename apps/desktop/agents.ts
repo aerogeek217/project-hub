@@ -18,6 +18,7 @@ import {
   tools,
   toolsLevel,
 } from "../../packages/contracts/clients";
+import type { CommitsResult } from "../../packages/contracts/commits";
 import { discovery } from "../../packages/contracts/discovery";
 import { draftRequest } from "../../packages/contracts/inference";
 import { locationAction } from "../../packages/contracts/locations";
@@ -65,6 +66,7 @@ import { whoChecks } from "../../packages/core/whoChecks";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
 import type { AgentRules } from "./agentRules";
+import type { CommitsSource } from "./commits";
 import { heardEvery, type WorkflowStore } from "./workflow";
 
 /**
@@ -368,6 +370,8 @@ export class Sessions {
     private links?: () => boolean,
     /** Brings agents the owner's rules (B156). Without it there are none. */
     private rules?: AgentRules,
+    /** Reads whether finished work is merged (B164). Without it an agent hears that Hub can't. */
+    private commits?: Pick<CommitsSource, "list">,
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
@@ -704,8 +708,8 @@ export class Sessions {
           upSince: { value: () => this.upSince() },
           ...(isRunner(parsed.data.client) ? { receive: { value: undefined } } : {}),
         });
-        const send = (found?: Pictures) => {
-          const reply = dispatch(db, grant, issued, found, reach);
+        const send = (found?: Pictures, unmerged?: CommitsResult) => {
+          const reply = dispatch(db, grant, issued, found, reach, unmerged);
           if (!reply.ok) fail(field(reply, "reason"));
           else if (!reads.has(operation)) this.changed(projectId);
           const guide = operation === "standard" && !("topic" in args);
@@ -718,6 +722,14 @@ export class Sessions {
           // Whoever takes the next item has to know that none may be taken now (B114).
           return operation === "next" && reply.ok ? { ...reply, paused: this.paused } : reply;
         };
+        const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
+        if (this.commits && listed?.unmerged && this.db.get(projectId)) {
+          // Only of the project this grant reads. Reading takes a moment, and the owner may revoke
+          // it meanwhile, or take the project out of Hub (B164).
+          const found = await this.commits.list(projectId).catch(() => undefined);
+          authorize();
+          return send(undefined, found);
+        }
         const wanted = this.pictures && picturesFor(this.db, grant, issued);
         if (!this.pictures || !wanted) return send();
         // Hub waits for its turn and reads the disk first, and the owner may revoke or pause the

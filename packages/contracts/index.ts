@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type Access, type AccessState, session } from "./clients";
+import type { CommitsRequest, CommitsResult } from "./commits";
 import type { DiscussionRequest, DiscussionResult, DiscussionsWaiting } from "./discussions";
 import type { DraftRequest, DraftResult } from "./inference";
 import { launchEvent } from "./launches";
@@ -298,6 +299,11 @@ export interface Portfolio {
    * address or a pull request.
    */
   pulls?(input: PullsRequest): Promise<PullsResult>;
+  /**
+   * Which finished issues have a commit that isn't in the main branch, on a remote or all committed
+   * (ADR 0081, B164); desktop only, not a client method. Takes a project and an issue, never a path.
+   */
+  commits?(input: CommitsRequest): Promise<CommitsResult>;
   /**
    * The owner's GitHub keys for private repositories (ADR 0044, B67); desktop
    * only, not a client method. Saves the clipboard's key, or removes one, after a

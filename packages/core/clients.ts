@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import { envelope, type Grant, noticeName, operations, release } from "../contracts/clients";
+import type { CommitsResult } from "../contracts/commits";
 import {
   type DiscussionCommand,
   type DiscussionEntry,
@@ -47,6 +48,7 @@ import { onlyNamed } from "./issueTalk";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { heldByEpic } from "./later";
 import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
+import { unmerged } from "./merged";
 import { toolNames } from "./names";
 import { inactiveStatuses, laterCount, laterSays, nextPage, nextRows, rankBy } from "./next";
 import { isPlan, planAsk, planWords } from "./plans";
@@ -1072,6 +1074,8 @@ export function dispatch(
   input: unknown,
   pictures?: Pictures,
   reach: Reach = () => false,
+  /** What the Git folders say of finished issues, when it was read for this (B164). */
+  commits?: CommitsResult,
 ) {
   const parsed = envelope.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
@@ -1543,12 +1547,19 @@ export function dispatch(
     }
     if (operation === "list") {
       const p = db.get(projectId);
+      const asked = operations.list.parse(payload);
       if (!p) return fail("unavailable");
+      if (asked.unmerged && !commits)
+        return fail("unavailable", "This Hub can't look into Git folders.");
+      if (asked.unmerged && commits) {
+        const { revision, title } = p;
+        return { ok: true, requestId, revision, title, ...unmerged(p, commits, asked.offset ?? 0) };
+      }
       const { items } = workspace(p);
       const numbers = itemNumbers(p);
       const last = lastLeaseEvents(p);
       const sentBack = returned(p);
-      const offset = operations.list.parse(payload).offset ?? 0;
+      const offset = asked.offset ?? 0;
       const standard = standards();
       const present = there();
       const rows = [...items.values()].slice(offset, offset + 25).map((item) => ({

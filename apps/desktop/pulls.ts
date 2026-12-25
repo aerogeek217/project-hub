@@ -29,6 +29,7 @@ import {
 } from "../../packages/core/githubKey";
 import { Conflict } from "../../packages/core/index";
 import { itemNumbers } from "../../packages/core/keys";
+import type { Pulled } from "../../packages/core/merged";
 import { pullRows, repositoryLink, sameRepo } from "../../packages/core/pulls";
 import { untouched } from "../../packages/core/untouched";
 import {
@@ -684,6 +685,14 @@ export function pullsSource(o: PullsSourceOptions) {
       return known();
     },
     tidy,
+    /** What GitHub last said of commits, from what is kept. It asks nothing (B164). */
+    told(p: Project): Pulled[] {
+      return (permission(p)?.saved?.pulls ?? []).map(({ sha, state, into }) => ({
+        id: sha,
+        merged: state === "merged",
+        ...(into ? { into } : {}),
+      }));
+    },
     /** Stops every read under way, as when the page crashes. */
     cancel: () => halt("Stopped"),
     /** The window has closed: nothing is read, asked or kept from here on. What had to go is tried once more. */

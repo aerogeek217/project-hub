@@ -14,6 +14,11 @@ import {
   workResult,
 } from "../../packages/contracts";
 import {
+  type CommitsRequest,
+  type CommitsResult,
+  commitsResult,
+} from "../../packages/contracts/commits";
+import {
   type DiscussionRequest,
   type DiscussionResult,
   type DiscussionsWaiting,
@@ -348,6 +353,10 @@ export async function readPulls(input: PullsRequest): Promise<PullsResult> {
   if (demo) return demoPulls(input, Date.now());
   return pullsResult.parse(await window.portfolio?.pulls?.(input));
 }
+/** Whether this window can say what Git has of finished work: the demo and an older desktop can't. */
+export const commitsReady = () => !demo && !!window.portfolio?.commits;
+export const readCommits = async (input: CommitsRequest): Promise<CommitsResult> =>
+  commitsResult.parse(await window.portfolio?.commits?.(input));
 /** Opens a file an agent named, or shows it in its folder (B140). Desktop only. */
 export const canOpen = () => !demo && !!window.portfolio?.place;
 export const openPlace = async (input: PlaceRequest) =>

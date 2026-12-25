@@ -69,6 +69,7 @@ import {
 import { useAnswerDesk } from "./Answers";
 import { StopLine, useSeen } from "./asRead";
 import { useBecomingDesk } from "./Becoming";
+import { CommitLine } from "./Commits";
 import { askedNow } from "./catalog";
 import { copyText } from "./copy";
 import { forget, useKept, useKeptForm } from "./DiscussionForm";
@@ -252,6 +253,7 @@ export function IssueView({
       ) : (
         facts
       )}
+      <CommitLine project={project} item={item} now={now} />
       {!onPage && bugs.length > 0 && (
         <Part title={`Bugs (${bugs.length})`}>
           <Rows project={project} rows={bugs} select={select} />

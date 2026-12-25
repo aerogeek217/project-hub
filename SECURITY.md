@@ -16,7 +16,7 @@ Read this first part, then the sections your change concerns:
 | [Requests](#requests), [Requirements](#requirements) | Questions, checks, closing the owner's work, and what the product must do |
 | [Review settings](#review-settings) | Hands-on, Checkpoints and Delegated, plans, spot checks, [Triage](#triage) and [Ideas](#ideas) |
 | [Offline inference](#offline-inference), [Planning](#planning) | Drafts and the planning journal |
-| [Discovery and repositories](#discovery-and-repositories), [Pull requests](#pull-requests), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, GitHub, AI providers and keys |
+| [Discovery and repositories](#discovery-and-repositories), [Git without Git](#git-without-git), [Pull requests](#pull-requests), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, what Hub reads of a repository, GitHub, AI providers and keys |
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
 | [Harness sessions](#harness-sessions) | Sessions of Claude Code, Codex and Antigravity, answering Claude Code, and the context folder |
 | [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
@@ -62,7 +62,7 @@ Hub has no implicit shell, runs no command it discovers, controls no machine and
 - Only the native picker supplies a new path. The renderer can ask for the status of stored locations.
 - **A project that starts from a folder** (B145, [ADR 0072](docs/adr/0072-projects-come-and-go.md)) uses the picker too. Main reads the folder and one level below by the rules of [the search](#discovery-and-repositories), and keeps what it read last. The page gets its path to show and sends back only its ID. Before main saves, it checks that the same folder is still there. It forgets the folder once the project is made, or when the page says that the owner left the form or doesn't want it. No second prompt asks, since only the exact bundled page reaches this and both steps are the owner's. **Suggest details** takes that ID from the page alone, and an agent's `discover` gets nothing for it.
 - Opening details can touch mapped or mounted drives, so use trusted ones. The checks refuse UNC paths, traversal and the symlinks and junctions they detect. Mount mappings, races and reused IDs limit what they can prove.
-- A link lets Docs read Markdown within the limits below. It gives no permission to launch, scan or write. Git checks look at metadata without running Git or following gitdir files.
+- A link lets Docs read Markdown within the limits below. It gives no permission to launch, scan or write. What Hub reads of Git there is under [Git without Git](#git-without-git).
 - Paths can reveal user and project names, and detaching keeps the history. Protect the profile, exports and snapshots. Files outside the catalog aren't part of its recovery.
 
 ## Docs from linked folders
@@ -724,8 +724,20 @@ The planning and drafting adapters are simulations without credentials. They sen
 ## Discovery and repositories
 
 - A scan covers only the folder the owner picked. Scripts, manifests and Git configuration it finds never run. Don't scan hostile, network-mounted or changing trees: identity checks can't rule out every race, mount or changed drive. Reading can change access times. Previews are untrusted, and only the images made from them are kept.
-- Git status reads local files only after confirmation. Refreshing from GitHub tells GitHub the public repository's name, the internet address and ordinary request data. It uses no saved key and refuses private repositories (see Pull requests). Consent covers one request, but for pull requests. It follows no redirect and uploads no source.
+- Refreshing from GitHub tells GitHub the public repository's name, the internet address and ordinary request data. It uses no saved key and refuses private repositories (see Pull requests). Consent covers one request, but for pull requests. It follows no redirect and uploads no source.
 - Repository names and dated statistics stay in the history, backups and exports after unlinking. See [ADR 0012](docs/adr/0012-discovery.md).
+
+## Git without Git
+
+**Check for changes** and what Hub says of finished work (B164, [ADR 0081](docs/adr/0081-is-it-merged.md)) read a linked repository's own files. A repository can be made to harm whoever reads it, so all of it counts as hostile.
+
+- **Hub never runs Git,** since a repository's settings, filters and hooks can start programs. It reads the branches, the history, the list of files and the ignore lists itself, in the worker that looks at folders. It writes no file there, not even Git's own, and fetches, pushes, merges and deletes nothing.
+- **Only in folders the owner linked,** each checked to be the same folder as when it was linked. Inside, Hub follows no link and goes to no other disk. A path or a name in Git's files never leads out of there, and neither does a setting for objects kept elsewhere.
+- **Other folders of the same repository** (`git worktree`) can be anywhere, and only Git's files say where. Hub reads one only when it is in a folder linked to the same project and points back to this repository. For any other it says that the folder isn't linked. It never asks to look there.
+- **Limits.** 12 seconds for a project, and a worker that is stopped after 20. 300 issues, 20,000 branches, 100 packs and 4 MiB for one commit. For the files, 200,000 of them and 512 MiB of what has to be compared. Hub checks the digest of each commit it goes by. Past a limit, or with anything it doesn't understand, it can't tell and says why.
+- **It never takes doubt for "merged".** A history that was cut off, a commit that is missing or a repository that changes while it is read gives "can't tell", never silence. But who can write in the repository can move its branches, so silence is no proof that anybody checked the work. It answers no request, moves no work and allows no close.
+- **Who asks.** The window names a project and an issue, never a folder or a commit. An agent gets the list only for a project it may read, and Hub checks its access again after reading. The list has titles, the start of each commit's ID, the name of the main branch and Hub's words, but no path. One read answers for 30 seconds, or for ten times as long as it took if that is more, and a project is read at most every 5, whoever asks and however often.
+- The answers are in memory until the window closes. They aren't in the catalog, backups, exports or logs.
 
 ## Pull requests
 
@@ -768,7 +780,7 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 - Passed means only that GitHub reported every check it listed as passed, and Hub read all of them. A failed, cancelled, timed-out, unfinished, unread or unknown one never reads as passed, nor does a list that was cut off. An agent that writes the code can also change its tests. Once a merged pull request's checks have settled, a later change shows only on Refresh.
 - For a private repository Hub reads the runs of GitHub Actions and the commit statuses, since such a key can't read the list of checks. It says "Actions passed", never "Checks passed", and that it can't see other apps' checks. Two pull requests from one branch share their runs, so a newer run for one can hide a failure of the other's. More than 50 runs for one commit never count as passed.
 
-**What Hub keeps** is one owner-only file in the profile, apart from the sealed keys: permissions, which linked repositories are private, and what it last read. At most 50 pull requests for each project and 1 MiB in all. A file that is damaged, too large, a link or of an unknown version allows nothing. A program that runs as the owner can edit it, and can unseal a saved key. None of it enters the catalog, backups, exports, the context folder, logs or agent replies.
+**What Hub keeps** is one owner-only file in the profile, apart from the sealed keys: permissions, which linked repositories are private, and what it last read. At most 50 pull requests for each project and 1 MiB in all. A file that is damaged, too large, a link or of an unknown version allows nothing. A program that runs as the owner can edit it, and can unseal a saved key. None of it enters the catalog, backups, exports, the context folder, logs or agent replies. All an agent can notice is that a commit GitHub called merged isn't among those that are missing (see [Git without Git](#git-without-git)).
 
 ## Harness issue tracking and shortcuts
 

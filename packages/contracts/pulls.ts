@@ -122,6 +122,8 @@ export const savedPull = z
     /** Missing when GitHub names nobody, as for a deleted account. */
     author: plain(pullLimits.author).optional(),
     branch: plain(pullLimits.branch),
+    /** The branch it goes into. Missing when Hub read it before it kept this (B164). */
+    into: plain(pullLimits.branch).optional(),
     state: pullState,
     /** From another repository, or one since deleted. Anyone can open one, so it matches no item. */
     fork: z.literal(true).optional(),

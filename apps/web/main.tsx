@@ -75,6 +75,7 @@ import "./inbox.css";
 import "./project.css";
 import "./pictures.css";
 import "./pulls.css";
+import "./commits.css";
 import "./docs.css";
 import "./requirements.css";
 import "./levels.css";
