@@ -13,7 +13,7 @@ type Pattern = {
   name: boolean;
   /** Nothing in it stands for anything else. */
   plain: boolean;
-  /** How much of it comes before the first letter that does. Git holds that beside a path first. */
+  /** How much of what comes before the first letter that does is held beside a path first. */
   start: number;
 };
 type Line = Pattern & { not: boolean };
@@ -49,8 +49,9 @@ function patternOf(line: string): Pattern | undefined {
   if (line.length > longest) throw new CantTell("big");
   const name = !line.includes("/");
   if (line.startsWith("/")) line = line.slice(1);
-  const start = line.search(/[*?[\\]/);
-  return { text: line, folder, name, plain: start < 0, start };
+  const special = line.search(/[*?[\\]/);
+  // The letter before is held beside the path once more, since "a**/b" isn't "a/**/b" (Git 2.52).
+  return { text: line, folder, name, plain: special < 0, start: Math.max(0, special - 1) };
 }
 /** Whether a line is about a path in the folder that its file is in. */
 function fits(line: Pattern, base: string, text: string, name: string, anyCase: boolean) {

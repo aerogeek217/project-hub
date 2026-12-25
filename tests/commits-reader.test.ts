@@ -465,7 +465,9 @@ describe("how work goes into the main branch", () => {
   });
   test("reads a branch whatever Git lets it be called", async () => {
     const { path, git, commit } = pair();
-    for (const name of [`long/${"x".repeat(210)}`, "\u{1f469}\u200d\u{1f4bb}", "a\u00a0b"]) {
+    // Windows takes no longer path than 260 letters, from the drive on.
+    const long = process.platform === "win32" ? 80 : 210;
+    for (const name of [`long/${"x".repeat(long)}`, "\u{1f469}\u200d\u{1f4bb}", "a\u00a0b"]) {
       git(`checkout -q -B ${name} main`);
       const at = commit(`file ${name.length}`);
       git(`push -q origin ${name}`);
@@ -686,8 +688,8 @@ describe("where history is kept", () => {
   });
   test("leaves out kinds of repositories that it doesn't know", async () => {
     const { path, git, first } = pair();
-    git("config extensions.refStorage reftable");
     git("config core.repositoryformatversion 1");
+    git("config extensions.refStorage reftable");
     expect(await reads(path, [first])).toMatchObject({ why: "format", commits: [] });
     const other = room();
     gitIn(other)("init -q --object-format=sha256 -b main");
@@ -721,6 +723,9 @@ describe("how old it is", () => {
     /** Fetches, with the address as Git would write it if it hadn't gone to a folder here. */
     const fetch = (from: string, url = address.slice(0, -4)) => {
       git(`fetch -q ${from}`);
+      // From 2.48 on Git also writes down then which branch is the remote's main one.
+      const head = join(path, ".git/logs/refs/remotes/origin/HEAD");
+      if (existsSync(head)) back(head);
       writeFileSync(fetched, readFileSync(fetched, "utf8").replaceAll(far, url));
       set(fetched, now - 3 * hour);
     };

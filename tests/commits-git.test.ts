@@ -37,6 +37,10 @@ const each = (count: number, ...found: number[]) => [
 ];
 /** Names that differ in case are one name on Windows and usually on a Mac, and Windows splits at \\. */
 const linux = process.platform === "linux";
+/** Making them with Git takes ten times as long on Windows. */
+const made = rounds * (linux ? 10 : 4);
+// Before 2.52 Git took "a**/b" for an "a" with "**/b" after it. Hub doesn't.
+const oldStars = / 2\.(?:\d|[1-4]\d|5[01])\./.test(`${gitIn(".")("version")}.`);
 
 /** A made-up history: branches that part and meet, wrong times, and commits with the same files. */
 function history(d: Dice, count: number) {
@@ -134,7 +138,7 @@ test(
   "never says that work went in when it didn't, nor that it is missing when all of it is there",
   async () => {
     const seen: Record<string, number> = {};
-    for (const round of each(rounds * 10)) {
+    for (const round of each(made)) {
       const { commits, main, works } = project(dice(round + 1));
       if (!works.length) continue;
       const path = room();
@@ -218,6 +222,16 @@ test(
   slow,
 );
 
+test("takes two stars after a letter for one, whatever Git is here", () => {
+  const out = (line: string, path: string) =>
+    ignoredBy([ignoreLines(Buffer.from(line), "")], path, false, false, new Budget(60_000));
+  expect(out("foo**/bar", "foobar")).toBeUndefined();
+  expect(out("foo**/bar", "foo/x/bar")).toBeUndefined();
+  expect(out("foo**/bar", "food/bar")).toBe(true);
+  expect(out("foo/**/bar", "foo/bar")).toBe(true);
+  expect(out("foo/**/bar", "foo/x/y/bar")).toBe(true);
+});
+
 /** A line for .gitignore, put together from what has a meaning in one. */
 function line(d: Dice) {
   const part = () =>
@@ -242,7 +256,9 @@ function line(d: Dice) {
   let text = d.chance(0.2) ? "!" : "";
   if (d.chance(0.2)) text += "/";
   for (let n = 1 + d.below(3); n > 0; n--) {
-    text += part() + (d.chance(0.3) ? part() : "");
+    const one = part();
+    const next = d.chance(0.3) ? part() : "";
+    text += one + (oldStars && next === "**" ? "*" : next);
     if (n > 1) text += "/";
   }
   return (
