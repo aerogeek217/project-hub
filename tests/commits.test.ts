@@ -13,6 +13,7 @@ import {
   standing,
   unsure,
 } from "../packages/contracts/commits";
+import { location } from "../packages/contracts/locations";
 import {
   commitIn,
   finishedIssues,
@@ -259,27 +260,28 @@ const unread = (why: FolderFacts["why"] = "away"): FolderFacts => {
 };
 const ago = () => "3 days ago";
 const says = (folders: FolderFacts[], pulls?: Pulled[]) =>
-  commitWords(commitRow(named, folders, pulls), ago);
+  commitWords(commitRow(named, folders, pulls), { ago });
 const shortly = (folders: FolderFacts[], pulls?: Pulled[]) =>
   shortWords(commitRow(named, folders, pulls));
 const kind = (folders: FolderFacts[], pulls?: Pulled[]) =>
   rowKind(commitRow(named, folders, pulls));
 const aged = "That's as of the last fetch or push, 3 days ago.";
+const came = Date.parse("2026-05-03T09:00:00Z");
 const place = "The folder where the commit is checked out";
 
 describe("what Hub says", () => {
   test.each<[string, FolderFacts, string, string]>([
     [
       "is in the main branch",
-      folder({}, { here: "no", there: "in", files: "changed" }),
+      folder({}, { here: "no", there: "in", files: "unlinked", aside: "unlinked" }),
       "Nothing is missing",
       `Commit 1aaaaaa is in “main” on GitHub. Nothing is left to do. ${aged}`,
     ],
     [
       "went in as another commit, though its branch is gone from the remote",
-      folder({}, { here: "none", there: "same", pushed: false }),
-      "Nothing is missing",
-      `The files that commit 1aaaaaa changed went into “main” on GitHub just as it had them. Nothing is left to do. ${aged}`,
+      folder({}, { here: "none", there: "same", cameThere: came, pushed: false }),
+      "Its files went in on 2026-05-03",
+      `The files that commit 1aaaaaa changed went into “main” on GitHub on 2026-05-03 just as it had them. ${aged}`,
     ],
     [
       "isn't merged",
@@ -301,9 +303,9 @@ describe("what Hub says", () => {
     ],
     [
       "went in here as another commit",
-      folder({ remote: "one", main: "trunk" }, { here: "same", there: "no" }),
-      "Merged here, but not on the remote yet",
-      `The files that commit 1aaaaaa changed went into “trunk” on this computer just as it had them, but not on the remote yet. Push “trunk”. ${aged}`,
+      folder({ remote: "one", main: "trunk" }, { here: "same", cameHere: came, there: "no" }),
+      "Went in here, but not on the remote yet",
+      `The files that commit 1aaaaaa changed went into “trunk” on this computer on 2026-05-03 just as it had them, but not on the remote yet. Push “trunk”. ${aged}`,
     ],
     [
       "is only partly in",
@@ -313,15 +315,21 @@ describe("what Hub says", () => {
     ],
     [
       "was taken out again",
-      folder({}, { here: "same", there: "undone" }),
-      "Merged and taken out again",
-      `What commit 1aaaaaa changed was in “main” and was taken out again. If that was on purpose, nothing is left to do. ${aged}`,
+      folder({}, { here: "same", there: "undone", cameThere: came }),
+      "Taken out again, at least in part",
+      `What commit 1aaaaaa changed went into “main” on GitHub on 2026-05-03 and was taken out again, at least in part. If that was on purpose, nothing is left to do. ${aged}`,
     ],
     [
       "may have gone in in another way",
       folder({}, { here: "no", there: "changed", pushed: false }),
       "Hub can't tell if it's merged",
-      `“main” on GitHub has other versions of the files that commit 1aaaaaa changed, so Hub can't tell whether its work went in. If you merged it, nothing is left to do. No branch on GitHub has the commit itself. ${aged}`,
+      `“main” on GitHub has the files of commit 1aaaaaa in another form, so Hub can't tell whether its work went in. If you merged it, nothing is left to do. No branch on GitHub has the commit itself. ${aged}`,
+    ],
+    [
+      "was never seen there",
+      folder({}, { here: "no", there: "unseen", pushed: false }),
+      "Hub can't tell if it's merged",
+      `Apart from files that many issues change, nothing of commit 1aaaaaa was ever in “main” on GitHub the way it was delivered. It may be missing, or went in with changes, so Hub can't tell. If you merged it, nothing is left to do. No branch on GitHub has the commit itself. ${aged}`,
     ],
     [
       "was never compared",
@@ -339,19 +347,19 @@ describe("what Hub says", () => {
       "is in the main branch here, of a remote that was never fetched",
       folder({ heard: undefined }, { here: "in", there: "none", pushed: false }),
       "Hub can't tell if it's on GitHub",
-      "Commit 1aaaaaa is in “main” on this computer. This computer hasn't heard from GitHub yet, so Hub can't tell whether it's there too. Fetch once, so that Hub can look again.",
+      "Commit 1aaaaaa is in “main” on this computer. This computer hasn't heard from GitHub about “main” yet, so Hub can't tell whether it's there too. Fetch once, so that Hub can look again.",
     ],
     [
       "has nowhere to go",
-      local({ files: "changed" }),
+      local({ files: "unlinked", aside: "unlinked" }),
       "Merged, but the folder has no remote",
-      "Commit 1aaaaaa is in “main” on this computer, and this project's Git folder has no remote. As far as Hub knows it's nowhere else. To have it elsewhere too, push it to a service such as GitHub.",
+      "Commit 1aaaaaa is in “main” on this computer, and this project's Git folder has no remote. As far as Hub knows it's nowhere else. Push it to a service such as GitHub to have it elsewhere too.",
     ],
     [
       "has a remote that is a folder on this computer",
       { ...local(), near: true },
       "Merged, but the folder has no remote",
-      "Commit 1aaaaaa is in “main” on this computer, and its remote is a folder on this computer. As far as Hub knows it's nowhere else. To have it elsewhere too, push it to a service such as GitHub.",
+      "Commit 1aaaaaa is in “main” on this computer, and its remote is a folder on this computer. As far as Hub knows it's nowhere else. Push it to a service such as GitHub to have it elsewhere too.",
     ],
     [
       "isn't merged and has nowhere to go",
@@ -367,31 +375,31 @@ describe("what Hub says", () => {
     ],
     [
       "isn't all committed",
-      folder({}, { here: "no", there: "no", files: "changed" }),
+      folder({}, { here: "no", there: "no", aside: "changed" }),
       "Not merged, and files aren't committed",
       `Commit 1aaaaaa isn't in “main” yet. Merge it. ${aged} ${place} has changes that aren't committed. They may belong to this issue, so commit those that do.`,
     ],
     [
       "has new files beside it",
-      folder({}, { here: "no", there: "no", files: "new" }),
+      folder({}, { here: "no", there: "no", aside: "new" }),
       "Not merged, and files aren't committed",
       `Commit 1aaaaaa isn't in “main” yet. Merge it. ${aged} ${place} has new files that aren't in Git. They may belong to this issue, so add those that do.`,
     ],
     [
       "has both",
-      folder({}, { here: "no", there: "no", files: "both" }),
+      folder({}, { here: "no", there: "no", aside: "both" }),
       "Not merged, and files aren't committed",
       `Commit 1aaaaaa isn't in “main” yet. Merge it. ${aged} ${place} has changes and new files that aren't committed. They may belong to this issue, so commit those that do.`,
     ],
     [
       "is checked out elsewhere",
-      folder({}, { here: "no", there: "no", files: "unlinked" }),
+      folder({}, { here: "no", there: "no", aside: "unlinked" }),
       "Not merged yet",
       `Commit 1aaaaaa isn't in “main” yet. Merge it. ${aged} ${place} isn't linked to this project, so Hub can't tell whether everything there is committed.`,
     ],
     [
       "can't be looked at",
-      folder({}, { here: "no", there: "no", files: "big" }),
+      folder({}, { here: "no", there: "no", aside: "big" }),
       "Not merged yet",
       `Commit 1aaaaaa isn't in “main” yet. Merge it. ${aged} Hub can't tell whether everything is committed in the folder where the commit is checked out.`,
     ],
@@ -449,7 +457,7 @@ describe("what Hub says", () => {
             for (const remote of remotes) {
               // Without a remote no branch of one has anything.
               if (!remote && (pushed !== false || there !== "none")) continue;
-              const said = { here, there, pushed, ...(file ? { files: file } : {}) };
+              const said = { here, there, pushed, ...(file ? { files: file, aside: file } : {}) };
               yield folder(remote ? { remote } : { remote, heard: undefined }, said);
             }
   }
@@ -458,16 +466,59 @@ describe("what Hub says", () => {
     for (const one of every()) {
       const row = commitRow(named, [one]);
       const [said] = one.commits;
-      const all = [commitWords(row, ago), commitWords(row), shortWords(row), ownWords(row)];
+      const all = [commitWords(row, { ago }), commitWords(row), shortWords(row), ownWords(row)];
       for (const text of all) expect(text).not.toMatch(/undefined| {2}|\u2014|\.\.|\[object/);
-      expect(rowKind(row) === "fine", all[0]).toBe(!!one.remote && proven(said?.there ?? ""));
-      expect(all[2] === "Nothing is missing").toBe(rowKind(row) === "fine");
+      const open = ["changed", "new", "both"].includes(said?.aside ?? "");
+      const fine = !!one.remote && proven(said?.there ?? "") && !open;
+      expect(rowKind(row) === "fine", all[0]).toBe(fine);
+      // Only the commit itself in it is as good as that, and never beside files that wait.
+      expect(all[2] === "Nothing is missing").toBe(fine && said?.there === "in");
+      if (!fine) expect(all[0]).not.toMatch(/(?<!, )[Nn]othing is left to do/);
+      if (open) expect(all[0]).not.toContain("othing is left to do");
+      // It fits on the issue's one line.
+      expect((all[2] ?? "").length, all[2]).toBeLessThanOrEqual(44);
       // Whatever Hub doesn't know has its reason.
       if (rowKind(row) === "unsure" || row.main === "unsure") expect(row.why).toBeDefined();
       if (["in", "same", "no", "part", "undone"].includes(row.main))
         expect(row.why).toBeUndefined();
       if (rowKind(row) === "fine") expect(row.files).toBeUndefined();
     }
+  });
+  test("never to send or merge what still waits for a yes", () => {
+    const act = /\b(?:push it|push “|merge it)\b/i;
+    for (const one of every()) {
+      const row = commitRow({ ...named, waits: true }, [one]);
+      const says = commitWords(row, { ago });
+      expect(row.waits).toBe(true);
+      expect(says.split(/(?<=\.) /).filter((part) => act.test(part))).toEqual(
+        says.split(/(?<=\.) /).filter((part) => part.startsWith("Once it's approved, ")),
+      );
+      // Its own next step is left, whatever is in Git.
+      expect(says).not.toMatch(/othing is left to do/);
+      if (rowKind(row) === "fine") expect(row.files).toBeUndefined();
+      else expect(shortWords(row)).not.toBe("Nothing is missing");
+    }
+  });
+  test("what isn't committed, in Review of any folder and later only beside the main branch", () => {
+    const put = folder({}, { files: "both", aside: undefined });
+    const waits = commitRow({ ...named, waits: true }, [put]);
+    expect(commitWords(waits)).toBe(
+      `Commit 1aaaaaa is in “main” on GitHub. ${place} has changes and new files that aren't committed. They may belong to this issue, so commit those that do.`,
+    );
+    expect([shortWords(waits), rowKind(waits)]).toEqual([
+      "Merged, but files aren't committed",
+      "missing",
+    ]);
+    // Beside the main branch's own copy of a done issue they are most likely of the next one.
+    expect(kind([put])).toBe("fine");
+    expect(shortly([put])).toBe("In the main branch on GitHub");
+    expect(says([put])).toBe(`Commit 1aaaaaa is in “main” on GitHub. ${aged}`);
+    expect(says([folder({}, { there: "undone", files: "new" })])).not.toContain("othing is left");
+    expect(shortly([folder({}, { there: "same", aside: "new" })])).toBe(
+      "Went in, but files aren't committed",
+    );
+    expect(says([folder({}, { aside: "changed" })])).not.toContain("othing is left");
+    expect(kind([folder({}, { files: "changed", aside: "changed" })])).toBe("missing");
   });
   test("nothing less because of another folder that proves nothing", () => {
     const beside = [
@@ -534,10 +585,79 @@ describe("a project with several folders", () => {
       away: "alone",
     });
   });
-  test("says that files aren't committed in any of them, while it isn't in", () => {
+  const [mine, other] = ["example.com/demo/sample", "example.com/else/sample"];
+  test("goes by the one that heard last from the same remote", () => {
+    const went = folder({ address: mine, heard: 1 }, { here: "no" });
+    for (const there of ["no", "undone", "changed"] as const) {
+      const now = folder({ address: mine, heard: 2 }, { here: there, there });
+      const main = there === "changed" ? "unsure" : there;
+      for (const all of [
+        [went, now],
+        [now, went],
+      ])
+        expect(commitRow(named, all), says(all)).toMatchObject({ main, heard: 2 });
+      // It heard last, but nobody knows which one did.
+      const both = [went, { ...now, heard: 1 }];
+      expect(commitRow(named, both)).toMatchObject({ main: "unsure", why: "mixed" });
+      expect(commitRow(named, [{ ...went, heard: undefined }, now])).toMatchObject({ main });
+    }
+    // Later the remote threw the commit away, so the folder that asked it last has none.
+    expect(commitRow(named, [went, without({ address: mine, heard: 2 })])).toMatchObject({
+      ...{ main: "unsure", why: "mixed" },
+    });
+    expect(kind([went, without({ address: mine, heard: 0 })])).toBe("fine");
+    expect(kind([went, without({ address: other, heard: 2 })])).toBe("fine");
+    expect(says([went, folder({ address: mine, heard: 1 }, { here: "no", there: "no" })])).toBe(
+      `This project's Git folders don't agree about “main” on GitHub, so Hub can't tell whether commit 1aaaaaa is in “main” on GitHub. Fetch in each of them, so that Hub can look again. ${aged}`,
+    );
+  });
+  test("names both when the main branches of two remotes don't agree", () => {
+    const one = folder({ address: mine, heard: 5 });
+    const two = folder({ address: other, heard: 3 }, { here: "no", there: "part" });
+    const row = commitRow(named, [two, one]);
+    expect(row).toMatchObject({
+      ...{ main: "in", folder: one.id, heard: 3 },
+      other: { folder: two.id, branch: "main", main: "no" },
+    });
+    expect([rowKind(row), shortWords(row)]).toEqual([
+      "missing",
+      "In one main branch, but not in another",
+    ]);
+    const names = new Map([
+      [one.id, "app"],
+      [two.id, "copy/app"],
+    ]);
+    expect(commitWords(row, { ago, folder: (id) => names.get(id) })).toBe(
+      `For the folder “app”, commit 1aaaaaa is in “main” on GitHub. For “copy/app”, which has a different remote, it isn't in “main”, or not all of it. Merge it there too, if this project's work belongs there. ${aged}`,
+    );
+    // An agent hears of no folder, and nobody of an address.
+    expect(commitWords(row)).toBe(
+      "For one Git folder of this project, commit 1aaaaaa is in “main” on GitHub. For another one, which has a different remote, it isn't in “main”, or not all of it. Merge it there too, if this project's work belongs there.",
+    );
+    expect(JSON.stringify(row)).not.toContain("example.com");
+    expect(commitWords({ ...row, waits: true })).toContain(
+      "Once it's approved, merge it there too",
+    );
+    const unsure = folder({ address: other }, { there: "changed" });
+    expect(kind([one, unsure])).toBe("unsure");
+    expect(says([one, unsure])).toContain("which has a different remote, Hub can't tell.");
+    // GitHub said that it went into one of them, and it may be the one that wasn't fetched since.
+    expect(kind([one, two], [{ id: a, merged: true, into: "main" }])).toBe("unsure");
+    expect(kind([one, folder({ address: other })])).toBe("fine");
+  });
+  test("asks the project that a fork comes from, and not the fork", () => {
+    const upstream = { upstream: true as const, address: other };
+    expect(says([folder(upstream, { here: "in", there: "no" })])).toBe(
+      `Commit 1aaaaaa isn't in “main” of “upstream” yet. Merge it. ${aged}`,
+    );
+    const open = folder({ ...upstream, heard: undefined }, { there: "none" });
+    expect(kind([open])).toBe("unsure");
+    expect(says([open])).toContain("hasn't heard from GitHub about “main” of “upstream” yet");
+    expect(says([folder(upstream)])).toContain("is in “main” of “upstream” on GitHub.");
+  });
+  test("says that files aren't committed in any of them", () => {
     const open = folder({}, { here: "no", there: "no" });
-    expect(says([open, local({ here: "no", files: "changed" })])).toContain("aren't committed");
-    expect(says([folder(), local({ files: "changed" })])).not.toContain("aren't committed");
+    expect(says([open, local({ here: "no", aside: "changed" })])).toContain("aren't committed");
   });
 });
 
@@ -621,28 +741,30 @@ describe("the list", () => {
       { there: "crossed" },
       { there: "undone" },
       { there: "same" },
+      // Of what Hub can't tell, the likeliest to be missing.
+      { there: "unseen" },
     );
     const list = commitsOf(all, [one], [], 41);
-    expect(list).toMatchObject({ looked: 6, finished: 41, remote: "github", heard: 1000 });
+    expect(list).toMatchObject({ looked: 7, finished: 41, remote: "github", heard: 1000 });
     expect(list.rows.map((row) => all.findIndex(({ item }) => item === row.item))).toEqual([
-      1, 4, 0, 3,
+      1, 4, 6, 0, 3,
     ]);
-    expect(list.rows.map(rowKind)).toEqual(["missing", "missing", "unsure", "unsure"]);
+    expect(list.rows.map(rowKind)).toEqual(["missing", "missing", "unsure", "unsure", "unsure"]);
   });
-  test("says how many it looked at, and that the others name no commit", () => {
+  test("says how many it looked at, and that the others name none clearly", () => {
     const about = { rows: [], more: 0, remote: "github" as const, heard: 1 };
     const looked = (more: object) =>
       lookedWords({ ...about, looked: 1, finished: 41, ...more }, ago);
     const heard = "What it knows of GitHub is from the last fetch or push, 3 days ago.";
     expect(looked({ at: 1 })).toBe(
-      `Hub looked at 1 of 41 finished issues, 3 days ago. The other 40 name no commit. ${heard}`,
+      `Hub looked at 1 of 41 finished issues, 3 days ago. The other 40 don't name one commit clearly. ${heard}`,
     );
     expect(looked({ finished: 2 })).toBe(
-      `Hub looked at 1 of 2 finished issues. The other one names no commit. ${heard}`,
+      `Hub looked at 1 of 2 finished issues. The other one doesn't name one commit clearly. ${heard}`,
     );
     expect(looked({ finished: 1, remote: undefined })).toBe("Hub looked at 1 of 1 finished issue.");
     expect(looked({ looked: 300, finished: 341, more: 20, heard: undefined })).toBe(
-      "Hub looked at 300 of 341 finished issues. Another 21 name no commit. Hub left out 20 issues that were handed in longest ago. Hub can't tell when this computer last heard from GitHub.",
+      "Hub looked at 300 of 341 finished issues. Another 21 don't name one commit clearly. Hub left out 20 issues that were handed in longest ago. Hub can't tell when this computer last heard from GitHub.",
     );
   });
   test("gives a reason once for the issues that share it", () => {
@@ -652,7 +774,11 @@ describe("the list", () => {
     );
     const { rows } = commitsOf(all, [one], [], 2);
     expect(groupWords(rows, "changed")).toBe(
-      "“main” on GitHub has other versions of the files that these commits changed, so Hub can't tell whether their work went in. For what you merged, nothing is left to do.",
+      "“main” on GitHub has the files of these commits in another form, so Hub can't tell whether their work went in. For what you merged, nothing is left to do.",
+    );
+    // Not while some of them wait for a yes.
+    expect(groupWords([...rows, { ...rows[0], waits: true } as CommitRow], "changed")).toBe(
+      "“main” on GitHub has the files of these commits in another form, so Hub can't tell whether their work went in.",
     );
     expect(rows.map(ownWords)).toEqual([
       "Commit 0000000.",
@@ -696,12 +822,14 @@ async function real() {
   git("init -q -b main");
   git("commit -q --allow-empty -m One");
   git("checkout -q -b work");
-  git("commit -q --allow-empty -m Two");
+  writeFileSync(join(path, "work"), "Two\n");
+  git("add work");
+  git("commit -q -m Two");
   const at = git("rev-parse HEAD");
   const b = bench();
   const id = b.file("Find items");
   b.deliver(id, "It works", { candidate: at });
-  b.state.p = { ...b.state.p, locations: [await inspectLocation(path, "git")] };
+  b.state.p = { ...b.state.p, locations: [location.parse(await inspectLocation(path, "git"))] };
   return { b, id, path, git, at };
 }
 /** The source on a clock the test moves, with every read it makes. */
@@ -752,7 +880,11 @@ describe("when Hub reads", () => {
     await ask({ again: true });
     expect(tasks).toHaveLength(2);
     clock.now += restMs;
-    expect(await ask({ again: true })).toMatchObject({ rows: [], looked: 1, alone: true });
+    // While it waits for a yes, a new file beside it may be a part of it. Later it is other work.
+    const waits = { main: "here", files: "new", waits: true };
+    expect(await ask({ again: true })).toMatchObject({ rows: [waits], looked: 1, alone: true });
+    b.pass(id);
+    expect(await ask()).toMatchObject({ rows: [], looked: 1, alone: true });
     expect(tasks).toHaveLength(3);
     commits.clear();
     await ask();
@@ -1150,7 +1282,9 @@ test("an agent's list has the same issues, a few at a time and without a path", 
     key: "PS-1",
     title: "Find items",
     stage: "Review",
-    says: expect.stringMatching(/^Commit [a-f0-9]{7} isn't in “main” yet\. Merge it\.$/),
+    says: expect.stringMatching(
+      /^Commit [a-f0-9]{7} isn't in “main” yet\. Once it's approved, merge it\.$/,
+    ),
   });
   expect(JSON.stringify([first, rest])).not.toContain(path);
 });

@@ -5,8 +5,8 @@ import {
   commitsTask,
   type FilesState,
   type FolderFacts,
-  type Standing,
   type Unsure,
+  unsure,
 } from "../contracts/commits";
 import { type Location, LocationError } from "../contracts/locations";
 import { samePath, within } from "../core/paths";
@@ -22,7 +22,7 @@ import {
   whereabouts,
 } from "./gitHistory";
 import { Objects } from "./gitObjects";
-import { Work } from "./gitWork";
+import { type Found, Work } from "./gitWork";
 import { inspectLocation } from "./locations";
 
 /**
@@ -98,7 +98,7 @@ export function uncommitted(
   }
 }
 
-type Checkout = { own: string; path?: string; id?: string };
+type Checkout = { own: string; path?: string; id?: string; branch?: string | undefined };
 /**
  * The folders Git has checked the repository out in. A working folder of its own is only looked
  * into inside a folder the owner linked, and only when its own file points back here. One without
@@ -112,10 +112,10 @@ async function checkouts(
 ) {
   const all: Checkout[] = [];
   /** The commit one is at. Without any yet there is nothing in it to say something about. */
-  const add = (checkout: Omit<Checkout, "id">) => {
+  const add = (checkout: Pick<Checkout, "own" | "path">) => {
     try {
-      const { id } = headOf(git, refs, checkout.own);
-      if (id) all.push({ ...checkout, id });
+      const { id, branch } = headOf(git, refs, checkout.own);
+      if (id) all.push({ ...checkout, id, branch });
     } catch {
       all.push({ own: checkout.own });
     }
@@ -160,15 +160,24 @@ async function checkouts(
   return all;
 }
 
-/** A remote's address without what differs between two ways to write the same one. */
-const address = (url: string) =>
-  url
-    .replace(/^[a-z+]+:\/\//i, "")
-    .replace(/^[^/@]*@/, "")
+/**
+ * A remote's address without what differs between two ways to write the same one, and without the
+ * user's name or a key that may stand in it.
+ */
+export function address(url: string) {
+  const plain = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
+  const [, host = "", port = "", path = ""] =
+    /^(?:[^/]*@)?(\[[^\]/]*\]|[^/:]*)(?::(\d+)(?=\/|$))?[:/]*(.*)$/s.exec(plain) ?? [];
+  const place = host.toLowerCase().replace(/^ssh\.(?=github\.com$)/, "");
+  const usual = ["", "22", "80", "443", "9418"].includes(port) ? "" : `:${port}`;
+  const rest = path
+    .replace(/[?#].*$/s, "")
     .replace(/[/\\]+$/, "")
-    .replace(/\.git$/i, "")
-    .toLowerCase();
-export const onGitHub = (url: string) => /^(?:ssh\.)?github\.com(?::\d+)?[:/]/.test(address(url));
+    .replace(/\.git$/i, "");
+  // GitHub makes no difference between large and small letters in it.
+  return `${place}${usual}/${place === "github.com" ? rest.toLowerCase() : rest}`;
+}
+export const onGitHub = (url: string) => address(url).startsWith("github.com/");
 
 /** No line about a branch in FETCH_HEAD is longer, and Git writes one for each it fetched. */
 const heardLine = 4096;
@@ -268,7 +277,11 @@ async function readFolder(
       }
     });
     const ids = asked.flatMap(({ id }) => id ?? []);
-    const work = new Work(objects, history, budget.part(0.6));
+    const work = new Work(objects, history, new Set(ids), budget.part(0.6));
+    // It keeps some of its history in another folder. Hub doesn't go there.
+    const shared = !!git.stat("objects/info/alternates");
+    const missing = (why: Unsure): Unsure =>
+      shared && ["gone", "broken", "shallow"].includes(why) ? "format" : why;
     /** Two that are at the same commits are asked once, as the main branch here and there often are. */
     const asking = new Map<string, Branches>();
     const branches = (tips: Iterable<string>, whole: boolean) => {
@@ -289,24 +302,39 @@ async function readFolder(
     const files = await filesAt({ path: folder.path, device }, git, objects, refs, linked, ids);
     const commits = asked.map(({ name, id, why }): CommitFacts => {
       if (!id) {
-        const unsure = why ?? "gone";
+        const unsure = missing(why ?? "gone");
         return { name, why: unsure, here: unsure, there: unsure, pushed: unsure };
       }
       const state = files(id);
+      const aside = files(id, main.name);
       const has = pushed.has(id);
+      const ask = (side: Branches): Found => {
+        const found = main.name ? side.standing(id) : { is: "nameless" as const };
+        const why = unsure.safeParse(found.is);
+        return why.success ? { is: missing(why.data) } : found;
+      };
+      const on = ask(here);
+      const far: Found =
+        main.name && place !== "away" && unknown ? { is: "unplaced" as const } : ask(there);
       return {
         name,
         id,
-        here: main.name ? here.standing(id) : "nameless",
-        there: !main.name
-          ? "nameless"
-          : place !== "away" && unknown
-            ? "unplaced"
-            : there.standing(id),
-        pushed: !has && unknown ? "unplaced" : has,
+        here: on.is,
+        there: far.is,
+        ...(on.at === undefined ? {} : { cameHere: on.at }),
+        ...(far.at === undefined ? {} : { cameThere: far.at }),
+        pushed: !has && unknown ? "unplaced" : typeof has === "string" ? missing(has) : has,
         ...(state ? { files: state } : {}),
+        ...(aside ? { aside } : {}),
       };
     });
+    // Which files many issues change is only known once all of them were looked at.
+    for (const one of commits)
+      for (const [side, name] of [
+        [here, "here"],
+        [there, "there"],
+      ] as const)
+        if (one.id && one[name] === "changed" && side.unseen(one.id)) one[name] = "unseen";
     const urls = which("away").map((name) => settings.remotes.get(name) ?? "");
     const heard =
       place === "away" && main.remote !== undefined && main.name !== undefined
@@ -326,9 +354,13 @@ async function readFolder(
       : unknown
         ? "one"
         : undefined;
+    const url = place === "away" && main.remote && settings.remotes.get(main.remote);
+    const at = url ? address(url) : "";
     return {
       id: folder.id,
       ...(main.name ? { main: main.name } : {}),
+      ...(at && at.length <= 2048 ? { address: at } : {}),
+      ...(place === "away" && main.remote === "upstream" ? { upstream: true as const } : {}),
       ...(remote ? { remote } : which("near").length ? { near: true as const } : {}),
       ...(heard === undefined ? {} : { heard: Math.floor(heard) }),
       commits,
@@ -347,7 +379,7 @@ class Branches {
   private readonly tips: string[] = [];
   private why: Unsure | undefined;
   private readonly met = new Map<string, boolean | Unsure>();
-  private readonly stands = new Map<string, Standing>();
+  private readonly stands = new Map<string, Found>();
   constructor(
     private readonly from: Read,
     tips: Iterable<string>,
@@ -385,27 +417,38 @@ class Branches {
       return whyOf(error);
     }
   }
-  standing(id: string): Standing {
+  standing(id: string): Found {
     const stands = this.stands.get(id) ?? this.stand(id);
     this.stands.set(id, stands);
     return stands;
   }
-  private stand(id: string): Standing {
+  private stand(id: string): Found {
     const [tip] = this.tips;
-    if (this.inside.has(id)) return "in";
-    if (!tip) return this.why ?? "none";
+    if (this.inside.has(id)) return { is: "in" };
+    if (!tip) return { is: this.why ?? "none" };
     try {
       const meeting = this.meet(id);
-      if (meeting.inside) return "in";
-      if (this.from.history.still(tip, meeting)) return "no";
-      return meeting.why ?? meeting.askedCut ?? this.from.work.standing(id, tip, meeting);
+      if (meeting.inside) return { is: "in" };
+      const treeOf = (name: string) => this.from.objects.commit(name)?.tree;
+      if (this.from.history.still(tip, meeting))
+        return { is: treeOf(id) === treeOf(tip) ? "empty" : "no" };
+      const why = meeting.why ?? meeting.askedCut;
+      return why ? { is: why } : this.from.work.standing(id, tip, meeting);
     } catch (error) {
-      return whyOf(error);
+      return { is: whyOf(error) };
     }
+  }
+  /** Whether nothing of its own ever was there as it left it, for one that Hub can't tell of. */
+  unseen(id: string) {
+    const [tip] = this.tips;
+    return !!tip && this.from.work.unseen(id, tip);
   }
 }
 
-/** Whether all is committed where each of these commits is checked out. */
+/**
+ * Whether all is committed where each of these commits is checked out, or only where that isn't on
+ * the branch `but`.
+ */
 async function filesAt(
   folder: { path: string; device: bigint },
   git: Folder,
@@ -413,8 +456,8 @@ async function filesAt(
   refs: Refs,
   linked: readonly Location[],
   ids: readonly string[],
-): Promise<(id: string) => FilesState | undefined> {
-  const states = new Map<string, FilesState[]>();
+): Promise<(id: string, but?: string) => FilesState | undefined> {
+  const states: { id: string; branch: string | undefined; state: FilesState }[] = [];
   let all: Checkout[];
   try {
     all = await checkouts(folder, git, refs, linked);
@@ -422,7 +465,7 @@ async function filesAt(
     const why = whyOf(error);
     return () => why;
   }
-  for (const { own, path, id } of all) {
+  for (const { own, path, id, branch } of all) {
     if (!id || !ids.includes(id)) continue;
     let state: FilesState = "unlinked";
     if (path !== undefined)
@@ -431,12 +474,17 @@ async function filesAt(
       } catch (error) {
         state = whyOf(error);
       }
-    states.set(id, [...(states.get(id) ?? []), state]);
+    states.push({ id, branch, state });
   }
   /** One that can't be read may be at any of them. */
   const lost: FilesState[] = all.some(({ id }) => !id) ? ["broken"] : [];
-  return (id) => {
-    const found = [...(states.get(id) ?? []), ...lost];
+  return (id, but) => {
+    const found = [
+      ...states
+        .filter((one) => one.id === id && (but === undefined || one.branch !== but))
+        .map(({ state }) => state),
+      ...lost,
+    ];
     if (!found.length) return undefined;
     const has = (...which: FilesState[]) => found.some((state) => which.includes(state));
     if (has("both") || (has("changed") && has("new"))) return "both";

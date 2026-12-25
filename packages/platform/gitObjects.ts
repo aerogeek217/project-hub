@@ -11,8 +11,11 @@ import { Blocks, CantTell, type Folder, fill, Lately } from "./gitFiles";
  */
 export type Commit = { tree: string; parents: string[]; at: number };
 
-/** No commit or tag Hub needs is larger, unpacked, and no list of a folder's files. */
-const largest = { commit: 1024 * 1024, tag: 1024 * 1024, tree: 4 * 1024 * 1024, blob: 0 };
+/** No commit or tag Hub needs is larger, unpacked, no list of a folder's files and no file it compares. */
+const largest = {
+  ...{ commit: 1024 * 1024, tag: 1024 * 1024 },
+  ...{ tree: 4 * 1024 * 1024, blob: 1024 * 1024 },
+};
 /** As many steps as Git itself allows from one object to the whole one it comes from. */
 const deepest = 4096;
 const packsRead = 100;
@@ -58,7 +61,7 @@ function commitOf(data: Buffer): Commit {
     const over = last < 0 ? stop : Math.min(last, stop);
     said = data.toString("latin1", Math.max(line, over - 64), over);
   }
-  // It only says where to look first, so a wrong time does no harm.
+  // Whoever made it wrote this down, so it may be wrong.
   return { tree, parents, at: Number(/> (\d{1,12})(?: |$)/.exec(said)?.[1] ?? 0) };
 }
 /** What a difference makes of the object it starts from. */
@@ -242,9 +245,9 @@ export class Objects {
     const data = this.blocks.at(fd, at, Math.min(end - at, size + (size >> 8) + 256));
     return unzipped(data, size);
   }
-  private packed(pack: Pack, offset: number, files: boolean): { type: Type; data?: Buffer } {
+  private packed(pack: Pack, offset: number, also?: Type): { type: Type; data?: Buffer } {
     const { parts, type } = this.chain(pack, offset);
-    if (!needed(type, files)) return { type };
+    if (!needed(type, also)) return { type };
     const most = largest[type];
     const keyOf = (part: Part) => pack.idx * 2 ** 40 + part.offset;
     let from = 0;
@@ -266,7 +269,7 @@ export class Objects {
     }
     return { type, data };
   }
-  private loose(name: string, files: boolean): { type: Type; data?: Buffer } | undefined {
+  private loose(name: string, also?: Type): { type: Type; data?: Buffer } | undefined {
     const path = `objects/${name.slice(0, 2)}/${name.slice(2)}`;
     const file = this.git.open(path);
     if (!file) return undefined;
@@ -277,7 +280,7 @@ export class Objects {
       const said = /^(commit|tree|blob|tag) (\d{1,15})\0/.exec(startOf(start));
       if (!said) throw new CantTell("broken");
       const type = said[1] as Type;
-      if (!needed(type, files)) return { type };
+      if (!needed(type, also)) return { type };
       const size = Number(said[2]);
       if (Math.max(size, packed) > largest[type]) throw new CantTell("big");
       const all = packed > start.length ? fill(file.fd, Buffer.alloc(packed), 0) : start;
@@ -287,7 +290,7 @@ export class Objects {
       closeSync(file.fd);
     }
   }
-  private find(name: string, files: boolean): { type: Type; data?: Buffer } | undefined {
+  private find(name: string, also?: Type): { type: Type; data?: Buffer } | undefined {
     const wanted = Buffer.from(name, "hex");
     const packs = this.load();
     for (const pack of packs) {
@@ -298,18 +301,18 @@ export class Objects {
         packs.splice(packs.indexOf(pack), 1);
         packs.unshift(pack);
       }
-      return this.packed(pack, offset, files);
+      return this.packed(pack, offset, also);
     }
-    return this.loose(name, files);
+    return this.loose(name, also);
   }
-  private object(name: string, files = false) {
+  private object(name: string, also?: Type) {
     this.git.budget.check();
-    let found = this.find(name, files);
+    let found = this.find(name, also);
     if (!found && !this.reread) {
       // Git may have packed it in the meantime.
       this.reread = true;
       this.packs = undefined;
-      found = this.find(name, files);
+      found = this.find(name, also);
     }
     if (!found && this.damaged) throw new CantTell("broken");
     if (found?.data && gitId(found.type, found.data) !== name) throw new CantTell("broken");
@@ -331,13 +334,26 @@ export class Objects {
   tree(name: string): Buffer {
     const known = this.trees.get(name);
     if (known) return known;
-    const found = this.object(name, true);
+    const found = this.object(name, "tree");
     // Git makes no folder without anything in it, but a commit without files has this one.
     const data = found || name !== nothing ? found?.data : Buffer.alloc(0);
     // Git can be told to fetch the files' lists only when it needs them.
     if (!data) throw new CantTell(found ? "broken" : "shallow");
     this.trees.set(name, data);
     return data;
+  }
+  /** What a file holds. "Big" is more than Hub compares, and without an answer it isn't here. */
+  file(name: string): Buffer | "big" | undefined {
+    try {
+      return this.object(name, "blob")?.data;
+    } catch (error) {
+      if (error instanceof CantTell && error.why === "big") {
+        // Not when the time is up.
+        this.git.budget.look();
+        return "big";
+      }
+      throw error;
+    }
   }
   /** The commit a name stands for, also through a tag. Nothing when it is something else or isn't here. */
   meant(name: string): string | undefined {
@@ -387,8 +403,7 @@ export class Objects {
 }
 
 const nothing = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-const needed = (type: Type, files: boolean) =>
-  type === "commit" || type === "tag" || (files && type === "tree");
+const needed = (type: Type, also?: Type) => type === "commit" || type === "tag" || type === also;
 
 /** The first letters of a loose object: what it is and how long. */
 function startOf(data: Buffer) {

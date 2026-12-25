@@ -274,19 +274,22 @@ export class History {
     if (passed && line.length > 100) return undefined;
     const own = new Set(passed ? line.filter((name) => !this.meet(left, name).inside) : line);
     const parted = new Set([...own].flatMap(before).filter((name) => !own.has(name)));
-    return parted.size > 100 ? undefined : parted;
+    return parted.size > 100 ? undefined : { own, parted };
   }
   /**
-   * The one place where a commit's own line left the branches, which has all that both sides share.
-   * Nothing when there are several, as after two branches went into each other, or none at all.
+   * The one place where a commit's own line left the branches, which has all that both sides share,
+   * and the commits of that line. Nothing when there are several such places, as after two branches
+   * went into each other, or none at all.
    */
   place(meeting: Meeting) {
-    const parted = [...(this.parted(meeting) ?? [])];
+    const { own, parted: all } = this.parted(meeting) ?? {};
+    const parted = [...(all ?? [])];
     const last = parted.filter((one) => {
       const others = parted.filter((other) => other !== one);
       return !others.length || !this.meet(others, one).inside;
     });
-    return last.length === 1 ? last[0] : undefined;
+    const [place] = last;
+    return own && place && last.length === 1 ? { place, own } : undefined;
   }
   /**
    * Whether a branch is as it was when the commit's own line left it. Then it can't have the work,
@@ -296,34 +299,47 @@ export class History {
     return sides.get(tip) === both;
   }
   /**
-   * The commits of a branch that came after that place, each behind the ones it comes from, and for
-   * each the one before it that also did, or the place itself.
+   * The steps a branch took since that place, the first one first. It goes by the first parent of
+   * each commit, as the branch itself went. When the place came in with a merge, that is the first
+   * step.
    */
-  after(tip: string, place: string, { sides }: Meeting, most: number) {
-    const beside = new Map<string, string | undefined>();
-    const order: { name: string; from: string; parents: string[] }[] = [];
-    const queue = tip === place ? [] : [tip];
+  line(tip: string, place: string, { sides }: Meeting, most: number) {
+    const names: string[] = [];
+    let at: string | undefined = tip;
+    for (; at && at !== place && sides.get(at) === branch; at = this.before(at).parents[0]) {
+      this.git.budget.check();
+      if (names.length >= most) throw new CantTell("big");
+      names.push(at);
+    }
+    const has = at === place ? undefined : this.after(tip, place, sides, most);
+    const line = names.filter((name) => !has || has.has(name)).reverse();
+    return line.map((name, i) => {
+      const { parents } = this.before(name);
+      return { name, from: i || !has ? (parents[0] as string) : place, others: parents.slice(1) };
+    });
+  }
+  /** The commits of a branch that came after that place, by any way. */
+  private after(tip: string, place: string, sides: Meeting["sides"], most: number) {
+    const known = new Map<string, boolean>();
+    const queue = [tip];
     while (queue.length) {
       this.git.budget.check();
       const name = queue.at(-1) as string;
-      if (beside.has(name)) {
-        queue.pop();
-        continue;
-      }
       const { parents } = this.before(name);
-      const wait = parents.filter((one) => sides.get(one) === branch && !beside.has(one));
-      if (wait.length) {
+      const wait = parents.filter((one) => sides.get(one) === branch && !known.has(one));
+      if (!known.has(name) && wait.length) {
         queue.push(...wait);
         continue;
       }
       queue.pop();
-      if (beside.size >= most) throw new CantTell("big");
-      const from = parents.find((one) => one === place || beside.get(one) !== undefined);
-      beside.set(name, from);
-      if (from !== undefined)
-        order.push({ name, from, parents: parents.filter((one) => beside.get(one) !== undefined) });
+      if (known.size >= most) throw new CantTell("big");
+      if (!known.has(name))
+        known.set(
+          name,
+          parents.some((one) => one === place || known.get(one)),
+        );
     }
-    return order;
+    return new Set([...known].flatMap(([name, has]) => (has ? name : [])));
   }
 }
 
@@ -353,7 +369,8 @@ export const remoteOf = (name: string, named: Iterable<string>) =>
 
 /**
  * The name of a repository's main branch, and the remote it is on. One on another computer comes
- * before one that isn't, whatever it is called.
+ * before one that isn't, whatever it is called. Then the one that a copy is said to come from,
+ * "upstream", since the project's work ends up there, also when it was never fetched.
  */
 export function mainBranch(
   refs: Refs,
@@ -362,8 +379,8 @@ export function mainBranch(
 ): { remote?: string; name?: string } {
   const has = (remote: string) => [...remotes.keys()].some((name) => name.startsWith(`${remote}/`));
   const rank = (remote: string) =>
-    ["away", "unknown", "near"].indexOf(places.get(remote) ?? "unknown") * 4 +
-    (remote === "origin" ? 0 : 2) +
+    ["away", "unknown", "near"].indexOf(places.get(remote) ?? "unknown") * 6 +
+    (remote === "upstream" ? 0 : remote === "origin" ? 2 : 4) +
     (has(remote) ? 0 : 1);
   const [remote] = [...places.keys()].sort((a, b) => rank(a) - rank(b));
   const names = ["main", "master"];

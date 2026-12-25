@@ -44,8 +44,12 @@ export const unsure = z.enum([
   "unplaced",
   /** Only a folder without a remote has it, and another folder of the project has one. */
   "apart",
-  /** The files that the work changed are different in the main branch, in another way. */
+  /** The files that the work changed are in the main branch in another way. */
   "changed",
+  /** The same, and no file of its own was ever there as the work left it. */
+  "unseen",
+  /** The folders of one repository don't agree, and none is sure to know the latest. */
+  "mixed",
   /** Nothing shows one place where the work left the main branch. */
   "crossed",
   /** It changes no file. */
@@ -63,11 +67,11 @@ export const standing = z.enum([
   "in",
   /** It isn't, but every file it changed once was in the branch just as it left them, as after a squash. */
   "same",
-  /** The same, and later all of them were back as they were before. */
+  /** The same, and since then at least one of them is back as it was before. */
   "undone",
-  /** It isn't, and in the branch every file it changed still is as it was before. */
+  /** It isn't, and the branch lacks what it did to each file. */
   "no",
-  /** The same holds for some of them. */
+  /** The branch lacks what it did to some of them. */
   "part",
   /** There is no such branch. */
   "none",
@@ -97,10 +101,15 @@ export const commitFacts = z.strictObject({
   /** The main branch on this computer, and the same as the remote had it when it was last asked. */
   here: standing,
   there: standing,
+  /** When the files went in, for what is there as another commit. */
+  cameHere: z.int().nonnegative().optional(),
+  cameThere: z.int().nonnegative().optional(),
   /** Whether a branch of a remote has it, as far as this computer knows. */
   pushed: z.union([z.boolean(), unsure]),
   /** Missing when it is checked out nowhere. */
   files: filesState.optional(),
+  /** The same, only where another branch than the main one is checked out. */
+  aside: filesState.optional(),
 });
 export type CommitFacts = z.infer<typeof commitFacts>;
 
@@ -113,10 +122,17 @@ export const folderFacts = z.strictObject({
   /** The branch it was compared with. */
   main: branch.optional(),
   /**
+   * Where that branch's remote is, written the same way for each folder, without a user's name or
+   * a key. It only tells whether two folders are about the same one, and no answer holds it.
+   */
+  address: z.string().min(1).max(2048).optional(),
+  /**
    * What the remotes are called: all on GitHub, another one, or several. One that is a folder on
    * this computer isn't among them. Missing without any.
    */
   remote: z.enum(["github", "one", "several"]).optional(),
+  /** The main branch is the one of the remote "upstream", which this copy comes from. */
+  upstream: z.literal(true).optional(),
   /** It has none but one that is a folder. */
   near: z.literal(true).optional(),
   /** When this computer last heard from the remote about its main branch, if that can be told. */
@@ -163,11 +179,30 @@ export const commitRow = z.strictObject({
   why: unsure.optional(),
   /** The branch's name, when it can be shown. */
   branch: z.string().min(1).max(60).optional(),
+  /** When its files went in, for what is there as another commit. */
+  came: z.int().nonnegative().optional(),
+  /** The issue is in Review, so nobody should merge anything yet. */
+  waits: z.literal(true).optional(),
+  /** The folder that says it is in, and one with another remote whose main branch doesn't. */
+  folder: z.uuid().optional(),
+  other: z
+    .strictObject({
+      folder: z.uuid(),
+      branch: z.string().min(1).max(60).optional(),
+      main: z.enum(["no", "unsure"]),
+    })
+    .optional(),
   /** No branch of a remote has it, or there is no remote at all. */
   away: z.enum(["remote", "alone", "unsure"]).optional(),
-  /** Only said while the commit isn't in the main branch. Later they belong to other work. */
+  /**
+   * Of folders that are at this very commit. In Done only of those on another branch than the main
+   * one, since in that one they are most likely later work.
+   */
   files: z.enum(["changed", "new", "both", "unlinked", "unsure"]).optional(),
+  /** Files wait there after all, so Hub doesn't say that nothing is left to do. */
+  later: z.literal(true).optional(),
   remote: folderFacts.shape.remote,
+  upstream: folderFacts.shape.upstream,
   near: folderFacts.shape.near,
   heard: folderFacts.shape.heard,
 });

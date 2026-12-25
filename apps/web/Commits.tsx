@@ -2,7 +2,7 @@ import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState
 import type { Project } from "../../packages/contracts";
 import type { CommitRow, CommitsResult, Unsure } from "../../packages/contracts/commits";
 import type { Item } from "../../packages/contracts/work";
-import { namedCommits } from "../../packages/core/commitNames";
+import { namedCommits, unclearCommit } from "../../packages/core/commitNames";
 import { itemKeys } from "../../packages/core/keys";
 import { rowKind } from "../../packages/core/merged";
 import {
@@ -13,13 +13,15 @@ import {
   noRemote,
   ownWords,
   shortWords,
+  type Telling,
+  unclearWords,
 } from "../../packages/core/mergedWords";
 import { workspace } from "../../packages/core/work";
 import { commitsReady, readCommits } from "./catalog";
 import { Fold, useFold } from "./Fold";
 import { OwnerOpened } from "./Pulls";
 import { useNames } from "./Settings";
-import { agoFrom, lasted } from "./time";
+import { agoFrom, dayOf, lasted } from "./time";
 
 /** Reading waits this long after opening, so moving through a list reads nothing. */
 const settleMs = 400;
@@ -33,6 +35,25 @@ export const commitsFold = "Finished work in Git";
 const hasGit = (p: Project) => p.locations.some(({ kind }) => kind === "git");
 /** How long ago, as a sentence has it: "3 days ago". */
 const since = (now: number) => (from: number) => `${lasted(from, now)} ago`;
+/** The names of a project's folders, with the one above it where two are called the same. */
+function folderNames(p: Project) {
+  const parts = p.locations.map(({ id, path }) => ({
+    id,
+    all: path.split(/[/\\]/).filter(Boolean),
+  }));
+  const named = parts.map(({ id, all }) => {
+    const twice = parts.filter((one) => one.all.at(-1) === all.at(-1)).length > 1;
+    return [
+      id,
+      all
+        .slice(twice ? -2 : -1)
+        .join("/")
+        .replace(/[“”]/gu, "'"),
+    ] as const;
+  });
+  const names = new Map(named);
+  return (id: string) => names.get(id);
+}
 /** A branch's name is text from outside. It stands in these quotes, and keeps its direction there. */
 const Words = ({ children }: { children: string }) =>
   children.split(/“([^”]*)”/u).map((part, i) => (i % 2 ? <bdi key={i}>“{part}”</bdi> : part));
@@ -95,9 +116,19 @@ const failedWords = "Hub couldn't look just now.";
 export function CommitLine(props: { project: Project; item: Item; now: number }) {
   const { project, item } = props;
   const [named] = useMemo(() => namedCommits(project, item.id), [project, item.id]);
-  if (!commitsReady() || !named || !hasGit(project)) return null;
-  // Another issue, another commit or another folder starts over, so nothing of the last one stays.
-  const key = JSON.stringify([project.id, item.id, named.commit, project.locations]);
+  const unclear = useMemo(() => unclearCommit(project, item.id), [project, item.id]);
+  if (!commitsReady() || !hasGit(project)) return null;
+  if (unclear)
+    return (
+      <details className="commit-line">
+        <summary data-keeps>Commit: the hand-in doesn't name one clearly</summary>
+        <p>{unclearWords(unclear)}</p>
+      </details>
+    );
+  if (!named) return null;
+  // Another issue, another commit or another folder starts over, so nothing of the last one stays,
+  // nor does it once the owner has said yes to it.
+  const key = JSON.stringify([project.id, item.id, named, project.locations]);
   return <Line key={key} {...props} commit={named.commit.slice(0, 7)} />;
 }
 function Line({
@@ -119,9 +150,10 @@ function Line({
   const old = result?.at !== undefined && now - result.at >= oldMs;
   const { heard } = row ?? {};
   const missing = row?.main === "no" || row?.main === "part";
+  const tell = { ago: since(now), day: dayOf, folder: folderNames(project) };
   const aged = missing && !row.files && heard !== undefined && now - heard >= dayMs;
   const short = row
-    ? `${shortWords(row)}${aged ? `, as of ${since(now)(heard)}` : ""}`
+    ? `${shortWords(row, dayOf)}${aged ? `, as of ${since(now)(heard)}` : ""}`
     : lost
       ? "Hub couldn't look"
       : "Looking in Git…";
@@ -133,7 +165,7 @@ function Line({
       </summary>
       <p>
         {row ? (
-          <Words>{commitWords(row, since(now))}</Words>
+          <Words>{commitWords(row, tell)}</Words>
         ) : (
           !lost && "Hub looks for this commit in the project's Git folder."
         )}
@@ -189,7 +221,8 @@ function List({ about, project, result, found, now, openItem }: ListProps & { ab
   const rows = result?.rows ?? [];
   const missing = rows.filter((row) => rowKind(row) === "missing");
   const unsure = rows.filter((row) => rowKind(row) === "unsure");
-  const part = { project, openItem };
+  const tell: Telling = { day: dayOf, folder: folderNames(project) };
+  const part = { project, openItem, words: (row: CommitRow) => commitWords(row, tell) };
   return (
     <div className="commits">
       <p className="quiet">
@@ -210,34 +243,28 @@ function List({ about, project, result, found, now, openItem }: ListProps & { ab
         </p>
       )}
       {missing.length > 0 && (
-        <Rows
-          {...part}
-          title={`Something is missing (${missing.length})`}
-          rows={missing}
-          words={commitWords}
-        />
+        <Rows {...part} title={`Something is missing (${missing.length})`} rows={missing} />
       )}
       {unsure.length > 0 && <Unsures {...part} rows={unsure} />}
     </div>
   );
 }
 type RowsProps = { project: Project; openItem: (item: string) => void; rows: CommitRow[] };
+const otherRemote =
+  "These are in the main branch of one remote, but Hub can't tell about another one.";
 /** What Hub can't tell, folded away, with each reason once above the issues it is about. */
-function Unsures({ rows, ...part }: RowsProps) {
-  const reasons = new Map<Unsure, CommitRow[]>();
-  for (const row of rows) {
-    const why = row.why ?? "broken";
-    reasons.set(why, [...(reasons.get(why) ?? []), row]);
-  }
+function Unsures({ rows, words, ...part }: RowsProps & { words: (row: CommitRow) => string }) {
+  const reasons = new Map<Unsure | undefined, CommitRow[]>();
+  for (const row of rows) reasons.set(row.why, [...(reasons.get(row.why) ?? []), row]);
   return (
     <Fold name="Hub can't tell" note={rows.length}>
       {[...reasons].map(([why, some]) => (
         <Rows
-          key={why}
+          key={why ?? ""}
           {...part}
           rows={some}
-          words={ownWords}
-          title={<Words>{groupWords(some, why)}</Words>}
+          words={why ? ownWords : words}
+          title={why ? <Words>{groupWords(some, why)}</Words> : otherRemote}
           quiet
         />
       ))}
