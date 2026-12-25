@@ -250,6 +250,13 @@ test("whatever happens between two looks, what is new makes the first one whole 
         expect(notes.filter((at) => h.get().history[at - 1]?.undone)).toEqual([]);
         seen.set(id, new Set(notes));
         if (earlier !== null) expect(earlier).toBeGreaterThan(from);
+        // Older ones are there to page back to, whatever it says it knows.
+        if (whole.earlier) {
+          const page = { id, before: whole.earlier };
+          const back = await h.ask("inspect", { ...page, since: reply.revision });
+          const { activity: older, earlier: more } = await h.ask("inspect", page);
+          expect([back.activity, back.earlier]).toEqual([older, more]);
+        }
         if (reply.leftOut) shorter += JSON.stringify(whole).length - JSON.stringify(reply).length;
         known.set(id, { reply: { ...lasting(reply), ...now }, revision: reply.revision });
       }
@@ -337,9 +344,15 @@ test("only a session that has read an item gets less of it, and it can ask for e
     for (let n = 0; n < 6; n++) h.owner({ type: "comment", id, note: `Note ${n}` });
     const page = await ask({ since: from });
     expect(page.activity.map((n: Reply) => n.note)).toEqual([2, 3, 4, 5].map((n) => `Note ${n}`));
-    const rest = await ask({ since: from, before: page.earlier });
-    expect(rest.activity.map((n: Reply) => n.note)).toEqual(["Note 0", "Note 1"]);
-    expect(rest.earlier).toBeNull();
+    // Who pages back gets them all, also those from before what it knows of the rest.
+    for (const known of [from, page.revision]) {
+      const rest = await ask({ since: known, before: page.earlier });
+      expect(rest.leftOut).toContain("description");
+      expect(rest.leftOut).not.toContain("activity");
+      expect(rest.activity.slice(-2).map((n: Reply) => n.note)).toEqual(["Note 0", "Note 1"]);
+      expect(rest.activity).toHaveLength(4);
+      expect(rest.earlier).toBe(rest.activity[0].revision);
+    }
   } finally {
     h.close();
   }
@@ -468,6 +481,13 @@ test("an answer in the messages is never taken for known, whatever the clock say
     const told = await h.ask("inspect", { id, since: first.revision });
     expect(told.leftOut).not.toContain("talk");
     expect(JSON.stringify(told.talk)).toContain("Stop the pump first.");
+    // What comes later in a topic stays the last, whatever its time.
+    vi.setSystemTime(Date.now() + 7_200_000);
+    for (let n = 0; n < 3; n++) wrote({ type: "reply", to: null, body: `Thought ${n}` }, topic);
+    vi.setSystemTime(Date.now() - 7_200_000);
+    wrote({ type: "reply", to: null, body: "Stop the pump first, I said." }, topic);
+    const { talk } = await h.ask("inspect", { id });
+    expect(talk.latest.at(-1).body).toBe("Stop the pump first, I said.");
     // A helper in the same session has read the answer. Its main agent, which has not, says so.
     h.owner({ type: "comment", id, note: "Later still" });
     await h.ask("inspect", { id });
@@ -529,6 +549,14 @@ test("a new key, a question among many, and a note taken back all come again (B1
     expect(requests).toHaveLength(12);
     expect(requests).toContainEqual(expect.objectContaining({ question: "Question 1" }));
     expect(leftOut).toContain("requests");
+    // Each has the title of its item, and another one there makes none of the old ones new.
+    const { revision: at13, description, stage } = await h.ask("inspect", { id });
+    const kind = "Issue";
+    h.owner({ type: "edit", id, fields: { kind, title: "Another title", description, stage } });
+    const retitled = await h.ask("inspect", { id, since: at13 });
+    expect(retitled.requests).toHaveLength(10);
+    expect(retitled.requests.at(-1)).toMatchObject({ title: "Another title" });
+    expect(retitled.leftOut).toContain("requests");
 
     // The owner takes back a note that the agent has read.
     h.owner({ type: "comment", id, note: "Delete the old one as well" });

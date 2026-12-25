@@ -1634,14 +1634,21 @@ function answerTo(
       const said = talked(p, (about) => about.talk(id));
       const talk = "talk" in said ? JSON.stringify(said.talk) : undefined;
       if (before === undefined && db.heardBack !== null) gave(client, p, id, talk);
-      const { parts, leftOut } = was
-        ? newIn(longParts(p, item), longParts(past, was))
-        : { parts: longParts(p, item), leftOut: [] };
+      const now = longParts(p, item);
+      const then = was && longParts(past, was);
+      const { parts, leftOut } = then ? newIn(now, then) : { parts: now, leftOut: [] };
       const { description, requests: asks = [], ...long } = parts;
-      // The latest ten, or all that are new.
-      const asked = was ? asks : asks.slice(-10);
+      // The latest ten, and before them those that are new or stand differently. Each names its
+      // item, and a new title there is no news about an old request.
+      const stands = (r?: (typeof asks)[number]) => JSON.stringify({ ...r, title: 0, on: 0 });
+      const had = new Map(then?.requests.map((r) => [r.id, stands(r)]));
+      const latest = now.requests.slice(-10);
+      const asked = asks.filter((r) => latest.includes(r) || (then && had.get(r.id) !== stands(r)));
+      if (asked.length < asks.length && then && !leftOut.includes("requests"))
+        leftOut.push("requests");
       // Its notes, four at a time, newest last (B51). Only the newest is there at length.
-      // Once the owner took one back that the caller has read, they all come again.
+      // Who pages back hasn't read those, whatever else it knows. And once the owner took one back
+      // that it has read, they all come again.
       const lost = p.history.some(
         ({ revision, undone }) =>
           !!last &&
@@ -1652,7 +1659,7 @@ function answerTo(
           undone.work.item.id === id &&
           !!undone.work.note,
       );
-      const from = was && !lost ? last.from : 0;
+      const from = was && !lost && before === undefined ? last.from : 0;
       const fits = noted.filter(
         ({ revision }) => revision < (before ?? Infinity) && revision > from,
       );

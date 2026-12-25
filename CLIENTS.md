@@ -284,7 +284,7 @@ The reply also has `scopeRequired: true` when the project wants `resources` befo
 **`inspect`** gives the same and also:
 
 - the scope and acceptance, `retests` with each candidate, `candidate` from the last review, and `recheck` on a retest that names another one;
-- the last four notes as `activity`, with time, author and `session`. The newest has up to 1,500 characters and the others about 200. One that is cut has `cut: true` and its `length`: pass its `revision` to get all of it as `note`. For older ones pass `before` with the reply's `earlier`;
+- the last four notes as `activity`, with time, author and `session`. The newest has up to 1,500 characters and the others about 200. One that is cut has `cut: true` and its `length`: pass its `revision` to get all of it as `note`. For older ones pass `before` with the reply's `earlier`, and `since` as well, so that only they come;
 - why work was sent back, however old that is, until it is handed in again: the `revision`, `by`, and the whole reason as `note`, and after a failed check `unmet`, the criteria not met for each requirement. It is under `returned` while the work waits for somebody to take it up, with `to`, whom it is for. Once somebody has claimed or moved it, it is under `toCorrect`;
 - up to 50 `tasks` (key, title, stage) and their `rollup` (done, inWork, blocked, toDo, total);
 - `talk`, when anybody wrote about the item (see Discussions);
@@ -294,7 +294,7 @@ The reply also has `scopeRequired: true` when the project wants `resources` befo
 
 **To read an item again,** pass `since`, the `revision` of your last `inspect` of it, and you get what is new (B171, [ADR 0086](docs/adr/0086-shorter-replies.md)).
 
-- **`leftOut`** names what is as you know it: `description`, `requirements`, `requests`, `tasks`, `talk`, `advice`, `alsoReported` with `moreReported`, `images` with `imagesNote`, and `activity` for the older notes. A list comes with the rows that are new or have changed, and is in `leftOut` as well if there are others. When a row is gone, or the owner took back a note, the whole list comes. What is neither in the reply nor in `leftOut` isn't there any more.
+- **`leftOut`** names what is as you know it: `description`, `requirements`, `requests`, `tasks`, `talk`, `advice`, `alsoReported` with `moreReported`, `images` with `imagesNote`, and `activity` for the older notes. A list comes with the rows that are new or have changed, and is in `leftOut` as well if there are others. When a row is gone, or the owner took back a note, the whole list comes. Of requests before the latest ten you get those that are new or stand differently. What is neither in the reply nor in `leftOut` isn't there any more.
 - **Always there** is where the item stands, how much the owner checks and what that means for you, the plan, triage, whoever has it, what is in its way, why it was sent back, `bugs` and `unchecked`.
 - **Leave `since` out to get everything again,** as after your session was summarized.
 - `since` in the reply is the revision that Hub went by. It is earlier than yours if Hub gave your session the item earlier. Without it the reply is whole: your session hasn't read the item since Hub was started.

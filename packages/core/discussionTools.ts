@@ -775,10 +775,17 @@ export function talkOn(p: Project, threads: readonly Thread[], reader: Reader, p
     .flatMap((t) => {
       const r = t.d.resolution;
       const ended = r ? [{ ...r, body: r.text, answer: false, outcome: true as const }] : [];
-      return [...t.d.messages, ...ended].map((m: Line) => ({ t, m }));
+      // In one topic a later message is never the older one, also when the clock was set back.
+      let at = "";
+      return [...t.d.messages, ...ended]
+        .sort((a: Line, b: Line) => a.revision - b.revision)
+        .map((m: Line) => {
+          if (m.at > at) at = m.at;
+          return { t, m, at };
+        });
     })
     .filter(({ m }) => !asked.has(m.id))
-    .sort((a, b) => a.m.at.localeCompare(b.m.at) || a.m.revision - b.m.revision)
+    .sort((a, b) => a.at.localeCompare(b.at) || a.m.revision - b.m.revision)
     .slice(-talkLatest);
   const shown = [
     ...first.flatMap((t) => t.d.messages.slice(0, 1).map((m: Line) => ({ t, m }))),
