@@ -211,6 +211,7 @@ test("the connector says when Hub gives no answer, and when it is older than wha
         { name: "list", arguments: { offset: 25 } },
         { name: "list", arguments: { status: "Doing" } },
         { name: "inspect", arguments: { id: "PS-99" } },
+        { name: "search", arguments: { words: "slider" } },
       ],
     });
     expect(replies.map((text) => JSON.parse(text))).toEqual([
@@ -222,6 +223,11 @@ test("the connector says when Hub gives no answer, and when it is older than wha
       { ok: false, reason: "invalid" },
       // It did answer, so nothing is said of a Hub that doesn't.
       { ok: false, reason: "unavailable" },
+      // One from before tools level 33 has no search (B162).
+      {
+        ...{ ok: false, reason: "invalid" },
+        why: "This Hub is older and has no search. Look with list.",
+      },
     ]);
   } finally {
     older.close();

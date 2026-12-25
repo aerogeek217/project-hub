@@ -98,7 +98,10 @@ const narrows = ["stage", "epic", "who", "ready", "short"];
 function whyHere(reply: Reply, operation: string, payload: Record<string, unknown>) {
   if (reply === unreached)
     return "Hub didn't answer. It may be closed, or your access may have ended. What you sent may have gone through all the same.";
-  if (operation === "list" && reply.reason === "invalid" && !reply.why)
+  if (reply.reason !== "invalid" || reply.why) return undefined;
+  // An app from before tools level 33 doesn't know it (B162).
+  if (operation === "search") return "This Hub is older and has no search. Look with list.";
+  if (operation === "list")
     if (narrows.some((one) => Object.hasOwn(payload, one)))
       return `This Hub is older. Ask without ${narrows.slice(0, -1).join(", ")} and ${narrows.at(-1)}.`;
   return undefined;

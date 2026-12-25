@@ -147,7 +147,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 29 | Talk about an issue is on the issue (ADR 0079): `item` in a start, `move`, `on` in rows, `talk` in `inspect`, `said` in the replies to `claim`, `progress` and `review`, and `openQuestions` when you finish or close it. An older connector gets all of these in its replies, but can't start on an issue or move a topic |
 | 30 | The alert `stopped`, which an older connector gets too and can acknowledge, and `unmerged` in `list` (ADR 0081) |
 | 32 | `stage`, `epic`, `who`, `ready` and `short` in `list`, which leaves out finished work unless `stage` asks for it. An older connector can't ask, so it goes on getting all of it. An older app refuses all five as `invalid`, and the connector says so. The guide and the descriptions are half as long (ADR 0083) |
-| 33 | `search` (ADR 0084) |
+| 33 | `search`. An older app refuses it as `invalid`, and the connector says so (ADR 0084) |
 
 ## Tools
 
