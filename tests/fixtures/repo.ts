@@ -16,7 +16,8 @@ export function room() {
   return path;
 }
 export function clearRooms() {
-  for (const path of folders.splice(0)) rmSync(path, { recursive: true, force: true });
+  const all = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 };
+  for (const path of folders.splice(0)) rmSync(path, all);
 }
 
 const env = {
@@ -31,10 +32,12 @@ const env = {
   GIT_COMMITTER_EMAIL: "test@example.invalid",
   GIT_TERMINAL_PROMPT: "0",
 };
+/** After a commit Git tidies up in the background, and could write in a folder that is being removed. */
+const settings = ["-c", "maintenance.auto=false", "-c", "core.autocrlf=false"];
 /** Runs the installed Git in a folder and gives what it says. */
 export function gitIn(cwd: string) {
   return (args: string, input?: string | Buffer, more: Record<string, string> = {}) =>
-    execFileSync("git", ["-c", "core.autocrlf=false", ...args.split(" ").filter(Boolean)], {
+    execFileSync("git", [...settings, ...args.split(" ").filter(Boolean)], {
       cwd,
       input,
       env: { ...env, ...more },
