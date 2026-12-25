@@ -381,7 +381,7 @@ test("a page goes on at the right place when something was finished meanwhile", 
   }
 });
 
-test("a connector from before gets a valid answer, with rows as it knows them", async () => {
+test("a connector from before gets all it did, since it can't ask for what is finished", async () => {
   const { c } = await mixed();
   const sessions = new Sessions(c.store, async () => undefined);
   try {
@@ -400,10 +400,19 @@ test("a connector from before gets a valid answer, with rows as it knows them", 
           next: null,
           title: "Pocket Synth",
         });
+        expect(titles(reply)).toContain("Paint the panel");
+        expect(reply).not.toHaveProperty("finished");
+        expect(reply).not.toHaveProperty("says");
         for (const row of reply.items)
           for (const field of ["kind", "id", "tier", "parent", "dependencies", "holder", "worker"])
             expect(row).toHaveProperty(field);
       }
+    const now = (await callOwner(secret, {
+      ...{ schemaVersion: 1, requestId: crypto.randomUUID(), operation: "list", payload: {} },
+      client: { version: release, tools: toolsLevel },
+    })) as Listed;
+    expect(titles(now)).not.toContain("Paint the panel");
+    expect(now).toMatchObject({ finished: 1 });
   } finally {
     sessions.close();
     c.store.close();

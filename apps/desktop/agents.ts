@@ -704,6 +704,8 @@ export class Sessions {
           write: info.scope?.write ?? true,
           name: info.name,
           full: !info.scope,
+          // One from before it said so is older still.
+          tools: parsed.data.client?.tools ?? 0,
         };
         const issued = { ...request, payload: args };
         const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);

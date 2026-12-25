@@ -1,5 +1,12 @@
 import type { Project } from "../contracts";
-import { envelope, type Grant, noticeName, operations, release } from "../contracts/clients";
+import {
+  envelope,
+  type Grant,
+  noticeName,
+  operations,
+  release,
+  stageLevel,
+} from "../contracts/clients";
 import type { CommitsResult } from "../contracts/commits";
 import {
   type DiscussionCommand,
@@ -1602,8 +1609,10 @@ export function dispatch(
       const find = (ref: string) => itemIn(db, projectId, ref);
       // What `next` gives as ready, by the same rule.
       const ready = () => new Set(upNext([p], kept).flatMap((row) => (row.ready ? [row.id] : [])));
-      const narrow = (more: Wanted = {}) =>
-        narrowed(p, { ...asked, ...more }, { me: creator.name, stages: kept.stages, find, ready });
+      // An older connector has no way to ask for finished work, so it goes on getting it.
+      const whole = grant.tools !== undefined && grant.tools < stageLevel;
+      const here = { me: creator.name, stages: kept.stages, find, ready, whole };
+      const narrow = (more: Wanted = {}) => narrowed(p, { ...asked, ...more }, here);
       if (asked.unmerged) {
         if (!commits) return fail("unavailable", "This Hub can't look into Git folders.");
         const { revision, title } = p;

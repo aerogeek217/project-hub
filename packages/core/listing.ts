@@ -33,6 +33,8 @@ type Here = {
   find: (ref: string) => string | undefined;
   /** What could be started now, by ID. */
   ready: () => ReadonlySet<string>;
+  /** Whether finished work is in it too, for a connector that knows no `stage` to ask for it by. */
+  whole?: boolean | undefined;
 };
 
 const stages = ["To do", "Doing", "Review", "Done"] as const;
@@ -176,7 +178,8 @@ export function narrowed(p: Project, asked: Wanted, here: Here): Narrowed | Refu
   const left = { finished: 0, unplanned: 0 };
   const rows = [...workspace(p).items.values()].flatMap((item, place) => {
     if (!tests.every((fits) => fits(item))) return [];
-    if (at ? at(item) : !takenIn(item) || item.stage !== "Done") return [{ at: place, item }];
+    if (at ? at(item) : here.whole || !takenIn(item) || item.stage !== "Done")
+      return [{ at: place, item }];
     // Of a stage it would be, were it planned.
     if (at) left.unplanned += Number(!takenIn(item) && at({ ...item, suggestion: undefined }));
     else left.finished++;

@@ -454,6 +454,8 @@ export const release = "0.19.0";
  * owner installs several builds of one version.
  */
 export const toolsLevel = 32;
+/** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
+export const stageLevel = 32;
 const runnerMark = "+runner";
 /**
  * What the runner says it is. It looks at an issue under the session of the agent that it starts,
@@ -497,13 +499,17 @@ export const access = z.discriminatedUnion("type", [
 ]);
 export type Access = z.infer<typeof access>;
 export type Permission = { projectId: string; write: boolean; expires: number };
-/** `full` marks full access, which a project grant never has (B60). */
+/**
+ * `full` marks full access, which a project grant never has (B60). `tools` is the level of the
+ * connector that asks. It opens nothing, and only says which questions that one knows.
+ */
 export type Grant = {
   projectId: string;
   write: boolean;
   client: string;
   name?: string;
   full?: boolean;
+  tools?: number;
 };
 export type SessionInfo = {
   id: string;
