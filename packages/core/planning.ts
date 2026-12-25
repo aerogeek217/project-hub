@@ -18,7 +18,7 @@ import {
   workFields,
 } from "../contracts/work";
 import { applyChange, author, by, Conflict, details } from "./index";
-import { agentName, listed } from "./requests";
+import { agentName, listed, quoted } from "./requests";
 import { applyWork } from "./work";
 
 export class InvalidPlan extends Error {}
@@ -119,17 +119,33 @@ export function underMessage({ action: a, by, reply = "" }: PlanningEntry) {
 const quote = (text: string) => `> ${text.replace(/\r\n|[\p{Zl}\p{Zp}]|(?!\t)\p{Cc}/gu, "$&> ")}`;
 /** A title or a source has one line, whatever was sent for it. */
 const oneLine = (text: string) => text.replace(/[\p{Zl}\p{Zp}\p{Cc}]+/gu, " ").trim();
-/** Who wrote an entry, for the line above it. A name stands as code, so nothing in it is formatted. */
+/** An agent's name stands as code, so nothing in it is formatted. */
+const agentCalled = (name: string) => `the agent \`${oneLine(name.replace(/`/g, "'"))}\``;
+/** Who wrote an entry, for the line above it. */
 function writer(by: PlanningEntry["by"]) {
   if (!by) return ". Hub didn't record who wrote this.";
-  return by.actor === "Owner"
-    ? ", by the owner"
-    : `, by the agent \`${oneLine(by.agent.replace(/`/g, "'"))}\``;
+  return by.actor === "Owner" ? ", by the owner" : `, by ${agentCalled(by.agent)}`;
+}
+const [titleMost, reviews] = [160, ", prototype review"];
+/** The title of an idea in Hub's own words. One the owner didn't write says whose it is. */
+function titled(title: string, by: PlanningEntry["by"]) {
+  const test = (what: string) =>
+    `Test a small version of ${what} and compare the outcome with the requirement.`;
+  if (by?.actor === "Owner")
+    return { prototype: test(title), workflow: `${title}${reviews}`.slice(0, titleMost) };
+  const theirs = quoted(title, titleMost);
+  return {
+    prototype: by
+      ? test(`what ${agentCalled(by.agent)} calls ${theirs}`)
+      : `${test(theirs)} Hub didn't record who wrote that title.`,
+    // A long one is cut before the mark that closes it.
+    workflow: `${quoted(title, titleMost - reviews.length - 3)}${reviews}`,
+  };
 }
 /**
  * What a new project starts with. Only the owner's words stand as they are. All others are in a
- * quote, below a line that says whose they are, so none can pass for the owner's or for another
- * message.
+ * quote, below a line that says whose they are, so none can pass for the owner's, for Hub's or for
+ * another message.
  */
 export function preview(entries: PlanningEntry[], id: string): Proposal {
   const { idea, ended } = conversation(entries, id);
@@ -141,6 +157,7 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
       : `${what}${writer(by).replace(/\.$/, "")}:\n${quote(text)}`;
   const first = whose(said[0]?.by, idea.text, "The idea", "").slice(0, messageMost);
   const title = oneLine(idea.title);
+  const named = titled(title, said[0]?.by);
   function collect(kinds: Turn["kind"][], fallback: string) {
     const lines = said.flatMap(({ action: a, by }, i) => {
       if (a.type !== "turn" || !kinds.includes(a.kind)) return [];
@@ -150,10 +167,7 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
     return lines.join("\n\n").slice(0, messageMost) || fallback;
   }
   const requirement = collect(["Requirement"], first);
-  const prototype = collect(
-    ["Feasibility", "Alternative"],
-    `Test a small version of ${title} and compare the outcome with the requirement.`,
-  );
+  const prototype = collect(["Feasibility", "Alternative"], named.prototype);
   const knowledge = collect(["Research", "Note", "Alternative"], first);
   return {
     title,
@@ -168,7 +182,7 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
       { title: "Review feasibility", lane: "Later" },
     ],
     workflow: {
-      title: `${title}, prototype review`.slice(0, 160),
+      title: named.workflow,
       purpose: first,
       steps: [
         { instruction: requirement, gate: true, evidence: "Approved acceptance criteria" },

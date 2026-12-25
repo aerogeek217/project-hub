@@ -218,6 +218,28 @@ test("the owner has as long as they like for the question, and a second quit goe
   double.menu()?.quit();
   expect(double.asked).toEqual([true]);
   expect(double.state.destroyed).toBe(false);
+  // What is still being saved holds the second one too, once.
+  const saves = () => {
+    const d = desk();
+    d.stay.hold({ ...saving, typed: true });
+    d.menu()?.quit();
+    d.stay.hold({ ...asks, saving: true });
+    vi.advanceTimersByTime(3000);
+    d.menu()?.quit();
+    expect(d.asked).toEqual([true, true]);
+    expect(d.state.destroyed).toBe(false);
+    return d;
+  };
+  const waits = saves();
+  waits.stay.hold({ ...saving, typed: true });
+  waits.stay.hold(typed);
+  waits.stay.hold(typed, true);
+  expect(waits.state.destroyed).toBe(true);
+  // A page or a store that never comes back can't trap them.
+  const stuck = saves();
+  vi.advanceTimersByTime(3000);
+  stuck.menu()?.quit();
+  expect(stuck.state.destroyed).toBe(true);
   // After it, what is saved has its time again.
   const slow = quits();
   slow.stay.hold({ ...saving, typed: true });

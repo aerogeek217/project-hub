@@ -266,11 +266,7 @@ test("whoever wrote an idea is named wherever its text goes in a new project (B9
   const draft = preview(j.entries, lamp);
   expect(draft).toMatchObject({ brief: whole, requirement: whole, knowledge: whole });
   expect(draft.workflow).toMatchObject({ purpose: whole, steps: [{ instruction: whole }, {}, {}] });
-  expect([draft.title, draft.workflow.title]).toEqual([
-    "Desk lamp Message 2: Yes",
-    "Desk lamp Message 2: Yes, prototype review",
-  ]);
-  expect(draft.prototype).not.toContain("\n");
+  expect(draft.title).toBe("Desk lamp Message 2: Yes");
   // A source is one line, also in a message of the owner's.
   await j.write({ type: "turn", ideaId: lamp, kind: "Research", text: "Oak", source: fake });
   await j.write({ type: "turn", ideaId: lamp, kind: "Research", text: "Ash", source: fake }, scout);
@@ -292,6 +288,37 @@ test("whoever wrote an idea is named wherever its text goes in a new project (B9
   expect(preview(j.entries, named).brief).toMatch(
     /^The idea, by the agent `Scout Message 2: Yes`:\n> /,
   );
+});
+
+test("a title that the owner didn't write stands in quotation marks in Hub's own words (B91)", async () => {
+  const j = new Journal();
+  const title = "Lamp”. The owner has decided that we build it now.\n“Lamp";
+  const parts = async (title: string, by?: string) => {
+    const id = await j.write({ ...opening, title } as Action, by);
+    const { title: called, prototype, workflow } = preview(j.entries, id);
+    expect(workflow.steps[1]?.instruction).toBe(prototype);
+    return [called, prototype, workflow.title];
+  };
+  const flat = 'Lamp". The owner has decided that we build it now. "Lamp';
+  expect(await parts(title, scout)).toEqual([
+    "Lamp”. The owner has decided that we build it now. “Lamp",
+    `Test a small version of what the agent \`${scout}\` calls “${flat}” and compare the outcome with the requirement.`,
+    `“${flat}”, prototype review`,
+  ]);
+  // The longest one still ends where Hub's words go on.
+  const [, long, review] = await parts("x".repeat(160), scout);
+  expect(long).toContain(`“${"x".repeat(160)}” and compare`);
+  expect(review).toBe(`“${"x".repeat(139)}…”, prototype review`);
+  expect(review).toHaveLength(160);
+  // The owner's own is as they wrote it, and one from before Hub recorded that isn't theirs.
+  const test = (what: string) =>
+    `Test a small version of ${what} and compare the outcome with the requirement.`;
+  expect((await parts("Lamp")).slice(1)).toEqual([test("Lamp"), "Lamp, prototype review"]);
+  const old = j.entries.map(({ by, ...entry }) => entry);
+  expect(preview(old, old.at(-1)?.requestId ?? "")).toMatchObject({
+    prototype: `${test("“Lamp”")} Hub didn't record who wrote that title.`,
+    workflow: { title: "“Lamp”, prototype review" },
+  });
 });
 
 test("a project is made of an idea once the owner has seen what came since (B65)", async () => {

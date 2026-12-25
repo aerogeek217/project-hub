@@ -1,6 +1,10 @@
+import { EventEmitter } from "node:events";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { background, type HubWindow } from "../apps/desktop/background";
+import type { Held } from "../packages/contracts";
 import type { IdeaDesk } from "./fixtures/idea-desk";
-import { desk, hears, open, openPicture, sideways } from "./fixtures/idea-page";
+import { at, desk, hears, open, openPicture, sideways } from "./fixtures/idea-page";
+import { pane as inboxPane, openRow } from "./fixtures/inbox";
 import {
   choose,
   everyIssue,
@@ -333,6 +337,106 @@ const closes = (page: Page, ends: boolean) =>
     ends,
   );
 
+/** Main's own side of it, with stand-ins for Electron's window and app. */
+async function main(page: Page) {
+  const state = { ended: false };
+  const end = () => {
+    state.ended = true;
+  };
+  const app = new EventEmitter();
+  const nothing = () => {};
+  const win = Object.assign(new EventEmitter(), {
+    ...{ show: nothing, focus: nothing, hide: nothing, destroy: end },
+    ...{ isDestroyed: () => state.ended, isMinimized: () => false, isFullScreen: () => false },
+    close() {
+      let prevented = false;
+      const preventDefault = () => {
+        prevented = true;
+      };
+      const event = Object.defineProperty({ preventDefault }, "defaultPrevented", {
+        get: () => prevented,
+      });
+      win.emit("close", event);
+      if (!prevented) end();
+    },
+  });
+  const stay = background({
+    win: win as unknown as HubWindow,
+    app: app as never,
+    ask: (ends) => void closes(page, ends),
+    ...{ stayOpen: () => false, tray: () => nothing, seen: nothing, told: nothing },
+  });
+  await page.exposeFunction("hubHolding", (what: Held, close?: boolean) => stay.hold(what, close));
+  await page.evaluate(() => {
+    const { portfolio, hubHolding } = window as unknown as {
+      portfolio: { holding: unknown };
+      hubHolding: unknown;
+    };
+    portfolio.holding = hubHolding;
+  });
+  function quit() {
+    app.emit("before-quit");
+    win.close();
+  }
+  return { state, quit };
+}
+
+test("an answer that waits is saved while Hub asks, and a second quit waits for it (B60, B91)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await d.loose("Desk lamp", "Warm light");
+  const jack = d.issue("Wire the jack");
+  const asked = ["Mono or stereo?", "Red or black?"].map((says, i) => d.ask(jack, says, i - 9));
+  await open(page, d);
+  const { state, quit } = await main(page);
+  // No five seconds go by.
+  await page.clock.pauseAt(new Date(at.getTime() + 60_000));
+  await openPicture(page);
+  await button(ideas(page), "Desk lamp").click();
+  await fold(page, "Conversation");
+  const message = issue(page).getByRole("textbox", { name: "Message", exact: true });
+  await message.fill("In brass");
+  await goTo(page, "Inbox");
+  const answer = async (says: string) => {
+    await openRow(page, says);
+    await inboxPane(page).getByRole("radio", { name: "Yes" }).check();
+    await button(inboxPane(page), "Answer").click();
+    await expect(button(bar(page), "Undo")).toBeVisible();
+  };
+  const asks = page.getByRole("alertdialog");
+  const answered = () => d.sent.map((action) => action.type === "answer" && action.request);
+
+  // One that can't be saved keeps Hub open, and says so where the question was.
+  await answer("Mono or stereo?");
+  expect(d.sent).toEqual([]);
+  d.down = Number.POSITIVE_INFINITY;
+  quit();
+  await expect(asks).toHaveCount(0);
+  await expect(button(bar(page), "Try again")).toBeVisible();
+  expect(state.ended).toBe(false);
+  d.down = 0;
+  await button(bar(page), "Try again").click();
+  await expect.poll(answered).toEqual([asked[0]]);
+
+  // The first quit saves the next one at once, though the store takes its time to say so.
+  await answer("Red or black?");
+  let done = () => {};
+  d.slow = new Promise<void>((resolve) => {
+    done = resolve;
+  });
+  quit();
+  await expect(asks).toContainText("Close Hub without sending your message?");
+  await expect.poll(answered).toEqual(asked);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  quit();
+  await expect(asks).toHaveCount(0);
+  expect(state.ended).toBe(false);
+  done();
+  await expect.poll(() => state.ended).toBe(true);
+  expect(answered()).toEqual(asked);
+});
+
 test("Hub asks before it ends while a new project has changes nobody saved (B91)", async ({
   page,
 }) => {
@@ -408,8 +512,8 @@ test("a message that isn't sent keeps all of it, and Hub asks before it ends (B9
   await kind.selectOption("Research");
   await source.fill("Field notes");
   const mark = row(page, "Desk lamp").getByText("Message not sent yet");
-  await expect(mark).toBeVisible();
   await message.fill("In brass");
+  await expect(mark).toBeVisible();
   await button(ideas(page), "Desk clock").click();
   await button(what(page), "Make it a project…").click();
   await panel.getByLabel("Project title").fill("Loud clock");
@@ -444,6 +548,27 @@ test("a message that isn't sent keeps all of it, and Hub asks before it ends (B9
     ...{ kind: "Research", text: "In brass", source: "Field notes" },
   });
   await expect.poll(() => held(page)).toEqual([lost({}), undefined]);
+});
+
+test("where a message is from is no message without its words (B91)", async ({ page }) => {
+  const d = await desk();
+  await d.loose("Desk lamp", "Warm light");
+  await open(page, d);
+  await openPicture(page);
+  await button(ideas(page), "Desk lamp").click();
+  await fold(page, "Conversation");
+  const message = issue(page).getByRole("textbox", { name: "Message", exact: true });
+  await message.fill("In brass");
+  await expect.poll(() => held(page)).toEqual([lost({ typed: true }), undefined]);
+  await issue(page).getByRole("textbox", { name: "Where it's from" }).fill("Field notes");
+  await message.fill("");
+  await expect.poll(() => held(page)).toEqual([lost({}), undefined]);
+  await expect(row(page, "Desk lamp")).not.toContainText("not sent");
+  await button(what(page), "Won't do").click();
+  await expect(bar(page)).toContainText("“Desk lamp” won't be done.");
+  await closes(page, true);
+  await expect.poll(() => held(page)).toEqual([lost({}), true]);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
 
 test("what is typed while a message is on its way is for the next one, and none goes twice (B91)", async ({

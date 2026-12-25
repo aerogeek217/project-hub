@@ -169,9 +169,10 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         leave: (how) => {
           if (how === "reload") latest.current.restart();
           // Not while Hub asks, which goes on once the owner has said so.
-          else if (!asking.current) hold(true);
+          else if (!asking.current) leave();
         },
-        stay: () => hold(false),
+        // Hub stays open and says why, so there is nothing to ask any more.
+        stay: () => answered(false),
       }),
   );
   const [asks, ask] = useState<readonly Typed[]>();
@@ -204,6 +205,16 @@ export function useAnswers(app: AnswersApp): AnswersApi {
     hold();
     outbox.leaving("close");
   }, [outbox, hold]);
+  /** What came of the question before Hub ends. */
+  const answered = useCallback(
+    (sure: boolean) => {
+      ask(undefined);
+      asking.current = false;
+      if (sure) leave();
+      else hold(false);
+    },
+    [leave, hold],
+  );
   const subscribe = useCallback((tell: () => void) => {
     listeners.current.add(tell);
     return () => void listeners.current.delete(tell);
@@ -215,12 +226,16 @@ export function useAnswers(app: AnswersApp): AnswersApi {
     // Closing the desktop window: main holds it while something would be lost, and tells this.
     // What is typed stays in a window that is only hidden, so then nothing is asked.
     function close(event: Event) {
+      // Told once more while Hub asks: the owner has quit again, which is an answer.
+      if (asking.current) return answered(true);
       const typed = (event as CustomEvent<boolean>).detail ? typedIdeas() : [];
       if (!typed.length) return leave();
       asking.current = true;
       // Main shows the window for it.
       hold();
       ask(typed);
+      // An answer that waits doesn't wait for theirs.
+      outbox.leaving("close");
     }
     // So the page unloading while that goes on is a reload, on the desktop.
     function before(e: BeforeUnloadEvent) {
@@ -245,17 +260,12 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       window.removeEventListener("beforeunload", before);
       window.removeEventListener("pagehide", gone);
     };
-  }, [outbox, leave, hold]);
+  }, [outbox, leave, hold, answered]);
   return useMemo(
     () => ({
       list,
       asks,
-      close: (sure) => {
-        ask(undefined);
-        asking.current = false;
-        if (sure) leave();
-        else hold(false);
-      },
+      close: answered,
       words: (e) => answerWords(e, latest.current.project(e.projectId), latest.current.names()),
       notices,
       tell: (notice) => setNotices((all) => [...all, { ...notice, id: crypto.randomUUID() }]),
@@ -288,7 +298,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       open: (projectId, target) => latest.current.open(projectId, target),
       show: (p) => latest.current.saved(p),
     }),
-    [list, asks, notices, told, outbox, drafts, triage, hold, leave],
+    [list, asks, notices, told, outbox, drafts, triage, answered],
   );
 }
 

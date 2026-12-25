@@ -28,9 +28,8 @@ type Message = Pick<Turn, "kind" | "text" | "source">;
 /** With the title of the idea, for the question before Hub ends, and what of it is being saved. */
 type Kept = Message & { title: string; sending?: Message };
 const blank: Message = { kind: "Note", text: "", source: "" };
-/** What of it nobody has saved or is saving. */
-const unsent = ({ text, source, sending = blank }: Kept) =>
-  !!typedOn(text, sending.text).trim() || (!!source.trim() && source !== sending.source);
+/** Whether there is a message in it that nobody has saved or is saving. A source alone is none. */
+const unsent = ({ text, sending = blank }: Kept) => !!typedOn(text, sending.text).trim();
 const messageAt = (id: string) => keptAs<ByIdea<Kept>>(messages, none)[id];
 /** The message the owner is writing in the conversation about an idea, and all that goes with it. */
 export function useMessage(id: string, title: string) {

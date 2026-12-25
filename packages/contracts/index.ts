@@ -252,8 +252,9 @@ export const changedEvent = "portfolio:changed";
 export interface Portfolio {
   /**
    * Desktop only. Tells main what the page would lose, so that main holds the window when the
-   * owner closes it (B60, B91). Main then fires `closing` on the page's window, and the page saves
-   * or asks. `close` ends that: main closes the window now, or Hub stays open.
+   * owner closes it (B60, B91). Main then fires `closing` on the page's window. The page saves what
+   * waits at once, and asks about the rest. `close` ends that: main closes the window now, or Hub
+   * stays open.
    */
   holding?(what: Held, close?: boolean): Promise<void>;
   destinations(input: MoveCommand): Promise<MoveResult>;

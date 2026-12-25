@@ -59,8 +59,8 @@ export function background({
 }) {
   let quitting = false;
   let held = nothing;
-  /** Since when the page has been at that, and whether Hub ends after it. */
-  let closing: { at: number; ends: boolean } | undefined;
+  /** Since when the page has been at that, whether Hub ends after it, and whether it was told twice. */
+  let closing: { at: number; ends: boolean; twice?: true } | undefined;
   /** This close comes from the page, which is done. */
   let through = false;
   let calledOff: ReturnType<typeof setTimeout> | undefined;
@@ -149,6 +149,11 @@ export function background({
         return ask(ends);
       }
       if (Date.now() - closing.at <= doubleMs) return;
+      // They answer the question with it, and what is on its way is still saved first.
+      if (held.asks && held.saving && !closing.twice) {
+        closing = { at: Date.now(), ends, twice: true };
+        return ask(ends);
+      }
       // A second one goes through, so a page or a write that never comes back can't trap the
       // owner. What it still saves goes on when the window is only hidden.
       closing = undefined;
@@ -167,7 +172,7 @@ export function background({
       // They may not have the window in sight.
       if (what.asks) {
         clearTimeout(calledOff);
-        show();
+        if (!asked) show();
       } else if (asked && quitting) mayQuit();
       return;
     }
