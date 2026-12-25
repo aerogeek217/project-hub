@@ -39,14 +39,16 @@ const hidden = new RegExp(unseen.source, "gu");
 /** A control character stands between words. What only hides in one is left out of it. */
 const cleaned = (text: string) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(hidden, "");
 /** Text as it is compared: without case, accents, wide forms or anything that can't be seen. */
-export const fold = (text: string) =>
-  cleaned(text)
+export function fold(text: string) {
+  if (!/[^ -~]/.test(text)) return text.toLowerCase();
+  return cleaned(text)
     .normalize("NFKD")
     .toLowerCase()
     .replace(accents, "")
     .replace(spelling, (letter) => spelled[letter] ?? letter)
     .replace(dashes, "-")
     .normalize("NFC");
+}
 /** The same as numbers, to compare with a text one character at a time. */
 const unitsOf = (text = "") => {
   const folded = fold(text);
