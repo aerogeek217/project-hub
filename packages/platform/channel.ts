@@ -106,8 +106,10 @@ export async function listen(
     expires === undefined ? undefined : setTimeout(close, Math.max(0, expires - now())).unref();
   return { secret, close };
 }
+/** The answer when Hub gives none: it's closed, the access has ended, or the connection broke. */
+export const unreached = { ok: false, reason: "unavailable" } as const;
 export function callOwner(secret: string | undefined, input: unknown): Promise<unknown> {
-  const denied = { ok: false, reason: "unavailable" };
+  const denied = unreached;
   return new Promise((resolve) => {
     if (!secret || !/^[a-f0-9]{64}$/.test(secret)) return resolve(denied);
     const socket = createConnection(endpoint(secret));

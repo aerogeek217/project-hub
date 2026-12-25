@@ -13,7 +13,7 @@ import {
   type SavedPulls,
   savedPull,
 } from "../packages/contracts/pulls";
-import { agentGuide, tools } from "../packages/core/guide";
+import { agentGuide } from "../packages/core/guide";
 import {
   checkVerdict,
   checkWords,
@@ -1306,7 +1306,7 @@ test.fails("the fake fails a test that leaves an answer open", async () => {
 });
 
 test("agents are told to name a pull request the way Hub finds it", () => {
-  for (const [name, text] of Object.entries({ tools, issueStandard })) {
+  for (const [name, text] of Object.entries({ agentGuide, issueStandard })) {
     const said = text.match(/[^.]*pull request[^.]*\./gi) ?? [];
     expect(said, name).toHaveLength(1);
     expect(said[0], name).toMatch(/key in its title and its full address in `?evidence`?/);

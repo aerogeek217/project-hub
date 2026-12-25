@@ -553,13 +553,13 @@ test("an agent splits the issue it holds into tasks and closes them with review 
     const probe = task("s1", issue, "Probe").id;
     expect(item(nested)).toMatchObject({ parent: first });
 
-    // Listing and inspecting give each item's tier and parent, and an issue's tasks.
+    // Listing and inspecting give each item's tier and parent, and an issue's tasks. PS-4 is
+    // finished, which a list leaves out until it is asked for (B161).
     const rows = call("s2", "list", {}).items as Record<string, unknown>[];
     expect(rows.map((r) => [r.key, r.tier, r.parent])).toEqual([
       ["PS-1", "owner", null],
       ["PS-2", "owner", null],
       ["PS-3", "owner", null],
-      ["PS-4", "owner", null],
       ["PS-5", "owner", null],
       ["PS-6", "agent", "PS-1"],
       ["PS-7", "agent", "PS-6"],

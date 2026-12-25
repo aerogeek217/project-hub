@@ -27,7 +27,10 @@ import { candidate, resources, triageOutcomes } from "./work";
 
 const id = z.uuid();
 /** An item ID or its issue key, such as PS-12 (ADR 0029). The owner resolves keys in scope. */
-const ref = z.union([id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)]);
+const ref = z.union(
+  [id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)],
+  "An item is named by its key, such as PS-12, or by its ID",
+);
 const write = { id: ref, expectedRevision: z.number().int().positive() };
 const note = z.string().trim().min(1).max(2000);
 /** A link to a message, as Hub writes it. */
@@ -72,8 +75,22 @@ const images = z
   .max(requestLimits.images)
   .optional();
 export const operations = {
+  /**
+   * The project's items. The filters go together, and without a `stage` finished work is left out
+   * (B161, ADR 0083). They are loose on purpose: core says which stages and epics there are.
+   */
   list: z.strictObject({
     offset: z.number().int().nonnegative().optional(),
+    /** A stage by Hub's name or the owner's, or `Triage` for what isn't planned. */
+    stage: z.string().max(200).optional(),
+    /** What is in this epic, by its key or ID. */
+    epic: z.string().max(200).optional(),
+    /** Who has it: a name, `me` or `nobody`. */
+    who: z.string().max(200).optional(),
+    /** Only what `next` gives as ready. */
+    ready: z.boolean().optional(),
+    /** Rows with the key, the title, the stage and who has it. */
+    short: z.boolean().optional(),
     /** Only finished issues with work that isn't merged or pushed, or where Hub can't tell (B164). */
     unmerged: z.boolean().optional(),
   }),
@@ -439,7 +456,9 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 30;
+export const toolsLevel = 32;
+/** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
+export const stageLevel = 32;
 const runnerMark = "+runner";
 /**
  * What the runner says it is. It looks at an issue under the session of the agent that it starts,
@@ -483,13 +502,17 @@ export const access = z.discriminatedUnion("type", [
 ]);
 export type Access = z.infer<typeof access>;
 export type Permission = { projectId: string; write: boolean; expires: number };
-/** `full` marks full access, which a project grant never has (B60). */
+/**
+ * `full` marks full access, which a project grant never has (B60). `tools` is the level of the
+ * connector that asks. It opens nothing, and only says which questions that one knows.
+ */
 export type Grant = {
   projectId: string;
   write: boolean;
   client: string;
   name?: string;
   full?: boolean;
+  tools?: number;
 };
 export type SessionInfo = {
   id: string;

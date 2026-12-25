@@ -893,7 +893,7 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 9. **Hub's text is data,** but for the owner's rules, which an agent reads for itself. The runner passes an item's key and an instruction of its own. No title, description, note, rule or document goes into a command, a file name, a report or a log. The agent reads the item through Hub's tools.
 10. **It cleans up only after itself.** It removes a worktree only when it made it, nothing in it is uncommitted, and its commits are in the main branch.
 
-**What `next`, `groom`, `run` and `me` give an agent.** `next` shows what `list` shows already, to the same grants. `groom` needs full access and goes through every rule of an edit, so it does nothing that the review level refuses. `run` needs full access, holds IDs, times and fixed words, and changes no project. A false report can mislead the display and nothing else.
+**What `list`, `next`, `groom`, `run` and `me` give an agent.** What an agent asks `list` for only leaves out rows (B161). Its short rows and its refusals name the epics, the stages and who has work in that one project, which its long rows show too, and an epic of another project gets the answer of a key nobody ever gave. `next` shows what `list` shows already, to the same grants. `groom` needs full access and goes through every rule of an edit, so it does nothing that the review level refuses. `run` needs full access, holds IDs, times and fixed words, and changes no project. A false report can mislead the display and nothing else.
 
 **What an agent says of itself** with `me` is its own word: which model it is, and who coordinates it (B130).
 

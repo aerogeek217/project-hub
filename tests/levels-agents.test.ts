@@ -744,7 +744,7 @@ test("a connector from before the levels learns the rule from the reply", async 
   const c = await catalog();
   const sessions = bridge(c);
   try {
-    expect(toolsLevel).toBe(30);
+    expect(toolsLevel).toBe(32);
     c.act(level("hands-on"));
     const id = c.act(issue("Trim the oscillator"));
     c.move(id, { stage: "Doing" });
@@ -957,7 +957,7 @@ test("what agents read about the levels is the same everywhere, and promises not
   expect(told.inspect).toMatch(
     /level is how much the owner checks there.*levelSays what that means/,
   );
-  expect(told.queue).toMatch(/level is how much the owner checks there/);
+  expect(agentGuide).toContain("`queue` and `inspect` give it as `level`");
   expect(told.queue).toMatch(/close closes it, but not in hands-on/);
   expect(told.requests).toMatch(/spotCheck marks work an agent closed/);
   expect(told.desktop).toMatch(/delegated, a close through work needs a note/);

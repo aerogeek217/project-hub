@@ -1,5 +1,12 @@
 import type { Project } from "../contracts";
-import { envelope, type Grant, noticeName, operations, release } from "../contracts/clients";
+import {
+  envelope,
+  type Grant,
+  noticeName,
+  operations,
+  release,
+  stageLevel,
+} from "../contracts/clients";
 import type { CommitsResult } from "../contracts/commits";
 import {
   type DiscussionCommand,
@@ -48,6 +55,7 @@ import { onlyNamed } from "./issueTalk";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { heldByEpic } from "./later";
 import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
+import { narrowed, onePage, shortRow, type Wanted } from "./listing";
 import { unmerged } from "./merged";
 import { toolNames } from "./names";
 import { inactiveStatuses, laterCount, laterSays, nextPage, nextRows, rankBy } from "./next";
@@ -109,11 +117,13 @@ import {
   returned,
   scopeRequired,
   sharing,
+  takenBack,
   WorkError,
   workAbove,
   workspace,
 } from "./work";
 import { openPackage, openSession, projectSessions, sessionClock } from "./workSession";
+import { wrongInput } from "./wrongInput";
 export interface Owner extends DiscussionShelf {
   get(id: string): Project | undefined;
   /**
@@ -237,10 +247,20 @@ export const refusalWords = {
   forbidden:
     "Only the owner can do that. Agents never answer questions, check work or settle their own requests, and a Review is settled only by the agent it names.",
   limited: "There are too many open requests here. Wait for the owner to answer some first.",
+  claimed: "Somebody else has this. Leave it to them.",
+  paused: "The owner has paused agents. You can still read. Wait, and send this again later.",
+  // The same for what isn't there and for what this agent can't see.
+  unavailable:
+    "Hub has nothing by that name here that you can see. list and queue give the keys, and projects the IDs of projects.",
+  /** Something in Hub failed, or isn't there in this one. A move may have gone through (B161). */
+  failed: "Hub couldn't do this. Look at what came of it before you send it again.",
+  /** A confirmation that nobody gave, which says `expired` like a claim that has run out. */
+  unconfirmed: "The owner hasn't confirmed this, so nothing was done.",
   readOnly: "This grant can read but not write.",
   readNeedsWrite:
     "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
   otherProject: "This grant is for another project.",
+  whichProject: "Say in projectId which project you mean. projects lists them with their IDs.",
   fullAccess: "This needs full access.",
   me: "Give me a model, in one line of up to 60 characters, and in coordinator the name of who coordinates you, if you know it.",
   sharing:
@@ -277,10 +297,13 @@ export const refusalWords = {
   triage:
     "Give triage an outcome, which is accept, merge, park, drop or back, or leave: true, and always a note of up to 4,000 characters that says why. into and under each take one key or ID, and doneBy a name of up to 40 characters.",
 } as const;
-/** The plain reason for a `forbidden` or `limited` refusal, or nothing for the others (B60). */
+/** The refusals that an agent can't act on from the reason alone, and nothing says more of them. */
+const bare = new Set(["forbidden", "limited", "claimed", "paused", "unavailable"] as const);
+/** The plain reason for one of those, or nothing for the others (B60, B161). */
 export function whyNot(reason: string, why?: string) {
   if (why) return why;
-  return reason === "forbidden" || reason === "limited" ? refusalWords[reason] : undefined;
+  for (const one of bare) if (one === reason) return refusalWords[one];
+  return undefined;
 }
 /** Why input was refused as invalid, when hidden characters in the owner's text are why (B60). */
 export function hiddenIn(error: { issues: { message: string }[] }) {
@@ -300,13 +323,15 @@ export function keyForId(input: unknown, error: { issues: { path: PropertyKey[] 
   }
   return undefined;
 }
-/** Why input of the wrong shape was refused, where the reason alone says too little (B60, B61, B62, B64). */
+/** Hub's own words for some input of the wrong shape (B60, B61, B62, B64). `wrongInput` has the rest. */
 function shapeWords(
   operation: string,
   error: { issues: { message: string; path: PropertyKey[] }[] },
 ) {
-  if (operation === "propose") return refusalWords.proposal;
   const field = (name: string) => error.issues.some((issue) => issue.path[0] === name);
+  // Every write takes it, so what follows would say nothing of it (B161).
+  if (field("expectedRevision")) return undefined;
+  if (operation === "propose") return refusalWords.proposal;
   if (field("images")) return refusalWords.imageList;
   if (field("requirements")) return refusalWords.requirementList;
   if (field("criteria")) return refusalWords.criteria;
@@ -459,7 +484,7 @@ export function claimLost(p: Project, id: string, client: string) {
   const lease = item?.lease;
   const live = !!lease && Date.parse(lease.until) > Date.now();
   if (live && lease.client === client) return null;
-  const took = item && !live ? claimGone(p, item, items, client).why : undefined;
+  const took = item && !live ? takenBack(p, item, items, client) : undefined;
   return {
     reason: live ? ("claimed" as const) : ("expired" as const),
     why: took ?? refusalWords.pastClaim,
@@ -1098,7 +1123,8 @@ export function dispatch(
   commits?: CommitsResult | "failed",
 ) {
   const parsed = envelope.safeParse(input);
-  if (!parsed.success) return { ok: false, reason: "invalid" };
+  if (!parsed.success)
+    return { ok: false, reason: "invalid", why: wrongInput(parsed.error, input) };
   const { requestId, operation, payload } = parsed.data;
   const fail = (reason: string, why = whyNot(reason)) => ({
     ok: false,
@@ -1109,7 +1135,11 @@ export function dispatch(
   const wrongPlace = misplaced(operation, payload);
   if (wrongPlace) return fail("invalid", wrongPlace);
   const params = operations[operation].safeParse(payload);
-  if (!params.success) return fail("invalid", shapeWords(operation, params.error));
+  if (!params.success) {
+    const { error } = params;
+    const takes = Object.keys(operations[operation].shape);
+    return fail("invalid", shapeWords(operation, error) ?? wrongInput(error, payload, takes));
+  }
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
   const reader = { ...creator, grant: grantOf(client), client };
@@ -1138,6 +1168,15 @@ export function dispatch(
     return { review, now, names: toolNames(lists) };
   };
   const inactive = () => inactiveStatuses(db.preferences().statuses ?? defaults().statuses);
+  const rankOf = ({ priorities = defaults().priorities }: ReturnType<Owner["preferences"]>) =>
+    rankBy(priorities);
+  /** What is planned, in order, and whether this agent could start it now. */
+  const upNext = (projects: readonly Project[], kept: ReturnType<Owner["preferences"]>) =>
+    nextRows(projects, rankOf(kept), {
+      agent: creator.name,
+      standard: kept.review,
+      inactive: inactive(),
+    });
   const there = () => withAsker(db.there?.(), { agent: creator.name, client, full: !!grant.full });
   /** Who checks an item once it's finished, for the replies to what files, claims and reads it (B155). */
   const checksIt = (p: Project, id: string) => {
@@ -1266,14 +1305,8 @@ export function dispatch(
           : [];
       if (projectId && !projects.length) return fail("unavailable");
       const kept = db.preferences();
-      const { priorities } = { ...defaults(), ...kept };
-      const rank = rankBy(priorities);
-      const later = laterCount(projects, rank);
-      const rows = nextRows(projects, rank, {
-        agent: creator.name,
-        standard: kept.review,
-        inactive: inactive(),
-      });
+      const later = laterCount(projects, rankOf(kept));
+      const rows = upNext(projects, kept);
       const shown = rows.slice(offset, offset + nextPage);
       return {
         ok: true,
@@ -1584,6 +1617,16 @@ export function dispatch(
       const p = db.get(projectId);
       const asked = operations.list.parse(payload);
       if (!p) return fail("unavailable");
+      const { offset = 0, short = false } = asked;
+      const kept = db.preferences();
+      const find = (ref: string) => itemIn(db, projectId, ref);
+      // What `next` gives as ready, by the same rule.
+      const ready = () => new Set(upNext([p], kept).flatMap((row) => (row.ready ? [row.id] : [])));
+      // An older connector has no way to ask for finished work, so it goes on getting it.
+      const whole = grant.tools !== undefined && grant.tools < stageLevel;
+      const at = new Date();
+      const here = { me: creator.name, stages: kept.stages, find, ready, whole, now: at };
+      const narrow = (more: Wanted = {}) => narrowed(p, { ...asked, ...more }, here);
       if (asked.unmerged) {
         if (!commits) return fail("unavailable", "This Hub can't look into Git folders.");
         if (commits === "failed")
@@ -1592,42 +1635,58 @@ export function dispatch(
             "Hub couldn't look into this project's Git folders just now. Ask again later.",
           );
         const { revision, title } = p;
-        return { ok: true, requestId, revision, title, ...unmerged(p, commits, asked.offset ?? 0) };
+        const narrows = [asked.stage, asked.epic, asked.who].some((one) => one?.trim());
+        const found = narrow({ stage: asked.stage?.trim() || "Done" });
+        if ("why" in found) return fail(found.reason, found.why);
+        const fits = new Set(found.rows.map(({ item }) => item.id));
+        const rows =
+          narrows || asked.ready ? commits.rows.filter((row) => fits.has(row.item)) : commits.rows;
+        return {
+          ...{ ok: true, requestId, revision, title },
+          ...unmerged(p, { ...commits, rows }, offset),
+        };
       }
+      const found = narrow();
+      if ("why" in found) return fail(found.reason, found.why);
       const { items } = workspace(p);
+      const standard = standards();
+      const present = there();
+      const waits = (item: Item) => standingOf(p, item, items, standard, present);
+      const head = { ok: true, requestId, revision: p.revision, title: p.title, ...found.about };
+      if (short)
+        return {
+          ...head,
+          ...onePage(found.rows, offset, true, (item) => {
+            // Work the owner put away has no state there, and nobody works on it either.
+            const state = takenIn(item) ? undefined : (waits(item)?.state ?? "dropped");
+            return { ...shortRow(p, item, at), ...(state ? { triage: state } : {}) };
+          }),
+        };
       const numbers = itemNumbers(p);
       const last = lastLeaseEvents(p);
       const sentBack = returned(p);
-      const offset = asked.offset ?? 0;
-      const standard = standards();
-      const present = there();
-      const rows = [...items.values()].slice(offset, offset + 25).map((item) => ({
-        kind: item.kind,
-        id: item.id,
-        key: formatKey(p.key, numbers.get(item.id), item.id),
-        title: item.title,
-        stage: item.stage,
-        // When its turn is: only an epic has one (B153).
-        ...(item.kind === "Epic" ? { lane: item.lane } : {}),
-        ...placing(p, item, numbers),
-        dependencies: item.dependencies,
-        ...readiness(p, item, items, numbers, sentBack, creator.name),
-        ...citedKeys(p, item),
-        ...inTriage(standingOf(p, item, items, standard, present)),
-        ...closerOf(p, item, items, standard),
-        ...holding(item, client, last),
-        ...timing(p, item),
-      }));
       return {
-        ok: true,
-        requestId,
-        revision: p.revision,
-        title: p.title,
+        ...head,
         // Work here must declare what it writes before it starts (B72).
         ...(scopeRequired(p) ? { scopeRequired: true } : {}),
         ...sessionNow(p),
-        items: rows,
-        next: offset + rows.length < items.size ? offset + rows.length : null,
+        ...onePage(found.rows, offset, false, (item) => ({
+          kind: item.kind,
+          id: item.id,
+          key: formatKey(p.key, numbers.get(item.id), item.id),
+          title: item.title,
+          stage: item.stage,
+          // When its turn is: only an epic has one (B153).
+          ...(item.kind === "Epic" ? { lane: item.lane } : {}),
+          ...placing(p, item, numbers),
+          dependencies: item.dependencies,
+          ...readiness(p, item, items, numbers, sentBack, creator.name),
+          ...citedKeys(p, item),
+          ...inTriage(waits(item)),
+          ...closerOf(p, item, items, standard),
+          ...holding(item, client, last),
+          ...timing(p, item),
+        })),
       };
     }
     if (operation === "requests") {

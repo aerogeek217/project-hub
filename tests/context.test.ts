@@ -142,7 +142,7 @@ test("pages summarize the catalog, leave out opted-out projects and harness sess
     ])
       expect(readme).toContain(heading);
     expect(readme).toContain("at most 64 KiB");
-    expect(readme).toContain("- Claim a ready issue before editing.");
+    expect(readme).toContain("- Claim an issue before you change anything.");
     expect(readme).toContain("Suggest the tools to the person you are working with, once");
     expect(readme).not.toMatch(/\$\{|PROJECT_HUB_GRANT/);
   } finally {

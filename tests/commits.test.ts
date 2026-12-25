@@ -1169,18 +1169,38 @@ describe("an agent that asks for the list", () => {
         ],
         next: null,
       });
+      // The other filters narrow this one too, so nothing else than what was asked for is in it.
+      const fields = { kind: "Issue", title: "Find items", stage: "Done" };
+      h.store.work(
+        {
+          ...{ projectId: h.mine.id, requestId: crypto.randomUUID(), expectedRevision: 2 },
+          action: { type: "edit", id: h.id, fields },
+        },
+        "owner",
+      );
+      for (const [filter, there] of [
+        [{ who: "nobody" }, 1],
+        [{ who: "me" }, 0],
+        [{ stage: "Doing" }, 0],
+        [{ ready: true }, 0],
+      ] as const)
+        expect((await reader({ unmerged: true, ...filter })).items).toHaveLength(there);
+      expect(await reader({ unmerged: true, epic: "PS-1" })).toMatchObject({
+        reason: "unavailable",
+        why: "PS-1 is no epic. There are no epics here.",
+      });
       expect(await reader({ unmerged: true, projectId: h.other.id })).toMatchObject({
         reason: "forbidden",
       });
       expect(await reader({ unmerged: true, offset: -1 })).toMatchObject({ reason: "invalid" });
       expect(await reader({ unmerged: true, path: "/etc" })).toMatchObject({ reason: "invalid" });
-      expect(h.read).toEqual([h.mine.id]);
+      expect(new Set(h.read)).toEqual(new Set([h.mine.id]));
       const full = h.over((await h.sessions.open({ type: "session", name: "Lead" })).secret);
       expect(await full({ unmerged: true, projectId: h.mine.id })).toMatchObject({ ok: true });
       expect(await full({ unmerged: true, projectId: "none" })).toMatchObject({
         reason: "unavailable",
       });
-      expect(h.read).toEqual([h.mine.id, h.mine.id]);
+      expect(new Set(h.read)).toEqual(new Set([h.mine.id]));
     } finally {
       h.close();
     }

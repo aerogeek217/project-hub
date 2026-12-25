@@ -64,6 +64,7 @@ import { stageSaid, triageReply } from "../../packages/core/triageTools";
 import { thereMs } from "../../packages/core/waits";
 import { whoChecks } from "../../packages/core/whoChecks";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
+import { wrongInput } from "../../packages/core/wrongInput";
 import { listen } from "../../packages/platform/channel";
 import type { AgentRules } from "./agentRules";
 import type { CommitsSource } from "./commits";
@@ -125,14 +126,15 @@ export function agentName(caller: Caller) {
   return caller.client ? (caller.name ?? "Agent") : undefined;
 }
 /**
- * The desktop's reply to a work write that failed: the reason, and for
- * `forbidden` and `limited` why in plain words, which reach an agent through
- * `desktop` as they reach it through the issue tools (B60).
+ * The desktop's reply to a work write that failed: the reason, and why in plain
+ * words where the reason alone doesn't say what to do. They reach an agent through
+ * `desktop` as they reach it through the issue tools (B60). The owner's window has
+ * words of its own for a reason that comes without.
  */
-export function workFailure(e: unknown): WorkResult {
+export function workFailure(e: unknown, agent = true): WorkResult {
   if (e instanceof Conflict) return { ok: false, reason: "conflict" };
   if (!(e instanceof WorkError)) return { ok: false, reason: "storage", ...storageWhy(e) };
-  const why = whyNot(e.reason, e.why);
+  const why = agent ? whyNot(e.reason, e.why) : e.why;
   return { ok: false, reason: e.reason, ...(why ? { why } : {}) };
 }
 /** Where the definitions are kept, as far as `definitionsReply` needs to know. */
@@ -221,7 +223,7 @@ export function workReply(
     return lost ? { ok: false, ...lost } : { ok: true, project };
   } catch (e) {
     // A refusal an agent can't act on from its reason alone says why (B60).
-    return workFailure(e);
+    return workFailure(e, !!caller.client);
   }
 }
 /**
@@ -313,6 +315,8 @@ const desktopReads = new Set<Method>(["planning", "usage", "cover", "checkLocati
  * channel holds 16 connections, and the rest stays free for reads and issues, whatever waits.
  */
 const longMost = 12;
+/** Said with what is wrong in the input of a desktop method. */
+const lookUp = "schema gives all that this method takes.";
 
 function field(value: unknown, key: string): unknown {
   return value && typeof value === "object" && Object.hasOwn(value, key)
@@ -653,6 +657,9 @@ export class Sessions {
                 : "Failed";
       return { ok: false, reason, ...extra };
     };
+    const paused = () => fail("paused", { why: refusalWords.paused });
+    const missing = () => fail("unavailable", { why: refusalWords.unavailable });
+    const failed = () => fail("unavailable", { why: refusalWords.failed });
     const names = (p: unknown) => {
       const [id, title] = [field(p, "id"), field(p, "title")];
       if (typeof id !== "string" || typeof title !== "string") return;
@@ -665,7 +672,7 @@ export class Sessions {
     try {
       if (this.left(info)) this.close(info.id);
       authorize();
-      if (!parsed.success) return fail("invalid");
+      if (!parsed.success) return fail("invalid", { why: wrongInput(parsed.error, input) });
       const { session, client: _client, ...request } = parsed.data;
       const { operation, payload, requestId } = request;
       // Sessions on one grant hold their own claims; the grant still authorizes (ADR 0043).
@@ -676,13 +683,15 @@ export class Sessions {
         if (info.scope && target !== undefined && target !== info.scope.projectId)
           return fail("forbidden", { why: refusalWords.otherProject });
         // An owner session may name an item or a requirement by key alone; its prefix
-        // selects the project. A topic on an issue names that (B150).
+        // selects the project. A topic on an issue names that (B150), and a list may an epic.
         const named =
           operation === "propose"
             ? args.of
             : operation === "discuss"
               ? field(args.action, "item")
-              : args.id;
+              : operation === "list"
+                ? args.epic
+                : args.id;
         const prefix = typeof named === "string" ? prefixIn(named) : undefined;
         const projectId =
           info.scope?.projectId ?? target ?? (prefix && this.db.keyOwner?.(prefix)) ?? "";
@@ -690,8 +699,8 @@ export class Sessions {
           typeof projectId !== "string" ||
           (!projectId && operation !== "standard" && operation !== "queue" && operation !== "next")
         )
-          return fail("invalid");
-        if (this.paused && !reads.has(operation)) return fail("paused");
+          return fail("invalid", { why: refusalWords.whichProject });
+        if (this.paused && !reads.has(operation)) return paused();
         project(projectId);
         const grant = {
           client: holder,
@@ -699,6 +708,8 @@ export class Sessions {
           write: info.scope?.write ?? true,
           name: info.name,
           full: !info.scope,
+          // One from before it said so is older still.
+          tools: parsed.data.client?.tools ?? 0,
         };
         const issued = { ...request, payload: args };
         const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
@@ -708,6 +719,7 @@ export class Sessions {
           upSince: { value: () => this.upSince() },
           ...(isRunner(parsed.data.client) ? { receive: { value: undefined } } : {}),
         });
+        const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
         const send = (found?: Pictures, unmerged?: CommitsResult | "failed") => {
           const reply = dispatch(db, grant, issued, found, reach, unmerged);
           if (!reply.ok) fail(field(reply, "reason"));
@@ -720,9 +732,9 @@ export class Sessions {
           if (first && reply.ok && !isRunner(parsed.data.client))
             Object.assign(reply, this.introduce(info, session, parsed.data.client?.tools));
           // Whoever takes the next item has to know that none may be taken now (B114).
-          return operation === "next" && reply.ok ? { ...reply, paused: this.paused } : reply;
+          const starts = operation === "next" || listed?.ready;
+          return starts && reply.ok ? { ...reply, paused: this.paused } : reply;
         };
-        const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
         if (this.commits && listed?.unmerged && this.db.get(projectId)) {
           // Only of the project this grant reads. Reading takes a moment, and the owner may revoke
           // it meanwhile, or take the project out of Hub (B164).
@@ -738,7 +750,7 @@ export class Sessions {
         if (wanted === "folder") return send(await this.pictures.place(projectId, authorize));
         return await this.pictures.naming(wanted, authorize, (found) => {
           authorize();
-          return this.paused ? fail("paused") : send(found);
+          return this.paused ? paused() : send(found);
         });
       }
       if (operation === "me") {
@@ -752,7 +764,8 @@ export class Sessions {
         if (info.scope && !info.scope.write)
           return fail("forbidden", { why: refusalWords.readOnly });
         const p = projectId === undefined ? undefined : this.db.get(projectId);
-        if (!this.workflow || (projectId !== undefined && !p)) return fail("unavailable");
+        if (projectId !== undefined && !p) return missing();
+        if (!this.workflow) return failed();
         names(p);
         const who = { by: info.name, ...(session ? { session } : {}) };
         if (said.model !== undefined || said.coordinator !== undefined)
@@ -771,8 +784,8 @@ export class Sessions {
       }
       if (operation === "rules" || operation === "suggest") {
         // Every access reads the owner's rules, also in a pause. Only the owner changes them (B156).
-        if (!this.rules) return fail("unavailable");
-        if (operation === "suggest" && this.paused) return fail("paused");
+        if (!this.rules) return failed();
+        if (operation === "suggest" && this.paused) return paused();
         project(info.scope?.projectId ?? payload.projectId);
         const { ok, reason, ...said } = this.rules[operation === "rules" ? "read" : "suggest"](
           info,
@@ -781,13 +794,22 @@ export class Sessions {
         return ok ? { ok: true, requestId, ...said } : fail(reason, said);
       }
       if (info.scope) return fail("forbidden", { why: refusalWords.fullAccess });
+      const taken = tools[operation].safeParse(payload);
+      if (!taken.success) {
+        const takes = Object.keys(tools[operation].shape);
+        return fail("invalid", { why: wrongInput(taken.error, payload, takes) });
+      }
       if (operation === "run") {
         // It changes no project, so it is taken in a pause too: that a run stopped is news (B116).
         const report = tools.run.parse(payload);
         const p = this.db.get(report.projectId);
-        if (!p || !this.workflow) return fail("unavailable");
+        if (!p) return missing();
+        if (!this.workflow) return failed();
         names(p);
-        if (report.item && !workspace(p).items.has(report.item)) return fail("invalid");
+        if (report.item && !workspace(p).items.has(report.item))
+          return fail("invalid", {
+            why: "There is no such item in this project. item takes its ID.",
+          });
         return this.workflow.report(report, info.name)
           ? { ok: true, requestId, paused: this.paused }
           : fail("forbidden", { why: "That run was reported by another agent." });
@@ -814,7 +836,7 @@ export class Sessions {
       if (operation === "project") {
         const { projectId, since } = tools.project.parse(payload);
         const p = this.db.get(projectId);
-        if (!p) return fail("unavailable");
+        if (!p) return missing();
         names(p);
         if (since !== undefined)
           return {
@@ -842,14 +864,15 @@ export class Sessions {
       }
       if (operation !== "desktop") return fail("forbidden", { why: refusalWords.fullAccess });
       const { method, input: value, jpeg } = tools.desktop.parse(payload);
-      if (jpeg !== undefined && method !== "save") return fail("invalid");
+      if (jpeg !== undefined && method !== "save")
+        return fail("invalid", { why: "Only save takes a jpeg." });
       // Images go through review and decide, where Hub reads and checks them (B61).
       if (method === "work" && namesImages(value))
         return fail("invalid", { why: refusalWords.imagesInWork });
       const { data, error } = inputs[method].safeParse(value);
       if (error) {
         const why = hiddenIn(error) ?? (method === "work" ? keyForId(value, error) : undefined);
-        return fail("invalid", why ? { why } : {});
+        return fail("invalid", { why: why ?? `${wrongInput(error, value)} ${lookUp}` });
       }
       const action = field(data, "action");
       const verb =
@@ -863,7 +886,7 @@ export class Sessions {
         !desktopReads.has(method) &&
         !(method === "preferences" && value === undefined)
       )
-        return fail("paused");
+        return paused();
       // This one is among them.
       const open = [...this.running.values()].filter((id) => id === info.id).length;
       if (longMethods.has(method) && open > longMost) return fail("busy", { why: manyWait });
@@ -890,15 +913,18 @@ export class Sessions {
         },
       };
       const result = await this.invoke(caller, method, ...args());
-      if (caller.held)
-        return fail(
-          caller.held.decision,
-          caller.held.comment ? { comment: caller.held.comment } : {},
-        );
+      if (caller.held) {
+        const { decision, comment } = caller.held;
+        if (decision === "paused") return paused();
+        return fail(decision, {
+          ...(comment ? { comment } : {}),
+          ...(decision === "expired" ? { why: refusalWords.unconfirmed } : {}),
+        });
+      }
       authorize();
       const reason = outcome(result);
       // A refused work write says why in plain words (B60).
-      const why = field(result, "why");
+      const why = field(result, "why") ?? (reason === "unavailable" && refusalWords.failed);
       if (reason) return fail(reason, typeof why === "string" ? { why } : {});
       names(field(result, "project"));
       if (
@@ -942,7 +968,7 @@ export class Sessions {
       const reply = compact(result, touched, cmd?.requestId, criteria, more);
       return { ok: true, requestId, result: reply };
     } catch (e) {
-      if (!(e instanceof z.ZodError)) return fail("unavailable");
+      if (!(e instanceof z.ZodError)) return failed();
       const why = hiddenIn(e);
       return fail("invalid", why ? { why } : {});
     } finally {
