@@ -39,6 +39,11 @@ export function SureDialog({
       className="sure-dialog"
       aria-labelledby={id}
       aria-describedby={more.length ? `${id}-more` : undefined}
+      onCancel={(e) => {
+        // A click outside, said at once for the same reason as Escape below.
+        e.preventDefault();
+        say(false);
+      }}
       onClose={() => say(false)}
       onKeyDown={(e) => {
         // Said at once: the browser tells that it has closed later, and until then the next Escape

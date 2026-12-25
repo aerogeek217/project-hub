@@ -68,6 +68,35 @@ test("a click outside closes Settings, and asks first when something there isn't
   await expect(field).not.toHaveValue("Running");
 });
 
+test("Settings asks again at once after a click outside its question (B168)", async ({ page }) => {
+  // A busy computer tells the page later that a question has closed. Here that takes a while.
+  await page.addInitScript(() => {
+    const later = (event: Event) => {
+      const { target } = event;
+      if (!event.isTrusted || !(target instanceof Element) || !target.matches("[role=alertdialog]"))
+        return;
+      event.stopImmediatePropagation();
+      setTimeout(() => target.dispatchEvent(new Event("close")), 500);
+    };
+    addEventListener("close", later, true);
+  });
+  await page.goto("/");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settingsButton(page).click();
+  await settings.getByLabel("Name 1", { exact: true }).fill("Running");
+  for (const close of [
+    () => page.keyboard.press("Escape"),
+    () => settings.getByRole("button", { name: "Close settings" }).click(),
+    () => outside(page),
+  ]) {
+    await close();
+    await expect(asks(page)).toBeVisible();
+    await outside(page);
+    await expect(asks(page)).toHaveCount(0);
+    await expect(settings).toBeVisible();
+  }
+});
+
 test("a click outside a form asks before it loses what was typed (B168)", async ({ page }) => {
   const hub = await openHub(page);
   await openProject(page, "Radio");
