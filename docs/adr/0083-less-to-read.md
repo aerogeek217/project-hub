@@ -7,25 +7,27 @@ Accepted for B161, with A04. Changes ADR 0039, where the issue standard stood un
 **Decision, for finding work.**
 
 - **`list` can be narrowed** by `stage`, `epic`, `who` has it and what is `ready`, all at once. `who` takes a name, `me` or `nobody`. `ready` goes by the rule of `next`, so it never offers what is held, blocked, taken or in an epic under Later.
-- **With `short` a row says what it is, where it stands and who has it.** A step of an agent's own, an epic and what isn't planned still say so in one word, or somebody would claim them. A page of short rows ends at 4,500 characters and not after a number of rows, so a long title can't make it large.
+- **With `short` a row says what it is, where it stands and who has it.** A step of an agent's own, an epic and what isn't planned still say so in one word, or somebody would claim them. So does work that somebody began and nobody has any more: `who` still names who that was, and `free` says that others can take it up. What the owner gave somebody, or what was handed to them, isn't free. A page of short rows ends at 4,500 characters and not after a number of rows, so a long title can't make it large.
 - **Without a stage finished work is left out,** and the reply says how much, with the words that ask for it. Only what is Done is left out. What was dropped, merged or parked stays, since an agent looks there to see whether something was reported before.
 - **A place in the list never moves.** `offset` counts all items in the order they were made, and nobody can take one away. So a page goes on at the right place, also when something was finished in between.
-- **What Hub doesn't know is refused with what there is:** the stages with the owner's own names for them, or the epics. A name that has nothing gives an empty list with the names that do, since a slip would look like no work.
+- **What Hub doesn't know is refused with what there is:** the stages with the owner's own names for them, or the epics. A name that has nothing gives an empty list with the names that do, since a slip would look like no work. The owner can name two stages alike, or one like Hub's own Triage. The name as it is written counts first, and where several fit, all of them do, so that no work is left out unseen.
+- **`ready` keeps the order of the list,** since pages go by it. The owner's order is in `next`.
 
 **Decision, for what is read at the start.**
 
 - **Each rule stands once.** The guide has what holds everywhere. What belongs to one tool is in its description, and what matters in one case is in the reply that brings it, or in the refusal. A rule that Hub enforces with a clear reason needs no sentence. One that is only words stays. The text the owner copies in Details and the README of the context folder are made of the same parts.
 - **The list of tools gives of each field what a program needs to call it right:** its name, its kind, the values it can have, and whether it's needed. Limits that hardly anything reaches, patterns, and that no other field is taken are left out. So is the ID of a request where the connector makes it.
 - **So a call in the wrong form is now told what is wrong:** which field is missing, which one Hub doesn't take and which there are, which is too long and by how much. Before, it only said `invalid`. Of the agent's own text, `why` repeats no more than the names of fields, and only where they read like names.
+- **A refusal says what to do now.** `claimed`, `expired`, `paused` and `unavailable` came without a word, so an agent had to guess whether its claim had run out or was never there, and whether an item doesn't exist or Hub was closed. Each has its words now, the same for what isn't there and for what the agent may not see. The connector says what only it can know: that Hub didn't answer, or that Hub is older than it.
 - **A test holds the total,** as an agent's program gets it, at half of what it was.
 
 **Measured,** in characters. For the guide and the tools it is what a program gets as it connects and asks which tools there are:
 
 | What an agent reads | Before | Now |
 |---|---|---|
-| The guide | 34,318 | 17,128 |
-| The 33 tools with their parameters | 75,021 | 37,240 |
-| Both | 109,339 | 54,368 |
+| The guide | 34,318 | 15,635 |
+| The 33 tools with their parameters | 75,021 | 36,925 |
+| Both | 109,339 | 52,560 |
 | What is in Doing, 20 of 500 items | 151,022 in 20 calls | 2,423 in one |
 | What is in Doing, 20 of 2,000 items | 606,504 in 80 calls | 2,450 in one |
 | All that isn't finished, 200 of 500 items | 151,022 in 20 calls | 25,406 in 6, short |
