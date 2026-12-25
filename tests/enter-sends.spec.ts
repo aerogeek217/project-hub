@@ -10,7 +10,7 @@ import {
   start,
   topic,
 } from "./fixtures/messages";
-import { goTo, view } from "./fixtures/nav";
+import { goTo, issue, issueRow, view } from "./fixtures/nav";
 
 /* Enter sends a message, and Shift+Enter starts a new line in it (B169). */
 const write = async (page: Page, first: string, then: string) => {
@@ -41,7 +41,7 @@ test("Enter sends a reply, and Shift+Enter starts a new line (B169)", async ({ p
   );
   await expect(said(page, 2)).toHaveCount(0);
   await box.press("Enter");
-  await expect(said(page, 2)).toContainText("The other one is too slow.");
+  await expect.poll(() => said(page, 2).innerText()).toContain("CAN.\nThe other one is too slow.");
   await expect(topic(page).getByRole("listitem", { name: /^Message/ })).toHaveCount(2);
   // They can go on at once.
   await expect(box).toHaveValue("");
@@ -89,5 +89,36 @@ test("Enter answers from the Inbox, and is a new line in a reason (B169)", async
   await write(page, "One", "two");
   await why.press("Enter");
   await expect(why).toHaveValue("One\ntwo\n");
+  hub.close();
+});
+
+test("Enter sends what the owner writes on an issue, and their answer there (B169, B150)", async ({
+  page,
+}) => {
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.issue("Rear cover");
+      const to = { kind: "Owner" };
+      const action = { type: "start", item: "RA-1", kind: "question", body: "Blue or green?", to };
+      hub.agent("App", "discuss", { action });
+    },
+  });
+  await goTo(page, "Issues");
+  await issueRow(page, "Rear cover").click();
+  const talk = issue(page).locator('details[data-fold="Messages"]');
+  const box = talk.getByRole("textbox", { name: "Your message" });
+  await box.click();
+  await write(page, "The hinge is in.", "Go on.");
+  await page.keyboard.press("Enter");
+  const said = talk.getByRole("listitem").filter({ hasText: "The hinge is in." }).last();
+  // Each line stands on its own, as it was typed.
+  await expect.poll(() => said.innerText()).toContain("The hinge is in.\nGo on.");
+  await expect(box).toHaveValue("");
+  await expect(box).toBeFocused();
+  await talk.getByRole("button", { name: /^Answer: / }).click();
+  await page.keyboard.type("Blue.");
+  await page.keyboard.press("Enter");
+  await expect(talk.getByRole("textbox", { name: "Your answer" })).toHaveCount(0);
+  await expect(talk).toContainText("Answered");
   hub.close();
 });
