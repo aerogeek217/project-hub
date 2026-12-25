@@ -185,6 +185,111 @@ test("the Overview says what comes next and what they finished, and the rest is 
   await expect(decided.filter({ hasText: "Play it from a phone" })).toHaveCount(0);
 });
 
+for (const size of sizes)
+  test(`work that has stopped is one line on the Overview at ${size.width}x${size.height} (B163)`, async ({
+    page,
+  }) => {
+    let last = "";
+    const hub = await openAgents(page, {
+      size,
+      before: ({ synth, pad }) => {
+        const epic = synth.issue("Sounds of its own", { kind: "Epic" });
+        const inIt = (title: string, more: object = {}) =>
+          synth.issue(title, { parent: epic, ...more });
+        const [wave, knob] = [inIt("Draw a wave"), inIt("Turn a knob")];
+        inIt("Hear the wave", { dependencies: [wave] });
+        last = inIt("Name a sound");
+        synth.takes(wave, "Tester", -140);
+        synth.asks(wave, "Tester", -130, "Square or round?");
+        synth.act({ type: "hold", id: knob, reason: "The knobs come on Friday." }, -125);
+        // One that nobody has started, and one under Later in which somebody had.
+        pad.issue("Pick a color", { parent: pad.issue("A new case", { kind: "Epic" }) });
+        const later = pad.issue("Lights under the keys", { kind: "Epic", lane: "Later" });
+        const lamp = { kind: "Issue" as const, title: "Find a lamp", parent: later };
+        pad.act(
+          { type: "edit", id: pad.issue(lamp.title), fields: { ...lamp, stage: "Doing" } },
+          -99,
+        );
+      },
+    });
+    if (size.width < 900) await agent(page, /^Overview/).click();
+    const line = part(page, "Work that has stopped").getByRole("listitem");
+    await expect(line).toHaveCount(1);
+    await expect(line).toContainText("Sounds of its own");
+    await expect(line.locator("p")).toHaveText(
+      "Pocket Synth: Nobody has worked on this for 2 hours. PS-10 waits for your answer. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12 waits for PS-10. 1 more waits for something else.",
+    );
+    // It is quiet, since the question is in the Inbox: no amber here, and no count in the menu.
+    expect(await line.evaluate((e) => getComputedStyle(e).color)).not.toBe("rgb(138, 75, 0)");
+    if (size.width >= 900) expect(await amber(page)).toEqual(Array(3).fill("Waiting for you"));
+    expect(await fits(page)).toEqual([]);
+    // A key opens that issue, and the title the epic.
+    await line.getByRole("button", { name: "PS-11", exact: true }).click();
+    await expect(issue(page).getByRole("heading", { level: 2 }).first()).toContainText(
+      "Turn a knob",
+    );
+    await page.keyboard.press("Escape");
+    await line.getByRole("button", { name: /Sounds of its own/ }).click();
+    await expect(view(page).getByRole("heading", { level: 1 })).toContainText("Sounds of its own");
+    await press(page, "Back");
+    await expect(line).toHaveCount(1);
+    // Somebody goes on. The line keeps its place while the owner is here, and says so.
+    await title(page).click();
+    hub.synth.takes(last, "Tester", 0);
+    hub.changed();
+    await expect(line.locator("p")).toHaveText("Pocket Synth: No longer stopped.", soon);
+    if (size.width < 900) return;
+    await leave(page);
+    await expect(line).toHaveCount(0);
+  });
+
+test("the owner reads of stopped work only when no agent hears of it (B163)", async ({ page }) => {
+  const hub = await openAgents(page, {
+    before: ({ synth, pad, leave: away }) => {
+      const parts = pad.issue("Parts to print", { kind: "Epic" });
+      pad.takes(pad.issue("Print a cap", { parent: parts }), "Tester", -90);
+      pad.act({ type: "level", level: null, coordinator: "Lead" }, -80);
+      const box = synth.issue("Solder the box");
+      synth.act(
+        {
+          type: "session",
+          action: {
+            type: "start",
+            objectives: ["The box holds"],
+            coordinator: { kind: "Agent", name: "Scribe" },
+            package: { items: [box], level: "checkpoints" },
+            timeZone: "UTC",
+            length: { type: "minutes", minutes: 600 },
+          },
+        },
+        -71,
+      );
+      synth.takes(box, "Tester", -70);
+      away("Lead");
+    },
+  });
+  const lines = part(page, "Work that has stopped").getByRole("listitem");
+  await expect(lines).toHaveText([
+    /^MP-\d Parts to printMacro Pad: Nobody has worked on this for 90 minutes\. MP-\d waits for somebody to go on with it\. Lead coordinates this, but it isn't connected\.$/,
+    /^Issues picked for the work sessionPocket Synth: Nobody has worked on this for 70 minutes\. PS-9 waits for somebody to go on with it\. Scribe coordinates this, but it isn't connected\.$/,
+  ]);
+  expect(await fits(page)).toEqual([]);
+  // Its coordinator comes back, and hears of it from now on.
+  await title(page).click();
+  hub.connect("Lead");
+  hub.changed();
+  await expect(lines.first()).toContainText("Macro Pad: Lead is connected again.", soon);
+  await leave(page);
+  await expect(lines).toHaveCount(1);
+  // Nobody can work while agents are paused.
+  await press(page, "Pause all agents");
+  await expect(lines).toHaveCount(0);
+  // The Inbox has nothing of it.
+  await goTo(page, "Inbox");
+  await expect(view(page)).not.toContainText("Parts to print");
+  await expect(view(page)).not.toContainText("stopped");
+});
+
 test("one agent's page says what it is, what it works on with its reports, and what comes next (W24, H27)", async ({
   page,
 }) => {

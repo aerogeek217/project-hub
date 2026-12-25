@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import { type Definition, display } from "../contracts/preferences";
 import type { Run } from "../contracts/runs";
-import type { Item } from "../contracts/work";
+import type { Item, ReviewSetting } from "../contracts/work";
 import {
   type AgentAccess,
   type AgentOrder,
@@ -18,7 +18,10 @@ import { type CrewInput, silentRuns } from "./crew";
 import { claimed } from "./issuePanel";
 import { goneWords } from "./issuesPage";
 import type { Inactive } from "./later";
+import { heard } from "./levels";
 import { runsSince } from "./runs";
+import { type StoppedRow, stoppedRows } from "./stopWaits";
+import type { There } from "./trail";
 import { type DecidedRow, decidedRows } from "./triagePage";
 import { workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
@@ -45,6 +48,11 @@ export type AgentsFrom = {
   inactive: Inactive;
   paused: boolean;
   now: number;
+  /**
+   * What says which work has stopped: how much the owner checks, who is there, and since when agents
+   * could work. Left out in the demo, where nobody works, and while agents are paused.
+   */
+  stops?: { review: ReviewSetting | undefined; there: There | undefined; up: number } | undefined;
   /** What is about all of them, worked out once it is asked for. */
   about: () => AgentsAbout;
 };
@@ -57,6 +65,8 @@ export type AgentsAbout = {
   runs: { all: Run[]; going: Run[]; silent: Run[]; ended: Run[] };
   /** The projects with a work session that is open. */
   sessions: readonly string[];
+  /** What has stopped and no agent coordinates. `left` is as for `closed`. */
+  stopped: (StoppedRow & { left?: string })[];
   /** What could be given to an agent, and which projects that leaves out. */
   ready: () => Ready[];
   resting: () => string | undefined;
@@ -84,6 +94,7 @@ function aboutAll(from: Omit<AgentsFrom, "about">): AgentsAbout {
     sessions: chosen
       .filter((p) => openSession(projectSessions(p), new Date(now)))
       .map(({ id }) => id),
+    stopped: from.stops ? stoppedRows(chosen, { ...from.stops, inactive, now }) : [],
     ready: () => {
       ready ??= readyToDispatch(chosen, rank, now, inactive);
       return ready;
@@ -127,6 +138,7 @@ export function aboutNow(
     now,
     stages,
     projects,
+    stops,
   }: AgentsFrom & { stages: readonly Definition[]; projects: readonly Project[] },
 ): AgentsAbout {
   const is = about();
@@ -162,6 +174,20 @@ export function aboutNow(
       ended: had.runs.ended.map(run),
     },
     sessions: had.sessions,
+    stopped: had.stopped.map((row) => {
+      const same = is.stopped.find(({ id }) => id === row.id);
+      if (same) return same;
+      const p = projects.find(({ id }) => id === row.project.id);
+      const item = row.item && p && workspace(p).items.get(row.item.id);
+      if (!p || (row.item && !item)) return { ...row, left: goneWords };
+      const back = row.away && heard(stops?.there, row.away.name);
+      const left = back ? `${row.away?.name} is connected again` : "No longer stopped";
+      return {
+        ...row,
+        ...{ project: p, left: item?.stage === "Done" ? moved(item) : left },
+        ...(item ? { item } : {}),
+      };
+    }),
     ready: had.ready,
     resting: had.resting,
   };
@@ -187,7 +213,7 @@ export type AgentsShown = {
   /** The Overview, or undefined while another page is open. */
   overview?: {
     /** How many rows of a list show before its button for the rest. */
-    most: (list: "next" | "finished" | "closed") => number;
+    most: (list: "stopped" | "next" | "finished" | "closed") => number;
     /** Whether a line that opens in place is open. */
     open: (fold: "decided" | "closed" | "runs") => boolean;
     /** Whether the owner is giving out work. */
@@ -207,7 +233,7 @@ export function seenOf(from: AgentsFrom, { list, overview }: AgentsShown) {
       !!view.left,
     );
   if (overview) {
-    const { next, finished, closed, runs, sessions, ready } = from.about();
+    const { next, finished, closed, runs, sessions, stopped, ready } = from.about();
     const { most, open, giving } = overview;
     /** Those that show, and whether there are more. */
     const part = <T>(rows: readonly T[], of: (row: T) => unknown, shown: number) =>
@@ -217,6 +243,7 @@ export function seenOf(from: AgentsFrom, { list, overview }: AgentsShown) {
     const fold = <T>(rows: readonly T[], of: (row: T) => unknown, on: boolean) =>
       seen.push(rows.length > 0, on && rows.map(of));
     seen.push(sessions, giving && ready().map(({ item }) => item.id));
+    part(stopped, ({ id }) => id, most("stopped"));
     part(next, work, most("next"));
     part(finished, work, most("finished"));
     fold(decidedRows(chosen, new Date(now)), ({ id }) => id, open("decided"));

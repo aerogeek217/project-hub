@@ -11,13 +11,17 @@ import {
   showsAtOnce,
 } from "../packages/core/agentsStill";
 import type { CrewInput } from "../packages/core/crew";
+import type { There } from "../packages/core/trail";
 import { type AgentsHub, agentsHub } from "./fixtures/agents-hub";
 
 /* When what is new on Agents waits until the owner has left (B131, W21, H27). Made-up agents only. */
 const at = new Date(2026, 11, 22, 12);
 const minute = 60_000;
 
-function from(hub: AgentsHub, { minutes = 0, chosen = [] as string[], paused = false } = {}) {
+function from(
+  hub: AgentsHub,
+  { minutes = 0, chosen = [] as string[], paused = false, there = [] as There } = {},
+) {
   const projects = hub.desktop.list().projects;
   const now = at.getTime() + minutes * minute;
   const access = hub.desktop.access({ type: "status" }).grants as AccessState["grants"];
@@ -28,6 +32,7 @@ function from(hub: AgentsHub, { minutes = 0, chosen = [] as string[], paused = f
   const choice = new Set(chosen);
   return agentsFrom({
     ...{ crew, choice, paused, now, order: "stuck", rank: () => 0, inactive: new Map() },
+    stops: paused ? undefined : { review: undefined, there, up: 0 },
     view: agentsView({ ...crew, access: access as AgentAccess }, [], choice),
     chosen: projects.filter((p) => !choice.size || choice.has(p.id)),
     access: access as AgentAccess,
@@ -98,6 +103,41 @@ test("every row keeps its place, and says what has become of it (B141, W21)", ()
   const is = from(hub);
   const none = aboutNow(had, { ...is, stages, projects: [] });
   expect(none.next[0]).toMatchObject({ gone: true, left: "This issue isn't in Hub any more" });
+});
+
+test("work that has stopped keeps its line, and says what has become of it (B163, W21)", () => {
+  const hub = agentsHub(at);
+  const { stages } = defaults();
+  const stopped = (desk: typeof hub.synth, title: string) => {
+    const epic = desk.issue(title, { kind: "Epic" });
+    const id = desk.issue(`Part of ${title}`, { parent: epic });
+    desk.takes(id, "Tester", -120);
+    return { epic, id };
+  };
+  const sounds = stopped(hub.synth, "Sounds");
+  stopped(hub.pad, "Lights");
+  hub.pad.act({ type: "level", level: null, coordinator: "Lead" }, -110);
+  const had = from(hub);
+  const says = (more: Parameters<typeof from>[1] = {}) => {
+    const is = from(hub, more);
+    return aboutNow(had.about(), { ...is, stages, projects: is.chosen }).stopped.map(
+      ({ item, left }) => [item?.title, left],
+    );
+  };
+  expect(says()).toEqual([
+    ["Sounds", undefined],
+    ["Lights", undefined],
+  ]);
+  expect(says({ there: [{ name: "Lead", sessions: ["one"] }] })).toEqual([
+    ["Sounds", undefined],
+    ["Lights", "Lead is connected again"],
+  ]);
+  hub.synth.takes(sounds.id, "Tester", 0);
+  expect(says()[0]).toEqual(["Sounds", "No longer stopped"]);
+  // It is new only where the Overview shows.
+  expect(seenOf(had, list)).toBe(seenOf(from(hub), list));
+  expect(seenOf(had, overview())).not.toBe(seenOf(from(hub), overview()));
+  expect(from(hub, { paused: true }).about().stopped).toEqual([]);
 });
 
 test("a line that opens in place counts only while it is open, but always when it comes", () => {

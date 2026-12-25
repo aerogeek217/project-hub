@@ -1,5 +1,14 @@
 import { Pause, Play } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import { type AgentWork, workerName } from "../../packages/core/agentsPage";
 import { type AgentsFrom, aboutNow } from "../../packages/core/agentsStill";
@@ -7,24 +16,26 @@ import { canTake, type Ready, readyToDispatch } from "../../packages/core/contro
 import { claimed } from "../../packages/core/issuePanel";
 import { goneWords } from "../../packages/core/issuesPage";
 import { itemKeys } from "../../packages/core/keys";
-import { agentName, uncheckedWords } from "../../packages/core/requests";
+import { agentName, listed, uncheckedWords } from "../../packages/core/requests";
 import { sessionBoard } from "../../packages/core/sessionBoard";
+import type { StoppedRow } from "../../packages/core/stopWaits";
 import { type DecidedRow, triageId } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { Beside, key, type PaneProps, Part, Rows, WorkLink, workNotes } from "./AgentPane";
 import { useAnswerDesk } from "./Answers";
 import { useKept } from "./DiscussionForm";
 import { Fold, FoldsOf } from "./Fold";
+import { KeyText } from "./KeyText";
 import { setPaused } from "./pause";
 import { useHere, useSendAny } from "./Requirements";
 import { Runs, runWords } from "./Runs";
-import { Parts, Said } from "./Said";
+import { Named, Parts, Said } from "./Said";
 import { useSession } from "./Session";
 import { atClock, clock, dayOf, ExtendForm, FinishForm } from "./SessionBoard";
 import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { DecidedFold, takeBack, unsaved } from "./Triage";
-import { touchedLabel } from "./time";
+import { lasted, touchedLabel } from "./time";
 
 /** Where each line that opens in place keeps whether it is open. */
 export const foldKeys = {
@@ -34,8 +45,8 @@ export const foldKeys = {
 };
 type Giving = { giving: boolean; give: (on: boolean) => void };
 /**
- * All agents at a glance (B131, H27): the open work session, what comes next and what they
- * finished today. What is only looked up now and then is a line that opens in place. Everything has
+ * All agents at a glance (B131, H27): the open work session, what has stopped, what comes next and
+ * what they finished today. What is only looked up now and then is a line that opens in place. Everything has
  * the place it has in `from`, which stays as it was while the owner reads, and says what is so in
  * `latest` (B141).
  */
@@ -49,9 +60,8 @@ export function Overview({
   const { now } = latest;
   const rows = latest.view.groups.flatMap((group) => group.rows);
   const is = latest.about();
-  const { next, finished, closed, runs, sessions, ready, resting } = aboutNow(from.about(), {
-    ...{ ...latest, stages, projects },
-  });
+  const about = aboutNow(from.about(), { ...latest, stages, projects });
+  const { next, finished, closed, runs, sessions, stopped, ready, resting } = about;
   const { going, silent, ended } = runs;
   const picked = is.closed.filter((row) => row.spot).length;
   const index = useMemo(() => {
@@ -86,6 +96,13 @@ export function Overview({
         .map((project) => (
           <OpenSession key={project.id} project={project} {...props} />
         ))}
+      {stopped.length > 0 && (
+        <Part title="Work that has stopped">
+          <Rows name="stopped" rows={stopped}>
+            {(row) => <Stopped key={row.id} {...{ row, now, open }} many={projects.length > 1} />}
+          </Rows>
+        </Part>
+      )}
       <div className="agents-two">
         <ComesNext {...props} rows={next} none={!rows.length} {...{ ready, resting }} />
         {finished.length > 0 && (
@@ -170,6 +187,77 @@ export function Overview({
         ))}
       </nav>
     </>
+  );
+}
+
+/** An epic, or the issues of a work session, that nobody works on, with what it waits for (B163). */
+function Stopped({
+  row: { project, item, key: name, since, waits, away, left },
+  now,
+  many,
+  open,
+}: {
+  row: StoppedRow & { left?: string };
+  now: number;
+  /** Whether there are other projects. */
+  many: boolean;
+  open: PaneProps["open"];
+}) {
+  const { groups, rest } = waits;
+  return (
+    <li className="agents-sorted" data-keeps>
+      {item ? (
+        <WorkLink
+          work={{
+            ...{ project, item },
+            ...(name ? { key: name } : {}),
+            ...(left === goneWords ? { gone: true as const } : {}),
+          }}
+          at="agents-stopped"
+          open={open}
+        />
+      ) : (
+        <p>
+          <b>Issues picked for the work session</b>
+        </p>
+      )}
+      <p>
+        {many && (
+          <>
+            <bdi>{project.title}</bdi>:{" "}
+          </>
+        )}
+        {left ? (
+          <Named text={`${left}.`} name={away?.name} />
+        ) : (
+          <>
+            Nobody has worked on this for {lasted(since, now)}.
+            {groups.map(({ for: what, issues, more, name: who }) => (
+              <Fragment key={what}>
+                {" "}
+                <KeyText text={listed(more ? [...issues, `${more} more`] : issues)} />{" "}
+                {issues.length > 1 ? "wait" : "waits"} for{" "}
+                {who !== undefined ? (
+                  <Named text={what} name={who} />
+                ) : what.includes("“") ? (
+                  <Said text={what} />
+                ) : (
+                  <KeyText text={what} />
+                )}
+                .
+              </Fragment>
+            ))}
+            {rest > 0 && ` ${rest} more ${rest === 1 ? "waits" : "wait"} for something else.`}
+            {away && (
+              <>
+                {" "}
+                <Named text={away.says} name={away.name} />
+              </>
+            )}
+          </>
+        )}
+      </p>
+    </li>
   );
 }
 
