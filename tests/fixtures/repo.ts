@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitLimits, type FolderFacts } from "../../packages/contracts/commits";
@@ -34,18 +42,37 @@ const env = {
 };
 /** After a commit Git tidies up in the background, and could write in a folder that is being removed. */
 const settings = ["-c", "maintenance.auto=false", "-c", "core.autocrlf=false"];
-/** Runs the installed Git in a folder and gives what it says. */
+/** Nothing else runs during a call, not even a test's own time limit, so each call has one. */
+const longest = 120_000;
+/**
+ * Runs the installed Git in a folder and gives what it says. What Git is to read comes as a file: on
+ * a Mac, Git and Node once waited for each other for ever over 720 KB in a pipe.
+ */
 export function gitIn(cwd: string) {
-  return (args: string, input?: string | Buffer, more: Record<string, string> = {}) =>
+  const run = (args: string, stdin: number | "ignore", more: Record<string, string>) =>
     execFileSync("git", [...settings, ...args.split(" ").filter(Boolean)], {
       cwd,
-      input,
       env: { ...env, ...more },
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: [stdin, "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
+      ...{ timeout: longest, killSignal: "SIGKILL" as const },
     })
       .toString()
       .trimEnd();
+  return (args: string, input?: string | Buffer, more: Record<string, string> = {}) => {
+    if (input === undefined) return run(args, "ignore", more);
+    const folder = mkdtempSync(join(tmpdir(), "hub-stdin-"));
+    const file = join(folder, "input");
+    let from: number | undefined;
+    try {
+      writeFileSync(file, input);
+      from = openSync(file, "r");
+      return run(args, from, more);
+    } finally {
+      if (from !== undefined) closeSync(from);
+      rmSync(folder, { recursive: true, force: true });
+    }
+  };
 }
 export type Git = ReturnType<typeof gitIn>;
 /** Whether a question to Git is answered with yes. */
