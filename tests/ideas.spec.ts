@@ -98,7 +98,7 @@ test("every idea is beside the epics once, with its project or none yet (B65, B1
   await expect(what(page)).toContainText("You decided not to do this.");
   await expect(listed(page)).toHaveCount(5);
   // From the bar it is taken back too.
-  await expect(bar(page)).toContainText("“Old hook” won't be done.");
+  await expect(bar(page)).toContainText("You decided not to do “Old hook”.");
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText("“Old hook” is an idea again.");
   await expect(listed(page)).toHaveCount(6);
@@ -565,7 +565,7 @@ test("where a message is from is no message without its words (B91)", async ({ p
   await expect.poll(() => held(page)).toEqual([lost({}), undefined]);
   await expect(row(page, "Desk lamp")).not.toContainText("not sent");
   await button(what(page), "Won't do").click();
-  await expect(bar(page)).toContainText("“Desk lamp” won't be done.");
+  await expect(bar(page)).toContainText("You decided not to do “Desk lamp”.");
   await closes(page, true);
   await expect.poll(() => held(page)).toEqual([lost({}), true]);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -843,7 +843,7 @@ test("the form adds an idea to a project or to none, and keeps the words when th
   await button(form(page), "Add idea").click();
   await expect(row(page, "Plant shelf")).toContainText("No project yet");
   await button(bar(page), "Undo").last().click();
-  await expect(bar(page)).toContainText("You took back “Plant shelf”.");
+  await expect(bar(page)).toContainText("Undone. ");
   await expect(row(page, "Plant shelf")).toHaveCount(0);
 });
 

@@ -30,6 +30,7 @@ import {
 } from "./requests";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { agentTasks, perProject, setAside } from "./tiers";
+import { putAway } from "./undo";
 import { reviewSince } from "./waits";
 import { blockedBy, workspace } from "./work";
 
@@ -191,8 +192,9 @@ const allFound = perProject((p) => {
   const found = new Map<string, Item[]>();
   const failed = new Map<string, number>();
   const asked = requests(p);
+  const away = putAway(p);
   for (const item of items.values()) {
-    const on = item.found && asked.get(item.found)?.on;
+    const on = item.found && !away.has(item.id) && asked.get(item.found)?.on;
     if (on) found.set(on, [...(found.get(on) ?? []), item]);
   }
   for (const { on, resolution } of asked.values())

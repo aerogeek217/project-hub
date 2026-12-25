@@ -53,6 +53,7 @@ import { crewIn, saidBy } from "../../packages/core/crew";
 import { openQuestionsOn, ownOnly, readable } from "../../packages/core/discussionReading";
 import { fold } from "../../packages/core/discussions";
 import { askWho, guideWithoutLinks } from "../../packages/core/guide";
+import { type HeardBack, hearsBack, takenBackIn } from "../../packages/core/hearsBack";
 import { HowOften } from "../../packages/core/howOften";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
@@ -288,8 +289,8 @@ function compact(
 }
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
 type Approval = Extract<Access, { type: "grant" | "session" }>;
-/** A remembered app's lasting identity and grant (ADR 0038). */
-export type Kept = { id: string; secret: string; grantFile: string };
+/** A remembered app's lasting identity and grant (ADR 0038), and when the owner gave it. */
+export type Kept = { id: string; secret: string; grantFile: string; created?: number };
 const cover = z.strictObject({ projectId: z.string().min(1), key: coverKey });
 const empty = z.undefined();
 export const inputs = {
@@ -370,7 +371,15 @@ export class Sessions {
     /** Keeps the runs that are reported (B116). Without one, a report is refused. */
     private workflow?: Pick<
       WorkflowStore,
-      "report" | "runs" | "settings" | "crew" | "tell" | "heardAt" | "keepHeard"
+      | "report"
+      | "runs"
+      | "settings"
+      | "crew"
+      | "tell"
+      | "heardAt"
+      | "keepHeard"
+      | "saidBack"
+      | "keepSaidBack"
     >,
     /** Whether a link in a chat opens here now (B128). Agents hear it with `standard`. */
     private links?: () => boolean,
@@ -594,6 +603,7 @@ export class Sessions {
       kept?.secret,
     );
     if (before !== undefined) this.lastHeard.set(info, new Map([["", before]]));
+    if (kept?.created !== undefined) this.given.set(info, kept.created);
     this.active.set(id, { info, close: channel.close });
     return { id, secret: channel.secret };
   }
@@ -621,6 +631,27 @@ export class Sessions {
       ...(!client || client.tools < toolsLevel
         ? { outdated: true, hub: release, connector: client?.version ?? null }
         : {}),
+    };
+  }
+  /** When the owner gave a remembered access, which is before Hub opened it now. */
+  private given = new WeakMap<SessionInfo, number>();
+  /**
+   * What the sessions of an access were told of answers the owner took back, also before a restart
+   * (B166). Null for the runner: what it looks at under an agent's session wasn't given to that
+   * agent, which would miss it otherwise (B156).
+   */
+  private heardBack(
+    info: SessionInfo,
+    client: Parameters<typeof isRunner>[0],
+  ): HeardBack | null | undefined {
+    if (isRunner(client)) return null;
+    const { workflow } = this;
+    if (!workflow) return undefined;
+    return {
+      since: this.given.get(info) ?? info.started,
+      said: () => workflow.saidBack(info.id),
+      // The access of any other ends with Hub, so nothing of it is written down.
+      keep: (all) => workflow.keepSaidBack(info.id, all, info.grantFile !== undefined),
     };
   }
   /** The sessions that were asked who they are, so that each hears it once. */
@@ -677,11 +708,12 @@ export class Sessions {
       if (this.left(info)) this.close(info.id);
       authorize();
       if (!parsed.success) return fail("invalid", { why: wrongInput(parsed.error, input) });
-      const { session, client: _client, ...request } = parsed.data;
+      const { session, client, ...request } = parsed.data;
       const { operation, payload, requestId } = request;
       // Sessions on one grant hold their own claims; the grant still authorizes (ADR 0043).
       const holder = session ? `${info.id}/${session}` : info.id;
       this.hear(info, session);
+      const heard = this.heardBack(info, client);
       if (Object.hasOwn(operations, operation)) {
         const { projectId: target, ...args } = payload;
         if (info.scope && target !== undefined && target !== info.scope.projectId)
@@ -719,15 +751,15 @@ export class Sessions {
           name: info.name,
           full: !info.scope,
           // One from before it said so is older still.
-          tools: parsed.data.client?.tools ?? 0,
+          tools: client?.tools ?? 0,
         };
         const issued = { ...request, payload: args };
         const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
-        // What the runner looks at under an agent's session wasn't given to that agent, which would
-        // miss it otherwise (B156, B150).
+        // Nor does the runner's look take a message for given (B150).
         const db: Owner = Object.create(this.db, {
           upSince: { value: () => this.upSince() },
-          ...(isRunner(parsed.data.client) ? { receive: { value: undefined } } : {}),
+          heardBack: { value: heard },
+          ...(isRunner(client) ? { receive: { value: undefined } } : {}),
         });
         const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
         const send = (found?: Pictures, unmerged?: CommitsResult | "failed") => {
@@ -739,8 +771,8 @@ export class Sessions {
             Object.assign(reply, { standard: guideWithoutLinks });
           const first = operation === "standard" || operation === "queue";
           // What the runner asks under an agent's session isn't the agent's (B156).
-          if (first && reply.ok && !isRunner(parsed.data.client))
-            Object.assign(reply, this.introduce(info, session, parsed.data.client?.tools));
+          if (first && reply.ok && !isRunner(client))
+            Object.assign(reply, this.introduce(info, session, client?.tools));
           // Whoever takes the next item has to know that none may be taken now (B114).
           const starts = operation === "next" || listed?.ready;
           return starts && reply.ok ? { ...reply, paused: this.paused } : reply;
@@ -851,6 +883,7 @@ export class Sessions {
         const p = this.db.get(projectId);
         if (!p) return missing();
         names(p);
+        const hears = takenBackIn(hearsBack(holder, p, requestId, heard));
         if (since !== undefined)
           return {
             ok: true,
@@ -859,8 +892,9 @@ export class Sessions {
             title: p.title,
             revision: p.revision,
             ...historySince(p, since),
+            ...hears,
           };
-        return { ok: true, requestId, project: p };
+        return { ok: true, requestId, project: p, ...hears };
       }
       if (operation === "schema") {
         const { method } = tools.schema.parse(payload);
@@ -938,14 +972,18 @@ export class Sessions {
       const reason = outcome(result);
       // A refused work write says why in plain words (B60).
       const why = field(result, "why") ?? (reason === "unavailable" && refusalWords.failed);
-      if (reason) return fail(reason, typeof why === "string" ? { why } : {});
+      const written = method === "work" ? workCommand.parse(data) : undefined;
+      const about = written && this.db.get(written.projectId);
+      const hears =
+        written && about ? takenBackIn(hearsBack(holder, about, written.requestId, heard)) : {};
+      if (reason) return fail(reason, { ...(typeof why === "string" ? { why } : {}), ...hears });
       names(field(result, "project"));
       if (
         !["planning", "usage", "cover", "checkLocations", "backup", "draft"].includes(method) &&
         !(method === "preferences" && value === undefined)
       )
         this.changed(target ?? field(field(result, "project"), "id"));
-      const cmd = method === "work" ? workCommand.parse(data) : undefined;
+      const cmd = written;
       const touched =
         cmd && "id" in cmd.action && typeof cmd.action.id === "string"
           ? cmd.action.id
@@ -979,7 +1017,7 @@ export class Sessions {
         return says ? { whoChecks: says } : undefined;
       };
       const reply = compact(result, touched, cmd?.requestId, criteria, more);
-      return { ok: true, requestId, result: reply };
+      return { ok: true, requestId, result: reply, ...hears };
     } catch (e) {
       if (!(e instanceof z.ZodError)) return failed();
       const why = hiddenIn(e);

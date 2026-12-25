@@ -79,6 +79,7 @@ import {
   reachOf,
   Standing,
 } from "./TopicSaid";
+import { useFoot } from "./useFoot";
 import { usePopup } from "./usePopup";
 import { showEntry, useSight, useStaysAtEnd } from "./useSight";
 import { accessOf, type Grant, type TopicNote, type Topics } from "./useTopics";
@@ -258,6 +259,7 @@ export function TopicPane({
   }, [topic]);
   // Who is at the end stays there when something comes in or the reply takes more room. Nobody else
   // is moved (B148).
+  useFoot(scroll, "messages");
   useStaysAtEnd(scroll, topic, () => newIn(topic, seen).map(placeOf), unfolded);
 
   const [opened, setOpened] = useKept<{ panel: Panel; at: number; read: HasRead } | undefined>(

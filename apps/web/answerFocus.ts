@@ -1,0 +1,161 @@
+import { useEffect } from "react";
+
+/*
+ * Where the focus goes once the owner has answered something or taken an answer back (B166): never
+ * behind what covers the page, and never to nowhere.
+ */
+
+/**
+ * The issue panel, where the owner pressed last, else the request they are on or the page's
+ * heading: where focus goes when its place is gone.
+ */
+export function focusPlace() {
+  const places = [
+    ...(pressedIn === "panel" ? [".issue-panel h2"] : []),
+    '.inbox-row[aria-current="true"]',
+    ".inbox-detail h2, .issue-panel h2",
+    "[data-page-focus]",
+  ].map((place) => document.querySelector<HTMLElement>(place));
+  // The page takes no focus while the issue panel covers it.
+  places.find((place) => place && !place.closest("[inert]"))?.focus({ preventScroll: true });
+}
+
+const inBarNow = () => document.querySelector<HTMLElement>(".answers .answer-one .answer-text");
+/** To what the bar says. False while it says nothing. */
+export function inBar() {
+  const text = inBarNow();
+  text?.focus({ preventScroll: true });
+  return !!text;
+}
+
+/** Whether the owner sees all of it, with nothing over it. */
+function seen(el: HTMLElement) {
+  const box = el.getBoundingClientRect();
+  if (!box.height || box.top < 0 || box.bottom > window.innerHeight || el.closest("[inert]"))
+    return false;
+  const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return !!at && (el.contains(at) || at.contains(el));
+}
+const controls = "button:not(:disabled), a[href], [tabindex]";
+const all = (places: string[]) =>
+  places.flatMap((place) => [...document.querySelectorAll<HTMLElement>(place)]);
+const about = (projectId: string, id: string) =>
+  `[data-about="${CSS.escape(`${projectId}:${id}`)}"]`;
+const lineOf = (projectId: string, id: string) => `.last-answer${about(projectId, id)} .last-text`;
+/** What there is of something on the screen: its row or its card, its title, or the line about the answer. */
+function placesOf(projectId: string, id: string) {
+  const [own, full] = [CSS.escape(id), CSS.escape(`${projectId}:${id}`)];
+  return all([
+    `.ip-rows [data-nav="${own}"]`,
+    // In a narrow window that is behind the page of it.
+    `.inbox-detail[data-nav="${own}"] h2`,
+    `[data-row="${own}"]`,
+    `[data-row="${full}"]`,
+    `[data-nav="item:${own}"]`,
+    lineOf(projectId, id),
+    `:is(.issue-panel, .req-panel)${about(projectId, id)} :is(h2, h3[tabindex])`,
+  ]);
+}
+/** The same in the issue panel, where the owner still is when they answered it there. */
+function inPanel(projectId: string, id: string) {
+  const panel = `.issue-panel${about(projectId, id)}`;
+  return all([`${panel} ${lineOf(projectId, id)}`, `${panel} h2`]);
+}
+/** How many frames a page gets to draw what was saved, or what came back. */
+const frames = 20;
+/**
+ * The button that was pressed in the issue panel goes as soon as the page shows what was saved,
+ * and the focus stays in the panel then, on its title.
+ */
+export function staysIn(panel: Element | null | undefined) {
+  let next = 0;
+  const look = (left: number) => {
+    if (document.activeElement === document.body)
+      panel?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    if (left > 0) next = requestAnimationFrame(() => look(left - 1));
+  };
+  look(frames);
+  return () => cancelAnimationFrame(next);
+}
+
+/** What the focus was put on last. */
+let put: Element | undefined;
+/**
+ * To what was taken back, where that is on the screen, unless the owner has the focus somewhere
+ * by then. Else it stays on what the bar says. A card can still be drawn at its old place first.
+ */
+export function atThing(projectId: string, ids: readonly string[]) {
+  put = undefined;
+  const look = (left: number) =>
+    requestAnimationFrame(() => {
+      const on = document.activeElement;
+      const lost = !on || on === document.body;
+      if (put && on === put) {
+        if (left > 0) look(left - 1);
+        return;
+      }
+      if (!lost && on !== inBarNow()) return;
+      if (document.querySelector("dialog[open]")) return;
+      const there = pressedIn === "panel" ? ids.flatMap((id) => inPanel(projectId, id)) : [];
+      const places = there.length ? there : ids.flatMap((id) => placesOf(projectId, id));
+      const found = places.find(seen);
+      const to = found?.matches(controls) ? found : found?.querySelector<HTMLElement>(controls);
+      if (to) {
+        to.focus({ preventScroll: true });
+        put = to;
+      } else if (lost) inBar();
+      if (left > 0) look(left - 1);
+    });
+  look(frames);
+}
+
+const twiceMs = 600;
+/** Whether the owner is where Undo left them, and hasn't gone on from there. */
+const stillThere = ({ target }: Event) =>
+  target === put ||
+  target === document.body ||
+  (target instanceof Element && !!target.closest(".answers, .last-answer"));
+/**
+ * Undo was pressed, and what comes in its place or under the focus must not hear the second half
+ * of a double-click, or another Enter.
+ */
+export function onlyOnce() {
+  const until = performance.now() + twiceMs;
+  const heard = (e: Event) => {
+    if (performance.now() > until) return;
+    const again =
+      e instanceof KeyboardEvent
+        ? (e.key === "Enter" || e.key === " ") && stillThere(e)
+        : (e as MouseEvent).detail > 1;
+    if (!again) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  // The second press of the mouse would also take the focus off what came back.
+  const presses = ["keydown", "mousedown", "click"];
+  for (const one of presses) window.addEventListener(one, heard, true);
+  setTimeout(() => {
+    for (const one of presses) window.removeEventListener(one, heard, true);
+  }, twiceMs);
+}
+
+/** Where the bar is: over the issue panel, or over the page beside that. */
+export type Where = "panel" | "page";
+let pressedIn: Where = "page";
+/** Where the owner pressed last. In a dialog or in the bar they are still where they were. */
+export const lastPressed = () => pressedIn;
+export function useLastPressed() {
+  useEffect(() => {
+    const heard = ({ target }: Event) => {
+      if (!(target instanceof Element) || target.closest("dialog")) return;
+      const bar = target.closest<HTMLElement>(".answers");
+      pressedIn = (bar ? bar.dataset.in === "panel" : target.closest(".issue-panel"))
+        ? "panel"
+        : "page";
+    };
+    for (const one of ["pointerdown", "keydown"]) window.addEventListener(one, heard, true);
+    return () => {
+      for (const one of ["pointerdown", "keydown"]) window.removeEventListener(one, heard, true);
+    };
+  }, []);
+}

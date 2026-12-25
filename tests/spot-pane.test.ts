@@ -131,7 +131,7 @@ test("an answer to a spot check that comes to nothing says why, and leads back t
   await outbox.flush();
   expect(said()).toEqual([
     {
-      text: "Hub can't tell whether your answer was saved. It's still here, so try again.",
+      text: "Hub couldn't confirm that your answer was saved. It's still here, so try again.",
       open: { request: spot, label: "Open" },
       retry: true,
     },

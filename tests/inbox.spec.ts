@@ -1,6 +1,4 @@
-import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { runnerImport } from "vite";
 import { linkEvent } from "../packages/contracts/links";
 import {
   bar,
@@ -16,6 +14,7 @@ import {
   worthALook,
 } from "./fixtures/inbox";
 import type { InboxHub } from "./fixtures/inbox-hub";
+import { openInbox as open } from "./fixtures/inbox-page";
 import {
   entry,
   expectNeedYou,
@@ -32,96 +31,6 @@ import { drawing } from "./fixtures/pictures";
 
 /* The Inbox (B126, W22): one list of all that waits for the owner, beside what is open. A stubbed
    desktop answers by the rules every write follows, on made-up projects. */
-type Opening = {
-  every?: boolean;
-  questions?: number;
-  size?: { width: number; height: number };
-  /** What else there is, made before the page opens. */
-  before?: (hub: InboxHub) => void;
-  /** Answers one of the desktop's calls in its place, or gives undefined to let it. */
-  instead?: (name: string, cmd: { type?: string }) => unknown;
-};
-async function open(
-  page: Page,
-  { size = { width: 1280, height: 900 }, before, instead, ...what }: Opening = {},
-) {
-  const { module } = await runnerImport<typeof import("./fixtures/inbox-hub")>(
-    fileURLToPath(new URL("./fixtures/inbox-hub.ts", import.meta.url)),
-    { configFile: false, logLevel: "error" },
-  );
-  const { defaults } = await import("../packages/contracts/preferences");
-  const hub: InboxHub = module.inboxHub(what);
-  before?.(hub);
-  for (const [name, answer] of Object.entries(hub.desktop) as [string, (cmd: never) => unknown][])
-    await page.exposeFunction(
-      `desk_${name}`,
-      async (cmd: never) => (await instead?.(name, cmd)) ?? answer(cmd),
-    );
-  await page.addInitScript(
-    ({ names, prefs }) => {
-      const desk = window as unknown as Record<string, (cmd?: unknown) => Promise<unknown>>;
-      const session = {
-        id: "claude-code:1",
-        source: "claude-code",
-        name: "Sweep agent",
-        cwd: "/work/synth",
-        surface: "vscode",
-        status: "needs-you",
-        waitingReason: "permission",
-        waitingText: "Run: npm test",
-        startedAt: Date.now() - 3_600_000,
-        statusSince: Date.now() - 60_000,
-        stale: false,
-      };
-      const source = {
-        id: "claude-code",
-        label: "Claude Code",
-        state: "ok",
-        reportsWaits: true,
-        capabilities: Object.fromEntries(
-          ["status", "needsYou", "quietFor"].map((one) => [one, { level: "yes" }]),
-        ),
-      };
-      Object.assign(window, {
-        portfolio: {
-          ...Object.fromEntries(
-            names.map((name) => [name, (cmd: unknown) => desk[`desk_${name}`]?.(cmd)]),
-          ),
-          // A picture's bytes come as a list, since only plain values reach the page from here.
-          images: async (cmd: unknown) => {
-            const read = (await desk.desk_images?.(cmd)) as { picture?: { bytes: number[] } };
-            const bytes = Uint8Array.from(read?.picture?.bytes ?? []);
-            return read?.picture ? { ...read, picture: { ...read.picture, bytes } } : read;
-          },
-          planning: async () => [],
-          preferences: async () => prefs,
-          checkLocations: async () => ({}),
-          usage: async () => 0,
-          discover: async () => ({ kind: "watches", roots: [] }),
-          harness: async () => ({
-            enabled: true,
-            port: 4100,
-            platform: "linux",
-            state: "ok",
-            version: "0.2.32",
-            checkedAt: Date.now(),
-            generatedAt: Date.now(),
-            sources: [source],
-            sessions: (window as unknown as { quiet?: boolean }).quiet ? [] : [session],
-            links: {},
-            local: { enabled: false, decided: false, folders: { claude: "/c", codex: "/x" } },
-          }),
-        },
-      });
-    },
-    { names: Object.keys(hub.desktop), prefs: defaults() },
-  );
-  if (what.every === false) await page.addInitScript(() => Object.assign(window, { quiet: true }));
-  await page.setViewportSize(size);
-  await page.goto("/");
-  await expect(waits(page)).toBeVisible();
-  return hub;
-}
 const press = (page: Page, name: string) =>
   pane(page).getByRole("button", { name, exact: true }).click();
 const answers = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
@@ -232,7 +141,7 @@ const told: [string, string, string, string | RegExp][] = [
     "Fixer wants to install",
     "Allow",
     "Fixer wants to do something that needs your permission.",
-    "If you allow it, Hub asks you again in a separate window. Nothing runs before that.",
+    "If you allow it, Hub asks you again in a separate window. Nothing runs before that. You can't undo either answer.",
   ],
   [
     "Plan:",
@@ -704,7 +613,8 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await expect(title(page)).toHaveText("Add a second key layer");
   await openRow(page, "Shelves open");
   await press(page, "Approve the requirement");
-  await expect(did(page)).toContainText("approved");
+  await expect(answers(page)).toContainText("approved");
+  await expect(did(page)).toBeEmpty();
   await expect(title(page)).toHaveText("Speed control");
   await openRow(page, "The case colour");
   await pane(page).getByRole("textbox").fill("Dark green is fine.");
@@ -727,11 +637,11 @@ test("many entries of one project are one row, which unfolds to answer one or se
   await expect(entries).toHaveCount(4);
   await expect(title(page)).toHaveText("Moon drifts");
   await press(page, "Add to backlog");
-  await expect(did(page)).toContainText("Added");
+  await expect(answers(page)).toContainText("OS-1 is in the backlog now.");
   // With three left they stand by themselves, and the next of them is open.
   await expect(title(page)).toHaveText("Labels overlap");
   await expect(row(page, "Zoom forgets")).toBeVisible();
-  await did(page).getByRole("button", { name: "Undo" }).click();
+  await answers(page).getByRole("button", { name: "Undo" }).click();
   await expect(title(page)).toHaveText("Moon drifts");
   await expect(entries).toHaveCount(4);
   for (const name of ["Moon drifts", "Labels overlap"])
@@ -744,7 +654,7 @@ test("many entries of one project are one row, which unfolds to answer one or se
   await expect(row(page, "Labels overlap")).toHaveCount(0);
   // The next of the same project opens, and not the one after all of them.
   await expect(title(page)).toHaveText("Zoom forgets");
-  await did(page).getByRole("button", { name: "Undo all 2" }).click();
+  await answers(page).getByRole("button", { name: "Undo all 2" }).click();
   await expect(entries).toHaveCount(4);
 });
 
@@ -905,6 +815,15 @@ test("on a narrow page the list and what is open take turns, and nothing is too 
   await expect(title(page)).toHaveText("Sweep agent");
   await back();
   await expect(row(page, "Which filter")).toHaveCount(0);
+  // They went back to the list, so Undo leaves that and leads to the row it brought back (B166).
+  await answers(page).getByRole("button", { name: "Undo" }).click();
+  await expect(row(page, "Which filter")).toBeFocused();
+  await expect(title(page)).toHaveCount(0);
+  await row(page, "Which filter").click();
+  await expect(pane(page).getByRole("radio", { name: /Low-pass/ })).toBeChecked();
+  // With the next one still open, Undo brings back the one before.
+  await press(page, "Answer");
+  await expect(title(page)).toHaveText("Sweep agent");
   await answers(page).getByRole("button", { name: "Undo" }).click();
   await expect(title(page)).toHaveText("Which filter should the synth start with?");
   // The focus comes a moment after the words, and Escape is heard only where that is.

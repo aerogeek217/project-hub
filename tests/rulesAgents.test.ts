@@ -734,7 +734,11 @@ test("no import brings rules: not a project's folder, not an accepted note, not 
       ...{ profile: h.dir, home: h.dir, name: "Project Hub" },
       projects: () => list(h.store).projects,
       fingerprint: () => String(h.store.saved()),
-      record: (projectId, action) => void h.write(projectId, action as never),
+      record: (projectId, action) => {
+        h.write(projectId, action as never);
+        const p = h.store.get(projectId);
+        return { event: p?.revision ?? 0, at: p?.history.at(-1)?.at ?? "" };
+      },
     });
     const pages = join(h.dir, "context");
     await context.request({ type: "configure", enabled: true, folder: pages });

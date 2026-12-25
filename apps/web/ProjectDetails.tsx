@@ -307,30 +307,34 @@ function Status({ project, update }: { project: Project; update: (p: Project) =>
   latest.current = project;
   const line = { id: `status:${project.id}`, projectId: project.id };
   const named = (id: string) => display(prefs.statuses, id);
+  const name = quoted(project.title, 60);
+  async function set(status: string, from: string) {
+    const { ok, project: saved, text } = await save(status, from);
+    const back = saved && (() => again(from, status, saved));
+    answers.say({ ...line, text, ...(ok && back ? { undo: back } : {}) });
+  }
+  const again = (status: string, from: string, known: Project) =>
+    answers.goBack(line, async () => {
+      const { ok, text } = await save(status, from, known);
+      return ok ? { ok, text: `Undone. ${name} is ${named(status)} again.` } : { ok, text };
+    });
   /** `known` is the project as the last change here left it, which the page may not have yet. */
-  async function set(status: string, from: string, known?: Project) {
+  async function save(status: string, from: string, known?: Project) {
     choose(status);
     const now = known && known.revision > latest.current.revision ? known : latest.current;
-    const name = quoted(project.title, 60);
-    const failed = `Hub couldn't change the status of ${name}. Try again.`;
     const saved = await saveFields({ ...details(now), status: from }, now, { status }).catch(
       () => undefined,
     );
     choose(undefined);
     if (saved?.ok) {
       update(saved.project);
-      answers.say({
-        ...line,
-        text: `${name} is ${named(status)} ${known ? "again" : "now"}.`,
-        ...(known ? {} : { undo: () => void set(from, status, saved.project) }),
-      });
-    } else if (saved?.reason === "clash") {
-      update(saved.now);
-      answers.say({
-        ...line,
-        text: `Somebody else has set ${name} to ${named(saved.now.status)} by now, so Hub left that.`,
-      });
-    } else answers.say({ ...line, text: failed });
+      return { ok: true, project: saved.project, text: `${name} is ${named(status)} now.` };
+    }
+    if (saved?.reason !== "clash")
+      return { ok: false, text: `Hub couldn't change the status of ${name}. Try again.` };
+    update(saved.now);
+    const text = `Somebody else has set ${name} to ${named(saved.now.status)} by now, so Hub left that.`;
+    return { ok: false, text };
   }
   return (
     <select
@@ -652,7 +656,7 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
           <article key={entry.revision}>
             <small>{moment(entry.at)}</small>
             <p>
-              <Named text={entryLine(entry, items)} name={namesIn(entry)} />
+              <Named text={entryLine(entry, items, project)} name={namesIn(entry)} />
             </p>
             {github !== undefined && (
               <p>{github ? `Linked to ${github.repo} on GitHub` : "No longer linked to GitHub"}</p>

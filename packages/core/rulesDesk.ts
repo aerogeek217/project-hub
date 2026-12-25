@@ -67,7 +67,9 @@ function among(keys: ReadonlySet<string>): Unapproved {
 }
 /** What an agent would get, from what the page has. It is worked out as it is for agents. */
 export function rulesFrom({ texts, missing }: RulesState, reader: RulesReader): RulesNow {
-  const view: RulesView = { texts: new Map(), suggestions: new Map(), roles: new Map() };
+  const view: RulesView = {
+    ...{ texts: new Map(), suggestions: new Map(), roles: new Map(), last: new Map() },
+  };
   const waits = new Set(missing);
   for (const { about, number, n, at, text, away, waits: waiting } of texts) {
     const now = { type: "version", id: "", by: "Owner", about, n, at, text } as const;
@@ -197,6 +199,7 @@ export function answerRules(input: unknown, place: RulesPlace): RulesResult {
     const yes = from ? view().suggestions.get(from) : undefined;
     if (yes && !yes.answer && yesWaits(state(), yes.entry.about))
       throw new RulesRefused("unconfirmed");
+    if (cmd.type === "undo" && comesBack(cmd.answer, place)) throw new RulesRefused("unconfirmed");
     return { ok: true, ...saved(cmd, place), state: state() };
   } catch (error) {
     const reason = error instanceof RulesRefused ? error.reason : "storage";
@@ -204,6 +207,16 @@ export function answerRules(input: unknown, place: RulesPlace): RulesResult {
   }
 }
 
+/**
+ * Whether taking back an answer would have agents read text that the owner has yet to confirm here:
+ * the one from before a yes counts again (B166).
+ */
+function comesBack(answer: string, { entries, approvals, digest, hides }: RulesPlace) {
+  const view = rulesIn(entries());
+  const found = [...view.suggestions.values()].find((one) => one.answer?.id === answer);
+  if (!found || found.answer?.outcome === "kept") return false;
+  return yesWaits(rulesState(view, approvals.read(), digest, hides), found.entry.about);
+}
 /**
  * The owner confirms what came from elsewhere. It counts for exactly what they were shown: when one
  * of it is another by now, or there is more or less of it, nothing is confirmed.

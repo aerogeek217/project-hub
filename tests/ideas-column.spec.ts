@@ -150,8 +150,10 @@ test("an issue nobody has started goes back to the ideas, by a drag or its menu,
   await expect(card(page, "Tune the filter by ear")).toContainText("Your idea");
   expect(d.item(tune).suggestion).toBe("parked");
   await button(bar(page), "Undo").last().click();
-  await expect(bar(page)).toContainText("SY-5 is in the backlog again.");
-  expect(d.item(tune)).toMatchObject({ suggestion: "accepted", priority: "High" });
+  await expect(bar(page)).toContainText("Undone. SY-5 is back in To do.");
+  // It's planned as it was, and never was a suggestion (B166).
+  expect(d.item(tune)).toMatchObject({ priority: "High" });
+  expect(d.item(tune).suggestion).toBeUndefined();
   await expect(card(page, "Tune the filter by ear")).toHaveCount(0);
 
   const low = column(page, "To do").getByRole("listitem").filter({ hasText: "Read the pedal" });
@@ -304,7 +306,7 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   expect(d.item(breath).suggestion).toBe("accepted");
   await expect(button(bar(page), "Undo")).toBeVisible();
   await button(ideaIn(page), "Keep for later").click();
-  await expect(bar(page)).toContainText("Kept “A box for the stage” for later.");
+  await expect(bar(page)).toContainText("You kept “A box for the stage” for later.");
   await expect(ideas(page)).not.toContainText("untouched for a month");
   await expect(title(page)).toBeFocused();
   // It is remembered on this computer.

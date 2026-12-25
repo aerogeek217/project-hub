@@ -416,7 +416,7 @@ test("the owner accepts an idea as an epic, and takes it back", async () => {
   const was = d.item(id);
   const past = d.p.history.length;
   const sent = await answerEntry(sends(d), d.p, id, { outcome: "accept", kind: "Epic" });
-  expect(sent).toMatchObject({ ok: true, text: `Added. ${key} is an epic now.` });
+  expect(sent).toMatchObject({ ok: true, text: `${key} is an epic now.` });
   // The same item with its history, at the top, since an epic is an area of its own.
   expect(d.item(id)).toMatchObject({
     id,
@@ -432,7 +432,7 @@ test("the owner accepts an idea as an epic, and takes it back", async () => {
   const last = d.p.history.at(-1);
   expect(last?.work).toMatchObject({ type: "triage", triage: { outcome: "accept" } });
   expect(last?.work && "triage" in last.work && last.work.triage).toEqual({ outcome: "accept" });
-  expect(decidedWords(d.p, id)?.words).toBe("You added this to the plan as an epic.");
+  expect(decidedWords(d.p, id)?.words).toBe("You made this an epic.");
   expect(last && said(last)).toBe("You added this to the plan as an epic");
   // Work goes under it like under any other.
   const under = d.issue("Wire the second voice", { parent: id });

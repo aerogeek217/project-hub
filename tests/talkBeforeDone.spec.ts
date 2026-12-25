@@ -107,7 +107,7 @@ for (const [how, { ask, opened }] of Object.entries(kinds)) {
     await expect(done).toContainText("1 of 2");
     await done.click();
     await expect(bar(page)).toContainText(
-      "Moved 1 of 2 issues to Done. RA-2 waits for your answer.",
+      "You closed 1 of 2 issues. RA-2 waits for your answer.",
       soon,
     );
     expect([rear, front].map((id) => stageOf(hub, id))).toEqual(["To do", "Done"]);
@@ -242,6 +242,9 @@ for (const [how, { make, press, anyway }] of Object.entries(ways)) {
     expect(stageOf(hub, id)).toBe(before);
     await on.click();
     await expect.poll(() => stageOf(hub, id), soon).toBe("Done");
+    // It has Undo like any other answer, which needs no look at the messages (B166).
+    await bar(page).getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.poll(() => stageOf(hub, id), soon).toBe(before);
     Object.assign(hub, { waiting: was });
     hub.close();
   });
@@ -271,7 +274,7 @@ test("several at once and an epic go on anyway too where the messages can't be r
   await expect(bar(page)).toContainText(blind("them"), soon);
   expect([rear, front].map((id) => stageOf(hub, id))).toEqual(["To do", "To do"]);
   await bar(page).getByRole("button", { name: "Set to Done anyway" }).click();
-  await expect(bar(page)).toContainText("Moved 2 issues to Done.", soon);
+  await expect(bar(page)).toContainText("You closed 2 issues.", soon);
   expect([rear, front].map((id) => stageOf(hub, id))).toEqual(["Done", "Done"]);
 
   await view(page).getByRole("button", { name: "Close epic", exact: true }).click();

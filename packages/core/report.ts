@@ -12,7 +12,8 @@ import { listed, quoted } from "./requests";
 import type { Sends } from "./sends";
 import { byAgent, mergedInto, type There, trailOf } from "./trail";
 import { decides, stranded } from "./triage";
-import { droppedAt, nameOf, type Places, titleShown } from "./triagePage";
+import { nameOf, type Places, titleShown } from "./triagePage";
+import { undoUnsure } from "./undoNews";
 import { workspace } from "./work";
 
 /*
@@ -271,7 +272,8 @@ function stays(p: Project, id: string): string | undefined {
   return undefined;
 }
 /** What became of Undo. With `again` nobody can say, or nothing was written, so it can be pressed again. */
-export type Undone = { text: string; again?: true };
+export type Undone = { ok: boolean; text: string; again?: true };
+const failed = { ok: false, again: true } as const;
 /** Takes back what the owner has just reported or added, which drops it, unless it `stays`. */
 export async function undoReport(sends: Sends, id: string): Promise<Undone> {
   const gone = (p: Project) => workspace(p).items.get(id)?.suggestion === "dismissed";
@@ -281,11 +283,12 @@ export async function undoReport(sends: Sends, id: string): Promise<Undone> {
   const { project } = sent;
   const name = nameOf(project, id);
   const text = stays(project, id);
-  if (text) return { text };
-  if (gone(project)) return { text: `You took back ${name}. ${droppedAt}` };
+  if (text) return { ok: false, text };
+  if (gone(project))
+    return { ok: true, text: `Undone. You can still find ${name} in Issues by its number.` };
   if (sent.ok || !sent.unsure)
-    return { text: `${name} wasn't taken back.${sent.ok ? "" : ` ${sent.text}`}`, again: true };
-  return { text: `Hub couldn't confirm that ${name} was taken back. Try again.`, again: true };
+    return { ...failed, text: `${name} wasn't taken back.${sent.ok ? "" : ` ${sent.text}`}` };
+  return { ...failed, text: undoUnsure };
 }
 /** The same for an idea that belongs to no project, which stays once it went into one (B65). */
 export async function undoFree(
@@ -295,36 +298,57 @@ export async function undoFree(
 ): Promise<Undone> {
   // One the window doesn't know can't be looked at, and then nothing is dropped.
   if (!entries.some(({ requestId }) => requestId === id))
-    return { text: "Hub couldn't take that back. Try again.", again: true };
+    return { ...failed, text: "Hub couldn't take that back. Try again." };
   const { idea, ended: had } = conversation(entries, id);
   const name = quoted(idea.title, titleShown);
   const sent = stillTo(had).includes("drop") ? await send({ type: "drop", ideaId: id }) : undefined;
   const ended = sent ? conversation(sent.entries, id).ended : had;
   if (ended?.how === "dropped")
-    return { text: `You took back ${name}. You can put it back under Ideas.` };
+    return { ok: true, text: `Undone. You can still find ${name} under Ideas, and put it back.` };
   if (ended)
     return {
+      ok: false,
       text: `${name} stays, because it ${ended.how === "moved" ? "is in a project" : "became a project"} already.`,
     };
-  if (!sent || sent.ok || sent.unsure)
-    return { text: `Hub couldn't confirm that ${name} was taken back. Try again.`, again: true };
-  return { text: `${name} wasn't taken back. ${sent.text}`, again: true };
+  if (!sent || sent.ok || sent.unsure) return { ...failed, text: undoUnsure };
+  return { ...failed, text: `${name} wasn't taken back. ${sent.text}` };
 }
 
 /** A line in the bar about something that was saved, by what it is about. */
 export type ToldLine = {
   id: string;
-  /** Undo is on its way, so there is more to say about it. */
+  /** It is on its way, so there is more to say about it. */
   busy?: true;
 };
 /**
- * The lines once this one is said. It takes the place of the one about the same thing, or of all
- * that are finished. One whose Undo is still on its way stays, and says what came of it later.
+ * The one line in the bar (B166). `passed` are those that were on their way when the owner went on
+ * to something else, by their IDs, and that have yet to say what came of them. `turn` counts the
+ * things there were lines about, so what is said of the same one counts once.
  */
-export const toldWith = <Line extends ToldLine>(lines: readonly Line[], line: Line) =>
-  lines.some(({ id }) => id === line.id)
-    ? lines.map((one) => (one.id === line.id ? line : one))
-    : [...lines.filter(({ busy }) => busy), line];
+export type TheLine<Line extends ToldLine> = {
+  line?: Line;
+  passed: readonly string[];
+  turn: number;
+};
+/** The bar once the owner went on to something that has a line of its own, or closed this one. */
+export const wentOn = <Line extends ToldLine>(bar: TheLine<Line>): TheLine<Line> => ({
+  turn: bar.turn,
+  passed: bar.line?.busy ? [...bar.passed, bar.line.id] : bar.passed,
+});
+/**
+ * The bar once this is said. The last thing the owner did has the line, so what comes of an earlier
+ * one doesn't take it back. It is `late` then, and has to be told some other way if it matters.
+ */
+export function toldWith<Line extends ToldLine>(
+  bar: TheLine<Line>,
+  line: Line,
+): TheLine<Line> & { late?: Line } {
+  const without = (passed: readonly string[]) => passed.filter((id) => id !== line.id);
+  const same = bar.line?.busy && line.id === bar.line.id;
+  if (!line.busy && !same && bar.passed.includes(line.id))
+    return { ...bar, passed: without(bar.passed), late: line };
+  return { line, passed: without(wentOn(bar).passed), turn: bar.turn + (same ? 0 : 1) };
+}
 
 /**
  * Whether what is pasted is taken as pictures. When there is text with them, as from a document

@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { contextFolder } from "../apps/desktop/context";
+import { type ContextOptions, contextFolder } from "../apps/desktop/context";
 import type { Project } from "../packages/contracts";
 import { contextState } from "../packages/contracts/context";
 import {
@@ -444,7 +444,7 @@ test("notes dropped in handoffs folders wait in the inbox until accepted or dism
     const target = join(temp(), "Project Hub");
     const recorded: unknown[] = [];
     let refuse = false;
-    const folder = contextFolder({
+    const options: ContextOptions = {
       profile,
       home: temp(),
       projects: () => [get(synth.id), get(lamp.id)],
@@ -453,11 +453,14 @@ test("notes dropped in handoffs folders wait in the inbox until accepted or dism
         if (refuse) throw Error("conflict");
         recorded.push(action);
         act(get(projectId), action as Record<string, unknown>);
+        const { revision: event, history } = get(projectId);
+        return { event, at: history.at(-1)?.at ?? "" };
       },
       now: () => new Date(2026, 11, 19, 9),
       everyMs: 60_000,
       notesEveryMs: 60_000,
-    });
+    };
+    const folder = contextFolder(options);
     await folder.request({ type: "configure", enabled: true, folder: target });
     folder.stop();
     await folder.sync(true);
@@ -499,7 +502,7 @@ test("notes dropped in handoffs folders wait in the inbox until accepted or dism
 
     // Accept on an item records a labelled comment and moves the file to done/.
     let r = await folder.request({ type: "accept", id: id("PS-1 sweep done.md") });
-    expect(r.outcome).toBe("accepted");
+    expect(r).toMatchObject({ outcome: "accepted", event: get(synth.id).revision });
     const comment = get(synth.id).history.at(-1)?.work;
     expect(comment).toMatchObject({ type: "comment", item: { id: sweep } });
     expect(
@@ -530,6 +533,60 @@ test("notes dropped in handoffs folders wait in the inbox until accepted or dism
       1,
     );
 
+    // Undo brings a dismissed one back as it was, once (B166). One that was recorded comes back with
+    // its entry only, and in the project of that.
+    const [dismissed, sweeps] = [id("dismiss-me.md"), id("PS-1 sweep done.md")];
+    expect((await folder.request({ type: "back", id: dismissed })).outcome).toBe("back");
+    expect(readFileSync(join(box, "dismiss-me.md"), "utf8")).toBe("Not useful");
+    expect(folder.state().drops.map((d) => d.id)).toContain(dismissed);
+    expect((await folder.request({ type: "back", id: dismissed })).outcome).toBe("gone");
+    expect((await folder.request({ type: "back", id: sweeps })).outcome).toBe("gone");
+    const told = get(synth.id).history.find((h) => h.work?.type === "comment")?.revision ?? 0;
+    // The project shows that first, as a window does.
+    act(get(synth.id), { type: "undo", event: told });
+    expect(await folder.undone(lamp.id, told)).toBeUndefined();
+    expect(folder.state().drops.map((d) => d.id)).not.toContain(sweeps);
+    expect(await folder.undone(synth.id, told)).toBe("back");
+    expect(folder.state().drops.find((d) => d.id === sweeps)).toMatchObject({ key: "PS-1" });
+    // Also when Hub was started again since then, and only once.
+    const again = await folder.request({ type: "accept", id: sweeps });
+    const restarted = contextFolder(options);
+    expect(await restarted.undone(synth.id, again.event ?? 0)).toBe("back");
+    expect(restarted.state().drops.map((d) => d.id)).toContain(sweeps);
+    const later = contextFolder(options);
+    expect(await later.undone(synth.id, again.event ?? 0)).toBe("left");
+    expect(later.state().drops).toEqual([]);
+    await folder.scan();
+    // A backup from before it was restored, and another entry has the number of that answer now.
+    const lost = await folder.request({ type: "accept", id: sweeps });
+    const { history } = get(synth.id);
+    const newer = history.map((e) =>
+      e.revision === lost.event ? { ...e, at: "2027-01-01T00:00:00.000Z" } : e,
+    );
+    const projects = () => [{ ...get(synth.id), history: newer }];
+    expect(await contextFolder({ ...options, projects }).undone(synth.id, lost.event ?? 0)).toBe(
+      "left",
+    );
+    expect(existsSync(join(box, "PS-1 sweep done.md"))).toBe(false);
+    // Another note with its name lies there by the time the answer is taken back.
+    const title = "PS-1 sweep done.md";
+    writeFileSync(join(box, title), "PS-1: one more sweep");
+    await folder.scan();
+    state = folder.state();
+    const taken = await folder.request({ type: "accept", id: id(title) });
+    writeFileSync(join(box, title), "PS-1: it failed");
+    await folder.scan();
+    act(get(synth.id), { type: "undo", event: taken.event });
+    expect(await folder.undone(synth.id, taken.event ?? 0)).toBe("left");
+    expect(readFileSync(join(box, title), "utf8")).toBe("PS-1: it failed");
+    rmSync(join(box, title));
+    await folder.scan();
+    // Never over another file.
+    await folder.request({ type: "dismiss", id: dismissed });
+    writeFileSync(join(box, "dismiss-me.md"), "A newer one");
+    expect((await folder.request({ type: "back", id: dismissed })).outcome).toBe("gone");
+    expect(readFileSync(join(box, "dismiss-me.md"), "utf8")).toBe("A newer one");
+
     // A note changed since it was read is gone, not accepted; a refused record leaves it waiting.
     const lampId = id("lamp.md");
     writeFileSync(join(target, "projects/FDL/handoffs/lamp.md"), "Changed after reading");
@@ -548,7 +605,7 @@ test("notes dropped in handoffs folders wait in the inbox until accepted or dism
     expect(folder.state().drops.map((d) => d.file)).not.toContain("lamp.md");
     await folder.request({ type: "configure", enabled: false, folder: target });
     expect(folder.state().drops).toEqual([]);
-    expect(recorded).toHaveLength(2);
+    expect(recorded).toHaveLength(5);
     folder.stop();
   } finally {
     db.close();

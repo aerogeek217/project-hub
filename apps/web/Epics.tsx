@@ -13,13 +13,11 @@ import { display, type Preferences } from "../../packages/contracts/preferences"
 import type { Item } from "../../packages/contracts/work";
 import { anywayWords } from "../../packages/core/answerNames";
 import {
-  type Closed,
   cantLeave,
   closeEpic,
   closingOf,
   type LeftTo,
   reopenEpic,
-  undoClose,
   undoReopen,
 } from "../../packages/core/epicClose";
 import {
@@ -47,13 +45,9 @@ import {
 import { quoted } from "../../packages/core/requests";
 import { facts } from "../../packages/core/rollup";
 import type { Sends } from "../../packages/core/sends";
-import {
-  answerEntry,
-  backEntry,
-  nameOf,
-  readOfEntry,
-  titleShown,
-} from "../../packages/core/triagePage";
+import { answerEntry, nameOf, readOfEntry, titleShown } from "../../packages/core/triagePage";
+import { givenBy } from "../../packages/core/undoDesk";
+import type { WentBack } from "./Answers";
 import { askedNow } from "./catalog";
 import { Named } from "./Said";
 import { SureDialog } from "./SureDialog";
@@ -99,7 +93,7 @@ export function useEpics({
   talk: DiscussionsWaiting;
   openItem: (p: Project, item: string) => void;
 }): EpicsDesk & { dialog: ReactNode } {
-  const { project, say, waitFor } = desk;
+  const { project, say, waitFor, goBack } = desk;
   const { doing, run, undoing } = useSaving<Doing>(desk);
   const [closing, ask] = useState<{ project: string; id: string }>();
   const [sure, sureOf] = useState<{ text: string; answer: (yes: boolean) => void }>();
@@ -118,6 +112,8 @@ export function useEpics({
     to: LeftTo | undefined,
     seen: readonly string[],
     anyway = false,
+    /** What all steps of it share, also when it is tried again, so that they go back as one (B166). */
+    part: string = crypto.randomUUID(),
   ) {
     const p = today(was);
     const line = lineOf(p, id);
@@ -131,20 +127,17 @@ export function useEpics({
         });
     };
     const made = await run(pictureId(p, id), { to: "done" }, () =>
-      closeEpic(sendsFor(p), p, id, to, seen, context(p, anyway), step),
+      closeEpic(sendsFor(p).asOne(part), p, id, to, seen, context(p, anyway), step),
     );
     if (!made) return;
-    const undo =
-      made.closed &&
-      undoing<Closed>(made.project, id, made.closed, (now, closed) =>
-        undoClose(sendsFor(now), now, id, closed, context(now)),
-      );
     say({
       ...lineOf(made.project, id, made.at),
       text: made.text,
-      ...(undo ? { undo: () => void undo() } : {}),
+      ...givenBy(made.project, part),
       // Nobody could say whether a question waits in it (B150).
-      ...onward(made.held, anywayWords.epic, (anyway) => send(made.project, id, to, seen, anyway)),
+      ...onward(made.held, anywayWords.epic, (anyway) =>
+        send(made.project, id, to, seen, anyway, part),
+      ),
     });
   }
   async function reopen(was: Project, id: string, lane?: string): Promise<boolean> {
@@ -182,7 +175,7 @@ export function useEpics({
     say({
       ...lineOf(made.project, id),
       text: made.text,
-      ...(undo ? { undo: () => void undo() } : {}),
+      ...(undo ? { undo } : {}),
     });
     return made.ok;
   }
@@ -192,20 +185,12 @@ export function useEpics({
     // What the owner hasn't read is never answered.
     const read = readOfEntry(p, id);
     const still = (now: Project) => readOfEntry(now, id) === read;
+    const part = crypto.randomUUID();
     const made = await run(pictureId(p, id), undefined, () =>
-      answerEntry(sendsFor(p), p, id, { outcome: "accept" }, still),
+      answerEntry(sendsFor(p).asOne(part), p, id, { outcome: "accept" }, still),
     );
     if (!made) return;
-    const undo =
-      made.ok &&
-      undoing(made.project, id, made.answer, (now, answer) =>
-        backEntry(sendsFor(now), now, id, answer),
-      );
-    say({
-      ...lineOf(made.project, id),
-      text: made.text,
-      ...(undo ? { undo: () => void undo() } : {}),
-    });
+    say({ ...lineOf(made.project, id), text: made.text, ...givenBy(made.project, part) });
   }
 
   async function change(was: Project, ids: readonly string[], to: Change, anyway = false) {
@@ -234,16 +219,19 @@ export function useEpics({
     } finally {
       marked(false);
     }
-    const back = (from: Project, changed: Changed[]) => async () => {
+    const back = (from: Project, changed: Changed[]) => async (): Promise<WentBack> => {
       const now = today(from);
-      const text = ids.length === 1 ? `Taking back ${nameOf(now, only)}…` : "Taking it back…";
-      say({ ...line, text, busy: true });
-      const undone = undoMany(sendsFor(now), now, changed, context(now));
-      waitFor(undone.then(({ ok }) => ok));
-      const { project: then, text: said, rest } = await undone;
-      say({ ...line, text: said, ...(rest ? { undo: () => void back(then, rest)() } : {}) });
+      const {
+        ok,
+        project: then,
+        text,
+        rest,
+      } = await undoMany(...([sendsFor(now), now, changed, context(now)] as const));
+      return { ok, text, ...(rest ? { again: back(then, rest) } : {}) };
     };
-    const undo = made.changed.length ? back(made.project, made.changed) : undefined;
+    const undo = made.changed.length
+      ? () => goBack(line, back(made.project, made.changed), ids)
+      : undefined;
     // The way to what has to be settled first, which can be a step in one of them.
     const [stop] = made.left;
     const first = stop && lineOf(made.project, only, stop.at ?? stop.id).open;
@@ -252,7 +240,10 @@ export function useEpics({
       ...line,
       ...(first ? { open: first } : {}),
       text: made.text,
-      ...(undo ? { undo: () => void undo() } : {}),
+      ...(undo ? { undo } : {}),
+      ...(made.events.length
+        ? { given: made.events.map((event) => ({ projectId: p.id, event })) }
+        : {}),
       ...onward(made.held, anywayWords.status(status), (anyway) =>
         change(made.project, made.rest, to, anyway),
       ),

@@ -995,6 +995,9 @@ const misleads = (name: string) =>
   isOwner(name) || notNames.has(spelled(name)) || spelled(name).split(" ").includes("hub");
 /** An agent's name as the owner reads it. One that is called what the owner or Hub is says so. */
 export const agentName = (name: string) => (misleads(name) ? `${name} (agent)` : name);
+/** Who wrote an entry. What Hub writes when it is updated is stored as a migration's (B65). */
+export const whoDid = ({ actor, agent }: Pick<Author, "actor" | "agent">) =>
+  agent ? agentName(agent) : actor === "Migration" ? "Hub" : actor === "Agent" ? "An agent" : "You";
 /** The same for a person an agent or the owner named. */
 export const personName = (name: string) => (misleads(name) ? `${name} (person)` : name);
 const notHelpers = new Set(["i", "self"]);

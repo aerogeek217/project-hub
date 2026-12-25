@@ -12,7 +12,7 @@ import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
-import { entrySaid, ofItem, whoDid } from "../../packages/core/activity";
+import { entriesOn, entrySaid, whoDid } from "../../packages/core/activity";
 import { workerName } from "../../packages/core/agentsPage";
 import { approveWords } from "../../packages/core/answerNames";
 import { ownEntries, ranOut } from "../../packages/core/assignments";
@@ -88,6 +88,7 @@ import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options, useNames } from "./Settings";
 import { EntryStanding } from "./Triage";
 import { lasted } from "./time";
+import { LastAnswer } from "./Undo";
 import { useStands } from "./useNow";
 import type { Topics } from "./useTopics";
 import { InMessages } from "./Waiting";
@@ -241,6 +242,7 @@ export function IssueView({
   return (
     <>
       {!onPage && <Troubles {...props} asks={asks} />}
+      <LastAnswer project={project} id={id} />
       {item.suggestion === "dismissed" && (
         <EntryStanding project={project} item={item} send={send} select={select} />
       )}
@@ -1018,11 +1020,17 @@ function Activity({ project, item, now, send }: Props) {
         />
       </label>
       {error && <p role="alert">{error}</p>}
-      {project.history
-        .filter(ofItem)
-        .filter(({ work }) => work.item.id === id)
+      {entriesOn(project, id)
         .reverse()
         .map((entry) => {
+          if ("back" in entry) {
+            const { at, revision } = entry.back;
+            return (
+              <article key={revision}>
+                <small>You took that back, {moment(at, { now })}</small>
+              </article>
+            );
+          }
           const { at, work, revision } = entry;
           const { text, names } = entrySaid(entry, (one) => nameOf(project, one));
           return (

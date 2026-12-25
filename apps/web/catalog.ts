@@ -458,7 +458,7 @@ export async function changeLocation(
  * Every write to a project's work, of any page. `requestId` names it, so one that is sent again
  * stays the same write (B60). Before one that finishes work Hub looks for a question to the owner
  * in the messages, so there is no way around that (B150). `anyway` is their word to go on where the
- * messages can't be read.
+ * messages can't be read. `part` is for one answer in several writes, which goes back as one (B166).
  */
 export function submitWork(
   p: Project,
@@ -470,15 +470,18 @@ export function submitWork(
   action: WorkInput,
   requestId?: string,
   anyway?: boolean,
+  part?: string,
 ): Promise<WorkResult | Held>;
 export async function submitWork(
   p: Project,
   action: WorkInput,
   requestId: string = crypto.randomUUID(),
   anyway = false,
+  part?: string,
 ): Promise<WorkResult | Held> {
   const parsed = workCommand.safeParse({
     action,
+    ...(part ? { part } : {}),
     projectId: p.id,
     expectedRevision: p.revision,
     requestId,

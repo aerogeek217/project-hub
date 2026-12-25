@@ -8,6 +8,7 @@ import { namesOf } from "./names";
 import { isInEpic } from "./picture";
 import { quoted } from "./requests";
 import { agentTasks, takenIn } from "./tiers";
+import { putAway } from "./undo";
 import { claimsAbove, workspace } from "./work";
 
 /*
@@ -169,12 +170,14 @@ export type Narrowed = {
 };
 /**
  * What an agent asked for, in the order the items were made. Without a stage that is everything but
- * what is finished. What was dropped or merged stays, since nobody should report it again. A place
+ * what is finished. What was dropped or merged stays, since nobody should report it again. What went
+ * away with an answer that was taken back doesn't, since nobody decided against it. A place
  * never moves, since no item is ever taken away, so a page goes on at the right one also when
  * something was finished meanwhile.
  */
 export function narrowed(p: Project, asked: Wanted, here: Here): Narrowed | Refusal {
-  const tests: Test[] = [];
+  const away = putAway(p);
+  const tests: Test[] = [(item) => !away.has(item.id)];
   let epic: Item | undefined;
   if (asked.epic?.trim()) {
     const found = epicAt(p, asked.epic.trim(), here.find);

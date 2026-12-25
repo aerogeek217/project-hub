@@ -12,17 +12,30 @@ import {
   workflowSettings,
 } from "../../packages/contracts/runs";
 import { keptTold, toldAlready, withTold } from "../../packages/core/crew";
+import { type SaidBack, saidLately } from "../../packages/core/hearsBack";
 import { keptRuns, withReport } from "../../packages/core/runs";
 
 /** How often the time is written down for an access that goes on calling. */
 export const heardEvery = 5 * 60 * 1000;
 /** By the ID Hub gave the access, with the time in milliseconds and nothing else. */
 const heardTimes = z.record(z.uuid(), z.number().int().nonnegative());
+/** Which undos the sessions of each remembered access were told of, and when (B166). */
+const saidBacks = z.record(
+  z.uuid(),
+  z
+    .strictObject({
+      project: z.string(),
+      event: z.string(),
+      session: z.string(),
+      at: z.number().int().nonnegative(),
+    })
+    .array(),
+);
 
 /**
  * What the owner switched on for working with agents, the runs reported to Hub (B116 to B118,
- * ADR 0065), what agents say of themselves (B130) and when Hub last heard from each remembered
- * access (B89). Each is a file of this device's profile, and none is in the catalog. A file that
+ * ADR 0065), what agents say of themselves (B130), when Hub last heard from each remembered
+ * access (B89) and which undos it told that of (B166). Each is a file of this device's profile, and none is in the catalog. A file that
  * can't be read counts as nothing: every setting is then off, and nobody was heard from.
  */
 export function workflowStore({
@@ -41,6 +54,7 @@ export function workflowStore({
   const runsFile = join(profile, "runs-v1.json");
   const crewFile = join(profile, "crew-v1.json");
   const heardFile = join(profile, "heard-v1.json");
+  const saidFile = join(profile, "told-back-v1.json");
   const read = (path: string): unknown => {
     if (readOnly) return undefined;
     try {
@@ -70,6 +84,12 @@ export function workflowStore({
   let crew: Told[] = words.success ? keptTold(words.data, now()) : [];
   const times = heardTimes.safeParse(read(heardFile) ?? {});
   let heard: Record<string, number> = times.success ? times.data : {};
+  const backs = saidBacks.safeParse(read(saidFile) ?? {});
+  /** For every access, also one that ends with Hub, and `lasting` are those that don't. */
+  let said: Record<string, SaidBack[]> = backs.success ? backs.data : {};
+  const lasting = new Set(Object.keys(said));
+  const writeSaid = () =>
+    write(saidFile, Object.fromEntries(Object.entries(said).filter(([id]) => lasting.has(id))));
   /** When a sign of life was last written to the disk. Between those it is only in memory. */
   let written = 0;
   const tell = (
@@ -150,8 +170,31 @@ export function workflowStore({
       write(heardFile, next);
       heard = next;
     },
+    /** What the sessions of an access were told of answers that the owner took back. */
+    saidBack: (id: string): readonly SaidBack[] =>
+      Object.hasOwn(said, id) ? (said[id] ?? []) : [],
+    /** Written down only for an access that outlasts Hub, and only when somebody was told. */
+    keepSaidBack(id: string, all: readonly SaidBack[], lasts: boolean) {
+      said = { ...said, [id]: saidLately(all, now()) };
+      if (!lasts) return;
+      lasting.add(id);
+      try {
+        writeSaid();
+      } catch {
+        // After the next start it is told once more.
+      }
+    },
     /** For those the owner took the access from. A time that can't be removed belongs to nobody. */
     forgetHeard(ids: readonly string[]) {
+      if (ids.some((id) => lasting.has(id))) {
+        said = Object.fromEntries(Object.entries(said).filter(([id]) => !ids.includes(id)));
+        for (const id of ids) lasting.delete(id);
+        try {
+          writeSaid();
+        } catch {
+          // It goes with the next one that is written.
+        }
+      }
       if (!ids.some((id) => Object.hasOwn(heard, id))) return;
       heard = Object.fromEntries(Object.entries(heard).filter(([id]) => !ids.includes(id)));
       try {

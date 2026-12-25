@@ -53,17 +53,19 @@ import {
   readAgainWords,
   tickOf,
   triageId,
-  undoneWords,
 } from "../../packages/core/triagePage";
+import { givenBy } from "../../packages/core/undoDesk";
+import { undoUnsure } from "../../packages/core/undoNews";
 import { cameWhy, ownersWhy, reviewerNote, whatItIs } from "../../packages/core/whatNext";
 import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
 import { localDay, workspace } from "../../packages/core/work";
 import { Slots } from "./AnswerForm";
-import { aboutOf, focusPlace, useAnswerDesk } from "./Answers";
+import { aboutOf, manyId, useAnswerDesk } from "./Answers";
 import { askedWords, useAsked } from "./AskFirst";
+import { focusPlace, lastPressed } from "./answerFocus";
 import { NewLine, openedAsNew, type Stop, StopLine } from "./asRead";
 import { load } from "./catalog";
-import { forget, typedText, useKept } from "./DiscussionForm";
+import { forget, noteOf, typedText, useKept } from "./DiscussionForm";
 import { Divider } from "./Divider";
 import { HoldsUp } from "./HoldsUp";
 import { InboxList } from "./InboxList";
@@ -73,7 +75,6 @@ import {
   DecideOpen,
   HandoffOpen,
   NoteOpen,
-  noteOf,
   PlanOpen,
   ProposalOpen,
   ReviewOpen,
@@ -95,24 +96,15 @@ import { Named, Said } from "./Said";
 import { EndedSessions } from "./SessionResult";
 import { TalkLines } from "./TalkLines";
 import { LeftOutLine } from "./TopBar";
-import {
-  AfterLine,
-  EntryPane,
-  linkOn,
-  ManyBar,
-  putBack,
-  SettledPane,
-  settle,
-  telling,
-  type Undo,
-  unsaved,
-} from "./Triage";
+import { AfterLine, EntryPane, ManyBar, putBack, SettledPane, settle, unsaved } from "./Triage";
 import { age, ago } from "./time";
+import { barFollows, useFoot } from "./useFoot";
 import { useHeldBack } from "./useHeldBack";
 import { useInSight } from "./useInSight";
 import { useKeepsPlace } from "./useKeepsPlace";
 import { useNarrow } from "./useNarrow";
 import { useNow } from "./useNow";
+import { lineOf } from "./useSaving";
 import type { Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
 import { Connected } from "./Waiting";
@@ -126,11 +118,13 @@ import { WholeCheck } from "./WholeCheck";
  * write never puts another in the place of the open one, and loses nothing the owner typed.
  */
 
+/** What the owner says to a note, or that Hub looks for new ones now. */
+type NoteRequest = { type: "accept" | "dismiss" | "back"; id: string } | { type: "status" };
 /** What the desktop holds for the owner: calls of agents, and notes left in a folder. */
 export type InboxDesk = {
   error: boolean;
   send: (request: InboxRequest) => Promise<InboxResult | undefined>;
-  note: (request: { type: "accept" | "dismiss"; id: string }) => Promise<ContextResult | undefined>;
+  note: (request: NoteRequest) => Promise<ContextResult | undefined>;
 };
 export type InboxPageProps = Omit<InboxInput, "now" | "open" | "rules"> & {
   /** The page's name, with a way back when something on another page led here. */
@@ -280,7 +274,12 @@ export function InboxPage({
   const [mine, setMine] = useState(id);
   const [busy, setBusy] = useState(false);
   const [{ ticks, under, running, line: told }, showDesk] = useState(desk.state);
-  const say = (text: string, wait?: boolean) => desk.say({ text, ...(wait ? { wait } : {}) });
+  const say = (text: string) => desk.say({ text });
+  /** What came of an answer, in the bar with its Undo, in place of what this page said before. */
+  const tell: typeof answers.say = (line) => {
+    desk.say(undefined);
+    answers.say(line);
+  };
   useEffect(() => {
     const show = () => showDesk(desk.state());
     // One of many can have been answered between drawing this and listening.
@@ -406,6 +405,12 @@ export function InboxPage({
   };
   /** Answers on their way, by what the outbox calls them, with the row that Undo opens again. */
   const sent = useRef(new Map<string, { id: string; all: string[]; whole: boolean }>());
+  /**
+   * Whether what is open came up by itself, after an answer. Only then does Undo open what was
+   * answered in its place (B166): what the owner opened, or went on with, stays.
+   */
+  const cameUp = useRef(false);
+  const mayReopen = () => (cameUp.current || !here) && lastPressed() === "page";
   const show = (next: string | undefined, by: "owner" | "agent" = "owner") => {
     late.current = undefined;
     setOpenId(next);
@@ -424,6 +429,7 @@ export function InboxPage({
     const next = follows(here);
     turn({ taken: false });
     show(next && unfoldedAt(next));
+    cameUp.current = true;
     if (!next) setUp(false);
   }, [leaving]);
   useLayoutEffect(() => {
@@ -434,7 +440,7 @@ export function InboxPage({
       const done = whole ? answers.wholeHere(all) : all.some((one) => answers.savedHere(one));
       // Undone, it is open again. A refused one is in the list, and the bar says so. With a
       // picture open the owner looks at that, so then it is only in the list.
-      if (entry || done || document.querySelector("dialog[open]")) continue;
+      if (entry || done || document.querySelector("dialog[open]") || !mayReopen()) continue;
       // An agent can have split or joined the check since, so it asks what it would ask now.
       held.current = undefined;
       show(id);
@@ -474,6 +480,7 @@ export function InboxPage({
     filtered.current = filters;
     if (!here || line.some((one) => one.id === here)) return;
     turned.current = true;
+    cameUp.current = false;
     show(undefined);
     setUp(false);
   });
@@ -485,6 +492,8 @@ export function InboxPage({
     if (!unfolded.includes(group)) setUnfolded([...unfolded, group]);
     return opens.row.entries[0]?.id ?? group;
   }
+  /** What the owner took back, as the rows it can have, until one of them is in the list again. */
+  const reopens = useRef<readonly string[]>([]);
   /** Focus goes to the title of what opens, where the list is gone or the owner asked to read it. */
   const reading = useRef(false);
   const [, setTurn] = useState(0);
@@ -500,6 +509,9 @@ export function InboxPage({
     title.focus();
   });
   function openRow(next: string) {
+    reopens.current = [];
+    cameUp.current = false;
+    if (next !== here) barFollows();
     // Opened again, it shows what the row asks now.
     renew.current = next === here;
     show(next);
@@ -521,6 +533,9 @@ export function InboxPage({
     if (!next) return false;
     const group = inGroup(view, next);
     if (group && !unfolded.includes(group.id)) setUnfolded([...unfolded, group.id]);
+    reopens.current = [];
+    cameUp.current = false;
+    barFollows();
     // What had the focus goes with what was open. The next key is heard all the same.
     if (right.current?.contains(document.activeElement)) right.current.focus();
     show(unfoldedAt(next));
@@ -530,6 +545,7 @@ export function InboxPage({
   const backTo = useRef<string>(undefined);
   function back() {
     backTo.current = here;
+    cameUp.current = false;
     setUp(false);
   }
   useEffect(() => {
@@ -608,9 +624,13 @@ export function InboxPage({
   async function work(one: string, p: Project, action: WorkInput, done: string) {
     const once = async (anyway: boolean) => {
       const sent = await write(p, action, undefined, anyway);
-      // Where it's held, the bar says why, and what they press there goes on from here.
-      say(sent.ok ? done : sent.held ? "" : sent.text);
-      if (sent.ok) finish(one);
+      if (sent.ok) {
+        const line = "id" in action && action.id ? lineOf(sent.project, action.id) : undefined;
+        const about = line ?? { id: p.id, projectId: p.id };
+        tell({ ...about, text: done, ...givenBy(sent.project, sent.requestId) });
+        finish(one);
+        // Where it's held, the bar says why, and what they press there goes on from here.
+      } else say(sent.held ? "" : sent.text);
       return sent;
     };
     const sent = await once(false);
@@ -619,27 +639,47 @@ export function InboxPage({
   }
   const settleCall = (one: string, request: Extract<InboxRequest, { id: string }>) =>
     act(async () => {
+      // It is the last thing they answer, and it has no Undo, so none stands there for one before it.
+      answers.pass();
       if (request.type === "approve") say("Answer in the window that Hub has just opened.");
       const result = await inbox.send(request);
       say(result?.outcome ? said[result.outcome] : unreached);
       if (result?.outcome && result.outcome !== "cancelled") finish(one);
     });
   /** Accept records the note with the ordinary work commands. Dismiss records nothing. */
-  const settleNote = (one: string, { id: note, key }: DroppedNote, accept: boolean) =>
+  const settleNote = (one: string, { id: note, key, projectId }: DroppedNote, accept: boolean) =>
     act(async () => {
       const result = await inbox.note({ type: accept ? "accept" : "dismiss", id: note });
-      const done = result?.outcome;
-      say(
-        done === "accepted"
-          ? `The note is ${key ? `a comment on ${key}` : "an issue"} now. Its file is in the folder “done”.`
-          : done
-            ? noted[done]
-            : unreached,
-      );
-      if (!result?.outcome || result.outcome === "failed") return;
+      const { outcome: done, event } = result ?? {};
+      if (done !== "accepted" && done !== "dismissed") {
+        say(!done || done === "back" ? unreached : noted[done]);
+        if (done === "gone") finish(one);
+        return;
+      }
+      const line = { id: one, projectId };
+      if (done === "accepted")
+        tell({
+          ...line,
+          text: `The note is ${key ? `a comment on ${key}` : "an issue"} now. Its file is in the folder “done”.`,
+          ...(event === undefined ? {} : { given: [{ projectId, event, row: one }] }),
+        });
+      else tell({ ...line, text: noted.dismissed, undo: () => noteBack(one, note) });
       finish(one);
       // The next load shows it, if this one doesn't.
-      if (result.outcome === "accepted") refresh(await load().catch(() => projects));
+      if (done === "accepted") refresh(await load().catch(() => projects));
+    });
+  /** A note that was dismissed has nothing in a project, so its file is all there is to bring back. */
+  const noteBack = (row: string, note: string) =>
+    answers.goBack({ id: row, projectId: "" }, async () => {
+      const result = await inbox.note({ type: "back", id: note });
+      const ok = result?.outcome === "back";
+      if (ok) answers.reopen([row]);
+      const text = ok
+        ? "Undone. The note is waiting for you again."
+        : result
+          ? "Hub couldn't bring the note back. Its file is in the folder “done”."
+          : undoUnsure;
+      return { ok, text, ...(result ? {} : { again: true }) };
     });
   const settleWork = (one: string, p: Project, action: WorkInput, done: string) =>
     act(async () => void (await work(one, p, action, done)));
@@ -647,23 +687,22 @@ export function InboxPage({
     const today = localDay(new Date());
     const from =
       p.revisitDate && p.revisitDate > today ? new Date(`${p.revisitDate}T12:00:00`) : new Date();
-    const words = `Hub asks you about ${quoted(p.title)} again in 7 days.`;
+    const words = `You put ${quoted(p.title)} off. Hub asks you about it again in 7 days.`;
     void settleWork(one, p, { type: "snooze", date: localDay(from, 7) }, words);
   };
 
   /**
    * Sends what the owner does with one entry, and says what came of it. `back` puts it in the list
-   * again. `quiet` is for one of many, which are told together.
+   * again.
    */
   async function sendOn(
     project: Project,
     item: string,
     write: (sends: Sends) => ReturnType<typeof settle>,
-    { back = false, quiet = false } = {},
+    { back = false } = {},
   ): Promise<EntryAnswered | undefined> {
     const entry = triageId(project, item);
     if (desk.state().under.has(entry)) return undefined;
-    const tell = telling(desk);
     desk.onWay([entry], true);
     const { sent, after } = await write(sends(project));
     if (sent.ok && !back) {
@@ -672,9 +711,9 @@ export function InboxPage({
       leave(entry);
     } else if (sent.ok || !back) desk.settled.delete(entry);
     desk.onWay([entry], false);
-    if (quiet) return sent;
     // The pane says it while it is there. Else the line has to name what it was about.
-    if (sent.ok || back || (desk.watched && shows.current === entry)) tell(after);
+    if (sent.ok) tell({ ...lineOf(sent.project, item), ...after });
+    else if (back || (desk.watched && shows.current === entry)) say(after.text);
     else answers.tell(unsaved(sent.project, item, sent.text));
     return sent;
   }
@@ -686,8 +725,14 @@ export function InboxPage({
     const ids = manyCalls(ticked, what).map(({ row }) => row.id);
     if (running || !ids.length) return;
     let done = 0;
-    const tell = telling(desk);
-    desk.run({ done, of: ids.length });
+    const id = manyId;
+    const projectId = ticked[0]?.project.id ?? "";
+    const step = () => {
+      desk.run({ done, of: ids.length });
+      const text = `Saving ${Math.min(done + 1, ids.length)} of ${ids.length}…`;
+      tell({ id, projectId, text, busy: true });
+    };
+    step();
     desk.onWay(ids, true);
     let refused: { project: Project; item: string } | undefined;
     try {
@@ -703,16 +748,14 @@ export function InboxPage({
           } else refused ??= { project: sent.project, item: row.item.id };
           desk.onWay([row.id], false);
           done += 1;
-          desk.run({ done, of: ids.length });
+          step();
         },
         desk.notes,
       );
-      const undo = saved.map(({ row, answer }) => ({
-        project: row.project.id,
-        item: row.item.id,
-        answer,
-      }));
-      tell({ text, ...(undo.length ? { undo } : {}) });
+      const given = saved.flatMap(({ row, event }) =>
+        event === undefined ? [] : [{ projectId: row.project.id, event }],
+      );
+      tell({ id, projectId, text, ...(given.length ? { given } : {}) });
       if (refused && !desk.watched) answers.tell(unsaved(refused.project, refused.item, text));
     } finally {
       desk.run(undefined);
@@ -723,37 +766,38 @@ export function InboxPage({
   useLayoutEffect(() => {
     if (settled) leave(here);
   }, [settled, here]);
-  /** Hub answers or takes back one lot of several at a time. A single answer can go back meanwhile. */
-  const canUndo = !running || told?.undo?.length === 1;
-  async function undoIn(all: Undo[]) {
-    const many = all.length > 1;
-    const tell = telling(desk);
-    if (many) desk.run({ done: 0, of: all.length });
-    const back: string[] = [];
-    const left: string[] = [];
-    try {
-      for (const [i, one] of all.entries()) {
-        const project = projects.find((p) => p.id === one.project);
-        const sent =
-          project &&
-          (await sendOn(project, one.item, (to) => putBack(to, project, one), {
-            back: true,
-            quiet: many,
-          }));
-        if (sent?.ok) back.push(triageId(sent.project, one.item));
-        else if (sent) left.push(sent.text);
-        if (many) desk.run({ done: i + 1, of: all.length });
-      }
-    } finally {
-      if (many) desk.run(undefined);
+  // What the owner took back waits for them again, so that opens, where they can answer it another way.
+  const cameBack = useRef(answers.back);
+  const ticksBack = useRef<readonly string[]>([]);
+  useLayoutEffect(() => {
+    if (answers.back && cameBack.current !== answers.back) {
+      cameBack.current = answers.back;
+      const { rows: ids, ticks: had } = answers.back;
+      reopens.current = mayReopen() ? ids : [];
+      ticksBack.current = had ?? [];
+      for (const one of ids) desk.settled.delete(one);
+      // Its file is back by now, and Hub looks for that only every few seconds.
+      if (ids.some((one) => one.startsWith("drop:"))) void inbox.note({ type: "status" });
+      setGone((had) => (ids.some((one) => had.has(one)) ? new Set() : had));
     }
-    if (many) tell({ text: undoneWords(back.length, all.length, left) });
-    // Back where the owner can see it, and answer it another way.
-    if (!back[0]) return;
-    show(back[0]);
+    // What was answered together was ticked, and is again.
+    const ticked = groupsIn(view)
+      .flatMap((group) => group.entries)
+      .filter((entry) => ticksBack.current.includes(entry.id));
+    if (ticked.length) {
+      ticksBack.current = ticksBack.current.filter((one) => !ticked.some(({ id }) => id === one));
+      desk.tick(ticked, true);
+    }
+    const next = reopens.current.find((one) => find(one));
+    // With a picture open the owner looks at that, so then it is only in the list.
+    if (!next || document.querySelector("dialog[open]")) return;
+    reopens.current = [];
+    if (!mayReopen()) return;
+    held.current = undefined;
+    show(unfoldedAt(next));
     setUp(true);
     turn({ taken: true });
-  }
+  }, [answers.back, every]);
 
   const asked = useAsked(every, discussions);
   const stands = { standard: { review: standard, now }, there };
@@ -1126,8 +1170,8 @@ export function InboxPage({
                 view.record.state === "proposed" ? {} : { change: true },
               )
             }
-            done={(text, wait) => {
-              say(text, wait);
+            done={(told) => {
+              tell(told);
               finish(here);
             }}
           />
@@ -1194,8 +1238,8 @@ export function InboxPage({
               editSuggestion(one, opens.state, read);
               openRules(suggestionRow(one.id));
             }}
-            done={(text) => {
-              say(text);
+            done={() => {
+              desk.say(undefined);
               finish(here);
             }}
           />
@@ -1220,7 +1264,7 @@ export function InboxPage({
                 here,
                 p,
                 { type: "return", id: item.id, note: `${changesRequested} ${why}` },
-                `You sent back ${what}.`,
+                `You sent ${what} back.`,
               )
             }
           />
@@ -1276,7 +1320,18 @@ export function InboxPage({
       {list || <h1 className="sr-only">Inbox</h1>}
       {list && !narrow && <Divider side="list" label="Width of the list" />}
       {(!narrow || showsPane) && (
-        <div className="ip-right" tabIndex={-1} ref={right}>
+        <div
+          className="ip-right"
+          tabIndex={-1}
+          ref={right}
+          // They went on with it, so it stays.
+          onPointerDownCapture={() => {
+            cameUp.current = false;
+          }}
+          onInputCapture={() => {
+            cameUp.current = false;
+          }}
+        >
           {showsPane ? (
             <OwnerOpened.Provider value={mine === here}>
               <Pane
@@ -1351,14 +1406,7 @@ export function InboxPage({
             runs out, so try again in a moment.
           </p>
         )}
-        <AfterLine
-          after={told}
-          undo={canUndo ? () => told?.undo && void undoIn(told.undo) : undefined}
-          link={() => {
-            const p = projects.find((one) => one.id === told?.link?.project);
-            if (p && told?.link) void linkOn(sends(p), told.link).then((done) => desk.say(done));
-          }}
-        />
+        <AfterLine after={told} />
       </div>
     </section>
   );
@@ -1451,21 +1499,7 @@ function Pane({
   const scroll = useRef<HTMLDivElement>(null);
   useInSight(scroll);
   useKeepsPlace(scroll, nav);
-  // The bar of saved answers stands above this one, however high it is.
-  useLayoutEffect(() => {
-    const { current } = scroll;
-    if (!current) return;
-    const { style } = document.documentElement;
-    const watch = new ResizeObserver(() => {
-      const below = window.innerHeight - current.getBoundingClientRect().bottom;
-      style.setProperty("--inbox-foot", `${Math.max(0, Math.round(below))}px`);
-    });
-    watch.observe(current);
-    return () => {
-      watch.disconnect();
-      style.removeProperty("--inbox-foot");
-    };
-  }, []);
+  useFoot(scroll, "inbox");
   const slots = useMemo(() => (bar && more ? { bar, more } : undefined), [bar, more]);
   useEffect(() => {
     if (slots) drawn();
@@ -1637,7 +1671,7 @@ function Gone({
             desk.onWay([here], true);
             void putBack(sends(project), project, { item: item.id, answer }).then(({ after }) => {
               desk.onWay([here], false);
-              desk.say(after);
+              desk.say({ text: after.text });
             });
           }}
         />

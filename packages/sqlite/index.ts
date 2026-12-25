@@ -13,13 +13,14 @@ import { type Location, location, locationAction } from "../contracts/locations"
 import { type PlanningEntry, planningCommand, planningEntry } from "../contracts/planning";
 import { defaults, preferences, upgradePreferences } from "../contracts/preferences";
 import type { Image } from "../contracts/requests";
+import { standing } from "../contracts/takenBack";
 import { workCommand } from "../contracts/work";
 import { applyChange, by, Conflict, DiskFull } from "../core";
 import { imported, recordRemote } from "../core/discovery";
-import { applyDiscussion, Unreadable } from "../core/discussions";
+import { applyDiscussion, readDiscussion, Unreadable } from "../core/discussions";
 import { sortLater, texts } from "../core/ideas";
 import { keptOf, picturesOn } from "../core/images";
-import { waitsForOwner } from "../core/issueTalk";
+import { agentsWrote, waitsForOwner } from "../core/issueTalk";
 import { itemNumbers, namesIn, PrefixTaken, suggestPrefix } from "../core/keys";
 import { ideaWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
@@ -29,6 +30,7 @@ import { checkFields, checkItem, configure } from "../core/preferences";
 import { usesOf } from "../core/removedUses";
 import { Talks } from "../core/talks";
 import type { There } from "../core/trail";
+import { lostPriority, undoable, undoWords } from "../core/undo";
 import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
 import { budget, ledgerSchema } from "./ledger";
@@ -455,10 +457,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 41)
+    if (typeof initial === "number" && initial >= 1 && initial < 42)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 41)
+    if (typeof initial !== "number" || initial < 13 || initial > 42)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -500,7 +502,8 @@ export async function openCatalog(
         v !== 38 &&
         v !== 39 &&
         v !== 40 &&
-        v !== 41
+        v !== 41 &&
+        v !== 42
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -576,7 +579,9 @@ export async function openCatalog(
       if (typeof v === "number" && v < 40) db.exec(rulesTable);
       // Schema 41: a topic on an issue, and moving one there or back (B150, ADR 0079), no table
       // change. A v40 build can't read such an entry, and would fail on the whole list of topics.
-      if (v !== 41) db.exec("PRAGMA user_version=41");
+      // Schema 42: an answer the owner took back, and which entries are one answer (B166, ADR 0082),
+      // no table change. A v41 build can't read either, and would go on with the answer if it could.
+      if (v !== 42) db.exec("PRAGMA user_version=42");
     });
     db.exec("PRAGMA foreign_keys=ON");
     // What a session was given matters while it runs. Its name keeps it for good (B150).
@@ -704,7 +709,8 @@ export async function openCatalog(
       kept.delete(id);
       if (!row) return undefined;
       const p = project.parse(unpack(row));
-      const history = had ? [...had, ...p.history] : p.history;
+      // What is new can take back what was read before (B166).
+      const history = had ? standing([...had, ...p.history]) : p.history;
       // Every write adds one entry, so when these don't fit together it is read whole.
       if (had && history.length !== p.revision) return get(id);
       // What a write that is under way has added may still be taken back.
@@ -742,6 +748,25 @@ export async function openCatalog(
         });
       }
       refuseUsed(requestId, "discussion", "acknowledgement", "alert_acknowledgement");
+    }
+    /** What agents wrote on the issues of a project. A topic that can't be read says nothing (B166). */
+    function wroteOn(p: Project) {
+      const rows = db.prepare(
+        "SELECT projectId,discussionId,record FROM discussion WHERE projectId=? ORDER BY discussionId,revision",
+      );
+      const byTopic = new Map<string, Record<string, unknown>[]>();
+      for (const row of rows.all(p.id)) {
+        const id = String(row.discussionId);
+        byTopic.set(id, [...(byTopic.get(id) ?? []), row]);
+      }
+      const topics = [...byTopic.values()].flatMap((one) => {
+        try {
+          return threads(one).map(({ entries }) => readDiscussion(entries));
+        } catch {
+          return [];
+        }
+      });
+      return agentsWrote(p, topics);
     }
     /** A request ID names one write, whichever of the tables below holds it (PH-12, PH-7, PH-8). */
     function refuseUsed(
@@ -919,6 +944,12 @@ export async function openCatalog(
           if (!current) throw new Conflict("unknown");
           check?.(current);
           const prefs = readPreferences();
+          if (cmd.action.type === "undo" && agent === undefined) {
+            const found = undoable(current, cmd.action.event, wroteOn(current));
+            if ("why" in found) throw refused("invalid", found.why);
+            if (lostPriority(found.answer, prefs.priorities))
+              throw refused("invalid", undoWords.priority);
+          }
           if (cmd.action.type === "create" || cmd.action.type === "edit")
             checkItem(prefs, cmd.action.fields);
           // The default is read in this transaction, so none can change between, and the draw
@@ -1227,12 +1258,14 @@ export async function openCatalog(
       /**
        * Records that an agent has dealt with an event. The agent's first record
        * stands: sending it again, or from another session or grant of that name,
-       * gives it back and writes nothing (PH-7).
+       * gives it back and writes nothing (PH-7). `anew` says that the event has waited
+       * again since that one, so this takes its place (B166).
        */
       acknowledge(
         input: { requestId: string; projectId: string; event: number },
         client: string,
         agent: string,
+        anew = false,
       ) {
         const { requestId, projectId, event } = input;
         return transaction(db, () => {
@@ -1248,7 +1281,7 @@ export async function openCatalog(
           const kept = db
             .prepare("SELECT at FROM acknowledgement WHERE projectId=? AND event=? AND agent=?")
             .get(projectId, event, agent);
-          if (kept) return { event, agent, at: String(kept.at) };
+          if (kept && (!anew || sent)) return { event, agent, at: String(kept.at) };
           refuseUsed(requestId, "history", "discussion", "alert_acknowledgement");
           if (
             !db
@@ -1257,6 +1290,11 @@ export async function openCatalog(
           )
             throw new Conflict("unknown");
           const at = new Date().toISOString();
+          db.prepare("DELETE FROM acknowledgement WHERE projectId=? AND event=? AND agent=?").run(
+            projectId,
+            event,
+            agent,
+          );
           db.prepare("INSERT INTO acknowledgement VALUES(?,?,?,?,?,?)").run(
             requestId,
             projectId,

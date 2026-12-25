@@ -11,6 +11,7 @@ export type SendDesk = {
     action: WorkInput,
     requestId: string,
     anyway?: boolean,
+    part?: string,
   ) => Promise<WorkResult | Held>;
   /** The project as it is stored now, or undefined when that can't be read. */
   read: () => Promise<Project | undefined>;
@@ -23,8 +24,18 @@ export type Write = { action: WorkInput; requestId?: string };
 /** A write for a project as it is when its turn comes. Undefined when there is nothing left to write. */
 export type Writing = (p: Project) => Write | undefined;
 export type Sent =
-  /** `requestId` is what the write went by, which is the ID of a record it made. */
-  | { ok: true; project: Project; requestId: string }
+  /**
+   * `requestId` is what the write went by, which is the ID of a record it made. `part` is what the
+   * answer goes by that it is part of. Neither is there when there was nothing left to write. `note`
+   * is what became of the file of a note, once the answer to it was taken back.
+   */
+  | {
+      ok: true;
+      project: Project;
+      requestId: string;
+      part?: string;
+      note?: "back" | "left" | undefined;
+    }
   /**
    * With the project as far as the page knows it. `unsure` is there when nobody knows whether
    * it was saved: the ID it went by. `reason` is why the store refused it.
@@ -57,7 +68,7 @@ export class Sends {
    * The ID of each write nobody could say was saved. Sent again it keeps that, so it is never
    * made twice. Only until the page knows more: after that the same words are a new answer.
    */
-  private readonly unsure = new Map<string, string>();
+  private readonly unsure = new Map<string, { requestId: string; part: string | undefined }>();
 
   constructor(
     private latest: Project,
@@ -70,10 +81,21 @@ export class Sends {
     this.latest = p;
     this.unsure.clear();
   }
+  /**
+   * The same writes, each of them part of one answer, which goes back as one however many it takes
+   * (B166). `part` is an ID of its own for that.
+   */
+  asOne(part: string): Sends {
+    const one = new Sends(this.latest, this.desk);
+    one.see = (p) => this.see(p);
+    one.send = (writing, still, anyway) => this.send(writing, still, anyway, part);
+    return one;
+  }
   send(
     writing: Writing,
     still: (p: Project) => boolean = () => true,
     anyway = false,
+    part?: string,
   ): Promise<Sent> {
     const read = this.latest;
     const said = JSON.stringify([writing(read)?.action ?? null, anyway]);
@@ -81,7 +103,7 @@ export class Sends {
     if (same) return same;
     const sent = this.last.then(async () => {
       try {
-        return await this.one(writing, still, read, anyway);
+        return await this.one(writing, still, read, anyway, part);
       } finally {
         this.waiting.delete(said);
       }
@@ -109,8 +131,14 @@ export class Sends {
     return now;
   }
   /** Sends a write, and asks once more when nobody answers. `again` says it did. */
-  private async ask(p: Project, { action }: Write, requestId: string, anyway: boolean) {
-    const send = () => this.desk.submit(p, action, requestId, anyway);
+  private async ask(
+    p: Project,
+    { action }: Write,
+    requestId: string,
+    anyway: boolean,
+    part: string | undefined,
+  ) {
+    const send = () => this.desk.submit(p, action, requestId, anyway, part);
     const result = await send();
     if (result.ok || "held" in result || result.reason !== "storage")
       return { result, again: false };
@@ -121,6 +149,7 @@ export class Sends {
     still: (p: Project) => boolean,
     read: Project,
     anyway: boolean,
+    part: string | undefined,
   ): Promise<Sent> {
     const refused = (result: Extract<WorkResult, { ok: false }>) => ({
       ok: false as const,
@@ -139,10 +168,13 @@ export class Sends {
     let write = writing(this.latest);
     if (!write) return { ok: true, project: this.latest, requestId: "" };
     let said = JSON.stringify(write.action);
-    const known = write.requestId ?? this.unsure.get(said);
+    const tried = this.unsure.get(said);
+    const known = write.requestId ?? tried?.requestId;
     let requestId = known ?? crypto.randomUUID();
+    // Sent again it has to be the same write, also in which answer it is part of.
+    if (tried?.requestId === known) part = tried?.part ?? part;
     this.unsure.delete(said);
-    let { result, again } = await this.ask(this.latest, write, requestId, anyway);
+    let { result, again } = await this.ask(this.latest, write, requestId, anyway, part);
     if ("held" in result) return heldBack(result, write);
     let now = result.ok ? undefined : await this.look();
     // Agents write all the time, so it can come too late more than once.
@@ -157,17 +189,17 @@ export class Sends {
       // An ID names one write only.
       if (next !== said) requestId = write.requestId ?? crypto.randomUUID();
       said = next;
-      ({ result, again } = await this.ask(now, write, requestId, anyway));
+      ({ result, again } = await this.ask(now, write, requestId, anyway, part));
       if ("held" in result) return heldBack(result, write);
       now = result.ok ? undefined : await this.look();
     }
     if (result.ok) {
       this.unsure.clear();
-      const { project } = result;
+      const { project, note } = result;
       // One that was made before is answered with the project as it was then, so read it again.
       const newest = known || again ? await this.read() : project;
       this.take(newest ?? (project.revision > this.latest.revision ? project : this.latest));
-      return { ok: true, project: this.latest, requestId };
+      return { ok: true, project: this.latest, requestId, part: part ?? requestId, note };
     }
     // With a reason it is known that nothing was saved.
     if (result.reason !== "storage" || result.why) return refused(result);
@@ -176,8 +208,8 @@ export class Sends {
     const made = (p: Project) =>
       requirements(p).has(requestId) || workspace(p).items.has(requestId);
     if (now && ((!write.requestId && made(now)) || !writing(now)))
-      return { ok: true, project: now, requestId };
-    this.unsure.set(said, requestId);
+      return { ok: true, project: now, requestId, part: part ?? requestId };
+    this.unsure.set(said, { requestId, part });
     return { ...refused(result), unsure: requestId };
   }
 }

@@ -182,7 +182,9 @@ test("the owner answers a Decide and the work unblocks (B60)", async ({ page }) 
 
   // It waits with Undo focused, still counted in the menu, and nothing is written yet. The next
   // one takes its place at once.
-  await expect(bar(page)).toContainText("You chose “Volume”. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText(
+    "You answered “What should the encoder control first?” with “Volume”. Hub saves this in 5 seconds.",
+  );
   await expect(bar(page).getByRole("button", { name: "Undo" })).toBeFocused();
   await expect(title(page)).toHaveText("Label the function row");
   await expect(waits(page)).toHaveText("1 waiting for you");
@@ -192,7 +194,7 @@ test("the owner answers a Decide and the work unblocks (B60)", async ({ page }) 
   await page.screenshot({ path: "test-results/request-undo.png" });
 
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("Your answer is saved. You can read it again in Docs.");
+  await expect(bar(page)).toContainText("You can read it again in Docs.");
   await expectNeedYou(page, 1);
   // Focus goes on to the row that shows.
   await expect(title(page)).toHaveText("Label the function row");
@@ -215,7 +217,10 @@ test("Undo writes nothing and gives the answer back (B60)", async ({ page }) => 
   await details(page).getByLabel("Why (optional)").fill("It works everywhere");
   await button(page, "Answer").click();
   await bar(page).getByRole("button", { name: "Undo" }).click();
-  await expect(bar(page)).toHaveCount(0);
+  await expect(bar(page)).toContainText(
+    "Undone. “What should the encoder control first?” waits for your answer again.",
+  );
+  await expect(bar(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
   await expect(details(page).getByRole("radio", { name: "Volume", exact: true })).toBeChecked();
   await expect(details(page).getByLabel("Why (optional)")).toHaveValue("It works everywhere");
   await expect(inbox(page).locator(".inbox-row[aria-current=true]")).toBeFocused();
@@ -242,14 +247,20 @@ test("Undo writes nothing and gives the answer back (B60)", async ({ page }) => 
   await page.screenshot({ path: "test-results/request-own-answer.png", fullPage: true });
   // A question can be dismissed instead, with one press, and Undo has what they typed.
   await button(page, "Dismiss").click();
-  await expect(bar(page)).toContainText("You dismissed the question. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText(
+    "You dismissed “What should the encoder control first?”. Hub saves this in 5 seconds.",
+  );
   await bar(page).getByRole("button", { name: "Undo" }).click();
   await expect(other).toBeChecked();
   await expect(own).toHaveValue("Neither for now");
   await button(page, "Dismiss").click();
-  await expect(bar(page)).toContainText("You dismissed the question. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText(
+    "You dismissed “What should the encoder control first?”. Hub saves this in 5 seconds.",
+  );
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("You dismissed the question. Builder will see that.");
+  await expect(bar(page)).toContainText(
+    "You dismissed “What should the encoder control first?”. Builder will see that.",
+  );
   expect(await verdicts(page, "dismissed")).toBe(1);
   expect(await verdicts(page, "answered")).toBe(0);
 });
@@ -280,9 +291,11 @@ test("the owner fails a Verify: the work goes back and a bug is filed (B60)", as
     "MP-2 goes back to Builder, and Hub adds a bug for it.",
   );
   await button(page, "Send back").click();
-  await expect(bar(page)).toContainText("You sent back MP-2. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("You sent MP-2 back. Hub saves this in 5 seconds.");
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("MP-2 is back with Builder, with bug MP-3.");
+  await expect(bar(page)).toContainText(
+    "You sent MP-2 back. It's back with Builder, with bug MP-3.",
+  );
   const works = (await stored(page)) ?? [];
   const [bug, back] = works.slice(-2);
   expect(bug).toMatchObject({ type: "create", item: { title: "The spare key has no mark" } });
@@ -354,7 +367,7 @@ test("Pass with follow-ups adds them (B60)", async ({ page }) => {
   await button(page, "Approve, close and add 2 follow-ups").click();
   await expect(bar(page)).toContainText("You approved MP-2. Hub saves this in 5 seconds.");
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("MP-2 is approved and closed. 2 follow-ups added.");
+  await expect(bar(page)).toContainText("You approved MP-2. It's closed now. 2 follow-ups added.");
   const works = ((await stored(page)) ?? []).slice(-3);
   expect(works.map((w) => [w.type, w.item?.title, w.item?.stage])).toEqual([
     ["create", "Order matt vinyl", "To do"],
@@ -373,26 +386,35 @@ test("a waiting answer follows the owner to another page, and a second answer se
   await button(page, "Answer").click();
   await goTo(page, "Issues");
   await expect(view(page)).toHaveAccessibleName("Issues");
-  await expect(bar(page)).toContainText("You chose “Volume”. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText(
+    "You answered “What should the encoder control first?” with “Volume”. Hub saves this in 5 seconds.",
+  );
   expect(await stored(page)).toBeNull();
   await goTo(page, "Inbox");
 
   await openRow(page, /Check/);
   await button(page, "Approve and close").click();
-  // The first is written at once; only the second can still be undone.
+  // The first is written at once, and its line gives way to that of the second (B166).
   await expect(bar(page)).toContainText("You approved MP-2. Hub saves this in 5 seconds.");
-  await expect(bar(page).getByRole("button", { name: "Undo" })).toHaveCount(1);
+  await expect(bar(page).locator(".answer")).toHaveCount(1);
   await expect.poll(() => verdicts(page, "answered")).toBe(1);
   expect(await verdicts(page, "passed")).toBe(0);
   await bar(page).getByRole("button", { name: "Undo" }).click();
-  // A line stays while the pointer is on it.
-  await page.mouse.move(5, 5);
   await page.clock.runFor(20_000);
   expect(await verdicts(page, "passed")).toBe(0);
   expect(await verdicts(page, "answered")).toBe(1);
   await expectNeedYou(page, 1);
-  // Saved lines leave by themselves.
-  await expect(bar(page)).toHaveCount(0);
+  // The first has its Undo on its issue, for as long as no agent has acted on it.
+  await expect(bar(page)).toContainText("Undone. MP-2 waits for your check again.");
+  await expect(bar(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await openProject(page, "Macro Pad");
+  await allWork(page);
+  await issueRow(page, "MP-1").click();
+  await issue(page).locator(".last-answer").getByRole("button", { name: "Undo" }).click();
+  await expect(bar(page)).toContainText(
+    "Undone. “What should the encoder control first?” waits for your answer again.",
+  );
+  await expectNeedYou(page, 2);
 });
 
 test("reloading before the five seconds saves the answer once (B60)", async ({ page }) => {
@@ -493,7 +515,7 @@ test("refusals keep the answer and say why (B60)", async ({ page }) => {
   );
   await expect(waits(page)).toHaveText("Empty");
   await again.click();
-  await expect(bar(page)).toContainText("SY-1 is approved and closed.");
+  await expect(bar(page)).toContainText("You approved SY-1. It's closed now.");
   await expect(alert).toHaveCount(0);
   await expectNeedYou(page, 0);
   // However often it was sent, it was the same write, at the revision Hub had read.
@@ -707,7 +729,7 @@ test("a request can be answered by keyboard at 360 pixels, with no sideways scro
   await fits(page, 360);
   await page.screenshot({ path: "test-results/request-narrow.png", fullPage: true });
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("Your answer is saved. You can read it again in Docs.");
+  await expect(bar(page)).toContainText("You can read it again in Docs.");
   await fits(page, 360);
 
   // The next one took its place. One key goes to the answer and never gives it.
@@ -758,12 +780,13 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   await expect(
     issue(page).getByRole("button", { name: "Approve and close", exact: true }),
   ).toBeVisible();
-  await expect(issue(page).getByRole("heading", { level: 2 })).toBeFocused();
+  // Its title is scrolled out of sight here, so the focus is on what the bar says.
+  await expect(bar(page).locator(".answer-text")).toBeFocused();
   await page.clock.runFor(10_000);
   expect(await stored(page)).toBeNull();
   await press(page, "Approve and close");
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("MP-2 is approved and closed.");
+  await expect(bar(page)).toContainText("You approved MP-2. It's closed now.");
   await expect(onItem(page)).toContainText("you approved it");
   await expect(status(page)).toHaveValue("Done");
   expect(await verdicts(page, "passed")).toBe(1);
@@ -776,7 +799,9 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   await issue(page).getByLabel("What went wrong").fill("The spare key has no mark");
   await press(page, "Send back");
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("MP-2 is back with Builder, with bug MP-3.");
+  await expect(bar(page)).toContainText(
+    "You sent MP-2 back. It's back with Builder, with bug MP-3.",
+  );
   await expect(onItem(page)).toContainText("you sent it back");
   await expect(issue(page)).toContainText("You sent this back");
   expect(await verdicts(page, "failed")).toBe(1);
@@ -1036,7 +1061,7 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   const name = issue(page).getByLabel("Title", { exact: true });
   await name.fill("Label the top row");
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("MP-2 is approved and closed.");
+  await expect(bar(page)).toContainText("You approved MP-2. It's closed now.");
   await issue(page).getByRole("button", { name: "Save", exact: true }).click();
   // It saves on top of what is true now.
   await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Label the top row");
@@ -1089,7 +1114,7 @@ test("a document's form saves to its document when an answer adds another (B60, 
   await body.fill("Four rows");
   // The answer writes a Decision document, which is then the first in the list.
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("Your answer is saved. You can read it again in Docs.");
+  await expect(bar(page)).toContainText("You can read it again in Docs.");
   await expect(view(page).getByLabel("Title")).toHaveValue("Key map");
   await view(page).getByRole("button", { name: "Save" }).click();
   await expect(body).toHaveCount(0);
@@ -1181,7 +1206,7 @@ test("a held key can't undo the answer it gave, and the bar is announced (B60)",
   const undo = bar(page).getByRole("button", { name: "Undo" });
   await expect(undo).toBeFocused();
   await expect(undo).toHaveAccessibleDescription(
-    "You chose “Volume”. Hub saves this in 5 seconds.",
+    "You answered “What should the encoder control first?” with “Volume”. Hub saves this in 5 seconds.",
   );
   // Down again without coming up is the key repeating.
   await page.keyboard.down("Enter");
@@ -1190,7 +1215,7 @@ test("a held key can't undo the answer it gave, and the bar is announced (B60)",
   await page.keyboard.up("Enter");
   // A press of its own undoes.
   await page.keyboard.press("Enter");
-  await expect(bar(page)).toHaveCount(0);
+  await expect(undo).toHaveCount(0);
   expect(await region.evaluate((e) => (e as unknown as { same?: boolean }).same)).toBe(true);
   await page.clock.runFor(10_000);
   expect(await stored(page)).toBeNull();
@@ -1257,7 +1282,7 @@ test("a late read of the catalog can't reopen an answered check (B60)", async ({
   await page.evaluate(() => Object.assign(window, { slow: 6000 }));
   await goTo(page, "Issues");
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("SY-1 is approved and closed.");
+  await expect(bar(page)).toContainText("You approved SY-1. It's closed now.");
   await expectNeedYou(page, 0);
   await page.clock.runFor(2000);
   await expectNeedYou(page, 0);

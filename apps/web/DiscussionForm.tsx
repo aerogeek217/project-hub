@@ -81,6 +81,8 @@ export function keep(key: string, value: unknown) {
   kept.set(key, value);
   changed();
 }
+/** Where the owner's words to an approval or an old review are kept, by the row it has in the Inbox. */
+export const noteOf = (row: string) => `refuse:${row}`;
 /** Empties a field once what was in it is saved. What the owner typed since then stays. */
 export function savedAs(key: string, sent: string) {
   if (kept.get(key) === sent) keep(key, "");

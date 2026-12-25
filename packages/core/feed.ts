@@ -10,6 +10,7 @@ import { forCoordinator, isSpot, ledItself, type Request, requests } from "./req
 import { agentTasks, perProject, setAside, sortedByHub } from "./tiers";
 import { type There, withAsker } from "./trail";
 import { decides } from "./triage";
+import { tookBack } from "./undo";
 import { namesOn } from "./waits";
 import { workspace } from "./work";
 
@@ -70,7 +71,11 @@ type Happened = {
 };
 /** `type` is the history entry's own, and `work` the entry, with the item as it left it. */
 export type ItemEvent = Happened & { type: ItemWork["type"]; work: ItemWork };
-export type FeedEvent = ItemEvent | (Happened & { type: "requirement"; work: RequirementEvent });
+export type FeedEvent =
+  | ItemEvent
+  | (Happened & { type: "requirement"; work: RequirementEvent })
+  /** The owner took an answer back, whose own events are gone since (B166). */
+  | (Happened & { type: "undo"; work: Extract<WorkEvent, { type: "undo" }> });
 
 /** The writes that take an item up again. */
 const takes = new Set(["claim", "progress", "review", "release", "handoff"]);
@@ -228,6 +233,12 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
       if (event.state === "waiting") proposed.set(id, event);
       continue;
     }
+    if (work?.type === "undo") {
+      const [about] = tookBack(p, entry)?.ids ?? [];
+      const info = { kind: "decision", to: null, state: "info" } as const;
+      if (about) out.push({ ...mark, type: work.type, work, about, ...info });
+      continue;
+    }
     if (!work || !("item" in work)) continue;
     const { id } = work.item;
     // Nobody did anything, and with fifty ideas it would be fifty lines about nothing (B65). What
@@ -256,6 +267,32 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
   }
   return out;
 });
+
+/** When answers about each thing stood that the owner has taken back since, by what they were about. */
+const stood = perProject((p) => {
+  const out = new Map<string, { answer: number; from: string; to: string }[]>();
+  for (const { type, event, about, at, work } of feedEvents(p)) {
+    if (type !== "undo") continue;
+    const from = p.history.find(({ revision }) => revision === work.answer)?.at ?? at;
+    const { ids = [about] } = tookBack(p, p.history[event - 1] as Project["history"][number]) ?? {};
+    for (const id of ids)
+      out.set(id, [...(out.get(id) ?? []), { answer: work.answer, from, to: at }]);
+  }
+  return out;
+});
+/**
+ * The records that somebody has dealt with an event. One from while an answer stood that was taken
+ * back since was about something that was over, and now it waits again (B166).
+ */
+export const dealtStill = <T extends { at: string }>(p: Project, e: FeedEvent, all: T[]) =>
+  e.state !== "waiting" || !all.length
+    ? all
+    : all.filter(
+        ({ at }) =>
+          !stood(p)
+            .get(e.about)
+            ?.some(({ answer, from, to }) => e.event < answer && at >= from && at <= to),
+      );
 
 /**
  * The same with whom each report and idea in triage waits for now: nobody in particular when any
@@ -304,8 +341,11 @@ export function feedNow(
  */
 export function cursorAt(p: Project, revision: number) {
   const entry = p.history.find((e) => e.revision === revision);
-  return `${revision}:${entry ? Date.parse(entry.at) : 0}`;
+  return entry ? cursorOf(entry) : `${revision}:0`;
 }
+/** The same of an entry at hand. */
+export const cursorOf = ({ revision, at }: Pick<Project["history"][number], "revision" | "at">) =>
+  `${revision}:${Date.parse(at)}`;
 /** The revision to read on from, or undefined when it is not in this history. */
 export function placeOf(p: Project, after: number | string) {
   const revision = Number(String(after).split(":")[0]);

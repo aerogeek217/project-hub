@@ -4,22 +4,21 @@ import { fieldsOf } from "./control";
 import { keptOn } from "./oldIdeas";
 import { isIdea, type LaneHere, linksTo } from "./picture";
 import { quoted } from "./requests";
-import { requirementKey, requirements } from "./requirements";
+import { requirementKey } from "./requirements";
 import type { Sends } from "./sends";
-import { takenIn, waitsInTriage } from "./tiers";
-import { trailOf } from "./trail";
+import { takenIn } from "./tiers";
 import { backAsIdea, ownerTriage, type TriageCall } from "./triage";
 import {
   answerEntry,
-  backEntry,
   changedWords,
   droppedWords,
   inBacklog,
   nameOf,
-  newerWords,
   readOfEntry,
   titleShown,
 } from "./triagePage";
+import { eventOf } from "./undo";
+import { undoFailed } from "./undoNews";
 import { workspace } from "./work";
 
 /*
@@ -38,18 +37,11 @@ export type Becomes =
   | { to: "merge"; into: string }
   | { to: "idea" }
   | { to: "drop" };
-/** What was there before, for taking back this answer and no later one. */
-export type Before = {
-  id: string;
-  answer: number | undefined;
-  /** The requirement it was linked to with this answer. */
-  linked?: string;
-  /** It is an idea again, and only the link is left to take off. */
-  back?: true;
-};
+/** `event` is the answer it was, for taking that back (B166). */
 export type Made =
-  | { ok: true; project: Project; text: string; before?: Before }
-  | { ok: false; project: Project; text: string };
+  | { ok: true; project: Project; text: string; event?: number | undefined }
+  /** `unsure` where nobody could say whether it was saved, so the same is worth another try. */
+  | { ok: false; project: Project; text: string; unsure?: true };
 
 const itemsOf = (p: Project) => workspace(p).items;
 const itemOf = (p: Project, id: string) => itemsOf(p).get(id);
@@ -81,8 +73,8 @@ export function becomesWrong(p: Project, id: string, to: Becomes, now: Date) {
 function madeText(p: Project, id: string, to: Becomes, laneName: (lane: string) => string) {
   const name = nameOf(p, id);
   if (to.to === "epic") return `${name} is now an epic under ${laneName(to.lane)}.`;
-  if (to.to === "idea") return `Kept ${name} for later.`;
-  if (to.to === "merge") return `Merged ${name} into ${nameOf(p, to.into)}.`;
+  if (to.to === "idea") return `You kept ${name} for later.`;
+  if (to.to === "merge") return `You merged ${name} into ${nameOf(p, to.into)}.`;
   if (to.to === "drop") return droppedWords(name);
   const epic = to.epic && itemOf(p, to.epic);
   if (epic) return `${name} is now an issue in ${quoted(epic.title, titleShown)}.`;
@@ -97,7 +89,7 @@ export async function countToward(
   sends: Sends,
   project: Project,
   id: string,
-): Promise<{ project: Project; text?: string; linked?: string }> {
+): Promise<{ project: Project; text?: string }> {
   const { parent, cites } = itemOf(project, id) ?? {};
   const epic = parent && itemOf(project, parent)?.kind === "Epic";
   const view = epic ? linksTo(project, parent) : undefined;
@@ -112,7 +104,7 @@ export async function countToward(
     (p) => itemOf(p, id)?.parent === parent,
   );
   return sent.ok
-    ? { project: sent.project, text: `It counts toward ${key}.`, linked: ask }
+    ? { project: sent.project, text: `It counts toward ${key}.` }
     : { project: sent.project, text: `It isn't linked to ${key} yet: ${sent.text}` };
 }
 /**
@@ -145,18 +137,13 @@ export async function become(
     return { ok: false, project, text: changedWords };
   if (to.to === "idea" && itemOf(project, id)?.suggestion === "parked")
     return keepOn(sends, id, read);
-  const sent = await answerEntry(
-    sends,
-    project,
-    id,
-    callOf(project, id, to),
-    (p) => readOfEntry(p, id) === read,
-  );
+  const part = crypto.randomUUID();
+  const one = sends.asOne(part);
+  const still = (p: Project) => readOfEntry(p, id) === read;
+  const sent = await answerEntry(one, project, id, callOf(project, id, to), still);
   if (!sent.ok) return { ok: false, project: sent.project, text: sent.text };
-  const before: Before = { id, answer: sent.answer };
   const counts: Awaited<ReturnType<typeof countToward>> =
-    to.to === "issue" ? await countToward(sends, sent.project, id) : { project: sent.project };
-  const { linked } = counts;
+    to.to === "issue" ? await countToward(one, sent.project, id) : { project: sent.project };
   const said = [
     madeText(sent.project, id, to, laneName),
     sent.stuck,
@@ -167,64 +154,9 @@ export async function become(
     ok: true,
     project: counts.project,
     text: said.filter(Boolean).join(" "),
-    before: { ...before, ...(linked ? { linked } : {}) },
+    event: eventOf(counts.project, part),
   };
 }
-/**
- * Takes back what became of an idea, in one write, so that it is what it was where it was. The link
- * to a requirement comes off last, so nothing is lost while the idea can't be put back. `rest` is
- * what is still to take back when a write didn't get through, for pressing Undo again.
- */
-export async function unbecome(
-  sends: Sends,
-  project: Project,
-  before: Before,
-): Promise<Made & { rest?: Before }> {
-  const { id, linked } = before;
-  const answerOn = (p: Project) => trailOf(p, id)?.answer?.revision;
-  let now = project;
-  let stuck: string | undefined;
-  if (!before.back) {
-    const sent = await backEntry(sends, project, id, before.answer);
-    now = sent.project;
-    if (!sent.ok) {
-      const item = itemOf(now, id);
-      const why = item && ownerTriage(now, item, { outcome: "back" }, itemsOf(now), new Date());
-      const later = !!item && !sent.changed && why?.reason !== "invalid";
-      return { ok: false, project: now, text: sent.text, ...(later ? { rest: before } : {}) };
-    }
-    stuck = sent.stuck;
-  } else if (answerOn(now) !== before.answer || !isIdea(itemOf(now, id)))
-    return { ok: false, project: now, text: newerWords(nameOf(now, id)) };
-  const item = itemOf(now, id);
-  const again = `${nameOf(now, id)} is ${item && waitsInTriage(item) ? "waiting for you again" : "an idea again"}.`;
-  const view = linked === undefined ? undefined : requirements(now).get(linked);
-  if (!linked || !item?.cites?.includes(linked))
-    return { ok: true, project: now, text: [again, stuck].filter(Boolean).join(" ") };
-  const key = view ? requirementKey(now, view) : "the requirement";
-  const answer = answerOn(now);
-  const same = (p: Project) => answerOn(p) === answer && isIdea(itemOf(p, id));
-  const sent = await sends.send(
-    (p) =>
-      itemOf(p, id)?.cites?.includes(linked)
-        ? { action: { type: "cite", id, remove: [linked] } }
-        : undefined,
-    same,
-  );
-  now = sent.project;
-  if (sent.ok) {
-    const text = before.back
-      ? `${nameOf(now, id)} isn't linked to ${key} any more.`
-      : [again, stuck].filter(Boolean).join(" ");
-    return { ok: true, project: now, text };
-  }
-  if (!same(now)) return { ok: false, project: now, text: newerWords(nameOf(now, id)) };
-  const still = before.back
-    ? `${nameOf(now, id)} is still linked to ${key}: ${sent.text}`
-    : [again, `It's still linked to ${key}: ${sent.text}`, stuck].filter(Boolean).join(" ");
-  return { ok: false, project: now, text: still, rest: { id, answer, linked, back: true } };
-}
-
 /**
  * Why planned work can't be an idea again, or undefined. It is for what nobody has started, so that
  * nothing is left half done where nobody works on it.
@@ -239,15 +171,13 @@ export function toIdeaWrong(p: Project, id: string, now: Date) {
 const ideaCall = (p: Project, item: Item): TriageCall => ({
   outcome: backAsIdea(p, item) ? "back" : "park",
 });
-/** What was there before it went to the ideas, for taking that back and no later answer. */
-export type Planned = { id: string; answer: number | undefined; epic: string | null };
 /** Makes an idea of planned work nobody has started, for the version the owner had before them. */
 export async function toIdea(
   sends: Sends,
   project: Project,
   id: string,
   seen = project,
-): Promise<Made & { was?: Planned }> {
+): Promise<Made> {
   const wrong = toIdeaWrong(project, id, new Date());
   const item = itemOf(project, id);
   const had = itemOf(seen, id);
@@ -259,32 +189,8 @@ export async function toIdea(
   const text = [`${nameOf(sent.project, id)} is an idea now.`, sent.stuck]
     .filter(Boolean)
     .join(" ");
-  const answer = trailOf(sent.project, id)?.answer?.revision;
-  return { ok: true, project: sent.project, text, was: { id, answer, epic: item.parent } };
+  return { ok: true, project: sent.project, text, event: sent.event };
 }
-/** Takes that back, so that it is planned again, where it was. */
-export async function fromIdea(
-  sends: Sends,
-  project: Project,
-  was: Planned,
-): Promise<Made & { rest?: Planned }> {
-  const { id, answer, epic } = was;
-  const same = (p: Project) =>
-    itemOf(p, id)?.suggestion === "parked" && trailOf(p, id)?.answer?.revision === answer;
-  if (!same(project)) return { ok: false, project, text: newerWords(nameOf(project, id)) };
-  const there = epic && itemOf(project, epic) ? epic : null;
-  const call = callOf(project, id, { to: "issue", epic: there });
-  const sent = await answerEntry(sends, project, id, call, same);
-  if (!sent.ok)
-    return {
-      ...{ ok: false, project: sent.project, text: sent.text },
-      ...(same(sent.project) ? { rest: was } : {}),
-    };
-  const item = itemOf(sent.project, id);
-  const at = item && inBacklog(sent.project, item) ? "in the backlog" : "planned";
-  return { ok: true, project: sent.project, text: `${nameOf(sent.project, id)} is ${at} again.` };
-}
-
 /**
  * Puts an epic in another lane. Everything in it stays as it is. One that was moved since the owner
  * read it goes where they say, with a word on where it had gone.
@@ -330,14 +236,15 @@ export async function moveTo(
   }, stands);
   if (!sent.ok) {
     const again = from !== undefined && stands(sent.project) ? { rest: lane } : {};
-    return { ok: false, project: sent.project, text: sent.text, ...again };
+    const no = from === undefined ? { text: sent.text } : undoFailed(sent);
+    return { ok: false, project: sent.project, ...no, ...again };
   }
   const name = nameOf(sent.project, id);
   const had = from ?? itemOf(seen, id)?.lane;
   const text =
     was === undefined && had !== lane
       ? `${name} is under ${laneName(lane)} already.`
-      : `Moved ${name} ${from === undefined ? "" : "back "}to ${laneName(lane)}.${
+      : `${from === undefined ? `Moved ${name} to` : `Undone. ${name} is back under`} ${laneName(lane)}.${
           was === undefined || was === had
             ? ""
             : ` It had been moved to ${laneName(was)} since you read it.`

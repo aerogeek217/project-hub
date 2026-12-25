@@ -1,5 +1,6 @@
 import type { Project } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
+import { noteWork } from "../../packages/core/context";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { applyDiscussion } from "../../packages/core/discussions";
 import { TriageDesk } from "./triage-desk";
@@ -29,6 +30,13 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
   let changes = 0;
   let pending: (Pending & Record<string, unknown>)[] = [];
   let notes: (Dropped & Record<string, unknown>)[] = [];
+  /** The notes that were answered, with what each was recorded as. */
+  const answered = new Map<string, { note: (typeof notes)[number]; event: number | undefined }>();
+  const noteBack = (id = "") => {
+    const had = answered.get(id);
+    if (had) notes = [...notes, had.note];
+    return answered.delete(id);
+  };
   const ids = every ? fill() : { filter: "", question: "", waits: "" };
   for (let i = 0; i < questions; i++) {
     const id = synth.issue(`Question work ${i + 1}`);
@@ -187,7 +195,15 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
     /** What the page asks the desktop for. */
     desktop: {
       list: () => ({ version: 2, projects: all.map((d) => d.p) }),
-      work: (cmd: { projectId: string }) => find(cmd.projectId)?.work(cmd),
+      work: (cmd: { projectId: string; action: { type: string; event?: number } }) => {
+        const result = find(cmd.projectId)?.work(cmd);
+        // As main does: a note that was made an issue waits again once that is taken back.
+        if (result?.ok && cmd.action.type === "undo")
+          for (const [id, { note, event }] of answered)
+            if (note.projectId === cmd.projectId && event === cmd.action.event && noteBack(id))
+              return { ...result, note: "back" as const };
+        return result;
+      },
       discuss: (cmd: unknown) => discuss(cmd),
       discussionsWaiting: () =>
         waitingForOwner(store as never, [...new Set(threads.map((t) => t.projectId))]),
@@ -199,11 +215,19 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
         return { state: { pending }, outcome };
       },
       context: (cmd: { type: string; id?: string }) => {
-        if (cmd.type !== "status") notes = notes.filter((one) => one.id !== cmd.id);
-        const outcome = cmd.type === "accept" ? "accepted" : "dismissed";
-        const lists = { excluded: [], edited: [], skipped: [], drops: notes };
-        const state = { enabled: true, folder: "/notes", ...lists };
-        return cmd.type === "status" ? { state } : { state, outcome };
+        const about = (rest: object = {}) => {
+          const lists = { excluded: [], edited: [], skipped: [], drops: notes };
+          return { state: { enabled: true, folder: "/notes", ...lists }, ...rest };
+        };
+        if (cmd.type === "status") return about();
+        if (cmd.type === "back") return about({ outcome: noteBack(cmd.id) ? "back" : "gone" });
+        const note = notes.find((one) => one.id === cmd.id);
+        if (!note) return about({ outcome: "gone" });
+        notes = notes.filter((one) => one !== note);
+        const d = cmd.type === "accept" ? find(note.projectId) : undefined;
+        d?.act(noteWork(note as never) as WorkInput, 0);
+        answered.set(note.id, { note, event: d?.p.revision });
+        return about(d ? { outcome: "accepted", event: d.p.revision } : { outcome: "dismissed" });
       },
     },
   };

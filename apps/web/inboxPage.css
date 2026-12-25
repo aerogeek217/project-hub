@@ -70,7 +70,7 @@ body:has(.answer) main:has(>.ip){padding-bottom:0}
 .ip-scroll{flex:1;min-height:0;position:relative;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scroll-padding-block:12px}
 .ip-body{display:flex;flex-direction:column;gap:18px;max-width:820px;margin:var(--room-above,0px) auto var(--room-below,0px);padding:20px 32px 32px}
 .ip-body>*{min-width:0;flex:none}
-html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
+html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + var(--inbox-lift,0px) + 32px)}
 .ip-head{display:flex;align-items:center;gap:10px}
 .ip-head p{flex:1;min-width:0;color:#55625c;overflow-wrap:anywhere}
 .ip .ip-key{margin-right:10px;font-size:14px;font-weight:600;color:#14513f;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#8fb5a6}
@@ -230,8 +230,6 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip-after .triage-after{margin:0;gap:4px 12px;padding:11px 16px;border-top:1px solid #dde3de;background:#f3f9f6;font-size:14px}
 .ip-after .triage-after:not(:has(:not(:empty))){padding:0;border:0}
 .ip-after .inbox-message{min-height:0;font-size:14px;color:#14513f}
-/* The bar of saved answers stands over the one with the answer. */
-html:has(.ip) .answers{left:calc(50% + (var(--menu) + var(--list-now))/2);bottom:calc(var(--inbox-foot,0px) + 12px);width:min(560px,calc(100vw - var(--menu) - var(--list-now) - 24px))}
 
 /* Nothing waits. */
 .ip-empty{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:40px;text-align:center;background:#f3f6f4}
@@ -276,7 +274,6 @@ html:has(.answer) .ip-rows{padding-bottom:calc(var(--answers,92px) + 28px + var(
 .ip-facts>div{grid-template-columns:minmax(0,1fr);gap:0}
 .ip-after{border-right:0}
 html:has(.answer) .ip-after:has(.ip-lines p){padding-bottom:calc(var(--answers,92px) + 28px)}
-html:has(.ip) .answers{left:50%;width:min(560px,calc(100vw - 24px))}
 }
 /* A low window, as when zoomed in, has no room for two scrolling places: the page scrolls. */
 @media(max-height:479px){

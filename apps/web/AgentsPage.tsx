@@ -274,7 +274,7 @@ export function AgentsPage(props: AgentsPageProps) {
             Hub isn't answering right now, so what you see here may be out of date.
           </p>
         )}
-        <AfterLine after={said ? { text: said } : undefined} undo={undefined} link={() => {}} />
+        <AfterLine after={said ? { text: said } : undefined} />
       </div>
       <KeepsSize box={box} on={reads} turn={turn} />
     </section>

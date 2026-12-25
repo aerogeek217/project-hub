@@ -436,10 +436,10 @@ test("planned work under an entry is told before an answer and after it, with th
   };
   const after = `${c} is still under ${key}. Move it somewhere else so that agents can work on it.`;
   expect(await said({ outcome: "park" })).toBe(
-    `Kept ${key} for later. You'll find it under Ideas on the board. ${after}`,
+    `You kept ${key} for later. You'll find it under Ideas on the board. ${after}`,
   );
   expect(await said({ outcome: "merge", into: power })).toBe(
-    `Merged ${key} into ${nameOf(d.p, power)}. ${after}`,
+    `You merged ${key} into ${nameOf(d.p, power)}. ${after}`,
   );
   const label = d.issue("Print the label", { parent: id });
   const waits = d.issue("Record it", { dependencies: [id] });
@@ -456,7 +456,7 @@ test("planned work under an entry is told before an answer and after it, with th
   expect(stuckWords(d.p, d.item(id))).toEqual([]);
   // Accepted, all of it goes on.
   d.issue("Test it", { parent: id });
-  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Added. ${key} is in the backlog.`);
+  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`${key} is in the backlog now.`);
 });
 
 test("an accepted entry is said to be in the backlog only when it stands there", async () => {
@@ -476,12 +476,12 @@ test("an accepted entry is said to be in the backlog only when it stands there",
   d.issue("Paint it", { lane: "Later" });
   d.move(d.issue("Wind the coil"), "Doing");
   for (let n = 1; n < 7; n++) d.issue(`Record ${n}`);
-  expect(await accepted(hum)).toBe(`Added. ${h} is in the backlog.`);
+  expect(await accepted(hum)).toBe(`${h} is in the backlog now.`);
   owner(d, hum, { outcome: "accept" });
   expect(backlogIds(d.p, [])).toContain(hum);
   // An area or a milestone never stands there.
-  expect(await accepted(epic)).toBe(`Added. ${e} is planned now.`);
-  expect(await accepted(milestone)).toBe(`Added. ${m} is planned now.`);
+  expect(await accepted(epic)).toBe(`${e} is planned now.`);
+  expect(await accepted(milestone)).toBe(`${m} is planned now.`);
   for (const id of [epic, milestone]) {
     owner(d, id, { outcome: "accept" });
     expect(backlogIds(d.p, [])).not.toContain(id);
@@ -812,18 +812,18 @@ test("each answer says what it did and where the entry is, and Undo brings it ba
     await back();
     return sent.text;
   };
-  expect(await said({ outcome: "accept" })).toBe(`Added. ${key} is in the backlog.`);
+  expect(await said({ outcome: "accept" })).toBe(`${key} is in the backlog now.`);
   expect(await said({ outcome: "accept", under: area })).toBe(
-    `Added. ${key} is under ${nameOf(d.p, area)} now.`,
+    `${key} is under ${nameOf(d.p, area)} now.`,
   );
   expect(await said({ outcome: "merge", into: power })).toBe(
-    `Merged ${key} into ${nameOf(d.p, power)}.`,
+    `You merged ${key} into ${nameOf(d.p, power)}.`,
   );
   expect(await said({ outcome: "park" })).toBe(
-    `Kept ${key} for later. You'll find it under Ideas on the board.`,
+    `You kept ${key} for later. You'll find it under Ideas on the board.`,
   );
   expect(await said({ outcome: "drop", note: "Not ours" })).toBe(
-    `${key} won't be done. You can still find it in Issues by its number.`,
+    `You decided not to do ${key}. You can still find it in Issues by its number.`,
   );
   expect(d.sent).toHaveLength(10);
   expect(d.sent[8]).toEqual({ type: "triage", id, outcome: "drop", note: "Not ours" });
@@ -856,7 +856,7 @@ test("the answer an agent suggests is the owner's own once they give it", async 
   if (!call) throw Error("No advice");
   // Both replies get lost, but it is saved, and the page finds that out.
   d.lost = 2;
-  const text = `Merged ${nameOf(d.p, id)} into ${nameOf(d.p, power)}.`;
+  const text = `You merged ${nameOf(d.p, id)} into ${nameOf(d.p, power)}.`;
   expect(await page(d, id)(call)).toMatchObject({ ok: true, text });
   expect(d.p.history.filter(({ work }) => work?.type === "triage")).toHaveLength(2);
   expect(d.p.history.at(-1)).toMatchObject({
@@ -944,7 +944,7 @@ test("something reported once it was fixed is accepted as it is, and isn't said 
   const id = d.bug("Hum");
   finished(d, id);
   expect((await page(d, id)({ outcome: "accept" })).text).toBe(
-    `Added ${nameOf(d.p, id)} to the plan.`,
+    `${nameOf(d.p, id)} is planned now.`,
   );
 });
 
@@ -976,14 +976,14 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
   const waits = d.issue("Record it", { dependencies: [id] });
   const [w, p, key] = [waits, power, id].map((one) => nameOf(d.p, one));
   // Accepted, it can be done, so nothing waits in vain.
-  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Added. ${key} is in the backlog.`);
+  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`${key} is in the backlog now.`);
   owner(d, id, { outcome: "back" });
   const parked = await page(d, id)({ outcome: "park" });
   expect(parked.text).toContain(`${w} waits for ${key}, and can't go on now.`);
   owner(d, id, { outcome: "back" });
   expect(await page(d, id)({ outcome: "merge", into: power })).toMatchObject({
     ok: true,
-    text: `Merged ${key} into ${p}.`,
+    text: `You merged ${key} into ${p}.`,
     link: {
       words: `${key} was for SY-R1, and ${p} isn't linked to it.`,
       label: `Link ${p}`,
@@ -1027,7 +1027,7 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
   d.change(lamp, { dependencies: [buzz] });
   const post = d.issue("Post it", { dependencies: [lamp] });
   expect((await page(d, buzz)({ outcome: "merge", into: post })).text).toBe(
-    `Merged ${nameOf(d.p, buzz)} into ${nameOf(d.p, post)}. Once ${nameOf(d.p, lamp)} is planned, it and ${nameOf(d.p, post)} wait for each other.`,
+    `You merged ${nameOf(d.p, buzz)} into ${nameOf(d.p, post)}. Once ${nameOf(d.p, lamp)} is planned, it and ${nameOf(d.p, post)} wait for each other.`,
   );
 });
 
@@ -1052,7 +1052,7 @@ test("what became of it, by whom, and whether it can go back", () => {
   expect(canGoBack(d.p, d.item(id), at)).toBe(true);
   owner(d, id, { outcome: "back" });
   owner(d, id, { outcome: "accept" });
-  expect(words(id)).toBe("You added this to the plan.");
+  expect(words(id)).toBe("You added this to the backlog.");
   expect(canGoBack(d.p, d.item(id), at)).toBe(true);
   // Not once somebody has begun with it.
   d.claim(id, -1);
@@ -1327,13 +1327,14 @@ test("taking an answer back takes back that one, and no newer one", async () => 
   const { sends } = writer(d);
   const undo = (id: string, answer: number | undefined) => backEntry(sends, d.p, id, answer);
   const dropped = await page(d, hum)({ outcome: "drop" });
-  if (!dropped.ok) throw Error("Not dropped");
-  expect(await undo(hum, dropped.answer)).toMatchObject({
+  expect(dropped.ok && dropped.event).toBe(d.p.revision);
+  const said = trailOf(d.p, hum)?.answer?.revision;
+  expect(await undo(hum, said)).toMatchObject({
     ok: true,
     text: `${h} is waiting for you again.`,
   });
   // Back there already, as after a second press.
-  expect(await undo(hum, dropped.answer)).toMatchObject({ ok: true });
+  expect(await undo(hum, said)).toMatchObject({ ok: true });
   // An agent dropped it and the owner reads that. By the time they undo it, it is accepted.
   d.decide(pop, { outcome: "drop", note: "I can't hear it" }, -4);
   sends.see(d.p);
@@ -1362,9 +1363,21 @@ test("taking an answer back takes back that one, and no newer one", async () => 
   expect(d.item(hiss).suggestion).toBe("dismissed");
   // Many are told together, and only a few of those that stay.
   const stays = [1, 2, 3, 4].map((n) => `SY-${n} stays.`);
-  expect(undoneWords(3, 3, [])).toBe("All 3 are waiting for you again.");
-  expect(undoneWords(2, 6, stays)).toBe(
-    "2 of 6 are waiting for you again. SY-1 stays. SY-2 stays. SY-3 stays. And 1 more aren't.",
+  const waits = { one: "is waiting for you again", many: "are waiting for you again" };
+  expect(undoneWords([waits, waits, waits], 3, [])).toBe(
+    "Undone. All 3 are waiting for you again.",
+  );
+  expect(undoneWords([waits], 2, ["SY-1 stays."])).toBe(
+    "Undone. 1 of 2 is waiting for you again. SY-1 stays.",
+  );
+  expect(undoneWords([waits, { ...waits, many: "are back in To do" }], 2, [])).toBe(
+    "Undone. Both are as they were before.",
+  );
+  expect(undoneWords([], 2, ["SY-1 stays.", "SY-2 stays."])).toBe(
+    "Neither of them could be undone. SY-1 stays. SY-2 stays.",
+  );
+  expect(undoneWords([waits, waits], 6, stays)).toBe(
+    "Undone. 2 of 6 are waiting for you again. SY-1 stays. SY-2 stays. SY-3 stays. And 1 more stay as they are.",
   );
 });
 

@@ -225,7 +225,7 @@ const followUps = z
 const closes = id.array().max(requestLimits.closes);
 /** The bug a Fail files. */
 const bug = z.strictObject({ id, title, note: prose(textLimits.note).optional() });
-const unique = (ids: string[]) => new Set(ids).size === ids.length;
+const unique = (ids: readonly unknown[]) => new Set(ids).size === ids.length;
 const action = z.discriminatedUnion("type", [
   /**
    * `ownerCheck` files it with the owner's mark, in one write. Only the owner
@@ -493,16 +493,31 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("attach"), id, attachment }),
   z.strictObject({ type: z.literal("document"), id: id.optional(), fields: docFields }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
+  /**
+   * The owner takes back an answer of theirs, whole (B166). `event` is the revision of any entry of
+   * it, and Hub finds the others.
+   */
+  z.strictObject({ type: z.literal("undo"), event: revision }).describe("Only for the owner."),
 ]);
 export const workCommand = z.strictObject({
   requestId: id,
   projectId: z.string().min(1),
   expectedRevision: revision,
   action,
+  part: id.optional().describe("Not for agents."),
 });
 export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), document }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
+  /**
+   * The owner took back the answer whose last entry is `answer`: those of its entries, by revision,
+   * that count as never written (B166). What it made stays, and is put away beside this.
+   */
+  z.strictObject({
+    type: z.literal("undo"),
+    answer: revision,
+    takes: revision.array().refine(unique),
+  }),
   z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
   sessionEvent,

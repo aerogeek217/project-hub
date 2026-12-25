@@ -13,6 +13,7 @@ import { type RequirementView, requirementKey, requirements, withChange } from "
 import { type Findable, type Passage, shortened } from "./searching";
 import { agentTasks, takenIn } from "./tiers";
 import type { Standing } from "./triageSays";
+import { putAway } from "./undo";
 import { workspace } from "./work";
 
 /*
@@ -167,7 +168,9 @@ function requirement(
 /**
  * Everything in a project that a grant may read, each thing with its texts, as a search looks
  * through them. What was written on an issue is with the issue it shows on now, as in `inspect`.
- * `talkFailed` says that Hub couldn't read some of the discussions, so none of those is here.
+ * An answer that the owner took back isn't here, and nor is what it had made, until somebody brings
+ * that back (B166). `talkFailed` says that Hub couldn't read some of the discussions, so none of
+ * those is here.
  */
 export function findable(
   db: DiscussionShelf,
@@ -183,6 +186,7 @@ export function findable(
   const prefixes = prefixesOf(p);
   const tasks = agentTasks(p);
   const key = (id: string) => keys.get(id) ?? id.slice(0, 8);
+  const away = putAway(p);
 
   let threads: Thread[] = [];
   let talkFailed = false;
@@ -198,7 +202,8 @@ export function findable(
   const elsewhere: Findable[] = [];
   for (const t of threads) {
     const { d } = t;
-    const on = t.project || !d.about ? undefined : standsOn(p, d.about)?.id;
+    const about = t.project || !d.about ? undefined : standsOn(p, d.about)?.id;
+    const on = about && !away.has(about) ? about : undefined;
     const link = messageLink(d.id, d.messages[0]?.id ?? d.id);
     const subject = { text: d.subject, at: d.at };
     if (on) {
@@ -220,7 +225,8 @@ export function findable(
   if (reads.texts)
     for (const r of asked.values()) for (const one of delivered(r)) add(notes, r.on, one);
 
-  const work = [...items.values()].map(({ item, ...at }): Findable => {
+  const kept = [...items.values()].filter(({ item }) => !away.has(item.id));
+  const work = kept.map(({ item, ...at }): Findable => {
     const { id, title, description, hold, assignment } = item;
     const texts: Passage[] = notes.get(id) ?? [];
     if (reads.texts) {
@@ -252,7 +258,7 @@ export function findable(
     };
   });
 
-  const views = [...requirements(p).values()];
+  const views = [...requirements(p).values()].filter(({ record }) => !away.has(record.id));
   const serves = views.map((view) => requirement(p, view, reads, prefixes));
   if (reads.texts && views.length) {
     const place = new Map(views.map((view, i) => [view.record.id, { view, texts: serves[i] }]));

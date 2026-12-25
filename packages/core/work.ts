@@ -155,6 +155,7 @@ import {
   untakenWords,
   within,
 } from "./triage";
+import { dayBefore, undoable, undoEntries, undoWords } from "./undo";
 import { nextSession, projectSessions, SessionError, sessionWords } from "./workSession";
 
 export class WorkError extends Error {
@@ -209,7 +210,7 @@ export { blockedBy };
 /** Item IDs of the newest Next up order event, or none. */
 export const nextUpOrder = (p: Project) => ordersOf(p).next().value ?? [];
 /** Every order somebody set, the newest first. */
-function* ordersOf(p: Project) {
+function* ordersOf(p: Pick<Project, "history">) {
   for (let i = p.history.length - 1; i >= 0; i--) {
     const work = p.history[i]?.work;
     if (work?.type === "order") yield work.ids;
@@ -219,7 +220,7 @@ function* ordersOf(p: Project) {
  * The order to go by: the newest one, and then what fell out of it. An order has `orderMost` places,
  * so when it is full, whatever is put in it pushes the last one out, which then comes right after.
  */
-export function orderKept(p: Project) {
+export function orderKept(p: Pick<Project, "history">) {
   const kept = new Set<string>();
   for (const ids of ordersOf(p)) {
     for (const id of ids) kept.add(id);
@@ -1300,6 +1301,30 @@ function ahead(a: WorkCommand["action"], items: ReadonlyMap<string, Item>) {
   return 0;
 }
 /**
+ * The entries that take an answer of the owner's back (B166). What it changed is as it was, so that
+ * has to fit what is there now.
+ */
+function takeBack(p: Project, event: number, owner: boolean, now: Date): WorkEvent[] {
+  if (!owner) throw refused("forbidden", undoWords.owner);
+  const found = undoable(p, event);
+  if ("why" in found) throw refused("invalid", found.why);
+  const { answer } = found;
+  const is = workspace(p).items;
+  const items = new Map([...is, ...answer.items]);
+  const refs = new Map([...requirements(p).values()].map((v) => [v.record.id, v.record.ref]));
+  for (const [id, record] of answer.records) refs.set(id, record.ref);
+  const used = [...refs.values()].flatMap((ref) => ref?.toUpperCase() ?? []);
+  if (new Set(used).size !== used.length) throw refused("invalid", undoWords.changed);
+  try {
+    const share = sharing(p, now.getTime(), true);
+    for (const [id, item] of answer.items) validate(item, items, false, share, is.get(id));
+  } catch (e) {
+    if (e instanceof WorkError) throw refused("invalid", undoWords.changed);
+    throw e;
+  }
+  return undoEntries(p, answer, p.revision + 1);
+}
+/**
  * One small change by a coordinator (B115), as the `edit` or `order` it comes to. Every rule of
  * those is asked here again, so grooming gives no agent more than it had. The reason goes with
  * the edit, or in a comment on the item that moved, in the same write.
@@ -1401,6 +1426,7 @@ function update(
     if (a.ids.some((id) => !items.has(id))) throw new WorkError("invalid");
     return [a];
   }
+  if (a.type === "undo") return takeBack(p, a.event, owner, now);
   if (a.type === "groom") return groom(p, a, requestId, client, now, agent, judged);
   if (a.type === "level") {
     // Refused for an agent before anything else about it is looked at (B63).
@@ -2611,13 +2637,20 @@ export function applyWork(
   if (agent !== undefined && !judged) throw Error("Missing review default for an agent's write");
   if (cmd.projectId !== p.id) throw new Conflict("unknown");
   if (cmd.expectedRevision !== p.revision) throw new Conflict("stale");
+  if (agent !== undefined && cmd.part) throw refused("forbidden", undoWords.part);
   const works = update(p, cmd, client, now, agent, judged);
   let after = details(p);
   // An agent's entry records its session, so notes tell sessions apart (B55).
-  const author = by(agent, agent ? holderSession(client) : undefined);
+  // The owner's names the answer it is part of, which goes back whole (B166).
+  const author = {
+    ...by(agent, agent ? holderSession(client) : undefined),
+    ...(agent === undefined ? { part: cmd.part ?? cmd.requestId } : {}),
+  };
   const entries = works.map((work, i) => {
     const before = after;
     if (work.type === "snooze") after = { ...before, revisitDate: work.date };
+    const day = work.type === "undo" ? dayBefore(p, work.answer) : undefined;
+    if (day !== undefined) after = { ...before, revisitDate: day };
     return { ...author, at: now.toISOString(), before, after, work, revision: p.revision + 1 + i };
   });
   const next = project.parse({

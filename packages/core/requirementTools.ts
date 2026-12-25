@@ -24,6 +24,7 @@ import {
   requirements,
   withChange,
 } from "./requirements";
+import { putAway } from "./undo";
 import { workspace } from "./work";
 
 /**
@@ -89,7 +90,7 @@ const page = 25;
 export function requirementList(p: Project, offset: number) {
   const { items } = workspace(p);
   const aside = ({ status }: RequirementView) => status === "deferred" || status === "dropped";
-  const views = [...requirements(p).values()];
+  const views = [...requirements(p).values()].filter(({ record }) => !putAway(p).has(record.id));
   const ordered = [...views.filter((v) => !aside(v)), ...views.filter(aside)];
   const rows = ordered.slice(offset, offset + page).map((view) => row(p, view, items));
   return {

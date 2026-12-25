@@ -20,6 +20,7 @@ import {
 import { requirements } from "./requirements";
 import { blindWords, finishes, type Held } from "./settle";
 import type { TalkAsk } from "./topics";
+import { askedWords } from "./undo";
 import { acceptedLast, changesSince, type Read, shortWords, staysWords } from "./wholeCheck";
 import { workspace } from "./work";
 
@@ -213,6 +214,13 @@ export type Entry = {
   readonly already?: readonly string[];
   /** What the refused answer says is no longer what its pane does, so this one is not sent again. */
   readonly edited?: true;
+  /** The owner pressed Undo while it was being saved, so it goes back as soon as it's known that it was (B166). */
+  readonly undoing?: true;
+  /**
+   * Another answer came after it, or the owner closed its line. Nothing is said of it any more,
+   * unless it isn't saved. Its Undo is on what it was about.
+   */
+  readonly quiet?: true;
 };
 
 /** Not written yet. */
@@ -355,11 +363,13 @@ export type Effects = {
   leave(how: "close" | "reload"): void;
   /** One of them couldn't be saved, so it stays. */
   stay?(how: "close" | "reload"): void;
+  /** The owner took an answer back before anything of it was written. */
+  undone?(e: Entry): void;
 };
 
 /**
  * One answer waits at a time, for `undoMs`. Answering another request sends the
- * first at once. Sends run one after another, each on the project the last one
+ * first at once, and its line gives way to that of the new one. Sends run one after another, each on the project the last one
  * left. A stale answer is sent again on the new revision, since the text of a
  * request never changes under it; every other refusal keeps the answer and
  * waits for the owner to try again.
@@ -368,8 +378,8 @@ export class Outbox {
   private entries: readonly Entry[] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private tail: Promise<void> = Promise.resolve();
-  /** The requests this window answered, and the writes that did it. */
-  private done = new Set<string>();
+  /** The requests this window answered, with the revision that was saved at, and the writes that did it. */
+  private done = new Map<string, { projectId: string; at: number }>();
   /** Those of them it answered in a check of whole requirements (B62). */
   private whole = new Set<string>();
   private written = new Set<string>();
@@ -388,13 +398,19 @@ export class Outbox {
   of(request: string) {
     return this.entries.find((e) => about(e, request));
   }
-  /** Whether this window answered a request and saw it saved. */
+  /**
+   * Whether this window answered a request and saw it saved. One that is open again after that was
+   * taken back, here or in another window (B166). Until then the window is only a moment behind.
+   */
   savedHere(request: string) {
-    return this.done.has(request);
+    const saved = this.done.get(request);
+    const p = saved && this.effects.project(saved.projectId);
+    const r = p && p.revision >= saved.at ? requests(p).get(request) : undefined;
+    return !!saved && !(r && !r.resolution);
   }
   /** Whether a check of whole requirements was answered here: all of it at once, and not a piece by itself. */
-  wholeHere(requests: readonly string[]) {
-    return requests.length > 0 && requests.every((id) => this.whole.has(id));
+  wholeHere(all: readonly string[]) {
+    return all.length > 0 && all.every((id) => this.whole.has(id) && this.savedHere(id));
   }
   /** The answer on its way that another about any of the same has to wait for. */
   before({ request, with: others = [] }: { request: string; with?: readonly string[] }) {
@@ -447,10 +463,10 @@ export class Outbox {
     if (!command.success) return "invalid";
     const known = requests(p);
     const asked = settles({ action, request }).flatMap((one) => known.get(one) ?? []);
-    for (const e of this.entries) if (e.state === "waiting") this.dispatch(e.id);
+    this.pass();
     this.entries = [
-      // A saved line has been read, or has had its time. A refused answer stays until it is settled.
-      ...this.entries.filter((e) => e.state !== "saved" && !had.some(({ id }) => id === e.id)),
+      // A refused answer stays until it is settled.
+      ...this.entries.filter((e) => !had.some(({ id }) => id === e.id)),
       {
         id,
         projectId: p.id,
@@ -468,12 +484,32 @@ export class Outbox {
     this.effects.changed();
     return "posted";
   }
-  /** Take back an answer that still waits. False once it is on its way. */
+  /**
+   * The owner has gone on, to another answer or by closing the line of the last one. What waits is
+   * saved at once, and nothing more is said of it unless it isn't.
+   */
+  pass() {
+    if (this.entries.every((e) => e.state === "refused" || e.quiet)) return;
+    for (const e of this.entries) if (e.state === "waiting") this.dispatch(e.id);
+    this.entries = this.entries
+      .filter((e) => e.state !== "saved")
+      .map((e) => (pending(e) && !e.quiet ? { ...e, quiet: true } : e));
+    this.effects.changed();
+  }
+  /**
+   * Take back an answer that still waits. One that is being saved goes no further, and where it was
+   * sent already, the list keeps it for whoever takes back what is saved. False for that.
+   */
   undo(request: string) {
     const e = this.of(request);
+    if (e?.state === "sending") {
+      const { quiet: _quiet, ...rest } = e;
+      this.entries = this.entries.map((one) => (one === e ? { ...rest, undoing: true } : one));
+      this.effects.changed();
+    }
     if (e?.state !== "waiting") return false;
     clearTimeout(this.timer);
-    this.remove(e.id);
+    this.unsent(e.id);
     return true;
   }
   /**
@@ -505,7 +541,9 @@ export class Outbox {
     for (const e of all) if (e.state === "waiting") this.dispatch(e.id);
     const others = [...this.others];
     await this.tail;
-    return (await Promise.all(others)).every(Boolean) && all.every((e) => this.written.has(e.id));
+    const over = (e: Entry) =>
+      this.written.has(e.id) || !this.entries.some(({ id }) => id === e.id);
+    return (await Promise.all(others)).every(Boolean) && all.every(over);
   }
   /**
    * The window is about to close or reload. True holds it: what waits is sent
@@ -525,6 +563,12 @@ export class Outbox {
     return true;
   }
 
+  /** It goes without having been written. */
+  private unsent(id: string) {
+    const e = this.entries.find((one) => one.id === id);
+    this.remove(id);
+    if (e) this.effects.undone?.(e);
+  }
   private remove(id: string) {
     this.entries = this.entries.filter((e) => e.id !== id);
     this.effects.changed();
@@ -545,21 +589,38 @@ export class Outbox {
       (e) => e.state !== "refused" || e.projectId !== p.id || !(checked(e) || planned(e)),
     );
   }
-  private set(id: string, state: Entry["state"], refusal?: Refusal) {
-    if (state === "saved") this.outdated(this.entries.find((e) => e.id === id));
+  private set(id: string, state: Entry["state"], refusal?: Refusal, at = 0) {
+    // It wasn't saved, and the owner didn't want it any more.
+    if (state === "refused" && this.undoing(id)) return this.unsent(id);
+    if (state === "saved") {
+      this.outdated(this.entries.find((e) => e.id === id));
+      // The bar keeps the last answer, with Undo, until the owner gives another (B166).
+      this.entries = this.entries.filter((e) => e.state !== "saved" || e.id === id);
+    }
     this.entries = this.entries.map((e) => {
       if (e.id !== id) return e;
       if (state === "saved") {
         this.written.add(e.id);
+        const saved = { projectId: e.projectId, at };
         for (const request of settles(e)) {
-          this.done.add(request);
+          this.done.set(request, saved);
           if (e.action.type === "verify") this.whole.add(request);
+          else this.whole.delete(request);
         }
       }
-      const { refusal: _before, ...rest } = e;
-      return { ...rest, state, ...(refusal ? { refusal } : {}) };
+      const { refusal: _before, quiet, ...rest } = e;
+      return {
+        ...{ ...rest, state },
+        ...(refusal ? { refusal } : {}),
+        // Not being saved is news, whatever came after it.
+        ...(quiet && state !== "refused" ? { quiet } : {}),
+      };
     });
     this.effects.changed();
+    if (state === "saved" && this.entries.some((e) => e.id === id && e.quiet)) this.remove(id);
+  }
+  private undoing(id: string) {
+    return !!this.entries.find((e) => e.id === id)?.undoing;
   }
   private dispatch(id: string, anyway = false) {
     if (this.entries.find((e) => e.id === id)?.state === "waiting") clearTimeout(this.timer);
@@ -572,15 +633,18 @@ export class Outbox {
     let entry = found;
     /** Settles an answer whose request is not open any more. False while it is. */
     const settled = () => {
-      const now = standing(this.effects.project(entry.projectId), entry);
+      const p = this.effects.project(entry.projectId);
+      const now = standing(p, entry);
       if (now === "open") return false;
-      if (now === "mine") this.set(id, "saved");
+      if (now === "mine") this.set(id, "saved", undefined, p?.revision);
       else this.set(id, "refused", { reason: now });
       return true;
     };
     for (let left = tries; left > 0; left--) {
       const p = this.effects.project(entry.projectId);
       if (settled() || !p) return;
+      // Nothing of it is written so far.
+      if (this.undoing(id)) return this.unsent(id);
       const problem = reportedFirst(p, entry);
       if (problem) {
         this.set(id, "refused", { reason: "reported", why: problem });
@@ -601,7 +665,7 @@ export class Outbox {
       }
       if (result.ok) {
         this.effects.saved(result.project);
-        this.set(id, "saved");
+        this.set(id, "saved", undefined, result.project.revision);
         return;
       }
       // Nobody approves past a question, nor past not knowing whether there is one (B150).
@@ -674,56 +738,45 @@ export function answerWords(e: Entry, p: Project | undefined, names?: Names): Wo
   const key = p ? answered(p, e) : "This issue";
   const r = p && requests(p).get(e.request);
   const a = e.action;
-  if (e.state === "sending") return { text: "Saving your answer…", retry: false };
+  if (e.undoing) return { text: "Taking it back…", retry: false };
   // A dismissed one is told as any question is.
   const spot = !!r && isSpot(r);
   const plan = p && r && isPlan(r) && a.type === "answer" && e.given === "answered" && { p, r };
-  if (e.state === "waiting") {
-    const chosen = chosenBy(a, r);
-    const said = {
-      answered: plan
-        ? planSaid(plan.p, plan.r, a.choice)
-        : chosen
-          ? `You chose ${quoted(chosen)}.`
-          : "You answered the question.",
-      dismissed: "You dismissed the question.",
-      passed: spot ? `You said ${key} looks good.` : `You approved ${key}.`,
-      failed: onlyBug(a)
-        ? `${p ? are(needsOf(p, a, false), "isn't", "aren't") : "This isn't"} met.`
-        : `You sent back ${key}.`,
-    }[e.given];
-    return { text: `${said} Hub saves this in ${undoMs / 1000} seconds.`, retry: false };
-  }
+  /** What they decided, in the same words from the first moment on, and on what it was about (B166). */
+  const said = saidWords(e, p, r, key);
+  if (e.state === "waiting" || e.state === "sending")
+    return {
+      text: `${said} ${e.state === "waiting" ? `Hub saves this in ${undoMs / 1000} seconds.` : "Saving your answer…"}`,
+      retry: false,
+    };
   if (e.state === "saved") {
     if (a.type === "answer") {
       if (e.given === "dismissed")
-        return {
-          text: `You dismissed the question. ${r?.by.agent ?? "The agent"} will see that.`,
-          retry: false,
-        };
-      if (plan) return { text: planSaved(plan.p, plan.r, a.choice, names), retry: false };
+        return { text: `${said} ${r?.by.agent ?? "The agent"} will see that.`, retry: false };
+      if (plan)
+        return { text: `${said} ${planSaved(plan.p, plan.r, a.choice, names)}`, retry: false };
       return {
-        text: "Your answer is saved. You can read it again in Docs.",
+        text: a.decision ? `${said} You can read it again in Docs.` : said,
         ...(a.decision ? { open: { doc: a.decision.id, label: "Read it" } } : {}),
         retry: false,
       };
     }
-    if (a.type === "verify") return wholeWords(a, e, p);
+    if (a.type === "verify") return wholeWords(a, e, p, said);
     if (a.type === "return") {
       const to = items?.get(e.on)?.worker?.name;
       const bug = a.bug && keys?.get(a.bug.id);
       return {
-        text: `${key} ${backWith(to)}${bug ? `, with bug ${bug}` : ""}.`,
+        text: `${said} It's ${backWith(to)}${bug ? `, with bug ${bug}` : ""}.`,
         ...(a.bug ? { open: { item: a.bug.id, label: "Open the bug" } } : {}),
         retry: false,
       };
     }
     // Work an agent closed was closed already, and the owner has looked at it now (B63).
-    const how = spot ? "looks good to you. It stays closed." : "is approved and closed.";
+    const how = spot ? "It stays closed." : "It's closed now.";
     // Closed by itself, the last piece leaves its requirement for the owner to check (B63).
     const last = p && r && !spot ? acceptedLast(p, e.on) : undefined;
     return {
-      text: [`${key} ${how}`, ...(last?.text ?? []), ...besides(e)].join(" "),
+      text: [said, how, ...(last?.text ?? []), ...besides(e)].join(" "),
       ...(last ? { open: last.open } : {}),
       retry: false,
     };
@@ -733,6 +786,24 @@ export function answerWords(e: Entry, p: Project | undefined, names?: Names): Wo
   return e.edited && rest.retry
     ? { ...rest, text: `${text} You changed your answer since, so send it again.`, retry: false }
     : { text, ...rest };
+}
+/** What the owner decided, and on what: "You approved OS-5." */
+function saidWords(e: Entry, p: Project | undefined, r: Request | undefined, key: string): string {
+  const { action: a } = e;
+  if (a.type === "answer") {
+    if (p && r && isPlan(r) && e.given === "answered") return planSaid(p, r, a.choice);
+    const what = r ? askedWords(r, key) : "the question";
+    const chosen = chosenBy(a, r);
+    if (e.given === "dismissed") return `You dismissed ${what}.`;
+    return `You answered ${what}${chosen ? ` with ${quoted(chosen, 60)}` : ""}.`;
+  }
+  if (a.type === "verify") {
+    const one = answeredOn(p, a, e.given === "passed").length < 2;
+    const met = { passed: one ? "it's" : "they're", failed: one ? "it isn't" : "they aren't" };
+    return `You checked ${key}, and ${met[e.given === "passed" ? "passed" : "failed"]} met.`;
+  }
+  if (a.type === "return") return `You sent ${key} back.`;
+  return r && isSpot(r) ? `You said ${key} looks good.` : `You approved ${key}.`;
 }
 /** What a Pass did besides: follow-ups it added, and bugs it closed or found closed. */
 function besides(e: Entry): string[] {
@@ -757,17 +828,20 @@ function needsOf(p: Project, a: Whole, met: boolean) {
       return view ? needName(p, view) : "This requirement";
     });
 }
-/** Work that was sent back, after its name. */
-const backWith = (to: string | undefined) =>
-  to ? `is back with ${to}` : "is back to be worked on";
+/** Where work is that was sent back, after "It's". */
+const backWith = (to: string | undefined) => (to ? `back with ${to}` : "back to be worked on");
 /** What an answer is about: its item, or its requirements, of those only the ones that failed when any did. */
 const answered = (p: Project, e: Entry) =>
-  e.action.type === "verify" ? listed(needsOf(p, e.action, e.given === "passed")) : nameOf(p, e.on);
+  e.action.type === "verify"
+    ? listed(answeredOn(p, e.action, e.given === "passed"))
+    : nameOf(p, e.on);
+const answeredOn = (p: Project | undefined, a: Whole, met: boolean) =>
+  p ? needsOf(p, a, met) : [];
 const are = (names: string[], one: string, many: string) =>
   `${listed(names)} ${names.length === 1 ? one : many}`;
 /** What a check of whole requirements did, once it is saved (B62). */
-function wholeWords(a: Whole, e: Entry, p: Project | undefined): Words {
-  if (!p) return { text: "Your answer is saved.", retry: false };
+function wholeWords(a: Whole, e: Entry, p: Project | undefined, said: string): Words {
+  if (!p) return { text: said, retry: false };
   const known = requests(p);
   const { items } = workspace(p);
   const goes = new Set(a.back ?? []);
@@ -775,17 +849,13 @@ function wholeWords(a: Whole, e: Entry, p: Project | undefined): Words {
     a.requests.filter((id) => goes.has(id) === back).flatMap((id) => known.get(id)?.on ?? []);
   const closed = work(false).map((id) => nameOf(p, id));
   const shut = closed.length ? [`${are(closed, "is", "are")} closed.`] : [];
-  if (e.given === "passed")
-    return {
-      text: [`${are(needsOf(p, a, true), "is", "are")} met.`, ...shut, ...besides(e)].join(" "),
-      retry: false,
-    };
+  if (e.given === "passed") return { text: [said, ...shut, ...besides(e)].join(" "), retry: false };
   const back = work(true);
   const to = back.length === 1 ? items.get(back[0] ?? "")?.worker?.name : undefined;
   const bug = a.bug && nameOf(p, a.bug.id);
   const returned = are(
     back.map((id) => nameOf(p, id)),
-    backWith(to),
+    `is ${backWith(to)}`,
     "are back to be worked on",
   );
   // One that is met with open work left, such as a piece it shares that goes back, is asked again with that.
@@ -796,7 +866,7 @@ function wholeWords(a: Whole, e: Entry, p: Project | undefined): Words {
   });
   return {
     text: [
-      `${are(needsOf(p, a, false), "isn't", "aren't")} met.`,
+      said,
       ...(back.length
         ? [`${returned}${bug ? `, with bug ${bug}` : ""}.`]
         : bug
@@ -939,7 +1009,7 @@ function refusedWords(
     return {
       text: why
         ? `${why} Your answer is still here.`
-        : "Hub can't tell whether your answer was saved. It's still here, so try again.",
+        : `Hub couldn't confirm that your ${approves(e, r) ? "approval" : "answer"} was saved. It's still here, so try again.`,
       ...again,
     };
   if (reason === "limited")
@@ -951,6 +1021,10 @@ function refusedWords(
   return stuck ? { text: `${said} Open it and answer again.`, ...anew } : { text: said, ...again };
 }
 
+/** Whether it was a yes, so that it goes by that name. */
+const approves = (e: Entry, r: Request | undefined) =>
+  (e.given === "passed" && !(r && isSpot(r))) ||
+  (!!r && isPlan(r) && e.action.type === "answer" && e.action.choice === planChoice.go);
 /** Whether it settles what waits for a coordinator: the owner accepts or returns that, and gives no check (B63). */
 const took = (r: Request | undefined) => !!r && forCoordinator(r);
 /** An answer that a requirement isn't met and that sends no work back, so it only files a bug (B62). */

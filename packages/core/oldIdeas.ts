@@ -90,7 +90,7 @@ export const untouchedWords = (touched: string, now: number, left = 0) =>
   }`;
 /** What is said once one was kept. */
 export const keptOn = (name: string) =>
-  `Kept ${name} for later. Hub brings it up again in a month.`;
+  `You kept ${name} for later. Hub brings it up again in a month.`;
 /** Where these are, in a few words: "Synth and Radio", or "4 projects". */
 export function whereWords(ideas: readonly IdeaCard[]) {
   const titles = new Map(

@@ -20,6 +20,7 @@ import { groomAction } from "../contracts/groom";
 import { defaults, type ProjectStatus } from "../contracts/preferences";
 import { hiddenText, type Image, inert, requestLimits } from "../contracts/requests";
 import type { DocumentEntry, Item, ReviewSetting, WorkInput } from "../contracts/work";
+import { asWritten } from "./activity";
 import { type Alert, alertsFor, alertsOf, firstAlerts, isFor } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
@@ -46,10 +47,19 @@ import {
   type Thread,
   wholeDiscussion,
 } from "./discussionTools";
-import { cursorAt, type FeedEvent, feedEvents, feedNow, type ItemEvent, placeOf } from "./feed";
+import {
+  cursorAt,
+  dealtStill,
+  type FeedEvent,
+  feedEvents,
+  feedNow,
+  type ItemEvent,
+  placeOf,
+} from "./feed";
 import { mayRead } from "./grantReads";
 import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
+import { type HeardBack, hearsBack, takenBackIn } from "./hearsBack";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
 import { author, brief, Conflict, DiskFull, list } from "./index";
 import { onlyNamed } from "./issueTalk";
@@ -101,6 +111,7 @@ import {
   triageReply,
   wholeEntry,
 } from "./triageTools";
+import { undoSays } from "./undoNews";
 import { whoChecks } from "./whoChecks";
 import {
   blockedBy,
@@ -166,17 +177,23 @@ export interface Owner extends DiscussionShelf {
    * always (B163).
    */
   upSince?(): number;
+  /**
+   * What the sessions of the access that asks were told of answers the owner took back, or null
+   * when it isn't the agent that asks (B166).
+   */
+  heardBack?: HeardBack | null;
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
   all?(): unknown[];
   /** Who has dealt with which events of a project's feed (PH-7). */
   acknowledgements?(projectId: string): Acknowledgement[];
-  /** Records one, or gives the one this agent already has for the event. */
+  /** Records one, or gives the one this agent already has for the event, unless this one is `anew`. */
   acknowledge?(
     input: { requestId: string; projectId: string; event: number },
     client: string,
     agent: string,
+    anew?: boolean,
   ): Acknowledgement;
   /** The same for alerts, which are named and not numbered (PH-8). */
   alertAcknowledgements?(projectId: string): AlertAcknowledgement[];
@@ -856,6 +873,19 @@ function feedRow(
   acknowledged: Acknowledgement[],
   delivery: Delivery,
 ) {
+  if (e.type === "undo") {
+    const need = requirements(p).get(e.about);
+    return {
+      ...{ event: e.event, at: e.at, by: e.by, kind: e.kind, type: e.type, id: e.about },
+      key: need ? requirementKey(p, need) : formatKey(p.key, numbers.get(e.about), e.about),
+      title: need?.record.title ?? items.get(e.about)?.title ?? null,
+      // Which event is gone with it, and what holds now (B166).
+      undid: e.work.answer,
+      says: undoSays(p, p.history[e.event - 1] as Project["history"][number]),
+      ...{ to: e.to, state: e.state },
+      ...dealtWith(acknowledged),
+    };
+  }
   if (e.type !== "requirement") return itemRow(p, e, items, numbers, acknowledged, delivery);
   // About what the product must do, not about one piece of work (B62).
   const { act, requirement, note, check } = e.work;
@@ -1042,8 +1072,9 @@ export function historySince(p: Project, since: number, limit = 50) {
   const page = after.slice(0, limit);
   const numbers = itemNumbers(p);
   return {
-    history: page.map((e) => {
-      const work = e.work;
+    history: page.map((one) => {
+      const e = asWritten(one);
+      const { work } = e;
       const item = work && "item" in work ? work.item : undefined;
       const note = work && "note" in work ? work.note : undefined;
       // Which requirement changed and how, so an agent sees whether what it builds has (B62).
@@ -1055,6 +1086,9 @@ export function historySince(p: Project, since: number, limit = 50) {
         by: author(e),
         ...(e.session ? { session: e.session } : {}),
         type: work?.type ?? (e.location ? "location" : e.launch ? "launch" : "project"),
+        // The revision at which the owner took this back, and what that changed (B166).
+        ...(one.undone ? { undoneBy: one.undone.by } : {}),
+        ...(work?.type === "undo" ? { undid: work.answer, says: undoSays(p, e) } : {}),
         ...(item
           ? {
               id: item.id,
@@ -1114,10 +1148,34 @@ function saidOnce<T extends object>(client: string, requestId: string, said: () 
   return now;
 }
 /**
+ * Answer one call by a grant, and say beside that what the owner took back since that session
+ * last read the project (B166).
+ */
+export function dispatch(db: Owner, grant: Grant, input: unknown, ...rest: Found) {
+  const reply = answerTo(db, grant, input, ...rest);
+  const { data: call } = envelope.safeParse(input);
+  if (!call) return reply;
+  const { operation, requestId } = call;
+  const { projectId, client } = grant;
+  const all = operation === "queue" || operation === "next";
+  const read: (Project | undefined)[] = projectId
+    ? [db.get(projectId)]
+    : all
+      ? list({ all: () => db.all?.() ?? [] }).projects
+      : [];
+  // The feed says it already where the event itself is there.
+  const events = "events" in reply ? (reply.events as { type: string; event: number }[]) : [];
+  const shows = new Set(events.flatMap(({ type, event }) => (type === "undo" ? [event] : [])));
+  const says = read.flatMap((p) => (p ? hearsBack(client, p, requestId, db.heardBack, shows) : []));
+  Object.assign(reply, takenBackIn(says));
+  return reply;
+}
+type Found = [pictures?: Pictures, reach?: Reach, commits?: CommitsResult | "failed"];
+/**
  * Answer one call by a grant. `pictures` is what Hub found for it on the disk,
  * when `picturesFor` says it needs that (B61). Without it, images are refused.
  */
-export function dispatch(
+function answerTo(
   db: Owner,
   grant: Grant,
   input: unknown,
@@ -1756,7 +1814,7 @@ export function dispatch(
       const dealt = new Map<number, Acknowledgement[]>();
       for (const a of db.acknowledgements?.(projectId) ?? [])
         dealt.set(a.event, [...(dealt.get(a.event) ?? []), a]);
-      const by = (e: FeedEvent) => dealt.get(e.event) ?? [];
+      const by = (e: FeedEvent) => dealtStill(p, e, dealt.get(e.event) ?? []);
       const now = new Date();
       const standard = standards(now.getTime());
       const reads = grant.full ? { agent: creator.name, client } : undefined;
@@ -2029,7 +2087,17 @@ export function dispatch(
       }
       const e = p && feedEvents(p).find((one) => one.event === event && one.about === id);
       if (!p || !e || !db.acknowledge) return fail("unavailable");
-      const { agent, at } = db.acknowledge({ requestId, projectId, event }, client, creator.name);
+      const had = (db.acknowledgements?.(projectId) ?? []).filter(
+        (a) => a.event === event && a.agent === creator.name,
+      );
+      // Its record is from before an answer was taken back, and the event has waited again since.
+      const anew = had.length > 0 && !dealtStill(p, e, had).length;
+      const { agent, at } = db.acknowledge(
+        { requestId, projectId, event },
+        client,
+        creator.name,
+        anew,
+      );
       const view = e.type === "requirement" ? requirements(p).get(id) : undefined;
       return {
         ok: true,

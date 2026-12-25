@@ -15,6 +15,7 @@ import type { WorkInput } from "../../packages/contracts/work";
 import {
   type ContextLists,
   contextPages,
+  noteIn,
   noteTarget,
   noteWork,
   syncedService,
@@ -23,6 +24,7 @@ import { folderKey } from "../../packages/core/keys";
 import { localDay } from "../../packages/core/work";
 import {
   type Manifest,
+  moveBack,
   moveToDone,
   noteStamp,
   readNotes,
@@ -33,6 +35,20 @@ const manifestFile = z.strictObject({
   folder: z.string(),
   files: z.record(z.string(), z.string()),
 });
+/** Notes the owner made something of, so that Undo brings the file back after a restart too (B166). */
+const answeredFile = z
+  .strictObject({
+    id: z.string(),
+    projectId: z.string(),
+    from: z.string(),
+    to: z.string(),
+    stamp: z.string(),
+    event: z.int().positive(),
+    // The time of that entry: another one can have its number once a backup was restored.
+    at: z.string(),
+  })
+  .array();
+const answeredMost = 200;
 function read<T>(file: string, schema: z.ZodType<T>, fallback: T): T {
   try {
     return existsSync(file) ? schema.parse(JSON.parse(readFileSync(file, "utf8"))) : fallback;
@@ -60,9 +76,9 @@ export type ContextOptions = {
   pick?(): Promise<string | null>;
   /**
    * Record an accepted note as the owner, through the ordinary work commands
-   * with a revision check. Throws when the catalog refuses it.
+   * with a revision check. Throws when the catalog refuses it, and gives the entry it made.
    */
-  record?(projectId: string, action: WorkInput): void;
+  record?(projectId: string, action: WorkInput): { event: number; at: string };
   readOnly?: boolean;
   now?: () => Date;
   everyMs?: number;
@@ -95,6 +111,23 @@ export function contextFolder(o: ContextOptions) {
   let notesTimer: NodeJS.Timeout | undefined;
   /** Notes waiting in the inbox, by ID, with where and what they were when read. */
   const drops = new Map<string, DroppedNote & { path: string; stamp: string }>();
+  /** What the owner answered, for Undo: where its file is, and what it was recorded as. */
+  const answeredPath = join(o.profile, "context-answered-v1.json");
+  const answered = new Map<
+    string,
+    { projectId: string; from: string; to: string; stamp: string; event?: number; at?: string }
+  >((o.readOnly ? [] : read(answeredPath, answeredFile, [])).map(({ id, ...one }) => [id, one]));
+  /** One that was only dismissed has its Undo in the bar, which is gone after a restart anyway. */
+  function keepAnswered() {
+    const kept = [...answered].flatMap(([id, { event, at, ...one }]) =>
+      event === undefined || at === undefined ? [] : [{ id, ...one, event, at }],
+    );
+    try {
+      save(answeredPath, kept.slice(-answeredMost));
+    } catch {
+      // Then Undo still puts the issue away, and only the file stays in done/ after a restart.
+    }
+  }
   let skipped: { projectId: string; path: string }[] = [];
   /**
    * What is still in Hub of these. A project can go out of it between two looks at the disk, also
@@ -164,31 +197,53 @@ export function contextFolder(o: ContextOptions) {
     for (const id of drops.keys()) if (!seen.has(id)) drops.delete(id);
     skipped = left.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
-  async function handle(id: string, accept: boolean): Promise<ContextResult["outcome"]> {
+  type Handled = Pick<ContextResult, "outcome" | "event">;
+  async function handle(id: string, accept: boolean): Promise<Handled> {
     const drop = drops.get(id);
-    if (!drop) return "gone";
+    const gone: Handled = { outcome: "gone" };
+    if (!drop) return gone;
     // The file must still be the one the owner read.
     if ((await noteStamp(drop.path)) !== drop.stamp) {
       drops.delete(id);
-      return "gone";
+      return gone;
     }
-    if (!here([drop]).length) return "gone";
+    if (!here([drop]).length) return gone;
+    let recorded: { event: number; at: string } | undefined;
     if (accept) {
-      if (!o.record) return "failed";
+      if (!o.record) return { outcome: "failed" };
       try {
-        o.record(drop.projectId, noteWork(drop, drop.itemId));
+        recorded = o.record(drop.projectId, noteWork(drop, drop.itemId));
       } catch {
-        return "failed";
+        return { outcome: "failed" };
       }
     }
     drops.delete(id);
     try {
-      await moveToDone(drop.path, id.slice(0, 8));
+      const to = await moveToDone(drop.path, id.slice(0, 8));
+      const { projectId, path: from, stamp } = drop;
+      answered.set(id, { projectId, from, to, stamp, ...recorded });
+      if (accept) keepAnswered();
     } catch {
       // Recorded but not moved: it stays out of the inbox until its file changes.
       problem = "Hub couldn't move a note you've answered to done/. Move it there yourself.";
     }
-    return accept ? "accepted" : "dismissed";
+    return {
+      outcome: accept ? "accepted" : "dismissed",
+      ...(recorded ? { event: recorded.event } : {}),
+    };
+  }
+  /** Puts the file of an answered note back where it was, so that the next look finds it again. */
+  async function back(id: string): Promise<Handled> {
+    const one = answered.get(id);
+    answered.delete(id);
+    if (one?.event !== undefined) keepAnswered();
+    try {
+      if (one && (await noteStamp(one.to)) === one.stamp && (await moveBack(one.to, one.from))) {
+        await scan();
+        return { outcome: "back" };
+      }
+    } catch {}
+    return { outcome: "gone" };
   }
 
   async function write(force: boolean) {
@@ -253,6 +308,23 @@ export function contextFolder(o: ContextOptions) {
     sync,
     scan,
     state,
+    /**
+     * The owner took back an answer, in any window. Was that a note, its file goes back, so that it
+     * waits in the Inbox again. It says whether it does, and nothing of any other answer.
+     */
+    async undone(projectId: string, event: number): Promise<"back" | "left" | undefined> {
+      const p = o.projects().find((one) => one.id === projectId);
+      const entry = p?.history.find(({ revision }) => revision === event);
+      const isIt = entry && noteIn(entry);
+      if (!isIt) return undefined;
+      for (const [id, one] of answered)
+        if (one.projectId === projectId && one.event === event && one.at === entry.at)
+          await back(id);
+      // Another note can have its name by now, and then the file stays in done/.
+      return [...drops.values()].some((d) => d.projectId === projectId && isIt(d))
+        ? "back"
+        : "left";
+    },
     async request(input: unknown): Promise<ContextResult> {
       const parsed = contextRequest.safeParse(input);
       if (!parsed.success) throw Error("Invalid request");
@@ -273,8 +345,14 @@ export function contextFolder(o: ContextOptions) {
         return { state: state() };
       }
       if (cmd.type === "accept" || cmd.type === "dismiss") {
-        const outcome = await handle(cmd.id, cmd.type === "accept");
-        return { state: state(), outcome };
+        const handled = await handle(cmd.id, cmd.type === "accept");
+        return { state: state(), ...handled };
+      }
+      if (cmd.type === "back") {
+        // One that was recorded goes back with its entry, or it would count twice.
+        const taken = answered.get(cmd.id)?.event === undefined;
+        const handled: Handled = taken ? await back(cmd.id) : { outcome: "gone" };
+        return { state: state(), ...handled };
       }
       if (cmd.type === "exclude") {
         const rest = settings.excluded.filter((id) => id !== cmd.projectId);

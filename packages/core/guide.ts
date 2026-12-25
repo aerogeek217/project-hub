@@ -23,6 +23,7 @@ export const tools = `- \`list\` finds work by \`stage\`, by \`epic\`, by \`who\
 - \`discuss\` asks another agent or the owner something, answers, or passes on news. If it is about one issue, write it on that issue.
 - \`queue\` gives under \`asked\` what waits for you there. \`discussions\` finds and reads all of it: look with \`waiting: true\` when you start.
 - The owner can share one discussion with another project, if you ask them. Write nothing there that is only for yours.
+- \`takenBack\` in a reply is an answer that the owner took back. Go on as if it had never been given.
 - Hub never wakes you: look again yourself.`;
 
 export const ownerSees = `## What the owner sees

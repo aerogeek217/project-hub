@@ -1627,7 +1627,7 @@ test("a v22 catalog opens at the current schema with nothing converted (B60)", a
     // Only the version moved. The v22 catalog was saved first.
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(41);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(42);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -1651,7 +1651,7 @@ test("a backup with answered requests restores and inspects clean (B60)", async 
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 41 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 42 });
     // Restoring inspects the copy: its schema, integrity and every artifact it names.
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
