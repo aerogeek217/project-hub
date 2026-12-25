@@ -512,6 +512,69 @@ test("of many Undos at once an agent hears ten, and the rest with its next calls
   );
 });
 
+test("a call that is sent again gets what it got the first time, and the next one has the rest", async () => {
+  const b = await bench();
+  const ids = Array.from({ length: 14 }, (_, i) => b.issue(`Issue ${i + 1}`));
+  const drop = (id: string) => {
+    b.write(b.p, { type: "dismiss", id });
+    return b.get(b.p).revision;
+  };
+  const events = ids.slice(0, 13).map(drop);
+  b.ask(b.p, "Builder/one", "queue");
+  const undo = (event: number | undefined) => b.write(b.p, { type: "undo", event });
+  events.slice(0, 12).forEach(undo);
+  const requestId = uuid();
+  const call = () => b.ask(b.p, "Builder/one", "queue", {}, { requestId }).takenBack;
+  const first = call();
+  expect(first).toHaveLength(11);
+  // Its reply was lost, and the owner went on: one more is taken back, and another decided.
+  undo(events[12]);
+  const last = drop(ids[13] ?? "");
+  expect(call()).toEqual(first);
+  // That reply showed what they had decided, so the agent hears of the Undo of it as well.
+  undo(last);
+  expect(call()).toEqual(first);
+  expect(b.ask(b.p, "Builder/one", "queue").takenBack).toEqual(
+    [11, 12, 13, 14].map((n) => expect.stringContaining(` DE-${n},`)),
+  );
+  expect(b.ask(b.p, "Builder/one", "queue")).not.toHaveProperty("takenBack");
+});
+
+test("a session that only read hears the rest after Hub was started again, whoever asks first", async () => {
+  const profile = mkdtempSync(join(tmpdir(), "undo-rest-"));
+  onTestFinished(() => rmSync(profile, { recursive: true, force: true }));
+  const b = await bench();
+  const ids = Array.from({ length: 25 }, (_, i) => b.issue(`Issue ${i + 1}`));
+  const app = rememberedApps(profile).add("Planner");
+  const info = { id: app.id, name: "Planner", started: Date.now(), grantFile: "planner" };
+  let run = await started(b, profile);
+  const ask = async (session: string) => {
+    run.given.set(info, 0);
+    const call = { schemaVersion: 1, requestId: uuid(), operation: "queue", session };
+    const reply = await run.hub.answer(info, { ...call, payload: { projectId: b.p } }, () => {});
+    return ((reply.takenBack ?? []) as string[]).map(
+      (says) => /DE-(\d+),|(\d+) more/.exec(says)?.[0],
+    );
+  };
+  const about = (from: number, to: number) =>
+    ids.slice(from, to).map((_, i) => `DE-${from + i + 1},`);
+  const events = ids.map((id) => {
+    b.write(b.p, { type: "dismiss", id });
+    return b.get(b.p).revision;
+  });
+  for (const session of ["s1", "s2"]) expect(await ask(session)).toEqual([]);
+  for (const event of events) b.write(b.p, { type: "undo", event });
+  expect(await ask("s1")).toEqual([...about(0, 10), "15 more"]);
+  run = await started(b, profile);
+  // Of the first ten only the other one was told, and nothing shows that this one was here.
+  expect(await ask("s2")).toEqual([...about(10, 20), "5 more"]);
+  expect(await ask("s1")).toEqual([...about(10, 20), "5 more"]);
+  for (const session of ["s2", "s1"]) {
+    expect(await ask(session)).toEqual(about(20, 25));
+    expect(await ask(session)).toEqual([]);
+  }
+});
+
 test.each(["queue", "project", "project since", "desktop"])(
   "what the runner looks at with %s leaves an agent what it has to hear",
   async (how) => {

@@ -54,12 +54,16 @@ export const saidLately = (all: readonly SaidBack[], now: number) =>
 /**
  * What a session hears that Hub hasn't heard from since it was started. Nobody knows what it has
  * read, so it goes by the undo: one of the last days, since the access was given, that nobody with
- * this access was told of, or only another session while this one was at work here already.
+ * this access was told of, or only another session while this one was here already. It was once it
+ * had written here, or been told of an undo.
  */
 function undoneLately(p: Project, session: string, heard: HeardBack, now: number): Entry[] {
   const from = Math.max(heard.since, now - tellFor);
-  const said = new Set(heard.said().flatMap((one) => (one.project === p.id ? [one.event] : [])));
-  const here = session ? p.history.find((e) => e.session === session)?.revision : undefined;
+  const all = heard.said().filter(({ project }) => project === p.id);
+  const said = new Set(all.map(({ event }) => event));
+  const mine = new Set(all.flatMap((one) => (one.session === session ? [one.event] : [])));
+  const was = (e: Entry) => e.session === session || mine.has(cursorOf(e));
+  const here = session ? p.history.find(was)?.revision : undefined;
   return undosFor(
     p,
     ({ at }) => Date.parse(at) < from,
@@ -81,8 +85,9 @@ const heardHere = (access: string): HeardBack => ({
 });
 /**
  * What the owner took back of what a session has read in a project, in a sentence each. It hears
- * that with whatever it asks or writes next, once, or again where the same call is sent again
- * (B166). Of many it hears the oldest first, and that there are more, which the next replies have.
+ * that with whatever it asks or writes next, once (B166). The same call sent again gets what it got
+ * the first time, and what was undone since waits for the next one. Of many it hears the oldest
+ * first, and that there are more, which the next replies have.
  *
  * What a session has read is what Hub replied to it, whatever revision a write of its own names.
  * When Hub hasn't heard from it since it was started, it goes by what this access was told of the
@@ -99,13 +104,18 @@ export function hearsBack(
   if (heard === null) return [];
   const key = `${client} ${p.id}`;
   const had = readTo.get(key);
-  const again = had?.requestId === requestId ? had : undefined;
+  if (had?.requestId === requestId) {
+    const since = undoneSince(p, Math.min(had.at, p.revision));
+    const waits = since.filter(({ revision }) => !shows.has(revision)).map(cursorOf);
+    readTo.set(key, { ...had, at: p.revision, rest: [...had.rest, ...waits] });
+    return had.says;
+  }
   const session = holderSession(client) ?? "";
   const kept = heard ?? heardHere(grantOf(client));
   const now = Date.now();
   const mine = kept.said().filter((one) => one.project === p.id && one.session === session);
   const said = new Set(mine.map(({ event }) => event));
-  const left = new Set(again ? [] : had?.rest);
+  const left = new Set(had?.rest);
   const waited = (entry: Entry) => left.has(cursorOf(entry));
   const found = [
     ...(left.size ? undosFor(p, () => false, waited) : []),
@@ -119,9 +129,8 @@ export function hearsBack(
     const about = { project: p.id, session, at: now };
     kept.keep([...kept.said(), ...tells.map((one) => ({ ...about, event: cursorOf(one) }))]);
   }
-  const rest = [...(again?.rest ?? []), ...[...later].map(cursorOf)];
+  const rest = [...later].map(cursorOf);
   const says = [
-    ...(again?.says ?? []),
     ...news.slice(0, told).flatMap((entry) => undoHeard(p, entry) ?? []),
     ...(later.size ? [moreBack(p, rest.length)] : []),
   ];
