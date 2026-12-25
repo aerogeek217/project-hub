@@ -141,10 +141,11 @@ test("the owner marks a document as a message, and one takes the place of anothe
   await row(page, /^Knots we tie/).click();
   await expect(choice).toHaveValue("");
 
-  // From a restored backup nothing of it counts before the owner has confirmed it.
+  // From a restored backup nothing of it counts before the owner has confirmed it. Hub starts anew then.
   d.restored();
-  await hears(page);
-  await row(page, running).click();
+  await page.reload();
+  await ready(page);
+  await howAgentsWork(page, running);
   await expect(message(page, "a worker")).toContainText("Take the next piece of work");
   await expect(from(page).nth(1)).toContainText("because Paint came with a restored backup");
   await row(page, /^Confirm your rules/).click();

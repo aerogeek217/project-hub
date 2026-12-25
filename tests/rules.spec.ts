@@ -298,9 +298,10 @@ test("a suggestion is answered in the Inbox, and Edit leads to the editor of the
   await detail.getByRole("button", { name: "Keep the old text" }).click();
   await expect(inbox.getByRole("button", { name: /Builder suggests/ })).toHaveCount(0);
   expect(d.ruleEntries.at(-1)).toMatchObject({ type: "answer", outcome: "kept" });
-  // Rules from a backup wait there as well, and lead to the page.
+  // Rules from a backup wait there as well, and lead to the page. Hub starts anew with one.
   d.restored();
-  await hears(page);
+  await page.reload();
+  await ready(page);
   await inbox.getByRole("button", { name: /Your rules for agents came with/ }).click();
   await expect(detail).toContainText("agents get none of your rules, and they ask before every");
   await shot(page, "inbox-restored");

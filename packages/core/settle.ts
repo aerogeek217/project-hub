@@ -46,8 +46,9 @@ export type Finishing = Extract<
   { type: "edit" | "review" | "close" | "verify" | "answer" }
 >;
 /**
- * The work that a write finishes or approves, with the steps that would be left behind in it. A
- * question to the owner about any of it comes first, however they finish it.
+ * The work that a write finishes or approves. A question to the owner about any of it comes first.
+ * Setting work to Done is about the steps left in it too. Approving is about the work that was
+ * handed in, and goes through while a step in it asks something.
  */
 export function finishes(p: Project, action: WorkInput): string[] {
   const { items } = workspace(p);
@@ -192,6 +193,12 @@ function stepsOf(p: Project, item: Item): Item[] {
   add(item.id);
   return out;
 }
+/** The first step in some work that waits for the owner or for a check, whoever has it. */
+export const askingStep = (p: Project, item: Item): Unsettled | undefined =>
+  stepsOf(p, item).flatMap((step) => {
+    const why = asksWords(p, step);
+    return why ? [{ id: step.id, why }] : [];
+  })[0];
 /** What under some work isn't settled, but not the work itself. */
 export const unsettledSteps = (p: Project, item: Item, now: number, talk?: Talk): Unsettled[] =>
   stepsOf(p, item).flatMap((step) => unsettled(p, step, now, talk) ?? []);

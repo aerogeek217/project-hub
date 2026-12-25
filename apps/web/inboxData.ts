@@ -21,6 +21,7 @@ import { type OwnerRow, ownerRows } from "../../packages/core/attention";
 import { leftWaiting, type OwnersNow, ownersNow } from "../../packages/core/coordinatorPage";
 import { isOver } from "../../packages/core/discussions";
 import { type SessionHold, sessionRows } from "../../packages/core/harness";
+import { putTo } from "../../packages/core/issueTalk";
 import { moving, needsYou } from "../../packages/core/now";
 import { type KeptHere, oldIdeas } from "../../packages/core/oldIdeas";
 import { ideasOf } from "../../packages/core/picture";
@@ -151,14 +152,14 @@ export function useDiscussionsWaiting(
   return [waiting, useCallback(() => void catchUp.current?.look(), [])] as const;
 }
 /**
- * Whom an open question on an issue is for changes with who has that issue, and nobody writes a
+ * Whom an open question on an issue is for can change with who has that issue, and nobody writes a
  * message then (B150). So what waits is read again when that is somebody else.
  */
 export function useAskedOf(rows: readonly Topic[], look: () => void) {
   const now = JSON.stringify(
     rows.flatMap(({ id, on, d, waits }) =>
       on && (waits || (d.kind !== "update" && !isOver(d)))
-        ? [[id, on.spot.item.id, on.spot.holder, on.spot.away]]
+        ? [[id, on.spot.item.id, putTo(d, on.spot), on.spot.away]]
         : [],
     ),
   );

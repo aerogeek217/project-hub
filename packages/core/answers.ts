@@ -233,15 +233,17 @@ const plans = (p: Project, e: Entry) => {
   return r && isPlan(r) ? [r.on] : [];
 };
 /**
- * An agent's question with choices about work this says yes to, that came after they said it: they'd
- * approve it unseen (B144). One in the messages is looked for as it is sent (B150).
+ * An agent's question with choices about work this says yes to, or a piece of it, that came after
+ * they said it: they'd approve it unseen (B144). One they had read doesn't hold back a no. One in
+ * the messages is looked for as it is sent (B150).
  */
 const askedFirst = (p: Project, e: Entry) =>
-  e.given === "failed"
-    ? undefined
-    : finishes(p, e.action)
-        .flatMap((on) => openOn(p, on))
-        .find((one) => one.kind === "decide" && !isPlan(one))?.id;
+  finishes(p, e.action)
+    .flatMap((on) => openOn(p, on))
+    .find(
+      (one) =>
+        one.kind === "decide" && !isPlan(one) && (e.given !== "failed" || one.revision > e.since),
+    )?.id;
 
 /**
  * A problem an agent reported on work this answer closes, after the owner gave it, with who it

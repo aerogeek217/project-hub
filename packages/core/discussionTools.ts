@@ -271,8 +271,31 @@ const delivered = (all: MessageDelivery[], place: Place) =>
 const around = 300;
 /** Why it was reopened, which nothing else in the row says. */
 const reasonText = 1500;
+/**
+ * Whose words the title is, where somebody else wrote what the row is about: an agent's line above
+ * the owner's "Thanks." must not read like the owner's (B150). A neutral title is nobody's.
+ */
+function titleBy(
+  t: Thread,
+  by: Voice,
+  reader: Reader,
+  place: Place,
+): { subjectBy?: ReturnType<ReturnType<typeof writer>> } {
+  const { d } = t;
+  if (!d.named && !d.messages.some((m) => m.id === d.id)) return {};
+  const [theirs, its] = [d.by, by].map(writer(t, reader, place));
+  return JSON.stringify(theirs) === JSON.stringify(its) ? {} : { subjectBy: theirs };
+}
 /** A row about an issue names so many linked ones and other projects, and counts the rest (B150). */
 const [rowItems, rowShares, rowTitle] = [3, 2, 60];
+const briefly =
+  (place: Place): Place =>
+  (id) => {
+    const { key, title } = place(id);
+    return { key, title: clip(title, rowTitle) };
+  };
+/** So much of a title is there where it only says which topic something is in. */
+const titleText = 100;
 /**
  * One thing in a discussion that waits on someone, or news for the reader
  * (PH-15). `delivery` is told of what waits on another agent, and `given` is when
@@ -305,10 +328,7 @@ export function noticeRow(
   // A row about an issue has more in it, and stays short whatever that is.
   const few = !!feed && !!spotOf(p, d);
   const most = few ? rowItems : linked.length;
-  const inShort: Place = (id) => {
-    const { key, title } = place(id);
-    return { key, title: few ? clip(title, rowTitle) : title };
-  };
+  const inShort = few ? briefly(place) : place;
   const why = few ? around : reasonText;
   const said = m?.body ?? (n.kind === "outcome" ? r?.text : undefined);
   // The feed is read again and again, so what the reader has had by then isn't said again.
@@ -343,6 +363,7 @@ export function noticeRow(
     ...feed,
     discussion: d.id,
     subject: d.subject,
+    ...titleBy(t, n.by, reader, inShort),
     ...onIssue(p, d),
     link: messageLink(d.id, link),
     ...(m ? { message: { id: m.id, number: m.number } } : {}),
@@ -351,7 +372,7 @@ export function noticeRow(
     to: n.to,
     ...(had ? {} : text),
     ...reopened,
-    ...(also.length ? { also: also.flatMap((one) => alsoIn(t, one, reader, inShort)) } : {}),
+    ...(also.length ? { also: also.map((one) => alsoIn(t, one, reader, inShort)) } : {}),
     ...(linked.length ? { items: linked.slice(0, most).map((i) => itemKey(p, i.id)) } : {}),
     ...(linked.length > most ? { moreItems: linked.length - most } : {}),
     ...(more.delivery ? { delivery: more.delivery } : {}),
@@ -359,19 +380,110 @@ export function noticeRow(
     given: given?.at ?? null,
   };
 }
-/** Another message in such a row, with what it is to the reader where that is more than news. */
-function alsoIn(t: Thread, { kind, message: m }: Notice, reader: Reader, place: Place) {
-  if (!m) return [];
-  const start = startOf(m.body, alsoText);
-  return [
-    {
-      ...{ id: m.id, number: m.number, by: writer(t, reader, place)(m.by), at: m.at },
-      ...(kind === "message" ? {} : { kind }),
-      ...(m.answer && kind !== "answer" ? { answer: true as const } : {}),
-      ...start,
-      ...("cut" in start ? { link: messageLink(t.d.id, m.id) } : {}),
-    },
-  ];
+/** What a piece of news says: a message, how a topic ended, or why it goes on. */
+function wordsIn({ kind, message: m, resolution: r }: Notice, max: number) {
+  if (m) return startOf(m.body, max);
+  if (kind !== "outcome") return startOf(r?.ended?.reason ?? "", max);
+  const { text = "", rationale = "" } = r ?? {};
+  const cut = rationale.length > max ? { cut: true as const } : {};
+  return { ...startOf(text, max), rationale: clip(rationale, max), ...cut };
+}
+/** Something else that is new in such a row, with what it is where that is more than a message. */
+function alsoIn(t: Thread, n: Notice, reader: Reader, place: Place, links = true): object {
+  const { kind, message: m } = n;
+  const words = wordsIn(n, alsoText);
+  return {
+    ...(m ? { id: m.id, number: m.number } : {}),
+    ...{ by: writer(t, reader, place)(n.by), at: n.at },
+    ...(kind === "message" ? {} : { kind }),
+    ...(m?.answer && kind !== "answer" ? { answer: true as const } : {}),
+    ...words,
+    ...(links && m && "cut" in words ? { link: messageLink(t.d.id, m.id) } : {}),
+  };
+}
+/**
+ * What a session hears of one topic with a write (B150): what is new in it, in the order in which it
+ * was written. It says each ID once and leaves out what the reader can work out or do nothing with,
+ * since every report has it. `on` is the issue, where the report is about a step of it, and `unread`
+ * how many messages of the topic the session wasn't given and this row doesn't have.
+ */
+export function saidRow(
+  t: Thread,
+  news: readonly Notice[],
+  reader: Reader,
+  place: Place,
+  o: { on: string | undefined; unread: number },
+): object | undefined {
+  const { d } = t;
+  const [n] = news;
+  if (!n) return undefined;
+  const inShort = briefly(place);
+  const by = writer(t, reader, inShort);
+  const { kind, message: m, to } = n;
+  // The first line stands for a title, and says nothing beside the message it is from.
+  const opens = news.some((x) => x.message?.id === d.id);
+  const title = { subject: clip(d.subject, titleText), ...titleBy(t, n.by, reader, inShort) };
+  const parent = m && m.number > 1 ? d.messages.find((x) => x.id === m.to) : undefined;
+  const last = d.resolutions.at(-1)?.ended;
+  const again = m?.id === d.id && d.kind !== "update" && last?.how === "reopened" ? last : null;
+  const open = sharedWith(d);
+  return {
+    discussion: d.id,
+    ...(o.on ? { on: { key: o.on } } : {}),
+    ...(d.named || !opens ? title : {}),
+    kind,
+    ...(n.state === "waiting" ? { state: n.state } : {}),
+    ...(to && !(to.kind === "Agent" && fold(to.name) === fold(reader.name)) ? { to } : {}),
+    // The first message has the ID of its topic.
+    ...(m && m.id !== d.id ? { message: { id: m.id, number: m.number } } : {}),
+    ...(parent && parent.number > 1 ? { replyTo: { number: parent.number } } : {}),
+    ...{ by: by(n.by), at: n.at },
+    ...(m?.answer && kind !== "answer" ? { answer: true as const } : {}),
+    ...wordsIn(n, feedText),
+    ...(again
+      ? {
+          reopened: {
+            by: by(again.by),
+            reason: clip(again.reason ?? "", around),
+            ...((again.reason ?? "").length > around ? { cut: true as const } : {}),
+          },
+        }
+      : {}),
+    ...(news.length > 1
+      ? { also: news.slice(1).map((one) => alsoIn(t, one, reader, inShort, false)) }
+      : {}),
+    ...(o.unread ? { unread: o.unread } : {}),
+    // Whoever replies has to know that others read it.
+    ...(open.length
+      ? {
+          shared: {
+            with: open
+              .slice(0, rowShares)
+              .map((s) => ({ project: inShort(s.project), ...(s.name ? { name: s.name } : {}) })),
+            ...(open.length > rowShares ? { more: open.length - rowShares } : {}),
+          },
+        }
+      : {}),
+  };
+}
+/** That a topic the session was told of isn't about its issue any more, or is again (B150). */
+export function movedRow(
+  t: Thread,
+  move: Pick<Notice, "by" | "at">,
+  reader: Reader,
+  place: Place,
+  o: { from: string; to: string | null },
+): object {
+  const { d } = t;
+  const by = briefly(place);
+  const says = o.to === o.from ? `is about ${o.from} again` : `isn't about ${o.from} any more`;
+  return {
+    discussion: d.id,
+    kind: "moved" as const,
+    ...{ subject: clip(d.subject, titleText), ...titleBy(t, move.by, reader, by) },
+    ...{ on: o.to ? { key: o.to } : null, says: `This topic ${says}.` },
+    ...{ by: writer(t, reader, by)(move.by), at: move.at },
+  };
 }
 /** Of a row that stands for a whole discussion: how much that is, and what wasn't read of it. */
 export type FeedCount = { count: number; unread: number };

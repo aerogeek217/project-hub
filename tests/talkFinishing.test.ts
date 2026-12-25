@@ -2,13 +2,16 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { DiscussionsWaiting } from "../packages/contracts/discussions";
+import { defaults } from "../packages/contracts/preferences";
 import type { WorkInput } from "../packages/contracts/work";
-import { passAction } from "../packages/core/answers";
+import { answerWords, Outbox, passAction } from "../packages/core/answers";
 import { fieldsOf } from "../packages/core/control";
 import { owner } from "../packages/core/issuePanel";
+import { writeOn } from "../packages/core/onNewest";
 import { planChoice } from "../packages/core/plans";
 import { type Request, requests } from "../packages/core/requests";
 import { requirements } from "../packages/core/requirements";
+import { Sends } from "../packages/core/sends";
 import { afterLook, type Finishing, finishes, type Held, type Look } from "../packages/core/settle";
 import { IdeaDesk } from "./fixtures/idea-desk";
 
@@ -193,4 +196,85 @@ test("the owner's own report on an agent's step finishes it, so a question stops
   expect(finishes(d.p, review)).toEqual([step]);
   d.act(review, 0);
   expect(d.item(step).stage).toBe("Done");
+});
+
+/** How an agent can ask, a moment before the owner's write goes out. */
+const waysToAsk = ["with choices", "in the messages"] as const;
+/** What the messages give then, for work that a question is on. */
+const inTalk = (d: IdeaDesk, item: string): DiscussionsWaiting => [
+  {
+    ...{ projectId: d.p.id, item, line: "Which one?", subject: "Which one?", who: "Nav" },
+    ...{ discussion: crypto.randomUUID(), message: item, event: `question@${item}` },
+    since: now.toISOString(),
+  },
+];
+
+test("a question that came a moment ago keeps work from Done in the panel too, also on a step in it (B150, W26)", async () => {
+  for (const how of waysToAsk)
+    for (const on of ["itself", "a step"]) {
+      const d = new IdeaDesk(now);
+      const knob = d.issue("Smooth the knob");
+      const step = d.issue("Sand it", { kind: "Subtask", parent: knob });
+      // What the panel shows, before the agent asks.
+      const read = d.p;
+      const fields = { ...fieldsOf(d.item(knob)), stage: "Done" };
+      let talk: DiscussionsWaiting = [];
+      if (how === "in the messages") talk = inTalk(d, on === "itself" ? knob : step);
+      else d.ask(on === "itself" ? knob : step, "Which paper?", -1);
+      const sends = new Sends(read, {
+        submit: (p, action, requestId) =>
+          afterLook(p, action, { look: async () => talk, known: () => [] }, async () =>
+            d.work({ projectId: p.id, requestId, action, expectedRevision: p.revision }),
+          ),
+        read: async () => d.p,
+        show: () => {},
+        words: ({ reason }) => reason,
+      });
+      const action = { type: "edit", id: knob, fields } as WorkInput;
+      const sent = await writeOn(sends, { read, latest: read, action, words: defaults() });
+      expect([sent.ok, d.item(knob).stage], `${how}, on ${on}`).toEqual([false, "To do"]);
+      if (how === "with choices" && on === "a step")
+        expect(sent).toMatchObject({
+          text: "SY-1 has SY-2 in it, which waits for your answer, so nothing was saved.",
+        });
+    }
+});
+
+test("a requirement that isn't met accepts no piece that somebody just asked about (B150, W26, B62)", async () => {
+  for (const how of waysToAsk) {
+    const d = new IdeaDesk(now);
+    const need = d.need("The lid closes");
+    const [front, back] = [d.issue("Front lid"), d.issue("Back lid")];
+    for (const id of [front, back]) {
+      d.link(id, need);
+      d.deliver(id, -5);
+    }
+    const open = (on: string) =>
+      [...requests(d.p).values()].find(
+        (r) => r.on === on && !r.resolution && r.kind === "verify",
+      ) as Request;
+    const action = {
+      ...{ type: "verify", requests: [open(front).id, open(back).id], note: "The back bends" },
+      requirements: [{ id: need, wording: requirements(d.p).get(need)?.wording, met: false }],
+      back: [open(back).id],
+    } as unknown as Parameters<Outbox["post"]>[1]["action"];
+    let talk: DiscussionsWaiting = [];
+    const outbox = new Outbox({
+      send: (p, action, requestId) =>
+        afterLook(p, action, { look: async () => talk, known: () => [] }, async () =>
+          d.work({ projectId: p.id, requestId, action, expectedRevision: p.revision }),
+        ),
+      project: () => d.p,
+      ...{ reload: async () => {}, saved: () => {}, changed: () => {}, leave: () => {} },
+    });
+    const [request, other] = [open(front).id, open(back).id];
+    outbox.post(d.p, { id: crypto.randomUUID(), request, with: [other], action });
+    if (how === "with choices") d.ask(front, "Which hinge?", -1);
+    else talk = inTalk(d, front);
+    await outbox.flush();
+    const [entry] = outbox.list();
+    expect(entry, how).toMatchObject({ state: "refused", refusal: { reason: "asked" } });
+    if (entry) expect(answerWords(entry, d.p).text).toContain("asked you something about SY-1");
+    expect([front, back].map((id) => d.item(id).stage)).toEqual(["Review", "Review"]);
+  }
 });

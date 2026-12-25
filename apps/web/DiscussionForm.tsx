@@ -83,6 +83,10 @@ export function keep(key: string, value: unknown) {
 }
 /** Where the owner's words to an approval or an old review are kept, by the row it has in the Inbox. */
 export const noteOf = (row: string) => `refuse:${row}`;
+/** Empties a field once what was in it is saved. What the owner typed since then stays. */
+export function savedAs(key: string, sent: string) {
+  if (kept.get(key) === sent) keep(key, "");
+}
 /** Forgets a form and what goes with it: everything under its name. */
 export function forget(form: string) {
   for (const all of [kept, sends])

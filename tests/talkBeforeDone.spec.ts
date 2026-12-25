@@ -242,6 +242,9 @@ for (const [how, { make, press, anyway }] of Object.entries(ways)) {
     expect(stageOf(hub, id)).toBe(before);
     await on.click();
     await expect.poll(() => stageOf(hub, id), soon).toBe("Done");
+    // It has Undo like any other answer, which needs no look at the messages (B166).
+    await bar(page).getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.poll(() => stageOf(hub, id), soon).toBe(before);
     Object.assign(hub, { waiting: was });
     hub.close();
   });
@@ -343,5 +346,116 @@ test("an approval isn't saved when Hub can't look for questions, and goes on wit
   hub.waiting = was;
   await bar(page).getByRole("button", { name: "Try again" }).click();
   await expect.poll(() => stageOf(hub, id), soon).toBe("Done");
+  hub.close();
+});
+
+/** An agent writes to the project, so that what the owner pressed for is out of date. */
+const wrote = (hub: Hub, action: object) => {
+  const command = { projectId: hub.id, requestId: crypto.randomUUID(), action };
+  const result = hub.work({ ...command, expectedRevision: revision(hub) }, "Nav");
+  if (!result.ok) throw Error(JSON.stringify(result));
+};
+
+for (const where of ["closed", "on another issue"])
+  test(`the bar says why Try again changed nothing, with the panel ${where} (B150, W26)`, async ({
+    page,
+  }) => {
+    let id = "";
+    const hub = await openHub(page, {
+      before: (hub) => {
+        hub.grants = grants;
+        id = hub.issue("Rear cover");
+        hub.issue("Front cover");
+      },
+    });
+    const was = hub.waiting;
+    await goTo(page, "Issues");
+    await issueRow(page, "Rear cover").click();
+    Object.assign(hub, { waiting: failing });
+    await status(page).selectOption({ label: "Done" });
+    await expect(bar(page)).toContainText("Hub couldn't check", soon);
+    await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+    if (where !== "closed") await issueRow(page, "Front cover").click();
+    // Meanwhile it goes to somewhere else, so it isn't what they pressed for any more.
+    act(hub, "Builder", "claim", id);
+    await expect(issueRow(page, "Rear cover")).toContainText("Builder", soon);
+    hub.waiting = was;
+    await bar(page).getByRole("button", { name: "Try again" }).click();
+    await expect(bar(page)).toContainText("RA-1: Builder just set Status to “Doing”", soon);
+    await expect(bar(page)).toContainText("so nothing was saved");
+    expect(stageOf(hub, id)).toBe("Doing");
+    if (where !== "closed") await expect(issue(page).getByRole("alert")).toHaveCount(0);
+    await bar(page).getByRole("button", { name: "Open RA-1" }).click();
+    await expect(issue(page).getByRole("heading", { name: "Rear cover" })).toBeVisible();
+    hub.close();
+  });
+
+/** Where work that no check asks for is approved, besides the panel. */
+const approves = {
+  "the Inbox": async (page: Page) => {
+    await goTo(page, "Inbox");
+    await openRow(page, /^.*Cover/);
+    return pane(page);
+  },
+  "the page of an epic": async (page: Page) => {
+    await goTo(page, "Issues");
+    await issuesView(page, "Epics");
+    await view(page).getByRole("button", { name: "Cover", exact: true }).click();
+    const about = view(page).locator('[data-part="about"]');
+    await about.locator("> summary").click();
+    await about.locator('details[data-fold="Activity"] > summary').click();
+    return about;
+  },
+};
+for (const [where, opened] of Object.entries(approves))
+  test(`the bar says why Approve anyway changed nothing once ${where} is gone (B150, W26)`, async ({
+    page,
+  }) => {
+    let id = "";
+    const hub = await openHub(page, {
+      before: (hub) => {
+        hub.grants = grants;
+        id = hub.issue("Cover", undefined, { kind: "Epic", stage: "Review" });
+      },
+    });
+    const place = await opened(page);
+    Object.assign(hub, { waiting: never });
+    await place.getByRole("button", { name: "Approve and close" }).click();
+    await expect(bar(page)).toContainText("Hub can't read the messages", soon);
+    await goTo(page, "Agents");
+    wrote(hub, { type: "comment", id, note: "The lid is loose" });
+    await bar(page).getByRole("button", { name: "Approve anyway" }).click();
+    await expect(bar(page)).toContainText(
+      "RA-1: Nav changed this just now, so nothing was saved.",
+      soon,
+    );
+    expect(stageOf(hub, id)).toBe("Review");
+    hub.close();
+  });
+
+test("what the owner adds to a note while an approval waits is still there after it (B150, W26)", async ({
+  page,
+}) => {
+  let id = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = grants;
+      id = hub.issue("Rear cover", undefined, { stage: "Review" });
+    },
+  });
+  await goTo(page, "Issues");
+  await issueRow(page, "Rear cover").click();
+  await fold(page, "Activity");
+  const box = issue(page).getByRole("textbox", { name: /^Note/ });
+  await box.fill("Fine");
+  Object.assign(hub, { waiting: never });
+  await issue(page).getByRole("button", { name: "Approve and close" }).click();
+  await expect(bar(page)).toContainText("Hub can't read the messages", soon);
+  await box.fill("Fine, but file the edge down next time");
+  await bar(page).getByRole("button", { name: "Approve anyway" }).click();
+  await expect.poll(() => stageOf(hub, id), soon).toBe("Done");
+  // What they approved it with is saved, and what they wrote since isn't thrown away.
+  expect(hub.list().projects[0]?.history?.at(-1)).toMatchObject({ work: { note: "Fine" } });
+  await expect(box).toHaveValue("Fine, but file the edge down next time");
   hub.close();
 });

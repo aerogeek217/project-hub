@@ -168,6 +168,7 @@ test("the line below the box says who will see it (B150)", async () => {
   );
   expect(words(true)?.text).toBe("Any agent in this project can answer this.");
   ask(p, "Builder/x", "claim", { id });
+  const step = ask(p, "Builder/x", "task", { parent: id, title: "Measure" }).id;
   expect(words()).toEqual({ text: "Builder will see this.", name: "Builder" });
   expect(words(true, () => false)?.text).toBe(
     "Builder has this, but isn't connected now. It will see this once it is.",
@@ -178,6 +179,12 @@ test("the line below the box says who will see it (B150)", async () => {
   write(p, { type: "release", id });
   write(p, { type: "claim", id, worker: owner });
   expect(words()?.text).toBe("You have this yourself. Agents can read what you write here.");
+  // Whoever works on a step of it hears it too.
+  write(p, { type: "release", id });
+  expect(ask(p, "Nav/a", "claim", { id: step })).toMatchObject({ ok: true });
+  const working = { text: "Nav is working on part of this and will see it.", name: "Nav" };
+  expect([words(), words(true)]).toEqual([working, working]);
+  expect(words(true, () => false)?.text).toBe("Any agent in this project can answer this.");
 });
 
 test("a step and merged work say where the talk is, and links stand apart from it (B150)", async () => {

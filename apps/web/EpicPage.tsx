@@ -550,17 +550,17 @@ function useSend(project: Project, update: (p: Project) => void) {
   const send = async (
     action: Parameters<Send>[0],
     opened?: Parameters<Send>[1],
-    anyway = false,
   ): Promise<boolean> => {
     const from = document.activeElement;
-    setBusy(true);
-    const sent = await write(project, action, opened, anyway);
-    setBusy(false);
-    if (!sent.ok && sent.held) {
-      setError("");
-      return heldBack(project, action, sent.held, (anyway) => send(action, opened, anyway));
-    }
-    setError(sent.ok ? "" : sent.text);
+    const once = async (anyway: boolean) => {
+      setBusy(true);
+      const sent = await write(project, action, opened, anyway);
+      setBusy(false);
+      setError(sent.ok || sent.held ? "" : sent.text);
+      return sent;
+    };
+    const sent = await once(false);
+    if (!sent.ok && sent.held) return heldBack(project, action, sent.held, once);
     // A field that saves is off for a moment, and the focus stays on it.
     requestAnimationFrame(() => {
       if (document.activeElement === document.body && from instanceof HTMLElement)
