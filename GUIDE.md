@@ -529,11 +529,17 @@ Choose **Find projects on this computer** in the search or in Settings and pick 
 
 Open a project's **Details** and expand **Git and GitHub**.
 
-- **Check for changes** compares a linked repository with its last commit, offline. For some repositories Hub can't tell whether anything changed.
+- **Check for changes** compares a linked repository with its last commit, offline. For some repositories Hub can't tell whether anything changed. Files that the project tells Git to ignore don't count.
 - **Compare with GitHub** asks GitHub once whether your branch has the same last commit. For a private repository copy a token that can only read and choose **Compare with the token I copied**.
 - **Link this repository** keeps the public facts of a repository, given as owner/name. **Read it again** reads them again. **Remove this link** removes the link.
 
 Hub asks before each request, and never fetches, pushes or changes a repository.
+
+### See whether finished work is merged
+
+When a finished issue names the commit an agent handed in, Hub looks for it in the Git folder you linked. An issue in Review or Done then says when its commit isn't in the main branch, when it's on no remote such as GitHub, or when files aren't committed. **Finished work in Git,** in the project's Details, lists all of them, and agents can read that list too.
+
+This works offline and changes nothing. What Hub knows of GitHub is as old as your last fetch or push, and it says when that was. If it can't tell, for example after some squash merges, it says so. Nothing there means that Hub found nothing missing, not that anybody checked the work.
 
 ### See pull requests and their checks
 

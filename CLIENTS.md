@@ -145,6 +145,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 27 | A discussion opens with its last messages and has `earlier`, and the feed has one row for each, with `count` and `unread`. `answered` also has what the owner said about finished work |
 | 28 | Who checks finished work: `whoChecks` in the replies, `groom` sets the `reviewer`, and `standard` takes `topic: "coordinating"` (ADR 0068). An epic under Later: nobody is offered its issues or may start on them, and `later` in `next`, `queue`, `list` and `inspect` says so. `next` goes by priority, and only an epic has a `lane` (ADR 0077). `rules` gives the owner's rules and documents, `suggest` suggests a change to them, and a reply has `rules` when there is something new to read there (ADR 0080) |
 | 29 | Talk about an issue is on the issue (ADR 0079): `item` in a start, `move`, `on` in rows, `talk` in `inspect`, `said` in the replies to `claim`, `progress` and `review`, and `openQuestions` when you finish or close it. An older connector gets all of these in its replies, but can't start on an issue or move a topic |
+| 30 | `unmerged` in `list` (ADR 0081) |
 
 ## Tools
 
@@ -155,7 +156,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `standard` | topic | The guide, the issue standard, the rules, and Hub's version as `hub`. With `topic: "coordinating"` one page instead, for an agent that files work for others, hands it out or checks it |
 | `rules` | projectId, document | The owner's rules, the list of their documents, and what came of your suggestions, or one document whole. Any grant |
 | `suggest` | of, version, why, projectId, document, never, ask, may, also, title, when, body | Suggest a change to one of them. Work grant |
-| `list` | offset | The project's revision and its items, 25 at a time. Any grant |
+| `list` | offset, unmerged | The project's revision and its items, 25 at a time. Any grant |
 | `inspect` | id, before, revision | One item in full. Work grant |
 | `queue` | None | What waits for you, in every project you can read |
 | `next` | offset | Planned work in the order the owner wants it done, and what keeps each from starting. Any grant |
@@ -250,6 +251,8 @@ The owner can write rules for agents, and longer documents (B156, [ADR 0080](doc
 | `assignment`, `timeGate` | See Work sessions and time |
 
 The reply also has `scopeRequired: true` when the project wants `resources` before a start, and `workSession` once there was one.
+
+**`list` with `unmerged: true`** gives only the owner's issues in Review and Done whose commit isn't in the main branch or on a remote, or whose files aren't all committed. Each has its `stage`, and `says` in words what is missing or why Hub can't tell. Hub reads this from the linked Git folder as it is on the owner's computer. `remoteAsOf` is the last fetch or push there, or null if Hub can't tell, and `note` says what holds for the whole list. An issue that isn't in it either names no commit or misses nothing that Hub knows of. So name the commit you hand in as `candidate`.
 
 **`inspect`** gives the same and also:
 
