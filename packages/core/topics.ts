@@ -21,7 +21,7 @@ import {
   seenFrom,
   sharedWith,
 } from "./discussions";
-import { newsFrom, putTo, type Spot, spotOf } from "./issueTalk";
+import { newsFrom, putTo, type Spot, spotOf, standsOn } from "./issueTalk";
 import { itemKeys } from "./keys";
 import { agentName, personName } from "./requests";
 import { perProject } from "./tiers";
@@ -94,6 +94,22 @@ export const waitsWords: Record<Exclude<Waits, "closed">, string> = {
 export type Waiting = DiscussionsWaiting[number];
 export const waitsFor = ({ event }: Pick<Waiting, "event">): Waits =>
   reasons[event.slice(0, event.indexOf("@"))] ?? "names";
+
+/** A question to the owner in the messages on an issue. */
+export type TalkAsk = { topic: string; item: string; who: string; text: string };
+/** Those about some work, oldest first. One about an agent's own step is on the issue above it. */
+export function talkAsks(
+  p: Project,
+  work: readonly string[],
+  waiting: DiscussionsWaiting,
+): TalkAsk[] {
+  const on = new Set(work.map((id) => standsOn(p, id)?.id));
+  return waiting.flatMap((w) =>
+    w.projectId === p.id && w.item && on.has(w.item) && waitsFor(w) === "asks"
+      ? [{ topic: w.discussion, item: w.item, who: w.who, text: w.line }]
+      : [],
+  );
+}
 
 const put = new WeakMap<Discussion, Map<string, Written>>();
 /**

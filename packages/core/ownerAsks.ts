@@ -2,11 +2,10 @@ import type { Project } from "../contracts";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import { type AnswerInput, cleaned, type Draft } from "./answers";
 import { checkText, sentBy } from "./checks";
-import { standsOn } from "./issueTalk";
 import { isPlan } from "./plans";
 import { questionsIn } from "./questions";
 import { openOn, optionTitle, quoted, type Request, requests } from "./requests";
-import { waitsFor } from "./topics";
+import { type TalkAsk, talkAsks } from "./topics";
 
 /**
  * What an agent asks the owner about work they are about to approve (B144, W26), so that no
@@ -41,8 +40,6 @@ export function textAsks(p: Project, r: Request): TextAsk[] {
     { request: r.id, who: reviewed?.by ?? "", questions: theirs },
   ].filter(({ questions }) => questions.length > 0);
 }
-/** A question to the owner in the messages on an issue. */
-export type TalkAsk = { topic: string; item: string; who: string; text: string };
 export type OwnerAsks = {
   /** Those of their own that are still open on the work, the first one asked first. */
   open: Request[];
@@ -63,13 +60,7 @@ export function ownerAsks(
   waiting: DiscussionsWaiting = [],
 ): OwnerAsks {
   const all = [...new Set([...about.map((r) => r.on), ...work])];
-  // What is written about an agent's own step is on the issue above it.
-  const on = new Set(all.map((id) => standsOn(p, id)?.id));
-  const talk = waiting.flatMap((w): TalkAsk[] =>
-    w.projectId === p.id && w.item && on.has(w.item) && waitsFor(w) === "asks"
-      ? [{ topic: w.discussion, item: w.item, who: w.who, text: w.line }]
-      : [],
-  );
+  const talk = talkAsks(p, all, waiting);
   const open = all
     .flatMap((on) => openOn(p, on))
     .filter((r) => r.kind === "decide" && !isPlan(r) && !given(r.id));

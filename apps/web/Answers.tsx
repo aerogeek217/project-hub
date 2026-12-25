@@ -26,7 +26,7 @@ import { type Names, namesOf } from "../../packages/core/names";
 import { type ToldLine, toldWith } from "../../packages/core/report";
 import { TriageDrafts } from "../../packages/core/triagePage";
 import { aboutWhole } from "../../packages/core/wholeAnswer";
-import { demo, submitWork } from "./catalog";
+import { demo, loadDiscussionsWaiting, submitWork } from "./catalog";
 import { Said } from "./Said";
 import { Config } from "./Settings";
 import type { After } from "./Triage";
@@ -160,6 +160,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       new Outbox({
         send: (p, action, id) => submitWork(p, action, id),
         project: (id) => latest.current.project(id),
+        waiting: loadDiscussionsWaiting,
         reload: () => latest.current.reload(),
         saved: (p) => latest.current.saved(p),
         changed: () => {

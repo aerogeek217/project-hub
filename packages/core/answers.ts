@@ -1,4 +1,5 @@
 import type { Project, WorkResult } from "../contracts";
+import type { DiscussionsWaiting } from "../contracts/discussions";
 import { type WorkInput, workCommand } from "../contracts/work";
 import { concernsIn, nameOf, needName, reportedSince, wentWords } from "./checks";
 import { clip } from "./index";
@@ -17,6 +18,7 @@ import {
   requests,
 } from "./requests";
 import { requirements } from "./requirements";
+import { type TalkAsk, talkAsks } from "./topics";
 import { acceptedLast, changesSince, type Read, shortWords, staysWords } from "./wholeCheck";
 import { workspace } from "./work";
 
@@ -180,8 +182,8 @@ function givenBy(action: AnswerInput): Given {
 export type Refusal = {
   reason: Extract<WorkResult, { ok: false }>["reason"] | "ended" | "gone" | "reported" | "asked";
   why?: string;
-  /** The question an agent asked, by its request. */
-  question?: string;
+  /** The question an agent asked, by its request, or as it stands in the messages on the issue. */
+  question?: string | TalkAsk;
 };
 export type Entry = {
   /** The write's ID, the same however often it is sent. */
@@ -234,10 +236,11 @@ function approves(p: Project, e: Entry): string[] {
   return [...new Set([...checks(p, e), ...rests])];
 }
 /** An agent's question about that work that came after they said yes: they'd approve it unseen (B144). */
-const askedFirst = (p: Project, e: Entry) =>
+const askedFirst = (p: Project, e: Entry, waiting: DiscussionsWaiting) =>
   approves(p, e)
     .flatMap((on) => openOn(p, on))
-    .find((one) => one.kind === "decide" && !isPlan(one));
+    .find((one) => one.kind === "decide" && !isPlan(one))?.id ??
+  talkAsks(p, approves(p, e), waiting)[0];
 
 /**
  * A problem an agent reported on work this answer closes, after the owner gave it, with who it
@@ -337,6 +340,8 @@ export type Effects = {
   send(p: Project, action: AnswerInput, id: string): Promise<WorkResult>;
   /** The newest copy of a project the window has. */
   project(id: string): Project | undefined;
+  /** What waits for the owner in messages, as it is now. */
+  waiting?(): Promise<DiscussionsWaiting>;
   /** Read the catalog again, so `project` gives what is in it now. */
   reload(): Promise<void>;
   /** An answer is written: show the project it left. */
@@ -552,6 +557,14 @@ export class Outbox {
     this.set(id, "sending");
     this.tail = this.tail.then(() => this.run(id));
   }
+  /** What waits in messages. If that can't be read, what the pane showed has to do. */
+  private async inMessages(): Promise<DiscussionsWaiting> {
+    try {
+      return (await this.effects.waiting?.()) ?? [];
+    } catch {
+      return [];
+    }
+  }
   private async run(id: string) {
     const found = this.entries.find((e) => e.id === id);
     if (!found) return;
@@ -565,6 +578,9 @@ export class Outbox {
       return true;
     };
     for (let left = tries; left > 0; left--) {
+      // Before anything else, so that nothing changes between a look at the project and the write.
+      const now = this.effects.project(entry.projectId);
+      const waiting = now && approves(now, entry).length ? await this.inMessages() : [];
       const p = this.effects.project(entry.projectId);
       if (settled() || !p) return;
       const problem = reportedFirst(p, entry);
@@ -572,7 +588,7 @@ export class Outbox {
         this.set(id, "refused", { reason: "reported", why: problem });
         return;
       }
-      const question = askedFirst(p, entry)?.id;
+      const question = askedFirst(p, entry, waiting);
       if (question) {
         this.set(id, "refused", { reason: "asked", question });
         return;
@@ -827,7 +843,17 @@ function refusedWords(
       open: readAgain(e, p),
       retry: false,
     };
-  const question = p && reason === "asked" && requests(p).get(e.refusal?.question ?? "");
+  const asked = reason === "asked" ? e.refusal?.question : undefined;
+  if (p && typeof asked === "object")
+    return {
+      text: `Your answer wasn't saved, because ${asked.who} asked you something about ${nameOf(p, asked.item)} in the meantime. Answer that first.`,
+      open: {
+        ...{ talk: { topic: asked.topic, reply: true }, on: asked.item },
+        label: "Open the question",
+      },
+      retry: true,
+    };
+  const question = p && typeof asked === "string" && requests(p).get(asked);
   if (question) {
     const about = nameOf(p, question.on);
     return {

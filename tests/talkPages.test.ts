@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
 import type { DiscussionAction } from "../packages/contracts/discussions";
+import { acceptAction, answerWords, Outbox } from "../packages/core/answers";
 import { discussionDesk, waitingForOwner } from "../packages/core/discussionDesk";
 import { inboxRows } from "../packages/core/inboxPage";
 import { owner } from "../packages/core/issuePanel";
 import { needsYou } from "../packages/core/now";
 import { askedWords, ownerAsks, stillAsked } from "../packages/core/ownerAsks";
+import { requests } from "../packages/core/requests";
 import { findTopics, newsIn, saidIn, takeIn, topicRows } from "../packages/core/topics";
 import { waitsOn, whatItIs } from "../packages/core/whatNext";
 import { at, bench, setClock, uuid } from "./timed";
@@ -168,6 +170,53 @@ test("approving waits for a question to the owner on the issue, or on the step b
   b.mine({ type: "reply", to: null, body: "Blue", answer: true, seen: 1 }, topic);
   expect(asked(id).talk).toBeUndefined();
   expect(stillAsked(asked(id), {})).toBeUndefined();
+});
+
+test("a yes isn't saved when a question was written on the issue in its five seconds (B150, W26)", async () => {
+  const b = await pages();
+  const id = b.issue("Rear cover");
+  b.ask(b.p, "Builder/x", "claim", { id });
+  const evidence = { evidence: "Photos", verification: "Tried", remaining: "None" };
+  const fields = { note: "It fits.", ...evidence, test: "Fit it", expected: "It closes" };
+  expect(b.ask(b.p, "Builder/x", "review", { id, ...fields }).ok).toBe(true);
+  const [check] = [...requests(b.get(b.p)).values()];
+  if (!check) throw Error("No check");
+  let lost = false;
+  const sent: string[] = [];
+  const outbox = new Outbox({
+    async send(p, action) {
+      sent.push(action.type);
+      return { ok: true, project: p };
+    },
+    project: () => b.get(b.p),
+    async waiting() {
+      if (lost) throw Error("Not now");
+      return b.waiting();
+    },
+    async reload() {},
+    saved() {},
+    changed() {},
+    leave() {},
+  });
+  outbox.post(b.get(b.p), {
+    ...{ id: uuid(), request: check.id, action: acceptAction(check) },
+  });
+  const topic = b.say("Nav/a", "Blue or green?", toOwner);
+  await outbox.flush();
+  expect(sent).toEqual([]);
+  const [entry] = outbox.list();
+  const words = entry && answerWords(entry, b.get(b.p));
+  expect(words).toEqual({
+    text: "Your answer wasn't saved, because Nav asked you something about DE-1 in the meantime. Answer that first.",
+    open: { talk: { topic, reply: true }, on: id, label: "Open the question" },
+    retry: true,
+  });
+  // Once it's answered the same yes goes through, also when the messages can't be read just then.
+  b.mine({ type: "reply", to: null, body: "Blue", answer: true, seen: 1 }, topic);
+  lost = true;
+  outbox.retry(check.id);
+  await outbox.flush();
+  expect(sent).toEqual(["close"]);
 });
 
 test("a move shows in the topic, there and back (B150)", async () => {
