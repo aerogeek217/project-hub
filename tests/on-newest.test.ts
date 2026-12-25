@@ -132,6 +132,51 @@ describe("an edit", () => {
     expect((await write(read, edit(read, { title: "Slow sweep" }), d.p)).ok).toBe(true);
     expect(item(d.p, sweep).resources).toEqual(["src/sweep"]);
   });
+  test("puts together what the owner and an agent add to the same list (B142)", async () => {
+    const { d, sweep, other, write, edit, agent } = desk();
+    const [knob, jack, panel] = ["Knob", "Jack", "Panel"].map((title) => d.issue(title));
+    agent(sweep, { dependencies: [knob], resources: ["src/knob"] });
+    const read = d.p;
+    // The agent adds one and takes nothing away. The owner adds one and takes one out.
+    agent(sweep, { dependencies: [knob, jack], resources: ["src/knob", "src/Sweep"] });
+    const mine = { dependencies: [panel], resources: ["src/knob", "src/sweep", "docs"] };
+    expect((await write(read, edit(read, mine), d.p)).ok).toBe(true);
+    expect(item(d.p, sweep).dependencies).toEqual([jack, panel]);
+    // The same file in other letters is one, as it is in the store.
+    expect(item(d.p, sweep).resources).toEqual(["src/knob", "src/Sweep", "docs"]);
+    // Both added the same, so there is nothing left to write.
+    const again = d.p;
+    agent(sweep, { dependencies: [jack, panel, other] });
+    const { length } = d.sent;
+    const same = await write(again, edit(again, { dependencies: [jack, panel, other] }), d.p);
+    expect([same.ok, d.sent.length]).toEqual([true, length]);
+  });
+  test("asks about a list that one of them left empty, or that waits for another version (B142)", async () => {
+    const { d, sweep, write, edit, agent } = desk();
+    const [knob, jack] = ["Knob", "Jack"].map((title) => d.issue(title));
+    agent(sweep, { dependencies: [knob], resources: [] });
+    const read = d.p;
+    agent(sweep, { dependencies: [knob, jack], resources: ["src/sweep"] });
+    const none = await write(read, edit(read, { dependencies: [] }), d.p);
+    expect(none).toMatchObject({ ok: false, clash: ["dependencies"] });
+    const files = await write(read, edit(read, { resources: null }), d.p);
+    expect(files).toMatchObject({ ok: false, clash: ["resources"] });
+    const tests = (candidate: string) => ({ retests: [{ dependency: knob, candidate }] });
+    const before = d.p;
+    agent(sweep, tests("a".repeat(40)));
+    const other = await write(before, edit(before, tests("b".repeat(40))), d.p);
+    expect(other).toMatchObject({ ok: false, clash: ["dependencies"] });
+    // Only one of them chose a version, so it goes along with what the other put on the list.
+    const pedal = d.issue("Pedal");
+    const since = d.p;
+    agent(sweep, tests("c".repeat(40)));
+    const more = edit(since, { dependencies: [knob, jack, pedal] });
+    expect((await write(since, more, d.p)).ok).toBe(true);
+    expect(item(d.p, sweep)).toMatchObject({
+      dependencies: [knob, jack, pedal],
+      ...tests("c".repeat(40)),
+    });
+  });
   test("goes by what the form said as the owner began, where that is older than the page", async () => {
     const { d, sweep, write, edit, agent } = desk();
     const began = fieldsOf(item(d.p, sweep));

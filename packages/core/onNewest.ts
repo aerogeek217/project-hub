@@ -1,6 +1,6 @@
 import type { Project, WorkResult } from "../contracts";
 import { display, historical, type Preferences } from "../contracts/preferences";
-import type { Item, Participant, WorkInput } from "../contracts/work";
+import { folded, type Item, type Participant, type WorkInput } from "../contracts/work";
 import { type ItemEntry, whoDid } from "./activity";
 import { workerName } from "./agentsPage";
 import { fieldsOf } from "./control";
@@ -117,23 +117,57 @@ function rewritten(opened: DocFields, typed: DocFields, now: DocFields): DocFiel
   return { ...typed, ...Object.fromEntries(theirs.map((name) => [name, now[name]])) };
 }
 
+/** What the owner added is put on the list as it is now, and what they took out goes from it. */
+function added(opened: readonly string[], typed: readonly string[], now: readonly string[]) {
+  const [had, has, is] = [opened, typed, now].map((all) => new Set(all.map(folded)));
+  return [
+    ...now.filter((one) => has?.has(folded(one)) || !had?.has(folded(one))),
+    ...typed.filter((one) => !had?.has(folded(one)) && !is?.has(folded(one))),
+  ];
+}
+/**
+ * A list that agents changed while the owner did: what both of them put on it (B142). When one of
+ * them left it empty, that says there is nothing, so Hub asks which it is.
+ */
+function together(opened: IssueFields, typed: IssueFields, now: IssueFields, name: IssueField) {
+  if (name !== "dependencies" && name !== "resources") return undefined;
+  const [mine, theirs] = [typed[name], now[name]];
+  if (!mine?.length || !theirs?.length) return undefined;
+  const list = added(opened[name] ?? [], mine, theirs);
+  if (name === "resources") return { resources: list };
+  const retests: NonNullable<IssueFields["retests"]> = [];
+  for (const id of list) {
+    const [had, has, is] = [opened, typed, now].map((f) =>
+      f.retests?.find(({ dependency }) => dependency === id),
+    );
+    // Which version is tested again is one thing, and not a list.
+    if (has?.candidate !== had?.candidate && is?.candidate !== had?.candidate) return undefined;
+    const one = has?.candidate === had?.candidate ? is : has;
+    if (one) retests.push(one);
+  }
+  return { dependencies: list, retests };
+}
+
 const edited = (
   opened: IssueFields,
   typed: IssueFields,
   now: IssueFields,
 ): OnNewest | IssueFields => {
   const mine = names.filter((name) => reads(opened, name) !== reads(typed, name));
-  const clash = mine.filter(
+  const both = mine.filter(
     (name) => reads(now, name) !== reads(opened, name) && reads(now, name) !== reads(typed, name),
   );
+  const lists = both.map((name) => together(opened, typed, now, name));
+  const clash = both.filter((_, i) => !lists[i]);
   if (clash.length) return { clash };
-  const write = mine.filter((name) => reads(now, name) !== reads(typed, name));
+  const wanted: IssueFields = Object.assign({ ...typed }, ...lists);
+  const write = mine.filter((name) => reads(now, name) !== reads(wanted, name));
   if (!write.length) return { action: undefined };
   const next: Record<string, unknown> = { ...now };
   for (const name of write)
     for (const key of parts[name]) {
-      if (typed[key] === undefined) delete next[key];
-      else next[key] = typed[key];
+      if (wanted[key] === undefined) delete next[key];
+      else next[key] = wanted[key];
     }
   // An edit without a list of files keeps the one there is.
   if (!write.includes("resources")) delete next.resources;
