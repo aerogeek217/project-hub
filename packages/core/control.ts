@@ -399,7 +399,8 @@ export function queueFor(
     write = true,
     full = false,
     there,
-  }: { write?: boolean; full?: boolean; there?: There | undefined } = {},
+    all = false,
+  }: { write?: boolean; full?: boolean; there?: There | undefined; all?: boolean } = {},
 ) {
   const standard = { review, now };
   const rows: QueueRow[] = [];
@@ -529,6 +530,8 @@ export function queueFor(
       a.project.localeCompare(b.project) ||
       a.key.localeCompare(b.key, undefined, { numeric: true }),
   );
+  // To compare with another time, which takes every row and no more about each (B180).
+  if (all) return rows;
   let shown = rows;
   for (const kind of [checks.triage, checks.owner, checks.any, checks.mine]) {
     const over = shown.length - queueLimit;

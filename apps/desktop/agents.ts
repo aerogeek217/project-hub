@@ -32,7 +32,7 @@ import {
 import { type Preferences, preferences } from "../../packages/contracts/preferences";
 import { shortcut } from "../../packages/contracts/shortcuts";
 import { waitCall } from "../../packages/contracts/wait";
-import { workCommand } from "../../packages/contracts/work";
+import { type ReviewSetting, workCommand } from "../../packages/contracts/work";
 import { type Catalog, Conflict, holderSession, list, storageWhy } from "../../packages/core";
 import {
   changeAt,
@@ -344,6 +344,8 @@ function outcome(value: unknown) {
     return field(value, "reason") ?? status ?? "unavailable";
   }
 }
+/** How many of the owner's last levels for all projects Hub keeps, for whoever waits. */
+const levelsMost = 10;
 /** How many sessions Hub keeps for a grant. Two would do to tell that one isn't an entry's author. */
 const heardMost = 20;
 /** Hub looks at the clock each minute, so after a gap this long the computer slept (B163). */
@@ -487,11 +489,25 @@ export class Sessions {
     this.clock();
     return this.paused ? Number.POSITIVE_INFINITY : this.free;
   }
+  /** What the owner's level for all projects was, and since when, as calls came in (B180). */
+  private levels: { at: number; review: ReviewSetting | undefined }[] = [];
+  private noteLevel(at: number) {
+    const { review } = this.db.preferences();
+    const last = this.levels.at(-1);
+    const same = (key: keyof ReviewSetting) => last?.review?.[key] === review?.[key];
+    if (last && same("level") && same("coordinator")) return;
+    this.levels = [...this.levels.slice(1 - levelsMost), { at, review }];
+  }
+  /** As it was at a time, or the first that Hub knows of since it started. */
+  private reviewAt(at: number) {
+    return (this.levels.filter((one) => one.at <= at).at(-1) ?? this.levels[0])?.review;
+  }
   /** Hub's window waits while a project is searched, so nobody may keep Hub at that (B162). */
   private searches = new HowOften(searchesMost);
   /** Notes that a grant was used, and by which session. Only once the call was let through. */
   private hear(info: SessionInfo, session = "") {
     const at = this.clock();
+    this.noteLevel(at);
     const times = this.lastHeard.get(info) ?? new Map<string, number>();
     times.delete(session);
     times.set(session, at);
@@ -665,7 +681,10 @@ export class Sessions {
       name: info.name,
       full: !info.scope,
     };
-    const db: Owner = Object.create(this.db, { upSince: { value: () => this.upSince() } });
+    const db: Owner = Object.create(this.db, {
+      upSince: { value: () => this.upSince() },
+      reviewAt: { value: (at: number) => this.reviewAt(at) },
+    });
     const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
     try {
       return waitReply(db, grant, data, reach);

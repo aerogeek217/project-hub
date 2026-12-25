@@ -173,8 +173,12 @@ function noticesIn(
   const given = new Map(kept.receipts.map((r) => [r.entry, r.revision]));
   const muted = kept.watch?.how === "mute";
   const followed = kept.watch?.how === "follow" ? kept.watch.from : Number.POSITIVE_INFINITY;
-  /** The last message the reader's name wrote here. */
-  const wroteLast = Math.max(0, ...d.messages.filter((m) => isMe(m.by)).map((m) => m.revision));
+  /** The last message the reader's name wrote here, or its session, which knows only its own. */
+  const wroteHere = reader.kind === "Agent" && reader.session !== undefined ? wrote : isMe;
+  const wroteLast = Math.max(
+    0,
+    ...d.messages.filter((m) => wroteHere(m.by)).map((m) => m.revision),
+  );
   /** The reader has written since Hub gave it this, so it knew. */
   const knew = (entry: string) => (given.get(entry) ?? Number.POSITIVE_INFINITY) < wroteLast;
   // Not there when it was shared from a later message on.

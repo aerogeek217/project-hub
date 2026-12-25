@@ -182,6 +182,11 @@ export interface Owner extends DiscussionShelf {
    */
   upSince?(): number;
   /**
+   * The level and coordinator for all projects as they were at a time, as far back as Hub has seen
+   * them since it started. No project's history says that (B180).
+   */
+  reviewAt?(at: number): ReviewSetting | undefined;
+  /**
    * What the sessions of the access that asks were told of answers the owner took back, or null
    * when it isn't the agent that asks (B166).
    */

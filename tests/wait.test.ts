@@ -1,159 +1,16 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
-import { afterEach, expect, test, vi } from "vitest";
-import { Sessions } from "../apps/desktop/agents";
-import { rememberedApps } from "../apps/desktop/remembered";
-import { type Options, optionsFrom, pace, waiting } from "../apps/service/wait";
+import { expect, test, vi } from "vitest";
+import { optionsFrom, pace, waiting } from "../apps/service/wait";
 import type { Project } from "../packages/contracts";
 import { usualKinds } from "../packages/contracts/news";
 import { waitCommand, waitingGuide } from "../packages/core/waiting";
 import { callOwner } from "../packages/platform/channel";
-import { openCatalog } from "../packages/sqlite";
+import { bench, delegate, hour, minute, newsIn, placeIn, uuid, wait } from "./waitBench";
 
-/* An agent that waits for news (B180): synthetic catalog, temporary profile, real connection. */
-const closing: (() => void)[] = [];
-afterEach(() => {
-  for (const close of closing.splice(0).reverse()) close();
-  vi.useRealTimers();
-});
-const uuid = () => crypto.randomUUID();
-const [minute, hour] = [60_000, 3_600_000];
-type Reply = Record<string, unknown> & { ok: boolean; reason?: string };
-
-async function bench() {
-  const dir = mkdtempSync(join(tmpdir(), "hub-wait-"));
-  closing.push(() => rmSync(dir, { recursive: true, force: true }));
-  const store = await openCatalog(":memory:");
-  closing.push(() => store.close());
-  const apps = rememberedApps(join(dir, "profile"));
-  const refuse = () => {
-    throw Error("unexpected");
-  };
-  const none = undefined;
-  const client = { runtime: "/Hub App/hub", script: "/Hub App/client.cjs" };
-  const fresh = () =>
-    new Sessions(store, refuse, Date.now, none, none, none, none, none, none, none, client);
-  let hub = fresh();
-  closing.push(() => hub.close());
-  const known = new Map<string, ReturnType<typeof apps.add>>();
-  /** A remembered app of that name, open in Hub as it runs now. */
-  const app = async (name: string) => {
-    const had = known.get(name) ?? apps.add(name);
-    known.set(name, had);
-    const kept = apps.kept(had);
-    await hub.open({ type: "session", name }, kept);
-    return kept;
-  };
-  const project = store.save({
-    ...{ version: 2, requestId: uuid(), expectedRevision: 0 },
-    fields: { title: "Demo", key: "DE" },
-  }).id;
-  const revision = () => (store.get(project) as Project).revision;
-  const issue = (title: string, fields: object = {}) => {
-    const requestId = uuid();
-    const action = { type: "create", fields: { kind: "Issue", title, ...fields } };
-    store.work({ projectId: project, requestId, expectedRevision: revision(), action }, "owner");
-    return requestId;
-  };
-  const owner = (action: object) =>
-    store.work(
-      { projectId: project, requestId: uuid(), expectedRevision: revision(), action },
-      "owner",
-    );
-  /** One call of a tool, by a session of an app. */
-  const call = async (name: string, session: string, operation: string, payload: object = {}) => {
-    const secret = known.get(name)?.secret;
-    const writes = !["discuss", "queue", "feed", "standard", "discussions"].includes(operation);
-    const reply = (await callOwner(secret, {
-      ...{ schemaVersion: 1, requestId: uuid(), operation, session },
-      payload: {
-        projectId: project,
-        ...(writes ? { expectedRevision: revision() } : {}),
-        ...payload,
-      },
-    })) as Reply;
-    expect(reply).toMatchObject({ ok: true });
-    return reply;
-  };
-  const deliver = async (name: string, session: string, id: string) => {
-    await call(name, session, "claim", { id });
-    const said = { note: "SECRET WORDS", evidence: "x", verification: "x", remaining: "x" };
-    await call(name, session, "review", { id, ...said, release: true });
-  };
-  const restart = {
-    stop: () => hub.close(),
-    start: async () => {
-      hub = fresh();
-      for (const name of known.keys()) await app(name);
-    },
-  };
-  const forget = (name: string) => apps.forget([known.get(name)?.id ?? ""]);
-  return {
-    ...{ store, project, app, issue, owner, call, deliver, restart, forget, revision },
-    hub: () => hub,
-  };
-}
-type Bench = Awaited<ReturnType<typeof bench>>;
-/**
- * The command on a clock of its own. `at` says what happens after so many milliseconds, and the
- * answer how long it waited, how often it asked and what it said.
- */
-async function wait(
-  b: Bench,
-  grantFile: string,
-  o: Partial<Options> = {},
-  at: Record<number, () => unknown> = {},
-  more: { wanted?: () => boolean } = {},
-) {
-  const start = Date.now();
-  let [now, asked] = [start, 0];
-  const due = Object.entries(at)
-    .map(([ms, run]) => ({ ms: Number(ms), run }))
-    .sort((a, z) => a.ms - z.ms);
-  const ending = await waiting(
-    { project: b.project, kinds: usualKinds, minutes: 240, session: "waits", ...o },
-    {
-      grant: () => {
-        try {
-          return readFileSync(grantFile, "utf8").trim();
-        } catch {
-          return undefined;
-        }
-      },
-      ask: (secret, call) => {
-        asked++;
-        return callOwner(secret, call, 5000);
-      },
-      now: () => now,
-      sleep: async (ms) => {
-        const until = now + ms;
-        while (due[0] && start + due[0].ms <= until) {
-          const next = due.shift();
-          now = start + (next?.ms ?? 0);
-          await next?.run();
-        }
-        now = Math.max(now, until);
-      },
-      wanted: more.wanted ?? (() => true),
-    },
-  );
-  return { ...ending, waited: now - start, asked, lines: ending?.text.split("\n") ?? [] };
-}
-const newsIn = (lines: string[]) => lines.filter((line) => line.startsWith("- "));
-const placeIn = (text = "") => {
-  const looked = Number(/--looked (\S+)/.exec(text)?.[1] ?? 0);
-  return {
-    after: /--after (\S+)/.exec(text)?.[1] ?? "",
-    message: /--message (\S+)/.exec(text)?.[1] ?? "",
-    ...(looked ? { looked } : {}),
-  };
-};
-/** Agents check each other's work here, so what one hands in waits for another. */
-const delegate = (b: Bench) => b.owner({ type: "level", level: "delegated" });
-
+/* An agent that waits for news (B180). What counts as news is in waitNews.test.ts. */
 test("a hand-in by another agent wakes the one that waits, within two minutes (B180)", async () => {
   const b = await bench();
   const file = (await b.app("Claude")).grantFile;
@@ -493,7 +350,11 @@ test("an access sees no more by waiting than with its tools (B180)", async () =>
   const ask = async (write: boolean, projectId?: string) => {
     const grant = { type: "grant" as const, name: uuid().slice(0, 8), projectId: b.project, write };
     const { secret } = await b.hub().open(grant);
-    const payload = { kinds: ["checks", "work"], looked: 0, ...(projectId ? { projectId } : {}) };
+    const payload = {
+      kinds: ["checks", "returned"],
+      looked: 0,
+      ...(projectId ? { projectId } : {}),
+    };
     return callOwner(secret, { ...call, requestId: uuid(), payload });
   };
   const call = { schemaVersion: 1, operation: "wait" };

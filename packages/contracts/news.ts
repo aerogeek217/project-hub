@@ -21,7 +21,7 @@ export const newsKinds = [
   "answers",
   /** What is for it in discussions. */
   "messages",
-  /** What finished, stopped or needs somebody, in the work that it coordinates. */
+  /** What finished, stopped, is late or needs somebody, in the work that it coordinates. */
   "work",
   /** Each progress note there. */
   "notes",
@@ -44,12 +44,11 @@ export type News = { about: string; what: string; by: string | null; count?: num
 /** Where to go on from: everything up to here was looked at. */
 export type NewsPlace = {
   after: string;
-  message: string;
-  /** For work that stopped, which writes no entry: until when that was looked at. */
+  /** Not there for whoever waits for no messages and gave no place. */
+  message?: string;
+  /** When that was, for what comes with the time and writes no entry, as work that stops. */
   looked: number;
 };
-/** Without that, work that stopped this long before the command was started is told as well. */
-export const lookedMs = 10 * 60_000;
 export type WaitReply =
   | { ok: true; requestId: string; title: string; news: News[]; more: number; place: NewsPlace }
   /** The owner has paused the agents, so nothing is news until they go on. */

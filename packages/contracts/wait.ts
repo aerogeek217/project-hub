@@ -18,8 +18,8 @@ export const waitCall = z.strictObject({
     after: z.string().regex(placePattern).optional(),
     message: z.string().regex(messagePattern).optional(),
     kinds: z.enum(newsKinds).array().min(1).max(newsKinds.length),
-    /** Work that had stopped by this time is no news. */
-    looked: z.int().nonnegative(),
+    /** When it read that. Without it that was when the entry at `after` was written. */
+    looked: z.int().nonnegative().optional(),
   }),
   session: session.optional(),
 });
