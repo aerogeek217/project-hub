@@ -16,6 +16,8 @@ import {
 
 /* The work session in the Details of a project (PH-9, B134), in the browser demo with synthetic data. */
 const nine = Date.parse("2026-12-21T14:00:00.000Z");
+/** The made-up session runs on New York time, so the computer does too, wherever the tests run. */
+test.use({ timezoneId: "America/New_York" });
 /** The fixture runs the real rules, which import folders as Vite resolves them. */
 const fixture = async () =>
   (
