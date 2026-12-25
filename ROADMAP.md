@@ -5,7 +5,7 @@
 | 0 · Foundation | F01–F07 | Review contracts and PR, run CI on Linux, Windows and macOS and produce unsigned Windows and macOS packages. Record outstanding manual Windows and macOS checks before distribution. |
 | 1 · Catalog | C01–C06 | Create and resume a folderless project, relink a missing drive, filter and recover from backup. |
 | 2 · Work | W01–W05 | Track one real feature through dependencies, claim, review and revisit, including simultaneous writers. |
-| 3 · Interfaces | A01–A04 | Exercise CLI, MCP and agent skills against the same policies. Demonstrate credential-free fallback and bounded opt-in inference. |
+| 3 · Interfaces | A01–A04 | Exercise CLI, MCP and agent skills against the same policies. Show that everything works without a key, and that AI help is opt-in and limited. |
 | 4 · Ideas | I01–I02, P01 | Promote a conversation into linked work and a reproducible written workflow. |
 | 5 · Discovery | D01–D03 | Review a synthetic mixed tree and GitHub sync without mutations to source. |
 | 8 · Intelligence | O01 | Demonstrate bounded orchestration with owner override, review and audit. |

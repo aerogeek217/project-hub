@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { command, type Reply } from "./command";
 import { branchOf } from "./programs";
 import type { ProjectSettings } from "./settings";
 
@@ -24,35 +24,34 @@ export type Made = {
 /** Git said no, or a folder is not what it should be. Its message is for the owner. */
 export class WorktreeError extends Error {}
 
-type Git = (folder: string, args: string[]) => Promise<{ ok: boolean; out: string }>;
+type Git = (folder: string, args: string[], whole?: boolean) => Promise<Reply>;
 /** Git for one state folder. `noHooks` is a folder that never exists, so no hook is found there. */
 const gitWithout =
-  (noHooks: string): Git =>
-  (folder, args) => {
+  (noHooks: string, stop: AbortSignal): Git =>
+  (folder, args, whole) => {
     const env: NodeJS.ProcessEnv = {};
     // What points Git at another repository would send this to the wrong place.
     for (const [name, value] of Object.entries(process.env))
       if (!/^GIT_/i.test(name)) env[name] = value;
-    return new Promise<{ ok: boolean; out: string }>((done) => {
-      execFile(
-        "git",
-        ["-C", folder, "-c", `core.hooksPath=${noHooks}`, "-c", "core.fsmonitor=false", ...args],
-        {
-          env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
-          maxBuffer: 32 * 1024 * 1024,
-          // A first checkout of a large repository takes a while.
-          timeout: 600_000,
-          windowsHide: true,
-        },
-        (error, out) => done({ ok: !error, out }),
-      );
-    });
+    return command(
+      "git",
+      ["-C", folder, "-c", `core.hooksPath=${noHooks}`, "-c", "core.fsmonitor=false", ...args],
+      {
+        env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
+        // A first checkout of a large repository takes a while.
+        timeout: 600_000,
+        stop,
+        whole,
+      },
+    );
   };
-const real = (path: string) => {
+/** Where a path leads, also when the folder itself was deleted. */
+const real = (path: string): string => {
   try {
     return realpathSync.native(path);
   } catch {
-    return path;
+    const up = dirname(path);
+    return up === path ? path : join(real(up), basename(path));
   }
 };
 const same = (a: string, b: string) =>
@@ -60,7 +59,8 @@ const same = (a: string, b: string) =>
     ? real(a).toLowerCase() === real(b).toLowerCase()
     : real(a) === real(b);
 
-type Listed = { path: string; branch?: string };
+/** `half` as long as Git is still making it, and for good when it was ended in that. */
+type Listed = { path: string; branch?: string; half?: boolean };
 async function listed(git: Git, folder: string): Promise<Listed[]> {
   const { ok, out } = await git(folder, ["worktree", "list", "--porcelain", "-z"]);
   if (!ok) throw new WorktreeError("Git can't list the worktrees of the project's folder.");
@@ -69,6 +69,7 @@ async function listed(git: Git, folder: string): Promise<Listed[]> {
     if (line.startsWith("worktree ")) all.push({ path: line.slice("worktree ".length) });
     const last = all.at(-1);
     if (last && line.startsWith("branch ")) last.branch = line.slice("branch ".length);
+    if (last && line === "locked initializing") last.half = true;
   }
   return all;
 }
@@ -86,9 +87,19 @@ async function clean(git: Git, path: string) {
 export function worktrees(state: string, make = true) {
   const root = join(state, "worktrees");
   if (make) mkdirSync(root, { recursive: true, mode: 0o700 });
-  const git = gitWithout(join(root, "no-hooks"));
+  const stopped = new AbortController();
+  const git = gitWithout(join(root, "no-hooks"), stopped.signal);
   const commitOf = (folder: string, ref: string) => commitIn(git, folder, ref);
+  /** Git may still be at work in it from an earlier start, or was ended before it was done. */
+  const notHalf = (one: Listed | undefined, key: string) => {
+    if (one?.half)
+      throw new WorktreeError(
+        `The worktree of ${key} is only half made. docs/runner.md says how to remove it.`,
+      );
+  };
   return {
+    /** Waits for Git no longer, because the runner stops. It starts no other command either. */
+    stop: () => stopped.abort(),
     /** Where an item's work is done. */
     workPath: (key: string) => join(root, key),
     checkPath: (key: string, run: string) => join(root, `${key}-check-${run.slice(0, 8)}`),
@@ -98,6 +109,8 @@ export function worktrees(state: string, make = true) {
       const branch = head(branchOf(key));
       const all = await listed(git, folder);
       const here = all.find((w) => same(w.path, path));
+      // Also when its folder was deleted by hand, since Git goes by what it wrote down itself.
+      notHalf(here, key);
       if (existsSync(path)) {
         if (here?.branch === branch) return path;
         throw new WorktreeError(
@@ -125,8 +138,10 @@ export function worktrees(state: string, make = true) {
     async check({ folder, base }: ProjectSettings, key: string, run: string) {
       const path = this.checkPath(key, run);
       const all = await listed(git, folder);
+      const here = all.find((w) => same(w.path, path));
+      notHalf(here, key);
       if (existsSync(path)) {
-        const at = all.some((w) => same(w.path, path)) && (await commitOf(path, "HEAD"));
+        const at = here && (await commitOf(path, "HEAD"));
         if (at) return { path, at };
         throw new WorktreeError(`A folder is in the place of the check of ${key}.`);
       }
@@ -169,7 +184,7 @@ export function worktrees(state: string, make = true) {
           if (!(await git(folder, ["merge-base", "--is-ancestor", commit, head(base)])).ok)
             return false;
       }
-      return (await git(folder, ["worktree", "remove", "--", path])).ok;
+      return (await git(folder, ["worktree", "remove", "--", path], true)).ok;
     },
     /** Removes a coordinator's folder, unless something was put in it. */
     leave(run: string) {

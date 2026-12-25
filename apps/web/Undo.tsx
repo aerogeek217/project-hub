@@ -1,0 +1,97 @@
+import { useId, useMemo, useRef } from "react";
+import type { Project } from "../../packages/contracts";
+import { answering } from "../../packages/core/answers";
+import { atTime } from "../../packages/core/dates";
+import { lineFor, useAnswerDesk } from "./Answers";
+import { onlyOnce } from "./answerFocus";
+import { firstClick } from "./press";
+import { Named, Said } from "./Said";
+import { useNow } from "./useNow";
+
+/** The owner's last answer on something, for the page of that (B166). Undefined for none to tell of. */
+export function useLastAnswer(project: Project, id: string) {
+  const answers = useAnswerDesk();
+  const now = useNow();
+  // The desk is made anew with each thing it says, and what agents wrote comes with the project's page.
+  return useMemo(() => answers.line(project, id), [project, id, now, answers]);
+}
+/**
+ * "You approved this at 11:20", with Undo for as long as that works. After that it says who did what
+ * since, with a button for each thing that still works. The bar says the same of the last answer.
+ * Taken back, here or in the bar, it says so in the same place until the owner goes elsewhere: an
+ * older answer, with an Undo of its own, never comes up under the pointer. While a new answer is on
+ * its way only the bar speaks. `waits` is for a page that shows a check now, where only what was
+ * taken back is left to say.
+ */
+export function LastAnswer({
+  project,
+  id,
+  waits = false,
+}: {
+  project: Project;
+  id: string;
+  waits?: boolean;
+}) {
+  const answers = useAnswerDesk();
+  const line = useLastAnswer(project, id);
+  const says = useId();
+  const text = useRef<HTMLParagraphElement>(null);
+  const last = useRef<number>(undefined);
+  if (line && line.event > (last.current ?? 0)) last.current = line.event;
+  const given = { projectId: project.id, event: last.current ?? 0 };
+  const since = last.current && !answers.takes(given) ? answers.since([given]) : undefined;
+  const undone = last.current && (since ? since.back && since.text : "Taking it back…");
+  const box = { className: "last-answer", "data-about": `${project.id}:${id}` };
+  const words = { className: "last-text", tabIndex: -1, ref: text };
+  if (answering(answers.list, project, id)) return null;
+  if (undone)
+    return (
+      <div {...box}>
+        <p {...words}>
+          <Said text={undone} />
+        </p>
+      </div>
+    );
+  if (!line || waits) return null;
+  const { words: did, at, way } = line;
+  function undo() {
+    onlyOnce();
+    answers.takeBack([given], lineFor(project, id));
+    text.current?.focus({ preventScroll: true });
+  }
+  return (
+    <div {...box}>
+      <p {...words}>
+        <span id={says}>
+          <Said text={`You ${did} ${atTime(at)}.`} />
+        </span>
+        {way.undo ? (
+          <button
+            type="button"
+            className="text-link"
+            aria-describedby={says}
+            onClick={firstClick(undo)}
+          >
+            Undo
+          </button>
+        ) : (
+          <Named text={` ${way.ended.text}`} name={way.ended.by} />
+        )}
+      </p>
+      {!way.undo && way.offers.length > 0 && (
+        <div className="actions">
+          {way.offers.map((offer) => (
+            <button
+              type="button"
+              className="soft"
+              key={offer.does}
+              onClick={firstClick(() => answers.offer(project.id, offer))}
+            >
+              <Said text={offer.label} />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

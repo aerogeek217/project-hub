@@ -71,6 +71,9 @@ export const candidate = z
 const retest = z.strictObject({ dependency: id, candidate });
 /** Why an item must not be started yet. Set and lifted on its own, never by an edit (B70). */
 const hold = z.string().trim().min(1).max(500);
+/** What an agent hears of one in another form (B161). */
+const resourceForm =
+  "What work writes is a path in the repository or a name such as branch:ps-12, without *, ? or .. in it. For several files name their folder.";
 /** One separator, no empty or `.` segment, the spelling kept. */
 const tidy = (resource: string) =>
   resource
@@ -88,9 +91,9 @@ export const resource = z
   .trim()
   .min(1)
   .max(200)
-  .regex(/^[^\p{Cc}\p{Cf}*?]+$/u)
+  .regex(/^[^\p{Cc}\p{Cf}*?]+$/u, resourceForm)
   .overwrite(tidy)
-  .refine((r) => r !== "" && !r.split("/").includes(".."));
+  .refine((r) => r !== "" && !r.split("/").includes(".."), resourceForm);
 /** How two resources are compared: without regard to case or Unicode form. */
 export const folded = (resource: string) => resource.normalize("NFC").toLowerCase();
 /**
@@ -100,7 +103,10 @@ export const folded = (resource: string) => resource.normalize("NFC").toLowerCas
 export const resources = resource
   .array()
   .max(32)
-  .refine((list) => new Set(list.map(folded)).size === list.length);
+  .refine(
+    (list) => new Set(list.map(folded)).size === list.length,
+    "The list of what the work writes has something in it twice. Upper and lower case count as the same.",
+  );
 export const workFields = z.strictObject({
   kind: z.enum(kinds),
   kindId: id.optional(),
@@ -219,7 +225,7 @@ const followUps = z
 const closes = id.array().max(requestLimits.closes);
 /** The bug a Fail files. */
 const bug = z.strictObject({ id, title, note: prose(textLimits.note).optional() });
-const unique = (ids: string[]) => new Set(ids).size === ids.length;
+const unique = (ids: readonly unknown[]) => new Set(ids).size === ids.length;
 const action = z.discriminatedUnion("type", [
   /**
    * `ownerCheck` files it with the owner's mark, in one write. Only the owner
@@ -487,16 +493,31 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("attach"), id, attachment }),
   z.strictObject({ type: z.literal("document"), id: id.optional(), fields: docFields }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
+  /**
+   * The owner takes back an answer of theirs, whole (B166). `event` is the revision of any entry of
+   * it, and Hub finds the others.
+   */
+  z.strictObject({ type: z.literal("undo"), event: revision }).describe("Only for the owner."),
 ]);
 export const workCommand = z.strictObject({
   requestId: id,
   projectId: z.string().min(1),
   expectedRevision: revision,
   action,
+  part: id.optional().describe("Not for agents."),
 });
 export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), document }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
+  /**
+   * The owner took back the answer whose last entry is `answer`: those of its entries, by revision,
+   * that count as never written (B166). What it made stays, and is put away beside this.
+   */
+  z.strictObject({
+    type: z.literal("undo"),
+    answer: revision,
+    takes: revision.array().refine(unique),
+  }),
   z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
   sessionEvent,

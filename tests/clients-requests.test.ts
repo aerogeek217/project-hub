@@ -514,6 +514,22 @@ test("list and inspect show open requests, verdicts and the owner's mark, cut pa
       status: "failed",
       settled: { outcome: "failed", note: "The tick is missing", bug: found },
     });
+
+    // Once the owner has put the bug away, or parked it, nothing calls it open (B91).
+    const returned = () => [row(), look(), c.send(builder, "list").items?.[0] as Row];
+    for (const away of [
+      { type: "dismiss", id: bug },
+      { type: "triage", id: bug, outcome: "park" },
+    ] as const) {
+      c.owner(away);
+      for (const back of returned()) {
+        expect(back, away.type).toHaveProperty("returned");
+        expect(back.returned, away.type).not.toHaveProperty("bug");
+      }
+      expect(look(), away.type).not.toHaveProperty("bugs");
+      c.owner({ type: "accept", id: bug });
+      for (const back of returned()) expect(back.returned, away.type).toMatchObject({ bug: found });
+    }
   } finally {
     c.store.close();
   }
@@ -1146,12 +1162,12 @@ test("hidden characters are refused with the same reason in every field for the 
     ])
       expect(c.write(builder, "review", { id, ...evidence, ...field })).toMatchObject(refused);
     // Two lines where one is wanted hides nothing, and says nothing of the kind.
-    expect(
-      c.write(builder, "decide", { id, ...question, question: "One\ntwo" }),
-    ).not.toHaveProperty("why");
-    expect(c.write(builder, "review", { id, ...evidence, build: "One\ntwo" })).not.toHaveProperty(
-      "why",
-    );
+    expect(c.write(builder, "decide", { id, ...question, question: "One\ntwo" })).toMatchObject({
+      why: "question has to be on one line.",
+    });
+    expect(c.write(builder, "review", { id, ...evidence, build: "One\ntwo" })).toMatchObject({
+      why: "build has to be on one line.",
+    });
     // Through the desktop work method too.
     const agent = await sessions.open({ type: "session", name: "Builder" });
     expect(

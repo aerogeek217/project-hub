@@ -20,9 +20,18 @@ import { isNews, overWith, putTo, type Spot } from "./issueTalk";
 /**
  * The owner, or an agent by its name and the grant it reads with. `project` is
  * where it reads from when the discussion is shared with that project (PH-14).
+ * With a `session` only what that one wrote is its own, and another one of its name
+ * is somebody else (B180).
  */
 export type Reader =
-  { kind: "Owner" } | { kind: "Agent"; name: string; grant?: string; project?: string | null };
+  | { kind: "Owner" }
+  | {
+      kind: "Agent";
+      name: string;
+      grant?: string;
+      session?: string | undefined;
+      project?: string | null;
+    };
 /** An entry that Hub gave to a reader: when, and how far the discussion was then. */
 export type Receipt = { entry: string; reader: string; revision: number; at: string };
 export type Watch = { discussion: string; how: "follow" | "mute"; from: number };
@@ -150,7 +159,8 @@ function noticesIn(
   const wrote = (v: Voice) =>
     v.kind === "Owner" || reader.kind === "Owner"
       ? v.kind === reader.kind
-      : v.grant === reader.grant;
+      : v.grant === reader.grant &&
+        (reader.session === undefined || !v.session || v.session === reader.session);
   const isMe = (v: Voice | null) => !!v && (readerKey(v) === me || wrote(v));
   // Whoever a question is put to is known by name only, in each project that has it.
   const isTo = (to: Discussion["to"]) => !!to && readerKey(to) === readerKey(meAs(reader));
@@ -163,8 +173,12 @@ function noticesIn(
   const given = new Map(kept.receipts.map((r) => [r.entry, r.revision]));
   const muted = kept.watch?.how === "mute";
   const followed = kept.watch?.how === "follow" ? kept.watch.from : Number.POSITIVE_INFINITY;
-  /** The last message the reader's name wrote here. */
-  const wroteLast = Math.max(0, ...d.messages.filter((m) => isMe(m.by)).map((m) => m.revision));
+  /** The last message the reader's name wrote here, or its session, which knows only its own. */
+  const wroteHere = reader.kind === "Agent" && reader.session !== undefined ? wrote : isMe;
+  const wroteLast = Math.max(
+    0,
+    ...d.messages.filter((m) => wroteHere(m.by)).map((m) => m.revision),
+  );
   /** The reader has written since Hub gave it this, so it knew. */
   const knew = (entry: string) => (given.get(entry) ?? Number.POSITIVE_INFINITY) < wroteLast;
   // Not there when it was shared from a later message on.

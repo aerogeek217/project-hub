@@ -53,7 +53,7 @@ export function becameWords({ how, entry }: Ended, projects: readonly Project[])
 }
 /** Said once an idea with no project is one in this project (B153). */
 export const putWords = (p: Project, item: string) =>
-  `This is an idea in ${p.title} now, as ${nameOf(p, item)}.`;
+  `You put this idea in ${p.title}. It's ${nameOf(p, item)} there.`;
 
 /**
  * What the owner is told once, where Hub sorted Later when it was updated, since fewer ideas are
@@ -133,6 +133,7 @@ export async function sendPlan(
       return JSON.stringify(mine.action) === JSON.stringify(action)
         ? { ok: true, entries: now, entry: mine }
         : { ok: false, entries: now, text: changedWords, was: mine };
+    if (reason === "storage" && why) return { ok: false, entries: now ?? entries, text: why };
     if (!now || reason === "storage")
       return { ok: false, entries: now ?? entries, text: unsureWords, unsure: true };
     const since = now.slice(entries.length);

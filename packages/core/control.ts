@@ -29,7 +29,7 @@ import {
   requests,
 } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
-import { agentTasks, ownerOf } from "./tiers";
+import { agentTasks, ownerOf, setAside } from "./tiers";
 import { type There, trailOf } from "./trail";
 import { type Entry, entryOf, mergedKeys, type Standing, saidAll, standingOf } from "./triageSays";
 import { namedOnly } from "./waits";
@@ -261,12 +261,15 @@ export type Answered = {
   decision?: string;
 };
 export const queueLimit = 50;
-/** The bug a return at this revision filed, as a failed check's verdict, until it is Done (B60). */
+/**
+ * The bug a return at this revision filed, as a failed check's verdict, until it is Done or the
+ * owner has put it away (B60, B91).
+ */
 export function returnedBug(p: Project, revision: number, items = workspace(p).items) {
   const w = p.history.find((h) => h.revision === revision)?.work;
   const id = w && "resolve" in w ? w.resolve?.find((r) => r.bug)?.bug : undefined;
   const bug = id ? items.get(id) : undefined;
-  return id && bug && bug.stage !== "Done"
+  return id && bug && bug.stage !== "Done" && !setAside(bug)
     ? { bug: { id, key: itemKeys(p).get(id) ?? id, title: bug.title } }
     : {};
 }
@@ -396,7 +399,8 @@ export function queueFor(
     write = true,
     full = false,
     there,
-  }: { write?: boolean; full?: boolean; there?: There | undefined } = {},
+    all = false,
+  }: { write?: boolean; full?: boolean; there?: There | undefined; all?: boolean } = {},
 ) {
   const standard = { review, now };
   const rows: QueueRow[] = [];
@@ -526,6 +530,8 @@ export function queueFor(
       a.project.localeCompare(b.project) ||
       a.key.localeCompare(b.key, undefined, { numeric: true }),
   );
+  // To compare with another time, which takes every row and no more about each (B180).
+  if (all) return rows;
   let shown = rows;
   for (const kind of [checks.triage, checks.owner, checks.any, checks.mine]) {
     const over = shown.length - queueLimit;

@@ -3,6 +3,7 @@ import {
   type Action,
   type Command,
   type Instructions,
+  messageMost,
   type PlanningEntry,
   type Proposal,
   planningEntry,
@@ -17,7 +18,7 @@ import {
   workFields,
 } from "../contracts/work";
 import { applyChange, author, by, Conflict, details } from "./index";
-import { agentName } from "./requests";
+import { agentName, listed, quoted } from "./requests";
 import { applyWork } from "./work";
 
 export class InvalidPlan extends Error {}
@@ -51,6 +52,22 @@ export function conversation(entries: PlanningEntry[], id: string) {
     if (action.type === "turn" && action.ideaId === id) turns.push(action);
   const promotion = entries.find((e) => e.action.type === "promote" && e.action.ideaId === id);
   return { idea, turns, promotion, ended: endOf(entries, id) };
+}
+/**
+ * What the journal has of each idea, by its ID and in order. A list of ideas goes by this, since
+ * asking the whole journal about each one takes seconds once there are a few thousand.
+ */
+export function byIdea(entries: readonly PlanningEntry[]): ReadonlyMap<string, PlanningEntry[]> {
+  const of = new Map<string, PlanningEntry[]>();
+  for (const entry of entries) {
+    const { action: a, requestId } = entry;
+    const id = a.type === "idea" ? requestId : "ideaId" in a ? a.ideaId : undefined;
+    if (id === undefined) continue;
+    const had = of.get(id);
+    if (had) had.push(entry);
+    else of.set(id, [entry]);
+  }
+  return of;
 }
 export function definitions(entries: PlanningEntry[]) {
   return entries.flatMap(({ requestId, action, publication, at, by }) => {
@@ -95,26 +112,66 @@ export function underMessage({ action: a, by, reply = "" }: PlanningEntry) {
   const again = a.type === "turn" ? about(a) : "";
   return { label: "Hub", text: reply.startsWith(again) ? reply.slice(again.length) : reply };
 }
-export function preview(entries: PlanningEntry[], id: string): Proposal {
-  const { idea, turns, ended } = conversation(entries, id);
-  if (ended) throw new Conflict();
-  function collect(kinds: Turn["kind"][], fallback: string) {
-    const lines = turns.flatMap((t, i) =>
-      kinds.includes(t.kind)
-        ? [`Message ${i + 2}: ${t.text}${t.source ? ` [${t.source}]` : ""}`]
-        : [],
-    );
-    return lines.join("\n\n").slice(0, 4000) || fallback;
-  }
-  const requirement = collect(["Requirement"], idea.text);
-  const prototype = collect(
-    ["Feasibility", "Alternative"],
-    `Test a small version of ${idea.title} and compare the outcome with the requirement.`,
-  );
-  const knowledge = collect(["Research", "Note", "Alternative"], idea.text);
+/**
+ * What was written, with a mark before every line of it. Any control character but a tab counts
+ * as a line break, since something somewhere may show it as one. Nothing is taken away.
+ */
+const quote = (text: string) => `> ${text.replace(/\r\n|[\p{Zl}\p{Zp}]|(?!\t)\p{Cc}/gu, "$&> ")}`;
+/** A title or a source has one line, whatever was sent for it. */
+const oneLine = (text: string) => text.replace(/[\p{Zl}\p{Zp}\p{Cc}]+/gu, " ").trim();
+/** An agent's name stands as code, so nothing in it is formatted. */
+const agentCalled = (name: string) => `the agent \`${oneLine(name.replace(/`/g, "'"))}\``;
+/** Who wrote an entry, for the line above it. */
+function writer(by: PlanningEntry["by"]) {
+  if (!by) return ". Hub didn't record who wrote this.";
+  return by.actor === "Owner" ? ", by the owner" : `, by ${agentCalled(by.agent)}`;
+}
+const [titleMost, reviews] = [160, ", prototype review"];
+/** The title of an idea in Hub's own words. One the owner didn't write says whose it is. */
+function titled(title: string, by: PlanningEntry["by"]) {
+  const test = (what: string) =>
+    `Test a small version of ${what} and compare the outcome with the requirement.`;
+  if (by?.actor === "Owner")
+    return { prototype: test(title), workflow: `${title}${reviews}`.slice(0, titleMost) };
+  const theirs = quoted(title, titleMost);
   return {
-    title: idea.title,
-    brief: idea.text,
+    prototype: by
+      ? test(`what ${agentCalled(by.agent)} calls ${theirs}`)
+      : `${test(theirs)} Hub didn't record who wrote that title.`,
+    // A long one is cut before the mark that closes it.
+    workflow: `${quoted(title, titleMost - reviews.length - 3)}${reviews}`,
+  };
+}
+/**
+ * What a new project starts with. Only the owner's words stand as they are. All others are in a
+ * quote, below a line that says whose they are, so none can pass for the owner's, for Hub's or for
+ * another message.
+ */
+export function preview(entries: PlanningEntry[], id: string): Proposal {
+  const { idea, ended } = conversation(entries, id);
+  if (ended) throw new Conflict();
+  const said = messagesIn(entries, id);
+  const whose = (by: PlanningEntry["by"], text: string, what: string, own: string) =>
+    by?.actor === "Owner"
+      ? `${own}${text}`
+      : `${what}${writer(by).replace(/\.$/, "")}:\n${quote(text)}`;
+  const first = whose(said[0]?.by, idea.text, "The idea", "").slice(0, messageMost);
+  const title = oneLine(idea.title);
+  const named = titled(title, said[0]?.by);
+  function collect(kinds: Turn["kind"][], fallback: string) {
+    const lines = said.flatMap(({ action: a, by }, i) => {
+      if (a.type !== "turn" || !kinds.includes(a.kind)) return [];
+      const text = `${a.text}${a.source ? ` [${oneLine(a.source)}]` : ""}`;
+      return [whose(by, text, `Message ${i + 1}`, `Message ${i + 1}: `)];
+    });
+    return lines.join("\n\n").slice(0, messageMost) || fallback;
+  }
+  const requirement = collect(["Requirement"], first);
+  const prototype = collect(["Feasibility", "Alternative"], named.prototype);
+  const knowledge = collect(["Research", "Note", "Alternative"], first);
+  return {
+    title,
+    brief: first,
     requirement,
     prototype,
     knowledge,
@@ -125,8 +182,8 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
       { title: "Review feasibility", lane: "Later" },
     ],
     workflow: {
-      title: `${idea.title}, prototype review`.slice(0, 160),
-      purpose: idea.text,
+      title: named.workflow,
+      purpose: first,
       steps: [
         { instruction: requirement, gate: true, evidence: "Approved acceptance criteria" },
         { instruction: prototype, gate: false, evidence: "Observations from the prototype" },
@@ -140,16 +197,29 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
   };
 }
 /**
- * What was written, with a mark before every line of it. Any control character but a tab counts
- * as a line break, since something somewhere may show it as one. Nothing is taken away.
+ * Which of the messages of an idea the owner didn't write, or nobody knows who did, for the form
+ * that makes a project of them (B91). It goes by the journal, since a message can say anything.
  */
-const quote = (text: string) => `> ${text.replace(/\r\n|[\p{Zl}\p{Zp}]|(?!\t)\p{Cc}/gu, "$&> ")}`;
-/** Who wrote an entry, for the line above it. A name stands as code, so nothing in it is formatted. */
-function writer(by: PlanningEntry["by"]) {
-  if (!by) return ". Hub didn't record who wrote this.";
-  return by.actor === "Owner"
-    ? ", by the owner"
-    : `, by the agent \`${by.agent.replace(/`/g, "'")}\``;
+export function notYours(messages: readonly PlanningEntry[]) {
+  const of = new Map<string | undefined, number[]>();
+  for (const [i, { by }] of messages.entries())
+    if (by?.actor !== "Owner") of.set(wroteWords(by), [...(of.get(wroteWords(by)) ?? []), i + 1]);
+  if (!of.size) return undefined;
+  const lines = [...of].map(([who, places]) => {
+    const rest = places.filter((n) => n > 1);
+    const named = `${rest.length > 1 ? "messages" : "message"} ${listed(rest.map(String))}`;
+    const what = [
+      ...(rest.length < places.length ? ["the idea"] : []),
+      ...(rest.length > 6 ? [`${rest.length} of the messages`] : rest.length ? [named] : []),
+    ].join(" and ");
+    return who ? `${who} wrote ${what}.` : `Hub didn't record who wrote ${what}.`;
+  });
+  const then = "In the project all of this is recorded as yours, so read it first.";
+  return {
+    text: `${lines.join(" ")} ${then}`,
+    /** The agents in it, in their order. */
+    names: [...of.keys()].filter((who) => who !== undefined),
+  };
 }
 /** The entries that are messages of an idea, the first one included, as they were written. */
 export const messagesIn = (entries: PlanningEntry[], id: string) =>

@@ -4,7 +4,7 @@ import { type Check, checksOf, checkText, requestRowId, sentBy } from "./checks"
 import { holdWords, waiting } from "./focus";
 import { itemKeys } from "./keys";
 import { isPlan } from "./plans";
-import { listed, type Request, requests } from "./requests";
+import { listed, quoted, type Request, requests } from "./requests";
 import { requirementKey } from "./requirements";
 import { isTop } from "./rollup";
 import { agentTasks, perProject } from "./tiers";
@@ -80,6 +80,8 @@ const lastOf = perProject((p) => {
   }
   return last;
 });
+/** Whether some open work was handed to whoever has it, who hasn't gone on with it yet. */
+export const handedOver = (p: Project, { id }: Item) => lastOf(p).get(id)?.type === "handoff";
 
 /**
  * What waits on the owner, oldest first within each kind. Every open question
@@ -132,7 +134,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
           kind: "decide",
           title: question,
           requester: request.by.agent ?? null,
-          line: `${isPlan(request) ? "Plan for" : blocks ? "Blocks" : "About"} ${item.title}`,
+          line: `${isPlan(request) ? "Plan for" : blocks ? "Blocks" : "About"} ${quoted(item.title)}`,
           ...(blocks ? { blocks } : {}),
         });
       }
@@ -168,8 +170,8 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
         line: item.hold
           ? `${holdWords}: ${firstLine(item.hold)}`
           : pieces.length > 1
-            ? `${pieces.length} pieces: ${pieces.map((piece) => piece.title).join(", ")}`
-            : firstLine(checkText(p, request).changed) || `Check ${item.title}`,
+            ? `${pieces.length} pieces: ${listed(pieces.map((piece) => quoted(piece.title)))}`
+            : firstLine(checkText(p, request).changed) || `Check ${quoted(item.title)}`,
       });
     }
     for (const item of items.values()) {
@@ -190,7 +192,8 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
           ...base,
           kind: "review",
           requester: item.worker?.name ?? null,
-          line: firstLine(event?.type === "review" ? event.note : "") || `Review ${item.title}`,
+          line:
+            firstLine(event?.type === "review" ? event.note : "") || `Review ${quoted(item.title)}`,
         });
       else if (event?.type === "handoff" && item.worker?.kind === "Human")
         handoffs.push({

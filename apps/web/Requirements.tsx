@@ -64,8 +64,9 @@ import { type SendDesk, Sends, type Sent } from "../../packages/core/sends";
 import { takenIn } from "../../packages/core/tiers";
 import { trailOf } from "../../packages/core/trail";
 import { alsoReported, entryBecomes, nameOf, readOfEntry } from "../../packages/core/triagePage";
+import { toldOf } from "../../packages/core/undoDesk";
 import { checkIs, proposalIs, proposalNext } from "../../packages/core/whatNext";
-import { type AnswersApi, useAnswerDesk } from "./Answers";
+import { type AnswersApi, lineFor, useAnswerDesk } from "./Answers";
 import { NewMark, StopLine, useAsRead } from "./asRead";
 import { load, submitWork } from "./catalog";
 import { firstClick } from "./press";
@@ -75,6 +76,7 @@ import { Parts, Said } from "./Said";
 import { useNames } from "./Settings";
 import { startOf } from "./Shell";
 import { agoFrom } from "./time";
+import { LastAnswer } from "./Undo";
 import { NextStep, WhatItIs } from "./WhatNext";
 import { WholeCheck } from "./WholeCheck";
 
@@ -103,7 +105,7 @@ const day = (at: string) =>
 const unheard = "Hub couldn't confirm that this was saved. Try again.";
 /** Why a write was refused, in the page's words. */
 function refusal({ reason, why }: { reason: keyof typeof messages; why?: string }) {
-  if (reason === "storage") return unheard;
+  if (reason === "storage") return why ?? unheard;
   const conflict = "The project changed just now, so nothing was saved. Try again.";
   return refusedWords(why ?? "") || (reason === "conflict" ? conflict : messages[reason]);
 }
@@ -458,17 +460,11 @@ export function RequirementPanel({
   useEffect(() => {
     if (!checks) setChecking(undefined);
   }, [checks]);
-  const waiting = given === "waiting";
-  const waited = useRef(waiting);
-  useEffect(() => {
-    // Undo had the focus and is gone, so what it was about has it again.
-    if (waited.current && !waiting && document.activeElement === document.body)
-      heading.current?.focus({ preventScroll: true });
-    waited.current = waiting;
-  }, [waiting]);
   const check = useMemo(() => ({ requests: [], requirements: [view], closes: [] }), [view]);
   async function act(action: WorkInput) {
     const sent = await send.send(() => ({ action }));
+    const told = sent.ok && toldOf(sent.project, sent.requestId);
+    if (told) answers.say({ ...lineFor(sent.project, id), ...told });
     if (!sent.ok && !here.current) tellFailed(answers, project, view, sent);
     setError(sent.ok ? "" : sent.text);
     return sent.ok;
@@ -529,6 +525,7 @@ export function RequirementPanel({
     <section
       className="work-detail req-panel"
       aria-labelledby="requirement"
+      data-about={`${project.id}:${id}`}
       data-by={proposed ? "agent" : undefined}
       data-stops
       ref={box}
@@ -585,6 +582,7 @@ export function RequirementPanel({
           {line}
         </p>
       ))}
+      <LastAnswer project={latest} id={id} waits={!!checks} />
       {checks ? (
         <div className="req-checking">
           {record.statement && <PlainText text={record.statement} />}
@@ -1074,6 +1072,9 @@ export function RequirementForm({
       if (forms.saves.get(at) === sent) forms.saves.delete(at);
       if (done.ok) {
         if (forms.drafts.get(at) === kept) forms.drafts.delete(at);
+        const told = toldOf(done.project, done.requestId);
+        const about = view?.record.id ?? done.requestId;
+        if (told) answers.say({ ...lineFor(done.project, about), ...told });
         return;
       }
       // Kept even with nothing typed, so it is never made twice.

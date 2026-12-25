@@ -108,7 +108,7 @@ test("a drop on To do asks and saves nothing, the menu does the same, and no oth
   await expect(step.getByLabel("Priority")).toBeFocused();
   await step.getByLabel("Priority").selectOption("High");
   await button(step, "Add to backlog").click();
-  await expect(bar(page)).toContainText("SY-1 is in the backlog now.");
+  await expect(bar(page)).toContainText("You added SY-1 to the backlog.");
   expect(d.sent).toHaveLength(1);
   expect(d.item(glow)).toMatchObject({ priority: "High", suggestion: "accepted", stage: "To do" });
   // It stands where the backlog has it: with the same priority the oldest comes first.
@@ -146,12 +146,14 @@ test("an issue nobody has started goes back to the ideas, by a drag or its menu,
     .getByRole("listitem")
     .filter({ hasText: "Tune the filter by ear" })
     .dragTo(ideas(page));
-  await expect(bar(page)).toContainText("SY-5 is an idea now.");
+  await expect(bar(page)).toContainText("You made SY-5 an idea.");
   await expect(card(page, "Tune the filter by ear")).toContainText("Your idea");
   expect(d.item(tune).suggestion).toBe("parked");
   await button(bar(page), "Undo").last().click();
-  await expect(bar(page)).toContainText("SY-5 is in the backlog again.");
-  expect(d.item(tune)).toMatchObject({ suggestion: "accepted", priority: "High" });
+  await expect(bar(page)).toContainText("Undone. SY-5 is back in To do.");
+  // It's planned as it was, and never was a suggestion (B166).
+  expect(d.item(tune)).toMatchObject({ priority: "High" });
+  expect(d.item(tune).suggestion).toBeUndefined();
   await expect(card(page, "Tune the filter by ear")).toHaveCount(0);
 
   const low = column(page, "To do").getByRole("listitem").filter({ hasText: "Read the pedal" });
@@ -293,8 +295,16 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   await shot(page, "old-step");
   await button(step, "Keep for later").click();
   await expect(bar(page)).toContainText("Hub brings it up again in a month.");
-  await expect(button(bar(page), "Undo")).toHaveCount(0);
   expect(d.sent).toMatchObject([{ type: "triage", id: echo, outcome: "park" }]);
+  // Taken back it lies there as long as before.
+  await expect(ideas(page)).toContainText("2 untouched for a month.");
+  await button(bar(page), "Undo").click();
+  await expect(bar(page)).toContainText(/Undone\. SY-\d+ is still an idea\./);
+  await expect(ideas(page)).toContainText("3 untouched for a month.");
+  await page.keyboard.press("Escape");
+  await button(ideas(page), "Look").click();
+  await expect(title(page)).toHaveText("Tape echo");
+  await button(step, "Keep for later").click();
   await expect(title(page)).toHaveText("Play it with a breath");
   await expect(step.getByRole("heading", { name: "Work on this?" })).toBeFocused();
   await expect(ideas(page)).toContainText("2 untouched for a month.");
@@ -304,9 +314,17 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   expect(d.item(breath).suggestion).toBe("accepted");
   await expect(button(bar(page), "Undo")).toBeVisible();
   await button(ideaIn(page), "Keep for later").click();
-  await expect(bar(page)).toContainText("Kept “A box for the stage” for later.");
+  await expect(bar(page)).toContainText("You kept “A box for the stage” for later.");
   await expect(ideas(page)).not.toContainText("untouched for a month");
   await expect(title(page)).toBeFocused();
+  // One without a project has the same Undo.
+  await button(bar(page), "Undo").click();
+  await expect(bar(page)).toContainText("Undone. “A box for the stage” is still an idea.");
+  await expect(ideas(page)).toContainText("1 untouched for a month.");
+  await page.keyboard.press("Escape");
+  await button(ideas(page), "Look").click();
+  await button(ideaIn(page), "Keep for later").click();
+  await expect(ideas(page)).not.toContainText("untouched for a month");
   // It is remembered on this computer.
   await page.reload();
   await openBoard(page);
@@ -343,7 +361,7 @@ test("the Inbox has one row for them that nothing counts, and closing the panel 
   // The last one gets a project first, and the panel goes on with it there.
   await ideaIn(page).getByRole("combobox", { name: "Project" }).selectOption("Synth");
   await button(ideaIn(page), "Add to backlog").click();
-  await expect(bar(page)).toContainText(/SY-\d+ is in the backlog now\./);
+  await expect(bar(page)).toContainText(/You added SY-\d+ to the backlog\./);
   await expect(title(page)).toHaveText("A box for the stage");
   await expect(ideaIn(page)).toHaveCount(0);
   await page.keyboard.press("Escape");

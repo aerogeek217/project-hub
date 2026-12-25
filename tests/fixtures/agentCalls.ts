@@ -15,7 +15,6 @@ import { saveReply } from "../../apps/desktop/projects";
 import { rulesHere } from "../../apps/desktop/rules";
 import { workflowStore } from "../../apps/desktop/workflow";
 import type { Method, tools } from "../../packages/contracts/clients";
-import { generate } from "../../packages/core/inference";
 import { callOwner } from "../../packages/platform/channel";
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { type RemovedHub, uuid } from "./removed";
@@ -43,13 +42,6 @@ export function windowOf(h: RemovedHub, dir: string) {
     cover: (_caller, id, key) => store.cover(id, key),
     planning: (caller) => planningReply(caller, store),
     plan: (caller, input) => planReply(caller, store, input),
-    draft: async (_caller, input: { projectId: string }) => {
-      const p = store.get(input.projectId);
-      return p
-        ? generate(p, input as never, store.ledger, {} as never)
-        : { ok: false, reason: "conflict" };
-    },
-    usage: () => store.ledger.used(),
     work: (caller, input) => workReply(store, caller, input),
     discover: (caller, input) => discover(input, prompts(caller)),
     destinations: () => ({ kind: "places", places: [] }),
@@ -95,7 +87,7 @@ export function calls(p: string, h: RemovedHub, key?: string) {
   const ofTools: Record<Exclude<keyof typeof tools, "schema" | "desktop">, object> = {
     ...{ list: at, standard: at, inspect: { ...at, id }, next: at, queue: at, requests: at },
     ...{ feed: { ...at, after: 0 }, closing: at, images: at, requirements: at },
-    discussions: { ...at, id: h.ofSynth },
+    ...{ discussions: { ...at, id: h.ofSynth }, search: { ...at, words: "Moogle" } },
     issue: {
       ...at,
       expectedRevision: 5,
@@ -122,13 +114,10 @@ export function calls(p: string, h: RemovedHub, key?: string) {
   const change = { version: 2, id: p, expectedRevision: 5, fields: { title: "x" } };
   const target = { projectId: p, revision: 5 };
   const ofMethods: Record<Method, unknown[]> = {
-    ...{ preferences: [undefined], planning: [undefined], usage: [undefined], backup: [undefined] },
+    ...{ preferences: [undefined], planning: [undefined], backup: [undefined] },
     save: [{ ...change, requestId: uuid() }],
     cover: [{ projectId: p, key: digest }],
     plan: [],
-    draft: [
-      { task: "resume", model: "fake", sources: ["brief"], projectId: p, expectedRevision: 5 },
-    ],
     work: [
       {
         ...{ projectId: p, requestId: uuid(), expectedRevision: 5 },

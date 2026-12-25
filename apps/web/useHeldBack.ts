@@ -6,6 +6,7 @@ import { anywayWords } from "../../packages/core/answerNames";
 import type { Wrote } from "../../packages/core/onNewest";
 import { type Held, heldWords } from "../../packages/core/settle";
 import { nameOf } from "../../packages/core/triagePage";
+import { givenBy } from "../../packages/core/undoDesk";
 import { useAnswerDesk } from "./Answers";
 import { Config } from "./Settings";
 import { lineOf, onward } from "./useSaving";
@@ -28,9 +29,10 @@ export function useHeldBack() {
         action.type === "edit"
           ? display(prefs.stages, action.fields.stageId ?? action.fields.stage ?? "Done")
           : undefined;
+      // Only what closes work is held back, whichever way it does that.
       const done = name
-        ? `Moved ${nameOf(p, id)} to ${name}.`
-        : `${nameOf(p, id)} is approved and closed.`;
+        ? `You closed ${nameOf(p, id)}.`
+        : `You approved ${nameOf(p, id)}. It's closed now.`;
       const label = name ? anywayWords.status(name) : anywayWords.approve();
       const tell = (held: Held) => {
         const text = heldWords(p, action, held);
@@ -45,7 +47,12 @@ export function useHeldBack() {
       async function go(anyway: boolean) {
         const sent = await again(anyway);
         if (!sent.ok && sent.held) return tell(sent.held);
-        say({ ...line, text: sent.ok ? done : `${nameOf(p, id)}: ${sent.text}` });
+        // It went through after all, so it can be taken back like any other answer (B166).
+        say(
+          sent.ok
+            ? { ...line, text: done, ...givenBy(sent.project, sent.requestId) }
+            : { ...line, text: `${nameOf(p, id)}: ${sent.text}` },
+        );
         resolve(sent.ok);
       }
       tell(held);

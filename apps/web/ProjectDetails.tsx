@@ -1,5 +1,14 @@
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
+import type { CommitsResult } from "../../packages/contracts/commits";
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, type Preferences } from "../../packages/contracts/preferences";
 import { details } from "../../packages/core";
@@ -26,12 +35,12 @@ import { rulesFor } from "../../packages/core/standard";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { Artwork, hasCover } from "./Artwork";
+import { CommitList, commitsFold } from "./Commits";
 import { demo } from "./catalog";
 import { copyText } from "./copy";
 import { CoverDesigner, Repository } from "./Discovery";
 import { keep, keptAs } from "./DiscussionForm";
 import { DocsPage, docsBridge } from "./Docs";
-import { Draft } from "./Draft";
 import { Fold, FoldsOf } from "./Fold";
 import { SessionsPanel } from "./Harness";
 import { KeepsSize } from "./KeepsSize";
@@ -132,15 +141,22 @@ export function ProjectDetails({
     count((n) => n + 1);
   };
   const data = useFocus(project);
+  /** What the owner asked for themselves shows at once, and what else was read waits (W21, B164). */
+  const [commits, setCommits] = useState<CommitsResult>();
+  const found = useCallback((got: CommitsResult | undefined, asked: boolean) => {
+    setCommits(got);
+    if (asked) count((n) => n + 1);
+  }, []);
   const latest = useMemo(
-    () => ({ project, data, waits, needs, now, view, turn }),
-    [project, data, waits, needs, now, view, turn],
+    () => ({ project, data, waits, needs, commits, now, view, turn }),
+    [project, data, waits, needs, commits, now, view, turn],
   );
   const folds = `project:${project.id}`;
   const open: DetailsOpen = {
     view,
     requirements: keptAs(`fold:${folds}:Requirements`, !!(page.requirement || page.write)),
     sessions: keptAs(`fold:${folds}:Work sessions`, false),
+    commits: keptAs(`fold:${folds}:${commitsFold}`, false),
   };
   const places = (one: DetailsFrom) => detailsPlaces(one, open, prefs.review);
   const {
@@ -271,6 +287,7 @@ export function ProjectDetails({
           openItem={openItem}
           openPicture={openPicture}
           openProposal={openProposal}
+          found={found}
           update={update}
           removal={removal}
         />
@@ -289,30 +306,34 @@ function Status({ project, update }: { project: Project; update: (p: Project) =>
   latest.current = project;
   const line = { id: `status:${project.id}`, projectId: project.id };
   const named = (id: string) => display(prefs.statuses, id);
+  const name = quoted(project.title, 60);
+  async function set(status: string, from: string) {
+    const { ok, project: saved, text } = await save(status, from);
+    const back = saved && (() => again(from, status, saved));
+    answers.say({ ...line, text, ...(ok && back ? { undo: back } : {}) });
+  }
+  const again = (status: string, from: string, known: Project) =>
+    answers.goBack(line, async () => {
+      const { ok, text } = await save(status, from, known);
+      return ok ? { ok, text: `Undone. ${name} is ${named(status)} again.` } : { ok, text };
+    });
   /** `known` is the project as the last change here left it, which the page may not have yet. */
-  async function set(status: string, from: string, known?: Project) {
+  async function save(status: string, from: string, known?: Project) {
     choose(status);
     const now = known && known.revision > latest.current.revision ? known : latest.current;
-    const name = quoted(project.title, 60);
-    const failed = `Hub couldn't change the status of ${name}. Try again.`;
     const saved = await saveFields({ ...details(now), status: from }, now, { status }).catch(
       () => undefined,
     );
     choose(undefined);
     if (saved?.ok) {
       update(saved.project);
-      answers.say({
-        ...line,
-        text: `${name} is ${named(status)} ${known ? "again" : "now"}.`,
-        ...(known ? {} : { undo: () => void set(from, status, saved.project) }),
-      });
-    } else if (saved?.reason === "clash") {
-      update(saved.now);
-      answers.say({
-        ...line,
-        text: `Somebody else has set ${name} to ${named(saved.now.status)} by now, so Hub left that.`,
-      });
-    } else answers.say({ ...line, text: failed });
+      return { ok: true, project: saved.project, text: `${name} is ${named(status)} now.` };
+    }
+    if (saved?.reason !== "clash")
+      return { ok: false, text: `Hub couldn't change the status of ${name}. Try again.` };
+    update(saved.now);
+    const text = `Somebody else has set ${name} to ${named(saved.now.status)} by now, so Hub left that.`;
+    return { ok: false, text };
   }
   return (
     <select
@@ -347,6 +368,7 @@ function Details({
   openItem,
   openPicture,
   openProposal,
+  found,
   update,
   removal,
 }: {
@@ -371,6 +393,8 @@ function Details({
   openItem: (item: string) => void;
   openPicture: () => void;
   openProposal: (requirement: string) => void;
+  /** Takes what Hub read of its commits, and whether the owner asked for it. */
+  found: (commits: CommitsResult | undefined, asked: boolean) => void;
   update: (p: Project) => void;
   removal: ReactNode;
 }) {
@@ -448,9 +472,15 @@ function Details({
               opened={page.github}
               update={update}
             />
+            <CommitList
+              project={project}
+              result={drawn.commits}
+              found={found}
+              now={now}
+              openItem={openItem}
+            />
             {!demo && <Shortcuts project={project} />}
             {!demo && <CoverDesigner project={project} update={update} />}
-            <Draft project={project} update={update} />
           </div>
           <Fold name="For agents">
             <ForAgents guide={rulesFor(project)} access={agents} rules={rules} />
@@ -624,7 +654,7 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
           <article key={entry.revision}>
             <small>{moment(entry.at)}</small>
             <p>
-              <Named text={entryLine(entry, items)} name={namesIn(entry)} />
+              <Named text={entryLine(entry, items, project)} name={namesIn(entry)} />
             </p>
             {github !== undefined && (
               <p>{github ? `Linked to ${github.repo} on GitHub` : "No longer linked to GitHub"}</p>

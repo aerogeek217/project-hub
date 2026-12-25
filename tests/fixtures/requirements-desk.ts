@@ -29,7 +29,7 @@ export class RequirementDesk extends RequestDesk {
   /** The ID each of them went by, which names it when it is sent again. */
   readonly requests: string[] = [];
   /** Those that were saved, with the project as each left it. A refused one can be sent again. */
-  private readonly made = new Map<string, { action: WorkInput; project: Project }>();
+  private readonly made = new Map<string, { said: unknown; project: Project }>();
 
   /** What the desktop answers to a write of the owner's. */
   work(input: unknown): WorkResult {
@@ -50,15 +50,15 @@ export class RequirementDesk extends RequestDesk {
     // project as it was then. Its ID with another write is refused.
     const before = this.made.get(cmd.requestId);
     if (before)
-      return isDeepStrictEqual(before.action, cmd.action)
+      return isDeepStrictEqual(before.said, [cmd.action, cmd.part])
         ? { ok: true, project: before.project }
         : { ok: false, reason: "conflict" };
     if (cmd.expectedRevision !== this.p.revision) return { ok: false, reason: "conflict" };
     const was = this.p;
     try {
-      this.act(cmd.action, later, undefined, cmd.requestId);
+      this.act(cmd.action, later, undefined, cmd.requestId, cmd.part);
       knewBefore(was, cmd.action, this.p);
-      this.made.set(cmd.requestId, { action: cmd.action, project: this.p });
+      this.made.set(cmd.requestId, { said: [cmd.action, cmd.part], project: this.p });
       return { ok: true, project: this.p };
     } catch (e) {
       if (e instanceof Conflict) return { ok: false, reason: "conflict" };

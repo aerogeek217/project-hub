@@ -8,6 +8,7 @@ import { itemKeys } from "../../packages/core/keys";
 import type { Names } from "../../packages/core/names";
 import { agentName, quoted } from "../../packages/core/requests";
 import { tasksOf } from "../../packages/core/rollup";
+import type { Sent } from "../../packages/core/sends";
 import { setAside } from "../../packages/core/tiers";
 import { nameOf } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
@@ -18,7 +19,9 @@ import { useNames } from "./Settings";
 /* What the owner does with agents' work on Agents (H27): gives it to one, or takes it over. */
 
 const unsure = "Hub can't tell whether this was saved. Look at the issue before you try again.";
-const reasonOf = ({ reason }: Extract<WorkResult, { ok: false }>) => reason;
+/** A full disk says itself what to do, and all else has words of its own below. */
+const reasonOf = ({ reason, why }: Extract<WorkResult, { ok: false }>) =>
+  reason === "storage" && why ? why : reason;
 /** The same as anywhere, where the next press already goes by what this page has read since. */
 const words: Partial<Record<string, string>> = {
   ...messages,
@@ -66,8 +69,8 @@ export function useAgentWork(
   const names = useNames();
   const sends = useSendAny(projects, update, reasonOf);
   const [busy, setBusy] = useState(false);
-  const refused = (p: Project, item: string, reason: string) =>
-    say(refusalText(p, item, reason, names) ?? words[reason] ?? unsure);
+  const refused = ({ project, text, why }: Extract<Sent, { ok: false }>, item: string) =>
+    say(text === why ? text : (refusalText(project, item, text, names) ?? words[text] ?? unsure));
   async function run<T>(work: () => Promise<T>) {
     setBusy(true);
     try {
@@ -99,7 +102,7 @@ export function useAgentWork(
           say(
             `You gave ${name} to ${agentName(agent)}. ${agentName(agent)} gets it the next time it asks Hub for work.`,
           );
-        else refused(sent.project, id, sent.text);
+        else refused(sent, id);
         return sent.ok && !taken;
       }),
     /**
@@ -119,7 +122,7 @@ export function useAgentWork(
         // Somebody can have claimed it at the same moment, and the project says who.
         since ??= sent.ok ? undefined : movedOn(sent.project, item, agent, names);
         if (since) say(since);
-        else if (!sent.ok) refused(sent.project, id, sent.text);
+        else if (!sent.ok) refused(sent, id);
         else
           say(
             tasks

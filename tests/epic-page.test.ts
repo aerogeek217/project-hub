@@ -155,7 +155,9 @@ test("a title adds an issue to the epic, and can be taken back (B152)", async ()
   });
   expect(d.p.history.at(-1)).toMatchObject({ actor: "Owner" });
   expect(drawn(look(d, tune).view).next).toEqual(["Fit the feet"]);
-  expect((await undoReport(ownerWrites(d), made.id as string)).text).toMatch(/^You took back SY-2/);
+  expect((await undoReport(ownerWrites(d), made.id as string)).text).toBe(
+    "Undone. You can still find SY-2 in Issues by its number.",
+  );
   expect(drawn(look(d, tune).view).next).toEqual([]);
   // An epic that is closed takes nothing in.
   const [stale, sends] = [d.p, ownerWrites(d)];

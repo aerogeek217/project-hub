@@ -26,7 +26,9 @@ Then keep my backlog in order:
 
 Have a separate checker look at finished work before you do. Name it as the reviewer with groom before anybody takes the issue. Once the checker has passed the work on to you, merge it, run the checks and close it with a note. If something fails, return it with what to correct. Leave to me what the guide says I check myself.
 
-Leave my goals as they are. When a choice is mine, ask me with decide. Don't do the work itself.`;
+Leave my goals as they are. When a choice is mine, ask me with decide. Don't do the work itself.
+
+When nothing is left to do, don't look on a timer. Read standard with the topic waiting: it gives you a command that wakes you when there is something new.`;
 /** One that is to take the next item, for an owner who starts each session by hand. */
 export const workerPrompt = `Take the next piece of work from Project Hub. Read its guide first, with standard.
 
@@ -40,7 +42,9 @@ For each piece, read what was asked with inspect, and what was done and the evid
 - If something is wrong, return it and say what to correct.
 - If it's right, use answer with approved, and say in the note what you checked and how. That passes it on to the coordinator, or to me.
 
-Don't change the work, and don't close it where there is a coordinator. Where there is none, close it only if says on its row tells you that you may. If it touches security or my data, or you have doubts, say so in the note.`;
+Don't change the work, and don't close it where there is a coordinator. Where there is none, close it only if says on its row tells you that you may. If it touches security or my data, or you have doubts, say so in the note.
+
+When nothing is left to check, don't look on a timer. Read standard with the topic waiting: it gives you a command that wakes you when there is something new.`;
 
 /** A row of what Hub can see now, beside a step of the page. */
 export type Seen = { ok: boolean; says: string };

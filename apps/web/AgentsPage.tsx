@@ -23,6 +23,7 @@ import { foldKeys, Overview } from "./AgentsOverview";
 import { useAgentWork } from "./agentWork";
 import type { AgentView } from "./ClientAccess";
 import { keptAs, useKept } from "./DiscussionForm";
+import { Divider } from "./Divider";
 import { KeepsSize } from "./KeepsSize";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
 import { Config } from "./Settings";
@@ -111,13 +112,15 @@ export function AgentsPage(props: AgentsPageProps) {
     [projects, choice],
   );
   const paused = !!access?.state.paused;
+  const up = access && !paused ? (access.state.upSince ?? 0) : undefined;
   const latest = useMemo(
     () =>
       agentsFrom({
         ...{ view, crew, chosen, choice, order, access: grants, rank, paused, now },
         inactive: inactiveStatuses(statuses),
+        stops: up === undefined ? undefined : { review, there, up },
       }),
-    [view, crew, chosen, choice, order, grants, rank, paused, now, statuses],
+    [view, crew, chosen, choice, order, grants, rank, paused, now, statuses, review, there, up],
   );
   const shows = {
     list: showsList,
@@ -252,6 +255,7 @@ export function AgentsPage(props: AgentsPageProps) {
       onPointerLeave={within.onPointerLeave}
     >
       {list || <h1 className="sr-only">Agents</h1>}
+      {list && !narrow && <Divider side="list" label="Width of the list" />}
       {showsPane && (
         <div className="ip-right" tabIndex={-1}>
           <Pane
@@ -270,7 +274,7 @@ export function AgentsPage(props: AgentsPageProps) {
             Hub isn't answering right now, so what you see here may be out of date.
           </p>
         )}
-        <AfterLine after={said ? { text: said } : undefined} undo={undefined} link={() => {}} />
+        <AfterLine after={said ? { text: said } : undefined} />
       </div>
       <KeepsSize box={box} on={reads} turn={turn} />
     </section>

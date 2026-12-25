@@ -114,18 +114,30 @@ export function bench(key?: string) {
     coordinator: false,
     there: undefined as There | undefined,
     now,
+    /** Every write that went through, to send it to another project as well. */
+    sent: [] as { action: WorkInput; as: As; requestId: string; now: Date }[],
     ...noDefault,
   };
-  const act: Act = (action, as = owner, requestId = crypto.randomUUID()) => {
+  const act: Act = (action, as, requestId) => write(action, undefined, as, requestId);
+  /** A write that is one of several which are one answer of the owner's (B166). */
+  const part = (action: WorkInput, of: string, as = owner) => write(action, of, as);
+  const write = (
+    action: WorkInput,
+    of: string | undefined,
+    as = owner,
+    requestId: string = crypto.randomUUID(),
+  ) => {
     const cmd = workCommand.parse({
       projectId: state.p.id,
       requestId,
       expectedRevision: state.p.revision,
+      ...(of ? { part: of } : {}),
       action,
     });
     const { standard, pick, coordinator, there } = state;
     const judged = { standard, pick, coordinator, there, full: !!as.full };
     state.p = applyWork(state.p, cmd, as.client, state.now, as.agent, judged);
+    state.sent.push({ action, as, requestId, now: state.now });
     return cmd.requestId;
   };
   const read = reads(() => state.p);
@@ -171,7 +183,7 @@ export function bench(key?: string) {
     };
     state.p = project.parse({ ...state.p, revision, history: [...state.p.history, entry] });
   };
-  return { state, act, early, check, ...read, ...writes(act, () => state.p) };
+  return { state, act, part, early, check, ...read, ...writes(act, () => state.p) };
 }
 /** How a write was refused: a work reason with its words, or a conflict. */
 export function refusal(write: () => unknown): {

@@ -783,10 +783,10 @@ test("Decide and Verify rows replace Review for new work, and Review shows only 
   const rows = needsYou({ projects: [b.p], now: ms(0) });
   expect(rows.map((r) => r.key)).toEqual(["SY-2", "SY-3", "SY-1", "SY-4"]);
   expect(said([b.p])).toEqual([
-    ["decide", "Mono or stereo?", "Blocks Wire jack", "Builder"],
-    ["decide", "Which knobs?", "About Pick knobs", "Builder"],
+    ["decide", "Mono or stereo?", "Blocks “Wire jack”", "Builder"],
+    ["decide", "Which knobs?", "About “Pick knobs”", "Builder"],
     ["verify", "Filter sweep", "Ready", "Builder"],
-    ["review", "Paint case", "Review Paint case", "Builder"],
+    ["review", "Paint case", "Review “Paint case”", "Builder"],
   ]);
   // A request's row is the request's, so it opens there; an older review's is its item's.
   expect(rows.map((r) => r.id)).toEqual(
@@ -799,8 +799,8 @@ test("Decide and Verify rows replace Review for new work, and Review shows only 
   // Lifting the hold leaves the question open: it no longer blocks, so the older one leads.
   b.run({ type: "unhold", id: jack }, { min: -5 });
   expect(said([b.p]).slice(0, 2)).toEqual([
-    ["decide", "Which knobs?", "About Pick knobs", "Builder"],
-    ["decide", "Mono or stereo?", "About Wire jack", "Builder"],
+    ["decide", "Which knobs?", "About “Pick knobs”", "Builder"],
+    ["decide", "Mono or stereo?", "About “Wire jack”", "Builder"],
   ]);
   b.run({ type: "close", id: paint }, { min: -4 });
   b.run({ type: "close", id: sweep, request: verify }, { min: -3 });
@@ -828,7 +828,7 @@ test("marking a handed-off item, or asking about it, keeps its handoff row (B60)
   expect(said([b.p])).toEqual([row]);
   const request = crypto.randomUUID();
   b.run(ask(wire, "Leaded solder?"), { ...builder, min: -50, id: request });
-  expect(said([b.p])).toEqual([["decide", "Leaded solder?", "About Wire", "Builder"], row]);
+  expect(said([b.p])).toEqual([["decide", "Leaded solder?", "About “Wire”", "Builder"], row]);
   b.run({ type: "answer", id: wire, request, outcome: "dismissed" }, { min: -40 });
   expect(said([b.p])).toEqual([row]);
   // It still waits since it was handed over.
@@ -852,8 +852,8 @@ test("a question on work in Review leaves the review row in place (B60)", () => 
   b.run(ask(paint, "Gloss or matt?"), { ...builder, min: -40 });
   b.run({ type: "ownerCheck", id: paint, on: true }, { min: -30 });
   expect(said([b.p])).toEqual([
-    ["decide", "Slower sweep?", "About Filter sweep", "Builder"],
-    ["decide", "Gloss or matt?", "About Paint case", "Builder"],
+    ["decide", "Slower sweep?", "About “Filter sweep”", "Builder"],
+    ["decide", "Gloss or matt?", "About “Paint case”", "Builder"],
     ...rows,
   ]);
 });
@@ -945,7 +945,7 @@ test("a decision hold reads Waiting for you, an owner's hold reads On hold (B60)
   // The owner's own hold takes the question's place; the question stays open.
   b.run({ type: "hold", id: sweep, reason: "After the show" }, { min: -2 });
   expect(moving([b.p], ms(0)).map((r) => r.state)).toEqual(["held", "held"]);
-  expect(said([b.p])).toEqual([["decide", "Which sweep?", "About Filter sweep", "Builder"]]);
+  expect(said([b.p])).toEqual([["decide", "Which sweep?", "About “Filter sweep”", "Builder"]]);
 });
 
 test("work not started that waits for a decision still reads as waiting (B60)", () => {
@@ -962,7 +962,7 @@ test("work not started that waits for a decision still reads as waiting (B60)", 
   b.run({ type: "claim", id: step, worker: agent("Builder") }, { ...builder, min: -5 });
   b.run(ask(step, "Which sweep?", { blocks: true }), { ...builder, min: -4 });
   expect(b.item(sweep)).toMatchObject({ stage: "To do", hold: expect.any(String) });
-  expect(said([b.p])).toEqual([["decide", "Which sweep?", "Blocks Filter sweep", "Builder"]]);
+  expect(said([b.p])).toEqual([["decide", "Which sweep?", "Blocks “Filter sweep”", "Builder"]]);
   expect(moving([b.p], ms(0)).map((r) => [r.item.title, r.state, r.text])).toEqual([
     ["Filter sweep", "waiting", waitsOnDecision],
   ]);
@@ -977,7 +977,7 @@ test("a held item's Verify leaves Needs you and its question stays (B60)", () =>
   b.run(ask(sweep, "Which sweep?", { blocks: true }), { ...builder, min: -20, id: request });
   // The live claim carries on under the hold, so the work can still be sent for a check.
   b.run({ type: "review", id: sweep, note: "Ready" }, { ...builder, min: -10 });
-  const question = ["decide", "Which sweep?", "Blocks Filter sweep", "Builder"];
+  const question = ["decide", "Which sweep?", "Blocks “Filter sweep”", "Builder"];
   const check = ["verify", "Filter sweep", "Ready", "Builder"];
   expect(said([b.p])).toEqual([question]);
   // The answer lifts the hold, and the check appears.
@@ -1028,8 +1028,8 @@ test("an open question on finished work still shows (B60)", () => {
   b.edit(sweep, { stage: "Done" }, { min: -10 });
   b.run({ type: "dismiss", id: idea }, { min: -9 });
   expect(said([b.p])).toEqual([
-    ["decide", "Slower next time?", "About Filter sweep", "Builder"],
-    ["decide", "Worth trying?", "About Ladder variant", "Builder"],
+    ["decide", "Slower next time?", "About “Filter sweep”", "Builder"],
+    ["decide", "Worth trying?", "About “Ladder variant”", "Builder"],
   ]);
 });
 
@@ -1078,7 +1078,7 @@ test("a check passed on by a reviewer names the worker and what it delivered (B6
     concerns: [],
     reviewed: { by: "Checker", note: "Fine by me" },
   });
-  expect(said([b.p]).at(-1)).toEqual(["verify", "Wire jack", "Check Wire jack", "Checker"]);
+  expect(said([b.p]).at(-1)).toEqual(["verify", "Wire jack", "Check “Wire jack”", "Checker"]);
 });
 
 test("work an agent closed before the owner checked it shows for a week, subtasks included (B60)", () => {

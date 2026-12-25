@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { type Access, type AccessState, session } from "./clients";
+import type { CommitsRequest, CommitsResult } from "./commits";
 import type { DiscussionRequest, DiscussionResult, WaitingFound } from "./discussions";
-import type { DraftRequest, DraftResult } from "./inference";
 import { launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
 import type { PlaceRequest, PlaceResult } from "./places";
 import type { Command, PlanningEntry, PlanningResult } from "./planning";
 import { type Preferences, priorityKey, statusKey } from "./preferences";
+import { standing } from "./takenBack";
 import { type WorkCommand, workEvent } from "./work";
 
 const labels = z
@@ -81,6 +82,13 @@ export const event = z
     agent: agentName.optional(),
     /** The session of the agent that wrote a work entry, when it had one (ADR 0043, B55). */
     session: session.optional(),
+    /**
+     * The one answer or change of the owner that a work entry is part of (B166): the ID of the
+     * write, or of the first one where it takes several. Entries from before schema 42 have none.
+     */
+    part: z.uuid().optional(),
+    /** What the owner took back, and the entry that says so. Worked out as it is read, and never stored. */
+    undone: z.strictObject({ work: workEvent, by: z.int().positive() }).optional(),
     before: fields.nullable(),
     after: fields,
   })
@@ -91,12 +99,16 @@ export const event = z
   .refine((e) => e.session === undefined || e.actor === "Agent", {
     message: "Only agent entries name a session",
     path: ["session"],
+  })
+  .refine((e) => e.part === undefined || e.actor === "Owner", {
+    message: "Only the owner's entries are part of an answer",
+    path: ["part"],
   });
 export const project = fields.extend({
   locations: location.array().max(64).default([]),
   id: z.string().min(1),
   revision: z.number().int().positive(),
-  history: event.array(),
+  history: event.array().transform((all) => standing(all)),
 });
 export type Project = z.infer<typeof project>;
 export const snapshot = z.strictObject({ version: z.literal(2), projects: project.array() });
@@ -146,7 +158,12 @@ export const locationResult = z.discriminatedUnion("ok", [
 ]);
 export type LocationResult = z.infer<typeof locationResult>;
 export const workResult = z.discriminatedUnion("ok", [
-  z.strictObject({ ok: z.literal(true), project }),
+  z.strictObject({
+    ok: z.literal(true),
+    project,
+    /** Whether the file of a note went back to its place, once the answer to it was taken back (B166). */
+    note: z.enum(["back", "left"]).optional(),
+  }),
   z.strictObject({
     ok: z.literal(false),
     reason: z.enum([
@@ -171,7 +188,10 @@ export const workResult = z.discriminatedUnion("ok", [
       "forbidden",
       "limited",
     ]),
-    /** Why, in plain words, for `forbidden`, `limited`, a work session and its time (B60, PH-2, PH-4). */
+    /**
+     * Why, in plain words, for `forbidden`, `limited`, a work session and its time (B60, PH-2, PH-4).
+     * With `storage` it says that nothing was saved, and without it nobody knows.
+     */
     why: z.string().min(1).max(500).optional(),
   }),
 ]);
@@ -233,25 +253,33 @@ export const moveResult = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("error"), reason: moveError }),
 ]);
 export type MoveResult = z.infer<typeof moveResult>;
-/** The event main fires on the page when the owner closes a window that an answer holds (B60). */
+/**
+ * The event main fires on the page when the owner closes a window that something holds (B60). Its
+ * `detail` says whether Hub ends with that, or only hides the window.
+ */
 export const closingEvent = "portfolio:closing";
+/**
+ * What would be lost if the window went now: an answer on its way to be saved, or something the
+ * owner typed and hasn't saved, which only matters when Hub ends. `asks` while the page asks them.
+ */
+export const held = z.strictObject({ saving: z.boolean(), typed: z.boolean(), asks: z.boolean() });
+export type Held = z.infer<typeof held>;
 /** The event main fires on the page when something was saved. It has nothing in it (B141). */
 export const changedEvent = "portfolio:changed";
 export interface Portfolio {
   /**
-   * Desktop only. Tells main whether an answer waits to be saved, so that main
-   * holds the window when the owner closes it (B60). Main then fires `closing`
-   * on the page's window. With `close` the page has saved it, and main closes the window.
+   * Desktop only. Tells main what the page would lose, so that main holds the window when the
+   * owner closes it (B60, B91). Main then fires `closing` on the page's window. The page saves what
+   * waits at once, and asks about the rest. `close` ends that: main closes the window now, or Hub
+   * stays open.
    */
-  holding?(on: boolean, close?: true): Promise<void>;
+  holding?(what: Held, close?: boolean): Promise<void>;
   destinations(input: MoveCommand): Promise<MoveResult>;
   preferences(input?: Preferences): Promise<Preferences>;
   shortcut(input: Shortcut): Promise<ShortcutResult>;
   discover(input: Discovery): Promise<DiscoveryResult>;
   planning(): Promise<PlanningEntry[]>;
   plan(input: Command): Promise<PlanningResult>;
-  draft(input: DraftRequest): Promise<DraftResult>;
-  usage(): Promise<number>;
   access(input: Access): Promise<AccessState>;
   work(input: WorkCommand): Promise<WorkResult>;
   manageLocation(input: LocationAction): Promise<LocationResult>;
@@ -299,6 +327,11 @@ export interface Portfolio {
    * address or a pull request.
    */
   pulls?(input: PullsRequest): Promise<PullsResult>;
+  /**
+   * Which finished issues have a commit that isn't in the main branch, on a remote or all committed
+   * (ADR 0081, B164); desktop only, not a client method. Takes a project and an issue, never a path.
+   */
+  commits?(input: CommitsRequest): Promise<CommitsResult>;
   /**
    * The owner's GitHub keys for private repositories (ADR 0044, B67); desktop
    * only, not a client method. Saves the clipboard's key, or removes one, after a

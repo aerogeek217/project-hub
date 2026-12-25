@@ -1,5 +1,13 @@
 import { ArrowLeft, Bug, Lightbulb, X } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useReducer, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import { fieldsOf } from "../../packages/core/control";
 import { hasPage } from "../../packages/core/epicPage";
@@ -10,9 +18,13 @@ import type { IdeaAt } from "../../packages/core/oldIdeas";
 import type { Wrote } from "../../packages/core/onNewest";
 import { drawnAsIdea } from "../../packages/core/picture";
 import { agentMark } from "../../packages/core/project";
+import { toldOf } from "../../packages/core/undoDesk";
 import { workspace } from "../../packages/core/work";
+import { useAnswerDesk } from "./Answers";
 import { AsksLine, useAsks } from "./Asks";
+import { lastPressed, staysIn } from "./answerFocus";
 import { forget } from "./DiscussionForm";
+import { Divider } from "./Divider";
 import { FoldsOf } from "./Fold";
 import { type CameBy, whoseId } from "./IdeaView";
 import { IssueView } from "./IssueView";
@@ -24,6 +36,7 @@ import { ProjectDot } from "./TopBar";
 import { useHeldBack } from "./useHeldBack";
 import { useKeepsPlace } from "./useKeepsPlace";
 import { useNow } from "./useNow";
+import { lineOf } from "./useSaving";
 import type { OpenTopic, Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
 import { WhatItIs } from "./WhatNext";
@@ -136,7 +149,11 @@ export function IssuePanel({
   const work = !!shown?.work;
   /** Its messages show what of them led here, and take the focus (B150). */
   const talk = !!shown?.talk && !left;
-  useKeepsPlace(panel, turn);
+  const answered = useKeepsPlace(panel, turn);
+  const { turn: answer } = useAnswerDesk();
+  useLayoutEffect(() => {
+    if (answer && lastPressed() === "panel") answered();
+  }, [answer, answered]);
   // What opened the next one, on the way back to it. Else its heading.
   useEffect(() => {
     if (turn === undefined || talk) return;
@@ -201,33 +218,37 @@ export function IssuePanel({
     </button>
   );
   return (
-    <aside
-      className="issue-panel"
-      aria-label={shown.idea ? "Idea" : shown.item ? "Issue" : "New issue"}
-      data-beside={(hasRoom(nav.page) && !over) || undefined}
-      ref={panel}
-    >
-      <Keys.Provider value={keys}>
-        <Changes.Provider value={changes}>
-          {shown.idea === undefined ? (
-            <Content
-              key={`${shown.project}:${shown.item}`}
-              {...props}
-              nav={nav}
-              shown={shown}
-              project={project}
-              back={back}
-              close={close}
-              done={done}
-            />
-          ) : (
-            <Loose key={shown.idea} nav={nav} back={back} close={close}>
-              {idea(shown.idea, { left: rest.length, done })}
-            </Loose>
-          )}
-        </Changes.Provider>
-      </Keys.Provider>
-    </aside>
+    <>
+      <Divider side="panel" label="Width of the panel" />
+      <aside
+        className="issue-panel"
+        aria-label={shown.idea ? "Idea" : shown.item ? "Issue" : "New issue"}
+        data-beside={(hasRoom(nav.page) && !over) || undefined}
+        data-about={`${shown.project}:${shown.item}`}
+        ref={panel}
+      >
+        <Keys.Provider value={keys}>
+          <Changes.Provider value={changes}>
+            {shown.idea === undefined ? (
+              <Content
+                key={`${shown.project}:${shown.item}`}
+                {...props}
+                nav={nav}
+                shown={shown}
+                project={project}
+                back={back}
+                close={close}
+                done={done}
+              />
+            ) : (
+              <Loose key={shown.idea} nav={nav} back={back} close={close}>
+                {idea(shown.idea, { left: rest.length, done })}
+              </Loose>
+            )}
+          </Changes.Provider>
+        </Keys.Provider>
+      </aside>
+    </>
   );
 }
 
@@ -315,6 +336,7 @@ function Content({
   const news = useNews(project, shown.item, !!shown.editing || writesInPanel());
   const write = useWrite(project ? [project] : [], put);
   const heldBack = useHeldBack();
+  const answers = useAnswerDesk();
   const item =
     project && shown.item !== undefined ? workspace(project).items.get(shown.item) : undefined;
   const { entry, is, asks } = useAsks({ project, item, needs, openNeed, now });
@@ -326,11 +348,7 @@ function Content({
     const at = document.activeElement;
     if (at && at !== document.body && at !== from) return;
     if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
-    if (document.activeElement !== from)
-      body.current
-        ?.closest("aside")
-        ?.querySelector<HTMLElement>("h2")
-        ?.focus({ preventScroll: true });
+    return staysIn(body.current?.closest("aside"));
   }, [busy]);
   if (!project || (shown.item !== undefined && !item))
     return (
@@ -376,6 +394,9 @@ function Content({
     }
     setError("");
     news.close();
+    // Some of what the panel writes is an answer, and that says so in the bar, with Undo (B166).
+    const told = toldOf(sent.project, sent.requestId);
+    if (told && item) answers.say({ ...lineOf(sent.project, item.id), ...told });
     const made = action.type === "create" ? sent.requestId : shown.editing && shown.item;
     if (made && hasPage(workspace(sent.project).items.get(made))) toPage(made);
     else if (made) nav.turn({ project: p.id, item: made }, shown);

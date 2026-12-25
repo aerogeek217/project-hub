@@ -155,6 +155,7 @@ import {
   untakenWords,
   within,
 } from "./triage";
+import { dayBefore, undoable, undoEntries, undoWords } from "./undo";
 import { nextSession, projectSessions, SessionError, sessionWords } from "./workSession";
 
 export class WorkError extends Error {
@@ -209,7 +210,7 @@ export { blockedBy };
 /** Item IDs of the newest Next up order event, or none. */
 export const nextUpOrder = (p: Project) => ordersOf(p).next().value ?? [];
 /** Every order somebody set, the newest first. */
-function* ordersOf(p: Project) {
+function* ordersOf(p: Pick<Project, "history">) {
   for (let i = p.history.length - 1; i >= 0; i--) {
     const work = p.history[i]?.work;
     if (work?.type === "order") yield work.ids;
@@ -219,7 +220,7 @@ function* ordersOf(p: Project) {
  * The order to go by: the newest one, and then what fell out of it. An order has `orderMost` places,
  * so when it is full, whatever is put in it pushes the last one out, which then comes right after.
  */
-export function orderKept(p: Project) {
+export function orderKept(p: Pick<Project, "history">) {
   const kept = new Set<string>();
   for (const ids of ordersOf(p)) {
     for (const id of ids) kept.add(id);
@@ -328,7 +329,8 @@ function keepLiveScope(current: Item, item: Item, live: Item["lease"], client: s
   const before = reserved(current);
   const after = reserved(item);
   if (before.map(folded).sort().join("\n") === after.map(folded).sort().join("\n")) return;
-  if (live.client !== client || !covers(after, before)) throw new WorkError("claimed");
+  if (live.client !== client) throw new WorkError("claimed");
+  if (!covers(after, before)) throw refused("claimed", why.onlyAdds);
 }
 /**
  * What an item holds: its declared resources from the moment it starts, through
@@ -561,6 +563,20 @@ export function returned(p: Project) {
   }
   return pending;
 }
+/**
+ * The return that sent an item back and still stands: nobody has handed the work in again. Unlike
+ * `returned` it outlasts the claim, since whoever has the work now corrects it by that (B171).
+ */
+export function sentBack(p: Project, id: string) {
+  let back: { entry: Project["history"][number]; note: string | undefined } | undefined;
+  for (const entry of p.history) {
+    const { work } = entry;
+    if (!work || !("item" in work) || work.item.id !== id) continue;
+    if (work.type === "return") back = { entry, note: work.note };
+    else if (work.item.stage === "Review" || work.item.stage === "Done") back = undefined;
+  }
+  return back;
+}
 /** Why an agent's write is refused, in plain words, beside the reason itself (B60). */
 const why = {
   decisionHold: "This work waits for the owner's decision. Only the owner lifts that hold.",
@@ -615,19 +631,38 @@ const why = {
   sameFollowUp: "Two of these follow-ups have the same ID.",
   takenBack:
     "The owner took this work back from you or gave it to somebody else. Leave it, with your steps under it, unless they ask you to go on.",
+  ranOut:
+    "Your claim has run out. Inspect the item, and if nobody else has it, claim it again and send this once more.",
+  unclaimed:
+    "You have no claim on this now. Inspect the item, and if nobody else has it, claim it and send this once more.",
+  yours: "You have this already. progress renews your claim.",
+  onlyAdds:
+    "While you have a claim on this, you can only add to what it writes. Take something out once you have released it.",
+  handOver: "While you have a claim on this, give it to somebody else with handoff.",
   claimBug:
     "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
 } as const;
-/** Refuses who has no claim any more, and says so where the owner took the work from them (B151). */
-export const claimGone = (
+/** That the owner took some work, or what is above it, from whoever held it (B151). */
+export const takenBack = (
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
   client: string,
 ) =>
   [item, ...workAbove(item, items)].some((i) => takenFrom(p, i) === client)
-    ? refused("expired", why.takenBack)
-    : new WorkError("expired");
+    ? why.takenBack
+    : undefined;
+/** Refuses an agent that has no claim any more, and says what became of it and what to do now. */
+export function claimGone(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  client: string,
+) {
+  const had = [item, ...workAbove(item, items)].some((i) => lastHolder(p, i) === client);
+  const says = takenBack(p, item, items, client) ?? (had ? why.ranOut : why.unclaimed);
+  return refused("expired", says);
+}
 /** Why an agent's step can't report a concern under work the owner is done with (B63). */
 const concernUnseen = (key: string, how: string, held: boolean) =>
   `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue, and leave that to the owner with triage and leave: true. ${held ? "This is on hold as well, so once the hold is lifted," : "Then"} send this review again without it.`;
@@ -1280,6 +1315,30 @@ function ahead(a: WorkCommand["action"], items: ReadonlyMap<string, Item>) {
   return 0;
 }
 /**
+ * The entries that take an answer of the owner's back (B166). What it changed is as it was, so that
+ * has to fit what is there now.
+ */
+function takeBack(p: Project, event: number, owner: boolean, now: Date): WorkEvent[] {
+  if (!owner) throw refused("forbidden", undoWords.owner);
+  const found = undoable(p, event);
+  if ("why" in found) throw refused("invalid", found.why);
+  const { answer } = found;
+  const is = workspace(p).items;
+  const items = new Map([...is, ...answer.items]);
+  const refs = new Map([...requirements(p).values()].map((v) => [v.record.id, v.record.ref]));
+  for (const [id, record] of answer.records) refs.set(id, record.ref);
+  const used = [...refs.values()].flatMap((ref) => ref?.toUpperCase() ?? []);
+  if (new Set(used).size !== used.length) throw refused("invalid", undoWords.changed);
+  try {
+    const share = sharing(p, now.getTime(), true);
+    for (const [id, item] of answer.items) validate(item, items, false, share, is.get(id));
+  } catch (e) {
+    if (e instanceof WorkError) throw refused("invalid", undoWords.changed);
+    throw e;
+  }
+  return undoEntries(p, answer, p.revision + 1);
+}
+/**
  * One small change by a coordinator (B115), as the `edit` or `order` it comes to. Every rule of
  * those is asked here again, so grooming gives no agent more than it had. The reason goes with
  * the edit, or in a comment on the item that moved, in the same write.
@@ -1381,6 +1440,7 @@ function update(
     if (a.ids.some((id) => !items.has(id))) throw new WorkError("invalid");
     return [a];
   }
+  if (a.type === "undo") return takeBack(p, a.event, owner, now);
   if (a.type === "groom") return groom(p, a, requestId, client, now, agent, judged);
   if (a.type === "level") {
     // Refused for an agent before anything else about it is looked at (B63).
@@ -2088,7 +2148,9 @@ function update(
         (active.client !== client ||
           JSON.stringify(a.fields.worker) !== JSON.stringify(current.worker))
       )
-        throw new WorkError("claimed");
+        throw active.client === client
+          ? refused("claimed", why.handOver)
+          : new WorkError("claimed");
       Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, fields);
       // What somebody reported stays in their words until it is planned (B64).
       if (me && (item.title !== current.title || item.description !== current.description)) {
@@ -2206,7 +2268,8 @@ function update(
       item.lease = null;
       break;
     case "claim": {
-      if (active) throw new WorkError("claimed");
+      if (active)
+        throw active.client === client ? refused("claimed", why.yours) : new WorkError("claimed");
       if (item.stage === "Done") throw new WorkError("blocked");
       if (owner) refuseTime(gateOf(p, current, items, now));
       else refuseEarly(p, current, items, now);
@@ -2588,13 +2651,20 @@ export function applyWork(
   if (agent !== undefined && !judged) throw Error("Missing review default for an agent's write");
   if (cmd.projectId !== p.id) throw new Conflict("unknown");
   if (cmd.expectedRevision !== p.revision) throw new Conflict("stale");
+  if (agent !== undefined && cmd.part) throw refused("forbidden", undoWords.part);
   const works = update(p, cmd, client, now, agent, judged);
   let after = details(p);
   // An agent's entry records its session, so notes tell sessions apart (B55).
-  const author = by(agent, agent ? holderSession(client) : undefined);
+  // The owner's names the answer it is part of, which goes back whole (B166).
+  const author = {
+    ...by(agent, agent ? holderSession(client) : undefined),
+    ...(agent === undefined ? { part: cmd.part ?? cmd.requestId } : {}),
+  };
   const entries = works.map((work, i) => {
     const before = after;
     if (work.type === "snooze") after = { ...before, revisitDate: work.date };
+    const day = work.type === "undo" ? dayBefore(p, work.answer) : undefined;
+    if (day !== undefined) after = { ...before, revisitDate: day };
     return { ...author, at: now.toISOString(), before, after, work, revision: p.revision + 1 + i };
   });
   const next = project.parse({

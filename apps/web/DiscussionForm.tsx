@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { nameList } from "../../packages/core/runningWork";
+import { enterSends } from "./enterSends";
 
 /** Why a write was refused: the reason, and what to say of it. */
 export type Refused = { reason: string; why: string };
@@ -30,7 +31,11 @@ export const refusals: Partial<Record<string, string>> & { storage: string } = {
 };
 /** Why this write was refused, in the owner's words. Hub names only what is wrong in their own text. */
 export const refusalWords = (reason: string, why?: string) =>
-  (reason === "invalid" ? why : undefined) ?? refusals[reason] ?? refusals.storage;
+  (reason === "invalid" || reason === "storage" ? why : undefined) ??
+  refusals[reason] ??
+  refusals.storage;
+/** Whether nobody knows if it was saved. */
+export const isUnsure = ({ why }: Refused) => why === refusals.storage;
 /** What came while the owner was writing a reply, which waits until they have read it (B141). */
 export const moreWords = (names: string[], button = "Reply") =>
   names.length
@@ -59,7 +64,8 @@ const show = (name: string, by: 1 | -1) => {
   else shown.delete(name);
 };
 const hearers = new Set<() => void>();
-const hear = (tell: () => void) => {
+/** Tells when any of it has changed. */
+export const hear = (tell: () => void) => {
   hearers.add(tell);
   return () => void hearers.delete(tell);
 };
@@ -75,6 +81,8 @@ export function keep(key: string, value: unknown) {
   kept.set(key, value);
   changed();
 }
+/** Where the owner's words to an approval or an old review are kept, by the row it has in the Inbox. */
+export const noteOf = (row: string) => `refuse:${row}`;
 /** Empties a field once what was in it is saved. What the owner typed since then stays. */
 export function savedAs(key: string, sent: string) {
   if (kept.get(key) === sent) keep(key, "");
@@ -176,13 +184,15 @@ function fill(form: HTMLFormElement, fields: Fields) {
       field.value = value;
   }
 }
-/** What was typed or chosen since these fields were sent. Text that goes on from there keeps the rest. */
+/** What was typed since this was sent. Text that goes on from there keeps the rest. */
+export const typedOn = (now: string, sent: string) =>
+  now === sent ? "" : sent && now.startsWith(sent) ? now.slice(sent.length).trimStart() : now;
+/** What was typed or chosen since these fields were sent. */
 function since(now: Fields, sent: Fields): Fields {
   const was = new Map(sent);
   return now.flatMap(([name, value]): Fields => {
     const had = was.get(name);
-    if (value === had) return [];
-    return [[name, had && value.startsWith(had) ? value.slice(had.length).trimStart() : value]];
+    return value === had ? [] : [[name, typedOn(value, had ?? "")]];
   });
 }
 /** Keeps what is typed in a form with a write of its own, until `forget` is called for its name. */
@@ -276,6 +286,7 @@ export function WriteForm({
       ref={form}
       className="work-form discussion-form"
       aria-label={label}
+      onKeyDown={(e) => (e.target as HTMLTextAreaElement).name === "body" && enterSends(e)}
       onInput={() => {
         // Nor is it about what is typed now.
         if (error) set({ error: "" });

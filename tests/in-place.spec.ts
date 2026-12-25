@@ -11,6 +11,7 @@ import {
   projects,
   view,
 } from "./fixtures/nav";
+import { ownZone } from "./fixtures/zones";
 
 /*
  * What a row or a card says is always as it is now, and only its place waits while the owner is in
@@ -269,7 +270,7 @@ for (const place of places)
     const ids = ["Tune the filter", "Draw the panel", "Order the knobs"].map((one) => d.issue(one));
     const [filter = "", panel = ""] = ids;
     const length = { type: "minutes", minutes: 240 } as const;
-    const run = { objectives: ["Play a note"], coordinator: null, timeZone: "UTC", length };
+    const run = { objectives: ["Play a note"], coordinator: null, timeZone: ownZone, length };
     d.act({ type: "session", action: { type: "start", ...run } }, -60);
     claim(d, filter);
     claim(d, panel, "Scout");

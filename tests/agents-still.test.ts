@@ -11,13 +11,17 @@ import {
   showsAtOnce,
 } from "../packages/core/agentsStill";
 import type { CrewInput } from "../packages/core/crew";
+import type { There } from "../packages/core/trail";
 import { type AgentsHub, agentsHub } from "./fixtures/agents-hub";
 
 /* When what is new on Agents waits until the owner has left (B131, W21, H27). Made-up agents only. */
 const at = new Date(2026, 11, 22, 12);
 const minute = 60_000;
 
-function from(hub: AgentsHub, { minutes = 0, chosen = [] as string[], paused = false } = {}) {
+function from(
+  hub: AgentsHub,
+  { minutes = 0, chosen = [] as string[], paused = false, there = [] as There, up = 0 } = {},
+) {
   const projects = hub.desktop.list().projects;
   const now = at.getTime() + minutes * minute;
   const access = hub.desktop.access({ type: "status" }).grants as AccessState["grants"];
@@ -28,6 +32,7 @@ function from(hub: AgentsHub, { minutes = 0, chosen = [] as string[], paused = f
   const choice = new Set(chosen);
   return agentsFrom({
     ...{ crew, choice, paused, now, order: "stuck", rank: () => 0, inactive: new Map() },
+    stops: paused ? undefined : { review: undefined, there, up },
     view: agentsView({ ...crew, access: access as AgentAccess }, [], choice),
     chosen: projects.filter((p) => !choice.size || choice.has(p.id)),
     access: access as AgentAccess,
@@ -98,6 +103,127 @@ test("every row keeps its place, and says what has become of it (B141, W21)", ()
   const is = from(hub);
   const none = aboutNow(had, { ...is, stages, projects: [] });
   expect(none.next[0]).toMatchObject({ gone: true, left: "This issue isn't in Hub any more" });
+});
+
+/** An epic with some issues, on which Tester worked last, so many minutes ago. */
+function begun(desk: AgentsHub["synth"], title: string, minutes: number, more: string[] = []) {
+  const epic = desk.issue(title, { kind: "Epic" });
+  const [id = "", ...rest] = [`Part of ${title}`, ...more].map((one) =>
+    desk.issue(one, { parent: epic }),
+  );
+  desk.takes(id, "Tester", -minutes);
+  return { epic, id, rest };
+}
+type Epic = ReturnType<typeof begun>;
+const back: There = [{ name: "Lead", sessions: ["one"] }];
+
+test("work that has stopped keeps its line, and says what has become of it (B163, W21)", () => {
+  const hub = agentsHub(at);
+  const { stages } = defaults();
+  const made = ["Sounds", "Knobs", "Shell", "Songs", "Cables"].map((title, i) =>
+    begun(hub.synth, title, 100 + i, title === "Songs" ? ["More songs"] : []),
+  );
+  const [sounds, knobs, shell, songs, cables] = made as [Epic, Epic, Epic, Epic, Epic];
+  const over = { kind: "Issue" as const, title: "Part of Songs", parent: songs.epic };
+  hub.synth.act({ type: "edit", id: songs.id, fields: { ...over, stage: "Done" } }, -70);
+  begun(hub.pad, "Lights", 120);
+  hub.pad.act({ type: "level", level: null, coordinator: "Lead" }, -110);
+  const had = from(hub);
+  const now = (more: Parameters<typeof from>[1] = {}) => {
+    const is = from(hub, more);
+    return aboutNow(had.about(), { ...is, stages, projects: is.chosen }).stopped;
+  };
+  const says = (more: Parameters<typeof from>[1] = {}) =>
+    now(more).map(({ item, left }) => [item?.title, left]);
+  // The one that stopped last comes first.
+  const stays = ["Songs", "Sounds", "Knobs", "Shell", "Cables", "Lights"].map((one) => [
+    one,
+    undefined,
+  ]);
+  expect(says()).toEqual(stays);
+  // The computer slept for the night with the page open. Nobody has worked for that.
+  const night = 9 * 60;
+  const woke = { minutes: night, up: at.getTime() + night * minute };
+  expect(from(hub, woke).about().stopped).toEqual([]);
+  expect(says(woke)).toEqual(stays);
+  expect(now(woke).map(({ groups }) => groups)).toEqual(
+    had.about().stopped.map(({ groups }) => groups),
+  );
+  for (const more of [{}, woke])
+    expect(says({ ...more, there: back }).at(-1)).toEqual(["Lights", "Lead is connected again"]);
+  // Each of these says what became of it, also right after the computer woke.
+  hub.synth.takes(sounds.id, "Tester", 0);
+  hub.synth.act({ type: "hold", id: knobs.epic, reason: "Parts" }, 0);
+  const epic = { kind: "Epic" as const };
+  const later = { ...epic, title: "Shell", lane: "Later" as const };
+  hub.synth.act({ type: "edit", id: shell.epic, fields: later }, 0);
+  hub.synth.act({ type: "dismiss", id: songs.rest[0] ?? "" }, 0);
+  const done = { ...epic, title: "Cables", stage: "Done" as const };
+  hub.synth.act({ type: "edit", id: cables.epic, fields: done }, 0);
+  const left = [
+    ["Songs", "Nothing in it is open any more"],
+    ["Sounds", "No longer stopped"],
+    ["Knobs", "On hold now"],
+    ["Shell", "Under Later now"],
+    ["Cables", "Moved to Done"],
+    ["Lights", undefined],
+  ];
+  expect(says()).toEqual(left);
+  expect(says({ minutes: 5, up: at.getTime() + 5 * minute })).toEqual(left);
+  // It is new only where the Overview shows.
+  expect(seenOf(had, list)).toBe(seenOf(from(hub), list));
+  expect(seenOf(had, overview())).not.toBe(seenOf(from(hub), overview()));
+  expect(from(hub, { paused: true }).about().stopped).toEqual([]);
+});
+
+test("such a line stays as it was, with what is over struck through (B163, W21)", () => {
+  const hub = agentsHub(at);
+  const { synth } = hub;
+  const { stages } = defaults();
+  const { epic, id, rest } = begun(synth, "Sounds", 118, ["Second", "Third", "Fourth", "Fifth"]);
+  const [second, third, fourth, fifth] = rest as [string, string, string, string];
+  synth.act({ type: "hold", id: fifth, reason: "Parts" }, -100);
+  const had = from(hub);
+  const row = () => {
+    const is = from(hub);
+    return aboutNow(had.about(), { ...is, stages, projects: is.chosen }).stopped[0];
+  };
+  const [was] = had.about().stopped;
+  const keys = [["PS-10"], ["PS-11", "PS-12", "PS-13"], ["PS-14"]];
+  expect(was?.groups.map(({ issues }) => issues)).toEqual(keys);
+  expect(was).toMatchObject({ more: 0 });
+  // Two are new, which is news that the owner can have in its place.
+  for (const title of ["Sixth", "Seventh"]) synth.issue(title, { parent: epic });
+  expect(seenOf(had, overview())).not.toBe(seenOf(from(hub), overview()));
+  // One is dropped, and one isn't on hold any more.
+  synth.act({ type: "dismiss", id: second }, 0);
+  synth.act({ type: "unhold", id: fifth }, 0);
+  const { groups, more } = was as NonNullable<typeof was>;
+  expect(row()).toMatchObject({ groups, more, over: new Set([second, fifth]) });
+  synth.act({ type: "dismiss", id: third }, 0);
+  for (const one of [fourth, id]) synth.act({ type: "hold", id: one, reason: "Parts" }, 0);
+  const all = { groups, more, over: new Set([id, second, third, fourth, fifth]) };
+  expect(row()).toMatchObject(all);
+  // A work session starts with it. The epic isn't stopped for a while, but nobody has worked yet.
+  synth.act(
+    {
+      type: "session",
+      action: {
+        type: "start",
+        objectives: ["Sounds"],
+        coordinator: { kind: "Agent", name: "Lead" },
+        package: { items: [epic], level: "checkpoints" },
+        timeZone: "UTC",
+        length: { type: "minutes", minutes: 60 },
+      },
+    },
+    0,
+  );
+  expect(from(hub).about().stopped).toEqual([]);
+  expect(row()).toMatchObject(all);
+  expect(row()).not.toHaveProperty("left");
+  synth.takes(fifth, "Tester", 1);
+  expect(row()).toMatchObject({ left: "No longer stopped" });
 });
 
 test("a line that opens in place counts only while it is open, but always when it comes", () => {

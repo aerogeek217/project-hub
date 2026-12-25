@@ -53,12 +53,14 @@ export async function bench(path = ":memory:", coordinator?: () => boolean, ther
       "list",
       "inspect",
       "queue",
+      "requests",
       "next",
       "feed",
       "acknowledge",
       "closing",
       "discussions",
       "discuss",
+      "search",
     ].includes(operation);
     return dispatch(
       store,

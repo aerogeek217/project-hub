@@ -181,7 +181,10 @@ test("an agent's gated call waits for the owner and gets a reason; nothing pendi
     await pending();
     now += holdMs + 1;
     sessions.gate.list();
-    expect(await reply).toEqual({ ok: false, reason: "expired" });
+    expect(await reply).toEqual({
+      ...{ ok: false, reason: "expired" },
+      why: "The owner hasn't confirmed this, so nothing was done.",
+    });
 
     // A cancelled native prompt keeps the request waiting for the owner.
     native = false;

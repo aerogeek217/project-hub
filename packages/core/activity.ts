@@ -5,8 +5,10 @@ import type { Item, ReviewLevel, WorkEvent } from "../contracts/work";
 import type { SessionEvent } from "../contracts/workSession";
 import { workerName } from "./agentsPage";
 import { dayOf, moment, zoneOf } from "./dates";
-import { agentName, quoted } from "./requests";
+import { quoted, whoDid } from "./requests";
+import { requirements } from "./requirements";
 import { sortedByHub } from "./tiers";
+import { putAwayBy, putsAway, tookBack } from "./undo";
 
 /**
  * What the owner reads of the history of some work or of a project: a sentence for each entry that
@@ -16,9 +18,21 @@ import { sortedByHub } from "./tiers";
 type Entry = Project["history"][number];
 export type ItemEntry = Entry & { work: Extract<WorkEvent, { item: unknown }> };
 export const ofItem = (entry: Entry): entry is ItemEntry => !!entry.work && "item" in entry.work;
-/** Who wrote an entry. What Hub writes when it is updated is stored as a migration's (B65). */
-export const whoDid = ({ actor, agent }: Pick<Entry, "actor" | "agent">) =>
-  agent ? agentName(agent) : actor === "Migration" ? "Hub" : actor === "Agent" ? "An agent" : "You";
+export { whoDid };
+/** An entry with what it did, also when the owner took that back since (B166). */
+export const asWritten = (entry: Entry): Entry =>
+  entry.undone ? { ...entry, work: entry.undone.work } : entry;
+/**
+ * What was done on some work, oldest first, also what the owner took back since, and that they did.
+ * `back` is an entry that says that, also of the answer that the work came from.
+ */
+export const entriesOn = (p: Project, id: string): (ItemEntry | { back: Entry })[] =>
+  p.history.flatMap((one): (ItemEntry | { back: Entry })[] => {
+    const entry = asWritten(one);
+    if (ofItem(entry)) return entry.work.item.id === id && !putsAway(p, one) ? [entry] : [];
+    const back = tookBack(p, entry);
+    return back && (back.ids.includes(id) || putAwayBy(p, entry, id)) ? [{ back: entry }] : [];
+  });
 
 /** What became of a report or an idea, or what an agent suggests for it (B64). */
 function sorted(entry: ItemEntry, it: string, name: (id: string) => string): string {
@@ -104,8 +118,10 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
       return `made ${it} free again`;
     case "return":
       return `sent ${it} back`;
-    case "close":
-      return `closed ${it}`;
+    case "close": {
+      const passed = work.resolve?.some(({ outcome }) => outcome !== "ended");
+      return actor === "Owner" && passed ? `approved ${it}` : `closed ${it}`;
+    }
     case "comment":
       return `commented on ${it}`;
     case "hold":
@@ -204,8 +220,12 @@ export function namesIn(entry: Entry): string[] {
   const to = type === "handoff" ? item?.worker : type === "assign" ? item?.assignee : undefined;
   return [whoDid(entry), ...(to ? [workerName(to)] : [])];
 }
-/** The sentence for any entry about work, where the page is about the whole project. */
-export function workSaid(entry: Entry, items: ReadonlyMap<string, Item>): string | undefined {
+/**
+ * The sentence for any entry about work, where the page is about the whole project. With `p` it
+ * also says what the owner took back.
+ */
+export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Project) {
+  const entry = asWritten(one);
   const { work } = entry;
   if (!work) return undefined;
   const who = whoDid(entry);
@@ -213,6 +233,10 @@ export function workSaid(entry: Entry, items: ReadonlyMap<string, Item>): string
     const one = items.get(id);
     return one ? quoted(one.title) : none;
   };
+  if (p && putsAway(p, one)) {
+    const named = ofItem(entry) ? entry.work.item : work.type === "requirement" && work.requirement;
+    return `${who} put ${named ? quoted(named.title) : "something"} away with the answer it came from`;
+  }
   if (ofItem(entry)) {
     const { item, type } = entry.work;
     const { text } = entrySaid(entry, title, quoted(item.title));
@@ -237,5 +261,10 @@ export function workSaid(entry: Entry, items: ReadonlyMap<string, Item>): string
       return `${who} ${requirementDid(work)}`;
     case "level":
       return `${who} ${levelDid(work, (id) => title(id, "an epic"))}`;
+    case "undo": {
+      const { ids: [id = ""] = [], words } = (p && tookBack(p, entry)) ?? {};
+      const what = items.get(id)?.title ?? (p && requirements(p).get(id)?.record.title);
+      return `${who} took back that ${who === "You" ? "you" : "they"} ${words?.(quoted(what ?? "")) ?? "decided something"}`;
+    }
   }
 }

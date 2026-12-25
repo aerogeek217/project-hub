@@ -186,7 +186,7 @@ test("a card goes to another column by its menu, at once and with Undo (W21, B13
   await expect(card(page, "Play a tune")).toContainText("1 of 2 done");
   await button(bar(page), "Undo").click();
   await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
-  await expect(bar(page)).toContainText("Moved SY-1 back to Now.");
+  await expect(bar(page)).toContainText("Undone. SY-1 is back under Now.");
   expect(d.item(play).lane).toBe("Now");
 
   // Escape closes the menu alone.
@@ -210,17 +210,17 @@ test("a card goes to another column by its menu, at once and with Undo (W21, B13
   await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
   await expect(menu).toBeFocused();
   expect(d.item(play).lane).toBe("Now");
-  // Undo that doesn't get through stays, for when it does.
+  // Undo that doesn't get through can be tried again.
   d.down = 0;
   await menu.click();
   await button(view(page), "Move to Later").click();
   await expect(bar(page)).toContainText("Moved SY-1 to Later.");
   d.down = 9;
   await button(bar(page), "Undo").last().click();
-  await expect(bar(page)).not.toContainText(/Moved|Taking back/);
+  await expect(bar(page)).toContainText("Hub couldn't confirm that your Undo was saved.");
   d.down = 0;
-  await button(bar(page), "Undo").last().click();
-  await expect(bar(page)).toContainText("Moved SY-1 back to Now.");
+  await button(bar(page), "Try again").click();
+  await expect(bar(page)).toContainText("Undone. SY-1 is back under Now.");
   expect(d.item(play).lane).toBe("Now");
 });
 
@@ -246,6 +246,7 @@ test("a long column and many ideas come in parts, and a card that is moved shows
   for (let n = 1; n <= 40; n++) epic(d, `Part ${n}`, "Later");
   epic(d, "Follow a clock", "Next");
   for (let n = 1; n <= 35; n++) kept(d, `Thought ${n}`);
+  for (let n = 1; n <= 32; n++) await d.loose(`Guess ${n}`, `Guess ${n}`, "Scout");
   await open(page, d);
   await openPicture(page);
   const later = cards(page, "Later");
@@ -255,6 +256,13 @@ test("a long column and many ideas come in parts, and a card that is moved shows
   await button(ideas(page), "Show 5 more").press("Enter");
   await expect(ideas(page).locator(".idea-note")).toHaveCount(35);
   await expect(ideas(page).locator(".pick").nth(30)).toBeFocused();
+  // Those of agents come the same way, once they are unfolded (B91).
+  await button(ideas(page), /32 .*from agents/).click();
+  const theirs = ideas(page).getByRole("list", { name: "Ideas of agents" });
+  await expect(theirs.locator(".idea-note")).toHaveCount(30);
+  await button(ideas(page), "Show 2 more").press("Enter");
+  await expect(theirs.locator(".idea-note")).toHaveCount(32);
+  await expect(theirs.locator(".pick").nth(30)).toBeFocused();
   // It comes last there, and still has the focus.
   await button(view(page), "More for Follow a clock").click();
   await button(view(page), "Move to Later").click();
@@ -312,7 +320,7 @@ test("an idea becomes an epic where it is dropped, or an issue in the epic under
   await expect(idea(page, "Tape echo")).toHaveCount(0);
   // It is the same item, and its history says what it was.
   expect(d.item(echo)).toMatchObject({ kind: "Epic", lane: "Next", suggestion: "accepted" });
-  await expect(bar(page)).toContainText(/SY-\d+ is now an epic under Next\./);
+  await expect(bar(page)).toContainText(/You made SY-\d+ an epic under Next\./);
   await button(bar(page), "Undo").click();
   await expect(idea(page, "Tape echo")).toBeVisible();
   await expect(cards(page, "Next")).toHaveText(["Follow a clock"]);
@@ -329,7 +337,7 @@ test("an idea becomes an epic where it is dropped, or an issue in the epic under
   // One that serves one requirement counts toward that as well.
   await button(what(page), "Add to backlog").click();
   await expect(card(page, "Play a tune")).toContainText("1 of 3 done");
-  await expect(bar(page)).toContainText(/is now an issue in “Play a tune”\..*SY-R1/);
+  await expect(bar(page)).toContainText(/You added SY-\d+ to “Play a tune”\..*SY-R1/);
   expect(d.item(echo)).toMatchObject({ parent: play, cites: [tune], suggestion: "accepted" });
   await button(bar(page), "Undo").last().click();
   await expect(card(page, "Play a tune")).toContainText("1 of 2 done");
@@ -606,8 +614,10 @@ test("the panel says where an idea came from, and each thing it can become can b
   await expect(what(page)).toContainText("I'd wait a year");
   // It is an answer like the others, said in the bar with its Undo, and isn't there twice.
   await button(what(page), "Keep for later").click();
-  await expect(bar(page)).toContainText(/Kept SY-\d+ for later\./);
-  await expect(what(page)).toContainText("You kept this for later.");
+  await expect(bar(page)).toContainText(/You kept SY-\d+ for later\./);
+  await expect(panel.locator(".last-answer")).toHaveText(
+    /^You kept this for later at \d+:\d\d [AP]M\.Undo$/,
+  );
   await button(bar(page), "Undo").last().click();
   await expect(what(page)).toContainText("Coordinator left it to you.");
 
@@ -617,7 +627,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   await expect(cards(page, "Later")).toHaveText(["Print the case", "A second voice"]);
   await expect(what(page)).toHaveCount(0);
   await expect(panel.getByRole("heading", { name: "A second voice" })).toBeFocused();
-  await expect(bar(page)).toContainText("is now an epic under Later.");
+  await expect(bar(page)).toContainText("an epic under Later.");
   await button(bar(page), "Undo").last().click();
   await expect(what(page)).toBeVisible();
 
@@ -638,7 +648,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   await hears(page);
   await form.getByLabel(/^Epic/).selectOption({ label: "None" });
   await button(form, "Add to backlog").click();
-  await expect(bar(page)).toContainText(/SY-\d+ is in the backlog now\./);
+  await expect(bar(page)).toContainText(/You added SY-\d+ to the backlog\./);
   expect(d.item(voice)).toMatchObject({ parent: null, suggestion: "accepted" });
   await button(bar(page), "Undo").last().click();
   await expect(what(page)).toBeVisible();
@@ -646,14 +656,14 @@ test("the panel says where an idea came from, and each thing it can become can b
 
   await button(what(page), "Keep for later").click();
   await expect(idea(page, "A second voice")).not.toContainText("Waiting for you");
-  await expect(bar(page)).toContainText(/Kept SY-\d+ for later\./);
+  await expect(bar(page)).toContainText(/You kept SY-\d+ for later\./);
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "A second voice")).toContainText("Waiting for you");
 
   await button(what(page), "Won't do").click();
   await expect(idea(page, "A second voice")).toHaveCount(0);
   await expect(bar(page)).toContainText(
-    /SY-\d+ won't be done\. You can still find it in Issues by its number\./,
+    /You decided not to do SY-\d+\. You can still find it in Issues by its number\./,
   );
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "A second voice")).toBeVisible();

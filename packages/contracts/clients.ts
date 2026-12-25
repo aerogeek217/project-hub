@@ -10,6 +10,7 @@ import {
   watching,
 } from "./discussionActions";
 import { groomFields } from "./groom";
+import { sessionPattern } from "./news";
 import {
   concernList,
   helperNamed,
@@ -27,7 +28,10 @@ import { candidate, resources, triageOutcomes } from "./work";
 
 const id = z.uuid();
 /** An item ID or its issue key, such as PS-12 (ADR 0029). The owner resolves keys in scope. */
-const ref = z.union([id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)]);
+const ref = z.union(
+  [id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)],
+  "An item is named by its key, such as PS-12, or by its ID",
+);
 const write = { id: ref, expectedRevision: z.number().int().positive() };
 const note = z.string().trim().min(1).max(2000);
 /** A link to a message, as Hub writes it. */
@@ -35,11 +39,14 @@ const messageAddress = z
   .string()
   .toLowerCase()
   .regex(/^hub:discussion\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/);
-/** The name of an alert: its kind, and the time it is about or the revision that freed the work (PH-8). */
+/**
+ * The name of an alert: its kind, and the time it is about, or the revision that freed the work or
+ * with which it last went on (PH-8, B163).
+ */
 const alertName = z
   .string()
   .regex(
-    /^(?:(?:late|cutoff|deadline|reassess)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|ready@\d{1,15})$/,
+    /^(?:(?:late|cutoff|deadline|reassess)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|(?:ready|stopped)@\d{1,15})$/,
   );
 /** The name of what waits in a discussion, or of news there: its kind and the entry it is about (PH-15). */
 export const noticeName = z
@@ -69,17 +76,42 @@ const images = z
   .max(requestLimits.images)
   .optional();
 export const operations = {
-  list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
-  /** Without a topic it is the whole guide. A topic is one page of its own (B155). */
-  standard: z.strictObject({ topic: z.enum(["coordinating"]).optional() }),
+  /**
+   * The project's items. The filters go together, and without a `stage` finished work is left out
+   * (B161, ADR 0083). They are loose on purpose: core says which stages and epics there are.
+   */
+  list: z.strictObject({
+    offset: z.number().int().nonnegative().optional(),
+    /** A stage by Hub's name or the owner's, or `Triage` for what isn't planned. */
+    stage: z.string().max(200).optional(),
+    /** What is in this epic, by its key or ID. */
+    epic: z.string().max(200).optional(),
+    /** Who has it: a name, `me` or `nobody`. */
+    who: z.string().max(200).optional(),
+    /** Only what `next` gives as ready. */
+    ready: z.boolean().optional(),
+    /** Rows with the key, the title, the stage and who has it. */
+    short: z.boolean().optional(),
+    /** Only finished issues with work that isn't merged or pushed, or where Hub can't tell (B164). */
+    unmerged: z.boolean().optional(),
+  }),
+  /** Finds what a few words are in, best first and finished work included (B162, ADR 0084). */
+  search: z.strictObject({
+    words: z.string().trim().min(1).max(200),
+    offset: z.int().nonnegative().optional(),
+  }),
+  /** Without a topic it is the whole guide. A topic is one page of its own (B155, B180). */
+  standard: z.strictObject({ topic: z.enum(["coordinating", "waiting"]).optional() }),
   /**
    * `before` pages back through activity: pass the previous reply's `earlier` (B51).
    * `revision` returns the one note written at that revision, whole (B71).
+   * `since` leaves out what the caller has from its last look, at that revision (B171).
    */
   inspect: z.strictObject({
     id: ref,
     before: z.number().int().positive().optional(),
     revision: z.number().int().positive().optional(),
+    since: z.number().int().positive().optional(),
   }),
   issue: z.strictObject({
     expectedRevision: write.expectedRevision,
@@ -335,6 +367,7 @@ export const operations = {
 /** Operations that change nothing in the catalog; they stay answered while agents are paused. */
 export const reads = new Set<string>([
   "list",
+  "search",
   "standard",
   "inspect",
   "queue",
@@ -367,8 +400,6 @@ const method = z.enum([
   "cover",
   "planning",
   "plan",
-  "draft",
-  "usage",
   "work",
   "discover",
   "destinations",
@@ -379,8 +410,8 @@ const method = z.enum([
 ]);
 export type Method = z.infer<typeof method>;
 /**
- * The desktop methods that can take minutes: they wait for the owner, look through a disk, move a
- * folder or have a text drafted. A connection to Hub stays open for as long.
+ * The desktop methods that can take minutes: they wait for the owner, look through a disk or move
+ * a folder. A connection to Hub stays open for as long.
  */
 export const longMethods: ReadonlySet<unknown> = new Set<Method>([
   "discover",
@@ -388,7 +419,6 @@ export const longMethods: ReadonlySet<unknown> = new Set<Method>([
   "manageLocation",
   "shortcut",
   "backup",
-  "draft",
 ]);
 /** What an agent hears when too many of its requests are open for another one to be taken. */
 export const manyWait =
@@ -396,8 +426,15 @@ export const manyWait =
 export const tools = {
   ...operations,
   projects: z.strictObject({ offset: z.int().nonnegative().optional() }),
-  /** With `since`, history after that revision in brief, without the project (B51). */
-  project: z.strictObject({ projectId, since: z.int().nonnegative().optional() }),
+  /**
+   * With `since`, history after that revision in brief, without the project (B51). `revision`
+   * returns the one change made at that revision, with its note whole (B171).
+   */
+  project: z.strictObject({
+    projectId,
+    since: z.int().nonnegative().optional(),
+    revision: z.int().positive().optional(),
+  }),
   /**
    * Report an agent run to the owner: that it started, still runs, or how it ended (B116). It
    * changes no project, so it is taken while agents are paused, too. Full access only.
@@ -423,7 +460,7 @@ export const tools = {
  * The harness session a client process speaks for (ADR 0043). Sessions on one
  * grant hold their own claims. It separates cooperating sessions; it is not a credential.
  */
-export const session = z.string().regex(/^[A-Za-z0-9._:-]{1,64}$/);
+export const session = z.string().regex(sessionPattern);
 /** The release these sources build. A test keeps it equal to package.json. */
 export const release = "0.19.0";
 /**
@@ -432,7 +469,11 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 29;
+export const toolsLevel = 37;
+/** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
+export const stageLevel = 32;
+/** From this level on `project` takes a `revision`, to read a note whole that it cut (B171). */
+export const wholeLevel = 36;
 const runnerMark = "+runner";
 /**
  * What the runner says it is. It looks at an issue under the session of the agent that it starts,
@@ -476,13 +517,17 @@ export const access = z.discriminatedUnion("type", [
 ]);
 export type Access = z.infer<typeof access>;
 export type Permission = { projectId: string; write: boolean; expires: number };
-/** `full` marks full access, which a project grant never has (B60). */
+/**
+ * `full` marks full access, which a project grant never has (B60). `tools` is the level of the
+ * connector that asks. It opens nothing, and only says which questions that one knows.
+ */
 export type Grant = {
   projectId: string;
   write: boolean;
   client: string;
   name?: string;
   full?: boolean;
+  tools?: number;
 };
 export type SessionInfo = {
   id: string;
@@ -546,6 +591,8 @@ export type AccessState = {
   paused?: boolean;
   /** When the last pause began, and when it ended once it has. Only for as long as Hub runs. */
   pause?: AgentPause;
+  /** Since when agents could work: Hub ran, the computer was awake, and they weren't paused (B163). */
+  upSince?: number;
   /** Agent runs, the newest first, as whatever started them reported them (B116). */
   runs?: Run[];
   /** What the owner switched on for working with agents (B117, B118). */

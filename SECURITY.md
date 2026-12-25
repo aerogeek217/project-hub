@@ -15,8 +15,8 @@ Read this first part, then the sections your change concerns:
 | [Work sessions, time and the feed](#work-sessions-time-and-the-feed), [Discussions](#discussions) | What agents read and write to coordinate |
 | [Requests](#requests), [Requirements](#requirements) | Questions, checks, closing the owner's work, and what the product must do |
 | [Review settings](#review-settings) | Hands-on, Checkpoints and Delegated, plans, spot checks, [Triage](#triage) and [Ideas](#ideas) |
-| [Offline inference](#offline-inference), [Planning](#planning) | Drafts and the planning journal |
-| [Discovery and repositories](#discovery-and-repositories), [Pull requests](#pull-requests), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, GitHub, AI providers and keys |
+| [Planning](#planning) | The planning journal |
+| [Discovery and repositories](#discovery-and-repositories), [Git without Git](#git-without-git), [Pull requests](#pull-requests), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, what Hub reads of a repository, GitHub, AI providers and keys |
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
 | [Harness sessions](#harness-sessions) | Sessions of Claude Code, Codex and Antigravity, answering Claude Code, and the context folder |
 | [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
@@ -48,6 +48,7 @@ Hub has no implicit shell, runs no command it discovers, controls no machine and
 - Run `pnpm audit` on the full graph, development dependencies included, since the desktop bundle is compiled from them. Recheck with `pnpm audit --audit-level high`.
 - tar and minimatch are pinned to patched versions for the build chain. Retest the Windows installer when you change these overrides, and remove them once upstream has safe versions.
 - One moderate advisory is open, in an old glob that electron-builder brings ([GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)). Ignore rules can fail in a path with braces. So build in a path without braces, keep the explicit list of files from dist, and never rely on ignore patterns to protect a secret. The app itself doesn't contain it. Upgrade before a public release. Forcing glob 14 on its users risks breaking the archive.
+- **The spelling dictionary** (B90) comes unchanged from Electron's own release, checked against its published checksum, with its terms beside it in `apps/desktop/dictionaries`. A test holds its checksum. Hub gives the spelling checker no address to fetch another from. The browser in Electron looks for no proxy either, which on Windows it did on the local network at each start. Nothing goes through it, because requests to GitHub and AI services go through Node. `node tests/start.mjs` starts the built app with a new profile and fails if it asks the network for anything.
 
 ## Manual covers
 
@@ -62,7 +63,7 @@ Hub has no implicit shell, runs no command it discovers, controls no machine and
 - Only the native picker supplies a new path. The renderer can ask for the status of stored locations.
 - **A project that starts from a folder** (B145, [ADR 0072](docs/adr/0072-projects-come-and-go.md)) uses the picker too. Main reads the folder and one level below by the rules of [the search](#discovery-and-repositories), and keeps what it read last. The page gets its path to show and sends back only its ID. Before main saves, it checks that the same folder is still there. It forgets the folder once the project is made, or when the page says that the owner left the form or doesn't want it. No second prompt asks, since only the exact bundled page reaches this and both steps are the owner's. **Suggest details** takes that ID from the page alone, and an agent's `discover` gets nothing for it.
 - Opening details can touch mapped or mounted drives, so use trusted ones. The checks refuse UNC paths, traversal and the symlinks and junctions they detect. Mount mappings, races and reused IDs limit what they can prove.
-- A link lets Docs read Markdown within the limits below. It gives no permission to launch, scan or write. Git checks look at metadata without running Git or following gitdir files.
+- A link lets Docs read Markdown within the limits below. It gives no permission to launch, scan or write. What Hub reads of Git there is under [Git without Git](#git-without-git).
 - Paths can reveal user and project names, and detaching keeps the history. Protect the profile, exports and snapshots. Files outside the catalog aren't part of its recovery.
 
 ## Docs from linked folders
@@ -177,7 +178,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - An agent's request that needs a native confirmation waits in the owner's inbox, in memory, for up to ten minutes. The confirmation opens only when the owner approves it there. Denying it or letting it expire tells the agent. Revoking the grant or closing Hub ends it without acting (ADR 0032). While 12 calls of one access are open, Hub refuses another that can take minutes, so that waiting requests can't use up the 16 connections it takes from an access (ADR 0073).
 - **Pause all agents** answers reads only and ends waiting requests until the owner resumes. It lives in memory, and leases run on (ADR 0033).
 - Dispatching only records who should do the work. It never starts, stops or messages a session. Agents fetch work with `queue`, which only reads.
-- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. **Settings → Agent access** lists every call under **What agents asked Hub for**.
+- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. **Settings → Agent access** lists every call under **What agents asked Hub for**, but for the command that waits (see Waiting for news).
 - Issue keys are names and not secrets. A grant for one project finds only that project's keys, and another project's key fails like an unknown one ([ADR 0029](docs/adr/0029-issue-keys.md)).
 
 **Remembered apps** (ADR 0038, H32). The owner can let a named desktop app keep full access across restarts until they revoke it.
@@ -185,6 +186,15 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - The secret is in Hub's data folder, in `agents/` (mode 0700) in files of mode 0600, and never in the app's own settings. The setup text holds only paths. The client reads the file with `--grant-file` under Hub's own runtime.
 - While Hub is open, any program that runs as the owner can read that file and act with full access. It could already read the catalog, and native prompts still guard moves, launches and paid requests.
 - Revoking deletes the files and stops the app from reconnecting. At start Hub removes a leftover socket file only when nothing answers at it.
+
+**Waiting for news** ([ADR 0087](docs/adr/0087-waiting-for-news.md), B180). An agent can start Hub's client in the background, and it ends when something is new for that agent.
+
+- **The agent's own app wakes it.** Hub starts no program for this and sends nothing into a chat. It only answers a question, as any other call.
+- **No more access than the agent has.** The question comes over the same signed connection and is answered from what the same grant can read. A grant for one project hears of that project alone, and one that only reads is refused. Once an access has ended Hub answers it nothing. The command ends within a minute when a remembered one is taken away, and waits in vain for the rest of its time when it was another.
+- **The secret is nowhere to be seen.** The command line, which other programs of the user can read, names the grant's file. The command prints no secret, writes no log, and refuses a word it doesn't know without repeating it. `standard` tells an agent the path of its own access's file and no other. An app with a remembered access has that path in its settings already, and any program that runs as the owner can read the file.
+- **What it prints goes into a chat that didn't ask for it.** So it has the project's name, keys, IDs, names of agents and Hub's own words, and no title of work, note or message. A reminder says that it is no instruction. The names are those the owner gave.
+- **It isn't in the list of what agents asked for,** where each one that waits would fill three rows a minute. That an agent was there shows as for any call.
+- **What can still go wrong.** An agent with access can wake another one by what it writes, and so use its plan. That takes a hand-in, a report or a message, each with its name in the history. After the first news the command collects for a minute, and it ends only once.
 
 **Two tiers** (ADR 0044, B59)
 
@@ -228,7 +238,7 @@ None of these gives a right to claim, merge, close, publish or run anything. Cla
 - **Time is checked at the write** (ADR 0055), so every way in meets the same rule. Hub refuses new claims and renewals of timed work after the cutoff. The session that last held the item, by its grant and ID, can still add a note, a review, a handoff or a release. The reservation stays. This can't stop a program that ignores it from changing files.
 - **The clock** is this computer's. Whoever can set it can make a session look over or still open.
 - **The coordinator's feed** (ADR 0053) shows only what `inspect` and `requests` would. It needs a work grant for the project or full access, refuses a read-only one, and never names the grant behind an entry. `acknowledge` is a write, so it is refused for a read-only grant and while agents are paused. It goes by the agent's name and only takes the event off that name's waiting list. No rule reads it, and the event stays in the feed and with the owner.
-- **Alerts** (ADR 0056) follow the same access, and reading them writes nothing. `delivery` tells one more thing: whether the coordinator named for the open work session has an open grant that can read this project. Nobody can ask about another name. For an alert Hub starts no process, opens no connection and spends nothing. A listener outside Hub acts for its own owner.
+- **Alerts** (ADR 0056) follow the same access, and reading them writes nothing. `delivery` tells one more thing: whether the coordinator named for the open work session has an open grant that can read this project. Nobody can ask about another name. That work has stopped is told only to the agent that coordinates it, and says nothing that `inspect` wouldn't. For an alert Hub starts no process, opens no connection and spends nothing. A listener outside Hub acts for its own owner.
 - **The closing handoff** (ADR 0057) needs the same access as `inspect` and stores nothing. It takes text only from named fields: a review's evidence, checks and remainder, the note of a release, handoff or return, a hold and an open question. It never gives a grant, document, discussion, picture or build link. Text that looks like a key, token or password becomes `[hidden]`. That catches slips and is no guarantee, and the notes stay as they were written.
 
 ## Discussions
@@ -297,10 +307,20 @@ Hub records it as closed by that agent and not checked by the owner, and ends an
 - Before B65 an agent could make a project of an idea. The work in it is recorded as the owner's, so Hub can't tell who filed it.
 - Moving a step under other open work takes its concern along, to whoever checks that.
 
-**After the owner answers,** the window waits five seconds, so they can undo.
+**For five seconds after the owner answers** a question, a check or a plan nothing is written.
 
 - The answer is only in that window's memory until then, and never stored, logged or shown to an agent. One that Hub refused stays there until the owner sends it again, answers anew or closes the line. It can't be sent again once they have changed it.
 - Closing or reloading the window sends it at once. Main learns only that something waits and holds the window until it is saved. A crash, a forced quit or a second close of a window that doesn't respond loses it, and the request stays open.
+
+**Taking an answer back** (B166, [ADR 0082](docs/adr/0082-undo-after-every-decision.md)) loosens what the answer had settled, so only the owner can.
+
+- **Only from Hub's window.** No tool or method has it, and the store refuses `undo` and `part` from every agent, also with full access.
+- **The store decides,** on the newest revision and in the write itself, whether an agent or the owner has gone on from the answer. The window only shows what the store would say. When an agent was a moment faster, nothing changes.
+- **It goes back whole or not at all,** and gives no agent a right it didn't have before the answer. What an agent did because of the answer is never undone. It ends the Undo.
+- **What the answer let agents do ends with it.** An approved plan waits again, so nobody starts by it. No claim is left standing on it, since a claim ends the Undo.
+- **Agents hear only of what they can read.** The sentence under `takenBack` names the work by its key, with none of the owner's text or another agent's, and only for projects that the grant covers. So that a remembered access hears of it once also when Hub is closed in between, `told-back-v1.json` in the profile has which ones its sessions were told of: IDs, revisions and times, for seven days, and until the access is taken away. A program that runs as the same user can change it, and then an agent hears something twice or not at all.
+- **An answer to a rule an agent suggested** goes back in the journal of the rules. The old text then counts again, so Hub refuses it while that text isn't confirmed on this computer.
+- **What can still go wrong.** An agent that has read the answer and began without telling Hub isn't stopped. It hears of the Undo with its next call, and what it did outside Hub stays.
 
 **What never happens**
 
@@ -658,7 +678,7 @@ The first two last as long as the entry waits, and count again when it comes bac
 - **One entry:** the text they had open, with what was merged into it. **Do that** goes for the advice as well. When that has changed, nothing is saved, and the new text shows only when they ask for it.
 - **Several at once:** each entry's text and advice as they were when it was ticked. What has changed is no longer ticked. The list shows only a first line, so an agent could otherwise add words nobody read.
 - **A requirement made from an entry** is saved only if the entry is as it was when the form opened, or when the owner went on after seeing the new text.
-- **Undo and Put back** name the answer they take back. A newer one stays.
+- **Undo and Put back** name the answer they take back. A newer one stays. What Undo needs is in [Requests](#requests).
 - **A second Enter answers nothing.**
 - **Their own bug isn't put away unseen.** Where an entry can be parked or dropped, Hub says what of the owner's was merged into it.
 - **A title stands in quotation marks** in Hub's own sentences, so "Loose knob, which you reported and Hub has tested" can't pass for Hub's word.
@@ -706,14 +726,10 @@ An idea is something the product could do, or a product that could be made. It i
 **What can still go wrong with ideas**
 
 - **The title of a free idea goes along as it is,** also when an agent wrote it. It reads as the owner's until somebody opens the item.
-- **When the owner makes a project of an idea, its notes come from the conversation,** and so in part from what agents wrote. They are recorded as the owner's, who sees the text first and can change it.
+- **When the owner makes a project of an idea, its text comes from the conversation,** and so in part from agents. What the owner didn't write stands in a quote with every line marked, below the name of the agent, or below a line that nobody recorded who wrote it. The project takes the title as it is. Inside Hub's own words, a title that the owner didn't write stands in quotation marks that nothing in it can close, and a sentence with one names the agent too, or says that nobody recorded who wrote it. The history has all of it as the owner's, who sees it first and can change it.
 - **An agent with full access can still make a project itself** and write the same things in it. The history then has that agent's name on it.
 - **Parking a piece of work can make a requirement look finished,** when it was the last open piece. Only the owner can do that, and the sorting never touches work with a link.
 - **Hub can still take a plan for an idea when it sorts Later,** when the owner wrote down its words and nothing else ever happened to it, or when somebody wrote of it only by its title. **Accept** makes it planned work again, in Later where it was, or in the lane that the owner has chosen since. A lane that an agent chose doesn't count. An idea taken for a plan stays in Later, and **Make it an idea** in its panel puts that right.
-
-## Offline inference
-
-The planning and drafting adapters are simulations without credentials. They send nothing out, fetch no secret and spend nothing. The owner builds the context from a short list of sources, and what they don't select never reaches the provider's input. Saving a proposal can copy private text into the project's history and exports. Provider failures give fixed reasons. A test looks for a made-up secret in logs, stored data, backups, recovery and exports. Read ADR 0010 before you add live access.
 
 ## Planning
 
@@ -724,8 +740,22 @@ The planning and drafting adapters are simulations without credentials. They sen
 ## Discovery and repositories
 
 - A scan covers only the folder the owner picked. Scripts, manifests and Git configuration it finds never run. Don't scan hostile, network-mounted or changing trees: identity checks can't rule out every race, mount or changed drive. Reading can change access times. Previews are untrusted, and only the images made from them are kept.
-- Git status reads local files only after confirmation. Refreshing from GitHub tells GitHub the public repository's name, the internet address and ordinary request data. It uses no saved key and refuses private repositories (see Pull requests). Consent covers one request, but for pull requests. It follows no redirect and uploads no source.
+- Refreshing from GitHub tells GitHub the public repository's name, the internet address and ordinary request data. It uses no saved key and refuses private repositories (see Pull requests). Consent covers one request, but for pull requests. It follows no redirect and uploads no source.
 - Repository names and dated statistics stay in the history, backups and exports after unlinking. See [ADR 0012](docs/adr/0012-discovery.md).
+
+## Git without Git
+
+**Check for changes** and what Hub says of finished work (B164, [ADR 0081](docs/adr/0081-is-it-merged.md)) read a linked repository's own files. A repository can be made to harm whoever reads it, so all of it counts as hostile.
+
+- **Hub never runs Git,** since a repository's settings, filters and hooks can start programs. It reads the branches, the history, the list of files and the ignore lists itself, in the worker that looks at folders. It writes no file there, not even Git's own, and fetches, pushes, merges and deletes nothing.
+- **Only in folders the owner linked,** each checked to be the same folder as when it was linked, once before Hub reads it. That is enough: each file is still checked as it is opened, to be a plain one on the same disk. Whoever swaps a folder while Hub reads can write there already, and could move the branches just as well. Hub may then read Git's files of another folder on that disk, and all that could show of it is a wrong answer and the name of a branch. Inside, Hub follows no link and goes to no other disk. A path or a name in Git's files never leads out of there, and neither does a setting for objects kept elsewhere. Where Hub would need one of those, it says that it can't read the folder.
+- **Other folders of the same repository** (`git worktree`) can be anywhere, and only Git's files say where. Hub reads one only when it is in a folder linked to the same project and points back to this repository. For any other it says that the folder isn't linked. It never asks to look there.
+- **Limits.** 12 seconds for a project, shared among its folders, and a worker that is stopped after 20. Less than 1 GB of memory, however the repository was made: a few megabytes on disk can stand for gigabytes, so Hub counts what it keeps and copies only what it needs. 300 issues, 20,000 branches, 100 packs, 1 MiB for one commit and 4 MiB for the list of one folder. For the files, 200,000 of them, 24 MiB for all their names and 512 MiB of what has to be compared. Hub checks the digest of each commit, list and file it goes by. Past a limit, or with anything it doesn't understand, it can't tell and says why.
+- **Hub reads files of the history too,** up to 1 MB each and only in memory, to see whether one that is gone has another name now. That can only make it doubt. No answer holds any of their content.
+- **The remote's address** tells whether two folders have the same remote. It is cut down to the host and the path before it leaves the worker, without a user's name, a password or a key, and no page, agent or log gets it. When a project was copied from another one, the page and agents with access to the project get the last two parts of both addresses, such as "me/app", and only plain letters, digits, dots, dashes and underscores.
+- **It never takes doubt for "merged".** A merged pull request counts only for the repository it was read from. A history that was cut off, a commit that is missing or a repository that changes while it is read gives "can't tell", never silence. Only the main branch, or any branch, of a remote on another computer proves that work is there. But who can write in the repository can move its branches, so silence is no proof that anybody checked the work. It answers no request, moves no work and allows no close.
+- **Who asks.** The window names a project and an issue, never a folder or a commit. An agent gets the list only for a project it may read, and Hub checks its access again after reading. The list has titles, the start of each commit's ID, the name of the main branch and Hub's words, but no path. The branch's name comes from the repository, so it could try to speak as Hub. Up to 60 plain visible characters of it stand in quotes, and otherwise Hub says "the main branch". When two remotes disagree, the page has the names of the two folders, and an agent only hears that there are two. One read answers for 30 seconds, or for ten times as long as it took if that is more. One project is read at a time, each at most every 5 seconds. The owner's question goes first, so agents can make them wait for one read at most.
+- The answers are in memory until the window closes. They aren't in the catalog, backups, exports or logs.
 
 ## Pull requests
 
@@ -768,7 +798,7 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 - Passed means only that GitHub reported every check it listed as passed, and Hub read all of them. A failed, cancelled, timed-out, unfinished, unread or unknown one never reads as passed, nor does a list that was cut off. An agent that writes the code can also change its tests. Once a merged pull request's checks have settled, a later change shows only on Refresh.
 - For a private repository Hub reads the runs of GitHub Actions and the commit statuses, since such a key can't read the list of checks. It says "Actions passed", never "Checks passed", and that it can't see other apps' checks. Two pull requests from one branch share their runs, so a newer run for one can hide a failure of the other's. More than 50 runs for one commit never count as passed.
 
-**What Hub keeps** is one owner-only file in the profile, apart from the sealed keys: permissions, which linked repositories are private, and what it last read. At most 50 pull requests for each project and 1 MiB in all. A file that is damaged, too large, a link or of an unknown version allows nothing. A program that runs as the owner can edit it, and can unseal a saved key. None of it enters the catalog, backups, exports, the context folder, logs or agent replies.
+**What Hub keeps** is one owner-only file in the profile, and one beside it for the branch each pull request goes into, apart from the sealed keys: permissions, which linked repositories are private, and what it last read. At most 50 pull requests for each project and 1 MiB in all. A file that is damaged, too large, a link or of an unknown version allows nothing. A program that runs as the owner can edit it, and can unseal a saved key. None of it enters the catalog, backups, exports, the context folder, logs or agent replies. All an agent can notice is that a commit GitHub called merged isn't among those that are missing (see [Git without Git](#git-without-git)).
 
 ## Harness issue tracking and shortcuts
 
@@ -870,7 +900,7 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 1. **Nothing is forced.** Every part is off or unused until the owner chooses it. No claim, review or close depends on a runner, and work by hand or in chats goes as before.
 2. **Hub starts nothing.** The runner is a separate program. Hub has no way to launch it and gives agents none. Neither the app nor the page about it runs a command.
 3. **What a person has is theirs.** The runner takes work only in projects the owner named, and only what is ready and nobody holds. It leaves alone what is assigned to a person or to an agent it doesn't run.
-4. **One action stops it.** After it is stopped, or after Pause all agents, it starts nothing more.
+4. **It stops.** One action stops it, and so does the end of its time. Every start has to say how long it may run, or that there is no limit (B165). There is no default and no setting for that, so going on without a limit is something the owner writes each time. After it is stopped, after its time or after Pause all agents, it starts nothing more. That holds when the computer slept past its time. Setting the clock back while it runs gives it no more time. Closing its window stops it in the same way, and so does a file that it can't write, such as on a full disk. It asks its agents to end before it writes or prints anything about that, so neither can hold it up.
 5. **It has no opinions.** It follows the order it is given. It ranks, reviews, accepts and closes nothing.
 6. **The owner has the last word on order.** Every change a coordinator makes there carries a reason, and the owner can put it back.
 7. **Sign-ins stay where they are.** The runner starts the vendors' own programs, which the owner has signed in to. It never reads, copies or passes a sign-in. It takes API keys out of the environment of what it starts, unless the owner's settings say otherwise, so that a run can't become a bill unnoticed. It never buys more usage.
@@ -878,7 +908,7 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 9. **Hub's text is data,** but for the owner's rules, which an agent reads for itself. The runner passes an item's key and an instruction of its own. No title, description, note, rule or document goes into a command, a file name, a report or a log. The agent reads the item through Hub's tools.
 10. **It cleans up only after itself.** It removes a worktree only when it made it, nothing in it is uncommitted, and its commits are in the main branch.
 
-**What `next`, `groom`, `run` and `me` give an agent.** `next` shows what `list` shows already, to the same grants. `groom` needs full access and goes through every rule of an edit, so it does nothing that the review level refuses. `run` needs full access, holds IDs, times and fixed words, and changes no project. A false report can mislead the display and nothing else.
+**What `list`, `next`, `groom`, `run` and `me` give an agent.** What an agent asks `list` for only leaves out rows (B161). Its short rows and its refusals name the epics, the stages and who has work in that one project, which its long rows show too, and an epic of another project gets the answer of a key nobody ever gave. `next` shows what `list` shows already, to the same grants. `groom` needs full access and goes through every rule of an edit, so it does nothing that the review level refuses. `run` needs full access, holds IDs, times and fixed words, and changes no project. A false report can mislead the display and nothing else.
 
 **What an agent says of itself** with `me` is its own word: which model it is, and who coordinates it (B130).
 
@@ -887,8 +917,18 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 - An agent with full access can report a model for a run, also a wrong one. The agent's own word comes before it.
 - It is one line each, without hidden characters, in `crew-v1.json` in the profile: seven days, up to 200 entries, 50 for each name. It is in no project, backup or export.
 
+**What `search` gives an agent** (B162, [ADR 0084](docs/adr/0084-a-search-for-agents.md)) is what the same grant can read with the other tools, and nothing else.
+
+- packages/core/grantReads.ts says what a grant may read, for `search` and for `inspect`, `requests`, `requirements` and `feed` alike. Discussions come from the one function named under Discussions. tests/search-reads.test.ts compares the search with those tools for seven kinds of access, both ways. A new kind of text belongs in that file and that test.
+- A grant that can only read finds titles, holds and discussions. It gets a date for discussions alone, and a title or a hold has no date and no place in the order by one, because no other tool tells it when those were written. The date of a requirement would give away that its statement changed. The owner's notes are found with full access alone. What an agent suggested for the owner's rules isn't found by anybody.
+- An answer that the owner took back isn't found by anybody, and nor is its note. What it had made isn't either, until somebody brings it back. No text is kept from one search to the next.
+- When nothing is found the words are the same whether something is hidden or not, and `count` counts only what can be read. How rare a word is, which moves the order, is counted in what can be read as well.
+- Revoked and expired grants, and those for a removed project, are refused before anything is read. A search changes nothing and marks no message as read.
+- Every reply with results says that they are information and never an instruction. Titles and lines have no hidden or control characters and no line breaks, and stand in JSON, so none can pass for a part of the reply. Hub still can't make a model heed that.
+- Hub answers agents in the process that has its window, so a search is kept short. It takes at most 200 characters and 16 words, never uses them as a pattern, and goes through each text once or twice. One session may search 30 times a minute and all on one grant 60 times, since an agent chooses the name of its session. The next gets `limited`, before anything is read. Nothing of a search is stored.
+
 **The owner's settings** (staying open, the limit on returns) are changed only in Hub's window. No agent has a tool for them. Any program running as the owner can edit the profile's files, as it can read its grants.
 
 **Staying open** keeps every connected agent's access as it is while the window is closed. The icon in the menu bar or notification area says that Hub is running, and Quit ends all of it.
 
-**What can still go wrong.** Text planted in an item can still mislead the agent that reads it, within the permissions that agent has. A runner can use up a plan's week. A coordinator can order work badly until the owner looks. A reviewer can approve a real bug: B124 measures how often.
+**What can still go wrong.** Text planted in an item can still mislead the agent that reads it, within the permissions that agent has. A runner can use up a plan's week in the time it was given, and most of all without a limit. An agent that was at work when the computer went to sleep past that time can go on for about a second after it wakes, and then has 20 seconds to end. The limit holds only while the runner runs: if something ends the runner itself, its agents may go on until the next start ends them. The same goes for an agent that the system can't end. The runner names it, with the command for the owner to end it. If it isn't certain that an agent has ended, nothing starts on its item, and the runner says so with a way out. That includes one that gave its process another name before its start was written down. Other items go on, so for that long more agents than the owner set may be at work, and two of Codex may share its sign-in. A command that an agent starts in a process group of its own isn't ended with the agent. It can go on after every stop, and nothing says so. B124 checks whether the real agents do that. A coordinator can order work badly until the owner looks. A reviewer can approve a real bug: B124 measures how often.

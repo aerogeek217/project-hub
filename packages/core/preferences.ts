@@ -33,8 +33,10 @@ export function references(projects: Project[]) {
     record(p);
     for (const e of p.history) {
       record(e.after);
-      if (e.work && "item" in e.work) {
-        const i = e.work.item;
+      // Activity still names what an answer did that the owner took back (B166).
+      const work = e.work ?? e.undone?.work;
+      if (work && "item" in work) {
+        const i = work.item;
         used.get("kinds")?.add(i.kindId ?? i.kind);
         used.get("stages")?.add(i.stageId ?? i.stage);
         used.get("lanes")?.add(i.lane);

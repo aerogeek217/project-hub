@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import { showDialog } from "./showDialog";
 
 /**
  * Asks the owner before Hub writes something that can't be put back as it was (B133). The focus is
@@ -22,7 +23,7 @@ export function SureDialog({
   const answered = useRef(false);
   const id = useId();
   useEffect(() => {
-    if (!ref.current?.open) ref.current?.showModal();
+    if (!ref.current?.open) showDialog(ref.current);
   }, []);
   function say(sure: boolean) {
     if (answered.current) return;
@@ -38,6 +39,11 @@ export function SureDialog({
       className="sure-dialog"
       aria-labelledby={id}
       aria-describedby={more.length ? `${id}-more` : undefined}
+      onCancel={(e) => {
+        // A click outside, said at once for the same reason as Escape below.
+        e.preventDefault();
+        say(false);
+      }}
       onClose={() => say(false)}
       onKeyDown={(e) => {
         // Said at once: the browser tells that it has closed later, and until then the next Escape

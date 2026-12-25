@@ -829,7 +829,7 @@ test("schema 37 backs up schema 36 for rollback, there and back, and converts no
     } finally {
       upgraded.close();
     }
-    expect(version(path)).toBe(41);
+    expect(version(path)).toBe(42);
     expect(backups()).toHaveLength(1);
     const backup = join(`${path}.backups`, backups()[0] as string);
     const manifest = JSON.parse(readFileSync(join(backup, "manifest.json"), "utf8"));

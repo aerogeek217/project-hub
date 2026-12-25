@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { PlanningEntry } from "../contracts/planning";
 import { dayOf } from "./dates";
 import { drawnAsIdea, type IdeaCard } from "./picture";
-import { conversation } from "./planning";
+import { byIdea, conversation } from "./planning";
 import { listed } from "./requests";
 import { lastTouched } from "./tiers";
 import { workspace } from "./work";
@@ -43,11 +43,13 @@ export function oldIdeas(
     now,
   }: { entries?: readonly PlanningEntry[] | undefined; kept?: KeptHere; now: number },
 ): OldIdea[] {
+  const free = byIdea(entries);
   return ideas
     .flatMap((idea) => {
       const { project, item, of, waits, theirs } = idea;
       if (waits || theirs) return [];
-      const touched = project && item ? lastTouched(project, item) : touchedFree(entries, of, kept);
+      const touched =
+        project && item ? lastTouched(project, item) : touchedFree(free.get(of) ?? [], of, kept);
       return touched && isOld(touched, now) ? [{ ...idea, touched }] : [];
     })
     .sort((a, b) => (a.touched < b.touched ? -1 : a.touched > b.touched ? 1 : 0));
@@ -88,7 +90,7 @@ export const untouchedWords = (touched: string, now: number, left = 0) =>
   }`;
 /** What is said once one was kept. */
 export const keptOn = (name: string) =>
-  `Kept ${name} for later. Hub brings it up again in a month.`;
+  `You kept ${name} for later. Hub brings it up again in a month.`;
 /** Where these are, in a few words: "Synth and Radio", or "4 projects". */
 export function whereWords(ideas: readonly IdeaCard[]) {
   const titles = new Map(

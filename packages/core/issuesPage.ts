@@ -25,6 +25,7 @@ import { asking } from "./settle";
 import { lastTouched, ownerOf, perProject } from "./tiers";
 import { awayWords } from "./triagePage";
 import { ownName } from "./typeName";
+import { putAway } from "./undo";
 import { blockedBy } from "./work";
 
 /*
@@ -75,6 +76,8 @@ export type IssueRow = {
   away?: string;
   /** Neither done nor put away. */
   open: boolean;
+  /** An answer had made it that the owner took back, so it's in no list (B166). */
+  gone?: true;
   /** The owner's issue that an agent's own one belongs to. */
   under?: string;
   /** The epic it is in. */
@@ -120,6 +123,7 @@ export const issueRows = perProject((p): ReadonlyMap<string, IssueRow> => {
       stage: item.stageId ?? item.stage,
       ...(away ? { away } : {}),
       open: !done && item.suggestion !== "dismissed",
+      ...(putAway(p).has(item.id) ? { gone: true as const } : {}),
       ...(agent.has(item.id) ? { under: ownerOf(item, items, agent).id } : {}),
       ...(epic ? { epic: { id: epic.id, title: epic.title } } : {}),
       ...(who ? { who } : {}),
@@ -290,6 +294,7 @@ function whyAway(row: IssueRow, input: IssuesInput, board: boolean) {
   const leaves = (is: string) => `${name} ${is}, so the filters leave it out.`;
   if (choice.size && !choice.has(project.id))
     return `${name} is in ${project.title}, which you haven't picked at the top.`;
+  if (row.gone) return leaves("went away with an answer that you took back");
   if (item.suggestion === "dismissed" && (board || !ofStatus(row, filters.status, input)))
     return leaves(item.into ? "was merged into something else" : "won't be done");
   if (row.under && !steps) return `${name} is one of the agents' own issues, and those are hidden.`;
@@ -340,6 +345,7 @@ export function letThrough(input: IssuesInput, board = false): Let {
   const fits = (row: IssueRow) =>
     (steps || !row.under) &&
     ofType(row, type) &&
+    !row.gone &&
     (board ? !row.away : ofStatus(row, status, input)) &&
     ofWho(row, who) &&
     ofEpic(row, epic);

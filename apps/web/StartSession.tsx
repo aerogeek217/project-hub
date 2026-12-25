@@ -20,6 +20,7 @@ import { workspace } from "../../packages/core/work";
 import { text, useKept, WriteForm } from "./DiscussionForm";
 import { atClock, type Change, dayOf, Effect, never, say, useLength, week } from "./SessionBoard";
 import { Config } from "./Settings";
+import { showDialog } from "./showDialog";
 import { Connected, Leads } from "./Waiting";
 
 /**
@@ -64,7 +65,7 @@ export function StartSession({
     [some, project, picked, level, lead, review, now],
   );
   useEffect(() => {
-    dialog.current?.showModal();
+    showDialog(dialog.current);
     dialog.current?.querySelector<HTMLElement>("[role=combobox]")?.focus();
   }, []);
   const end = length.at
@@ -355,6 +356,7 @@ function PickWork({
       {shown && (
         <div
           className="session-found"
+          data-open-list
           id={`${id}-list`}
           ref={list}
           role="listbox"

@@ -353,25 +353,48 @@ export function noteTarget(p: Project, name: string, text: string) {
 export const noteLabel =
   "Handoff dropped in the context folder (author unverified), accepted by the owner";
 
+type Note = { file: string; text: string };
+const wordsOf = ({ text }: Note) => text.trim() || "(empty note)";
+/** A note as Hub records it, which has less room in an issue than in a comment. */
+const noted = (note: Note, most: number) =>
+  `${noteLabel} · ${note.file}\n\n${wordsOf(note)}`.slice(0, most).trim();
+const [inIssue, inComment] = [8000, 16_000];
+/**
+ * Tells of a note whether it is the one that an entry took in, or nothing when the entry took in
+ * none. An answer that was taken back counts too.
+ */
+export function noteIn({ work, undone }: Project["history"][number]) {
+  const from = undone?.work ?? work;
+  const [text = "", most] =
+    from?.type === "create"
+      ? [from.item.description, inIssue]
+      : [from?.type === "comment" ? from.note : "", inComment];
+  if (!text.startsWith(`${noteLabel} · `)) return undefined;
+  return (note: Note) => noted(note, most) === text.trim();
+}
 /**
  * How an accepted note is recorded with the ordinary work commands: a comment
  * on the item it names, or a new To do issue in the project when it names none.
  */
-export function noteWork(note: { file: string; text: string }, itemId?: string) {
-  const text = note.text.trim() || "(empty note)";
+export function noteWork(note: Note, itemId?: string) {
   if (itemId)
     return {
       type: "comment" as const,
       id: itemId,
-      note: `${noteLabel} · ${note.file}\n\n${text}`.slice(0, 16000),
+      note: noted(note, inComment),
     };
-  const title = line(text.split(/\r?\n/, 1)[0]?.replace(/^#+\s*/, "") || note.file, 150);
+  const title = line(
+    wordsOf(note)
+      .split(/\r?\n/, 1)[0]
+      ?.replace(/^#+\s*/, "") || note.file,
+    150,
+  );
   return {
     type: "create" as const,
     fields: {
       kind: "Issue" as const,
       title: `Handoff: ${title}`.slice(0, 160),
-      description: `${noteLabel} · ${note.file}\n\n${text}`.slice(0, 8000),
+      description: noted(note, inIssue),
       lane: "Now" as const,
     },
   };

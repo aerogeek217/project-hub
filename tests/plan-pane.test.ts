@@ -453,7 +453,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
     expect(said(before)).toBe(sent);
     // Now's row names it as a plan, and it goes once it is settled.
     const row = () => ownerRows([x.b.state.p], now).filter((one) => one.kind === "decide");
-    expect(row()).toMatchObject([{ title: question, line: "Plan for Trim the oscillator" }]);
+    expect(row()).toMatchObject([{ title: question, line: "Plan for “Trim the oscillator”" }]);
     play(x, request);
     expect(planSettled(x.b.state.p, x.read(request))).toBe(words);
     expect(settledWords(x.read(request), x.b.state.p)).toBe(

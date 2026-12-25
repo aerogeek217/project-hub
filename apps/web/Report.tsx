@@ -22,6 +22,7 @@ import {
   keptWords,
   NotTaken,
   notTakenWords,
+  overWords,
   plainCategory,
   type ReportDesk,
   ReportForm,
@@ -47,6 +48,7 @@ import { firstClick } from "./press";
 import { onlySpace } from "./Requests";
 import { Named, Said } from "./Said";
 import { SuggestTitle } from "./SuggestTitle";
+import { showDialog } from "./showDialog";
 
 /**
  * The form where the owner reports a bug or adds an idea (H37, B64). What is made of it, where it
@@ -212,7 +214,7 @@ export function ReportDialog({
   const { waitFor } = useAnswerDesk();
   const long = tooLong(kind, text, !project);
   useEffect(() => {
-    dialog.current?.showModal();
+    showDialog(dialog.current);
     start.current?.focus();
   }, []);
   // A button can go as it is pressed, such as the one that leaves the pictures out.
@@ -445,12 +447,11 @@ export function ReportDialog({
         </div>
         <div className="levels-foot">
           <p role="status">
-            {long > 0
-              ? `That's ${long.toLocaleString("en-US")} ${long === 1 ? "character" : "characters"} more than Hub can keep. Shorten it to save it.`
-              : busy === "pictures"
+            {overWords(long) ??
+              (busy === "pictures"
                 ? "Nothing is sent until every picture is read. Remove one to go on without it."
                 : form.paused &&
-                  `You changed something, so nothing is sent yet. Press ${saveLabel[kind]} when you're ready.`}
+                  `You changed something, so nothing is sent yet. Press ${saveLabel[kind]} when you're ready.`)}
           </p>
           {failed && (
             <div className="report-failed">

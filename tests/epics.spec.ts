@@ -124,7 +124,7 @@ test("a lane of the owner's own can be called Done or Ideas, and stays a lane (B
     targetPosition: { x: 60, y: 8 },
   });
   await expect(cards(page, done)).toHaveText(["Count the parts", "Etch the board"]);
-  await expect(bar(page)).toContainText("Closed “Count the parts”.");
+  await expect(bar(page)).toContainText("You closed “Count the parts”.");
   expect(d.item(put)).toMatchObject({ stage: "Done", lane: mine });
 });
 
@@ -184,18 +184,33 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   ]);
   await expect(close).toHaveAttribute("aria-disabled", "true");
   await other.selectOption("Print the case");
+  // With the list open, Escape and a click outside close only the list. Then they ask first (B168).
+  const forget = page.getByRole("alertdialog");
+  for (const leave of [() => page.keyboard.press("Escape"), () => page.mouse.click(6, 500)]) {
+    await other.click();
+    await expect(page.locator("select:open")).toHaveCount(1);
+    await leave();
+    await expect(forget).toHaveCount(0);
+    await expect(ask).toBeVisible();
+    await leave();
+    await expect(forget).toContainText("Leave the epic open, and forget what you chose?");
+    await button(forget, "Go back").click();
+    await expect(other).toHaveValue(box);
+  }
   await page.screenshot({ path: "test-results/epic-close-1280.png" });
   await close.click();
   await expect(cards(page, done)).toHaveText(["Play a tune", "Etch the board"]);
   await expect(bar(page)).toContainText(
-    "Closed “Play a tune”. The 2 open issues are in “Print the case” now.",
+    "You closed “Play a tune”. The 2 open issues are in “Print the case” now.",
   );
   expect(d.item(play).stage).toBe("Done");
   expect([filter, knob].map((id) => d.item(id).parent)).toEqual([box, box]);
   await expect(card(page, "Print the case")).toContainText("0 of 2 done");
   await button(bar(page), "Undo").last().click();
   await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
-  await expect(bar(page)).toContainText("SY-1 is open again. 2 issues are as before.");
+  await expect(bar(page)).toContainText(
+    "Undone. SY-1 is open again. SY-5 and SY-6 are as before too.",
+  );
   expect([filter, knob].map((id) => d.item(id).parent)).toEqual([play, play]);
 
   // Escape leaves everything as it is, and the focus where it was.
@@ -218,7 +233,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await button(view(page), "More for Follow a clock").click();
   await button(card(page, "Follow a clock"), "Open again under Later").click();
   await expect(cards(page, "Later")).toHaveText(["Follow a clock", "Print the case"]);
-  await expect(bar(page)).toContainText("SY-2 is open again, under Later.");
+  await expect(bar(page)).toContainText("You opened SY-2 again, under Later.");
   expect(d.item(clock)).toMatchObject({ stage: "To do", lane: "Later" });
   await button(bar(page), "Undo").last().click();
   await expect(cards(page, done)).toHaveText(["Follow a clock", "Etch the board"]);
@@ -290,13 +305,15 @@ for (const width of [1280, 390])
     expect(await ask.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
     await button(ask, "Close epic").click();
     await expect(bar(page)).toContainText(
-      "Closed “Play a tune”. The 4 open issues and epics are in “Follow a clock” now.",
+      "You closed “Play a tune”. The 4 open issues and epics are in “Follow a clock” now.",
     );
     expect(d.item(play).stage).toBe("Done");
     expect(d.item(loop)).toMatchObject({ parent: clock, stage: "To do" });
     expect(d.item(bars)).toMatchObject({ parent: loop, stage: "To do" });
     await button(bar(page), "Undo").last().click();
-    await expect(bar(page)).toContainText("SY-1 is open again. 4 issues and epics are as before.");
+    await expect(bar(page)).toContainText(
+      "Undone. SY-1 is open again. SY-5, SY-6, SY-7 and 1 more are as before too.",
+    );
     expect(d.item(loop).parent).toBe(play);
   });
 

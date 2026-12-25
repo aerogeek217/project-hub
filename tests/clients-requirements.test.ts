@@ -645,7 +645,10 @@ test("work that comes back from a failed check says which criteria weren't met, 
     expect(row()?.returned).toMatchObject(back);
     const shown = row() as { returned?: { note?: string } } | undefined;
     expect(shown?.returned?.note?.length).toBeLessThanOrEqual(1500);
-    expect(c.send("inspect", { id }).returned).toMatchObject(back);
+    // In `inspect` it is whole (B171).
+    const { returned } = c.send("inspect", { id });
+    expect(returned).toMatchObject({ unmet: back.unmet, note });
+    for (const field of ["cut", "length"]) expect(returned).not.toHaveProperty(field);
     // The bug is work on the same requirement, and says the same of it.
     const bug = c.send("inspect", { id: "PS-3" }).requirements;
     expect(bug).toMatchObject([
@@ -673,6 +676,7 @@ test("work that comes back from a failed check says which criteria weren't met, 
     claim(id);
     expect(row()).toBeUndefined();
     expect(c.send("inspect", { id })).not.toHaveProperty("returned");
+    expect(c.send("inspect", { id })).toMatchObject({ toCorrect: { unmet: back.unmet, note } });
     expect(c.send("inspect", { id }).requirements?.[0]).toMatchObject({
       lastCheck: { met: false, unmet: [2, 3] },
     });
@@ -1231,7 +1235,7 @@ test("a connector from before requirements works as it did, and hears it is outd
 test("what agents read of requirements is short, and asks for no stream of proposals (B62)", () => {
   const about = (text: string) => text.split("\n").filter((line) => line.includes("requirements"));
   // Every agent reads the guide on every project, with requirements or without.
-  expect(about(agentGuide)).toHaveLength(2);
+  expect(about(agentGuide)).toHaveLength(1);
   expect(about(agentGuide).join("\n").length).toBeLessThan(520);
   for (const text of [agentGuide, issueStandard]) {
     const said = about(text).at(-1) ?? "";

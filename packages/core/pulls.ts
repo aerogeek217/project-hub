@@ -13,6 +13,7 @@ import {
 } from "../contracts/pulls";
 import { unseen } from "../contracts/requests";
 import type { Item } from "../contracts/work";
+import { handIns } from "./handIns";
 import { clip } from "./index";
 import { itemNumbers, prefixesOf } from "./keys";
 import { agentTasks, ownerOf } from "./tiers";
@@ -162,7 +163,10 @@ const answer = z.object({
     // Documented as always there, but GitHub sends null once a fork is deleted.
     repo: z.object({ full_name: z.string() }).nullish(),
   }),
-  base: z.object({ repo: z.object({ full_name: z.string(), private: z.boolean() }) }),
+  base: z.object({
+    ref: z.string().nullish(),
+    repo: z.object({ full_name: z.string(), private: z.boolean() }),
+  }),
 });
 /**
  * One pull request from GitHub's answer: `denied` when it is not one of `repo`,
@@ -185,11 +189,14 @@ export function readPull(
   const fork = !head.repo || !sameRepo(head.repo.full_name, repo);
   const author = plainLine(user?.login ?? "", pullLimits.author);
   const closedAt = Date.parse(closed_at ?? merged_at ?? "");
+  // Kept only as it is, since Hub holds it beside a name in Git (B164).
+  const into = base.ref && plainLine(base.ref, pullLimits.branch) === base.ref ? base.ref : "";
   return {
     number,
     title: plainLine(title, pullLimits.title) || "No title",
     ...(author ? { author } : {}),
     branch: plainLine(head.ref, pullLimits.branch) || "No branch name",
+    ...(into ? { into } : {}),
     state: state === "open" ? (draft ? "draft" : "open") : merged_at ? "merged" : "closed",
     ...(fork ? { fork: true as const } : {}),
     sha: head.sha,
@@ -491,40 +498,6 @@ export const pullWords = {
 export const pullAddress = (repo: string, number: number) =>
   `https://github.com/${repo}/pull/${number}`;
 
-type Delivery = {
-  by?: string;
-  at: number;
-  text: string;
-  candidate?: string;
-  /** Still what the owner has: not sent back or picked up again since. */
-  stands: boolean;
-};
-/** The latest review of each item asked about: what it said, by whom, and the commit it delivered. */
-function deliveries(p: Project, ids: ReadonlySet<string>) {
-  const out = new Map<string, Delivery>();
-  for (const { work: w, agent, at } of p.history) {
-    if (!w || !("item" in w) || !ids.has(w.item.id)) continue;
-    if (w.type === "review") {
-      const by = plainLine(agent ?? "", 80);
-      const { candidate: _named, criteria = [], ...said } = w.raise?.verify ?? {};
-      out.set(w.item.id, {
-        ...(by ? { by } : {}),
-        at: Date.parse(at),
-        // Its evidence first, so its links are taken before any the summary mentions.
-        text: [said.evidence, ...criteria.map((c) => c.evidence), ...Object.values(said), w.note]
-          .filter(Boolean)
-          .join("\n"),
-        candidate: w.item.candidate,
-        stands: true,
-      });
-    } else if (w.item.stage !== "Review" && w.item.stage !== "Done") {
-      const last = out.get(w.item.id);
-      if (last) last.stands = false;
-    }
-  }
-  return out;
-}
-
 /** The numbers of those that were open when Hub last read them. */
 export const openPulls = (rows: readonly PullRow[]) =>
   rows.flatMap(({ number, pull }) =>
@@ -556,12 +529,13 @@ export function pullRows(p: Project, itemIds: readonly string[], saved?: SavedPu
   const changed = new Set<number>();
   let elsewhere = false;
   let linked = false;
-  for (const [id, d] of deliveries(p, asked)) {
+  for (const [id, d] of handIns(p, asked)) {
+    const by = plainLine(d.by ?? "", 80);
     const links = pullLinks(d.text, repo);
     linked ||= links.numbers.length > 0 || (!repo && links.elsewhere);
     elsewhere ||= !!repo && links.elsewhere;
     for (const number of links.numbers)
-      if (!rows.has(number)) rows.set(number, { number, linked: d.by ? { by: d.by } : {} });
+      if (!rows.has(number)) rows.set(number, { number, linked: by ? { by } : {} });
     // The commit is compared with what the review links, or else the newest that names the item.
     const candidate = d.candidate?.toLowerCase() ?? "";
     if (!d.stands || !commit.test(candidate)) continue;

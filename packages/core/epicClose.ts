@@ -8,14 +8,11 @@ import { counted } from "./focus";
 import {
   type Change,
   type ChangeContext,
-  type Changed,
   changeMany,
   fitsOf,
   kindsOf,
   type Left,
   type Many,
-  undoMany,
-  undoWords,
   whyNot,
 } from "./issueChanges";
 import { reopenAsks } from "./issuesBoard";
@@ -29,6 +26,7 @@ import type { Sends } from "./sends";
 import { type Look, type Unseen, unseenWords, unsettled, unsettledSteps } from "./settle";
 import { takenIn } from "./tiers";
 import { nameOf, titleShown } from "./triagePage";
+import { undoFailed } from "./undoNews";
 
 /*
  * How the owner closes an epic and opens it again (W21, B152). Only they do, and only like this: an
@@ -111,8 +109,6 @@ export function cantLeave(
   return fitsOf(p, ids, change, { now, talk }).left;
 }
 
-/** What was done to close one, for Undo. */
-export type Closed = { from: string; changed: Changed[] };
 const statusOf = (item: Item) => item.stageId ?? item.stage;
 type Prefs = Pick<Preferences, "stages" | "priorities" | "lanes">;
 type Context = ChangeContext & {
@@ -128,7 +124,8 @@ const titled = (item: Item) => quoted(item.title, titleShown);
 /**
  * Closes an epic, after what is still open in it went where the owner said. `seen` are the open ones
  * they were shown: with any other the epic stays open, and so it does when one of them can't go. Hub
- * looks for a question before any of them goes, and the write that closes it looks once more.
+ * looks for a question before any of them goes, and the write that closes it looks once more. All of
+ * it is one answer, in however many steps, when `sends` makes it one (B166).
  */
 export async function closeEpic(
   sends: Sends,
@@ -138,7 +135,7 @@ export async function closeEpic(
   seen: readonly string[],
   context: Context,
   step?: (done: number) => void,
-): Promise<Made & { closed?: Closed; at?: string; held?: Unseen }> {
+): Promise<Made & { at?: string; held?: Unseen }> {
   const { now, prefs, look, anyway } = context;
   const epic = epicAt(project, id);
   /** What waits in messages, as it was read last. */
@@ -147,7 +144,6 @@ export async function closeEpic(
   let went: Many | undefined;
   const no = (p: Project, text: string, at = closingOf(p, id, now, talk).first[0]?.id) => ({
     ...{ ok: false as const, project: p, text: went?.ok ? `${went.text} ${text}` : text },
-    ...(went?.changed.length ? { closed: { from: "", changed: went.changed } } : {}),
     ...(at ? { at } : {}),
   });
   if (!epic) return no(project, "This isn't an epic any more, so nothing was closed.");
@@ -166,7 +162,10 @@ export async function closeEpic(
   };
   /** Nobody could say whether a question waits, so nothing goes on. */
   const unseen = (p: Project, held: Unseen) => ({
-    ...no(p, unseenWords(p, held, titled(epic), !!went?.changed.length)),
+    ...no(
+      p,
+      unseenWords(p, held, titled(epic), !!went && went.changed.length + went.events.length > 0),
+    ),
     held,
   });
   const found = look ? await look() : undefined;
@@ -187,14 +186,12 @@ export async function closeEpic(
     const [stop] = went.left;
     if (stop) return no(p, `${went.text} ${titled(epic)} stays open.`, stop.at ?? stop.id);
   }
-  let from = statusOf(epic);
   let late: string | undefined;
   const sent = await sends.send(
     (now) => {
       const item = epicAt(now, id);
       late = wrong(now, true);
       if (!item || item.stage === "Done" || late) return undefined;
-      from = statusOf(item);
       const fields = { ...fieldsOf(item), ...stageFields(prefs as Preferences, done.id) };
       return { action: { type: "edit", id, fields } };
     },
@@ -210,12 +207,8 @@ export async function closeEpic(
     const why = (sent.reason && refusalText(p, id, sent.reason, namesOf(prefs))) || sent.text;
     return no(p, wrong(p, true) ?? `${titled(epic)} stays open: ${why}`);
   }
-  const text = [
-    closedWords(p, epic, to, go),
-    ...(went?.after.slice(0, 1) ?? []),
-    ...(went ? undoWords(p, went.fixed, true) : []),
-  ].join(" ");
-  return { ok: true, project: p, text, closed: { from, changed: went?.changed ?? [] } };
+  const text = [closedWords(p, epic, to, go), ...(went?.after.slice(0, 1) ?? [])].join(" ");
+  return { ok: true, project: p, text };
 }
 /** "SY-4 is with Builder and SY-6 waits for your check" */
 function whyOpen(p: Project, first: readonly Left[]) {
@@ -226,7 +219,7 @@ function whyOpen(p: Project, first: readonly Left[]) {
   ]);
 }
 function closedWords(p: Project, epic: Item, to: LeftTo | undefined, gone: readonly Item[]) {
-  const closed = `Closed ${titled(epic)}.`;
+  const closed = `You closed ${titled(epic)}.`;
   const [one] = gone;
   if (!to || !one) return closed;
   const kinds = kindsOf(
@@ -239,38 +232,6 @@ function closedWords(p: Project, epic: Item, to: LeftTo | undefined, gone: reado
   const other = to.to === "epic" && epicAt(p, to.epic);
   return `${closed} ${what} ${are} ${other ? `in ${titled(other)}` : "without an epic"} now.`;
 }
-/** Opens it again as it was, and puts back what left it. `rest` is what Undo has still to do. */
-export async function undoClose(
-  sends: Sends,
-  project: Project,
-  id: string,
-  { from, changed }: Closed,
-  context: Context,
-): Promise<Made & { rest?: Closed }> {
-  const { prefs } = context;
-  let p = project;
-  const said: string[] = [];
-  if (from) {
-    const closed = (now: Project) => epicAt(now, id)?.stage === "Done";
-    if (!closed(p)) return { ok: false, project: p, text: "It has been opened again already." };
-    const sent = await sends.send((now) => {
-      const item = epicAt(now, id);
-      if (item?.stage !== "Done") return undefined;
-      const fields = { ...fieldsOf(item), ...stageFields(prefs as Preferences, from) };
-      return { action: { type: "edit", id, fields } };
-    }, closed);
-    p = sent.project;
-    if (!sent.ok) return { ok: false, project: p, text: sent.text, rest: { from, changed } };
-    said.push(`${nameOf(p, id)} is open again.`);
-  }
-  if (!changed.length) return { ok: true, project: p, text: said.join(" ") };
-  const back = await undoMany(sends, p, changed, context);
-  return {
-    ...{ ok: back.ok, project: back.project, text: [...said, back.text].join(" ") },
-    ...(back.rest ? { rest: { from: "", changed: back.rest } } : {}),
-  };
-}
-
 /** Opens a closed epic again, under the lane the owner picks or else where it was. */
 export async function reopenEpic(
   sends: Sends,
@@ -307,7 +268,7 @@ export async function reopenEpic(
   }, stands);
   if (!sent.ok || !was) return refused(sent.project, sent.ok ? "" : sent.text);
   const under = display([...prefs.lanes], epicAt(sent.project, id)?.lane ?? "");
-  const text = `${nameOf(sent.project, id)} is open again, under ${under}.`;
+  const text = `You opened ${nameOf(sent.project, id)} again, under ${under}.`;
   // Closed again it would be the owner's own close, so with their yes there is nothing to take back.
   return { ok: true, project: sent.project, text, ...(sure ? {} : { was }) };
 }
@@ -336,6 +297,10 @@ export async function undoReopen(
     return { action: { type: "edit", id, fields: { ...fieldsOf(item), ...back } } };
   }, stands);
   if (!sent.ok)
-    return stands(sent.project) ? { ...newer(sent.project), text: sent.text } : newer(sent.project);
-  return { ok: true, project: sent.project, text: `${nameOf(sent.project, id)} is closed again.` };
+    return { ...newer(sent.project), ...(stands(sent.project) ? undoFailed(sent) : {}) };
+  return {
+    ok: true,
+    project: sent.project,
+    text: `Undone. ${nameOf(sent.project, id)} is closed again.`,
+  };
 }

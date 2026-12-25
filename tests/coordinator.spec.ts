@@ -1,6 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
-import { coordinatorDesk as desk, meanwhile, openShop as open } from "./fixtures/coordinator-page";
+import { atTime, zoneName } from "../packages/core/dates";
+import {
+  coordinatorDesk as desk,
+  meanwhile,
+  openShop as open,
+  shopTime,
+} from "./fixtures/coordinator-page";
 import { expectNeedYou, goTo, openPart, openProject, settingsButton, view } from "./fixtures/nav";
+import { awayZone } from "./fixtures/zones";
 
 /* The one agent that finishes what others did (B138, W25), on screen. A stubbed desktop answers by
    the rules every write follows, on a synthetic project. */
@@ -473,6 +480,24 @@ test("forty reviews by an agent that left wait under Can wait, each with its rea
   });
   await expectNeedYou(page, 1);
   await expect(rows(page).filter({ hasText: "Waiting for a coordinator" })).toHaveCount(39);
+});
+
+test("the Inbox names the clock of a session that ended on another one than this computer's (B138)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.who({ Planner: true });
+  const { redesign, ids } = d.checkout();
+  d.leave([redesign], -280, 240, "delegated", awayZone);
+  d.finish(ids[0] ?? "", "Builder", -270);
+  await open(page, d);
+  const ended = atTime(shopTime.getTime() - 40 * 60_000, {
+    now: shopTime.getTime(),
+    timeZone: awayZone,
+  });
+  await expect(view(page).getByRole("region", { name: "Work session in Synth" })).toContainText(
+    `The work session in Synth ended ${ended}, ${zoneName(awayZone)}. Planner finished 1 issue`,
+  );
 });
 
 test("once a session ends, the Inbox leads to what was finished and what waits (B138)", async ({

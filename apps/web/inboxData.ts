@@ -50,7 +50,7 @@ export function useInbox() {
   const folder = !!window.portfolio?.context;
   /** Notes dropped in the context folder's handoffs folders (ADR 0037, B43). */
   async function note(
-    request: { type: "status" } | { type: "accept" | "dismiss"; id: string },
+    request: { type: "status" } | { type: "accept" | "dismiss" | "back"; id: string },
   ): Promise<ContextResult | undefined> {
     try {
       const result = contextResult.parse(await window.portfolio?.context?.(request));

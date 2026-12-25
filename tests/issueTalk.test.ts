@@ -233,10 +233,10 @@ test("a restart, a backup and an export keep issue talk and moves (B150)", async
       messages: [{ link, body: "The seal leaks." }],
     });
     again.store.close();
-    expect(version(path)).toBe(41);
+    expect(version(path)).toBe(42);
     const saved = await saveBackup(path);
     expect(JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"))).toMatchObject({
-      schema: 41,
+      schema: 42,
     });
     restoreBackup(saved, join(dir, "restored"));
     const restored = await timed(join(dir, "restored", "catalog.sqlite"));
@@ -282,7 +282,7 @@ test("a schema 40 catalog upgrades after a checked backup, and keeps its topics 
       }),
     ).toMatchObject({ ok: true, discussion: id });
     upgraded.store.close();
-    expect(version(path)).toBe(41);
+    expect(version(path)).toBe(42);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));

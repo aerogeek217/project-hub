@@ -20,7 +20,9 @@ import {
   type IssueFields,
   issueFieldNames,
   issueFieldText,
+  type Pressed,
   partOf as partOfIssue,
+  waitsPressed,
 } from "../../packages/core/onNewest";
 import { stageFields } from "../../packages/core/preferences";
 import {
@@ -136,15 +138,22 @@ export type Send = (action: WorkInput, opened?: IssueFields | DocFields) => Prom
 /**
  * What the owner changed in the form, by field, kept until it is saved or cancelled (B127). All
  * else stays as it is now, so that the form never undoes what others wrote since. `from` is the
- * revision it was begun on, and `was` what a field said as they began to change it.
+ * revision it was begun on, and `was` what the issue said as they began to change a field, or as
+ * they last pressed a box of a list. `versions` has what each version to check said before (B142).
  */
 type Draft = {
   from: number;
   fields: Record<string, string | boolean>;
   was?: Partial<Record<IssueField, Partial<IssueFields>>>;
+  versions?: Record<string, string>;
 };
 /** What the owner has to choose between: these fields say something else by now. */
 export type Clash = { names: IssueField[]; now: IssueFields };
+/**
+ * The question in the form. `list` is there when it is about "Waits for": what the owner's list
+ * says otherwise than the one there now. They pressed none of it, so it goes with the question.
+ */
+type Asked = Clash & { list?: Draft["fields"] };
 /** The field of the issue that a field of the form is about. */
 function aboutField(name: string): IssueField | undefined {
   if (name.startsWith("retest:")) return "dependencies";
@@ -190,6 +199,58 @@ const linesOf = (text: FormDataEntryValue | null) =>
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+const waitsBox = "dependencies=";
+const version = "retest:";
+const noFiles = "readOnly=on";
+/** What a draft has under names that begin with this, by the rest of the name. */
+const under = (draft: Draft | undefined, start: string) =>
+  Object.entries(draft?.fields ?? {}).flatMap(([id, is]) =>
+    id.startsWith(start) ? [[id.slice(start.length), is] as const] : [],
+  );
+/**
+ * The two lists of the form as they were before the owner pressed or typed anything in them, and
+ * as they left them. Boxes they didn't touch keep up with what others write, so the form alone
+ * can't say which of it is theirs (B142).
+ */
+function listsOf(item: Item, draft: Draft | undefined) {
+  const boxes = Object.fromEntries(under(draft, waitsBox).map(([id, is]) => [id, !!is]));
+  const versions: Pressed["versions"] = Object.fromEntries(
+    under(draft, version).map(([id, is]) => [
+      id,
+      { was: draft?.versions?.[id] ?? "", is: String(is) },
+    ]),
+  );
+  const waits = waitsPressed(
+    { ...fieldsOf(item), ...draft?.was?.dependencies },
+    { boxes, versions },
+  );
+  const { resources: typed, [noFiles]: none } = draft?.fields ?? {};
+  const now = item.resources;
+  const untouched = typed === undefined && (none === undefined || none === (now?.length === 0));
+  const was = untouched ? now : draft?.was?.resources?.resources;
+  const lines = linesOf(typed === undefined ? (was ?? []).join("\n") : String(typed));
+  // Read-only work is an empty list. Nothing entered means the scope is not known, which an edit
+  // has to say outright to clear a list (B72).
+  const files = none ? [] : lines.length ? lines : null;
+  return {
+    opened: { ...waits.opened, resources: was ?? null },
+    typed: { ...waits.typed, resources: untouched ? (now ?? null) : files },
+  };
+}
+type Waits = Pick<IssueFields, "dependencies" | "retests">;
+/** The boxes and versions of the owner's list that say something else than the one there now. */
+function otherwise(mine: Waits, now: Waits): Draft["fields"] {
+  const on = (list: Waits, id: string) => !!list.dependencies?.includes(id);
+  const tested = (list: Waits, id: string) =>
+    list.retests?.find(({ dependency }) => dependency === id)?.candidate;
+  const boxes = [...(mine.dependencies ?? []), ...(now.dependencies ?? [])]
+    .filter((id) => on(mine, id) !== on(now, id))
+    .map((id) => [`${waitsBox}${id}`, on(mine, id)]);
+  const versions = (mine.retests ?? [])
+    .filter(({ dependency: id }) => tested(mine, id) !== tested(now, id))
+    .map(({ dependency: id, candidate }) => [`${version}${id}`, candidate]);
+  return Object.fromEntries([...boxes, ...versions]);
+}
 type Refused = Extract<WorkResult, { ok: false }>["reason"];
 export function WorkForm({
   project,
@@ -221,7 +282,19 @@ export function WorkForm({
   const kind = own ?? item?.kindId ?? item?.kind ?? "Issue";
   /** One the owner began before somebody else changed the issue. What comes from now on is said elsewhere. */
   const [resumed] = useState(!!draft && !!item && item.revision > draft.from);
-  const [clash, setClash] = useState<Clash>();
+  const [clash, setClash] = useState<Asked>();
+  const waits = item && partOfIssue(fieldsOf(item), "dependencies");
+  /** The draft, and while Hub asks about "Waits for" all that the form says of it. */
+  const shown =
+    draft && waits && clash?.list
+      ? {
+          ...draft,
+          fields: { ...clash.list, ...draft.fields },
+          was: { ...draft.was, dependencies: waits },
+        }
+      : draft;
+  /** What the fields that Hub asks about say now. The boxes keep up, so the list is the newest. */
+  const says = clash && { ...clash.now, ...waits };
   const question = useRef<HTMLDivElement>(null);
   // One stored field, which two lists choose for a new issue: its epic, or other work it is part of.
   const typedParent = draft?.fields.parent;
@@ -233,7 +306,7 @@ export function WorkForm({
     for (const one of form.current?.elements ?? []) {
       const field = one as Field;
       if (!field.name || draft?.fields[fieldId(field)] !== undefined) continue;
-      const is = saidIn(item, field);
+      const is = shown?.fields[fieldId(field)] ?? saidIn(item, field);
       if (is === undefined) continue;
       if (isBox(field)) {
         if (field.checked !== is) field.checked = !!is;
@@ -243,7 +316,7 @@ export function WorkForm({
       )
         field.value = String(is);
     }
-  }, [item, draft]);
+  }, [item, draft, clash]);
   useLayoutEffect(() => {
     for (const field of form.current?.elements ?? []) {
       const kept = draft?.fields[fieldId(field as Field)];
@@ -259,16 +332,43 @@ export function WorkForm({
   function typed({ target }: FormEvent<HTMLFormElement>) {
     const field = target as Field;
     if (!field.name) return;
-    const value = isBox(field) ? field.checked : field.value;
+    const id = fieldId(field);
+    const had = draft?.fields ?? {};
+    const fields = { ...had, [id]: isBox(field) ? field.checked : field.value };
+    if (id === "resources") {
+      const none = form.current?.elements.namedItem("readOnly") as HTMLInputElement;
+      // A file they name says that there are some. What says whether there are any goes with it.
+      if (linesOf(field.value).length) none.checked = false;
+      fields[noFiles] = none.checked;
+    }
+    const from = draft?.from ?? revision;
     const about = item && aboutField(field.name);
-    setDraft({
-      from: draft?.from ?? revision,
-      fields: { ...draft?.fields, [fieldId(field)]: value },
-      was: {
-        ...(about ? { [about]: partOfIssue(fieldsOf(item), about) } : {}),
-        ...draft?.was,
-      },
+    if (!about) return setDraft({ ...draft, from, fields });
+    const was = { ...draft?.was };
+    const versions = { ...draft?.versions };
+    // A text is the owner's from their first letter. A box says something else each time, but
+    // what Hub asks about stays as it was until they have answered.
+    const again =
+      (about === "dependencies" && !clash?.list) ||
+      (about === "resources" && had.resources === undefined);
+    if (again || !was[about]) was[about] = partOfIssue(fieldsOf(item), about);
+    if (id.startsWith(version)) versions[id.slice(version.length)] ??= String(saidIn(item, field));
+    // What says the same as the issue isn't a change any more, and keeps up again.
+    const together = about === "resources" ? ["resources", noFiles] : [id];
+    const same = [...(form.current?.elements ?? [])].every((one) => {
+      const other = one as Field;
+      const is = fields[fieldId(other)];
+      return !together.includes(fieldId(other)) || is === undefined || is === saidIn(item, other);
     });
+    // In what Hub asks about, it is their answer.
+    const asked = clash?.list && about === "dependencies" ? id in clash.list : !!clash;
+    if (same && !asked) {
+      for (const one of together) delete fields[one];
+      if (id.startsWith(version)) delete versions[id.slice(version.length)];
+      if (!Object.keys(fields).some((one) => aboutField(one.split("=")[0] ?? "") === about))
+        delete was[about];
+    }
+    setDraft(Object.keys(fields).length ? { from, fields, was, versions } : undefined);
   }
   /** Takes over what is there now where they were asked, and keeps the rest of what they typed. */
   function takeTheirs() {
@@ -280,7 +380,8 @@ export function WorkForm({
     const fields = Object.entries(draft.fields).filter(([id]) => !theirs(id));
     const was = { ...draft.was };
     for (const one of clash.names) delete was[one];
-    setDraft({ ...draft, fields: Object.fromEntries(fields), was });
+    const versions = clash.names.includes("dependencies") ? {} : { ...draft.versions };
+    setDraft({ ...draft, fields: Object.fromEntries(fields), was, versions });
     if (clash.names.includes("kind")) setKind(undefined);
     if (clash.names.includes("parent")) setParent(undefined);
     setClash(undefined);
@@ -317,10 +418,18 @@ export function WorkForm({
     if (fold) fold.open = true;
     field.focus();
   }
+  /** Why a save was refused before this form was opened, which says nothing about this one. */
+  const [before] = useState(refused);
   useEffect(() => {
-    setClash(refused?.clash);
-    if (!refused || !form.current) return;
-    if (refused.clash) return;
+    if (!refused || refused === before || !form.current) return;
+    if (refused.clash) {
+      const { now } = refused.clash;
+      // What Hub asked before is still open, since nothing was saved.
+      const names = [...new Set([...(clash?.names ?? []), ...refused.clash.names])];
+      const list =
+        item && names.includes("dependencies") && otherwise(listsOf(item, shown).typed, now);
+      return setClash({ names, now, ...(list ? { list } : {}) });
+    }
     const data = new FormData(form.current);
     const [start, due] = [data.get("start"), data.get("due")];
     const fields: { [reason in Refused]?: string | undefined } = {
@@ -368,6 +477,13 @@ export function WorkForm({
         .join(", "),
     );
   });
+  // One the owner typed a version for stays, whatever others take out.
+  const tested = [
+    ...new Set([
+      ...(item?.retests ?? []).map((r) => r.dependency),
+      ...under(shown, version).map(([id]) => id),
+    ]),
+  ];
   // Only work counts for a requirement, and only one that is wanted. A link to other work is made
   // from the requirement, or from the item once it is there.
   const needs =
@@ -410,6 +526,7 @@ export function WorkForm({
         e.preventDefault();
         const data = new FormData(e.currentTarget);
         const writes = linesOf(data.get("resources"));
+        const lists = item && listsOf(item, shown);
         const input = {
           title: data.get("title"),
           description: data.get("description"),
@@ -419,26 +536,17 @@ export function WorkForm({
           priority: item ? item.priority : data.get("priority") || undefined,
           parent: parent || null,
           milestone: data.get("milestone") || null,
-          dependencies: data.getAll("dependencies"),
-          // Retests of prerequisites that remain, each on the candidate entered.
-          // Clearing one makes it an ordinary prerequisite. New ones come from
-          // agents, which name the candidate when they record the issue (B70, B74).
-          retests: (item?.retests ?? [])
-            .filter((r) => data.getAll("dependencies").includes(r.dependency))
-            .map((r) => ({
-              dependency: r.dependency,
-              candidate: String(data.get(`retest:${r.dependency}`) ?? r.candidate).trim(),
-            }))
-            .filter((r) => r.candidate),
-          // Read-only work is an empty list. Nothing entered means the scope is not
-          // known, which an edit has to say outright to clear a list (B72).
-          ...(data.get("readOnly")
-            ? { resources: [] }
-            : writes.length
-              ? { resources: writes }
-              : item?.resources
-                ? { resources: null }
+          // Retests are for prerequisites that remain, each on the candidate entered. Clearing one
+          // makes it an ordinary prerequisite. New ones come from agents, which name the candidate
+          // when they record the issue (B70, B74).
+          ...(lists?.typed ?? {
+            dependencies: data.getAll("dependencies"),
+            ...(data.get("readOnly")
+              ? { resources: [] }
+              : writes.length
+                ? { resources: writes }
                 : {}),
+          }),
           assignee: roleValue(data, "Assignee"),
           worker: roleValue(data, "Worker"),
           reviewer: roleValue(data, "Reviewer"),
@@ -478,8 +586,9 @@ export function WorkForm({
               Object.assign(
                 fieldsOf(item),
                 ...Object.values(draft?.was ?? {}),
+                lists?.opened,
                 // They have seen what these say now, and want theirs.
-                ...(clash?.names ?? []).map((one) => clash && partOfIssue(clash.now, one)),
+                ...(clash?.names ?? []).map((one) => says && partOfIssue(says, one)),
               ),
             )
           : // A new item undoes nothing, so it needs no revision of its own.
@@ -627,10 +736,14 @@ export function WorkForm({
               ))}
             </fieldset>
           )}
-          {item?.retests.map((r) => (
-            <label key={r.dependency}>
-              Version to check of {items.find((i) => i.id === r.dependency)?.title}
-              <input name={`retest:${r.dependency}`} maxLength={200} defaultValue={r.candidate} />
+          {tested.map((id) => (
+            <label key={id}>
+              Version to check of {items.find((i) => i.id === id)?.title}
+              <input
+                name={`${version}${id}`}
+                maxLength={200}
+                defaultValue={item?.retests.find((r) => r.dependency === id)?.candidate}
+              />
             </label>
           ))}
           <label>
@@ -658,7 +771,7 @@ export function WorkForm({
         </div>
       </details>
       {error && <p role="alert">{error}</p>}
-      {clash && item && (
+      {clash && says && (
         <div role="alert" className="editor-clash" tabIndex={-1} ref={question}>
           <p>
             {clash.names.length === 1 ? "This has" : "These have"} changed while you were editing,
@@ -669,7 +782,7 @@ export function WorkForm({
               <div key={one}>
                 <dt>{issueFieldNames[one]}</dt>
                 <dd>
-                  Now: <bdi>{issueFieldText(project, prefs, clash.now, one) || "nothing"}</bdi>
+                  Now: <bdi>{issueFieldText(project, prefs, says, one) || "nothing"}</bdi>
                 </dd>
               </div>
             ))}

@@ -244,7 +244,6 @@ async function openDesktop(
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           inbox: async () => ({ state: { pending: [] } }),
           access: async () => ({ grants, events: [], changes: 0 }),
@@ -869,7 +868,8 @@ test("with a picture open the owner can still undo an answer (B61)", async ({ pa
   await expect(shown(page, before)).toBeVisible();
   await shot(page, "answer-waiting", false);
   await press(line, "Undo");
-  await expect(line).toHaveText("Undone. Nothing was saved.");
+  await expect(line).toContainText("Undone. SY-1 waits for your check again.");
+  await expect(line.getByRole("button", { name: "Undo" })).toHaveCount(0);
   // The button went, and the arrows still work.
   await page.keyboard.press("ArrowRight");
   await expect(shown(page, after)).toBeVisible();
@@ -893,15 +893,15 @@ test("a picture stays open as the answer before it is saved (B61)", async ({ pag
   await expect(shown(page, before)).toBeVisible();
   await page.clock.runFor(5000);
   const line = large(page).locator(".answer");
-  await expect(line).toHaveText("SY-1 is approved and closed.");
+  await expect(line).toContainText("You approved SY-1. It's closed now.");
   expect(await worked(page)).toHaveLength(1);
   await expect(shown(page, before)).toBeVisible();
   await page.keyboard.press("ArrowRight");
   await expect(shown(page, after)).toBeVisible();
-  // The bar behind lets its line go after a while. Here it stays, so the picture doesn't move.
+  // The line stays, so the picture doesn't move.
   const place = await box(shown(page, after));
   await page.clock.runFor(20_000);
-  await expect(line).toHaveText("SY-1 is approved and closed.");
+  await expect(line).toContainText("You approved SY-1. It's closed now.");
   expect(await box(shown(page, after))).toEqual(place);
   await shot(page, "answer-saved", false);
   await press(large(page), "Close");

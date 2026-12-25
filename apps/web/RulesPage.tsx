@@ -24,6 +24,8 @@ import {
   workflowRow,
 } from "../../packages/core/savedWorkflows";
 import { Slots } from "./AnswerForm";
+import { useAnswerDesk } from "./Answers";
+import { Divider } from "./Divider";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
 import { ConfirmOpen, confirmRow } from "./RuleConfirm";
 import {
@@ -43,6 +45,7 @@ import { Named } from "./Said";
 import { SavedWorkflowOpen, type SavePlan, useWorkflowDrafts } from "./SavedWorkflow";
 import { ProjectDot } from "./TopBar";
 import { AfterLine } from "./Triage";
+import { useFoot } from "./useFoot";
 import { useInSight } from "./useInSight";
 import { WhatItIs, whatId } from "./WhatNext";
 import "./rulesPage.css";
@@ -190,6 +193,19 @@ function Page({
     setTurn((n) => n + 1);
     say(text);
   };
+
+  // An answer the owner took back waits for them again, so it opens (B166).
+  const { back: tookBack } = useAnswerDesk();
+  const cameBack = useRef(tookBack);
+  useEffect(() => {
+    if (!tookBack || cameBack.current === tookBack) return;
+    const again = tookBack.rows.find((row) =>
+      suggestions.some((one) => suggestionRow(one.id) === row),
+    );
+    if (!again) return;
+    cameBack.current = tookBack;
+    wrote(again, "");
+  });
 
   const toConfirming = () => openRow(confirmRow, true);
   const sub = (row: string, text: ReactNode) => (drafts[row] ? "Not saved yet" : text);
@@ -472,7 +488,8 @@ function Page({
             edit={(one, read) => startSuggested(one, read)}
             done={(text) => {
               const row = rowOf(suggested.about);
-              wrote(line.includes(row) || text.startsWith("Added") ? row : "shared", text);
+              // What came of it stands in the bar, with Undo.
+              wrote(line.includes(row) || text.startsWith("Added") ? row : "shared", "");
             }}
           />
         </>
@@ -531,6 +548,7 @@ function Page({
       {...rows.page}
     >
       {list || <h1 className="sr-only">{pageName}</h1>}
+      {list && !narrow && <Divider side="list" label="Width of the list" />}
       {showsPane && (
         <div className="ip-right" tabIndex={-1}>
           <Pane
@@ -544,7 +562,7 @@ function Page({
         </div>
       )}
       <div className="ip-after">
-        <AfterLine after={said ? { text: said } : undefined} undo={undefined} link={() => {}} />
+        <AfterLine after={said ? { text: said } : undefined} />
       </div>
     </section>
   );
@@ -602,6 +620,7 @@ function Pane({
   const scroll = useRef<HTMLDivElement>(null);
   const [bar, setBar] = useState<HTMLElement | null>(null);
   useInSight(scroll);
+  useFoot(scroll, "rules");
   // Nothing here goes into a fold of what isn't needed for the answer.
   const slots = useMemo(() => (bar ? { bar, more: bar } : undefined), [bar]);
   useEffect(() => {

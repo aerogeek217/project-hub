@@ -113,7 +113,7 @@ export function replyIn(asked: OwnerAsks, draft: Draft) {
   return `${said} (I wrote this about: ${before.join(" ")})`;
 }
 /** What an agent reads: the words of an answer, and what they said to its question. */
-const answerLine = "Answer to your question: ";
+export const answerLine = "Answer to your question: ";
 export const withReply = (note: string, reply: string) =>
   note && reply ? `${note}\n\n${answerLine}${reply}` : note || reply;
 /** Whether the words of a no have an answer in them as well. */
