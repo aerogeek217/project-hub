@@ -6,31 +6,49 @@ Accepted for B164, with D03 and H41. Hub still never runs Git (SECURITY, Discove
 
 **Decision.**
 
-- **Hub never says that something is merged.** It says what is missing, or that it can't tell and why. When nothing is, it says nothing. So a mistake in reading must never end in silence: whatever Hub doesn't understand makes the whole answer "can't tell".
-- **The commit is the one the last hand-in names,** in `candidate`, or in its text after the word "commit" or by its full ID. A text with two of them names none.
-- **Hub reads Git's own files,** in the worker that looks at folders: the branches, the history and the list of files, loose and packed. It writes nothing, runs nothing and asks nobody. What it reads has limits on size, number and time.
-- **The main branch** is the one the remote names, else `main` or `master`. It is compared as it is on this computer and as the last fetch or push left it, and the words keep the two apart. A folder that never fetched the remote's one can't tell.
-- **The remote is as old as the last fetch or push,** and Hub says when that was, or that it can't tell.
+- **Doubt is never silence.** Hub says what is missing, that nothing is, or that it can't tell and why. Whatever it doesn't understand makes the answer "can't tell".
+- **The commit is the one the last hand-in names,** in `candidate`, else in its text when that has exactly one commit ID and says that this is what was handed in. Two IDs, a range or another commit ("since", "reverts") name none. A hand-in that was sent back doesn't count.
+- **Hub reads Git's own files,** in the worker that looks at folders: the branches, the history, the lists of files, loose and packed. It writes nothing, runs nothing and asks nobody.
+- **The main branch** is the one the remote names, else `main` or `master`. It is compared as it is on this computer and as the last fetch or push left it, and the words keep the two apart. When the remote names one that isn't here Hub can't tell, except after `master` became `main`. With a fork as `origin`, it is the fork's main branch.
+- **Only another computer counts as elsewhere.** A remote whose address is a folder here isn't one. With several linked folders, one without a remote on another computer never makes another's answer milder.
+- **The remote is as old as the last fetch or push,** from its own address and with its main branch in it. Hub says when that was, or that it can't tell.
+
+**Work that went in as another commit,** by a squash, a rebase or a pick, is known by the files it changed: those that differ between the place where it left the main branch and the delivered commit. Hub looks at what came into the main branch after that place.
 
 | What is in the main branch | What Hub says |
 |---|---|
-| The commit itself | Nothing |
-| One commit, made after the work began, with exactly the same files as the delivered one | Nothing. A squash or a rebase leaves this when nothing else came in between |
-| Neither, but GitHub has said that a pull request with this commit went into this branch | Nothing. Hub uses what it already keeps of pull requests and asks nothing new |
-| Neither, and the main branch hasn't moved since the work began | It isn't in |
-| Neither, and it has moved | It isn't in, and Hub can't tell whether it went in by a squash or a rebase |
+| The commit itself | Nothing is missing |
+| A commit with each of these files exactly as delivered, or gone where the work removed it | Nothing is missing |
+| The same, and later all of them as they were before the work | It went in and was taken out again |
+| None of these files has changed since | It isn't in |
+| Some haven't | It isn't merged, or only in part |
+| All changed, in another way | Hub can't tell, unless GitHub said that the pull request with this very commit went into this branch |
+| No single place where the work left, or work that changes no file | Hub can't tell |
 
-**Where it stands.** On the issue, a quiet line. For a project, a list in its Details beside Git and GitHub. An agent gets the list with `unmerged` in `list`, which costs fewer characters than a tool of its own. It is read when the owner opens one of them or an agent asks, for all of a project's finished issues at once, and not again for half a minute. It stays in memory.
+Four things would make this rule wrong, and random histories showed each of them:
+
+- A file or folder that got another name. A new file isn't missing when its content came in elsewhere or its folder moved, and a file isn't removed when the commit may have moved it.
+- Older branches that were merged later bring older files. Only what comes after the place counts.
+- Merges that put different states together. After one, "taken out again" is only said when each side says so.
+- Files that several pieces of work change at once, such as a list of changes. They stay "can't tell".
+
+**Where it stands.** On the issue, one line that is there from the start, with the rest behind a press. For a project, a list in its Details: what is missing first, and what Hub can't tell in one closed fold, each reason once. An agent gets the list with `unmerged` in `list`, which costs fewer characters than a tool of its own, always with how many finished issues Hub looked at. Files that aren't committed are only mentioned while the commit isn't in the main branch, since later they belong to other work.
+
+**When it reads.** When the owner opens one of them or an agent asks, for all of a project's finished issues at once, and not again for half a minute. One project is read at a time and the owner goes first. The answers stay in memory.
 
 **What it doesn't know.**
 
-- A commit that was reverted later still is in the main branch, and Hub says nothing.
-- A squash of work that had fallen behind the main branch has other files, so Hub can't tell unless GitHub said so.
+- A commit that is itself in the main branch stays "in", also when it was reverted later.
+- A branch that was deleted on the remote counts until a fetch removes it here (`git fetch --prune`).
+- Once a branch is gone and Git has cleaned up, the commit isn't here and Hub can't tell.
 - When a Git folder was copied, the time of its last fetch may be the time of the copy.
-- Files that only the owner's own list for all repositories ignores count as new.
+- Files that only the owner's own list for all repositories ignores count as new. One that the owner told Git to take for unchanged (`--assume-unchanged`) counts as unchanged, as in Git.
+- Line ends are compared as the repository's settings and attributes say. Where only the computer's own settings would say it, Hub can't tell.
 
-**Measured** on made-up repositories, on Linux: 100,000 commits with 300 branches and 30,000 files take two to four seconds and up to 560 MB of memory, which the worker gives back when it ends. 300 squashed branches among 20,000 commits take four. Random repositories were compared with what `git` says of them: 4,000 histories and 4,500 working folders.
+**Limits.** 12 seconds for a project, shared among its folders, and less than 1 GB of memory, also for a repository made to use it up. Hub counts what it keeps of commits and branches up to 256 MB and gives each cache a size of its own. It copies only the IDs and the time out of a commit, and stops an index by the length of all its names together. A limit on the worker's heap doesn't do this: in Electron, running out ends the whole app, not only the worker.
 
-**Rejected.** Running `git`: settings, filters and hooks of a repository can start programs. Git as a library: a new dependency, mostly for writing, which would have to be checked for each of these limits as well. Comparing titles or changes to find a squash: titles repeat, and the same change can be in and out again. Git's file that makes long histories faster: a second place to read the same from, and 100,000 commits take about three seconds without it. A fetch before the answer: the ticket says that Hub only reads.
+**Measured** on made-up repositories, on Linux. 100,000 commits with 300 branches and 30,000 files take three to four seconds and up to 590 MB. The worst of the hostile ones took 480 MB. 200 issues by three agents at a time, all merged by squash, gave 121 rows before the files were compared and give none now, in about 300 ms. With one list of changes that all of them write to, 121 stay "can't tell". Random repositories were compared with what `git` says: 1,800 histories, among them ones with squashes, rebases, reverts and renames, 900 working folders and 3,000 ignore lists.
 
-**Migration.** None. Tools level 30, and older connectors work as before. The file of pull requests in the profile now keeps the branch each goes into. **Roll back** by installing the build from before. It can't read that file once it has such a branch, so it shows no pull requests until the owner allows them again.
+**Rejected.** Running `git`: settings, filters and hooks of a repository can start programs. Git as a library: a new dependency, mostly for writing, which would have to be checked for each of these limits as well. Comparing the whole list of files: right only when nothing else went in between. Comparing titles or changed lines: titles repeat, and lines that look alike would be a guess. Git's file that makes long histories faster: a second place to read the same from. A fetch before the answer: the ticket says that Hub only reads.
+
+**Migration.** None. Tools level 30, and older connectors work as before. The branch each pull request goes into is kept in a file of its own, `pulls-into-v1.json`, so the build from before reads `pulls-v1.json` as ever. **Roll back** by installing that build. Permissions given or taken away in between stay as they are, and the new file does nothing there.

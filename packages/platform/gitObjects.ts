@@ -11,8 +11,8 @@ import { Blocks, CantTell, type Folder, fill, Lately } from "./gitFiles";
  */
 export type Commit = { tree: string; parents: string[]; at: number };
 
-/** No commit or tag Hub needs is larger, unpacked. */
-const largest = 4 * 1024 * 1024;
+/** No commit or tag Hub needs is larger, unpacked, and no list of a folder's files. */
+const largest = { commit: 1024 * 1024, tag: 1024 * 1024, tree: 4 * 1024 * 1024, blob: 0 };
 /** As many steps as Git itself allows from one object to the whole one it comes from. */
 const deepest = 4096;
 const packsRead = 100;
@@ -33,26 +33,36 @@ type Part = { type: number; size: number; at: number; base?: number; offset: num
 export function gitId(type: string, data: Buffer) {
   return createHash("sha1").update(`${type} ${data.length}\0`).update(data).digest("hex");
 }
+/** What stays of a commit is copied out of it, so the rest of it can go. */
 function commitOf(data: Buffer): Commit {
   const end = data.indexOf("\n\n");
-  const head = data.toString("latin1", 0, end < 0 ? data.length : end);
-  const tree = head.slice(5, 45);
-  if (!head.startsWith("tree ") || !id.test(tree)) throw new CantTell("broken");
+  const stop = end < 0 ? data.length : end;
+  const name = (word: string, at: number) => {
+    const said = data.toString("latin1", at + word.length, at + word.length + 40);
+    const right = data.toString("latin1", at, at + word.length) === word && id.test(said);
+    return right && data[at + word.length + 40] === 10 ? said : undefined;
+  };
+  const tree = name("tree ", 0);
+  if (!tree) throw new CantTell("broken");
   const parents: string[] = [];
   let pos = 46;
-  for (; head.startsWith("parent ", pos); pos += 48) {
-    const parent = head.slice(pos + 7, pos + 47);
-    if (!id.test(parent)) throw new CantTell("broken");
+  for (; pos < stop && data.toString("latin1", pos, pos + 7) === "parent "; pos += 48) {
+    const parent = name("parent ", pos);
+    if (!parent) throw new CantTell("broken");
     parents.push(parent);
   }
-  const line = head.indexOf("\ncommitter ", pos - 1);
-  const stop = line < 0 ? -1 : head.indexOf("\n", line + 1);
-  const said = line < 0 ? "" : head.slice(line, stop < 0 ? undefined : stop);
+  const line = data.indexOf("\ncommitter ", pos - 1);
+  let said = "";
+  if (line >= 0 && line < stop) {
+    const last = data.indexOf(10, line + 1);
+    const over = last < 0 ? stop : Math.min(last, stop);
+    said = data.toString("latin1", Math.max(line, over - 64), over);
+  }
   // It only says where to look first, so a wrong time does no harm.
   return { tree, parents, at: Number(/> (\d{1,12})(?: |$)/.exec(said)?.[1] ?? 0) };
 }
 /** What a difference makes of the object it starts from. */
-function patched(base: Buffer, delta: Buffer) {
+function patched(base: Buffer, delta: Buffer, most: number) {
   let pos = 0;
   const byte = () => {
     const value = delta[pos++];
@@ -65,7 +75,7 @@ function patched(base: Buffer, delta: Buffer) {
     for (let c = 128; c & 128; shift *= 128) {
       c = byte();
       value += (c & 127) * shift;
-      if (value > largest) throw new CantTell("big");
+      if (value > most) throw new CantTell("big");
       if (shift > 2 ** 35) throw new CantTell("broken");
     }
     return value;
@@ -103,7 +113,8 @@ export class Objects {
   private reread = false;
   private readonly commits = new Map<string, Commit | undefined>();
   /** The next difference often starts from the same object. */
-  private readonly whole = new Lately(16 * 1024 * 1024);
+  private readonly whole = new Lately<number>(16 * 1024 * 1024);
+  private readonly trees = new Lately<string>(32 * 1024 * 1024);
   constructor(private readonly git: Folder) {}
   close() {
     this.blocks.close();
@@ -224,16 +235,17 @@ export class Objects {
     }
     return { parts, type: types[parts.at(-1)?.type ?? 0] as Type };
   }
-  private inflated(pack: Pack, { at, size }: Part) {
-    if (size > largest) throw new CantTell("big");
+  private inflated(pack: Pack, { at, size }: Part, most: number) {
+    if (size > most) throw new CantTell("big");
     const { fd, size: end } = this.dataOf(pack);
     // What is packed can be a little longer than what it holds, when that can't be made smaller.
     const data = this.blocks.at(fd, at, Math.min(end - at, size + (size >> 8) + 256));
     return unzipped(data, size);
   }
-  private packed(pack: Pack, offset: number): { type: Type; data?: Buffer } {
+  private packed(pack: Pack, offset: number, files: boolean): { type: Type; data?: Buffer } {
     const { parts, type } = this.chain(pack, offset);
-    if (type !== "commit" && type !== "tag") return { type };
+    if (!needed(type, files)) return { type };
+    const most = largest[type];
     const keyOf = (part: Part) => pack.idx * 2 ** 40 + part.offset;
     let from = 0;
     let data: Buffer | undefined;
@@ -242,19 +254,19 @@ export class Objects {
       data = this.whole.get(keyOf(part));
       if (data) break;
       if (from < parts.length - 1) continue;
-      data = this.inflated(pack, part);
+      data = this.inflated(pack, part, most);
       this.whole.set(keyOf(part), data);
       break;
     }
     while (from > 0) {
       this.git.budget.check();
       const part = parts[--from] as Part;
-      data = patched(data, this.inflated(pack, part));
+      data = patched(data, this.inflated(pack, part, most), most);
       this.whole.set(keyOf(part), data);
     }
     return { type, data };
   }
-  private loose(name: string): { type: Type; data?: Buffer } | undefined {
+  private loose(name: string, files: boolean): { type: Type; data?: Buffer } | undefined {
     const path = `objects/${name.slice(0, 2)}/${name.slice(2)}`;
     const file = this.git.open(path);
     if (!file) return undefined;
@@ -265,9 +277,9 @@ export class Objects {
       const said = /^(commit|tree|blob|tag) (\d{1,15})\0/.exec(startOf(start));
       if (!said) throw new CantTell("broken");
       const type = said[1] as Type;
-      if (type !== "commit" && type !== "tag") return { type };
+      if (!needed(type, files)) return { type };
       const size = Number(said[2]);
-      if (size > largest || packed > largest) throw new CantTell("big");
+      if (Math.max(size, packed) > largest[type]) throw new CantTell("big");
       const all = packed > start.length ? fill(file.fd, Buffer.alloc(packed), 0) : start;
       const head = said[0].length;
       return { type, data: unzipped(all, head + size).subarray(head) };
@@ -275,7 +287,7 @@ export class Objects {
       closeSync(file.fd);
     }
   }
-  private find(name: string): { type: Type; data?: Buffer } | undefined {
+  private find(name: string, files: boolean): { type: Type; data?: Buffer } | undefined {
     const wanted = Buffer.from(name, "hex");
     const packs = this.load();
     for (const pack of packs) {
@@ -286,18 +298,18 @@ export class Objects {
         packs.splice(packs.indexOf(pack), 1);
         packs.unshift(pack);
       }
-      return this.packed(pack, offset);
+      return this.packed(pack, offset, files);
     }
-    return this.loose(name);
+    return this.loose(name, files);
   }
-  private object(name: string) {
+  private object(name: string, files = false) {
     this.git.budget.check();
-    let found = this.find(name);
+    let found = this.find(name, files);
     if (!found && !this.reread) {
       // Git may have packed it in the meantime.
       this.reread = true;
       this.packs = undefined;
-      found = this.find(name);
+      found = this.find(name, files);
     }
     if (!found && this.damaged) throw new CantTell("broken");
     if (found?.data && gitId(found.type, found.data) !== name) throw new CantTell("broken");
@@ -311,8 +323,21 @@ export class Objects {
     const found = this.object(name);
     if (found && (found.type !== "commit" || !found.data)) throw new CantTell("broken");
     const commit = found?.data && commitOf(found.data);
+    this.git.budget.hold(700 + 80 * (commit?.parents.length ?? 0));
     this.commits.set(name, commit);
     return commit;
+  }
+  /** What is in a folder of a commit, as Git writes it down: a mode, a name and an ID after another. */
+  tree(name: string): Buffer {
+    const known = this.trees.get(name);
+    if (known) return known;
+    const found = this.object(name, true);
+    // Git makes no folder without anything in it, but a commit without files has this one.
+    const data = found || name !== nothing ? found?.data : Buffer.alloc(0);
+    // Git can be told to fetch the files' lists only when it needs them.
+    if (!data) throw new CantTell(found ? "broken" : "shallow");
+    this.trees.set(name, data);
+    return data;
   }
   /** The commit a name stands for, also through a tag. Nothing when it is something else or isn't here. */
   meant(name: string): string | undefined {
@@ -360,6 +385,10 @@ export class Objects {
     return commits[0];
   }
 }
+
+const nothing = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const needed = (type: Type, files: boolean) =>
+  type === "commit" || type === "tag" || (files && type === "tree");
 
 /** The first letters of a loose object: what it is and how long. */
 function startOf(data: Buffer) {

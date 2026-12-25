@@ -1,8 +1,10 @@
 import type { Project } from "../contracts";
+import type { CommitsResult } from "../contracts/commits";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { closingHandoff, endedSessions } from "./closing";
 import { moment } from "./dates";
 import type { Focus } from "./focus";
+import { rowKind } from "./merged";
 import type { NeedRow } from "./now";
 import {
   mapsRequirements,
@@ -31,6 +33,8 @@ export type DetailsFrom = {
   waits: number;
   /** What waits for them in every project, for what came of the last work session (B138). */
   needs: readonly NeedRow[];
+  /** What Hub last read of its commits, while that list is open (B164). */
+  commits?: CommitsResult | undefined;
   /** The time it is of: a claim runs out and a session ends by the clock alone. */
   now: number;
 };
@@ -39,6 +43,7 @@ export type DetailsOpen = {
   view: "docs" | "history" | "release" | undefined;
   requirements: boolean;
   sessions: boolean;
+  commits?: boolean;
 };
 
 /** The requirements that agents suggested and the owner hasn't answered. */
@@ -137,6 +142,7 @@ export function detailsPlaces(
   const ended = last && closingHandoff(p, last.id, now);
   const board = open.sessions && sessionBoard(p, now, standard);
   const came = open.sessions && sessionResult(p, needs, now);
+  const { rows = [], why, alone } = (open.commits && from.commits) || {};
   const ids = (chips: RequirementChip[]) => chips.map(({ view }) => view.record.id);
   return JSON.stringify([
     links,
@@ -156,5 +162,6 @@ export function detailsPlaces(
       came && [came.waits, came.held, came.finished].map((all) => all.map(({ id }) => id)),
       looseSessions(from).map(({ id }) => id),
     ],
+    [why, alone, ...rows.map((row) => [row.item, rowKind(row), row.why])],
   ]);
 }

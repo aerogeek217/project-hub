@@ -122,7 +122,10 @@ export const savedPull = z
     /** Missing when GitHub names nobody, as for a deleted account. */
     author: plain(pullLimits.author).optional(),
     branch: plain(pullLimits.branch),
-    /** The branch it goes into. Missing when Hub read it before it kept this (B164). */
+    /**
+     * The branch it goes into (B164). It isn't in this file but in `intoFile`. Missing when Hub read
+     * the pull request before it kept this.
+     */
     into: plain(pullLimits.branch).optional(),
     state: pullState,
     /** From another repository, or one since deleted. Anyone can open one, so it matches no item. */
@@ -207,6 +210,26 @@ export const pullsFile = z.strictObject({
   /** Linked repositories GitHub said are private, in small letters. */
   private: repoName.array().max(pullLimits.private).optional(),
 });
+
+/**
+ * Which branch each of those pull requests goes into, by project (B164). It is a file of its own,
+ * since builds from before would take it for damage in the one above and drop every permission. Each
+ * is of one reading, so what such a build read later has none.
+ */
+export const intoFile = z.strictObject({
+  version: z.literal(1),
+  projects: z.record(
+    projectId,
+    z
+      .strictObject({
+        ...{ number: savedPull.shape.number, sha: savedPull.shape.sha, at: time },
+        into: plain(pullLimits.branch),
+      })
+      .array()
+      .max(pullLimits.kept),
+  ),
+});
+export type IntoFile = z.infer<typeof intoFile>;
 
 /** A GitHub account or organization, in small letters. A key covers one. */
 export const githubAccount = z

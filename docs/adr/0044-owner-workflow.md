@@ -227,5 +227,5 @@ Release notes.
 
 ## Going back to an older build
 
-- B58, B59, B61, B66, B67 and B68 change no schema. Install the previous build. Files in `_hub`, kept pictures, `pulls-v1.json` and sealed keys stay until they are deleted by hand.
+- B58, B59, B61, B66, B67 and B68 change no schema. Install the previous build. Files in `_hub`, kept pictures, `pulls-v1.json`, `pulls-into-v1.json` and sealed keys stay until they are deleted by hand.
 - B60 (schema 23), B62 (24), B63 (34), B64 (35) and B65 (36) each took a schema step. Only B65 converts anything: it sorts Later once (ADR 0064). An older build has to refuse the catalog: it can't read the new entries, or would skip a level and so check less than the owner asked. Restore the backup Hub made before the upgrade, with the old build. What was written since is lost.

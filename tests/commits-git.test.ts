@@ -40,15 +40,22 @@ const linux = process.platform === "linux";
 /** A made-up history: branches that part and meet, wrong times, and commits with the same files. */
 function history(d: Dice, count: number) {
   const commits: Made[] = [];
+  const names = ["a", "b", "d/c", "d/e", "f/c"];
   for (let i = 0; i < count; i++) {
     const near = () => Math.max(0, i - 1 - d.below(Math.min(i, d.chance(0.8) ? 4 : 30)));
     const parents = i && !d.chance(0.03) ? [near()] : [];
     if (parents.length) for (let n = 0; n < 2; n++) if (d.chance(0.2)) parents.push(near());
-    const from = commits[parents[0] ?? -1]?.files ?? {};
+    const files = { ...commits[parents[0] ?? -1]?.files };
+    const from = d.one(names);
+    const to = d.one(names);
+    const act = d.below(20);
     // Few letters, so different commits come to the same files, and some go back to old ones.
-    const files = d.chance(0.15)
-      ? from
-      : { ...from, [d.one(["a", "b", "d/c"])]: d.one(["1", "2"]) };
+    if (act < 13) files[from] = d.one(["1", "2", "3"]);
+    else if (act < 15) delete files[from];
+    else if (act < 17 && files[from] && !files[to]) {
+      files[to] = files[from];
+      delete files[from];
+    }
     const time = 1_700_000_000 + (d.chance(0.15) ? d.below(5000) : i * 60);
     commits.push({ parents: [...new Set(parents)], time, files });
   }
@@ -65,7 +72,87 @@ function above(commits: Made[], from: number[]) {
   }
   return all;
 }
-const files = (one: Made | undefined) => JSON.stringify(Object.entries(one?.files ?? {}).sort());
+/**
+ * What Hub should say of a commit and a branch, worked out from the whole list and every file of
+ * each commit (ADR 0081).
+ */
+function stands(commits: Made[], tip: number, i: number) {
+  const branch = above(commits, [tip]);
+  const mine = above(commits, [i]);
+  if (branch.has(i)) return "in";
+  if (mine.has(tip)) return "no";
+  const shared = [...mine].filter((n) => branch.has(n));
+  const places = shared.filter(
+    (n) => !shared.some((other) => other !== n && above(commits, [other]).has(n)),
+  );
+  const [place = 0] = places;
+  if (places.length !== 1) return "crossed";
+  const at = (n: number, name: string) => commits[n]?.files[name] ?? "";
+  const names = [...new Set(commits.flatMap(({ files }) => Object.keys(files)))];
+  const work = names.filter((name) => at(place, name) !== at(i, name));
+  if (!work.length) return "empty";
+  const after = [...branch].filter((n) => n !== place && above(commits, [n]).has(place));
+  const gone = (name: string) => at(i, name) === "";
+  /** The files whose going looks like a move, by commit. */
+  const moved = new Map<number, Set<string>>();
+  const then = new Map<number, string>();
+  const touched = new Set<string>();
+  const elsewhere = new Set<string>();
+  // Each one comes after those it is made from.
+  for (const n of after.sort((a, b) => a - b)) {
+    const parents = commits[n]?.parents ?? [];
+    const from = parents.find((one) => one === place || after.includes(one)) as number;
+    const fresh = names.filter(
+      (name) =>
+        !at(from, name) && at(n, name) && !(work.includes(name) && at(i, name) === at(n, name)),
+    );
+    const mark = new Set<string>();
+    for (const name of work) {
+      if (at(n, name) !== at(place, name)) touched.add(name);
+      if (gone(name) && !at(n, name)) {
+        if (!at(from, name)) {
+          if (moved.get(from)?.has(name)) mark.add(name);
+        } else if (fresh.some((one) => work.every(gone) || at(n, one) === at(from, name)))
+          mark.add(name);
+      }
+      if (
+        !at(place, name) &&
+        names.some(
+          (one) => one !== name && at(n, one) !== at(from, one) && at(n, one) === at(i, name),
+        )
+      )
+        elsewhere.add(name);
+    }
+    moved.set(n, mark);
+    const before = new Set(parents.flatMap((one) => then.get(one) ?? []));
+    before.delete("none");
+    const back = work.every((name) => at(n, name) === at(place, name));
+    then.set(
+      n,
+      work.every((name) => at(n, name) === at(i, name) && !mark.has(name))
+        ? "same"
+        : !before.size
+          ? "none"
+          : back
+            ? "undone"
+            : before.has("undone") || before.has("changed")
+              ? "changed"
+              : "same",
+    );
+  }
+  const end = then.get(tip) ?? "none";
+  if (end !== "none") return end;
+  const folder = (n: number, name: string) =>
+    names.some((one) => at(n, one) && one.startsWith(name.slice(0, name.lastIndexOf("/") + 1)));
+  const lacks = work.filter(
+    (name) =>
+      !touched.has(name) &&
+      (at(place, name) ||
+        (!elsewhere.has(name) &&
+          !(name.includes("/") && folder(place, name) && !folder(tip, name)))),
+  );
+  return lacks.length === work.length ? "no" : lacks.length ? "part" : "changed";
+}
 
 test(
   "finds what Git finds in made-up histories, loose and packed",
@@ -89,12 +176,13 @@ test(
       if (d.chance(0.8)) git("config fastimport.unpackLimit 1000");
       const ids = grow(git, path, commits, refs);
       git("symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main");
+      for (const name of ["origin", "second"])
+        git(`config remote.${name}.url https://example.invalid/${name}.git`);
       if (d.chance(0.4)) git("repack -q -a -d --depth=50 --window=50");
       if (d.chance(0.5)) git("pack-refs --all");
       const facts = await reads(path, ids);
-      expect(facts).toMatchObject({ main: "main", remote: "one" });
+      expect(facts).toMatchObject({ main: "main", remote: "several" });
       expect(facts.why).toBeUndefined();
-      const inside = { here: above(commits, [here]), there: above(commits, [there]) };
       const pushed = above(commits, [there, other, more]);
       commits.forEach((_one, i) => {
         const said = facts.commits[i];
@@ -102,24 +190,8 @@ test(
         if (said?.why === "gone" && !yes(git, `cat-file -e ${ids[i]}`)) return;
         expect(said?.id, `round ${round}, commit ${i}, ${said?.why}`).toBe(ids[i]);
         expect(said?.pushed, `round ${round}, commit ${i}`).toBe(pushed.has(i));
-        const mine = above(commits, [i]);
         for (const side of ["here", "there"] as const) {
-          const tip = side === "here" ? here : there;
-          const branch = inside[side];
-          const parted = [...mine]
-            .filter((n) => !branch.has(n))
-            .flatMap((n) => commits[n]?.parents ?? [])
-            .filter((n) => branch.has(n));
-          const same =
-            parted.length > 0 &&
-            parted.every((n) => files(commits[n]) !== files(commits[i])) &&
-            [...branch].some(
-              (n) =>
-                !mine.has(n) &&
-                files(commits[n]) === files(commits[i]) &&
-                parted.every((place) => above(commits, [n]).has(place)),
-            );
-          const is = branch.has(i) ? "in" : same ? "same" : mine.has(tip) ? "no" : "moved";
+          const is = stands(commits, side === "here" ? here : there, i);
           seen[is] = (seen[is] ?? 0) + 1;
           expect(said?.[side], `round ${round}, commit ${i}, ${side}`).toBe(is);
         }
@@ -134,7 +206,8 @@ test(
         expect(is.pushed).toBe(git(`branch -r --contains ${ids[i]}`) !== "");
       }
     }
-    for (const kind of ["in", "same", "no", "moved"]) expect(seen[kind], kind).toBeGreaterThan(0);
+    for (const kind of ["in", "same", "undone", "no", "part", "changed", "crossed", "empty"])
+      expect(seen[kind], kind).toBeGreaterThan(0);
   },
   slow,
 );

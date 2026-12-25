@@ -35,13 +35,17 @@ export function whyOf(error: unknown): Unsure {
   return absent(error) ? "moving" : "broken";
 }
 
-/** The time that is left for all of it. */
+/** Bytes of memory for what is kept while Hub reads: commits, branches and the like. */
+const heldBytes = 256 * 1024 * 1024;
+/** The time and the memory that are left for all of it. */
 export class Budget {
   private asked = 0;
+  private held = 0;
   private readonly end: number;
   constructor(
     milliseconds: number,
     private readonly now: () => number = () => performance.now(),
+    private readonly most = heldBytes,
   ) {
     this.end = now() + milliseconds;
   }
@@ -50,6 +54,16 @@ export class Budget {
   }
   look() {
     if (this.now() > this.end) throw new CantTell("big");
+  }
+  /** Something of about this size stays until the reading ends. */
+  hold(bytes: number) {
+    this.held += bytes;
+    if (this.held > this.most) throw new CantTell("big");
+  }
+  /** For one part of the work, which may take this share of the time that is left. */
+  part(share: number) {
+    const left = Math.max(0, this.end - this.now());
+    return new Budget(left * share, this.now, this.most);
   }
 }
 
@@ -201,20 +215,20 @@ export class Folder {
   }
 }
 
-/** Pieces by number that were used lately, up to about `most` bytes. */
-export class Lately {
-  private now = new Map<number, Buffer>();
-  private before = new Map<number, Buffer>();
+/** Pieces that were used lately, up to about `most` bytes. */
+export class Lately<Key> {
+  private now = new Map<Key, Buffer>();
+  private before = new Map<Key, Buffer>();
   private bytes = 0;
   constructor(private readonly most: number) {}
-  get(key: number) {
+  get(key: Key) {
     const known = this.now.get(key);
     if (known) return known;
     const older = this.before.get(key);
     if (older) this.set(key, older);
     return older;
   }
-  set(key: number, data: Buffer) {
+  set(key: Key, data: Buffer) {
     if (this.bytes > this.most / 2) {
       // What wasn't asked for since the last time goes.
       this.before = this.now;
@@ -229,7 +243,7 @@ export class Lately {
 const blockSize = 64 * 1024;
 /** Parts of large files, such as packs, which are never read whole. */
 export class Blocks {
-  private readonly kept = new Lately(48 * 1024 * 1024);
+  private readonly kept = new Lately<number>(48 * 1024 * 1024);
   private readonly open = new Map<number, number>();
   add(fd: number, size: number) {
     this.open.set(fd, size);
@@ -273,35 +287,72 @@ export class Blocks {
   }
 }
 
-/** The simple part of a repository's settings. What it includes from elsewhere isn't read. */
+/** The lines of a text, one after the other, so a large one isn't cut up all at once. */
+export function* linesOf(text: string) {
+  for (let from = 0; from <= text.length; ) {
+    const end = text.indexOf("\n", from);
+    const stop = end < 0 ? text.length : end;
+    yield text.slice(from, text[stop - 1] === "\r" ? Math.max(from, stop - 1) : stop);
+    from = stop + 1;
+  }
+}
+
+/** No name or value that Hub needs from the settings is longer. */
+const settingLength = 64 * 1024;
+const letters = /^[A-Za-z0-9.-]+$/;
+/**
+ * The simple part of a repository's settings. What it includes from elsewhere isn't read. It goes
+ * over the text once, letter by letter, so none made to be slow can hold Hub up.
+ */
 export class Settings {
   private readonly values = new Map<string, string>();
   /** The addresses of its remotes, by name. */
   readonly remotes = new Map<string, string>();
   /** Something is included from another file, so what isn't found here may still be set. */
-  readonly included: boolean = false;
-  constructor(text: string) {
+  included = false;
+  constructor(text: string, budget?: Pick<Budget, "check">) {
     let section = "";
     let name = "";
-    const lines = text.replace(/\r\n/g, "\n").split("\n");
-    for (let i = 0; i < lines.length; i++) {
-      let line = lines[i]?.trim() ?? "";
-      const head = /^\[\s*([A-Za-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]\s*/.exec(line);
-      if (head) {
-        section = head[1]?.toLowerCase() ?? "";
-        name = head[2]?.replace(/\\(.)/g, "$1") ?? "";
+    let i = 0;
+    const blank = () => {
+      while (i < text.length && " \t\r\n\f\v".includes(text[i] as string)) i++;
+    };
+    const rest = () => {
+      const end = text.indexOf("\n", i);
+      i = end < 0 ? text.length : end + 1;
+    };
+    for (blank(); i < text.length; blank()) {
+      budget?.check();
+      if (text[i] === "#" || text[i] === ";") {
+        rest();
+        continue;
+      }
+      if (text[i] === "[") {
+        const head = headAt(text, i + 1);
+        if (!head) {
+          rest();
+          continue;
+        }
+        ({ section, name } = head);
+        i = head.end;
         if (section === "include" || section === "includeif") this.included = true;
         if (section === "remote" && name && !this.remotes.has(name)) this.remotes.set(name, "");
-        line = line.slice(head[0].length);
+        continue;
       }
-      const pair = /^([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*(.*))?$/.exec(line);
-      if (!pair) continue;
-      let raw = pair[2];
-      while (raw !== undefined && /(?:^|[^\\])(?:\\\\)*\\$/.test(raw) && i + 1 < lines.length)
-        raw = raw.slice(0, -1) + (lines[++i] ?? "");
+      const from = i;
+      while (i < text.length && /[A-Za-z0-9-]/.test(text[i] as string)) i++;
+      const key = text.slice(from, Math.min(i, from + 200)).toLowerCase();
+      while (text[i] === " " || text[i] === "\t") i++;
       // A setting without a value is one that is on.
-      const value = raw === undefined ? "true" : plain(raw);
-      const key = pair[1]?.toLowerCase() ?? "";
+      let value = "true";
+      if (text[i] === "=") ({ value, end: i } = valueAt(text, i + 1));
+      else {
+        const left = text.indexOf("\n", i);
+        const more = text.slice(i, Math.min(left < 0 ? text.length : left, i + 2)).trim();
+        rest();
+        if (more && !/^[#;]/.test(more)) continue;
+      }
+      if (!key) continue;
       if (section === "remote" && name) {
         if (key === "url" && !this.remotes.get(name)) this.remotes.set(name, value);
       } else if (!name) this.values.set(`${section}.${key}`, value);
@@ -324,27 +375,57 @@ export class Settings {
     );
   }
 }
-/** A value without its quotation marks and the remark behind it. */
-function plain(raw: string) {
-  let out = "";
+/** The name between two brackets, such as `core` or `remote "origin"`, and where it ends. */
+function headAt(text: string, from: number) {
+  const stop = Math.min(text.length, from + settingLength);
+  let i = from;
+  while (i < stop && !'] "\t\n'.includes(text[i] as string)) i++;
+  const said = text.slice(from, i).toLowerCase();
+  if (!letters.test(said)) return undefined;
+  // An older way to write one with a name is [remote.origin].
+  const dot = said.indexOf(".");
+  const section = dot < 0 ? said : said.slice(0, dot);
+  while (text[i] === " " || text[i] === "\t") i++;
+  let name = dot < 0 ? "" : said.slice(dot + 1);
+  if (text[i] === '"') {
+    const parts: string[] = [];
+    for (i++; i < stop && text[i] !== '"'; i++) {
+      if (text[i] === "\n") return undefined;
+      if (text[i] === "\\") i++;
+      parts.push(text[i] ?? "");
+    }
+    name = parts.join("");
+    i++;
+  }
+  return text[i] === "]" && i < stop ? { section, name, end: i + 1 } : undefined;
+}
+/** A value without its quotation marks and the remark behind it. A backslash goes on in the next line. */
+function valueAt(text: string, from: number) {
+  const out: string[] = [];
   let quoted = false;
+  let remark = false;
   let kept = 0;
-  for (let i = 0; i < raw.length; i++) {
-    const c = raw[i] ?? "";
-    if (c === '"') {
+  let i = from;
+  for (; i < text.length; i++) {
+    const c = text[i] as string;
+    if (c === "\n") break;
+    if (c === "\r" && text[i + 1] === "\n") continue;
+    if (remark || out.length >= settingLength) continue;
+    if (c === "\\") {
+      const next = text[++i];
+      if (next === "\r" && text[i + 1] === "\n") i++;
+      else if (next !== undefined && next !== "\n") {
+        out.push({ n: "\n", t: "\t", b: "\b" }[next] ?? next);
+        kept = out.length;
+      }
+    } else if (c === '"') {
       quoted = !quoted;
       kept = out.length;
-      continue;
+    } else if (!quoted && (c === "#" || c === ";")) remark = true;
+    else if (out.length || quoted || !/\s/.test(c)) {
+      out.push(c);
+      if (quoted || !/\s/.test(c)) kept = out.length;
     }
-    if (c === "\\" && i + 1 < raw.length) {
-      const next = raw[++i] ?? "";
-      out += { n: "\n", t: "\t", b: "\b" }[next] ?? next;
-      kept = out.length;
-      continue;
-    }
-    if (!quoted && (c === "#" || c === ";")) break;
-    out += c;
-    if (quoted || !/\s/.test(c)) kept = out.length;
   }
-  return out.slice(0, kept);
+  return { value: out.slice(0, kept).join(""), end: Math.min(i + 1, text.length) };
 }

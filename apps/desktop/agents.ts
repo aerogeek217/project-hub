@@ -708,7 +708,7 @@ export class Sessions {
           upSince: { value: () => this.upSince() },
           ...(isRunner(parsed.data.client) ? { receive: { value: undefined } } : {}),
         });
-        const send = (found?: Pictures, unmerged?: CommitsResult) => {
+        const send = (found?: Pictures, unmerged?: CommitsResult | "failed") => {
           const reply = dispatch(db, grant, issued, found, reach, unmerged);
           if (!reply.ok) fail(field(reply, "reason"));
           else if (!reads.has(operation)) this.changed(projectId);
@@ -726,7 +726,7 @@ export class Sessions {
         if (this.commits && listed?.unmerged && this.db.get(projectId)) {
           // Only of the project this grant reads. Reading takes a moment, and the owner may revoke
           // it meanwhile, or take the project out of Hub (B164).
-          const found = await this.commits.list(projectId).catch(() => undefined);
+          const found = await this.commits.list(projectId).catch(() => "failed" as const);
           authorize();
           return send(undefined, found);
         }
