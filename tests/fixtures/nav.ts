@@ -91,6 +91,7 @@ type DetailsPart =
   | "Work sessions"
   | "Folders and repositories"
   | "Git and GitHub"
+  | "Finished work in Git"
   | "Program shortcuts"
   | "Design a cover"
   | "Draft what it's for or what's next"

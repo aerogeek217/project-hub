@@ -1,0 +1,8 @@
+/* Finished work in Git (B164): a quiet line on the issue, and a list in the project's Details. */
+.panel-body .commit-line{margin:0;font-size:13.5px;line-height:1.5;color:#46544d;overflow-wrap:anywhere}
+.commits{display:grid;gap:10px}
+.commits p{margin:0;line-height:1.55;white-space:normal}
+.commits ul{margin:0;padding:0;list-style:none}
+.commits li{display:grid;justify-items:start;gap:2px;padding:9px 0;border-bottom:1px solid #eaeeeb;overflow-wrap:anywhere}
+.commits small{font-size:13px;line-height:1.5;color:#46544d}
+:is(.commits,.commit-line) [aria-disabled=true]{opacity:.55;cursor:default}
