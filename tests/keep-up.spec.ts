@@ -12,6 +12,7 @@ import {
   issueRow,
   moreFields,
   needYou,
+  newTask,
   openPart,
   openProject,
   projectLink,
@@ -492,6 +493,161 @@ test("what the owner presses in a list goes on the newest one, box by box (B142)
   await issue(page).getByRole("button", { name: "Save mine" }).click();
   await expect(edit).toBeVisible();
   expect(saved()).toEqual([[knob], ["src/lid", "src/knob", "src/jack"]]);
+
+  // A question that was answered isn't asked again.
+  await edit.click();
+  await expect(asks).toHaveCount(0);
+  await expect(save).toBeVisible();
+  hub.close();
+});
+
+test("the list that Hub asks about is the owner's only once they say so (B142)", async ({
+  page,
+}) => {
+  let [id, knob, jack, lid] = ["", "", "", ""];
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      id = hub.issue("Filter sweep");
+      [knob, jack, lid] = [hub.issue("Knob"), hub.issue("Jack"), hub.issue("Lid")];
+      changes(hub, id, { dependencies: [knob, lid] });
+    },
+  });
+  const item = () => {
+    const [project] = hub.list().projects;
+    const work = project?.history.flatMap(({ work }) =>
+      work && "item" in work && work.item.id === id ? [work.item] : [],
+    );
+    return work?.at(-1);
+  };
+  await ready(page);
+  await goTo(page, "Issues");
+  const row = issueRow(page, "Filter sweep");
+  const edit = issue(page).getByRole("button", { name: "Edit" });
+  const save = issue(page).getByRole("button", { name: "Save", exact: true });
+  const mine = issue(page).getByRole("button", { name: "Save mine" });
+  const waits = issue(page).getByRole("group", { name: "Waits for" });
+  const box = (name: string) => waits.getByRole("checkbox", { name });
+  const version = issue(page).getByRole("textbox", { name: "Version to check of Knob" });
+  const question = issue(page).locator(".editor-clash");
+  const open = async () => {
+    await edit.click();
+    await moreFields(page);
+  };
+  await row.click();
+
+  // The owner takes out Lid, and Scout all but Lid.
+  await open();
+  await box("Lid").uncheck();
+  changes(hub, id, { dependencies: [lid] });
+  await expect(box("Knob")).not.toBeChecked(soon);
+  await save.click();
+  await expect(question).toContainText("Now: RA-4");
+  await expect(box("Knob")).toBeChecked();
+
+  // They go without an answer, and Scout puts Jack on the list.
+  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+  await expect(issue(page)).toHaveCount(0);
+  changes(hub, id, { dependencies: [lid, jack] });
+  await row.click();
+  await open();
+  await expect(question).toHaveCount(0);
+  await expect(box("Jack")).toBeChecked();
+  await expect(box("Lid")).not.toBeChecked();
+  await expect(box("Knob")).not.toBeChecked();
+  await save.click();
+  await expect(edit).toBeVisible();
+  expect(item()?.dependencies).toEqual([jack]);
+
+  // It asks again when nobody has answered it, also once they pressed something else in it.
+  const retests = [{ dependency: knob, candidate: "v1" }];
+  changes(hub, id, { dependencies: [knob, lid], retests });
+  await open();
+  await expect(box("Lid")).toBeChecked(soon);
+  await box("Lid").uncheck();
+  changes(hub, id, { dependencies: [lid], retests: [] });
+  await expect(box("Knob")).not.toBeChecked(soon);
+  await save.click();
+  await expect(question).toBeVisible();
+  await expect(version).toHaveValue("v1");
+  await box("Jack").check();
+  await box("Jack").uncheck();
+  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+  await row.click();
+  await open();
+  await expect(question).toHaveCount(0);
+  await save.click();
+  await expect(question).toContainText("Now: RA-4");
+
+  // Refused for something else, it stays, and says what Scout does meanwhile.
+  await issue(page).getByLabel("Start date").fill("2026-03-02");
+  await issue(page).getByLabel("Due date").fill("2026-03-01");
+  await mine.click();
+  await expect(issue(page).locator(".panel-alert")).toBeVisible();
+  await expect(question).toContainText("Now: RA-4");
+  await expect(box("Knob")).toBeChecked();
+  await expect(version).toHaveValue("v1");
+  changes(hub, id, { dependencies: [lid, jack] });
+  await expect(box("Jack")).toBeChecked(soon);
+  await expect(question).toContainText("RA-3");
+  await issue(page).getByLabel("Due date").fill("2026-03-03");
+  await mine.click();
+  await expect(edit).toBeVisible();
+  expect(item()).toMatchObject({ dependencies: [jack, knob], retests });
+  hub.close();
+});
+
+test("naming a file says that the work changes some (B72)", async ({ page }) => {
+  let id = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      id = hub.issue("Filter sweep");
+      changes(hub, id, { resources: [] });
+    },
+  });
+  const files = (title: string) =>
+    hub
+      .list()
+      .projects[0]?.history.flatMap(({ work }) =>
+        work && "item" in work && work.item.title === title ? [work.item] : [],
+      )
+      .at(-1)?.resources;
+  await ready(page);
+  await goTo(page, "Issues");
+  await issueRow(page, "Filter sweep").click();
+  const edit = issue(page).getByRole("button", { name: "Edit" });
+  const save = issue(page).getByRole("button", { name: "Save", exact: true });
+  const named = issue(page).getByRole("textbox", { name: "Files it changes" });
+  const none = issue(page).getByRole("checkbox", { name: "Changes no files" });
+  await edit.click();
+  await moreFields(page);
+  await expect(none).toBeChecked();
+  await named.pressSequentially("src/sweep");
+  await expect(none).not.toBeChecked();
+  await save.click();
+  await expect(edit).toBeVisible();
+  expect(files("Filter sweep")).toEqual(["src/sweep"]);
+  // Ticked after that, it is what they said last.
+  await edit.click();
+  await moreFields(page);
+  await named.fill("src/sweep\nsrc/knob");
+  await none.check();
+  await save.click();
+  await expect(edit).toBeVisible();
+  expect(files("Filter sweep")).toEqual([]);
+
+  // The same in a new issue, also after the panel was closed.
+  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+  await newTask(page);
+  await issue(page).getByLabel("Title", { exact: true }).fill("Lid");
+  await moreFields(page);
+  await none.check();
+  await named.fill("src/lid");
+  await expect(none).not.toBeChecked();
+  await save.click();
+  await expect(edit).toBeVisible();
+  expect(files("Lid")).toEqual(["src/lid"]);
   hub.close();
 });
 

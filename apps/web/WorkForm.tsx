@@ -149,6 +149,11 @@ type Draft = {
 };
 /** What the owner has to choose between: these fields say something else by now. */
 export type Clash = { names: IssueField[]; now: IssueFields };
+/**
+ * The question in the form. `list` is there when it is about "Waits for": what the owner's list
+ * says otherwise than the one there now. They pressed none of it, so it goes with the question.
+ */
+type Asked = Clash & { list?: Draft["fields"] };
 /** The field of the issue that a field of the form is about. */
 function aboutField(name: string): IssueField | undefined {
   if (name.startsWith("retest:")) return "dependencies";
@@ -232,6 +237,20 @@ function listsOf(item: Item, draft: Draft | undefined) {
     typed: { ...waits.typed, resources: untouched ? (now ?? null) : files },
   };
 }
+type Waits = Pick<IssueFields, "dependencies" | "retests">;
+/** The boxes and versions of the owner's list that say something else than the one there now. */
+function otherwise(mine: Waits, now: Waits): Draft["fields"] {
+  const on = (list: Waits, id: string) => !!list.dependencies?.includes(id);
+  const tested = (list: Waits, id: string) =>
+    list.retests?.find(({ dependency }) => dependency === id)?.candidate;
+  const boxes = [...(mine.dependencies ?? []), ...(now.dependencies ?? [])]
+    .filter((id) => on(mine, id) !== on(now, id))
+    .map((id) => [`${waitsBox}${id}`, on(mine, id)]);
+  const versions = (mine.retests ?? [])
+    .filter(({ dependency: id }) => tested(mine, id) !== tested(now, id))
+    .map(({ dependency: id, candidate }) => [`${version}${id}`, candidate]);
+  return Object.fromEntries([...boxes, ...versions]);
+}
 type Refused = Extract<WorkResult, { ok: false }>["reason"];
 export function WorkForm({
   project,
@@ -263,7 +282,19 @@ export function WorkForm({
   const kind = own ?? item?.kindId ?? item?.kind ?? "Issue";
   /** One the owner began before somebody else changed the issue. What comes from now on is said elsewhere. */
   const [resumed] = useState(!!draft && !!item && item.revision > draft.from);
-  const [clash, setClash] = useState<Clash>();
+  const [clash, setClash] = useState<Asked>();
+  const waits = item && partOfIssue(fieldsOf(item), "dependencies");
+  /** The draft, and while Hub asks about "Waits for" all that the form says of it. */
+  const shown =
+    draft && waits && clash?.list
+      ? {
+          ...draft,
+          fields: { ...clash.list, ...draft.fields },
+          was: { ...draft.was, dependencies: waits },
+        }
+      : draft;
+  /** What the fields that Hub asks about say now. The boxes keep up, so the list is the newest. */
+  const says = clash && { ...clash.now, ...waits };
   const question = useRef<HTMLDivElement>(null);
   // One stored field, which two lists choose for a new issue: its epic, or other work it is part of.
   const typedParent = draft?.fields.parent;
@@ -275,7 +306,7 @@ export function WorkForm({
     for (const one of form.current?.elements ?? []) {
       const field = one as Field;
       if (!field.name || draft?.fields[fieldId(field)] !== undefined) continue;
-      const is = saidIn(item, field);
+      const is = shown?.fields[fieldId(field)] ?? saidIn(item, field);
       if (is === undefined) continue;
       if (isBox(field)) {
         if (field.checked !== is) field.checked = !!is;
@@ -285,7 +316,7 @@ export function WorkForm({
       )
         field.value = String(is);
     }
-  }, [item, draft]);
+  }, [item, draft, clash]);
   useLayoutEffect(() => {
     for (const field of form.current?.elements ?? []) {
       const kept = draft?.fields[fieldId(field as Field)];
@@ -304,18 +335,24 @@ export function WorkForm({
     const id = fieldId(field);
     const had = draft?.fields ?? {};
     const fields = { ...had, [id]: isBox(field) ? field.checked : field.value };
+    if (id === "resources") {
+      const none = form.current?.elements.namedItem("readOnly") as HTMLInputElement;
+      // A file they name says that there are some. What says whether there are any goes with it.
+      if (linesOf(field.value).length) none.checked = false;
+      fields[noFiles] = none.checked;
+    }
     const from = draft?.from ?? revision;
     const about = item && aboutField(field.name);
     if (!about) return setDraft({ ...draft, from, fields });
     const was = { ...draft?.was };
     const versions = { ...draft?.versions };
-    // A text is the owner's from their first letter. A box says something else each time.
+    // A text is the owner's from their first letter. A box says something else each time, but
+    // what Hub asks about stays as it was until they have answered.
     const again =
-      about === "dependencies" || (about === "resources" && had.resources === undefined);
+      (about === "dependencies" && !clash?.list) ||
+      (about === "resources" && had.resources === undefined);
     if (again || !was[about]) was[about] = partOfIssue(fieldsOf(item), about);
     if (id.startsWith(version)) versions[id.slice(version.length)] ??= String(saidIn(item, field));
-    // With the files goes whether there are any.
-    if (id === "resources") fields[noFiles] ??= item.resources?.length === 0;
     // What says the same as the issue isn't a change any more, and keeps up again.
     const together = about === "resources" ? ["resources", noFiles] : [id];
     const same = [...(form.current?.elements ?? [])].every((one) => {
@@ -323,7 +360,9 @@ export function WorkForm({
       const is = fields[fieldId(other)];
       return !together.includes(fieldId(other)) || is === undefined || is === saidIn(item, other);
     });
-    if (same && !clash) {
+    // In what Hub asks about, it is their answer.
+    const asked = clash?.list && about === "dependencies" ? id in clash.list : !!clash;
+    if (same && !asked) {
       for (const one of together) delete fields[one];
       if (id.startsWith(version)) delete versions[id.slice(version.length)];
       if (!Object.keys(fields).some((one) => aboutField(one.split("=")[0] ?? "") === about))
@@ -379,21 +418,17 @@ export function WorkForm({
     if (fold) fold.open = true;
     field.focus();
   }
+  /** Why a save was refused before this form was opened, which says nothing about this one. */
+  const [before] = useState(refused);
   useEffect(() => {
-    setClash(refused?.clash);
-    if (!refused || !form.current) return;
+    if (!refused || refused === before || !form.current) return;
     if (refused.clash) {
-      if (item && draft && refused.clash.names.includes("dependencies")) {
-        // They choose between two lists, so the boxes stop keeping up and say what the owner's is.
-        const { dependencies } = listsOf(item, draft).typed;
-        const boxes = [...form.current.elements].filter(
-          (one): one is HTMLInputElement => isBox(one) && one.name === "dependencies",
-        );
-        for (const box of boxes) box.checked = dependencies.includes(box.value);
-        const mine = Object.fromEntries(boxes.map((box) => [fieldId(box), box.checked]));
-        setDraft({ ...draft, fields: { ...draft.fields, ...mine } });
-      }
-      return;
+      const { now } = refused.clash;
+      // What Hub asked before is still open, since nothing was saved.
+      const names = [...new Set([...(clash?.names ?? []), ...refused.clash.names])];
+      const list =
+        item && names.includes("dependencies") && otherwise(listsOf(item, shown).typed, now);
+      return setClash({ names, now, ...(list ? { list } : {}) });
     }
     const data = new FormData(form.current);
     const [start, due] = [data.get("start"), data.get("due")];
@@ -446,7 +481,7 @@ export function WorkForm({
   const tested = [
     ...new Set([
       ...(item?.retests ?? []).map((r) => r.dependency),
-      ...under(draft, version).map(([id]) => id),
+      ...under(shown, version).map(([id]) => id),
     ]),
   ];
   // Only work counts for a requirement, and only one that is wanted. A link to other work is made
@@ -491,7 +526,7 @@ export function WorkForm({
         e.preventDefault();
         const data = new FormData(e.currentTarget);
         const writes = linesOf(data.get("resources"));
-        const lists = item && listsOf(item, draft);
+        const lists = item && listsOf(item, shown);
         const input = {
           title: data.get("title"),
           description: data.get("description"),
@@ -553,7 +588,7 @@ export function WorkForm({
                 ...Object.values(draft?.was ?? {}),
                 lists?.opened,
                 // They have seen what these say now, and want theirs.
-                ...(clash?.names ?? []).map((one) => clash && partOfIssue(clash.now, one)),
+                ...(clash?.names ?? []).map((one) => says && partOfIssue(says, one)),
               ),
             )
           : // A new item undoes nothing, so it needs no revision of its own.
@@ -736,7 +771,7 @@ export function WorkForm({
         </div>
       </details>
       {error && <p role="alert">{error}</p>}
-      {clash && item && (
+      {clash && says && (
         <div role="alert" className="editor-clash" tabIndex={-1} ref={question}>
           <p>
             {clash.names.length === 1 ? "This has" : "These have"} changed while you were editing,
@@ -747,7 +782,7 @@ export function WorkForm({
               <div key={one}>
                 <dt>{issueFieldNames[one]}</dt>
                 <dd>
-                  Now: <bdi>{issueFieldText(project, prefs, clash.now, one) || "nothing"}</bdi>
+                  Now: <bdi>{issueFieldText(project, prefs, says, one) || "nothing"}</bdi>
                 </dd>
               </div>
             ))}
