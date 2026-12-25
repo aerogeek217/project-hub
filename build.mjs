@@ -1,3 +1,4 @@
+import { copyFileSync } from "node:fs";
 import { build } from "esbuild";
 await build({
   entryPoints: ["apps/desktop/inspection.ts", "apps/desktop/main.ts", "apps/desktop/preload.ts", "apps/service/service.ts", "apps/service/recovery.ts", "apps/service/client.ts", "apps/service/hook.ts"],
@@ -18,3 +19,6 @@ await build({
   outdir: "dist",
   outExtension: { ".js": ".cjs" },
 });
+// The spelling dictionary Hub brings along, so that Electron fetches none (B90), and its terms.
+for (const name of ["en-US-10-2.bdic", "en-US-LICENSE.txt"])
+  copyFileSync(`apps/desktop/dictionaries/${name}`, `dist/${name}`);

@@ -27,6 +27,7 @@ test("macOS images are ad hoc signed dmg and zip builds for both architectures (
   // Both platforms ship the same harness client, permission hook (ADR 0036) and skill.
   expect(extraResources.map((r: { to: string }) => r.to).sort()).toEqual([
     "client.cjs",
+    "dictionaries/en-US-LICENSE.txt",
     "hook.cjs",
     "runner.cjs",
     "skills/project-hub/SKILL.md",
@@ -39,7 +40,9 @@ test("CI verifies Linux, Windows and macOS and smoke tests the desktop app (B38,
   expect(workflow).toContain("os: [ubuntu-latest, windows-latest, macos-latest]");
   expect(workflow).toMatch(/TMPDIR: \$\{\{ runner\.os == 'macOS' && runner\.temp/);
   expect(workflow).toContain("run: pnpm check");
-  expect(workflow).toContain("require('electron'),['.','--smoke']");
+  // It starts the app as a smoke run, and reads that it asked the network for nothing (B90).
+  expect(workflow).toContain("run: node tests/start.mjs");
+  expect(readFileSync("tests/start.mjs", "utf8")).toContain('[".", "--smoke", ');
   // Packaging runs on demand in release.yml (ADR 0042).
   expect(workflow).not.toContain("pnpm package:");
 });

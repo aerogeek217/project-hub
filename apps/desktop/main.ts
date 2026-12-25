@@ -93,6 +93,7 @@ import { projectsDesk, saveReply } from "./projects";
 import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
 import { rulesHere } from "./rules";
+import { bringDictionary, checkSpelling } from "./spelling";
 import { workflowStore } from "./workflow";
 
 const smoke = process.argv.includes("--smoke");
@@ -111,6 +112,10 @@ if ("error" in chosen) {
   app.setPath("userData", folder);
   app.setPath("sessionData", folder);
 }
+// Electron looks for the dictionary as soon as there is a session, so it is there before that (B90).
+const ownSpelling = process.platform !== "darwin";
+const canSpell =
+  ownSpelling && !("error" in chosen) && bringDictionary(__dirname, app.getPath("sessionData"));
 // The home folder that holds `Project Hub`: a smoke run gets one of its own (B61).
 const ownHome = app.getPath("home");
 const home = hubHome(ownHome, smoke);
@@ -157,6 +162,11 @@ app
       setInterval(schedule, 3600000).unref();
     }
     app.once("will-quit", () => store.close());
+    let spells = false;
+    session.defaultSession.on("spellcheck-dictionary-initialized", () => {
+      spells = true;
+    });
+    if (ownSpelling) checkSpelling(session.defaultSession, canSpell);
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>
       callback(false),
     );
@@ -1020,6 +1030,11 @@ app
         return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
+      // The dictionary Hub brings along is read, so nothing is fetched for it (B90).
+      for (let i = 0; ownSpelling && !spells; i++) {
+        if (i === 100) throw Error("Spelling smoke failed: no dictionary");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
       // Discussions (PH-12): written over their own channel, once for each request, as the owner.
       const discussed = await win.webContents.executeJavaScript(
         `(async()=>{const p=(await window.portfolio.list()).projects[0]
