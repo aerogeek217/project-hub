@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import type { DiscussionsWaiting } from "../packages/contracts/discussions";
 import { defaults } from "../packages/contracts/preferences";
 import {
   cantLeave,
@@ -12,6 +13,7 @@ import { askRow, moveIssue } from "../packages/core/issuesBoard";
 import { issueRows, noteOf } from "../packages/core/issuesPage";
 import { needsYou } from "../packages/core/now";
 import { requests } from "../packages/core/requests";
+import { lookTwice } from "../packages/core/settle";
 import { triageRows } from "../packages/core/triagePage";
 import { workspace } from "../packages/core/work";
 import { IdeaDesk } from "./fixtures/idea-desk";
@@ -247,4 +249,88 @@ test("closing an epic asks about the epics and milestones in it, and closes none
     text: "SY-1 is open again. 3 epics and milestones are as before.",
   });
   for (const id of [loop, show, empty]) expect(d.item(id).parent).toBe(tune);
+});
+
+/** A question to the owner in the messages on some work, as the window hears of it (B150). */
+const inTalk = (d: IdeaDesk, item: string, line = "Blue or green?"): DiscussionsWaiting[number] => {
+  const [discussion, message] = [crypto.randomUUID(), crypto.randomUUID()];
+  return {
+    ...{ projectId: d.p.id, item, line, subject: line, discussion, message },
+    ...{ event: `question@${message}`, who: "Nav", since: now.toISOString() },
+  };
+};
+
+test("a question in the messages keeps an issue where it is, as one with choices does (B150, W26)", async () => {
+  const d = new IdeaDesk(now);
+  const [knob, panel] = [d.issue("Smooth the knob"), d.issue("Draw the panel")];
+  const step = d.issue("Sand it", { kind: "Subtask", parent: panel });
+  const talk = [inTalk(d, knob), { ...inTalk(d, panel), event: `mention@${crypto.randomUUID()}` }];
+  const had = all(d);
+  for (const to of ["Done", "Doing"])
+    expect(
+      await moveIssue(writes(d), d.p, knob, stage(to), prefs, { from: "To do", talk }),
+    ).toMatchObject({
+      ...{ ok: false, check: true, talk: { topic: talk[0]?.discussion, item: knob } },
+      text: "SY-1 waits for your answer, so it stays in To do.",
+    });
+  expect(all(d)).toBe(had);
+  // One in the step of another issue comes first there too. Being named asks nothing.
+  const under = [inTalk(d, step)];
+  expect(
+    (await moveIssue(writes(d), d.p, panel, stage("Done"), prefs, { from: "To do", talk: under }))
+      .text,
+  ).toBe("SY-2 has SY-3 in it, which waits for your answer, so SY-2 stays in To do.");
+  const done = { to: "status", id: "Done" } as const;
+  const many = await changeMany(writes(d), d.p, [knob, panel], done, { ...context, talk });
+  expect(many.text).toContain("Moved 1 of 2 issues to Done. SY-1 waits for your answer.");
+  expect(many.left).toEqual([{ id: knob, why: "waits for your answer" }]);
+});
+
+test("an epic isn't closed past a question in its messages or in those of what is in it (B150, W26)", async () => {
+  const d = new IdeaDesk(now);
+  const tune = d.issue("Play a tune", { kind: "Epic" });
+  const knob = d.issue("Smooth the knob", { parent: tune });
+  const talk = [inTalk(d, tune), inTalk(d, knob)];
+  expect(closingOf(d.p, tune, at, talk).first).toEqual([
+    { id: tune, why: "waits for your answer" },
+    { id: knob, why: "waits for your answer" },
+  ]);
+  const had = all(d);
+  // Also when it is asked while the owner has the choice before them, which the window can't know.
+  const none = { to: "none" } as const;
+  for (const asked of [[inTalk(d, tune)], [inTalk(d, knob)]]) {
+    const late = { ...context, talk: [], look: async () => asked };
+    const kept = await closeEpic(writes(d), d.p, tune, none, [knob], late);
+    expect(kept).toMatchObject({ ok: false, at: asked[0]?.item });
+    expect(kept.text).toContain("waits for your answer, so “Play a tune” stays open.");
+  }
+  expect(all(d)).toBe(had);
+});
+
+test("nothing goes to Done when nobody could look for a question (B150, W26)", async () => {
+  const d = new IdeaDesk(now);
+  const tune = d.issue("Play a tune", { kind: "Epic" });
+  const [knob, panel] = [d.issue("Smooth the knob"), d.issue("Draw the panel")];
+  const had = all(d);
+  let looks = 0;
+  const look = () =>
+    lookTwice(async () => {
+      looks++;
+      throw Error("Not now");
+    });
+  const says = (name: string) =>
+    `Hub couldn't check whether an agent asked you something about ${name}, so nothing was changed. Try again.`;
+  const move = (to: string) =>
+    moveIssue(writes(d), d.p, knob, stage(to), prefs, { from: "To do", look });
+  expect(await move("Done")).toMatchObject({ ok: false, text: says("SY-2") });
+  expect(looks).toBe(2);
+  const done = { to: "status", id: "Done" } as const;
+  const many = await changeMany(writes(d), d.p, [knob, panel], done, { ...context, look });
+  expect(many).toMatchObject({ ok: false, text: says("them"), changed: [] });
+  expect(many.left.map(({ id }) => id)).toEqual([knob, panel]);
+  const epic = await closeEpic(writes(d), d.p, tune, undefined, [], { ...context, look });
+  expect(epic).toMatchObject({ ok: false, text: says("“Play a tune”") });
+  expect(all(d)).toBe(had);
+  // Whatever closes nothing goes by what the window has.
+  expect((await move("Doing")).ok).toBe(true);
 });

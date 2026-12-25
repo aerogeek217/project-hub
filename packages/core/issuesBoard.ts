@@ -27,8 +27,9 @@ import { isCheck, listed, openOn, quoted, requests } from "./requests";
 import { requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
-import { asksFirst, endsGoAhead, stepWhy, unsettledSteps } from "./settle";
+import { asksFirst, endsGoAhead, type Looks, stepWhy, unreadWords, unsettledSteps } from "./settle";
 import { isAgentTask, takenIn } from "./tiers";
+import type { TalkAsk } from "./topics";
 import { nameOf } from "./triagePage";
 
 /*
@@ -215,6 +216,8 @@ export type Moved = Made & {
   undo?: string;
   /** It waits for a check, an answer or the owner's word on a plan, which has to be opened instead. */
   check?: true;
+  /** The question in the messages on it, where it is one of those. */
+  talk?: TalkAsk;
   /** The step in it that has to be settled first. */
   at?: string;
   /** What the owner has to say yes to first. */
@@ -237,15 +240,19 @@ export async function moveIssue(
     back = false,
     sure,
     now = Date.now(),
-  }: { from: string; back?: boolean; sure?: string | undefined; now?: number },
+    talk: known,
+    look,
+  }: { from: string; back?: boolean; sure?: string | undefined; now?: number } & Looks,
 ): Promise<Moved> {
+  const read = await look?.();
+  const talk = read ?? known;
   const itemIn = (p: Project) => facts(p).items.get(id);
   const nameAt = (item: Item) =>
     prefs.stages.find((one) => one.id === statusOf(item))?.name ?? item.stage;
-  const asked = (p: Project, item: Item) => asksFirst(p, item, to.semantic as Item["stage"]);
+  const asked = (p: Project, item: Item) => asksFirst(p, item, to.semantic as Item["stage"], talk);
   /** What is under it goes on when it is done, so that comes first. */
   const step = (p: Project, item: Item) =>
-    to.semantic === "Done" ? unsettledSteps(p, item, now)[0] : undefined;
+    to.semantic === "Done" ? unsettledSteps(p, item, now, talk)[0] : undefined;
   const asks = (p: Project) => (to.semantic === "Done" ? undefined : reopenAsks(p, id));
   const stands = (p: Project) => {
     const item = itemIn(p);
@@ -265,7 +272,7 @@ export async function moveIssue(
       const why = first.is === "check" ? "is waiting for a check" : first.why;
       return {
         ...no(`${name} ${why}, so it stays in ${nameAt(item)}.`),
-        ...(back ? {} : { check: true }),
+        ...(back ? {} : { check: true, ...(first.talk ? { talk: first.talk } : {}) }),
       };
     }
     if (item && statusOf(item) !== from)
@@ -281,6 +288,9 @@ export async function moveIssue(
     return no(why || text || `${name} has changed, so Hub didn't move it.`);
   };
   if (!stands(project)) return refused(project, "");
+  // Nothing goes to Done past a question that nobody could look for (B150).
+  if (look && !read && to.semantic === "Done")
+    return { ok: false, project, text: unreadWords(nameOf(project, id)) };
   let was: Item | undefined;
   let ends = false;
   /** What this window has by now can be newer than what the owner looked at. */

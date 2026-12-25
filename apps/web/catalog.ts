@@ -63,6 +63,7 @@ import { applyLocation } from "../../packages/core/locations";
 import { InvalidPlan, isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
 import { usesOf } from "../../packages/core/removedUses";
 import { requests } from "../../packages/core/requests";
+import { lookTwice } from "../../packages/core/settle";
 import { joined, revisionsOf } from "../../packages/core/since";
 import { applyWork, WorkError, workspace } from "../../packages/core/work";
 import { demoPicture, demoProjects, demoPulls, samples } from "./fixtures";
@@ -233,11 +234,16 @@ function said(request: DiscussionRequest, result: DiscussionResult) {
   }
   return result;
 }
-/** What waits on the owner in discussions, across projects (PH-15). The demo has no agents to ask. */
-export async function loadDiscussionsWaiting(): Promise<DiscussionsWaiting> {
+/**
+ * What waits on the owner in discussions, across projects (PH-15). The demo has no agents to ask.
+ * `sure` is a project it has to have read, or else it fails.
+ */
+export async function loadDiscussionsWaiting(sure?: string): Promise<DiscussionsWaiting> {
   const read = demo ? undefined : window.portfolio?.discussionsWaiting;
-  return read ? discussionsWaiting.parse(await read()) : [];
+  return read ? discussionsWaiting.parse(await (sure ? read(sure) : read())) : [];
 }
+/** The same for a last look before some work of a project is closed. Undefined when it can't be read. */
+export const askedNow = (projectId: string) => lookTwice(() => loadDiscussionsWaiting(projectId));
 export async function loadPlanning() {
   return demo
     ? readDemo().planning

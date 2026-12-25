@@ -37,7 +37,7 @@ export async function openHub(
       }
       return result;
     },
-    hubWaiting: () => hub.waiting(),
+    hubWaiting: (sure?: string) => hub.waiting(sure),
     hubWork: (input: unknown) => hub.work(input),
     hubAccess: () => ({
       grants: hub.grants.map(({ name, projectId, silent }) => ({
@@ -67,7 +67,7 @@ export async function openHub(
         inbox: async () => ({ state: { pending: [] } }),
         access: () => hub.hubAccess?.(),
         discuss: (input: unknown) => hub.hubDiscuss?.(input),
-        discussionsWaiting: () => hub.hubWaiting?.(),
+        discussionsWaiting: (sure?: string) => hub.hubWaiting?.(sure),
         work: (input: unknown) => hub.hubWork?.(input),
         ...Object.fromEntries(
           names.map((name) => [name, (input: unknown) => hub[`also_${name}`]?.(input)]),

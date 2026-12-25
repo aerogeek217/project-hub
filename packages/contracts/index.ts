@@ -275,8 +275,11 @@ export interface Portfolio {
   docs?(input: DocsRequest): Promise<DocsResult>;
   /** A project's discussions (ADR 0052, PH-12); desktop only, not a client method. */
   discuss?(input: DiscussionRequest): Promise<DiscussionResult>;
-  /** What waits on the owner in discussions, across projects (PH-15); desktop only as well. */
-  discussionsWaiting?(): Promise<DiscussionsWaiting>;
+  /**
+   * What waits on the owner in discussions, across projects (PH-15); desktop only as well. `sure` is
+   * a project it has to have read, or else it fails (B150).
+   */
+  discussionsWaiting?(sure?: string): Promise<DiscussionsWaiting>;
   /**
    * Pictures agents name on requests (ADR 0044, B61), and those the owner adds to
    * a bug (B64); desktop only, not a client method. Takes a project, a request or

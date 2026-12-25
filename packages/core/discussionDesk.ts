@@ -117,13 +117,35 @@ function aboutOf({ kind, message, resolution, discussion }: Notice) {
  * them are on issues, what becomes of those counts too, so `revision` is the project's (B150).
  */
 type Waits = {
+  /** It couldn't be read, so more can wait there than is known. */
+  unread?: true;
   of: string[];
   talked: string;
   revision?: number | undefined;
   rows: (Omit<Row, "who"> & { by: Voice })[];
 };
 type Row = DiscussionsWaiting[number];
+/** The revision of a project that couldn't be read, which none has. */
+const unknown = -1;
 const known = new WeakMap<DiscussionStore, Map<string, Waits>>();
+/** A project, or undefined for one that can't be read. That holds up nothing that waits in the others. */
+function projectIn(store: DiscussionStore, projectId: string) {
+  try {
+    return store.get(projectId);
+  } catch {
+    return undefined;
+  }
+}
+/** The same for all that waits in one. Without its project a topic says what it asks, and not on which issue. */
+function waitsOrLast(store: DiscussionStore, projectId: string, last: Waits | undefined): Waits {
+  try {
+    return waitsIn(store, projectId);
+  } catch {
+    // Its messages can't be read either. What waited there when they last could still does, and the
+    // next look tries again.
+    return { unread: true, of: [], talked: "unread", rows: last?.rows ?? [] };
+  }
+}
 function waitsIn(store: DiscussionStore, projectId: string): Waits {
   // One that is shared is in the Inbox once, in its own project.
   const threads = readable({ discussions: store.discussions }, projectId, null);
@@ -134,7 +156,8 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
   const kept = keptFor(store, projectId, threads);
   if (!kept) return { of, talked, rows: [] };
   const all = threads.map((t) => t.d);
-  const p = all.some((d) => d.about) ? store.get(projectId) : undefined;
+  const onIssues = all.some((d) => d.about);
+  const p = onIssues ? projectIn(store, projectId) : undefined;
   const spot = (d: Thread["d"]) => p && spotOf(p, d);
   const onIssue = (d: Thread["d"]) => {
     const id = spot(d)?.item.id;
@@ -153,25 +176,22 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
       by: n.by,
       since: n.at,
     }));
-  return { of, talked, revision: p?.revision, rows };
+  const revision = onIssues ? (p?.revision ?? unknown) : undefined;
+  return { of, talked, revision, rows, ...(revision === unknown ? { unread: true as const } : {}) };
 }
 /**
  * What waits on the owner in discussions: questions and decisions put to them, mentions, answers
  * for them to settle, and what came of a question of theirs until they have read it (PH-15, B148).
  * Oldest first. Only the discussions of a project where something changed are read again (B141).
+ * `sure` is a project whose questions somebody is about to go by, so it fails when that one can't be
+ * read (B150).
  */
 export function waitingForOwner(
   store: DiscussionStore,
   projects: Iterable<string>,
+  sure?: string,
 ): DiscussionsWaiting {
-  const titleOf = (id: string) => {
-    try {
-      return store.get(id)?.title;
-    } catch {
-      // One project that can't be read holds up nothing that waits in the others.
-      return undefined;
-    }
-  };
+  const titleOf = (id: string) => projectIn(store, id)?.title;
   const had = known.get(store) ?? new Map<string, Waits>();
   known.set(store, had);
   return [...projects]
@@ -180,9 +200,10 @@ export function waitingForOwner(
       const same =
         last &&
         store.talked?.(last.of) === last.talked &&
-        (last.revision === undefined || store.get(projectId)?.revision === last.revision);
-      const waits = same ? last : waitsIn(store, projectId);
+        (last.revision === undefined || projectIn(store, projectId)?.revision === last.revision);
+      const waits = same ? last : waitsOrLast(store, projectId, last);
       had.set(projectId, waits);
+      if (waits.unread && projectId === sure) throw Error("The messages can't be read");
       return waits.rows.map(({ by, since, ...row }) => ({
         ...row,
         who: whoFrom(by, titleOf, (by) =>

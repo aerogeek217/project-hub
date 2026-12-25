@@ -114,7 +114,7 @@ import {
   undoReport,
 } from "../../packages/core/report";
 import { firstSaved, workflowRow } from "../../packages/core/savedWorkflows";
-import { newsIn } from "../../packages/core/topics";
+import { newsIn, type TalkAsk } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
 import { nameOf, triageId } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
@@ -438,8 +438,12 @@ function App() {
     else nav.go({ kind: "inbox", id });
   };
   const openRequest = (p: Project, request: string) => openInbox(rowOf(p, request));
-  /** The check, the question or the plan it waits with: in the Inbox, or in its panel if it isn't there. */
-  function openAsk(p: Project, id: string) {
+  /**
+   * The check, the question or the plan it waits with: in the Inbox, or in its panel if it isn't
+   * there. A question in the messages is on the issue, with the box to answer it (B150).
+   */
+  function openAsk(p: Project, id: string, talk?: TalkAsk) {
+    if (talk) return openTalk(p, talk.item, { topic: talk.topic, reply: true });
     const item = workspace(p).items.get(id);
     const row = item && askRow(p, item);
     const need = nowData.needs.find((one) => one.projectId === p.id && one.itemId === id);
@@ -460,6 +464,7 @@ function App() {
   const answers = useAnswers({
     names: () => namesOf(prefs),
     project: (id) => latest.current.find((p) => p.id === id),
+    waiting: () => discussions,
     reload: async () => adopt(await load()),
     saved: put,
     open: (projectId, target) => {
@@ -476,7 +481,7 @@ function App() {
       else if ("entry" in target) openInbox(triageId(p, target.entry));
       else if ("topic" in target) openInMessages(target.topic);
       else if ("talk" in target) openTalk(p, target.on, target.talk);
-      else if ("check" in target) openAsk(p, target.check);
+      else if ("check" in target) openAsk(p, target.check, target.asks);
       else if ("requirementFrom" in target)
         nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
       else if ("askAbout" in target) openTalk(p, target.askAbout, { ask: true });
@@ -615,6 +620,7 @@ function App() {
     say: answers.say,
     waitFor: answers.waitFor,
     prefs,
+    talk: discussions,
     openAsk,
   });
   const { dialog: epicDialog, ...epics } = useEpics({
@@ -623,6 +629,7 @@ function App() {
     say: answers.say,
     waitFor: answers.waitFor,
     prefs,
+    talk: discussions,
     openItem,
   });
   const reportOn = projects?.find((p) => p.id === reporting?.project);

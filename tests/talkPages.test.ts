@@ -181,7 +181,9 @@ test("a yes isn't saved when a question was written on the issue in its five sec
   expect(b.ask(b.p, "Builder/x", "review", { id, ...fields }).ok).toBe(true);
   const [check] = [...requests(b.get(b.p)).values()];
   if (!check) throw Error("No check");
-  let lost = false;
+  /** How often in a row the messages can't be read. */
+  let lost = 0;
+  let shown = b.waiting();
   const sent: string[] = [];
   const outbox = new Outbox({
     async send(p, action) {
@@ -190,9 +192,10 @@ test("a yes isn't saved when a question was written on the issue in its five sec
     },
     project: () => b.get(b.p),
     async waiting() {
-      if (lost) throw Error("Not now");
+      if (lost-- > 0) throw Error("Not now");
       return b.waiting();
     },
+    shown: () => shown,
     async reload() {},
     saved() {},
     changed() {},
@@ -211,11 +214,28 @@ test("a yes isn't saved when a question was written on the issue in its five sec
     open: { talk: { topic, reply: true }, on: id, label: "Open the question" },
     retry: true,
   });
-  // Once it's answered the same yes goes through, also when the messages can't be read just then.
+  const again = async () => {
+    outbox.retry(check.id);
+    await outbox.flush();
+    const [entry] = outbox.list();
+    return entry && answerWords(entry, b.get(b.p));
+  };
+  // The question counts as well when the messages can't be read, and the window knows of it.
+  lost = 2;
+  shown = b.waiting();
+  expect((await again())?.text).toContain("Nav asked you something about DE-1");
+  // When nobody can say whether there is one, the yes isn't saved either, and the bar says why.
   b.mine({ type: "reply", to: null, body: "Blue", answer: true, seen: 1 }, topic);
-  lost = true;
-  outbox.retry(check.id);
-  await outbox.flush();
+  shown = b.waiting();
+  lost = 2;
+  expect(await again()).toMatchObject({
+    text: "Your answer wasn't saved, because Hub couldn't check whether an agent asked you something about DE-1.",
+    retry: true,
+  });
+  expect(sent).toEqual([]);
+  // One look that fails isn't the end, since Hub looks once more by itself.
+  lost = 1;
+  await again();
   expect(sent).toEqual(["close"]);
 });
 

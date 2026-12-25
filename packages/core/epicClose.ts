@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import type { DiscussionsWaiting } from "../contracts/discussions";
 import { type Definition, display, type Preferences } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
 import type { Made } from "./becomes";
@@ -25,7 +26,7 @@ import { listed, quoted } from "./requests";
 import { requirementKey } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
-import { unsettled, unsettledSteps } from "./settle";
+import { unreadWords, unsettled, unsettledSteps } from "./settle";
 import { takenIn } from "./tiers";
 import { nameOf, titleShown } from "./triagePage";
 
@@ -59,7 +60,7 @@ const epicAt = (p: Project, id: string) => {
   return item?.kind === "Epic" && takenIn(item) ? item : undefined;
 };
 /** What closing an epic would come to now. */
-export function closingOf(p: Project, id: string, now: number): Closing {
+export function closingOf(p: Project, id: string, now: number, talk?: DiscussionsWaiting): Closing {
   const epic = epicAt(p, id);
   const { items, children } = facts(p);
   const inside = (children.get(id) ?? []).filter(
@@ -78,16 +79,16 @@ export function closingOf(p: Project, id: string, now: number): Closing {
   const issues = all.filter((i) => i.stage !== "Done");
   const open = [...issues, ...inside];
   const first = [
-    ...[...(epic ? [epic] : []), ...inside].flatMap((item) => unsettled(p, item, now) ?? []),
+    ...[...(epic ? [epic] : []), ...inside].flatMap((item) => unsettled(p, item, now, talk) ?? []),
     // One that is done can still have a step in it that isn't.
     ...all.flatMap((item) => [
-      ...(item.stage === "Done" ? [] : [unsettled(p, item, now) ?? []].flat()),
-      ...unsettledSteps(p, item, now),
+      ...(item.stage === "Done" ? [] : [unsettled(p, item, now, talk) ?? []].flat()),
+      ...unsettledSteps(p, item, now, talk),
     ]),
   ];
   const out: Change = { to: "epic", epic: null };
   const stay = open.filter(
-    (item) => !first.some((one) => one.id === item.id) && whyNot(p, item, out, { now }),
+    (item) => !first.some((one) => one.id === item.id) && whyNot(p, item, out, { now, talk }),
   );
   const unmet = askedOf(p, id).filter(({ status }) => status !== "verified");
   return {
@@ -96,12 +97,18 @@ export function closingOf(p: Project, id: string, now: number): Closing {
   };
 }
 /** Which of the open ones a choice can't be made for, with why. */
-export function cantLeave(p: Project, { open, stay }: Closing, to: LeftTo, now: number): Left[] {
+export function cantLeave(
+  p: Project,
+  { open, stay }: Closing,
+  to: LeftTo,
+  now: number,
+  talk?: DiscussionsWaiting,
+): Left[] {
   const change = leftChange(to);
   // Left without an epic, one that a requirement keeps here just stays.
   const rows = to.to === "none" ? open.filter((item) => !stay.includes(item)) : open;
   const ids = rows.map((item) => item.id);
-  return fitsOf(p, ids, change, { now }).left;
+  return fitsOf(p, ids, change, { now, talk }).left;
 }
 
 /** What was done to close one, for Undo. */
@@ -127,11 +134,13 @@ export async function closeEpic(
   context: Context,
   step?: (done: number) => void,
 ): Promise<Made & { closed?: Closed; at?: string }> {
-  const { now, prefs } = context;
+  const { now, prefs, look } = context;
   const epic = epicAt(project, id);
+  /** What waits in messages, as it was read last. */
+  let talk = context.talk;
   /** What has already gone where the owner said, which stays with what is said after it. */
   let went: Many | undefined;
-  const no = (p: Project, text: string, at = closingOf(p, id, now).first[0]?.id) => ({
+  const no = (p: Project, text: string, at = closingOf(p, id, now, talk).first[0]?.id) => ({
     ...{ ok: false as const, project: p, text: went?.ok ? `${went.text} ${text}` : text },
     ...(went?.changed.length ? { closed: { from: "", changed: went.changed } } : {}),
     ...(at ? { at } : {}),
@@ -142,7 +151,7 @@ export async function closeEpic(
     return { ok: true, project, text: `${titled(epic)} is closed already.` };
   /** What keeps it open that the owner hasn't seen or has to settle. */
   const wrong = (p: Project, left: boolean) => {
-    const { open, first, stay } = closingOf(p, id, now);
+    const { open, first, stay } = closingOf(p, id, now, talk);
     if (first.length) return `${whyOpen(p, first)}, so ${titled(epic)} stays open.`;
     const others = left ? open.filter((item) => !stay.includes(item)) : open;
     const added = others.filter((item) => left || !seen.includes(item.id));
@@ -150,9 +159,16 @@ export async function closeEpic(
     const names = listed(added.slice(0, 3).map((item) => nameOf(p, item.id)));
     return `${names} ${added.length === 1 ? "is" : "are"} open in ${titled(epic)} by now, so that stays open. Have a look first.`;
   };
+  /** Read again before each write that closes something, since a question changes no project. */
+  const looked = async () => {
+    const read = look ? await look() : (talk ?? []);
+    if (read) talk = read;
+    return !!read;
+  };
+  if (!(await looked())) return no(project, unreadWords(titled(epic)));
   const before = wrong(project, false);
   if (before) return no(project, before);
-  const { open, stay } = closingOf(project, id, now);
+  const { open, stay } = closingOf(project, id, now, talk);
   const go = to?.to === "none" ? open.filter((item) => !stay.includes(item)) : open;
   let p = project;
   if (go.length) {
@@ -162,6 +178,7 @@ export async function closeEpic(
     p = went.project;
     const [stop] = went.left;
     if (stop) return no(p, `${went.text} ${titled(epic)} stays open.`, stop.at ?? stop.id);
+    if (!(await looked())) return no(p, unreadWords(titled(epic)));
   }
   let from = statusOf(epic);
   let late: string | undefined;

@@ -41,9 +41,10 @@ import { agentMark, servedBy, stageText } from "../../packages/core/project";
 import { requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import { sessionRow } from "../../packages/core/sessionBoard";
-import { asksFirst, unsettledSteps } from "../../packages/core/settle";
+import { asksFirst, unreadWords, unsettledSteps } from "../../packages/core/settle";
 import { isQuestion } from "../../packages/core/talkHere";
 import { takenIn } from "../../packages/core/tiers";
+import type { TalkAsk } from "../../packages/core/topics";
 import { trailOf } from "../../packages/core/trail";
 import { backAsIdea, ownerTriage, stranded } from "../../packages/core/triage";
 import {
@@ -68,6 +69,7 @@ import {
 import { useAnswerDesk } from "./Answers";
 import { StopLine, useSeen } from "./asRead";
 import { useBecomingDesk } from "./Becoming";
+import { askedNow } from "./catalog";
 import { copyText } from "./copy";
 import { forget, useKept, useKeptForm } from "./DiscussionForm";
 import { useEpicsDesk } from "./Epics";
@@ -88,6 +90,7 @@ import { EntryStanding } from "./Triage";
 import { lasted } from "./time";
 import { useStands } from "./useNow";
 import type { Topics } from "./useTopics";
+import { InMessages } from "./Waiting";
 import { NextStep } from "./WhatNext";
 import { Role, roleValue, type Send } from "./WorkForm";
 
@@ -231,7 +234,7 @@ export function IssueView({
     claim.current.open = true;
     claim.current.querySelector("summary")?.focus();
   }
-  const toCheck = () => answers.open(project.id, { check: id, label: "Open" });
+  const toCheck = (asks?: TalkAsk) => answers.open(project.id, { check: id, asks, label: "Open" });
   const onPage = page !== undefined;
   const facts = <Facts {...props} openClaim={openClaim} toCheck={toCheck} when={!onPage} />;
   const files = item.resources || item.candidate;
@@ -469,7 +472,8 @@ function Facts({
   when,
 }: Props & {
   openClaim: () => void;
-  toCheck: () => void;
+  /** What it waits with, or a question in its messages. */
+  toCheck: (asks?: TalkAsk) => void;
   /** Whether it says when an epic comes, which its page has at the top. */
   when: boolean;
 }) {
@@ -478,9 +482,26 @@ function Facts({
   const { items } = workspace(project);
   // They wanted it done while something in it isn't settled, which is said until that is.
   const [tried, setTried] = useState(false);
-  const step = tried && item.stage !== "Done" ? unsettledSteps(project, item, now)[0] : undefined;
+  const talk = useContext(InMessages);
+  const step =
+    tried && item.stage !== "Done" ? unsettledSteps(project, item, now, talk)[0] : undefined;
+  /** Nobody could say whether a question waits for them, so it wasn't closed. */
+  const [unread, setUnread] = useState(false);
   const change = (fields: Partial<ReturnType<typeof fieldsOf>>) =>
     send({ type: "edit", id, fields: { ...fieldsOf(item), ...fields } });
+  async function toStatus(chosen: string) {
+    const fields = stageFields(prefs, chosen);
+    const done = fields.stage === "Done";
+    setTried(done);
+    setUnread(false);
+    // A question in the messages can have come this very moment, and changes no project (B150).
+    const read = done ? await askedNow(project.id) : talk;
+    // No status answers what waits for the owner or for a check, and none ends it (B133).
+    const asks = asksFirst(project, item, fields.stage, read ?? talk);
+    if (asks) toCheck(asks.talk);
+    else if (!read) setUnread(true);
+    else if (!done || !unsettledSteps(project, item, now, read).length) void change(fields);
+  }
   const parent = item.parent ? items.get(item.parent) : undefined;
   const epics = epicsFor(project, item);
   // Work can be part of other work, which only the form for all of its fields changes.
@@ -501,18 +522,15 @@ function Facts({
             <select
               id={`${id}-status`}
               value={item.stageId ?? item.stage}
-              onChange={(e) => {
-                const fields = stageFields(prefs, e.target.value);
-                const { stage } = fields;
-                const done = stage === "Done";
-                setTried(done);
-                // No status answers what waits for the owner or for a check, and none ends it (B133).
-                if (asksFirst(project, item, stage)) toCheck();
-                else if (!done || !unsettledSteps(project, item, now).length) void change(fields);
-              }}
+              onChange={(e) => void toStatus(e.target.value)}
             >
               <Options rows={prefs.stages} />
             </select>
+            {unread && (
+              <p role="alert" className="panel-first">
+                {unreadWords(nameOf(project, id))}
+              </p>
+            )}
             {step && (
               <p role="alert" className="panel-first">
                 {nameOf(project, step.id)} {step.why}, so this stays open.{" "}

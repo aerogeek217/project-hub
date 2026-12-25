@@ -63,7 +63,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 - **Approve and close** makes the work done. On the board it stands under **Done** for a week, and the list has it with the status **Done**. Hub never merges a pull request: when it knows of an open one, the sentence by the button says that it stays open until someone merges it. **Approve, close and add follow-ups…** also adds new issues, one per line.
 - **Send back to fix…** asks what went wrong, sends the work back and files a bug under it. The next check lists those bugs.
-- If an agent asked you something about the work, also in a message on the issue, an amber box shows the question, and you can approve once you've answered it. A question that needs no answer has a box to tick that says so. The agent gets your answer either way.
+- If an agent asked you something about the work, also in a message on the issue, an amber box shows the question, and you can approve once you've answered it. The same goes when you set the work to Done yourself. Under a question that Hub found in the agent's text you can also tick that it needs no answer. One in the messages you answer, or you close that topic there. The agent gets your answer either way.
 - If other reports were merged into the work, the check shows them, so you can try those too.
 - If other issues can't start until you answer, the line below the buttons names the one, or opens a list of them. Each is a link.
 - If the work is for a requirement, you may get one check for all of it. See [Requirements](#requirements).

@@ -6,7 +6,9 @@ Accepted for B144 and B149, with W26.
 
 **Decision.**
 
-- **Approve waits for an answer** to every open question to the owner about the same work, on a check, a plan, a whole requirement with all its work, and work moved to Review by hand, wherever they are answered. That includes one written to them as a message on the issue (ADR 0079). One that comes in the five seconds before an approval is saved stops that too. Sending back doesn't wait.
+- **Approve waits for an answer** to every open question to the owner about the same work, on a check, a plan, a whole requirement with all its work, and work moved to Review by hand, wherever they are answered. That includes one written to them as a message on the issue (ADR 0079). Sending back doesn't wait.
+- **Nothing goes to Done past one either,** by its status, on the board, with several at once or with its epic. The window leads to the question instead, and of several those with a question stay and are named.
+- **Hub looks once more before it saves,** since a message changes no project. A question that came in the five seconds after an approval stops it. If the messages can't be read, Hub tries a second time, and then saves nothing and says so, with Try again. A question the window already knew of counts either way.
 - **Hub looks for questions in what the agent wrote,** in what changed, what is left and a plan, by plain rules: a sentence of three words or more that ends in a question mark, outside quotes, code and addresses, and not followed by the agent's own Yes or No. It takes five at most.
 - **The owner can say that one needs no answer.** The rules will take some for a question that isn't, so one tick has to be enough.
 - **An answer is for the questions it was written for.** When another round or another piece asks something else, the words stay and the owner says whether they still fit. A tick doesn't stay.

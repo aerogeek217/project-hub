@@ -19,6 +19,7 @@ import { MoreMenu } from "./MoreMenu";
 import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { useFollow } from "./useFollow";
+import { InMessages } from "./Waiting";
 
 /** How many cards a column shows at first, and how many more each time. */
 export const boardStep = 50;
@@ -88,6 +89,7 @@ export function IssueBoard({
   epic: string;
 } & Opens) {
   const { stages } = useContext(Config);
+  const talk = useContext(InMessages);
   const [over, setOver] = useState<string>();
   const follow = useFollow(box);
   const [first] = board.columns;
@@ -105,7 +107,7 @@ export function IssueBoard({
   function onColumn({ id }: BoardColumn) {
     const semantic = stages.find((stage) => stage.id === id)?.semantic as Item["stage"] | undefined;
     /** Wherever a card would go that waits for a check or for the owner, that opens instead. */
-    const first = held && asksFirst(held.project, held.item, semantic);
+    const first = held && asksFirst(held.project, held.item, semantic, talk);
     const takes = idea
       ? semantic === "To do" && !idea.gone
       : !!held && !held.gone && (!!held.away || stageOf(held, stages) !== id);

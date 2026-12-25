@@ -19,6 +19,7 @@ import { People } from "./IssueView";
 import { type MenuChoice, MoreMenu } from "./MoreMenu";
 import { Named } from "./Said";
 import { Config, Options } from "./Settings";
+import { InMessages } from "./Waiting";
 
 /** The one way to where the owner answers what waits for them (B152). It never answers anything itself. */
 export const WaitsButton = ({
@@ -111,6 +112,7 @@ export function EpicLine({
   const prefs = useContext(Config);
   const { stages, lanes, priorities } = prefs;
   const { changing, change, plan } = useEpicsDesk();
+  const talk = useContext(InMessages);
   const { now, moves, act, ask, others, up, down } = does;
   const { project: p, key, item, steps } = row;
   const going = changing.get(row.id);
@@ -118,7 +120,7 @@ export function EpicLine({
   const out = row.gone || row.away !== undefined;
   /** Why something can't be changed here, as a sentence. */
   const not = (to: Change) => {
-    const why = whyNot(p, item, to, { now, prefs });
+    const why = whyNot(p, item, to, { now, prefs, talk });
     return why && itWords(why);
   };
   /** Makes a change, and the focus stays on what it was made with. */

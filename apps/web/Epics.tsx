@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
+import type { DiscussionsWaiting } from "../../packages/contracts/discussions";
 import type { Preferences } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
 import {
@@ -52,9 +53,11 @@ import {
   readOfEntry,
   titleShown,
 } from "../../packages/core/triagePage";
+import { askedNow } from "./catalog";
 import { Named } from "./Said";
 import { SureDialog } from "./SureDialog";
 import { lineOf, type SavingDesk, useSaving } from "./useSaving";
+import { InMessages } from "./Waiting";
 
 /** What the owner does with an epic, and with the issues in it from its page (W21, B152). */
 export type EpicsDesk = {
@@ -84,11 +87,14 @@ type Prefs = Pick<Preferences, "stages" | "priorities" | "lanes" | "review">;
 export function useEpics({
   sendsFor,
   prefs,
+  talk,
   openItem,
   ...desk
 }: SavingDesk & {
   sendsFor: (p: Project) => Sends;
   prefs: Prefs;
+  /** What waits for the owner in messages. */
+  talk: DiscussionsWaiting;
   openItem: (p: Project, item: string) => void;
 }): EpicsDesk & { dialog: ReactNode } {
   const { project, say, waitFor } = desk;
@@ -99,7 +105,10 @@ export function useEpics({
   /** The same at once, for a second press before the page is drawn again. */
   const under = useRef(new Set<string>());
   const today = (p: Project) => project(p.id) ?? p;
-  const context = () => ({ now: Date.now(), prefs });
+  const context = (p: Project) => ({
+    ...{ now: Date.now(), prefs, talk },
+    look: () => askedNow(p.id),
+  });
 
   async function send(was: Project, id: string, to: LeftTo | undefined, seen: readonly string[]) {
     const p = today(was);
@@ -114,13 +123,13 @@ export function useEpics({
         });
     };
     const made = await run(pictureId(p, id), { to: "done" }, () =>
-      closeEpic(sendsFor(p), p, id, to, seen, context(), step),
+      closeEpic(sendsFor(p), p, id, to, seen, context(p), step),
     );
     if (!made) return;
     const undo =
       made.closed &&
       undoing<Closed>(made.project, id, made.closed, (now, closed) =>
-        undoClose(sendsFor(now), now, id, closed, context()),
+        undoClose(sendsFor(now), now, id, closed, context(now)),
       );
     say({
       ...lineOf(made.project, id, made.at),
@@ -207,7 +216,7 @@ export function useEpics({
     const step = (n: number) => {
       if (ids.length > 1) say({ ...line, text: `${n} of ${ids.length} saved…`, busy: true });
     };
-    const going = changeMany(sendsFor(p), p, ids, to, context(), step);
+    const going = changeMany(sendsFor(p), p, ids, to, context(p), step);
     waitFor(going.then(({ ok }) => ok));
     let made: Many;
     try {
@@ -219,7 +228,7 @@ export function useEpics({
       const now = today(from);
       const text = ids.length === 1 ? `Taking back ${nameOf(now, only)}…` : "Taking it back…";
       say({ ...line, text, busy: true });
-      const undone = undoMany(sendsFor(now), now, changed, context());
+      const undone = undoMany(sendsFor(now), now, changed, context(now));
       waitFor(undone.then(({ ok }) => ok));
       const { project: then, text: said, rest } = await undone;
       say({ ...line, text: said, ...(rest ? { undo: () => void back(then, rest)() } : {}) });
@@ -242,7 +251,7 @@ export function useEpics({
     ...{ doing, changing, reopen, plan, change },
     close(was, id) {
       const p = today(was);
-      const { open, first } = closingOf(p, id, Date.now());
+      const { open, first } = closingOf(p, id, Date.now(), talk);
       if (open.length || first.length) ask({ project: p.id, id });
       else void send(p, id, undefined, []);
     },
@@ -287,8 +296,9 @@ function CloseEpic({
   const [to, choose] = useState<LeftTo["to"]>();
   const [epic, setEpic] = useState("");
   const now = Date.now();
+  const talk = useContext(InMessages);
   const { items, keys } = facts(project);
-  const { open, first, stay, unplanned, unmet } = closingOf(project, id, now);
+  const { open, first, stay, unplanned, unmet } = closingOf(project, id, now, talk);
   const inside = open.filter(({ kind }) => kind === "Epic" || kind === "Milestone");
   // What is in it can't go into itself, so an epic in this one is no place for the rest either.
   const others = epicsOf(project).filter(
@@ -298,7 +308,7 @@ function CloseEpic({
   const choice: LeftTo | undefined =
     to === "epic" ? (epic ? { to, epic } : undefined) : to && { to };
   const cant = choice
-    ? cantLeave(project, { open, first, stay, unplanned, unmet }, choice, now)
+    ? cantLeave(project, { open, first, stay, unplanned, unmet }, choice, now, talk)
     : [];
   // An epic can go to Done elsewhere meanwhile, and then there is nothing to ask.
   const ready = !first.length && (!open.length || (!!choice && !cant.length));

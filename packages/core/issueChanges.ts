@@ -12,7 +12,15 @@ import { listed, quoted } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends, Sent } from "./sends";
-import { asksFirst, endsGoAhead, heldBy, stepWhy, unsettledSteps } from "./settle";
+import {
+  asksFirst,
+  endsGoAhead,
+  heldBy,
+  type Looks,
+  stepWhy,
+  unreadWords,
+  unsettledSteps,
+} from "./settle";
 import { takenIn, waitsInTriage } from "./tiers";
 import { ownerTriage, stranded } from "./triage";
 import { answerEntry, backEntry, nameOf, readOfEntry, titleShown } from "./triagePage";
@@ -35,12 +43,12 @@ export type Change =
   /** Kept for later, as an idea. */
   | { to: "park" }
   | { to: "drop" };
-export type ChangeContext = {
+export type ChangeContext = Looks & {
   now: number;
   prefs: Pick<Preferences, "stages" | "priorities"> & Partial<Pick<Preferences, "review">>;
 };
 /** What it takes to say whether a change fits. Without the statuses only Hub's own are known. */
-export type Fitting = Pick<ChangeContext, "now"> & {
+export type Fitting = Pick<ChangeContext, "now" | "talk"> & {
   prefs?: Pick<Preferences, "stages"> | undefined;
 };
 
@@ -92,7 +100,7 @@ function ownStop(
   context: Fitting,
 ): string | Stop | undefined {
   const { to } = change;
-  const { now } = context;
+  const { now, talk } = context;
   // One that counts here for its requirement isn't out of the epic by having no epic of its own.
   const kept = to === "epic" && change.epic === null && item.parent === null && keptIn(p, item);
   if (kept) return kept;
@@ -106,10 +114,10 @@ function ownStop(
       ? "is kept for later"
       : undefined;
   if (item.stage === "Done" && takenIn(item)) return "is done";
-  const asks = asksFirst(p, item, undefined)?.why;
+  const asks = asksFirst(p, item, undefined, talk)?.why;
   /** What is under it goes on when it is done or put away, so that comes first. */
   const step = (): Stop | undefined => {
-    const [first] = unsettledSteps(p, item, now);
+    const [first] = unsettledSteps(p, item, now, talk);
     return first && { why: stepWhy(p, first), at: first.id };
   };
   switch (to) {
@@ -117,7 +125,7 @@ function ownStop(
       return unplanned;
     case "status": {
       const is = semanticOf(change.id, context);
-      return unplanned ?? asksFirst(p, item, is)?.why ?? (is === "Done" ? step() : undefined);
+      return unplanned ?? asksFirst(p, item, is, talk)?.why ?? (is === "Done" ? step() : undefined);
     }
     case "who":
       return unplanned ?? asks;
@@ -276,7 +284,7 @@ async function changeOne(
   change: Change,
   context: ChangeContext,
 ): Promise<One> {
-  const { now, prefs } = context;
+  const { now, prefs, talk } = context;
   const item = itemIn(project, id);
   const no = (p: Project): Stop | undefined => {
     const is = itemIn(p, id);
@@ -288,7 +296,9 @@ async function changeOne(
   if (change.to === "status") {
     const to = prefs.stages.find((one) => one.id === change.id);
     if (!to) return { ok: false, project, why: "wasn't changed: that status is gone" };
-    const moved = await moveIssue(sends, project, id, to, prefs, { from: statusOf(item), now });
+    const moved = await moveIssue(sends, project, id, to, prefs, {
+      ...{ from: statusOf(item), now, talk },
+    });
     const { ok, project: then, ends } = moved;
     if (!ok) return { ok, project: then, ...(no(then) ?? { why: endWords(moved.text) }) };
     return {
@@ -415,9 +425,21 @@ export async function changeMany(
   project: Project,
   ids: readonly string[],
   change: Change,
-  context: ChangeContext,
+  { look, ...known }: ChangeContext,
   step: (done: number) => void = () => {},
 ): Promise<Many> {
+  const read = await look?.();
+  const context: ChangeContext = { ...known, talk: read ?? known.talk };
+  // Nothing goes to Done past a question that nobody could look for (B150).
+  if (look && !read && change.to === "status" && semanticOf(change.id, context) === "Done") {
+    const [only = ""] = ids;
+    const text = unreadWords(ids.length === 1 ? nameOf(project, only) : "them");
+    const left = ids.map((id) => ({ id, why: "wasn't changed" }));
+    return {
+      ...{ project, ok: false, text, changed: [], left, rest: [], after: [] },
+      fixed: { stay: [], plans: [] },
+    };
+  }
   let p = project;
   const done: string[] = [];
   const changed: Changed[] = [];

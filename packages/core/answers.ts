@@ -18,6 +18,7 @@ import {
   requests,
 } from "./requests";
 import { requirements } from "./requirements";
+import { lookTwice } from "./settle";
 import { type TalkAsk, talkAsks } from "./topics";
 import { acceptedLast, changesSince, type Read, shortWords, staysWords } from "./wholeCheck";
 import { workspace } from "./work";
@@ -177,10 +178,16 @@ function givenBy(action: AnswerInput): Given {
 /**
  * Why an answer was not saved. `ended` is a request someone else settled or ended first, and
  * `reported` a problem an agent reported on work it would have closed. `asked` is a question about
- * that work.
+ * that work, and `unread` that nobody could say whether there is one.
  */
 export type Refusal = {
-  reason: Extract<WorkResult, { ok: false }>["reason"] | "ended" | "gone" | "reported" | "asked";
+  reason:
+    | Extract<WorkResult, { ok: false }>["reason"]
+    | "ended"
+    | "gone"
+    | "reported"
+    | "asked"
+    | "unread";
   why?: string;
   /** The question an agent asked, by its request, or as it stands in the messages on the issue. */
   question?: string | TalkAsk;
@@ -340,8 +347,13 @@ export type Effects = {
   send(p: Project, action: AnswerInput, id: string): Promise<WorkResult>;
   /** The newest copy of a project the window has. */
   project(id: string): Project | undefined;
-  /** What waits for the owner in messages, as it is now. */
-  waiting?(): Promise<DiscussionsWaiting>;
+  /**
+   * What waits for the owner in messages, as it is now. It fails when those of this project can't be
+   * read. Left out where there are no messages.
+   */
+  waiting?(projectId: string): Promise<DiscussionsWaiting>;
+  /** What of it the window shows, which can be a moment behind. */
+  shown?(): DiscussionsWaiting;
   /** Read the catalog again, so `project` gives what is in it now. */
   reload(): Promise<void>;
   /** An answer is written: show the project it left. */
@@ -557,13 +569,8 @@ export class Outbox {
     this.set(id, "sending");
     this.tail = this.tail.then(() => this.run(id));
   }
-  /** What waits in messages. If that can't be read, what the pane showed has to do. */
-  private async inMessages(): Promise<DiscussionsWaiting> {
-    try {
-      return (await this.effects.waiting?.()) ?? [];
-    } catch {
-      return [];
-    }
+  private inMessages(projectId: string) {
+    return lookTwice(async () => (await this.effects.waiting?.(projectId)) ?? []);
   }
   private async run(id: string) {
     const found = this.entries.find((e) => e.id === id);
@@ -580,7 +587,8 @@ export class Outbox {
     for (let left = tries; left > 0; left--) {
       // Before anything else, so that nothing changes between a look at the project and the write.
       const now = this.effects.project(entry.projectId);
-      const waiting = now && approves(now, entry).length ? await this.inMessages() : [];
+      const waiting =
+        now && approves(now, entry).length ? await this.inMessages(entry.projectId) : [];
       const p = this.effects.project(entry.projectId);
       if (settled() || !p) return;
       const problem = reportedFirst(p, entry);
@@ -588,9 +596,10 @@ export class Outbox {
         this.set(id, "refused", { reason: "reported", why: problem });
         return;
       }
-      const question = askedFirst(p, entry, waiting);
-      if (question) {
-        this.set(id, "refused", { reason: "asked", question });
+      // Nobody approves past a question, nor past one that nobody could look for (B150).
+      const question = askedFirst(p, entry, waiting ?? this.effects.shown?.() ?? []);
+      if (question || !waiting) {
+        this.set(id, "refused", question ? { reason: "asked", question } : { reason: "unread" });
         return;
       }
       entry = lighter(entry, p);
@@ -635,8 +644,8 @@ export type Target = { label: string } & (
   | { doc: string }
   | { item: string }
   | { request: string }
-  /** The check that some work in Review waits for, by the work (B133). */
-  | { check: string }
+  /** The check that some work in Review waits for, by the work (B133), or a question in its messages. */
+  | { check: string; asks?: TalkAsk | undefined }
   | { requirement: string }
   | { entry: string }
   /** The form for a requirement that is made from something in triage (B64). */
@@ -873,6 +882,11 @@ function refusedWords(
     ...(piece ? { request: piece } : { requirement: e.request }),
   };
   const again = { open, retry: true };
+  if (reason === "unread")
+    return {
+      text: `Your answer wasn't saved, because Hub couldn't check whether an agent asked you something about ${key}.${wroteWords(e)}`,
+      ...again,
+    };
   // A Pass that this work, or a bug to close with it, no longer allows won't work next time either.
   const anew = { open, retry: false };
   const stuck =

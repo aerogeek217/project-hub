@@ -4,7 +4,7 @@ import { Conflict } from "../../packages/core";
 import { dispatch } from "../../packages/core/clients";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { listSince } from "../../packages/core/since";
-import { WorkError } from "../../packages/core/work";
+import { WorkError, workspace } from "../../packages/core/work";
 import { openCatalog } from "../../packages/sqlite";
 
 /**
@@ -86,7 +86,12 @@ export async function hub() {
       store.work({ projectId, requestId, expectedRevision, action }, "desktop-owner");
       return requestId;
     },
-    waiting: () => waitingForOwner(store, store.discussedProjects()),
+    /** An issue as the store has it now. */
+    item: (item: string, projectId = id) => {
+      const p = store.get(projectId);
+      return p && workspace(p).items.get(item);
+    },
+    waiting: (sure?: string) => waitingForOwner(store, store.discussedProjects(), sure),
     /** Who has access, and to which project if not to all. Hub hasn't heard from a silent one lately. */
     grants: [{ name: "Systems" }] as { name: string; projectId?: string; silent?: true }[],
     /** What agents said of themselves (B130). */

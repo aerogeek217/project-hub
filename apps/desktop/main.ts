@@ -536,8 +536,10 @@ app
     });
     ipcMain.handle("portfolio:discussions-waiting", (event, ...args) => {
       authorize(event);
-      if (args.length) throw Error("Invalid request");
-      return waitingForOwner(store, store.discussedProjects());
+      const [sure] = args;
+      if (args.length > 1 || (sure !== undefined && typeof sure !== "string"))
+        throw Error("Invalid request");
+      return waitingForOwner(store, store.discussedProjects(), sure);
     });
     register("destinations", async (event, ...args) => {
       event.authorize();

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import type { DiscussionsWaiting } from "../../packages/contracts/discussions";
 import type { Definition, Preferences } from "../../packages/contracts/preferences";
 import { type Item, orderMost } from "../../packages/contracts/work";
 import { backlogIds, placed, placeIssue } from "../../packages/core/backlog";
@@ -7,7 +8,9 @@ import { moveIssue, reopenAsks } from "../../packages/core/issuesBoard";
 import { pictureId } from "../../packages/core/picture";
 import type { Sends } from "../../packages/core/sends";
 import { asksFirst } from "../../packages/core/settle";
+import type { TalkAsk } from "../../packages/core/topics";
 import { workspace } from "../../packages/core/work";
+import { askedNow } from "./catalog";
 import { lineOf, type SavingDesk, useSaving } from "./useSaving";
 
 /** What the owner moves on the board and in the backlog (B133). */
@@ -29,13 +32,16 @@ export type IssueMoves = {
 export function useIssueMoves({
   sendsFor,
   prefs,
+  talk,
   openAsk,
   ...desk
 }: SavingDesk & {
   sendsFor: (p: Project) => Sends;
   prefs: Pick<Preferences, "stages" | "priorities" | "review">;
+  /** What waits for the owner in messages. */
+  talk: DiscussionsWaiting;
   /** Opens the check, the question or the plan that some work waits with. */
-  openAsk: (p: Project, id: string) => void;
+  openAsk: (p: Project, id: string, talk?: TalkAsk) => void;
 }): IssueMoves {
   const { say, waitFor } = desk;
   const { doing, run, undoing } = useSaving<string>(desk);
@@ -63,11 +69,13 @@ export function useIssueMoves({
     asks,
     async move(p, id, to, from) {
       const item = workspace(p).items.get(id);
-      if (item && asksFirst(p, item, to.semantic as Item["stage"])) return openAsk(p, id);
+      const waits = item && asksFirst(p, item, to.semantic as Item["stage"], talk);
+      if (waits) return openAsk(p, id, waits.talk);
+      const looks = { talk, look: () => askedNow(p.id) };
       const go = (sure: string | undefined) => {
         const now = desk.project(p.id) ?? p;
         return run(pictureId(p, id), to.id, () =>
-          moveIssue(sendsFor(now), now, id, to, prefs, { from, sure }),
+          moveIssue(sendsFor(now), now, id, to, prefs, { from, sure, ...looks }),
         );
       };
       const first = to.semantic === "Done" ? undefined : reopenAsks(p, id);
@@ -80,12 +88,12 @@ export function useIssueMoves({
       }
       if (!sent) return;
       // It was sent off while the owner moved it.
-      if (sent.check) return openAsk(sent.project, id);
+      if (sent.check) return openAsk(sent.project, id, sent.talk);
       const back = prefs.stages.find((one) => one.id === sent.undo);
       const undo =
         back &&
         undoing(sent.project, id, back, (now, was) =>
-          moveIssue(sendsFor(now), now, id, was, prefs, { from: to.id, back: true }),
+          moveIssue(sendsFor(now), now, id, was, prefs, { from: to.id, back: true, ...looks }),
         );
       say({
         ...lineOf(sent.project, id, sent.at),

@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { closingEvent, type Project } from "../../packages/contracts";
+import type { DiscussionsWaiting } from "../../packages/contracts/discussions";
 import {
   type AnswerInput,
   answerAbout,
@@ -49,6 +50,8 @@ export type AnswersApp = {
   /** What the owner calls the columns and the statuses. */
   names: () => Names;
   project: (id: string) => Project | undefined;
+  /** What waits for the owner in messages, as the window has it. */
+  waiting: () => DiscussionsWaiting;
   reload: () => Promise<void>;
   saved: (p: Project) => void;
   open: (projectId: string, target: Target) => void;
@@ -161,6 +164,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         send: (p, action, id) => submitWork(p, action, id),
         project: (id) => latest.current.project(id),
         waiting: loadDiscussionsWaiting,
+        shown: () => latest.current.waiting(),
         reload: () => latest.current.reload(),
         saved: (p) => latest.current.saved(p),
         changed: () => {

@@ -8,6 +8,7 @@ import { facts } from "../../packages/core/rollup";
 import { otherEpics } from "./EpicAsk";
 import { Config } from "./Settings";
 import { usePopup } from "./usePopup";
+import { InMessages } from "./Waiting";
 
 /** One thing to do with all that is ticked. */
 type Choice = { id: string; name: ReactNode; change: Change; ask?: "hold" };
@@ -237,7 +238,8 @@ function Fits({
 }) {
   const id = useId();
   const prefs = useContext(Config);
-  const { fits, left } = fitsOf(project, ids, change, { now, prefs });
+  const talk = useContext(InMessages);
+  const { fits, left } = fitsOf(project, ids, change, { now, prefs, talk });
   const no = busy || !fits.length;
   return (
     <li>
