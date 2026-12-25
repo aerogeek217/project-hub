@@ -907,14 +907,19 @@ trial("Ctrl-C while it ends what a crash left waits for that, and is right (B165
   const runs = crashed(w, { id: slow, pid: 4242, began: 5000 }, { id: gone, pid: 77, began: 1 });
   await w.claims(runs[0] ?? "", slow);
   await w.claims(runs[1] ?? "", gone);
-  const { over, outside, runner } = start(w, {}, change);
+  const times: number[] = [];
+  const stopTree: System["stopTree"] = async (...one) => {
+    times.push(w.now);
+    await change.stopTree?.(...one);
+  };
+  const { over, outside, runner } = start(w, {}, { ...change, stopTree });
   await until(() => programs[0]?.stops.length, "the first word to stop");
-  const began = w.now;
   outside.ask();
   await until(() => programs[0]?.stops.length === 2, "the end by force");
   // The same 20 seconds as for any other, however seldom it looks.
-  expect(w.now - began).toBeGreaterThan(18_000);
-  expect(w.now - began).toBeLessThan(21_000);
+  const [first = 0, last = 0] = times;
+  expect(last - first).toBeGreaterThan(18_000);
+  expect(last - first).toBeLessThan(21_000);
   programs[0]?.end();
   await over;
   // What it had started is ended with it. Of the other one that isn't certain.
@@ -1149,7 +1154,11 @@ trial(
       crashed(w, { id, pid: 4242, began: 5000 });
       began = 5000;
       stops.length = 0;
-      const { runner, over, outside } = start(w, {}, change);
+      const { wait } = w.deps();
+      const { runner, over, outside } = start(w, {}, change, {
+        // The moment that it waits for the system is over only once the system has answered.
+        wait: (ms) => (kills && ms === 3000 ? new Promise(() => {}) : wait(ms)),
+      });
       await until(() => runner.due > w.now, "the first pass");
       expect(stops).toEqual([false, true]);
       began = now;
