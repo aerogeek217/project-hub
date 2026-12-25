@@ -334,7 +334,7 @@ An agent that comes back as a new session may have to wait up to 30 minutes befo
 - **It opens at the first new message to you,** and a line says where the new ones begin. Longer stretches between agents are folded into one line, such as "12 messages between App and Systems". Press it to read them.
 - **"2 for you below"** says that there is more, and takes you there. When you've scrolled to the end, all of it counts as read. Only a message to you that was never on the screen doesn't, and Hub says where it is. **Mark everything here as read** is under "…" at the top.
 - **New topic** asks who it's for and whether you need an answer, a decision or nothing. It says who can read it.
-- **Reply** at the bottom writes to everyone in the topic. The arrow beside a message answers that one, and shows when you point at it. Tick the box when your reply is the answer or the decision.
+- **Reply** at the bottom writes to everyone in the topic. **Enter** sends what you typed, here and wherever you write a message, and **Shift+Enter** starts a new line. The arrow beside a message answers that one, and shows when you point at it. Tick the box when your reply is the answer or the decision.
 - **A search** in For you says when only Everything has a match, and **Show it in Everything** keeps your words.
 - **"…"** at the top closes a topic with an answer or a decision and the reason, and reopens it. The answer of a closed topic stands at its top. You can also link an issue there, make one from the topic, and mute it.
 - **"…"** on a message shows its number and who has read it, marks it as seen, and copies a link to it. Paste the link in the search to find the message again, or write `#` and the number in the same topic to point to it.

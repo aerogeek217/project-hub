@@ -25,6 +25,7 @@ import {
 } from "../../packages/core/planning";
 import { quoted } from "../../packages/core/requests";
 import { useAnswerDesk } from "./Answers";
+import { enterSends } from "./enterSends";
 import type { CameBy } from "./IdeaView";
 import { KeyText } from "./KeyText";
 import { Markdown } from "./Markdown";
@@ -420,6 +421,7 @@ export function LooseIdea(props: Props) {
                     ref={message}
                     value={text}
                     data-saved={text}
+                    onKeyDown={enterSends}
                     onChange={(e) => setText(e.target.value)}
                     maxLength={4000}
                   />
