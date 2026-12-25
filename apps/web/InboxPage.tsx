@@ -501,7 +501,8 @@ export function InboxPage({
     reading.current = true;
     setTurn((n) => n + 1);
   }
-  useEffect(() => {
+  // At once. Later, a next key could come first, and the focus would go to a title that leaves.
+  useLayoutEffect(() => {
     if (!reading.current) return;
     const title = box.current?.querySelector<HTMLElement>(".inbox-detail h2");
     if (!title) return;

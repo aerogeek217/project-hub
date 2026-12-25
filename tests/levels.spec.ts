@@ -2192,3 +2192,38 @@ for (const width of [1280, 360])
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
     await expect(looks(page)).toHaveCount(0);
   });
+
+test("a key pressed just as the next request opens is heard at 360 pixels (B63, B126)", async ({
+  page,
+}) => {
+  const { d } = await leftToAgents(["Trim the oscillator", "Tune it"]);
+  await open(page, d, 360, 2);
+  await looks(page).locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await rows(page).first().press("Enter");
+  await expect(title(page)).toBeFocused();
+  await expect(title(page)).toHaveText("Trim the oscillator");
+  // Hub draws and then moves the focus in steps, and a key can come between any two of them.
+  for (let steps = 0; steps < 10; steps++) {
+    await page.evaluate(async (steps) => {
+      const press = (key: string) =>
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        );
+      const step = () =>
+        new Promise((done) => {
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = done;
+          port2.postMessage(0);
+        });
+      press("j");
+      while (document.querySelector(".inbox-detail h2")?.textContent !== "Tune it") await null;
+      for (let i = 0; i < steps; i++) await step();
+      press("k");
+      await null;
+      press("a");
+    }, steps);
+    await expect(accept(page), `after ${steps} steps`).toBeFocused();
+    await expect(title(page)).toHaveText("Trim the oscillator");
+  }
+});
