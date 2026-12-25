@@ -62,7 +62,7 @@ const units =
 const runs = /[\p{L}\p{N}\p{M}]+(?:['\u2019][\p{L}\p{N}\p{M}]+)*/gu;
 /** English words that say nothing of what is looked for. Alone they are searched like any other. */
 const little = new Set(
-  "a an and are as at be been but by can do does for from had has have how i if in into is it its no not of off on or so than that the their then there they this to too was we were what when where which who why will with you".split(
+  "a about after all also an and any are as at be because been before but by can do does for from had has have how i if in into is it its no not of off on only or should so some than that the their them then there these they this those to too was we were what when where which while who why will with would you".split(
     " ",
   ),
 );
@@ -74,6 +74,22 @@ export type Word = {
   /** It has to end there too: PS-12 isn't PS-120. */
   whole?: true;
 };
+/**
+ * An English word without the ending that somebody else may have written in another way, so that
+ * "crashes" finds a crash and "stopped" what stops. It only gets shorter, so it finds no less.
+ */
+function rooted(word: string) {
+  if (!/^[a-z]{4,}$/.test(word)) return word;
+  const [, verb = ""] = /^(.*[aeiouy].*[^e])(?:ing|ed)$/.exec(word) ?? [];
+  if (verb.length > 3) return verb.replace(/([bdgmnprt])\1$|(?<=...l)l$/, "$1");
+  // Of three letters "ask" is whole, and "sav" has lost its e.
+  if (/[^aeiou]{2}$/.test(verb) && verb.length > 2) return verb;
+  if (verb.length > 2 && word.endsWith("d")) return word.slice(0, -1);
+  return word
+    .replace(/(?<=ch|sh|ss|x|zz)es$/, "")
+    .replace(/(?<=...[^aeiou])(?:ies|y)$/, "")
+    .replace(/(?<=..[^sui])s$/, "");
+}
 /** The words in writing without spaces. Hiragana alone is mostly grammar, so it only counts alone. */
 function apart(run: string): Word[] {
   const parts =
@@ -109,9 +125,11 @@ export function wordsOf(typed: string, names: ReadonlySet<string> = new Set()): 
       for (const part of piece.split(new RegExp(`(${unspaced.source}+)`, "u")))
         if (part) found.push(...(unspaced.test(part) ? apart(part) : [{ text: part }]));
   }
-  const words = [...new Map(found.map((word) => [word.text, word])).values()];
-  const telling = words.filter((word) => !little.has(word.text));
-  return telling.length ? telling : words;
+  const telling = found.filter((word) => !little.has(word.text));
+  const words = (telling.length ? telling : found).map((word) =>
+    word.whole || names.has(word.text) ? word : { ...word, text: rooted(word.text) },
+  );
+  return [...new Map(words.map((word) => [word.text, word])).values()];
 }
 
 /** Whether what stands before this place could be of the same word as what begins there. */
@@ -217,6 +235,8 @@ type Match = {
   thing: Findable;
   place: number;
   tier: (typeof tiers)[keyof typeof tiers];
+  /** Whether it has all the words, wherever they are. */
+  all: boolean;
   weight: number;
   inTitle: number;
   /** The text it is shown with, or none for its title. */
@@ -232,16 +252,17 @@ export function ranked(things: readonly Findable[], typed: string) {
   const names = things.map((thing) => thing.names.map(fold));
   const words = wordsOf(typed, new Set(names.flat()));
   const full = words.length;
-  const asked = new Set(words.map(({ text }) => text));
+  const asked = new Map(words.map(({ text }, i) => [text, i]));
   const some = things.flatMap((thing, place) => {
     const title = has(thing.title.text, words);
     const texts = thing.passages.flatMap((passage) => {
       const found = has(passage.text, words);
       return found.length ? [{ passage, found }] : [];
     });
-    const union = new Set([...title, ...texts.flatMap(({ found }) => found)]);
-    const named = !!names[place]?.some((name) => asked.has(name));
-    return union.size || named ? [{ thing, place, title, texts, union, named }] : [];
+    // What it was called by counts as one of the words that it has.
+    const by = (names[place] ?? []).flatMap((name) => asked.get(name) ?? []);
+    const union = new Set([...title, ...by, ...texts.flatMap(({ found }) => found)]);
+    return union.size ? [{ thing, place, title, texts, union, named: by.length > 0 }] : [];
   });
   const within = words.map(() => 0);
   for (const { union } of some) for (const i of union) within[i] = (within[i] ?? 0) + 1;
@@ -259,18 +280,19 @@ export function ranked(things: readonly Findable[], typed: string) {
     }
     // The title is in every result, so of two that match alike the other says more.
     const passage = best && best.weight >= inTitle ? best.passage : undefined;
-    const all = (found: { length: number }) => found.length === full;
+    const all = union.size === full;
+    const every = (found: { length: number }) => found.length === full;
     const tier = named
       ? tiers.named
-      : all(title)
+      : every(title)
         ? tiers.title
-        : texts.some(({ found }) => all(found))
+        : texts.some(({ found }) => every(found))
           ? tiers.text
-          : union.size === full
+          : all
             ? tiers.across
             : tiers.some;
     const at = passage?.at ?? thing.title.at;
-    return { thing, place, tier, weight: weigh(union), inTitle, passage, at };
+    return { thing, place, tier, all, weight: weigh(union), inTitle, passage, at };
   });
   const partly = (a: Match, b: Match) =>
     a.tier === tiers.some ? b.weight - a.weight || b.inTitle - a.inTitle : 0;
@@ -288,28 +310,30 @@ const atLeast = 8;
  * less than half of what the best one has waits for the next page, so that a word that is
  * everywhere fills none. Undefined when nothing in what was typed is a word.
  */
-export function searchPage(
+export function searchPage<Head extends object>(
   things: readonly Findable[],
   typed: string,
   offset: number,
-  head: (found: { count: number; all: number }) => object,
+  head: (found: { count: number; all: number }) => Head,
 ) {
   const { words, matches, weigh } = ranked(things, typed);
   if (!words.length) return undefined;
-  const all = matches.filter(({ tier }) => tier !== tiers.some).length;
+  const all = matches.filter((one) => one.all).length;
   const count = matches.length;
   const top = all ? weigh(words.keys()) : (matches[0]?.weight ?? 0);
   const results: object[] = [];
   const reply = (next: number | null) => ({ ...head({ count, all }), count, results, next });
   // As if the next place were the longest there can be, for the room that takes.
   let size = JSON.stringify(reply(Math.max(count, 1000))).length;
-  for (const [i, { thing, passage, at, tier, weight }] of matches.entries()) {
+  for (const [i, { thing, passage, at, tier, weight, inTitle }] of matches.entries()) {
     if (i < offset) continue;
     if (!offset && i >= atLeast && tier === tiers.some && weight < top / 2) return reply(i);
     const row = {
       ...thing.row(),
       date: at.slice(0, 10),
-      ...(passage ? { ...passage.ref, line: lineOf(passage.text, words, weigh) } : { in: "title" }),
+      ...(passage
+        ? { ...passage.ref, line: lineOf(passage.text, words, weigh) }
+        : { in: inTitle ? "title" : "key" }),
     };
     size += JSON.stringify(row).length + 1;
     if (size > searchMost && results.length) return reply(i);

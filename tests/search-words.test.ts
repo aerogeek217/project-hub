@@ -82,9 +82,9 @@ test("writing without spaces is found by the words in it", () => {
 });
 
 test("punctuation takes words apart, and leaves keys, IDs and versions whole", () => {
-  expect(typed("slider, (jumps)!")).toEqual(["slider", "jumps"]);
+  expect(typed("slider, (jump)!")).toEqual(["slider", "jump"]);
   expect(typed("don't drop the user's l'écran")).toEqual(["don", "drop", "user", "ecran"]);
-  expect(typed("packages/core/clients.ts")).toEqual(["packages", "core", "clients", "ts"]);
+  expect(typed("package/core/client.ts")).toEqual(["package", "core", "client", "ts"]);
   expect(typed("PS-12, ps-r3")).toEqual(["ps-12", "ps-r3"]);
   expect(fits("Same as PS-12.", "ps-12")).toBe(true);
   expect(fits("Same as PS-120 and XPS-12", "ps-12")).toBe(false);
@@ -97,6 +97,30 @@ test("punctuation takes words apart, and leaves keys, IDs and versions whole", (
     expect(typed(none)).toEqual([]);
     expect(page(things({ title: "Anything" }), none)).toBeUndefined();
   }
+});
+
+test("an English ending doesn't matter, whoever wrote it", () => {
+  for (const [text, words] of [
+    ["A crash at startup", "crashes crashed crashing"],
+    ["It crashed", "crashing"],
+    ["Notes stop", "note stopped stopping"],
+    ["One bug, one key", "bugs keys"],
+    ["Two batteries", "battery"],
+    ["The battery is low", "batteries"],
+    ["Save the patch", "saved patches"],
+    ["Ask, add and install", "asked adding installed"],
+    ["Drifting apart", "drifts"],
+    ["Controls the tempo", "controlled"],
+  ])
+    expect(fits(text as string, words as string), words).toBe(true);
+  // What only looks like an ending stays, or a word would find what has nothing to do with it.
+  const whole = ["string", "speed", "need", "glass", "bus", "status", "series", "timing", "red"];
+  for (const word of whole) expect(fits(`One ${word} here`, word), word).toBe(true);
+  expect(typed("string speed need glass status")).toEqual([
+    ...["string", "speed", "need", "glass", "status"],
+  ]);
+  // A name is never made shorter.
+  expect(order([{ title: "Own", names: ["LEDS"] }, { title: "A led" }], "leds")[0]).toBe("Own");
 });
 
 test("nothing typed is a pattern", () => {
@@ -124,6 +148,8 @@ test("a key comes first, then all words in the title, in one text, in several, a
   ]);
   expect(order(all, "PS-4 slider jumps")[0]).toBe("Known by its key");
   expect(order(all, "ps-4")).toEqual(["Known by its key"]);
+  const [first] = page(things(...all), "ps-4").results;
+  expect(first).toMatchObject({ title: "Known by its key", in: "key" });
   // An own ID is a name too, and an ID that only begins alike isn't.
   expect(order([{ title: "Own", names: ["H33"] }, { title: "H330" }], "h33")).toEqual(["Own"]);
   expect(order([{ title: "Own", names: ["A.2"] }, { title: "A 2" }], "see (a.2)")[0]).toBe("Own");
