@@ -271,11 +271,12 @@ The reply also has `scopeRequired: true` when the project wants `resources` befo
 
 **`search`** finds by a few words what was reported, decided or written before, in one project (B162, [ADR 0084](docs/adr/0084-a-search-for-agents.md)). `{"words":"metronome drift"}` looks through issues, requirements, questions to the owner and their decisions, discussions, and all that was written on an issue, whether it is finished, dropped or merged. Use it before you file anything.
 
-- **Words** count by how they begin, so `drift` finds "drifting", and mostly also without an English ending, so `crashes` finds "crash". Case and accents don't matter. Nor does the order, and small words such as "the" are left out. Give up to 200 characters. A key finds the thing itself.
-- **`results`** has the best first: all the words in the title, then all in one text, then some of them. Each has its `title`, `kind`, `date`, where the words are as `in`, and the `line` around them, unless they are only in the title. Work and requirements have a `key`, work its `stage`, and what isn't planned `triage`, with `into` for what was merged.
+- **Words** count by how they begin, so `drift` finds "drifting", and in most of their English forms, so `saving` finds "save" and `copies` "copy". Case, accents and the order don't matter, and small words such as "the" are left out. A key finds the thing itself, however its dash is written: `PH-12` is `ph12` too. Parts of a name in code, such as `tempo` in "setTempo", count where nothing else has the word. Give up to 16 words and 200 characters.
+- **`results`** has the best first. A key you named comes before all else. Otherwise a word counts for more the fewer things have it, most in a title, less in a text near your other words, and least anywhere else. Each has its `title`, `kind`, `date`, where the words are as `in`, and the `line` around them, unless they are only in the title. Work and requirements have a `key`, work its `stage`, and what isn't planned `triage`, with `into` for what was merged.
 - **To read one whole,** pass the `key` to `inspect` or `requirements`, with the `revision` of a note. Pass `request` to `requests`, `link` to `discussions` and, with full access, a `document` is in `project`.
-- **`count`** is how many there are, and `next` the `offset` for more. A reply has 5,000 characters at most. When nothing has all the words, `says` tells you so, and you get what has some of them.
-- **You find what you can read.** A grant that only reads finds titles, holds and discussions, and `says` reminds you of it.
+- **`count`** is how many there are, and `next` the `offset` for more. If the project changes meanwhile, search again from the start. A reply has 5,000 characters at most. `revision` is the project's, for what you file next. When nothing has all the words, `says` tells you so, and you get what has some of them. Then try other words once before you file.
+- **You find what you can read.** A grant that only reads finds titles, holds and discussions, and `says` reminds you of it. It gets a `date` for discussions alone.
+- **`limited`** comes after 30 searches in a minute from one session, or 60 from all on one grant. `why` says when to go on.
 
 **`inspect`** gives the same and also:
 
