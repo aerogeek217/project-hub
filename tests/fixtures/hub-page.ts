@@ -18,6 +18,14 @@ export async function openHub(
   const { changedEvent } = await load<typeof import("../../packages/contracts")>(
     "../../packages/contracts/index.ts",
   );
+  // Two agents never write in the same millisecond, but here a quick computer does it, and then
+  // nothing says which of them came first.
+  const { agent } = hub;
+  hub.agent = (...call) => {
+    const reply = agent(...call);
+    for (const at = Date.now(); Date.now() === at; ) {}
+    return reply;
+  };
   before?.(hub);
   hub.onSaved(() => {
     // The page can be gone by then.
