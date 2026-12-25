@@ -46,9 +46,12 @@ export type Shown = {
 };
 export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 /** Waits for something that another process does. */
-export async function until<T>(what: () => T | undefined | false, name = "it"): Promise<T> {
+export async function until<T>(
+  what: () => T | undefined | false | Promise<T | undefined | false>,
+  name = "it",
+): Promise<T> {
   for (let i = 0; i < 1000; i++) {
-    const found = what();
+    const found = await what();
     if (found) return found;
     await pause(15);
   }

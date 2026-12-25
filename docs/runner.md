@@ -118,11 +118,11 @@ At the start it says when it will stop, with the date when that isn't today. The
 - Its last lines name an item whose claim Hub couldn't release, such as when Hub is closed. The next start tries again. A claim that nobody releases runs out by itself within 30 minutes.
 - They also name an agent that couldn't be ended, with the command to end it yourself. Do that soon, because it may still be working. If the command doesn't help either, restart the computer.
 
-**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once.
+**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once. Ctrl-Z, which halts other programs, doesn't halt the runner, because its agents would go on past the time.
 
 **When it can't write its file,** such as on a full disk, it stops its runs in the same way and says why. Without that file it couldn't clear up after a crash.
 
-The exit code is 0 after the first Ctrl-C and when the time is up, since both are what you asked for. It is 1 when an agent couldn't be ended, when a file couldn't be written, or after another error, and 2 when something in the command or the settings is wrong.
+The exit code is 0 after the first Ctrl-C and when the time is up, since both are what you asked for. It is 1 when an agent couldn't be ended or may still be running, when a file couldn't be written, or after another error, and 2 when something in the command or the settings is wrong.
 
 **If the computer's clock is changed,** the runner gets no more time from it. Set forward, it stops sooner. Set back, the end moves back too, and the runner says so, so with `--until 23:30` it can stop before the clock says 23:30. Only a clock that was set back while the computer slept may go unnoticed. When summer time starts or ends, 3 hours are still 3 hours. If a time comes twice that night, the next one counts. If it is skipped, the moment after it counts.
 
@@ -153,7 +153,9 @@ It stops a run that has met the limit, so that it doesn't go on with usage that 
 
 ## After a crash
 
-Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it can identify as its own. If it can't end that one, it says how you can. Until it has ended, the runner starts nothing on that item, so that two sessions never work in one folder, and counts it as one of those that may run at once.
+Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it can identify as its own. If it can't end that one, it says how you can. Until it is sure that the session has ended, the runner starts nothing on that item, so that two sessions never work in one folder, and counts it as one of those that may run at once.
+
+What the session had started, such as a test run, ends with it. If the session itself had already ended, the runner can't be sure what is left of it. Then it says that something may still be running, with the command to end it.
 
 On Windows a session ends together with the runner, so usually none is left. A command that the session had started may go on, such as a long test run. The runner doesn't look for those, so end them yourself.
 
@@ -177,6 +179,8 @@ A worktree stays if you merged with a squash, because its commits aren't in the 
 git worktree remove /Users/me/hub-runner/worktrees/PS-12
 ```
 
+If the runner says that a worktree is only half made, Git is still making it or was ended in the middle of that. If it stays like that, use the same command with `-f -f` after `remove`.
+
 To remove everything, stop the runner, remove the worktrees like that, and delete the `state` folder. The branches stay until you delete them.
 
 ## What it never does
@@ -195,6 +199,7 @@ The runner has been tested with made-up agents only. These wait for the trial wi
 - **Sandboxes,** as above. It also isn't documented how Codex handles approvals for Hub's tools in a run like this.
 - **The end of a run at a limit.** Claude Code's documents describe [the event](https://code.claude.com/docs/en/agent-sdk/typescript#sdkratelimitevent) that says a limit was met, but not what the program does next. [Codex's](https://learn.chatgpt.com/docs/non-interactive-mode) name no event for it, so the runner goes by the words of the error. A new wording would count as a failed try.
 - **Sleep.** Waking after the time is up was tested with a clock that jumps, and not with a computer that slept.
+- **Commands that an agent starts apart from itself.** The runner ends an agent together with everything in its process group. A command that the agent puts in a group of its own goes on. We don't know yet whether Claude Code or Codex do that.
 - **Closing the window** was tested on Linux. On Windows the system ends the runner about 10 seconds later, so its agents get only 3 seconds to end by themselves. If that isn't enough, the next start clears up.
 - **Long quiet commands.** A test run of more than 15 minutes that prints nothing, or a long wait for a turn, may look like silence. Raise `silentMinutes` if that happens.
 - **Windows.** Name an `.exe`, or `node` and the program's script, since a `.cmd` file needs a shell. A session is ended there without time to finish. Agents are told to take turns only if you start the runner with Node 24 instead of Hub's own program.

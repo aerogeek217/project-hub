@@ -172,16 +172,22 @@ async function run(settings: Settings, given: { once?: boolean; forget?: boolean
   const outside: Outside = {
     ...clock,
     onAsk(ask) {
-      const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+      const windows = process.platform === "win32";
+      // Ctrl-\ on macOS and Linux, and Ctrl-Break on Windows.
+      const signals = ["SIGINT", "SIGTERM", "SIGHUP", windows ? "SIGBREAK" : "SIGQUIT"] as const;
       const hear = (name: NodeJS.Signals) => {
         // The window was closed. Windows then ends the runner itself after about 10 seconds.
         const closed = name === "SIGHUP";
-        if (closed && process.platform === "win32") runner.hurry(3000);
+        if (closed && windows) runner.hurry(3000);
         ask(closed);
       };
+      // Ctrl-Z would halt the runner alone, and its agents would go on past the time.
+      const goesOn = () => say("The runner can't be paused. To stop it, press Ctrl-C.");
       for (const name of signals) process.on(name, hear);
+      if (!windows) process.on("SIGTSTP", goesOn);
       return () => {
         for (const name of signals) process.off(name, hear);
+        process.off("SIGTSTP", goesOn);
       };
     },
     every(ms, look) {

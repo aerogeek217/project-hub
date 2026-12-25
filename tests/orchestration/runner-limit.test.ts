@@ -1,5 +1,15 @@
-import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { drive } from "../../apps/runner/drive";
 import type { Hub } from "../../apps/runner/hub";
@@ -13,6 +23,7 @@ import {
 } from "../../apps/runner/limit";
 import type { Deps } from "../../apps/runner/loop";
 import { endCommand, type System, system } from "../../apps/runner/processes";
+import type { State } from "../../apps/runner/state";
 import { worktrees } from "../../apps/runner/worktrees";
 import { pause, until, type World, world } from "./fixtures/runnerWorld";
 
@@ -260,15 +271,16 @@ test("time goes by the computer's clock, and setting it back gives no more of it
 });
 
 const slow = 30_000;
+const posix = process.platform !== "win32";
 /** Programs that never were, which only a test can end. */
 type StandIn = { end: () => void; stops: boolean[]; pid: number };
 const standIns: StandIn[] = [];
 const trial = (
   name: string,
   run: (w: World) => Promise<void>,
-  more?: Parameters<typeof world>[0],
+  more?: Parameters<typeof world>[0] & { here?: boolean },
 ) =>
-  test(
+  test.skipIf(more?.here === false)(
     name,
     async () => {
       const w = await world(more);
@@ -559,11 +571,11 @@ trial(
         over: new Promise((done) => {
           gone = () => done({ code: null });
         }),
-        stop: (force) => void stops.push(force),
+        stop: async (force) => void stops.push(force),
       }),
       startedAt: async () => 5000,
       findRun: async () => undefined,
-      stopTree: (_, force) => void stops.push(force),
+      stopTree: async (_, force) => void stops.push(force),
     };
     w.endsAt(w.now + hour);
     // Almost a minute of waiting in vain.
@@ -671,7 +683,7 @@ trial(
     expect(w.lines.at(-1)).toBe("It is stopping already. Another Ctrl-C ends the runs at once.");
     expect(second.outside.left).toBe(0);
     second.outside.ask();
-    expect(second.outside.left).toBe(1);
+    await until(() => second.outside.left === 1, "the end at once");
     await second.over;
   },
 );
@@ -728,6 +740,8 @@ trial("a pass that waits for Hub doesn't keep the runs going (B165)", async (w) 
 function madeUp() {
   const programs: StandIn[] = [];
   const there = new Set<number>();
+  /** What else the runner asked of the system, and whether that says anything about a process. */
+  const asks = { rests: [] as number[], mute: false };
   const change: Partial<System> = {
     start: () => {
       const pid = 4242 + programs.length;
@@ -743,13 +757,16 @@ function madeUp() {
       const one = { end, stops, pid };
       programs.push(one);
       standIns.push(one);
-      return { pid, over, stop: (force) => void stops.push(force) };
+      return { pid, over, stop: async (force) => void stops.push(force) };
     },
-    startedAt: async (pid) => (there.has(pid) ? 5000 : undefined),
-    findRun: async () => undefined,
-    stopTree: (pid, force) => void programs[pid - 4242]?.stops.push(force),
+    startedAt: async (pid) =>
+      asks.mute ? ("unknown" as const) : there.has(pid) ? 5000 : undefined,
+    findRun: async () => (asks.mute ? "unknown" : undefined),
+    endRest: (pid) => void asks.rests.push(pid),
+    hasRest: async () => false,
+    stopTree: async (pid, force) => void programs[pid - 4242]?.stops.push(force),
   };
-  return { programs, there, change };
+  return { programs, there, change, asks };
 }
 /** Leaves the state of a runner that was killed while these items were being worked on. */
 function crashed(w: World, ...left: { id: string; pid: number; began: number }[]) {
@@ -878,7 +895,7 @@ trial("with little time left, programs get less of it to end by themselves (B165
 
 trial("Ctrl-C while it ends what a crash left waits for that, and is right (B165)", async (w) => {
   const [slow, gone] = [w.add(), w.add()];
-  const { programs, there, change } = madeUp();
+  const { programs, there, change, asks } = madeUp();
   // One of the two goes on for a while, and the other had ended with the computer.
   change.start?.({} as never);
   const runs = crashed(w, { id: slow, pid: 4242, began: 5000 }, { id: gone, pid: 77, began: 1 });
@@ -886,17 +903,175 @@ trial("Ctrl-C while it ends what a crash left waits for that, and is right (B165
   await w.claims(runs[1] ?? "", gone);
   const { over, outside, runner } = start(w, {}, change);
   await until(() => programs[0]?.stops.length, "the first word to stop");
+  const began = w.now;
   outside.ask();
   await until(() => programs[0]?.stops.length === 2, "the end by force");
+  // The same 20 seconds as for any other, however seldom it looks.
+  expect(w.now - began).toBeGreaterThan(18_000);
+  expect(w.now - began).toBeLessThan(21_000);
   programs[0]?.end();
   await over;
+  // What it had started is ended with it. Of the other one that isn't certain.
+  expect(asks.rests).toEqual([4242]);
   expect(there.size).toBe(0);
   expect(runner.trouble).toBe(false);
   expect(runner.state).toMatchObject({ runs: [] });
   expect([w.item(slow).lease, w.item(gone).lease]).toEqual([null, null]);
   expect(w.lines.join("\n")).not.toMatch(/couldn't be ended|may still be claimed/);
-  expect(w.lines).toContain("Stopping.");
+  expect(w.lines).toContain(
+    "Stopping. An agent of an earlier runner gets up to 20 seconds to end.",
+  );
 });
+
+trial(
+  "when the system doesn't say whether an agent has ended, it isn't taken for gone (B165)",
+  async (w) => {
+    const [first, second] = [w.add(), w.add()];
+    const { programs, change, asks } = madeUp();
+    change.start?.({} as never);
+    const [run] = crashed(w, { id: first, pid: 4242, began: 5000 });
+    await w.claims(run ?? "", first);
+    const key = w.key(first);
+    const named = `${key}: its agent couldn't be ended and may still be working, so its claim stays. To end it yourself, type: ${endCommand(4242)}`;
+    /** Nothing was started beside it, and nothing of it was forgotten. */
+    const stays = ({ state }: { state: State }) => {
+      expect(programs).toHaveLength(1);
+      expect(state).toMatchObject({ runs: [{ run, pid: 4242 }], again: [] });
+      expect(w.item(first).lease).not.toBeNull();
+      expect(w.lines.join("\n")).not.toContain("put back in line");
+    };
+    // The answers stop while it is being ended, as when Ctrl-C ends the program that looks too.
+    const one = start(w, {}, change);
+    await until(() => programs[0]?.stops.length, "the first word to stop");
+    asks.mute = true;
+    one.outside.ask();
+    await one.over;
+    expect(w.lines.at(-1)).toBe(named);
+    expect(one.runner.trouble).toBe(true);
+    // Nobody could say that it was still that one, so it wasn't ended by force.
+    expect(programs[0]?.stops).toEqual([false]);
+    stays(one.runner);
+
+    // From the start of the next runner there is no answer, so it doesn't touch that process.
+    w.lines.length = 0;
+    const next = start(w, {}, change);
+    for (let i = 0; i < 3; i++) {
+      w.later(5 * minute);
+      await next.runner.pass();
+    }
+    const unseen = `${key}: this computer doesn't say whether its last agent has ended, so`;
+    expect(w.lines).toEqual([`${unseen} nothing starts on it. It was process 4242.`]);
+    next.outside.ask();
+    await next.over;
+    expect(w.lines.at(-1)).toBe(`${unseen} its claim stays. It was process 4242.`);
+    expect(next.runner.trouble).toBe(true);
+    expect(programs[0]?.stops).toEqual([false]);
+    stays(next.runner);
+
+    // Now the answers come and go. Once it is seen again it is ended by force, and only once.
+    asks.mute = false;
+    const last = start(w, {}, change);
+    await until(() => programs[0]?.stops.length === 2, "the first word to stop");
+    asks.mute = true;
+    await until(() => last.runner.due > w.now, "the first pass");
+    expect(programs[0]?.stops).toEqual([false, false]);
+    for (const mute of [false, false, true]) {
+      asks.mute = mute;
+      w.later(5 * minute);
+      await last.runner.pass();
+      expect(programs[0]?.stops).toEqual([false, false, true]);
+      stays(last.runner);
+    }
+    // It has ended, and the item is free.
+    asks.mute = false;
+    programs[0]?.end();
+    await until(() => programs.length > 1, "a start");
+    expect(last.runner.state.runs).toMatchObject([{ run, id: first }]);
+    expect(second).not.toBe(first);
+    last.outside.ask();
+    programs[1]?.end();
+    await last.over;
+  },
+  { settings: () => ({ atOnce: 1 }) },
+);
+
+trial(
+  "a second Ctrl-C ends an agent of a crash only while it is still that one (B165)",
+  async (w) => {
+    const id = w.add();
+    let began: number | "unknown" = 5000;
+    let told = () => {};
+    const stops: boolean[] = [];
+    const change: Partial<System> = {
+      startedAt: async () => began,
+      findRun: async () => undefined,
+      endRest: () => {},
+      hasRest: async () => false,
+      stopTree(_, force) {
+        stops.push(force);
+        // The system may need a moment for it, as on Windows.
+        return new Promise((done) => {
+          told = done;
+        });
+      },
+    };
+    for (const [now, kills] of [
+      [9_000_000, false],
+      ["unknown", false],
+      [5000, true],
+    ] as const) {
+      crashed(w, { id, pid: 4242, began: 5000 });
+      began = 5000;
+      stops.length = 0;
+      const { runner, over, outside } = start(w, {}, change);
+      await until(() => runner.due > w.now, "the first pass");
+      expect(stops).toEqual([false, true]);
+      began = now;
+      outside.ask();
+      outside.ask();
+      if (kills) {
+        await until(() => stops.length === 3);
+        expect(outside.left).toBe(0);
+        told();
+      }
+      await until(() => outside.left === 1, "the end at once");
+      expect(stops).toHaveLength(kills ? 3 : 2);
+      await over;
+    }
+  },
+);
+
+trial(
+  "what an ended agent may have left running is named before a new one starts there (B165)",
+  async (w) => {
+    const id = w.add();
+    const { programs, change, asks } = madeUp();
+    const asked: number[][] = [];
+    crashed(w, { id, pid: 77, began: 6000 });
+    const { over, outside } = start(
+      w,
+      { once: true },
+      {
+        ...change,
+        async hasRest(...about) {
+          asked.push(about);
+          return true;
+        },
+      },
+    );
+    await until(() => programs.length, "a start");
+    expect(asked).toEqual([[77, 6000]]);
+    expect(asks.rests).toEqual([]);
+    expect(w.lines).toEqual([
+      `${w.key(id)}: something its last agent started may still be running. To end it, type: ${endCommand(77)}`,
+      `${w.key(id)}: a worker was interrupted. It is put back in line.`,
+      `${w.key(id)}: started a worker (claude).`,
+    ]);
+    outside.ask();
+    programs[0]?.end();
+    await over;
+  },
+);
 
 trial(
   "what couldn't be ended counts as running, and its item is free once it is gone (B165)",
@@ -934,6 +1109,97 @@ trial(
     expect(runner.trouble).toBe(false);
   },
   { settings: () => ({ atOnce: 1 }) },
+);
+
+/** Puts a shell script in the place of a program of the system, which it can still call as `$real`. */
+async function instead(dir: string, name: string, lines: string, run: () => Promise<void>) {
+  const before = process.env.PATH ?? "";
+  const real = before.split(delimiter).find((folder) => existsSync(join(folder, name))) ?? "";
+  const bin = mkdtempSync(join(dir, "bin-"));
+  writeFileSync(join(bin, name), `#!/bin/sh\nreal='${join(real, name)}'\n${lines}\n`, {
+    mode: 0o755,
+  });
+  process.env.PATH = `${bin}${delimiter}${before}`;
+  try {
+    await run();
+  } finally {
+    process.env.PATH = before;
+  }
+}
+test.skipIf(!posix)(
+  "a look at a process that fails says so, and Ctrl-C in the terminal doesn't reach it (B165)",
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hub-runner-"));
+    const run = crypto.randomUUID();
+    // One that has ended for certain.
+    const { pid: gone = 0 } = spawnSync("true");
+    const looks = async () => [
+      await system.startedAt(process.pid),
+      await system.startedAt(gone),
+      await system.findRun(run),
+    ];
+    try {
+      const [here, ...none] = await looks();
+      expect(here).toBeTypeOf("number");
+      expect(none).toEqual([undefined, undefined]);
+      for (const broken of ["exit 1", "echo nonsense; exit 2", "kill -9 $$", "exec sleep 30"])
+        await instead(dir, "ps", broken, async () => {
+          expect(await looks(), broken).toEqual(["unknown", undefined, "unknown"]);
+        });
+      // A terminal sends its signals to the runner's group, and this is in one of its own.
+      const file = join(dir, "group");
+      await instead(
+        dir,
+        "ps",
+        `"$real" -o pid=,pgid= -p $$ > '${file}'; exec "$real" "$@"`,
+        async () => {
+          expect(await system.startedAt(process.pid)).toBe(here);
+        },
+      );
+      const [pid, group] = readFileSync(file, "utf8").trim().split(/\s+/);
+      expect(Number(pid)).toBeGreaterThan(1);
+      expect(group).toBe(pid);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  slow,
+);
+
+trial(
+  "Git that hangs holds up the end only for a moment, and a half made folder isn't used (B165)",
+  async (w) => {
+    const id = w.add();
+    const key = w.key(id);
+    const pidFile = join(w.dir, "git.pid");
+    const [run] = crashed(w, { id, pid: 77, began: 5000 });
+    await w.claims(run ?? "", id);
+    const hangs = `case "$*" in *"worktree add"*) echo $$ > '${pidFile}'; exec sleep 60;; esac\nexec "$real" "$@"`;
+    await instead(w.dir, "git", hangs, async () => {
+      const { over, runner } = start(w);
+      w.endsAt(w.now + hour);
+      await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim(), "Git");
+      const began = Date.now();
+      w.later(2 * hour);
+      runner.look();
+      await over;
+      expect(Date.now() - began).toBeLessThan(5000);
+      expect(await alive(Number(readFileSync(pidFile, "utf8")))).toBe(false);
+      expect(w.item(id).lease).toBeNull();
+      expect(w.reports.runs().filter((r) => r.state === "running")).toEqual([]);
+      expect(w.lines.at(-1)).toBe("The time is up. Stopping.");
+    });
+    // Git says itself which one it is still making, or was ended in.
+    const trees = worktrees(w.state);
+    const [project] = w.settings.projects;
+    if (!project) throw Error();
+    const path = await trees.work(project, key);
+    expect(await trees.work(project, key)).toBe(path);
+    const mark = join(w.repo, ".git", "worktrees", key, "locked");
+    writeFileSync(mark, "initializing");
+    await expect(trees.work(project, key)).rejects.toThrow(`${key} is only half made`);
+  },
+  { here: posix },
 );
 
 trial("a claim that ran out in Hub during the sleep still gets its note (B165)", async (w) => {

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
@@ -335,6 +335,99 @@ test.skipIf(!hasTerminal)(
       expect(runner.said.out).toMatch(/ended with an error[\s\S]*The time is up[\s\S]*Stopped\./);
     } finally {
       runner.child.kill("SIGKILL");
+      await w.close();
+    }
+  },
+  slow,
+);
+
+test.skipIf(process.platform === "win32")(
+  "after a crash nothing of the last agent goes on unseen beside the next one (B165)",
+  async () => {
+    const w = await world();
+    const started: ReturnType<typeof begin>[] = [];
+    const go = (flags?: string[]) => {
+      const one = begin(w, flags);
+      started.push(one);
+      return one;
+    };
+    const runs = async (pid: number) => typeof (await system.startedAt(pid)) === "number";
+    try {
+      const id = w.add();
+      const key = w.key(id);
+      // Each agent starts a program that doesn't end when it is asked to.
+      w.everyone({ child: true });
+      const crash = async (runner: ReturnType<typeof begin>, before?: number) => {
+        const agent = await until(() => {
+          const one = w.reports.runs()[0] && w.shown(w.reports.runs()[0]?.run ?? "");
+          return one && one.pid !== before && one;
+        }, "an agent");
+        await w.agents(1);
+        const file = join(w.plans, `${agent.run}.child`);
+        const child = await until(() => existsSync(file) && Number(readFileSync(file, "utf8")));
+        // Its number is written down by now.
+        const state = join(w.state, "runner.json");
+        await until(() => JSON.parse(readFileSync(state, "utf8")).runs[0]?.began, "its start");
+        runner.child.kill("SIGKILL");
+        await runner.over;
+        rmSync(file);
+        return { agent, child };
+      };
+      const first = await crash(go());
+      expect(await runs(first.child)).toBe(true);
+      // The agent is still there, so what it started is known to be the runner's.
+      const second = go();
+      const last = await crash(second, first.agent.pid);
+      expect(await runs(first.agent.pid)).toBe(false);
+      expect(await runs(first.child)).toBe(false);
+      expect(second.said.out).not.toContain("may still be running");
+      // This time the agent has ended before the next start, and only a number is left to go by.
+      process.kill(last.agent.pid, "SIGKILL");
+      w.everyone({});
+      const third = go(["--for", "1h"]);
+      await until(() => third.said.out.includes("started a worker"), "the next agent");
+      const end = endCommand(last.agent.pid);
+      expect(third.said.out).toMatch(/something its last agent started[\s\S]*put back in line/);
+      expect(third.said.out).toContain(
+        `${key}: something its last agent started may still be running. To end it, type: ${end}\n`,
+      );
+      expect(await runs(last.child)).toBe(true);
+      expect(spawnSync("sh", ["-c", end]).status).toBe(0);
+      await until(async () => !(await runs(last.child)), "the end of it");
+      third.child.kill("SIGTERM");
+      expect(await third.over).toBe(0);
+    } finally {
+      for (const { child } of started) child.kill("SIGKILL");
+      await w.close();
+    }
+  },
+  slow,
+);
+
+test.skipIf(!hasTerminal)(
+  "Ctrl-Z in a real terminal doesn't halt it, and Ctrl-\\ ends it like Ctrl-C (B165)",
+  async () => {
+    const w = await world();
+    // Only a shell with jobs, as in a terminal window, halts a program at Ctrl-Z.
+    const shell = [...terminal, "bash", "--norc", "-ic", '"$@"; echo "left with $?"', "bash"];
+    const id = w.add();
+    const runner = begin(w, ["--for", "3h"], {}, [], shell);
+    const { said, child } = runner;
+    try {
+      const [agent] = await w.agents(1);
+      if (!agent) throw Error(said.err);
+      expect(await w.claims(agent.run, id)).toMatchObject({ ok: true });
+      await until(() => said.out.includes("started a worker"), "its words");
+      child.stdin.write("\x1a");
+      await until(() => said.out.includes("The runner can't be paused. To stop it, press Ctrl-C."));
+      expect(await system.startedAt(agent.pid)).toBeDefined();
+      child.stdin.write("\x1c");
+      await until(() => said.out.includes("left with"), "the end");
+      expect(said.out).toMatch(/releasing their claims[\s\S]*Stopped\.[\s\S]*left with 0/);
+      expect(await system.startedAt(agent.pid)).toBeUndefined();
+      expect(w.item(id).lease).toBeNull();
+    } finally {
+      child.kill("SIGKILL");
       await w.close();
     }
   },

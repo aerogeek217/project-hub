@@ -36,8 +36,7 @@ export async function drive(
       return;
     }
     // Said twice: the next start takes up what this leaves.
-    runner.kill();
-    leave();
+    void runner.kill().finally(leave);
   });
   let unwatch = () => {};
   let failed = true;
