@@ -1619,6 +1619,7 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
             });
           if (cmd.action === "move") {
             const target = places.find((p) => p.location.id === cmd.id);
+            await new Promise((done) => setTimeout(done, 1500));
             if (
               !target ||
               cmd.expectedRevision !== 2 ||
@@ -1668,6 +1669,9 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await expect(d).toContainText("E:\\Projects\\Desk Lamp");
   await d.screenshot({ path: "test-results/move.png" });
   await click("Review move");
+  // The browser would let a third Escape close it, however often it's told to stay (B168).
+  for (let n = 0; n < 4; n++) await page.keyboard.press("Escape");
+  await page.mouse.click(6, 500);
   await expect(d).toContainText("Project folder moved");
   await click("Done");
   await expect(page.locator(".location-row")).toContainText("E:\\Projects\\Desk Lamp");

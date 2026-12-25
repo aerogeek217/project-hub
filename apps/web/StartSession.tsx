@@ -356,6 +356,7 @@ function PickWork({
       {shown && (
         <div
           className="session-found"
+          data-open-list
           id={`${id}-list`}
           ref={list}
           role="listbox"

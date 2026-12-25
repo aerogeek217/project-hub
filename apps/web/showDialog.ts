@@ -1,5 +1,5 @@
 /** A list or a small menu that is open in a dialog, and that Escape and a click elsewhere close. */
-const lists = "select:open,:popover-open:not([role=tooltip])";
+const lists = "select:open,input:open,:popover-open:not([role=tooltip]),[data-open-list]";
 const guarded = new WeakSet<HTMLDialogElement>();
 
 /**
@@ -16,8 +16,14 @@ function guard(dialog: HTMLDialogElement) {
   on("mousedown", (event) => {
     if ((event as MouseEvent).detail > 1) held = true;
   });
+  // It holds for this press only. The browser closes the dialog right after it is let go.
+  for (const type of ["pointerup", "pointercancel"])
+    on(type, () =>
+      setTimeout(() => {
+        held = false;
+      }),
+    );
   on("keydown", (event) => {
-    held = false;
     // The browser closes these by itself. The app would take the key as meant for the dialog.
     if (
       (event as KeyboardEvent).key === "Escape" &&

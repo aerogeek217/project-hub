@@ -178,3 +178,38 @@ test("the width lasts until Hub closes where nothing can be stored (B167)", asyn
   expect(await wide(page)).toBe(480);
   hub.close();
 });
+
+test("no row of the list moves when a panel that was made wider opens (B167, W21)", async ({
+  page,
+}) => {
+  test.slow();
+  const hub = await openHub(page, opening);
+  await goTo(page, "Issues");
+  await issuesView(page, "List");
+  await choose(page, "Radio");
+  await newTask(page);
+  await issue(page).getByLabel("Title", { exact: true }).fill("Wire the jack");
+  await issue(page).getByRole("button", { name: "Save", exact: true }).click();
+  const row = view(page).getByRole("row", { name: /Wire the jack/ });
+  const at = async () => Math.round((await row.boundingBox())?.y ?? 0);
+  for (const width of [1280, 1500, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const kept of [undefined, 540, 700, 1400]) {
+      await page.evaluate(
+        (panel) => localStorage.setItem("hub.widths.v1", JSON.stringify(panel ? { panel } : {})),
+        kept,
+      );
+      await page.reload();
+      await goTo(page, "Issues");
+      await issuesView(page, "List");
+      await expect(row).toBeVisible();
+      const before = await at();
+      await row.getByRole("button").first().click();
+      await expect(issue(page)).toBeVisible();
+      expect([width, kept, await at()]).toEqual([width, kept, before]);
+      await page.keyboard.press("Escape");
+      await expect(issue(page)).toHaveCount(0);
+    }
+  }
+  hub.close();
+});

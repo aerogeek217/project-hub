@@ -44,6 +44,11 @@ function show(side: Side, width: number | undefined) {
   else root().style.removeProperty(`--${side}`);
 }
 
+/** Both from the start, so that a page leaves room for a panel that isn't open yet. */
+export const showWidths = () => {
+  for (const side of ["list", "panel"] as const) show(side, kept()[side]);
+};
+
 export function Divider({ side, label }: { side: Side; label: string }) {
   const line = useRef<HTMLHRElement>(null);
   const [width, setWidth] = useState(0);

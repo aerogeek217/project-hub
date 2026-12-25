@@ -265,6 +265,14 @@ export function MoveDialog({
       active = false;
     };
   }, []);
+  useEffect(() => {
+    if (!busy) return;
+    // Before the browser hears it: pressed again and again, it would close this while the folder
+    // moves. The button that was pressed is switched off, so the focus isn't in here any more.
+    const stay = (e: KeyboardEvent) => e.key === "Escape" && e.preventDefault();
+    document.addEventListener("keydown", stay, true);
+    return () => document.removeEventListener("keydown", stay, true);
+  }, [busy]);
   const source = project.locations.find((l) => l.id === sourceId);
   const options = data?.places.filter((p) => source && !alreadyThere(source.path, p)) ?? [];
   const target = targetId
@@ -299,10 +307,6 @@ export function MoveDialog({
       aria-label="Move project folder"
       onCancel={(e) => {
         if (busy) e.preventDefault();
-      }}
-      onKeyDown={(e) => {
-        // Before the browser hears it: pressed again, it would close it while the folder moves.
-        if (busy && e.key === "Escape") e.preventDefault();
       }}
       onClose={(e) => {
         e.stopPropagation();
