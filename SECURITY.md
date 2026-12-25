@@ -48,6 +48,7 @@ Hub has no implicit shell, runs no command it discovers, controls no machine and
 - Run `pnpm audit` on the full graph, development dependencies included, since the desktop bundle is compiled from them. Recheck with `pnpm audit --audit-level high`.
 - tar and minimatch are pinned to patched versions for the build chain. Retest the Windows installer when you change these overrides, and remove them once upstream has safe versions.
 - One moderate advisory is open, in an old glob that electron-builder brings ([GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)). Ignore rules can fail in a path with braces. So build in a path without braces, keep the explicit list of files from dist, and never rely on ignore patterns to protect a secret. The app itself doesn't contain it. Upgrade before a public release. Forcing glob 14 on its users risks breaking the archive.
+- **The spelling dictionary** (B90) comes unchanged from Electron's own release, checked against its published checksum, with its terms beside it in `apps/desktop/dictionaries`. A test holds its checksum. Hub gives the spelling checker no address to fetch another from. `node tests/start.mjs` starts the built app with a new profile and fails if it asks the network for anything.
 
 ## Manual covers
 
@@ -706,7 +707,7 @@ An idea is something the product could do, or a product that could be made. It i
 **What can still go wrong with ideas**
 
 - **The title of a free idea goes along as it is,** also when an agent wrote it. It reads as the owner's until somebody opens the item.
-- **When the owner makes a project of an idea, its notes come from the conversation,** and so in part from what agents wrote. They are recorded as the owner's, who sees the text first and can change it.
+- **When the owner makes a project of an idea, its text comes from the conversation,** and so in part from agents. What the owner didn't write stands in a quote with every line marked, below the name of the agent, or below a line that nobody recorded who wrote it. The project takes the title as it is. Inside Hub's own words, a title that the owner didn't write stands in quotation marks that nothing in it can close, and a sentence with one names the agent too, or says that nobody recorded who wrote it. The history has all of it as the owner's, who sees it first and can change it.
 - **An agent with full access can still make a project itself** and write the same things in it. The history then has that agent's name on it.
 - **Parking a piece of work can make a requirement look finished,** when it was the last open piece. Only the owner can do that, and the sorting never touches work with a link.
 - **Hub can still take a plan for an idea when it sorts Later,** when the owner wrote down its words and nothing else ever happened to it, or when somebody wrote of it only by its title. **Accept** makes it planned work again, in Later where it was, or in the lane that the owner has chosen since. A lane that an agent chose doesn't count. An idea taken for a plan stays in Later, and **Make it an idea** in its panel puts that right.

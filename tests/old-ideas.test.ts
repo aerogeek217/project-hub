@@ -1,9 +1,11 @@
 import { expect, test } from "vitest";
 import type { Project, WorkResult } from "../packages/contracts";
+import type { PlanningEntry } from "../packages/contracts/planning";
 import { defaults } from "../packages/contracts/preferences";
 import type { WorkInput } from "../packages/contracts/work";
 import { become } from "../packages/core/becomes";
 import type { Choice } from "../packages/core/choice";
+import { ideaList } from "../packages/core/ideas";
 import { ideasIn, ideasNow, placesOfIdeas } from "../packages/core/ideasColumn";
 import { inboxCount, inboxRows, inboxView } from "../packages/core/inboxPage";
 import { newestOf } from "../packages/core/issuesPage";
@@ -209,4 +211,34 @@ test("the Inbox has one row for them all, which nothing counts (B153, W22)", asy
   const only = view([d.p.id]).groups[0]?.rows[0];
   expect(only).toMatchObject({ id: all?.id, title: oldTitle(2), projectId: d.p.id });
   expect(view([d.other.p.id]).groups).toEqual([]);
+});
+
+test("a few thousand ideas take no longer than there is to read of them (B91)", () => {
+  const count = 400;
+  let reads = 0;
+  const at = new Date(now.getTime() - 60 * 86_400_000).toISOString();
+  const by = { actor: "Owner" } as const;
+  const entry = (requestId: string, action: PlanningEntry["action"]) => ({
+    ...{ requestId, expected: 0, at, by },
+    get action() {
+      reads++;
+      return action;
+    },
+  });
+  const ids = Array.from({ length: count }, () => crypto.randomUUID() as string);
+  const text = { text: "On batteries", source: "" };
+  const entries: PlanningEntry[] = [
+    ...ids.map((id, n) =>
+      entry(id, { type: "idea", title: `Idea ${n}`, category: "General", prompt: "", text: "So" }),
+    ),
+    ...ids.map((ideaId) =>
+      entry(crypto.randomUUID(), { type: "turn", ideaId, kind: "Note", ...text }),
+    ),
+    ...ids.slice(0, 100).map((ideaId) => entry(crypto.randomUUID(), { type: "drop", ideaId })),
+  ];
+  const { ideas } = ideasOf({ projects: [], entries, needs: [], triage: [] });
+  expect(oldIdeas(ideas, { entries, now: now.getTime() })).toHaveLength(count - 100);
+  expect(ideaList([], entries).ended).toHaveLength(100);
+  // Not once for every idea, which is hundreds of times each.
+  expect(reads / entries.length).toBeLessThan(50);
 });

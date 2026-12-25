@@ -133,6 +133,7 @@ export async function sendPlan(
       return JSON.stringify(mine.action) === JSON.stringify(action)
         ? { ok: true, entries: now, entry: mine }
         : { ok: false, entries: now, text: changedWords, was: mine };
+    if (reason === "storage" && why) return { ok: false, entries: now ?? entries, text: why };
     if (!now || reason === "storage")
       return { ok: false, entries: now ?? entries, text: unsureWords, unsure: true };
     const since = now.slice(entries.length);

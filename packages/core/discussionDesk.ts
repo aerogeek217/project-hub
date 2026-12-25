@@ -12,7 +12,7 @@ import { type Notice, namesIn, notices, readerKey } from "./discussionInbox";
 import { type DiscussionShelf, dealtWith, readable } from "./discussionReading";
 import { DiscussionError, reopeningsIn, voiceName, whoFrom } from "./discussions";
 import type { Thread } from "./discussionTools";
-import { Conflict, clip } from "./index";
+import { Conflict, clip, storageWhy } from "./index";
 import { spotOf } from "./issueTalk";
 import { agentName } from "./requests";
 import { WorkError } from "./work";
@@ -100,7 +100,8 @@ export function discussionDesk(store: DiscussionStore) {
       if (e instanceof DiscussionError) return { ok: false, reason: e.reason };
       // A follow-up the rules for work refuse: nothing was written.
       if (e instanceof WorkError) return { ok: false, reason: "invalid" };
-      return { ok: false, reason: e instanceof Conflict ? "conflict" : "storage" };
+      if (e instanceof Conflict) return { ok: false, reason: "conflict" };
+      return { ok: false, reason: "storage", ...storageWhy(e) };
     }
   };
 }

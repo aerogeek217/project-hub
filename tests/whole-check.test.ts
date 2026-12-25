@@ -127,7 +127,7 @@ test("one row covers every piece of a requirement, named for it (B62)", () => {
       "PS-R1",
       "Stay in tune",
       "Builder and Third",
-      "3 pieces: Trim the oscillator, Warm-up test, Log the drift",
+      "3 pieces: “Trim the oscillator”, “Warm-up test” and “Log the drift”",
     ],
     ["verify", `${b.state.p.id}:${own}`, "PS-4", "Label the box", "Builder", "Ready"],
   ]);

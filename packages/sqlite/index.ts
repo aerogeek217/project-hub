@@ -14,7 +14,7 @@ import { type PlanningEntry, planningCommand, planningEntry } from "../contracts
 import { defaults, preferences, upgradePreferences } from "../contracts/preferences";
 import type { Image } from "../contracts/requests";
 import { workCommand } from "../contracts/work";
-import { applyChange, by, Conflict } from "../core";
+import { applyChange, by, Conflict, DiskFull } from "../core";
 import { imported, recordRemote } from "../core/discovery";
 import { applyDiscussion } from "../core/discussions";
 import { sortLater, texts } from "../core/ideas";
@@ -52,8 +52,12 @@ function transaction<T>(db: DatabaseSync, run: () => T) {
     result = run();
     db.exec("COMMIT");
   } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
+    // SQLite has taken some of it back already, as on a full disk, and refuses to do that twice.
+    if (db.isTransaction) db.exec("ROLLBACK");
+    // 13 is its own number for a disk without room.
+    throw (error as { errcode?: number } | undefined)?.errcode === 13
+      ? new DiskFull({ cause: error })
+      : error;
   }
   // A request that was sent again writes nothing, so nobody hears of it.
   if (written(db) !== before) listeners.get(db)?.();

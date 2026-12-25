@@ -103,7 +103,7 @@ const day = (at: string) =>
 const unheard = "Hub couldn't confirm that this was saved. Try again.";
 /** Why a write was refused, in the page's words. */
 function refusal({ reason, why }: { reason: keyof typeof messages; why?: string }) {
-  if (reason === "storage") return unheard;
+  if (reason === "storage") return why ?? unheard;
   const conflict = "The project changed just now, so nothing was saved. Try again.";
   return refusedWords(why ?? "") || (reason === "conflict" ? conflict : messages[reason]);
 }

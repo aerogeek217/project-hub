@@ -45,7 +45,7 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 | `portfolio.commits(input)` | What Git has of finished work. Takes a projectId, and an `item` for one issue. Returns `rows` with what is missing or can't be told, how many issues were `looked` at and how many `more` were left out, `at`, when the folders were read, and the `remote` with when this computer last `heard` from it. `none` says that no Git folder is linked, `alone` that there is no remote, and `why` that nothing could be read. It answers from what was read in the last 30 seconds, or longer ago if reading takes long, and `again` reads anew, at most every five. No request or reply has a path (ADR 0081, B164) |
 | `portfolio.githubKeys(input)` | `list` gives the accounts with a key, its state and end, and whether this computer can seal one. `save` asks, then takes a fine-grained key from the clipboard and clears that. `remove` asks, and ends the permissions that used it. `stopped` says why nothing was done: `cancelled`, `nokey`, `older`, `unsealed` or `unsaved`. No request or reply has a key |
 | `portfolio.links(input)` | `status` and `open` (`on`: true or false) give whether the owner wants links from a chat to open here, and `state`: `listening`, `off`, `taken` (another program has the port) or `elsewhere` (this copy of Hub never listens, and `open` is refused). When a link opens, the app fires `portfolio:link` on the page with the key as its detail |
-| `portfolio.holding(on, close?)` | Whether an answer waits to be saved. Then the app holds the window when it is closed and fires `portfolio:closing`, so that the page saves it first. With `close` it has, and the app closes the window |
+| `portfolio.holding(what, close?)` | What the page would lose without its window: `saving` while an answer is on its way, `typed` while a message or a new project of an idea isn't saved, and `asks` while it asks the owner about that, which shows the window. The app holds a close for `saving`, and for `typed` when Hub ends with it. It then fires `portfolio:closing`, whose `detail` says whether Hub ends. The page saves what waits at once, and asks about what is typed. When the owner quits a second time while something is still being saved, it fires that once more, and the page takes it as their answer. After that, `close` is `true` when the window can go and `false` when Hub stays open |
 
 **A save** replaces all fields. To edit, give the id, the current expectedRevision and a new requestId.
 
@@ -98,7 +98,7 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 | `forbidden` | Not the caller's to do, by the rules in SECURITY |
 | `limited` | Too many requests, proposals, requirements, links, or reports of one agent |
 | `busy` | Too many calls that can take minutes are open for this access |
-| `storage` | It wasn't saved |
+| `storage` | Nobody knows whether it was saved, unless `why` says that it wasn't, as on a full disk |
 
 `forbidden` and `limited` carry `why` in plain words, and the others where the reason alone doesn't say what to do.
 

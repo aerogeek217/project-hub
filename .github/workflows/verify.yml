@@ -43,6 +43,6 @@ jobs:
       # Packaging and installer checks run in release.yml, on demand (ADR 0042).
       - name: Smoke test the desktop app
         if: runner.os != 'Linux'
-        run: node -e "const r=require('node:child_process').spawnSync(require('electron'),['.','--smoke'],{stdio:'inherit',timeout:90000});process.exit(r.status??1)"
+        run: node tests/start.mjs
         env:
           TMPDIR: ${{ runner.os == 'macOS' && runner.temp || '' }}

@@ -22,6 +22,7 @@ import {
   keptWords,
   NotTaken,
   notTakenWords,
+  overWords,
   plainCategory,
   type ReportDesk,
   ReportForm,
@@ -446,12 +447,11 @@ export function ReportDialog({
         </div>
         <div className="levels-foot">
           <p role="status">
-            {long > 0
-              ? `That's ${long.toLocaleString("en-US")} ${long === 1 ? "character" : "characters"} more than Hub can keep. Shorten it to save it.`
-              : busy === "pictures"
+            {overWords(long) ??
+              (busy === "pictures"
                 ? "Nothing is sent until every picture is read. Remove one to go on without it."
                 : form.paused &&
-                  `You changed something, so nothing is sent yet. Press ${saveLabel[kind]} when you're ready.`}
+                  `You changed something, so nothing is sent yet. Press ${saveLabel[kind]} when you're ready.`)}
           </p>
           {failed && (
             <div className="report-failed">

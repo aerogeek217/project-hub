@@ -31,6 +31,7 @@ import {
   change,
   closingEvent,
   coverKey,
+  held,
   type Result,
   type WorkResult,
 } from "../../packages/contracts";
@@ -95,6 +96,7 @@ import { projectsDesk, saveReply } from "./projects";
 import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
 import { rulesHere } from "./rules";
+import { bringDictionary, checkSpelling } from "./spelling";
 import { workflowStore } from "./workflow";
 
 const smoke = process.argv.includes("--smoke");
@@ -113,6 +115,10 @@ if ("error" in chosen) {
   app.setPath("userData", folder);
   app.setPath("sessionData", folder);
 }
+// Electron looks for the dictionary as soon as there is a session, so it is there before that (B90).
+const ownSpelling = process.platform !== "darwin";
+const canSpell =
+  ownSpelling && !("error" in chosen) && bringDictionary(__dirname, app.getPath("sessionData"));
 // The home folder that holds `Project Hub`: a smoke run gets one of its own (B61).
 const ownHome = app.getPath("home");
 const home = hubHome(ownHome, smoke);
@@ -159,6 +165,11 @@ app
       setInterval(schedule, 3600000).unref();
     }
     app.once("will-quit", () => store.close());
+    let spells = false;
+    session.defaultSession.on("spellcheck-dictionary-initialized", () => {
+      spells = true;
+    });
+    if (ownSpelling) checkSpelling(session.defaultSession, canSpell);
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>
       callback(false),
     );
@@ -212,53 +223,14 @@ app
         }, 50);
       retry(40);
     });
-    // An answer that still waits holds the window (B60). Main holds it, not the page: Chromium
-    // gives a page about a second to object to closing and then closes it, so a busy page
-    // would lose the answer. The page saves it and then asks for the close again. It doesn't
-    // close the window itself, which would destroy it without a word to main (B118). A second
-    // close goes through, so a page or a write that never comes back can't trap the owner,
-    // unless it comes within a second of the first, as a double click does.
-    let holding = false;
-    let asked = 0;
-    /** The page was asked to save, and closes when it has. */
-    let closing = false;
-    win.on("close", (event) => {
-      if (event.defaultPrevented || !holding) return;
-      event.preventDefault();
-      if (asked) {
-        if (Date.now() - asked <= 1000) return;
-        // What it still saves goes on when the window is only hidden.
-        closing = false;
-        if (!stay.leave()) win.destroy();
-        return;
-      }
-      asked = Date.now();
-      closing = true;
-      win.webContents.send(closingEvent);
-    });
-    win.webContents.on("render-process-gone", () => {
-      holding = false;
-      asked = 0;
-      closing = false;
-    });
-    ipcMain.handle("portfolio:holding", (event, ...args) => {
-      authorize(event);
-      const [holds, close, ...more] = args;
-      if (typeof holds !== "boolean" || ![undefined, true].includes(close) || more.length)
-        throw Error("Invalid request");
-      holding = holds;
-      if (!holding) asked = 0;
-      if (!close || !closing) return;
-      closing = false;
-      win.close();
-    });
-    // Closing the window may leave Hub open, if the owner chose that (B118). It hears of a close
-    // after the two above, and nothing changes while the setting is off.
+    // What the page has yet to save holds the window (B60), and closing it may leave Hub open, if
+    // the owner chose that (B118). It hears of a close after the one above.
     let windowSeen = (_seen: boolean) => {};
     const stay = background({
       win,
       app,
       stayOpen: () => workflow.settings().stayOpen,
+      ask: (ends) => win.webContents.send(closingEvent, ends),
       // The smoke test on Linux may have no desktop to put an icon on.
       tray: (menu) => (smoke && process.platform === "linux" ? () => {} : hubTray(title, menu)),
       seen: (visible) => windowSeen(visible),
@@ -268,6 +240,17 @@ app
         const body = `Hub is still open, so your agents stay connected. You can quit it from the ${where}.`;
         new Notification({ title, body }).show();
       },
+    });
+    win.webContents.on("render-process-gone", () =>
+      stay.hold({ saving: false, typed: false, asks: false }, false),
+    );
+    ipcMain.handle("portfolio:holding", (event, ...args) => {
+      authorize(event);
+      const [what, close, ...more] = args;
+      const said = held.safeParse(what);
+      if (!said.success || ![undefined, true, false].includes(close) || more.length)
+        throw Error("Invalid request");
+      stay.hold(said.data, close);
     });
     // A link in a chat comes to Hub's own address on this computer and opens one issue here (B128,
     // ADR 0066). Only the copy the owner uses every day listens: no preview, test or smoke run.
@@ -1042,6 +1025,11 @@ app
         return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
+      // The dictionary Hub brings along is read, so nothing is fetched for it (B90).
+      for (let i = 0; ownSpelling && !spells; i++) {
+        if (i === 100) throw Error("Spelling smoke failed: no dictionary");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
       // Discussions (PH-12): written over their own channel, once for each request, as the owner.
       const discussed = await win.webContents.executeJavaScript(
         `(async()=>{const p=(await window.portfolio.list()).projects[0]

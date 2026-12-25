@@ -248,7 +248,7 @@ test("NOW.md lists questions and checks, and decisions by their answer (B60)", a
     const now = pages().get("NOW.md") ?? "";
     const waits = now.split("## Waiting on the owner")[1]?.split("\n## ")[0]?.trim().split("\n");
     expect(waits).toEqual([
-      "- Decide: **PS-2** Mono or stereo? · Pocket Synth · from Builder — Blocks Wire jack",
+      "- Decide: **PS-2** Mono or stereo? · Pocket Synth · from Builder — Blocks “Wire jack”",
       "- Verify: **PS-1** Filter sweep · Pocket Synth · from Builder — Sweep is smooth",
     ]);
     // Held work says what it waits for, and with whom it is.

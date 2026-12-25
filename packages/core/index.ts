@@ -66,6 +66,18 @@ export class Conflict extends Error {
     super("Conflict");
   }
 }
+/** The disk had no room for a write, so none of it is there. What it says is for the owner too. */
+export class DiskFull extends Error {
+  constructor(options?: ErrorOptions) {
+    super(
+      "The disk is full, so nothing was saved. Try again once there's more room on it.",
+      options,
+    );
+  }
+}
+/** Goes with the reason `storage`, which alone says that nobody knows whether something was saved. */
+export const storageWhy = (error: unknown) =>
+  error instanceof DiskFull ? { why: error.message } : {};
 /** History attribution: the named agent, or the owner (B47). */
 export function by(agent?: string, session?: string) {
   return agent

@@ -10,7 +10,7 @@ import { dayOf } from "./dates";
 import { itemKeys } from "./keys";
 import { plannedWork } from "./next";
 import { listed } from "./requests";
-import { agentTasks, perProject } from "./tiers";
+import { agentTasks, perProject, waitsInTriage } from "./tiers";
 import { nextUpOrder, orderKept, workspace } from "./work";
 
 /**
@@ -24,6 +24,9 @@ export const groomWords = {
   one: "Pass either place, to move the item in the backlog, or change, to set one field.",
   unplanned:
     "Only planned work that nobody has started is in the backlog, and nothing in an epic whose turn hasn't come is.",
+  idea: "This is an idea, so it has no place in the backlog until it becomes an issue. If you know why it should, add that with comment.",
+  triage:
+    "This is still in triage, so it has no place in the backlog yet. inspect says what you can do about it.",
   beside:
     "The item you named to place it by isn't in the backlog any more. Read next again and name another.",
   lane: "Only an epic has a lane. Set the priority of this, or the lane of the epic it's in.",
@@ -122,7 +125,12 @@ export function groomed(
     return at < 0 ? priorities.length : at;
   };
   const shown = plannedWork(p, rank).map((i) => i.id);
-  if (!shown.includes(item.id)) throw new GroomRefused(groomWords.unplanned);
+  if (!shown.includes(item.id)) {
+    const { idea, triage, unplanned } = groomWords;
+    throw new GroomRefused(
+      waitsInTriage(item) ? triage : item.suggestion === "parked" ? idea : unplanned,
+    );
+  }
   const others = shown.filter((id) => id !== item.id);
   const beside = place === "top" ? undefined : "before" in place ? place.before : place.after;
   if (beside === item.id) throw new GroomRefused(groomWords.itself);

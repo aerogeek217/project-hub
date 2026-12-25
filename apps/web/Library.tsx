@@ -1,6 +1,7 @@
-import type { Instructions } from "../../packages/contracts/planning";
+import { evidenceMost, type Instructions, messageMost } from "../../packages/contracts/planning";
 import type { Definition } from "../../packages/core/planning";
 import { shortVersion } from "../../packages/core/savedWorkflows";
+import { LongLine, LongText } from "./LongText";
 
 /** The steps of a workflow or a skill, to write. */
 const blank = () => ({ instruction: "", gate: false, evidence: "" });
@@ -39,36 +40,30 @@ export function Steps({
           onChange={(e) => change({ ...value, title: e.target.value })}
         />
       </label>
-      <label>
-        What it's for
-        <textarea
-          required
-          maxLength={4000}
-          value={value.purpose}
-          onChange={(e) => change({ ...value, purpose: e.target.value })}
-        />
-      </label>
+      <LongText
+        label="What it's for"
+        required
+        most={messageMost}
+        value={value.purpose}
+        onChange={(e) => change({ ...value, purpose: e.target.value })}
+      />
       {steps.map((step, index) => (
         <fieldset className="plan-step" key={index}>
           <legend>Step {index + 1}</legend>
-          <label>
-            What to do in step {index + 1}
-            <textarea
-              required
-              maxLength={4000}
-              value={step.instruction}
-              onChange={(e) => update(index, { instruction: e.target.value })}
-            />
-          </label>
-          <label>
-            What shows that step {index + 1} is done
-            <input
-              required
-              maxLength={1000}
-              value={step.evidence}
-              onChange={(e) => update(index, { evidence: e.target.value })}
-            />
-          </label>
+          <LongText
+            label={`What to do in step ${index + 1}`}
+            required
+            most={messageMost}
+            value={step.instruction}
+            onChange={(e) => update(index, { instruction: e.target.value })}
+          />
+          <LongLine
+            label={`What shows that step ${index + 1} is done`}
+            required
+            most={evidenceMost}
+            value={step.evidence}
+            onChange={(e) => update(index, { evidence: e.target.value })}
+          />
           {kind === "Workflow" && (
             <label>
               Skill for step {index + 1}

@@ -94,7 +94,7 @@ And, from building it:
 - **The mark goes with the write that files the work.** A second write could fail and leave the work unmarked without a sign.
 - **An answer to an agent goes by its name,** because its grant may have been renewed by then.
 - **Open questions always show,** also on finished work, or they would never be answered and would use up the limits. A check on held work stays in the Inbox wherever no other page shows the hold, so no hold hides a check.
-- **Electron main holds a closing window** while an answer waits. The page alone can't: Chromium gives it about a second, and an answer was lost that way. A second close goes through, so a stuck page can't trap the owner.
+- **Electron main holds a closing window** while an answer waits. The page alone can't: Chromium gives it about a second, and an answer was lost that way. A second close goes through, or a third when Hub had asked about unsent words, so a stuck page can't trap the owner.
 - **A form is saved on the revision it opened with,** or it would undo an answer given meanwhile.
 - **A Fail always files a bug, and a Pass takes no note.** What the owner wants to add to a Pass is a follow-up.
 

@@ -34,8 +34,10 @@ const api: Portfolio = {
   rules: (input) => ipcRenderer.invoke("portfolio:rules", input),
   holding: (...said) => ipcRenderer.invoke("portfolio:holding", ...said),
 };
-// Main asks once, with nothing in it, when a closing window has an answer to save (B60).
-ipcRenderer.on("portfolio:closing", () => window.dispatchEvent(new Event("portfolio:closing")));
+// Main asks once when a closing window has something to save, and says whether Hub ends (B60, B91).
+ipcRenderer.on("portfolio:closing", (_event, ends: unknown) =>
+  window.dispatchEvent(new CustomEvent("portfolio:closing", { detail: ends === true })),
+);
 // Something was saved. The page reads what: nothing of it comes along (B141).
 ipcRenderer.on("portfolio:changed", () => window.dispatchEvent(new Event("portfolio:changed")));
 // A link in a chat names an issue, and main passes on its key and nothing else (B128).

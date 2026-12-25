@@ -147,7 +147,8 @@ export class Sends {
       this.take(newest ?? (project.revision > this.latest.revision ? project : this.latest));
       return { ok: true, project: this.latest, requestId };
     }
-    if (result.reason !== "storage") return refused(result);
+    // With a reason it is known that nothing was saved.
+    if (result.reason !== "storage" || result.why) return refused(result);
     // Nobody answered twice, but what is there now can say it: a new record goes by the ID of its
     // write, and a form has nothing left to write. One tried before may have had another text.
     const made = (p: Project) =>

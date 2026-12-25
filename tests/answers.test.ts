@@ -3,6 +3,7 @@ import { demoProjects, samples } from "../apps/web/fixtures";
 import { type Project, project, type WorkResult } from "../packages/contracts";
 import { inert } from "../packages/contracts/requests";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { DiskFull, storageWhy } from "../packages/core";
 import {
   type AnswerInput,
   answerAbout,
@@ -61,6 +62,7 @@ class Desk {
   next: ("lost" | "dropped" | "hang" | WorkResult)[] = [];
   offline = false;
   left: string[] = [];
+  stayed: string[] = [];
   changes = 0;
   written = new Map<string, Project>();
   /** How agents' writes are judged. */
@@ -92,6 +94,9 @@ class Desk {
       },
       leave: (how) => {
         this.left.push(how);
+      },
+      stay: (how) => {
+        this.stayed.push(how);
       },
     });
   }
@@ -537,6 +542,14 @@ test("an answer that never arrived is not sent again on its own (B60)", async ()
       "Hub can't tell whether your answer was saved. It's still here, so try again.",
     );
   }
+  // On a full disk it is known that nothing was saved (B91).
+  d.look();
+  d.next = [{ ok: false, reason: "storage", ...storageWhy(new DiskFull()) }];
+  d.choose(ask);
+  await vi.advanceTimersByTimeAsync(undoMs * 3);
+  expect(d.words(ask)?.text).toBe(
+    "The disk is full, so nothing was saved. Try again once there's more room on it. Your answer is still here.",
+  );
   d.outbox.retry(ask);
   await settle();
   expect([d.verdicts(ask), d.state(ask)]).toEqual([1, "saved"]);
@@ -1039,6 +1052,8 @@ test("a refusal while the window closes keeps it open and says why (B60)", async
   expect(d.outbox.leaving("close")).toBe(true);
   await settle();
   expect([d.left, d.state(ask), d.verdicts(ask)]).toEqual([[], "refused", 0]);
+  // Main hears that it stays, so that the next close asks again about what is typed (B91).
+  expect(d.stayed).toEqual(["close"]);
   expect(d.words(ask)?.text).toContain(
     "Your answer wasn't saved, because too much is waiting for you in this project already. Answer some of the rest first.",
   );
@@ -1297,7 +1312,7 @@ test("the demo shows a question that stops work and a check, both sample data (B
     ["verify", "Label the function row"],
   ]);
   expect(ownerRows(projects, at).map((r) => [r.line, r.requester])).toEqual([
-    ["Blocks Map the rotary encoder", "Builder"],
+    ["Blocks “Map the rotary encoder”", "Builder"],
     [expect.any(String), "Builder"],
   ]);
   expect(rows.every((r) => r.since !== null && r.since < at.getTime())).toBe(true);

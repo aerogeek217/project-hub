@@ -31,7 +31,11 @@ export const refusals: Partial<Record<string, string>> & { storage: string } = {
 };
 /** Why this write was refused, in the owner's words. Hub names only what is wrong in their own text. */
 export const refusalWords = (reason: string, why?: string) =>
-  (reason === "invalid" ? why : undefined) ?? refusals[reason] ?? refusals.storage;
+  (reason === "invalid" || reason === "storage" ? why : undefined) ??
+  refusals[reason] ??
+  refusals.storage;
+/** Whether nobody knows if it was saved. */
+export const isUnsure = ({ why }: Refused) => why === refusals.storage;
 /** What came while the owner was writing a reply, which waits until they have read it (B141). */
 export const moreWords = (names: string[], button = "Reply") =>
   names.length
@@ -60,7 +64,8 @@ const show = (name: string, by: 1 | -1) => {
   else shown.delete(name);
 };
 const hearers = new Set<() => void>();
-const hear = (tell: () => void) => {
+/** Tells when any of it has changed. */
+export const hear = (tell: () => void) => {
   hearers.add(tell);
   return () => void hearers.delete(tell);
 };
@@ -168,13 +173,15 @@ function fill(form: HTMLFormElement, fields: Fields) {
       field.value = value;
   }
 }
-/** What was typed or chosen since these fields were sent. Text that goes on from there keeps the rest. */
+/** What was typed since this was sent. Text that goes on from there keeps the rest. */
+export const typedOn = (now: string, sent: string) =>
+  now === sent ? "" : sent && now.startsWith(sent) ? now.slice(sent.length).trimStart() : now;
+/** What was typed or chosen since these fields were sent. */
 function since(now: Fields, sent: Fields): Fields {
   const was = new Map(sent);
   return now.flatMap(([name, value]): Fields => {
     const had = was.get(name);
-    if (value === had) return [];
-    return [[name, had && value.startsWith(had) ? value.slice(had.length).trimStart() : value]];
+    return value === had ? [] : [[name, typedOn(value, had ?? "")]];
   });
 }
 /** Keeps what is typed in a form with a write of its own, until `forget` is called for its name. */

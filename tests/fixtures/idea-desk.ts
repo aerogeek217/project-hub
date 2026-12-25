@@ -5,7 +5,7 @@ import type {
   PlanningResult,
   Writer,
 } from "../../packages/contracts/planning";
-import { applyChange, Conflict } from "../../packages/core";
+import { applyChange, Conflict, DiskFull, storageWhy } from "../../packages/core";
 import { sortLater } from "../../packages/core/ideas";
 import { isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
 import { FormDesk } from "./form-desk";
@@ -14,6 +14,8 @@ type Write = { requestId: string; expected: number; action: Action };
 /** The same desk with a journal of ideas that belong to no project (B65), by the store's rules. */
 export class IdeaDesk extends FormDesk {
   entries: PlanningEntry[] = [];
+  /** The disk has no room, so nothing is written to the journal. */
+  full = false;
   private minute = 0;
   constructor(private readonly day: Date) {
     super(day);
@@ -24,6 +26,7 @@ export class IdeaDesk extends FormDesk {
   }
   /** What the window's channel for the journal answers. */
   async journal(cmd: Write, by: Writer = { actor: "Owner" }): Promise<PlanningResult> {
+    if (this.full) return { ok: false, reason: "storage", ...storageWhy(new DiskFull()) };
     try {
       const had = replayPlan(this.entries, cmd);
       if (had) return { ok: true, entry: had };

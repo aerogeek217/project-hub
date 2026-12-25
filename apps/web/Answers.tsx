@@ -28,22 +28,15 @@ import { type ToldLine, toldWith } from "../../packages/core/report";
 import { TriageDrafts } from "../../packages/core/triagePage";
 import { aboutWhole } from "../../packages/core/wholeAnswer";
 import { demo, loadDiscussionsWaiting, submitWork } from "./catalog";
+import { hear } from "./DiscussionForm";
+import { endWords, type Typed, typedIdeas } from "./ideaTyping";
 import { Said } from "./Said";
 import { Config } from "./Settings";
+import { SureDialog } from "./SureDialog";
 import type { After } from "./Triage";
 
 /** How long a saved line stays, unless the owner is on it. */
 const savedMs = 8000;
-
-/**
- * Closes the window once nothing in it waits. On the desktop main does that, because a page that
- * closes itself takes the window with it, also when the owner wants Hub to stay open (B118).
- */
-function closeWindow() {
-  const desktop = window.portfolio;
-  if (desktop?.holding) void desktop.holding(false, true);
-  else window.close();
-}
 
 /** What the app does for the answers: its catalog, its pages and starting afresh. */
 export type AnswersApp = {
@@ -86,6 +79,10 @@ export const aboutOf = (check: Check): About =>
   check.requirements.length ? aboutWhole(check) : { request: check.requests[0]?.id ?? "" };
 export type AnswersApi = {
   list: readonly Entry[];
+  /** What the owner typed and would lose, once Hub asks before it ends (B91). */
+  asks: readonly Typed[] | undefined;
+  /** What the owner said to that. */
+  close: (sure: boolean) => void;
   /** An answer's line, in the owner's words. */
   words: (e: Entry) => ReturnType<typeof answerWords>;
   notices: readonly Notice[];
@@ -172,19 +169,57 @@ export function useAnswers(app: AnswersApp): AnswersApi {
           for (const e of outbox.list())
             if (e.state === "saved") drafts.drop([e.request, ...(e.with ?? [])]);
           for (const tell of listeners.current) tell();
-          hold(outbox.busy);
+          hold();
         },
-        leave: (how) => (how === "close" ? closeWindow() : latest.current.restart()),
+        leave: (how) => {
+          if (how === "reload") latest.current.restart();
+          // Not while Hub asks, which goes on once the owner has said so.
+          else if (!asking.current) leave();
+        },
+        // Hub stays open and says why, so there is nothing to ask any more.
+        stay: () => answered(false),
       }),
   );
-  // Said before anything else can happen, so main knows by the time the owner closes the window.
-  const held = useRef<boolean>(undefined);
-  const hold = useCallback((on: boolean) => {
-    if (held.current === on) return;
-    held.current = on;
-    void window.portfolio?.holding?.(on);
-  }, []);
-  useEffect(() => hold(outbox.busy), [hold, outbox]);
+  const [asks, ask] = useState<readonly Typed[]>();
+  const asking = useRef(false);
+  const held = useRef("");
+  /**
+   * Tells main what would be lost, before anything else can happen, so it knows by the time the
+   * owner closes the window. `close` ends a close it told of. Main closes the window then, because
+   * a page that closes itself takes the window with it, also when Hub should stay open (B118).
+   */
+  const hold = useCallback(
+    (close?: boolean) => {
+      const what = { saving: outbox.busy, typed: typedIdeas().length > 0, asks: asking.current };
+      const said = JSON.stringify(what);
+      if (close === undefined && held.current === said) return;
+      held.current = said;
+      const desktop = window.portfolio;
+      if (desktop?.holding) void desktop.holding(what, close);
+      else if (close) window.close();
+    },
+    [outbox],
+  );
+  useEffect(() => {
+    // Whatever the page before this one was asked, this one stays.
+    hold(false);
+    return hear(hold);
+  }, [hold]);
+  const leave = useCallback(() => {
+    if (!outbox.busy) return hold(true);
+    hold();
+    outbox.leaving("close");
+  }, [outbox, hold]);
+  /** What came of the question before Hub ends. */
+  const answered = useCallback(
+    (sure: boolean) => {
+      ask(undefined);
+      asking.current = false;
+      if (sure) leave();
+      else hold(false);
+    },
+    [leave, hold],
+  );
   const subscribe = useCallback((tell: () => void) => {
     listeners.current.add(tell);
     return () => void listeners.current.delete(tell);
@@ -193,10 +228,19 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   const [notices, setNotices] = useState<readonly Notice[]>([]);
   const [told, setTold] = useState<readonly Told[]>([]);
   useEffect(() => {
-    // Closing the desktop window: main holds it while something is being saved, and asks here.
-    function close() {
-      if (outbox.busy) outbox.leaving("close");
-      else closeWindow();
+    // Closing the desktop window: main holds it while something would be lost, and tells this.
+    // What is typed stays in a window that is only hidden, so then nothing is asked.
+    function close(event: Event) {
+      // Told once more while Hub asks: the owner has quit again, which is an answer.
+      if (asking.current) return answered(true);
+      const typed = (event as CustomEvent<boolean>).detail ? typedIdeas() : [];
+      if (!typed.length) return leave();
+      asking.current = true;
+      // Main shows the window for it.
+      hold();
+      ask(typed);
+      // An answer that waits doesn't wait for theirs.
+      outbox.leaving("close");
     }
     // So the page unloading while that goes on is a reload, on the desktop.
     function before(e: BeforeUnloadEvent) {
@@ -221,10 +265,12 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       window.removeEventListener("beforeunload", before);
       window.removeEventListener("pagehide", gone);
     };
-  }, [outbox]);
+  }, [outbox, leave, hold, answered]);
   return useMemo(
     () => ({
       list,
+      asks,
+      close: answered,
       words: (e) => answerWords(e, latest.current.project(e.projectId), latest.current.names()),
       notices,
       tell: (notice) => setNotices((all) => [...all, { ...notice, id: crypto.randomUUID() }]),
@@ -257,7 +303,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       open: (projectId, target) => latest.current.open(projectId, target),
       show: (p) => latest.current.saved(p),
     }),
-    [list, notices, told, outbox, drafts, triage],
+    [list, asks, notices, told, outbox, drafts, triage, answered],
   );
 }
 
@@ -437,7 +483,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       </div>
     );
   };
-  const { notices, hush, told, unsay } = answers;
+  const { notices, hush, told, unsay, asks } = answers;
   const refused = list.filter((e) => e.state === "refused");
   const rest = list.filter((e) => e.state !== "refused");
   // Empty, it is no place on the page, only a region that waits for something to say.
@@ -447,6 +493,9 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       : { role: "presentation" };
   return (
     <aside className="answers" ref={box} {...place}>
+      {asks && (
+        <SureDialog {...endWords(asks)} yes="Close Hub" no="Keep Hub open" answer={answers.close} />
+      )}
       {refused.length + notices.length > 0 && (
         <div role="alert">
           {refused.map(line)}
