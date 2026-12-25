@@ -7,7 +7,8 @@ import { dice } from "./long-log";
 
 /*
  * A made-up project whose issues have descriptions and notes as long as agents write them (B171):
- * what they read in `inspect` was 57 percent notes and 25 percent description before.
+ * of an `inspect` 64 percent were notes before, and 22 percent the description. In real use it was 57
+ * and 25.
  */
 
 // biome-ignore lint/suspicious/noExplicitAny: replies are read as an agent reads them

@@ -710,9 +710,12 @@ function stood(p: Project, entries: readonly Entry[], revision: number): Project
   // What is kept for each project goes by its ID and revision.
   return { ...p, id: "", revision: --small, history };
 }
-/** A whole project as somebody read it at a revision (B171). */
-export const asRead = (p: Project, revision: number) =>
-  revision === p.revision ? p : stood(p, p.history, revision);
+/** A whole project as somebody read it at a revision, with the key it had then (B171). */
+export function asRead(p: Project, revision: number): Project {
+  if (revision === p.revision) return p;
+  const { key } = p.history[revision - 1]?.after ?? p;
+  return { ...stood(p, p.history, revision), key };
+}
 /**
  * A project with only what one thing went through until a revision, and with what counted at that
  * time. It is for reading that thing as it stood then, and nothing else in it can be asked for.

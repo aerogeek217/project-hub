@@ -64,7 +64,7 @@ import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
 import { author, brief, Conflict, DiskFull, glimpse, list } from "./index";
 import { onlyNamed } from "./issueTalk";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { gave, knownFrom, newIn } from "./known";
+import { gave, lastLook, newIn } from "./known";
 import { heldByEpic } from "./later";
 import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
 import { narrowed, onePage, shortRow, type Wanted } from "./listing";
@@ -1628,24 +1628,37 @@ function answerTo(
         };
       };
       // What the caller has from its last look isn't said again, if it asks for that (B171).
-      const from = knownFrom(client, p, id, since);
-      const past = from === undefined ? undefined : asRead(p, from);
+      const last = lastLook(client, p, id, since);
+      const past = last && asRead(p, last.from);
       const was = past && workspace(past).items.get(id);
-      if (before === undefined && db.heardBack !== null) gave(client, p, id);
+      const said = talked(p, (about) => about.talk(id));
+      const talk = "talk" in said ? JSON.stringify(said.talk) : undefined;
+      if (before === undefined && db.heardBack !== null) gave(client, p, id, talk);
       const { parts, leftOut } = was
         ? newIn(longParts(p, item), longParts(past, was))
         : { parts: longParts(p, item), leftOut: [] };
       const { description, requests: asks = [], ...long } = parts;
-      // The latest ten.
-      const asked = asks.slice(-10);
+      // The latest ten, or all that are new.
+      const asked = was ? asks : asks.slice(-10);
       // Its notes, four at a time, newest last (B51). Only the newest is there at length.
+      // Once the owner took one back that the caller has read, they all come again.
+      const lost = p.history.some(
+        ({ revision, undone }) =>
+          !!last &&
+          revision <= last.from &&
+          !!undone &&
+          undone.by > last.from &&
+          "item" in undone.work &&
+          undone.work.item.id === id &&
+          !!undone.work.note,
+      );
+      const from = was && !lost ? last.from : 0;
       const fits = noted.filter(
-        ({ revision }) => revision < (before ?? Infinity) && revision > (from ?? 0),
+        ({ revision }) => revision < (before ?? Infinity) && revision > from,
       );
       const page = fits.slice(-4);
       const activity = page.map((e) => noteRow(e, e === noted.at(-1) ? brief : glimpse));
-      if (from !== undefined && noted.some(({ revision }) => revision <= from))
-        leftOut.push("activity");
+      if (noted.some(({ revision }) => revision <= from)) leftOut.push("activity");
       // The bugs that failed checks filed under it and that are still open (B60).
       const bugs = [...items.values()]
         .filter((i) => i.found && i.parent === id && i.stage !== "Done" && !setAside(i))
@@ -1657,12 +1670,10 @@ function answerTo(
       const sent = sentBack(p, id);
       const failed = unmetAt(p, sent?.entry.revision ?? 0);
       const reason = { ...("unmet" in failed ? { unmet: failed.unmet } : {}), note: sent?.note };
-      // Once somebody has claimed it, whoever has the work corrects it by that (B171).
+      // It stays after somebody claimed the work or moved it, since it is corrected by that (B171).
       const corrects = !back && sent;
-      const said = talked(p, (about) =>
-        past && about.silent(id, past) ? { silent: true } : about.talk(id),
-      );
-      if ("silent" in said) leftOut.push("talk");
+      const heard = !!talk && last?.talk === talk;
+      if (heard) leftOut.push("talk");
       // How much the owner checks here, and what that means for this agent (B63).
       const standard = standards();
       const caller = {
@@ -1683,7 +1694,7 @@ function answerTo(
         id,
         key: keyOf(p, id),
         title: item.title,
-        ...(was ? { since: from, leftOut } : {}),
+        ...(was ? { since: last.from, leftOut } : {}),
         ...(description === undefined ? {} : { description }),
         stage: item.stage,
         ...placing(p, item, numbers),
@@ -1716,7 +1727,7 @@ function answerTo(
         ...(bugs.length ? { bugs } : {}),
         ...(unchecked ? { unchecked } : {}),
         ...sessionNow(p),
-        ...("silent" in said ? {} : said),
+        ...(heard ? {} : said),
         activity,
         earlier: fits.length > page.length ? (page[0]?.revision ?? null) : null,
       };

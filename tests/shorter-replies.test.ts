@@ -1,7 +1,8 @@
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { release, runnerClient, toolsLevel } from "../packages/contracts/clients";
 import { discussionDesk } from "../packages/core/discussionDesk";
-import { gave, knownFrom } from "../packages/core/known";
+import { reportPictures } from "../packages/core/images";
+import { gave, lastLook } from "../packages/core/known";
 import { requirements } from "../packages/core/requirements";
 import { workspace } from "../packages/core/work";
 import { dice } from "./fixtures/long-log";
@@ -12,8 +13,36 @@ import { dayOfReading, harbour, type Reply } from "./fixtures/long-notes";
  */
 
 const uuid = () => crypto.randomUUID();
-/** What a reply has however often one asks. `takenBack` is said once. */
-const lasting = ({ requestId: _, leftOut: _l, since: _s, takenBack: _t, ...reply }: Reply) => reply;
+afterEach(() => {
+  vi.useRealTimers();
+});
+/** The owner writes in the messages of a project. */
+const writer =
+  (h: Awaited<ReturnType<typeof harbour>>) =>
+  (action: object, discussion: string | null = null) => {
+    const requestId = uuid();
+    const command = { projectId: h.projectId, requestId, discussion, action };
+    const reply = discussionDesk(h.store)({ type: "write", command } as never) as Reply;
+    if (!reply.ok) throw Error(JSON.stringify(reply));
+    return requestId;
+  };
+const asking = (item: string, body: string) => ({
+  ...{ type: "start", kind: "question", subject: "Pump", body, to: null, audience: "project" },
+  item,
+});
+/** The owner gives a project another key. */
+function rekey(h: Awaited<ReturnType<typeof harbour>>, key: string) {
+  const { id, revision, title, brief } = h.get();
+  h.store.save({
+    ...{ version: 2, id, requestId: uuid(), expectedRevision: revision },
+    fields: { title, key, brief },
+  } as never);
+}
+/** What a reply has whoever asks and however often. `takenBack` is said once, and `levelSays` goes by session. */
+function lasting({ requestId: _, leftOut: _l, since: _s, takenBack: _t, ...reply }: Reply): Reply {
+  const { levelSays: _says, ...rest } = reply;
+  return rest;
+}
 const named = (row: Reply) => row.id ?? row.key;
 
 /** What an agent knows of an item after a reply, by the words of the tool's description. */
@@ -72,7 +101,6 @@ test("whatever happens between two looks, what is new makes the first one whole 
     const h = await harbour({ issues: 3 });
     const roll = dice(seed);
     const pick = <T>(from: readonly T[]) => from[Math.floor(roll() * from.length)] as T;
-    const talk = discussionDesk(h.store);
     const items = () => workspace(h.get()).items;
     const open = (id: string, kind: string) =>
       (dispatched(id).requests as Reply[] | undefined)?.find(
@@ -89,13 +117,7 @@ test("whatever happens between two looks, what is new makes the first one whole 
     };
     const needs: string[] = [];
     const topics: string[] = [];
-    const wrote = (action: object, discussion: string | null = null) => {
-      const requestId = uuid();
-      const command = { projectId: h.projectId, requestId, discussion, action };
-      const reply = talk({ type: "write", command } as never) as Reply;
-      if (!reply.ok) throw Error(JSON.stringify(reply));
-      return requestId;
-    };
+    const wrote = writer(h);
     const acts: Record<string, (id: string) => unknown> = {
       edit: (id) => h.owner({ type: "edit", id, fields: fields(id, { description: h.text(200) }) }),
       retitle: (id) => h.owner({ type: "edit", id, fields: fields(id, { title: h.text(30) }) }),
@@ -135,9 +157,8 @@ test("whatever happens between two looks, what is new makes the first one whole 
         h.owner({ type: "return", id, note: h.note(), request: open(id, "verify") }),
       close: (id) => h.owner({ type: "close", id, note: h.text(90), request: open(id, "verify") }),
       undo: () => {
-        const answers = h
-          .get()
-          .history.filter((e) => ["answer", "return", "close"].includes(e.work?.type ?? ""));
+        const kinds = ["answer", "return", "close", "comment"];
+        const answers = h.get().history.filter((e) => kinds.includes(e.work?.type ?? ""));
         return h.owner({ type: "undo", event: answers.at(-1)?.revision });
       },
       need: () =>
@@ -174,20 +195,19 @@ test("whatever happens between two looks, what is new makes the first one whole 
           note: h.text(60),
         });
       },
-      topic: (id) =>
-        topics.push(
-          wrote({
-            ...{ type: "start", kind: "question", subject: h.text(40), body: h.text(150) },
-            ...{ to: null, audience: "project", item: id },
-          }),
-        ),
+      topic: (id) => topics.push(wrote(asking(id, h.text(150)))),
       reply: () => wrote({ type: "reply", to: null, body: h.text(120) }, pick(topics)),
       move: (id) => wrote({ type: "move", item: pick([id, null]) }, pick(topics)),
       hold: (id) => h.owner({ type: "hold", id, reason: h.text(60) }),
       unhold: (id) => h.owner({ type: "unhold", id, note: h.text(60) }),
+      rekey: () => rekey(h, pick(["HB", "PIER", "QUAY"])),
+      // Somebody sets the clock of the computer.
+      clock: () => vi.setSystemTime(Date.now() + pick([-5000, -200, 200, 5000])),
     };
     const known = new Map<string, { reply: Reply; revision: number }>();
     const names = Object.keys(acts);
+    const seen = new Map<string, Set<number>>();
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
     for (const name of names) done.set(name, done.get(name) ?? 0);
     try {
       for (let step = 0; step < 160; step++) {
@@ -205,7 +225,7 @@ test("whatever happens between two looks, what is new makes the first one whole 
         const how = roll();
         const since = how < 0.75 ? had?.revision : how < 0.9 ? h.get().revision : undefined;
         const reply = await h.ask("inspect", { id, ...(since ? { since } : {}) });
-        const whole = await h.ask("inspect", { id });
+        const whole = await h.ask("inspect", { id }, { session: "s2" });
         expect(reply.ok, JSON.stringify(reply)).toBe(true);
         expect("since" in reply).toBe(!!had && since !== undefined);
         const { activity, earlier, ...now } = learned(had?.reply, reply);
@@ -218,26 +238,30 @@ test("whatever happens between two looks, what is new makes the first one whole 
             is[list] = byName(is[list]);
           }
         expect(now).toEqual(is);
-        const from = reply.since ?? 0;
+        // With the notes it knows it has the last four, and none that the owner took back.
+        const knows = reply.leftOut?.includes("activity");
+        const from = knows ? reply.since : 0;
         expect(activity).toEqual(all.filter((n: Reply) => n.revision > from));
-        expect(reply.leftOut?.includes("activity") ?? false).toBe(
-          !!reply.since && h.get().history.some((e) => e.revision <= from && noted(e, id)),
-        );
+        const notes = [
+          ...(knows ? (seen.get(id) ?? []) : []),
+          ...activity.map((n: Reply) => n.revision),
+        ];
+        expect(notes).toEqual(expect.arrayContaining(all.map((n: Reply) => n.revision)));
+        expect(notes.filter((at) => h.get().history[at - 1]?.undone)).toEqual([]);
+        seen.set(id, new Set(notes));
         if (earlier !== null) expect(earlier).toBeGreaterThan(from);
         if (reply.leftOut) shorter += JSON.stringify(whole).length - JSON.stringify(reply).length;
         known.set(id, { reply: { ...lasting(reply), ...now }, revision: reply.revision });
       }
     } finally {
       h.close();
+      vi.useRealTimers();
     }
   }
   // Every kind of change happened, and most replies were much shorter for it.
   expect([...done].filter(([, n]) => n < 3)).toEqual([]);
   expect(shorter).toBeGreaterThan(100_000);
 }, 60_000);
-function noted(e: Reply, id: string) {
-  return e.work?.item?.id === id && !!e.work.note;
-}
 
 test("a returned item gives the whole reason, however old it is, until it is handed in again (B171)", async () => {
   const h = await harbour({ issues: 1 });
@@ -328,20 +352,20 @@ test("what was read in another catalog counts for nothing, nor what the runner l
     const p = h.get();
     const last = p.history.length - 1;
     gave("g/s", p, id);
-    expect(knownFrom("g/s", p, id, p.revision)).toBe(p.revision);
-    expect(knownFrom("g/s", p, id, 3)).toBe(3);
+    expect(lastLook("g/s", p, id, p.revision)?.from).toBe(p.revision);
+    expect(lastLook("g/s", p, id, 3)).toEqual({ from: 3 });
     for (const [who, of] of [
       ["g/t", id],
       ["g/s", "other"],
     ] as const)
-      expect(knownFrom(who, p, of, p.revision)).toBeUndefined();
+      expect(lastLook(who, p, of, p.revision)).toBeUndefined();
     // An older backup: other work was written since, up to the same revision.
     const history = p.history.map((e, n) =>
       n === last ? { ...e, at: "2020-01-01T00:00:00Z" } : e,
     );
-    expect(knownFrom("g/s", { ...p, history }, id, p.revision)).toBeUndefined();
+    expect(lastLook("g/s", { ...p, history }, id, p.revision)).toBeUndefined();
     const less = { ...p, revision: last, history: p.history.slice(0, last) };
-    expect(knownFrom("g/s", less, id, last)).toBeUndefined();
+    expect(lastLook("g/s", less, id, last)).toBeUndefined();
 
     // The runner looks under the session of the agent it will start, which hasn't read it.
     const seen = await h.ask("inspect", { id }, { client: runnerClient });
@@ -413,6 +437,109 @@ test("a note that is cut says how long it is, and one more call reads it whole (
     const whole = (await h.ask("project", {}, old)).project.history;
     expect(whole[at - 1].work.note.length).toBeLessThanOrEqual(200);
     expect(whole[dropped - 1].work.note).toBe(why);
+  } finally {
+    h.close();
+  }
+});
+
+test("an answer in the messages is never taken for known, whatever the clock says (B171)", async () => {
+  const h = await harbour({ issues: 1 });
+  const id = h.ids[0] as string;
+  const wrote = writer(h);
+  try {
+    const topic = wrote(asking(id, "May I drop the table?"));
+    h.owner({ type: "comment", id, note: "Go on" });
+    // Hub couldn't read the messages the first time, so the agent has none.
+    const { discussions } = h.store;
+    h.store.discussions = () => {
+      throw Error("busy");
+    };
+    const failed = await h.ask("inspect", { id });
+    expect(failed).toHaveProperty("talkFailed");
+    h.store.discussions = discussions;
+    h.owner({ type: "comment", id, note: "Go on" });
+    const first = await h.ask("inspect", { id, since: failed.revision });
+    expect(first.talk.count).toBe(1);
+    expect((await h.ask("inspect", { id, since: first.revision })).leftOut).toContain("talk");
+    // The clock was fast, and is set right.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 3_600_000 });
+    wrote({ type: "resolve", text: "No. Stop the pump first.", rationale: "Wet", seen: 1 }, topic);
+    h.owner({ type: "comment", id, note: "Later" });
+    const told = await h.ask("inspect", { id, since: first.revision });
+    expect(told.leftOut).not.toContain("talk");
+    expect(JSON.stringify(told.talk)).toContain("Stop the pump first.");
+    // A helper in the same session has read the answer. Its main agent, which has not, says so.
+    h.owner({ type: "comment", id, note: "Later still" });
+    await h.ask("inspect", { id });
+    expect(await h.ask("inspect", { id, since: first.revision })).toHaveProperty("talk");
+  } finally {
+    h.close();
+  }
+});
+
+test("a new key, a question among many, and a note taken back all come again (B171)", async () => {
+  const h = await harbour({ issues: 3 });
+  try {
+    // Pictures are in a folder named after the key.
+    const shown = uuid();
+    const images = reportPictures(h.get(), shown, [{ type: "png", digest: "a".repeat(64) }]);
+    const fields = { kind: "Issue", title: "Hum", description: "It hums" };
+    const expectedRevision = h.get().revision;
+    h.store.work(
+      {
+        ...{ projectId: h.projectId, requestId: shown, expectedRevision },
+        action: { type: "create", suggest: true, origin: "report", fields },
+      } as never,
+      "owner",
+      undefined,
+      undefined,
+      images as never,
+    );
+    const before = await h.ask("inspect", { id: shown });
+    expect(before.images[0]).not.toHaveProperty("folder");
+    rekey(h, "PIER");
+    const after = await h.ask("inspect", { id: shown, since: before.revision });
+    expect(after.images).toMatchObject([{ folder: "HB" }]);
+    expect(after).toHaveProperty("imagesNote");
+
+    // More than ten questions are new or answered since the last look.
+    const id = h.ids[2] as string;
+    const question = (n: number) =>
+      h.agent("Builder", "decide", {
+        ...{ id, question: `Question ${n}`, default: "Wait" },
+        options: [{ title: "Yes" }, { title: "No" }],
+      });
+    const answer = (n: number, note: string) => {
+      const asked = h.agent("Looker", "inspect", { id }, false).requests as Reply[];
+      const request = asked.find((r) => r.question === `Question ${n}`)?.id;
+      return h.owner({
+        ...{ type: "answer", id, request, outcome: "answered", choice: 1, note },
+        decision: { id: uuid() },
+      });
+    };
+    question(0);
+    question(1);
+    const { revision } = await h.ask("inspect", { id });
+    answer(1, "No, never");
+    for (let n = 2; n < 13; n++) {
+      question(n);
+      answer(n, "Fine");
+    }
+    const { requests, leftOut } = await h.ask("inspect", { id, since: revision });
+    expect(requests).toHaveLength(12);
+    expect(requests).toContainEqual(expect.objectContaining({ question: "Question 1" }));
+    expect(leftOut).toContain("requests");
+
+    // The owner takes back a note that the agent has read.
+    h.owner({ type: "comment", id, note: "Delete the old one as well" });
+    const at = h.get().revision;
+    const read = await h.ask("inspect", { id });
+    expect(read.activity.at(-1).revision).toBe(at);
+    h.owner({ type: "undo", event: at });
+    const again = await h.ask("inspect", { id, since: read.revision });
+    expect(again.leftOut).not.toContain("activity");
+    expect(again.activity).toHaveLength(4);
+    expect(again.activity.some((n: Reply) => n.revision === at)).toBe(false);
   } finally {
     h.close();
   }

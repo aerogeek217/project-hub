@@ -38,32 +38,40 @@ export function newIn<T extends object>(now: T, then: { readonly [K in keyof T]?
   return { parts: Object.fromEntries(parts) as Partial<T>, leftOut };
 }
 
-/**
- * The revision each session was last given an item at, and when that was written, since another
- * catalog can have the same revision. This process keeps them, so after a start of Hub an agent
- * gets everything once.
- */
-const given = new Map<string, { revision: number; at: string | undefined }>();
-const givenMost = 5000;
+/** An item as Hub last gave it to a session: from when it is, and the talk as it was then. */
+type Look = { revision: number; at: string | undefined; talk: string | undefined };
+/** This process keeps them, so after a start of Hub an agent gets everything once. */
+const looks = new Map<string, Look>();
+const looksKept = 2000;
 const place = (client: string, projectId: string, id: string) => `${client} ${projectId} ${id}`;
-export function gave(client: string, p: Project, id: string) {
+/** Keeps what a session was given. `talk` is undefined when there was none or Hub couldn't read it. */
+export function gave(client: string, p: Project, id: string, talk?: string) {
   const key = place(client, p.id, id);
-  given.delete(key);
-  given.set(key, { revision: p.revision, at: p.history.at(-1)?.at });
-  for (const old of given.keys()) {
-    if (given.size <= givenMost) break;
-    given.delete(old);
+  const last = looks.get(key);
+  // Two looks at one revision can differ in the talk alone, and nobody can say which one they mean.
+  const either = last?.revision === p.revision && last.talk !== talk;
+  looks.delete(key);
+  looks.set(key, {
+    revision: p.revision,
+    at: p.history.at(-1)?.at,
+    talk: either ? undefined : talk,
+  });
+  for (const old of looks.keys()) {
+    if (looks.size <= looksKept) break;
+    looks.delete(old);
   }
 }
 /**
- * From where on an item is new to a session that says it knows it at a revision. Never later than
- * Hub gave it to that session, or a revision from another reply would hide what came in between.
+ * What a session has of an item when it says it knows it at a revision: from where on the item is
+ * new to it, and the talk it was given. Never later than Hub gave it to that session, or a revision
+ * from another reply would hide what came in between. Another catalog can have the same revision,
+ * but not from the same time.
  */
-export function knownFrom(client: string, p: Project, id: string, since: number | undefined) {
-  const last = given.get(place(client, p.id, id));
-  return since === undefined || !last || p.history[last.revision - 1]?.at !== last.at
-    ? undefined
-    : Math.min(since, last.revision);
+export function lastLook(client: string, p: Project, id: string, since: number | undefined) {
+  const last = looks.get(place(client, p.id, id));
+  if (since === undefined || !last || p.history[last.revision - 1]?.at !== last.at)
+    return undefined;
+  return since < last.revision ? { from: since } : { from: last.revision, talk: last.talk };
 }
 
 /**
