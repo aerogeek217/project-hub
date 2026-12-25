@@ -8,7 +8,18 @@ import type { Project } from "../packages/contracts";
 import { usualKinds } from "../packages/contracts/news";
 import { waitCommand, waitingGuide } from "../packages/core/waiting";
 import { callOwner } from "../packages/platform/channel";
-import { bench, delegate, hour, minute, newsIn, placeIn, uuid, wait } from "./waitBench";
+import {
+  type Bench,
+  bench,
+  delegate,
+  hour,
+  minute,
+  newsIn,
+  placeIn,
+  type Reply,
+  uuid,
+  wait,
+} from "./waitBench";
 
 /* An agent that waits for news (B180). What counts as news is in waitNews.test.ts. */
 test("a hand-in by another agent wakes the one that waits, within two minutes (B180)", async () => {

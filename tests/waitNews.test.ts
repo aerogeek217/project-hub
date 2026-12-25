@@ -85,7 +85,10 @@ test("a check that comes to it by a setting wakes it (B180)", async () => {
   // The same by the setting for all projects, which is in the history of none.
   b.owner({ type: "level", level: null, coordinator: null });
   const setAll = (coordinator: string) =>
-    b.store.configure({ ...b.store.preferences(), review: { level: "delegated", coordinator } });
+    b.store.configure(
+      { ...b.store.preferences(), review: { level: "delegated", coordinator } },
+      undefined,
+    );
   setAll("Codex");
   const without = await place();
   expect(await since(without)).toEqual([]);
