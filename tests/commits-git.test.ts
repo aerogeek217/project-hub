@@ -29,7 +29,6 @@ import {
 afterEach(clearRooms, 60_000);
 /** How many made-up histories. More of them were tried by hand: HUB_ROUNDS=1500. */
 const rounds = Number(process.env.HUB_ROUNDS ?? 12);
-const slow = 60_000 + rounds * 2000;
 /** Those rounds, and the ones that found something once. */
 const each = (count: number, ...found: number[]) => [
   ...Array.from({ length: count }, (_, i) => i),
@@ -37,6 +36,8 @@ const each = (count: number, ...found: number[]) => [
 ];
 /** Names that differ in case are one name on Windows and usually on a Mac, and Windows splits at \\. */
 const linux = process.platform === "linux";
+/** GitHub's Windows machines took 50 seconds for one of these, and once more than 84. */
+const slow = 60_000 + rounds * (linux ? 2000 : 10_000);
 /** Making them with Git takes ten times as long on Windows. */
 const made = rounds * (linux ? 10 : 4);
 // Before 2.52 Git took "a**/b" for an "a" with "**/b" after it. Hub doesn't.
