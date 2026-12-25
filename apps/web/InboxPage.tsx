@@ -92,6 +92,7 @@ import { SuggestionOpen } from "./RuleSuggestion";
 import type { Rules } from "./rulesData";
 import { Named, Said } from "./Said";
 import { EndedSessions } from "./SessionResult";
+import { TalkLines } from "./TalkLines";
 import { LeftOutLine } from "./TopBar";
 import {
   AfterLine,
@@ -114,6 +115,7 @@ import { useNow } from "./useNow";
 import type { Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
 import { Connected } from "./Waiting";
+import { placeOf } from "./WentTo";
 import { WhatItIs, whatId } from "./WhatNext";
 import { WholeCheck } from "./WholeCheck";
 
@@ -602,16 +604,16 @@ export function InboxPage({
   };
   const write = useWrite(projects, update);
   const heldBack = useHeldBack();
-  async function work(one: string, p: Project, action: WorkInput, done: string, anyway = false) {
-    const sent = await write(p, action, undefined, anyway);
-    if (!sent.ok && sent.held) {
-      // The bar says why, and what they press there goes on from here.
-      say("");
-      void heldBack(p, action, sent.held, (anyway) => work(one, p, action, done, anyway));
-      return false;
-    }
-    say(sent.ok ? done : sent.text);
-    if (sent.ok) finish(one);
+  async function work(one: string, p: Project, action: WorkInput, done: string) {
+    const once = async (anyway: boolean) => {
+      const sent = await write(p, action, undefined, anyway);
+      // Where it's held, the bar says why, and what they press there goes on from here.
+      say(sent.ok ? done : sent.held ? "" : sent.text);
+      if (sent.ok) finish(one);
+      return sent;
+    };
+    const sent = await once(false);
+    if (!sent.ok && sent.held) void heldBack(p, action, sent.held, once);
     return sent.ok;
   }
   const settleCall = (one: string, request: Extract<InboxRequest, { id: string }>) =>
@@ -1004,7 +1006,18 @@ export function InboxPage({
   function stopped(): Stop | undefined {
     if (!ended || !row || lookedAt === here) return undefined;
     const record = recordOf(projects, here);
-    if (!record) return { text: goneWords(row) };
+    if (!record) {
+      const { opens } = row;
+      const topic = opens.pane === "discuss" ? opens.waiting.discussion : "";
+      const at = typedText(replyIn(topic)) && topics.rows.find(({ id }) => id === topic);
+      return {
+        text: goneWords(row),
+        ...(at && {
+          show: () => answers.open(at.project.id, placeOf(at.d, at.on?.spot.item)),
+          label: "Go to your reply",
+        }),
+      };
+    }
     if (record.item) {
       const said = decidedWords(record.project, record.item.id);
       return said?.by
@@ -1323,6 +1336,13 @@ export function InboxPage({
       )}
       {narrow && !showsPane && !view.count && empty}
       <div className="ip-after">
+        {listed && (
+          <TalkLines
+            projects={choice.size ? projects.filter((p) => choice.has(p.id)) : projects}
+            topics={topics}
+            rows={every}
+          />
+        )}
         {inbox.error && (
           <p role="alert">
             Hub couldn't load what agents want your permission for. They stay open until their time

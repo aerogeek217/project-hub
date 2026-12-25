@@ -59,7 +59,8 @@ export function useTopics(
   open: boolean,
 ) {
   const [talks, setTalks] = useState<ReadonlyMap<string, Talk>>();
-  const [failed, setFailed] = useState(false);
+  /** The projects that couldn't be read the last time. */
+  const [missed, setMissed] = useState<readonly string[]>([]);
   const [reading, setReading] = useState(false);
   const [at, setAt] = useState(0);
   const [notes, setNotes] = useState<readonly TopicNote[]>([]);
@@ -111,14 +112,14 @@ export function useTopics(
       }
     }
     const next = new Map<string, { read: Read; asked: number }>();
-    let missed = false;
+    const missed: string[] = [];
     for (const id of due()) {
       if (!s.live) break;
       const { changes, said } = latest.current;
       const asked = ++s.asked;
       const read = await discuss({ type: "read", projectId: id });
       if (!read.ok) {
-        missed = true;
+        missed.push(id);
         continue;
       }
       readAt.current.set(id, { changes, said: newest(said) });
@@ -130,7 +131,7 @@ export function useTopics(
     return () => {
       // What could not be read keeps what was shown.
       take(next);
-      setFailed(missed);
+      setMissed((had) => (had.join() === missed.join() ? had : missed));
       setAt(began);
     };
   }, [take, due, look]);
@@ -203,6 +204,7 @@ export function useTopics(
       ),
     [projects, talks, waiting],
   );
+  const failed = missed.length > 0;
   const names = useSame((projects ?? []).map(({ id, title }) => ({ id, title })));
   const access = useSame(grants.map(({ name, scope }) => ({ name, scope })));
   return {
@@ -219,6 +221,8 @@ export function useTopics(
       [access],
     ),
     failed,
+    /** In which projects that was, so that what waits there may be missing. */
+    missed,
     /** When all of them were as they were in Hub. */
     at,
     loading: available && !!projects?.length && !talks,

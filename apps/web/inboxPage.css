@@ -223,6 +223,10 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 /* What an answer did, under the list, so it moves nothing that is read. */
 .ip-after{grid-area:2/1;border-right:1px solid #dde3de}
 .ip-after>[role=alert]{padding:10px 16px;border-top:1px solid #dde3de}
+/* However many there are, most of the list stays. */
+.ip-lines{max-height:34dvh;overflow:auto;overscroll-behavior:contain}
+.ip-lines p{padding:10px 16px;border-top:1px solid #dde3de;font-size:13.5px;color:#55625c;overflow-wrap:anywhere}
+.ip-lines .text-link{display:inline;padding:0;font-size:13.5px}
 .ip-after .triage-after{margin:0;gap:4px 12px;padding:11px 16px;border-top:1px solid #dde3de;background:#f3f9f6;font-size:14px}
 .ip-after .triage-after:not(:has(:not(:empty))){padding:0;border:0}
 .ip-after .inbox-message{min-height:0;font-size:14px;color:#14513f}
@@ -273,12 +277,13 @@ html:has(.answer) .ip-rows{padding-bottom:calc(var(--answers,92px) + 28px + var(
 .ip-plan-text{padding:14px 18px}
 .ip-facts>div{grid-template-columns:minmax(0,1fr);gap:0}
 .ip-after{border-right:0}
+html:has(.answer) .ip-after:has(.ip-lines p){padding-bottom:calc(var(--answers,92px) + 28px)}
 html:has(.ip) .answers{left:50%;width:min(560px,calc(100vw - 24px))}
 }
 /* A low window, as when zoomed in, has no room for two scrolling places: the page scrolls. */
 @media(max-height:479px){
 main:has(>.ip){height:auto;min-height:calc(100dvh - var(--top))}
-.ip-scroll,.ip-rows,.ip-bar,.ip .whole-answer{overflow:visible;max-height:none}
+.ip-scroll,.ip-rows,.ip-lines,.ip-bar,.ip .whole-answer{overflow:visible;max-height:none}
 }
 
 /* What an agent asks before the owner can approve, and what they picked. */
