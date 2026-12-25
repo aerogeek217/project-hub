@@ -22,6 +22,7 @@ import {
   status,
   topBar,
   view,
+  writeBox,
 } from "./fixtures/nav";
 
 /* The issue panel beside every page, and issue keys in text (B127, W21). Synthetic data only. */
@@ -293,7 +294,9 @@ test("what waits for the owner says so in the panel and leads to its row (B127)"
   await expect(issue(page).locator("h2").first()).toHaveAccessibleDescription(
     "A question from Builder.",
   );
-  await fold(page, "Questions and checks");
+  await expect(await fold(page, "Messages")).toContainText(
+    "What should the encoder control first?",
+  );
   await expect(issue(page)).not.toContainText(/waiting for you/i);
   await find(page, "mp-2");
   await expect(asks).toHaveText("Finished work from Builder to check, with 2 pictures.Check");
@@ -325,7 +328,8 @@ test("what is typed in the panel stays when it closes and when an agent writes (
   await goTo(page, "Issues");
   const open = (name: string) => button(view(page).locator("tbody"), name).click();
   await open("Filter sweep");
-  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Note" });
+  await fold(page, "Messages");
+  const note = writeBox(page).getByRole("textbox");
   await note.fill("Try 5 ms");
   // Escape would throw nothing away, but it isn't meant here either.
   await note.press("Escape");
@@ -337,13 +341,16 @@ test("what is typed in the panel stays when it closes and when an agent writes (
   await close(page).click();
   await expectNeedYou(page, 1);
   await open("Case");
-  await fold(page, "Activity");
+  await fold(page, "Messages");
   await expect(note).toHaveValue("");
   await open("Filter sweep");
+  await fold(page, "Messages");
   await expect(note).toHaveValue("Try 5 ms");
-  await button(issue(page), "Comment").click();
+  await button(writeBox(page), "Send").click();
   await expect(note).toHaveValue("");
-  await expect(issue(page).getByRole("article").first()).toContainText("Try 5 ms");
+  await expect((await fold(page, "Messages")).getByRole("listitem").first()).toContainText(
+    "Try 5 ms",
+  );
 
   // The form keeps what was changed in it, also through a save that is refused.
   await button(issue(page), "Edit").click();
@@ -455,12 +462,7 @@ test("at 360 pixels the panel covers the page, which takes no focus (B127)", asy
   const panel = await box(issue(page));
   expect([panel.x, panel.width]).toEqual([0, 360]);
   await fits(page, 360);
-  for (const name of [
-    "Questions and checks",
-    "Who's working on this",
-    "Activity",
-    "Details",
-  ] as const)
+  for (const name of ["Messages", "Who's working on this", "Activity", "Details"] as const)
     await fold(page, name);
   await fits(page, 360);
   await page.screenshot({ path: "test-results/panel-narrow.png" });
@@ -504,16 +506,13 @@ test("the panel works from the keyboard, and Escape closes one thing at a time (
       }),
     );
   }
-  expect(seen).toEqual([
-    "Answer",
-    "Status",
-    "Priority",
-    "Who",
-    "",
-    expect.stringContaining("Questions and checks"),
-  ]);
+  expect(seen).toEqual(["Answer", "Status", "Priority", "Who", "", "Messages (1 open)"]);
+  // It stands open for that question. The key folds it, and opens it again.
+  const messages = issue(page).locator("details[open] > summary", { hasText: "Messages" });
   await page.keyboard.press("Enter");
-  await expect(issue(page).locator("details[open] > summary")).toBeFocused();
+  await expect(messages).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(messages).toBeFocused();
 
   // A menu of the frame hears Escape first, and the page beneath hears it last.
   await newButton(page).click();
@@ -755,7 +754,7 @@ test("the folds of an issue stand close together, and an empty one is left out (
   await button(issue(page), "Save").click();
   await expect(heading(page)).toHaveText("Wire the jack");
   const lines = issue(page).locator("details.fold > summary");
-  await expect(lines).toHaveText(["Who's working on this", "Activity", "Details"]);
+  await expect(lines).toHaveText([...["Messages", "Who's working on this", "Activity", "Details"]]);
   const tops: number[] = [];
   for (const line of await lines.all()) {
     const at = await box(line);

@@ -42,6 +42,7 @@ import { requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import { sessionRow } from "../../packages/core/sessionBoard";
 import { asksFirst, unsettledSteps } from "../../packages/core/settle";
+import { isQuestion } from "../../packages/core/talkHere";
 import { takenIn } from "../../packages/core/tiers";
 import { trailOf } from "../../packages/core/trail";
 import { backAsIdea, ownerTriage, stranded } from "../../packages/core/triage";
@@ -73,13 +74,13 @@ import { useEpicsDesk } from "./Epics";
 import { checksFold, Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
 import { type CameBy, IdeaView } from "./IdeaView";
-import { ItemTopics } from "./ItemTopics";
+import { IssueTalk } from "./IssueTalk";
 import { Markdown } from "./Markdown";
 import { AnswerFirst, OpenAsks, toQuestion, useOwnerAsks } from "./OwnerAsks";
 import { BugPictures } from "./Pictures";
 import { StartLine } from "./Plans";
 import { Pulls, useOpenPulls } from "./Pulls";
-import { Also, DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
+import { Also, ItemRequests, openCheck, PlainText } from "./Requests";
 import { Named, Said } from "./Said";
 import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options, useNames } from "./Settings";
@@ -220,8 +221,7 @@ export function IssueView({
   // Nobody has planned it: what becomes of it comes before its fields.
   const idea = !!entry || item.suggestion === "parked";
   const asked =
-    awaitingDecision(item) ||
-    [...requests(project).values()].some((r) => r.on === id) ||
+    [...requests(project).values()].some((r) => r.on === id && !isQuestion(r)) ||
     !!startLine(project, item, items, standard);
   function openClaim() {
     if (!claim.current) return;
@@ -257,6 +257,12 @@ export function IssueView({
         </Part>
       )}
       <div className="folds">
+        <IssueTalk
+          key={id}
+          {...{ project, item, now, topics, openTopic, select }}
+          told={asks?.id}
+          lift={() => void send({ type: "unhold", id })}
+        />
         {!onPage && steps.length > 0 && (
           <Fold name="Agents' own issues" note={`${done} of ${steps.length} done`}>
             <Rows project={project} rows={steps} select={select} />
@@ -264,13 +270,6 @@ export function IssueView({
         )}
         {asked && (
           <Fold name={checksFold}>
-            {awaitingDecision(item) && (
-              <DecisionHold
-                project={project}
-                item={item}
-                lift={() => void send({ type: "unhold", id })}
-              />
-            )}
             {!planWaits(project, item, standard) && (
               <StartLine project={project} item={item} now={now} />
             )}
@@ -318,7 +317,6 @@ export function IssueView({
           </Fold>
         )}
         <Pulls project={project} items={[id]} now={now} fold />
-        <ItemTopics {...{ project, topics }} item={id} open={openTopic} />
         {(item.stage !== "Done" || claimed(item, now)) && (
           <Fold name="Who's working on this" at={claim}>
             <WhoWorks {...props} />
@@ -902,7 +900,7 @@ function Activity({ project, item, now, send }: Props) {
   // It has no request to go by, so whatever an agent did since is something to read first.
   const seen = useSeen(undefined, project, id, String(agentWrote(project, id)));
   const stands = useStands(project);
-  async function record(type: "comment" | "progress" | "review" | "return") {
+  async function record(type: "progress" | "review" | "return") {
     // A review says what it delivers, so retests can be tied to it (B74).
     const delivered = type === "review" && candidate.trim() ? { candidate: candidate.trim() } : {};
     if (await send({ type, id, note, ...delivered })) {
@@ -927,6 +925,8 @@ function Activity({ project, item, now, send }: Props) {
       );
     }
   }
+  // What the owner says about it goes into Messages, so a note is for how the work itself goes on.
+  const notes = live || finished || !!note || !!candidate;
   const button = (label: string, act: () => void) => (
     <button type="button" className="soft" disabled={!note.trim()} onClick={act}>
       {label}
@@ -934,15 +934,17 @@ function Activity({ project, item, now, send }: Props) {
   );
   return (
     <Fold name="Activity" start={!!note || !!candidate}>
-      <label>
-        Note
-        <textarea
-          maxLength={16000}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder="Add a comment, or say how far it is"
-        />
-      </label>
+      {notes && (
+        <label>
+          Note
+          <textarea
+            maxLength={16000}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={live ? "Say how far it is" : "Say what you found"}
+          />
+        </label>
+      )}
       {live && (
         <label>
           Version (optional)
@@ -963,7 +965,6 @@ function Activity({ project, item, now, send }: Props) {
         finished && <NextStep next={checkNext(project, id, [], pulls, stands)} id={`next-${id}`} />
       )}
       <div className="actions" ref={row}>
-        {button("Comment", () => void record("comment"))}
         {live && button("Report progress", () => void record("progress"))}
         {live && button("Ready to check", () => void record("review"))}
         {finished && (

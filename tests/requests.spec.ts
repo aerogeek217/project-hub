@@ -939,7 +939,7 @@ test("the issue, its lists and the card of its project show a decision in amber 
   await projectIssues(page);
   await issueRow(page, "Wire jack").click();
   const panel = issue(page);
-  await fold(page, "Questions and checks");
+  await fold(page, "Messages");
   await expect(panel).toContainText("Mono or stereo?");
   await expect(panel.getByRole("button", { name: "Take off hold", exact: true })).toBeVisible();
   // The way to answer it stands above the title, and nowhere else.
@@ -969,8 +969,7 @@ test("the issue, its lists and the card of its project show a decision in amber 
     expect(await strays(view(page))).toEqual([]);
   }
   await issueRow(page, "Pick knobs").click();
-  await fold(page, "Questions and checks");
-  await expect(issue(page).locator(".decision-hold")).toContainText("Metal or plastic?");
+  await expect(await fold(page, "Messages")).toContainText("Metal or plastic?");
   await expect(issue(page)).toContainText("On hold until you answer “Metal or plastic?”");
   await expect(issue(page)).not.toContainText("On hold ·");
   await page.screenshot({ path: "test-results/decision-board.png", fullPage: true });

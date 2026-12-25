@@ -170,9 +170,6 @@
 .talk-shares{display:grid;gap:4px;padding-bottom:10px}
 .talk-shares li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px;overflow-wrap:anywhere}
 
-/* The topics an issue is linked to, in its panel. */
-.item-topics{display:grid;gap:8px;margin:0;padding:0;list-style:none}
-.item-topics li{display:grid;gap:1px;overflow-wrap:anywhere}
 
 @media(max-width:1100px){
 .talk-head,.ip .talk-stands{--side:max(22px,(100% - 824px)/2 + 22px);padding-block:14px 12px}

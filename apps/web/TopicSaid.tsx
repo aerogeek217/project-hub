@@ -131,7 +131,7 @@ function Numbers({ text, d, show }: { text: string; d: Discussion; show: Acts["s
  * A message as written. A link to another message or its number opens it, and an issue number opens
  * the issue (B127). Nothing else is live.
  */
-function Text({
+export function Text({
   text,
   find,
   open,

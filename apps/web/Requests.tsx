@@ -66,6 +66,7 @@ import {
   requests,
 } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
+import { isQuestion } from "../../packages/core/talkHere";
 import { type AlsoRow, alsoOpen } from "../../packages/core/triagePage";
 import { backNext, checkNext, spotNext } from "../../packages/core/whatNext";
 import {
@@ -1193,7 +1194,7 @@ function FoldedPlan({ request: { raise, resolution } }: { request: Request }) {
   );
 }
 
-/** The question that holds work, in the agent's words. The way to answer it stands above the title. */
+/** What holds work from before questions had a record of their own. The way on stands above the title. */
 export function DecisionHold({
   project,
   item,
@@ -1252,10 +1253,10 @@ function ItemCheck({ project, request: r, item }: Asked) {
 }
 
 /**
- * The requests on an item, in its panel: the open ones, with a way to answer
- * each, then how the last ones went. An open check is passed or failed right
- * here, by the same buttons and with the same Undo as on its own page. The
- * question that holds the work has its place above, in `DecisionHold`.
+ * The plans and checks on an item, in its panel: the open ones, with a way to
+ * answer each, then how the last ones went. An open check is passed or failed
+ * right here, by the same buttons and with the same Undo as on its own page. The
+ * questions with choices are among the messages on the item (B150).
  */
 export function ItemRequests({
   project,
@@ -1271,7 +1272,7 @@ export function ItemRequests({
 }) {
   const answers = useAnswerDesk();
   const [all, setAll] = useState(false);
-  const here = [...requests(project).values()].filter((r) => r.on === item.id);
+  const here = [...requests(project).values()].filter((r) => r.on === item.id && !isQuestion(r));
   /** The checks as the owner read them last, each with the project it was open in. */
   const read = useRef(new Map<string, Asked>());
   /** Those that an agent ended since and that the owner has put away, and the one they went on to. */
@@ -1292,9 +1293,7 @@ export function ItemRequests({
   };
   const stops = new Map(here.flatMap((r) => [[r.id, stopped(r)] as const]));
   const waits = new Set([...stops.values()].map((stop) => stop?.next));
-  const open = here.filter(
-    (r) => (r.resolution ? stops.get(r.id) : r.id !== item.heldFor) && !waits.has(r.id),
-  );
+  const open = here.filter((r) => (!r.resolution || stops.get(r.id)) && !waits.has(r.id));
   const settled = here
     .filter((r) => r.resolution && !stops.get(r.id))
     .sort((a, b) => (b.resolution?.revision ?? 0) - (a.resolution?.revision ?? 0));

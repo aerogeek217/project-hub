@@ -31,10 +31,10 @@ export const refusals: Partial<Record<string, string>> & { storage: string } = {
 export const refusalWords = (reason: string, why?: string) =>
   (reason === "invalid" ? why : undefined) ?? refusals[reason] ?? refusals.storage;
 /** What came while the owner was writing a reply, which waits until they have read it (B141). */
-export const moreWords = (names: string[]) =>
+export const moreWords = (names: string[], button = "Reply") =>
   names.length
-    ? `${nameList([...new Set(names)], 2)} wrote more while you were writing, so your reply isn't sent yet. Read it, then press Reply again.`
-    : "This topic was closed or reopened while you were writing, so your reply isn't sent yet. Have a look, then press Reply again.";
+    ? `${nameList([...new Set(names)], 2)} wrote more while you were writing, so your reply isn't sent yet. Read it, then press ${button} again.`
+    : `This topic was closed or reopened while you were writing, so your reply isn't sent yet. Have a look, then press ${button} again.`;
 export const text = (data: FormData, name: string) => String(data.get(name) ?? "");
 
 /**

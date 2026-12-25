@@ -9,7 +9,7 @@ import { useChatLinks } from "./ChatLinks";
 import { type AgentView, agentViews, ClientAccess, useActivity } from "./ClientAccess";
 import { DiscoveryView } from "./Discovery";
 import { docsBridge, searchDocs } from "./Docs";
-import { checksFold } from "./Fold";
+import { checksFold, talkFold } from "./Fold";
 import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
 import { InboxPage } from "./InboxPage";
 import { useIssueMoves } from "./IssueMoves";
@@ -425,7 +425,7 @@ function App() {
     const need = nowData.needs.find((one) => one.projectId === p.id && one.itemId === id);
     if (row) return openInbox(row);
     if (need) return openInbox(need.id);
-    nav.show({ project: p.id, item: id, fold: checksFold });
+    nav.show({ project: p.id, item: id, fold: item?.heldFor ? talkFold : checksFold });
   }
   /** The project an idea became, which this window doesn't have yet. */
   async function openMade(id: string) {

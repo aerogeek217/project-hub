@@ -31,11 +31,11 @@ import { Said } from "./Said";
 import type { Page } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { NewTopic } from "./TopicForms";
-import { type Aim, accessOf, type Grant, TopicPane } from "./TopicPane";
+import { type Aim, TopicPane } from "./TopicPane";
 import { age } from "./time";
 import { useSame } from "./useCrew";
 import { useStill } from "./useStill";
-import type { TopicNote, Topics } from "./useTopics";
+import type { Grant, TopicNote, Topics } from "./useTopics";
 import "./messages.css";
 
 /**
@@ -566,7 +566,7 @@ export function Messages(props: MessagesProps) {
                 projects={projects}
                 about={about && aboutIdea(projects, about)}
                 start={about?.project ?? (choice.size === 1 ? [...choice][0] : undefined)}
-                reaches={(name, id) => accessOf(grants, name, id).length > 0}
+                reaches={topics.reaches}
                 agents={(id) => {
                   const p = projects.find((one) => one.id === id);
                   const talk = topics.talks?.get(id);

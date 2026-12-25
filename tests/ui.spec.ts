@@ -598,8 +598,8 @@ test("dependency controls and inert attachments in a narrow window", async ({ pa
   await issueRow(page, "Verify").click();
   await unfold(page);
   await press("Start working on this");
-  await d.getByLabel("Note").fill("Needs a second pass");
-  await press("Comment");
+  await d.getByLabel("Your message").fill("Needs a second pass");
+  await press("Send");
   await expect(d.getByText("Needs a second pass")).toBeVisible();
   await d.getByLabel("Note").fill("All clear");
   await press("Ready to check");

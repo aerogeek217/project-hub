@@ -83,10 +83,9 @@ import {
   reachOf,
   Standing,
 } from "./TopicSaid";
-import { useSame } from "./useCrew";
 import { usePopup } from "./usePopup";
 import { showEntry, useSight, useStaysAtEnd } from "./useSight";
-import type { TopicNote, Topics } from "./useTopics";
+import { accessOf, type Grant, type TopicNote, type Topics } from "./useTopics";
 
 /*
  * One topic of Messages (B135, PH-12 to PH-15): what was said and done in it, oldest first, and the
@@ -119,7 +118,7 @@ const wider: Refused = { reason: "audience", why: refusals.audience ?? "" };
 const modelOf = (told: readonly Told[], by: Voice) =>
   by.kind === "Agent" ? saidBy(told, by.name, by.session).model : undefined;
 /** Who reads what is written next (PH-14). */
-function audienceWords(d: Discussion, home: Project, title: Title) {
+export function audienceWords(d: Discussion, home: Project, title: Title) {
   const shares = sharedWith(d);
   const whole = [home.title, ...shares.filter((s) => !s.name).map((s) => title(s.project))];
   const single = shares.filter((s) => s.name).map((s) => readerWords(s, title));
@@ -151,14 +150,6 @@ type TopicPaneProps = {
   /** Says what came of something once the owner has gone on from this topic. */
   tell: (note: TopicNote) => void;
 };
-export type Grant = {
-  name: string;
-  scope?: { projectId: string } | undefined;
-  heard?: readonly string[] | undefined;
-};
-/** The access an agent has to a project now. */
-export const accessOf = (grants: readonly Grant[], name: string, project: string) =>
-  grants.filter((g) => fold(g.name) === fold(name) && (!g.scope || g.scope.projectId === project));
 
 export function TopicPane({
   topic,
@@ -182,11 +173,7 @@ export function TopicPane({
   const base = useId();
   const pane = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
-  const titles = useSame(projects.map(({ id, title }) => ({ id, title })));
-  const title = useCallback<Title>(
-    (id) => titles.find((p) => p.id === id)?.title ?? "another project",
-    [titles],
-  );
+  const { title } = topics;
   const asIs = useRef(d);
   asIs.current = d;
   const { entries } = topic;

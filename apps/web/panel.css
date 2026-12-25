@@ -130,6 +130,36 @@ body:has(.answer) .panel-news{bottom:0}
 .fold>summary:focus-visible{outline:3px solid #329681;outline-offset:-3px}
 .fold-body{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:2px 2px 16px;font-size:13.5px}
 .fold-body>*{margin:0}
+/* Messages on the issue (B150): each question or remark with its replies, in the bubbles of Messages. */
+.here-list,.here-said,.here-linked ul{display:grid;margin:0;padding:0;list-style:none}
+.here-list{gap:12px}
+.here-list>li{display:grid;gap:8px;min-width:0;padding:10px 12px;border:1px solid #dde3de;border-radius:10px}
+.here-list>li[data-open]{border-color:#9db8ab}
+.here-said{gap:10px}
+.here-said>li{display:grid;gap:3px;justify-items:start;min-width:0;outline:none}
+.here-said>li:focus-visible{border-radius:10px;outline:3px solid #329681;outline-offset:3px}
+.here-said>[data-own]{justify-items:end}
+.here-said .talk-by{min-height:0;font-size:13px}
+.here-bubble{max-width:94%;min-width:0;padding:7px 11px;border:1px solid transparent;border-radius:12px;background:#f0f3f1;overflow-wrap:anywhere}
+[data-own]>.here-bubble{background:#cfe9dc}
+[data-yours]>.here-bubble{border-color:#2f7d64;background:white}
+.here-bubble .talk-text{font-size:14px}
+.here-bubble .talk-text+.talk-text{margin-top:4px}
+.here-bubble .req-text{padding:0;border:0;font-size:14px}
+.here-folded{justify-self:center}
+.here-stands{font-size:13px;color:#46544d}
+.here-stands[data-tone=wait]{color:#7a4600;font-weight:650}
+.here-list .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0}
+.fold-body .discussion-form{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center}
+.fold-body .discussion-form>*{grid-column:1/-1}
+.fold-body .discussion-form>.here-check{display:flex;grid-column:1;grid-row:2;align-items:center;gap:8px;font-size:13.5px;font-weight:400}
+.fold-body .here-check input{flex:none;width:16px;height:16px;min-height:0;margin:0}
+.fold-body .discussion-form>footer{grid-column:2;grid-row:2}
+.fold-body .discussion-form textarea{width:100%;margin:0;field-sizing:content;max-height:40vh}
+.fold-body .discussion-form footer{display:flex;gap:8px;margin:0;padding:0;border:0}
+.here-linked{display:grid;gap:6px}
+.here-linked ul{gap:6px}
+.here-linked li{display:grid;gap:1px;overflow-wrap:anywhere}
 /* The fold says what these are. */
 .fold-body .item-requests>h3{display:none}
 .work .fold-body .item-requests{margin:0}

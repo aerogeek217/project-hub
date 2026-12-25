@@ -173,6 +173,9 @@ export async function fold(page: Page, name: FoldName) {
     await part.locator("summary").first().click();
   return part;
 }
+/** Where the owner writes something new about the open issue, in its fold Messages (B150). */
+export const writeBox = (page: Page) =>
+  issue(page).getByRole("form", { name: "Write about this issue" });
 /** The fields of the form for work that stay folded until they are wanted. */
 export async function moreFields(page: Page) {
   const more = issue(page).locator(".work-form details.fold");

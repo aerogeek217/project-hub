@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { AccessState } from "../../packages/contracts/clients";
 import type { DiscussionResult } from "../../packages/contracts/discussions";
+import { fold } from "../../packages/core/discussions";
 import { guestsOf, type Talk, takeIn, topicRows, type Waiting } from "../../packages/core/topics";
 import { type Discussed, demo, discuss, discussed } from "./catalog";
 import { besideMs, CatchUp } from "./keepUp";
+import { useSame } from "./useCrew";
 
 /** Reading that takes longer than this is said. */
 const slowMs = 500;
@@ -32,6 +34,15 @@ export type TopicNote = {
   told?: boolean;
 };
 
+export type Grant = {
+  name: string;
+  scope?: { projectId: string } | undefined;
+  heard?: readonly string[] | undefined;
+};
+/** The access an agent has to a project now. */
+export const accessOf = (grants: readonly Grant[], name: string, project: string) =>
+  grants.filter((g) => fold(g.name) === fold(name) && (!g.scope || g.scope.projectId === project));
+
 /**
  * The topics of every project (B135, W21), read one project at a time. When something is said, only
  * that project is read again, and the one whose topic is open. They keep up at once on every page,
@@ -42,9 +53,9 @@ export function useTopics(
   projects: Project[] | undefined,
   waiting: readonly Waiting[],
   {
-    state: { changes, changedIn, talks: said },
+    state: { changes, changedIn, talks: said, grants },
     look,
-  }: { state: Changes; look: () => Promise<Changes | undefined> },
+  }: { state: Changes & { grants: readonly Grant[] }; look: () => Promise<Changes | undefined> },
   open: boolean,
 ) {
   const [talks, setTalks] = useState<ReadonlyMap<string, Talk>>();
@@ -192,9 +203,21 @@ export function useTopics(
       ),
     [projects, talks, waiting],
   );
+  const names = useSame((projects ?? []).map(({ id, title }) => ({ id, title })));
+  const access = useSame(grants.map(({ name, scope }) => ({ name, scope })));
   return {
     rows,
     talks,
+    /** What a project is called. */
+    title: useCallback(
+      (id: string) => names.find((p) => p.id === id)?.title ?? "another project",
+      [names],
+    ),
+    /** Whether an agent has access to a project now. */
+    reaches: useCallback(
+      (name: string, project: string) => accessOf(access, name, project).length > 0,
+      [access],
+    ),
     failed,
     /** When all of them were as they were in Hub. */
     at,
