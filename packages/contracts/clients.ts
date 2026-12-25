@@ -35,11 +35,14 @@ const messageAddress = z
   .string()
   .toLowerCase()
   .regex(/^hub:discussion\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/);
-/** The name of an alert: its kind, and the time it is about or the revision that freed the work (PH-8). */
+/**
+ * The name of an alert: its kind, and the time it is about, or the revision that freed the work or
+ * with which it last went on (PH-8, B163).
+ */
 const alertName = z
   .string()
   .regex(
-    /^(?:(?:late|cutoff|deadline|reassess)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|ready@\d{1,15})$/,
+    /^(?:(?:late|cutoff|deadline|reassess)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|(?:ready|stopped)@\d{1,15})$/,
   );
 /** The name of what waits in a discussion, or of news there: its kind and the entry it is about (PH-15). */
 export const noticeName = z
@@ -432,7 +435,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 29;
+export const toolsLevel = 30;
 const runnerMark = "+runner";
 /**
  * What the runner says it is. It looks at an issue under the session of the agent that it starts,
@@ -546,6 +549,8 @@ export type AccessState = {
   paused?: boolean;
   /** When the last pause began, and when it ended once it has. Only for as long as Hub runs. */
   pause?: AgentPause;
+  /** Since when agents could work: Hub ran, the computer was awake, and they weren't paused (B163). */
+  upSince?: number;
   /** Agent runs, the newest first, as whatever started them reported them (B116). */
   runs?: Run[];
   /** What the owner switched on for working with agents (B117, B118). */

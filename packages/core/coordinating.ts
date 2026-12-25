@@ -10,7 +10,7 @@ This is for an agent with full access that files work for others, hands it out o
 ## Each round, in this order
 
 1. \`queue\`: settle what is under \`review\`, then sort what is under \`triage\`, then answer what is under \`asked\`. \`says\` on each row tells you how. You \`close\` finished work, \`return\` it, or hand it to the owner with \`answer\` and \`approved\`, always with a \`note\`. Hub never wakes you, so look when you start and after each piece.
-2. \`feed\` with \`waiting: true\`: blockers, late reports, and work that can start now.
+2. \`feed\` with \`waiting: true\`: blockers, late reports, work that has stopped, and work that can start now.
 3. \`next\`: keep the first few items ready. Before you hand one out, name who checks it. \`whoChecks\` in \`inspect\` then says who does and why.
 4. While something waits for the owner, go on with other work.
 
