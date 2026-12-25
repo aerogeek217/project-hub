@@ -300,11 +300,8 @@ for (const size of sizes)
     await page.clock.runFor(3_000);
     await expect(words).toHaveText(text);
     expect(await places()).toEqual(had);
-    // An agent takes one issue out while the pointer is on it, lets one wait, and adds one.
-    const gone = line.getByRole("button", { name: "PS-12", exact: true });
-    const box = await gone.boundingBox();
-    const [x, y] = [(box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2];
-    await page.mouse.move(x, y);
+    // Long after that an agent takes one issue out, lets one wait, and adds one.
+    up = undefined;
     const edits = (at: number, title: string, more: object) => {
       const fields = { kind: "Issue" as const, title, ...more };
       hub.synth.act({ type: "edit", id: ids[at] ?? "", fields }, 1, "Planner");
@@ -315,20 +312,15 @@ for (const size of sizes)
     hub.synth.act({ type: "create", fields: more }, 1, "Planner");
     hub.changed();
     await expect(line.locator("s")).toHaveText(["PS-12", "PS-13"], soon);
-    expect(await places()).toEqual(had.filter((one) => !one.startsWith("PS-12 ")));
-    await expect(words).toHaveText(
-      `${text.replace(" 1 more is open.", "")} PS-12 isn't part of this any more. PS-13 waits for PS-10 now. 2 more are open.`,
-    );
-    // What has no room ends as other rows do.
-    await expect(line).toHaveAttribute("data-tight", "");
-    expect(await words.evaluate((e) => getComputedStyle(e, "::after").content)).toBe('"…"');
-    // Whoever presses there opens nothing else.
-    await page.mouse.click(x, y);
-    await expect(issue(page)).toHaveCount(0);
+    await expect(words).toHaveText(text);
+    expect(await places()).toEqual(had);
     expect(await fits(page)).toEqual([]);
-    // It is in its place anew once they ask for it.
+    // The new words come once they ask for them.
     await newer(page).click();
     await expect(line.locator("s")).toHaveCount(0);
+    await expect(words).toHaveText(
+      "Pocket Synth: PS-10 waits for somebody to go on with it. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-13 waits for PS-10. 3 more are open.",
+    );
   });
 
 test("the owner reads of stopped work only when no agent hears of it (B163)", async ({ page }) => {

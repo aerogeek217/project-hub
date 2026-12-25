@@ -573,11 +573,11 @@ The owner sees each change with its reason in the project's backlog, under Issue
 
 `state` is `waiting`, then `settled` with the event that settled it, or `info`. `to` is `owner`, a name, or `null`. On a `return`, `outcome` is `failed` from the owner's check and `changes` from a reviewer.
 
-**Alerts (ADR 0056)** are what time brought, or what another item freed. They come with every reply until you acknowledge them or they no longer hold, 25 at a time with `moreAlerts`: what is urgent first, then what has stopped, then what is `ready`.
+**Alerts (ADR 0056)** are what time brought, or what another item freed. They come with every reply until you acknowledge them or they no longer hold, 25 at a time with `moreAlerts`: what is urgent first, then what has stopped, then what is `ready`. Each of the last two has at least one place.
 
 | `kind` | When | `event` |
 |---|---|---|
-| `late` | A report on timed work hasn't come | `late@` and the time it was due |
+| `late` | A report on timed work hasn't come. Once the claim has ended and the work is assigned to another agent, or anew after its report was late, one is due from then on | `late@` and the time it was due |
 | `cutoff` | An item's time is nearly up, or it is up (`passed`) and the item is held or just lapsed (`work`) | `cutoff@` and the cutoff |
 | `deadline` | The work session is nearly over. `id` is the session, and `key` and `title` are `null` | `deadline@` and its end |
 | `reassess` | It is time to look at the assignment again | `reassess@` and that time |

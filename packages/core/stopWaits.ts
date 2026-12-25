@@ -127,10 +127,18 @@ function nameIn(why: Why) {
   return name === undefined || name === owner.name ? {} : { name };
 }
 
-/** The words about one issue, and about more of them. */
-type Words = { one: string; many: string; name?: string };
-/** Issues that wait for the same, by key and by ID. `name` is who stands in the words by name. */
-export type StopGroup = Words & { issues: string[]; ids: string[]; more: number };
+/**
+ * Issues that wait for the same, by key and by ID, with the words about one of them and about more.
+ * `name` is who stands in the words by name.
+ */
+export type StopGroup = {
+  one: string;
+  many: string;
+  name?: string;
+  issues: string[];
+  ids: string[];
+  more: number;
+};
 export type StopWaits = {
   /** How many issues are open. */
   open: number;
@@ -140,8 +148,8 @@ export type StopWaits = {
   groups: StopGroup[];
   /** Issues that aren't in any of these. */
   rest: number;
-  /** What each of them waits for, by ID. */
-  each: ReadonlyMap<string, Words>;
+  /** The words about each of them, by ID. */
+  each: ReadonlyMap<string, string>;
 };
 /**
  * What is open in stopped work and what it waits for, `most` groups of it with up to `few` keys.
@@ -158,18 +166,17 @@ export function stopWaits(
   const epic = items.get(id);
   // A question on the epic itself holds up all of it.
   const ids = epic && awaitingDecision(epic) ? [id, ...open] : open;
-  const groups = new Map<string, { why: Why; words: Words; ids: string[] }>();
-  const each = new Map<string, Words>();
+  const groups = new Map<string, { why: Why; ids: string[] }>();
+  const each = new Map<string, string>();
   for (const one of ids) {
     const item = items.get(one);
     if (!item) continue;
     const why = whyOn(p, item, now);
     const by = wordsOf(why, you, false);
     const had = groups.get(by);
-    const words = had?.words ?? { one: by, many: wordsOf(why, you, true), ...nameIn(why) };
     if (had) had.ids.push(one);
-    else groups.set(by, { why, words, ids: [one] });
-    each.set(one, words);
+    else groups.set(by, { why, ids: [one] });
+    each.set(one, by);
   }
   const all = [...groups.values()];
   const first = ({ why }: { why: Why }) => (owners(why) === you ? 0 : 1);
@@ -177,8 +184,8 @@ export function stopWaits(
   return {
     open: open.length,
     owners: all.every(({ why }) => owners(why)),
-    groups: shown.slice(0, most).map(({ words, ids }) => ({
-      ...words,
+    groups: shown.slice(0, most).map(({ why, ids }) => ({
+      ...{ one: wordsOf(why, you, false), many: wordsOf(why, you, true), ...nameIn(why) },
       ids: ids.slice(0, few),
       issues: ids.slice(0, few).map((one) => keys.get(one) ?? one.slice(0, 8)),
       more: Math.max(0, ids.length - few),
@@ -225,14 +232,10 @@ export type StoppedRow = {
   since: number;
   /** What a few of the open issues wait for. */
   groups: readonly StopGroup[];
-  /** Those of them that are gone, or that wait for something else by now, by ID. */
-  gone?: ReadonlySet<string>;
-  other?: ReadonlySet<string>;
-  /** What is so with those by now, in sentences. */
-  says?: readonly { text: string; name?: string }[];
+  /** Those of them that are over or wait for something else by now, by ID. */
+  over?: ReadonlySet<string>;
   /** How many more are open. */
   more: number;
-  waits: StopWaits;
   /** The agent that coordinates it, and that it isn't there. */
   away?: { name: string; says: string };
 };
@@ -248,34 +251,27 @@ export type StopsBy = {
 export const hears = ({ to }: Stop, there: There | undefined) =>
   to !== null && (!there || heard(there, to));
 
-export function stoppedRow(project: Project, stop: Stop, { review, now, there }: StopsBy) {
+/** What it waits for as the owner reads it. */
+const forOwner = (p: Project, stop: Pick<Stop, "id" | "open">, { review, now, there }: StopsBy) =>
+  stopWaits(p, stop, { standard: { review, now }, there }, { you: true, most: 3, few: 3 });
+
+function stoppedRow(project: Project, stop: Stop, by: StopsBy): StoppedRow {
   const { id, event, to, at, open } = stop;
   const item = workspace(project).items.get(id);
   const key = itemKeys(project).get(id);
-  const away = to !== null && {
-    name: to,
-    says: `${to} coordinates this, but ${awaySays([to], there)}.`,
-  };
-  const waits = stopWaits(
-    project,
-    stop,
-    { standard: { review, now }, there },
-    { you: true, most: 3, few: 3 },
-  );
-  const { groups } = waits;
-  const row: StoppedRow = {
+  const { groups } = forOwner(project, stop, by);
+  const named = new Set(groups.flatMap(({ ids }) => ids));
+  return {
     ...{ id: `${project.id}:${id}`, stop: { id, event }, project, since: Date.parse(at) },
     ...(item ? { item } : {}),
     ...(key ? { key } : {}),
-    ...(away ? { away } : {}),
-    ...{ groups, waits, more: unnamed(open, groups) },
+    ...(to === null
+      ? {}
+      : {
+          away: { name: to, says: `${to} coordinates this, but ${awaySays([to], by.there)}.` },
+        }),
+    ...{ groups, more: open.filter((one) => !named.has(one)).length },
   };
-  return row;
-}
-/** How many of what is open isn't named. */
-function unnamed(open: Iterable<string>, groups: readonly StopGroup[]) {
-  const named = new Set(groups.flatMap(({ ids }) => ids));
-  return [...open].filter((id) => !named.has(id)).length;
 }
 /**
  * What has stopped in these projects and is the owner's to see: nobody coordinates it, or the agent
@@ -292,39 +288,15 @@ export const stoppedRows = (projects: readonly Project[], by: StopsBy): StoppedR
     .sort((a, b) => b.since - a.since);
 
 /**
- * A line as it stood, for as long as the owner is in the page, with what it says by now (B141). No
- * link in it moves: an issue that is gone or that waits for something else keeps its place and its
- * words there, and what is so by now comes after all of them.
+ * Which of the issues in a line are over or wait for something else by now, where `open` is what is
+ * open. While the owner is in the page the line stays as it was, with those struck through (B141).
  */
-export function stoppedStill(had: StoppedRow, is: StoppedRow): StoppedRow {
-  const { items } = workspace(is.project);
-  const [gone, other] = [new Set<string>(), new Set<string>()];
-  const now = new Map<string, { words: Words | undefined; keys: string[]; done: boolean }>();
-  for (const { one, ids, issues } of had.groups)
-    for (const [i, id] of ids.entries()) {
-      const words = is.waits.each.get(id);
-      if (words?.one === one) continue;
-      (words ? other : gone).add(id);
-      const done = !words && items.get(id)?.stage === "Done";
-      const by = words?.one ?? `${done}`;
-      const same = now.get(by);
-      const key = issues[i] ?? "";
-      if (same) same.keys.push(key);
-      else now.set(by, { words, keys: [key], done });
-    }
-  return {
-    ...is,
-    ...{ groups: had.groups, gone, other },
-    more: unnamed(is.waits.each.keys(), had.groups),
-    says: [...now.values()].map(({ words, keys, done }) => {
-      const many = keys.length > 1;
-      const who = listed(keys);
-      if (!words)
-        return {
-          text: `${who} ${many ? "are" : "is"}${done ? " done" : "n't part of this any more"}.`,
-        };
-      const { one, many: all, ...name } = words;
-      return { text: `${who} ${many ? "wait" : "waits"} for ${many ? all : one} now.`, ...name };
-    }),
-  };
+export function overIn(
+  { stop: { id }, groups }: StoppedRow,
+  p: Project,
+  open: Stop["open"],
+  by: StopsBy,
+) {
+  const { each } = forOwner(p, { id, open }, by);
+  return new Set(groups.flatMap(({ one, ids }) => ids.filter((of) => each.get(of) !== one)));
 }

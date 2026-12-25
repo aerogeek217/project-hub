@@ -176,7 +176,7 @@ test("work that has stopped keeps its line, and says what has become of it (B163
   expect(from(hub, { paused: true }).about().stopped).toEqual([]);
 });
 
-test("each issue in such a line keeps its place, and what is so by now comes after them (B163, W21)", () => {
+test("such a line stays as it was, with what is over struck through (B163, W21)", () => {
   const hub = agentsHub(at);
   const { synth } = hub;
   const { stages } = defaults();
@@ -192,34 +192,19 @@ test("each issue in such a line keeps its place, and what is so by now comes aft
   const keys = [["PS-10"], ["PS-11", "PS-12", "PS-13"], ["PS-14"]];
   expect(was?.groups.map(({ issues }) => issues)).toEqual(keys);
   expect(was).toMatchObject({ more: 0 });
-  expect(was).not.toHaveProperty("says");
-  // One is dropped, one isn't on hold any more, and two are new.
+  // Two are new, which is news that the owner can have in its place.
+  for (const title of ["Sixth", "Seventh"]) synth.issue(title, { parent: epic });
+  expect(seenOf(had, overview())).not.toBe(seenOf(from(hub), overview()));
+  // One is dropped, and one isn't on hold any more.
   synth.act({ type: "dismiss", id: second }, 0);
   synth.act({ type: "unhold", id: fifth }, 0);
-  for (const title of ["Sixth", "Seventh"]) synth.issue(title, { parent: epic });
-  expect(row()?.groups).toEqual(was?.groups);
-  expect([...(row()?.gone ?? [])]).toEqual([second]);
-  expect([...(row()?.other ?? [])]).toEqual([fifth]);
-  expect(row()).toMatchObject({
-    says: [
-      { text: "PS-11 isn't part of this any more." },
-      { text: "PS-14 waits for somebody to take it now." },
-    ],
-    more: 2,
-  });
-  // More of the same is said once.
+  const { groups, more } = was as NonNullable<typeof was>;
+  expect(row()).toMatchObject({ groups, more, over: new Set([second, fifth]) });
   synth.act({ type: "dismiss", id: third }, 0);
   for (const one of [fourth, id]) synth.act({ type: "hold", id: one, reason: "Parts" }, 0);
-  expect(row()?.groups).toEqual(was?.groups);
-  expect(row()?.says?.map(({ text }) => text)).toEqual([
-    "PS-10 and PS-13 wait for a hold to end: “Parts” now.",
-    "PS-11 and PS-12 aren't part of this any more.",
-    "PS-14 waits for somebody to take it now.",
-  ]);
-  // That is news, which the owner can have in its place.
-  expect(seenOf(had, overview())).not.toBe(seenOf(from(hub), overview()));
+  const all = { groups, more, over: new Set([id, second, third, fourth, fifth]) };
+  expect(row()).toMatchObject(all);
   // A work session starts with it. The epic isn't stopped for a while, but nobody has worked yet.
-  const before = row();
   synth.act(
     {
       type: "session",
@@ -235,7 +220,7 @@ test("each issue in such a line keeps its place, and what is so by now comes aft
     0,
   );
   expect(from(hub).about().stopped).toEqual([]);
-  expect(row()).toMatchObject({ groups: before?.groups, says: before?.says, more: before?.more });
+  expect(row()).toMatchObject(all);
   expect(row()).not.toHaveProperty("left");
   synth.takes(fifth, "Tester", 1);
   expect(row()).toMatchObject({ left: "No longer stopped" });

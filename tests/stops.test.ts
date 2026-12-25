@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
 import { type Hub, talk } from "../apps/runner/hub";
 import type { AccessState } from "../packages/contracts/clients";
-import { alertsOf } from "../packages/core/alerts";
+import { type Alert, alertsOf, firstAlerts } from "../packages/core/alerts";
 import { stoppedRows } from "../packages/core/stopWaits";
 import type { There } from "../packages/core/trail";
 import { at, bench, iso, type Reply, setClock, uuid } from "./timed";
@@ -804,20 +804,69 @@ test("no number of other alerts hides that work has stopped, nor the other way r
   expect(kinds()).toEqual([0, 13, 12]);
   expect(d.feed()[0]).toMatchObject({ kind: "stopped", id: last });
   expect(d.ask(d.p, lead, "feed", {}).moreAlerts).toBe(true);
-  // What is urgent comes first, and leaves room for both.
+  // What is urgent comes first, all of it, and the others share the rest.
   for (let i = 0; i < 20; i++) {
     const id = d.issue(`Timed ${i}`);
     d.assign(id, session, { minutes: 380, checkpoint: 20 });
     d.claim(id);
   }
   at(115);
-  expect(kinds()).toEqual([15, 5, 5]);
   expect(d.feed().map(({ kind }) => kind as string)).toEqual([
-    ...Array(15).fill("late"),
-    ...Array(5).fill("stopped"),
-    ...Array(5).fill("ready"),
+    ...Array(20).fill("late"),
+    ...Array(3).fill("stopped"),
+    ...Array(2).fill("ready"),
   ]);
 });
+
+test("nothing urgent is left out for a stop or for work that can start (B163)", () => {
+  const first = (...counts: [Alert["kind"], number][]) => {
+    const rows = counts.flatMap(([kind, n]) =>
+      Array.from({ length: n }, () => ({ a: { kind } as Alert })),
+    );
+    const got = firstAlerts(rows, 25).map(({ a }) => a.kind);
+    return counts.map(([kind]) => got.filter((one) => one === kind).length);
+  };
+  expect(first(["cutoff", 17], ["deadline", 1], ["stopped", 7], ["ready", 5])).toEqual([
+    17, 1, 4, 3,
+  ]);
+  // Only one place each is kept for the others, when there are any.
+  expect(first(["late", 30], ["stopped", 7], ["ready", 5])).toEqual([23, 1, 1]);
+  expect(first(["late", 30], ["stopped", 7])).toEqual([24, 1]);
+  expect(first(["late", 30])).toEqual([25]);
+  // What one doesn't need goes to the other.
+  expect(first(["late", 10], ["stopped", 2], ["ready", 40])).toEqual([10, 2, 13]);
+  expect(first(["late", 10], ["stopped", 40], ["ready", 2])).toEqual([10, 13, 2]);
+  expect(first(["late", 3], ["stopped", 2], ["ready", 1])).toEqual([3, 2, 1]);
+});
+
+for (const to of ["Fixer", "Builder"])
+  test(`assigned anew to ${to} after its stop, the work is late once no report comes (B163)`, async () => {
+    const d = await desk({ there: here("Lead", "Builder", "Fixer") });
+    const epic = d.epic("Tape machine");
+    const id = d.in(epic, "Record");
+    const session = d.start(480);
+    const terms = { minutes: 400, checkpoint: 20 };
+    d.assign(id, session, terms);
+    d.claim(id);
+    const events = () => d.feed().map((a) => a.event);
+    // The coordinator deals with the late report, and later with the stop.
+    at(25);
+    expect(events()).toEqual([`late@${iso(20)}`]);
+    d.deal(id, `late@${iso(20)}`);
+    at(35);
+    d.deal(epic, d.names()[0] as string);
+    at(40);
+    d.assign(id, session, terms, { to, was: 400 });
+    // What the stop told isn't told again for that, and nobody owes a report yet.
+    expect(events()).toEqual([]);
+    at(59);
+    expect(events()).toEqual([]);
+    // Nobody has taken it up. That comes once, under a name of its own.
+    at(60);
+    expect(d.feed()).toMatchObject([{ event: `late@${iso(60)}`, to }]);
+    d.deal(id, `late@${iso(60)}`);
+    expect(events()).toEqual([]);
+  });
 
 test("a late report that a stop told of doesn't come back, however often Hub starts (B163)", async () => {
   const d = await desk();

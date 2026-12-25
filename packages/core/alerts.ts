@@ -4,7 +4,7 @@ import { assignmentClock, type Stint, timeGate } from "./assignments";
 import { feedEvents } from "./feed";
 import { epicOf, heldByEpic, type Inactive, restsWith } from "./later";
 import { planOn, type Standard } from "./levels";
-import { type Dealt, type Stop, stoppedAt, stopsOf, toldOf } from "./stops";
+import { type Dealt, type Stop, stopMs, stoppedAt, stopsOf, toldOf } from "./stops";
 import { agentTasks, perProject, takenIn } from "./tiers";
 import { blockedBy, reserved, workAbove, workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
@@ -58,7 +58,8 @@ export const isFor = (a: Alert, agent: string) => a.kind !== "stopped" || a.to =
 /**
  * Those for an agent, by what it has dealt with. Whoever hears that work has stopped isn't told of a
  * late report in there, nor of the same issues with their work session: not then, and not later while
- * nobody has worked on them, also when the stop itself is away since Hub has only just started.
+ * nobody has worked on them, also when the stop itself is away since Hub has only just started. Once
+ * the work is assigned anew after that, a late report is told.
  */
 export function alertsFor(
   p: Project,
@@ -67,37 +68,41 @@ export function alertsFor(
   dealt: readonly Dealt[],
 ): Alert[] {
   const all = alerts.filter((a) => isFor(a, agent));
-  const now = new Set(all.flatMap((a) => (a.kind === "stopped" ? a.open : [])));
+  const { items } = workspace(p);
+  const now = new Map(
+    all.flatMap((a) =>
+      a.kind === "stopped" ? a.open.map((id) => [id, Date.parse(a.at)] as const) : [],
+    ),
+  );
   const told = toldOf(p, dealt);
   return all.flatMap((a): Alert[] => {
-    if (a.kind === "late") return now.has(a.id) || told(a.id, a.last) ? [] : [a];
-    if (a.kind !== "stopped" || workspace(p).items.has(a.id)) return [a];
+    if (a.kind === "late") {
+      const { assigned = a.last.at } = items.get(a.id)?.assignment ?? {};
+      // Nobody hears of a stop before it is that old, so what was assigned by then was told with it.
+      const at = Math.max(Date.parse(a.last.at), Date.parse(assigned) - stopMs);
+      return at <= (now.get(a.id) ?? 0) || told(a.id, { at }) ? [] : [a];
+    }
+    if (a.kind !== "stopped" || items.has(a.id)) return [a];
     const event = stoppedAt(a.event) ?? 0;
     const open = a.open.filter((id) => !told(id, { event }));
     return open.length ? [{ ...a, open }] : [];
   });
 }
-/** Of five places, how many are for what is urgent, for what has stopped, and for what can start. */
-const places = [
-  { of: 3, is: ({ kind }: Alert) => kind !== "stopped" && kind !== "ready" },
-  { of: 1, is: ({ kind }: Alert) => kind === "stopped" },
-  { of: 1, is: ({ kind }: Alert) => kind === "ready" },
-];
 /**
- * The first `most` of some alerts, what is urgent before what has stopped and that before what can
- * start. When there are more, each kind has its share, and the others get what it doesn't need. So
- * no number of one kind hides that there is another.
+ * The first `most` of some alerts: what is urgent, then what has stopped, then what can start. What
+ * is urgent gets all the places it needs, except one for each of the others that there is. Those two
+ * share the rest, and one gets what the other doesn't need.
  */
 export function firstAlerts<T extends { a: Alert }>(rows: readonly T[], most: number): T[] {
-  const kinds = places.map(({ of, is }) => ({ of, rows: rows.filter(({ a }) => is(a)), gets: 0 }));
-  let left = Math.min(most, rows.length);
-  while (left > 0)
-    for (const kind of kinds) {
-      const more = Math.min(kind.of, kind.rows.length - kind.gets, left);
-      kind.gets += more;
-      left -= more;
-    }
-  return kinds.flatMap(({ rows, gets }) => rows.slice(0, gets));
+  const stops = rows.filter(({ a }) => a.kind === "stopped");
+  const ready = rows.filter(({ a }) => a.kind === "ready");
+  const kept = Math.min(1, stops.length) + Math.min(1, ready.length);
+  const urgent = rows
+    .filter(({ a }) => a.kind !== "stopped" && a.kind !== "ready")
+    .slice(0, most - kept);
+  const left = most - urgent.length;
+  const stopped = stops.slice(0, Math.max(Math.ceil(left / 2), left - ready.length));
+  return [...urgent, ...stopped, ...ready.slice(0, left - stopped.length)];
 }
 type Freed = { at: string; event: number; type: WorkEvent["type"]; id: string };
 
@@ -322,15 +327,26 @@ export function alertsOf(
     }
     // Once time is up or paused no report is owed, and there is no plan to look at.
     if (gate) continue;
-    if (checkpoint?.overdue && checkpoint.next)
-      out.push({
-        event: `late@${checkpoint.next}`,
-        kind: "late",
-        id,
-        at: checkpoint.next,
-        to,
-        last: last.last,
-      });
+    if (checkpoint?.next) {
+      const next = Date.parse(checkpoint.next);
+      const given = Date.parse(item.assignment?.assigned ?? last.last.at);
+      const who = item.assignee?.name ?? null;
+      // Once nobody has it any more, work that is given to another agent, or again when its report
+      // was late already, owes one from then on.
+      const anew =
+        !!last.ended && given >= Date.parse(last.ended.at) && (who !== to || given >= next);
+      const due = anew ? given + checkpoint.every * minute : next;
+      const when = new Date(due).toISOString();
+      if (at >= due)
+        out.push({
+          event: `late@${when}`,
+          kind: "late",
+          id,
+          at: when,
+          to: anew ? who : to,
+          last: last.last,
+        });
+    }
     if (reassess?.due && reassess.at)
       out.push({
         event: `reassess@${reassess.at}`,

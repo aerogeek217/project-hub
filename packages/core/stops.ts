@@ -288,7 +288,7 @@ export function stoppedAt(event: string) {
 /**
  * Whether an agent has heard of some work with a stop that it dealt with: that was about an epic or a
  * session which the work was in by then, and nobody has worked on it since, whatever else goes on
- * there. `last` is the entry with which work on it last went on, or when that was.
+ * there. `last` is the entry with which work on it last went on, or when that was, in milliseconds.
  */
 export function toldOf(p: Project, dealt: readonly Dealt[]) {
   const stops = dealt.flatMap(({ id, event }) => {
@@ -305,7 +305,7 @@ export function toldOf(p: Project, dealt: readonly Dealt[]) {
       names.has(revision) ? [[revision, Date.parse(at)] as const] : [],
     ),
   );
-  return (id: string, last: { event: number } | { at: string }) => {
+  return (id: string, last: { event: number } | { at: number }) => {
     const item = items.get(id);
     if (!item) return false;
     const over = epics(item);
@@ -315,9 +315,7 @@ export function toldOf(p: Project, dealt: readonly Dealt[]) {
         (picked
           ? inWork(item, items, picked)
           : over.has(stop.id) && (placed.get(id) ?? 0) <= stop.event) &&
-        ("at" in last
-          ? Date.parse(last.at) <= (times.get(stop.event) ?? 0)
-          : last.event <= stop.event)
+        ("at" in last ? last.at <= (times.get(stop.event) ?? 0) : last.event <= stop.event)
       );
     });
   };

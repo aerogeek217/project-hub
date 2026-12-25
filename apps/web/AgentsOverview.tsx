@@ -191,11 +191,11 @@ export function Overview({
 }
 
 /**
- * An epic, or the issues of a work session, that nobody works on, with what it waits for (B163). All
- * that can change while the owner reads comes after the links, or beside the title, so none moves.
+ * An epic, or the issues of a work session, that nobody works on, with what it waits for (B163). It
+ * stays as it was while the owner is in the page. The time is beside the title, where it moves no link.
  */
 function Stopped({
-  row: { project, item, key: name, since, groups, gone, other, says = [], more, away, left },
+  row: { project, item, key: name, since, groups, over, more, away, left },
   now,
   many,
   open,
@@ -236,12 +236,7 @@ function Stopped({
           <>
             {groups.map((group) => (
               <Fragment key={group.one}>
-                <Waits {...{ group, gone, other }} />{" "}
-              </Fragment>
-            ))}
-            {says.map(({ text, name: who }) => (
-              <Fragment key={text}>
-                <Named text={text} name={who} />{" "}
+                <Waits {...{ group, over }} />{" "}
               </Fragment>
             ))}
             {more > 0 && `${more} more ${more === 1 ? "is" : "are"} open. `}
@@ -252,16 +247,26 @@ function Stopped({
     </li>
   );
 }
-/** A sentence with a few issues and what they wait for. What isn't so any more is struck through. */
+/** A sentence with a few issues and what they wait for. One where that is over is struck through. */
 function Waits({
   group: { one, many, ids, issues, name },
-  gone,
-  other,
-}: { group: StopGroup } & Pick<StoppedRow, "gone" | "other">) {
+  over,
+}: { group: StopGroup } & Pick<StoppedRow, "over">) {
   const what = issues.length > 1 ? many : one;
-  const over = (id: string | undefined) => !!id && (!!gone?.has(id) || !!other?.has(id));
-  const words = (
+  return (
     <>
+      {issues.map((key, i) => (
+        <Fragment key={key}>
+          {i > 0 && (i === issues.length - 1 ? " and " : ", ")}
+          {over?.has(ids[i] ?? "") ? (
+            <s>
+              <KeyText text={key} />
+            </s>
+          ) : (
+            <KeyText text={key} />
+          )}
+        </Fragment>
+      ))}{" "}
       {issues.length > 1 ? "wait" : "waits"} for{" "}
       {name !== undefined ? (
         <Named text={what} name={name} />
@@ -271,21 +276,6 @@ function Waits({
         <KeyText text={what} />
       )}
       .
-    </>
-  );
-  return (
-    <>
-      {issues.map((key, i) => {
-        const id = ids[i];
-        const link = id && gone?.has(id) ? <b>{key}</b> : <KeyText text={key} />;
-        return (
-          <Fragment key={key}>
-            {i > 0 && (i === issues.length - 1 ? " and " : ", ")}
-            {over(id) ? <s>{link}</s> : link}
-          </Fragment>
-        );
-      })}{" "}
-      {ids.every(over) ? <s>{words}</s> : words}
     </>
   );
 }

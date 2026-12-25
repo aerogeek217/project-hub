@@ -21,14 +21,7 @@ import { goneWords } from "./issuesPage";
 import type { Inactive } from "./later";
 import { runsSince } from "./runs";
 import { type Stop, standing, stoppedAt, stopsOf } from "./stops";
-import {
-  hears,
-  type StoppedRow,
-  type StopsBy,
-  stoppedRow,
-  stoppedRows,
-  stoppedStill,
-} from "./stopWaits";
+import { hears, overIn, type StoppedRow, type StopsBy, stoppedRows } from "./stopWaits";
 import { setAside } from "./tiers";
 import { type DecidedRow, decidedRows } from "./triagePage";
 import { workspace } from "./work";
@@ -212,14 +205,13 @@ export function aboutNow(
       // stays here, since nobody has worked on it for that.
       const by = { ...stops, inactive, now, up: 0 };
       const stop = stopsOf(p, by, by).find(({ id }) => id === row.stop.id);
-      const still = (one: Stop) => stoppedStill(row, stoppedRow(p, one, by));
-      if (stop && !hears(stop, stops.there)) return still(stop);
+      const is = { ...row, project: p, ...(item ? { item } : {}) };
+      const stands = stop && !hears(stop, stops.there);
       const left = item?.stage === "Done" ? moved(item) : stoppedLeft(p, row, item, stop, now);
-      if (left) return { ...row, project: p, ...(item ? { item } : {}), left };
-      // Such as after the work session went on: nobody has worked, so it stands as it was.
-      const { open } = standing(p, row.stop.id);
-      const at = new Date(row.since).toISOString();
-      return still({ ...row.stop, at, to: row.away?.name ?? null, open });
+      if (!stands && left) return { ...is, left };
+      // Without a stop nobody has worked either, such as after the work session went on.
+      const { open } = stop ?? standing(p, row.stop.id);
+      return { ...is, over: overIn(row, p, open, by) };
     }),
     ready: had.ready,
     resting: had.resting,
@@ -276,9 +268,12 @@ export function seenOf(from: AgentsFrom, { list, overview }: AgentsShown) {
     const fold = <T>(rows: readonly T[], of: (row: T) => unknown, on: boolean) =>
       seen.push(rows.length > 0, on && rows.map(of));
     seen.push(sessions, giving && ready().map(({ item }) => item.id));
-    // The links in a line have places too.
-    const links = ({ id, groups }: StoppedRow) => [id, groups.map(({ one, ids }) => [one, ids])];
-    part(stopped, links, most("stopped"));
+    // What is in a line stays as well.
+    const line = ({ id, groups, more }: StoppedRow) => [
+      ...[id, more],
+      groups.map(({ one, ids }) => [one, ids]),
+    ];
+    part(stopped, line, most("stopped"));
     part(next, work, most("next"));
     part(finished, work, most("finished"));
     fold(decidedRows(chosen, new Date(now)), ({ id }) => id, open("decided"));

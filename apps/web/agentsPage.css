@@ -50,16 +50,14 @@
 .agents-sorted p{font-size:13px;color:#55625c;overflow-wrap:anywhere}
 .agents-sorted p b{color:#16211d}
 
-/* Work that has stopped. Its links stay where they are, also when it comes to say more than fits. */
+/* Work that has stopped. Its links stay where they are, also when the title becomes longer. */
 .agents .agents-rows>.agents-stopped{display:flex;flex-direction:column;align-items:stretch;gap:0;padding-bottom:10px}
 .agents-stopped>div{display:flex;flex:none;align-items:center;gap:12px}
 .agents-stopped .agents-by{min-width:104px;text-align:right}
 .agents .agents-stopped b.agents-work{font-weight:600}
 .agents-stopped p{min-height:0;overflow:hidden;font-size:13px;color:#55625c;overflow-wrap:anywhere}
-.agents-stopped p b{font-weight:600;white-space:nowrap}
-.agents-stopped s,.agents-stopped s .key-link{text-decoration:line-through}
-.agents-rows>.agents-stopped[data-tight] p{position:relative;white-space:normal}
-.agents-stopped[data-tight] p::after{content:"…";position:absolute;right:0;bottom:0;padding-left:4px;background:#fff}
+.agents-stopped s .key-link{text-decoration:line-through}
+.agents-rows>.agents-stopped[data-tight] p{white-space:normal}
 .agents-rows>.agents-stopped[data-tight] .agents-work{display:block;padding:8px 0}
 
 /* The open work session. */
