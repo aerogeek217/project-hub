@@ -19,6 +19,7 @@ import {
   settingsButton,
   topBar,
   view,
+  writeBox,
 } from "./fixtures/nav";
 
 /* The frame around every page (W21): the menu, the choice of projects, and pages that keep up. */
@@ -409,8 +410,9 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await expect(title).toHaveCount(0);
   await expect(rows.filter({ hasText: "Filter sweep, slower" })).toHaveCount(1);
 
-  // A note typed beside an item stays through a write as well, and is still there for the owner to send.
-  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Note" });
+  // A message typed on an item stays through a write as well, and is still there for the owner to send.
+  await fold(page, "Messages");
+  const note = writeBox(page).getByRole("textbox", { name: "Your message" });
   await note.fill("Try 5 ms");
   hub.report("Warmer reverb");
   await expectNeedYou(page, 3);

@@ -151,13 +151,13 @@ body:has(.answer) .panel-news{bottom:0}
 .here-stands{font-size:13px;color:#46544d}
 .here-stands[data-tone=wait]{color:#7a4600;font-weight:650}
 .here-list .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0}
-.fold-body .discussion-form{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center}
-.fold-body .discussion-form>*{grid-column:1/-1}
-.fold-body .discussion-form>.here-check{display:flex;grid-column:1;grid-row:2;align-items:center;gap:8px;font-size:13.5px;font-weight:400}
-.fold-body .here-check input{flex:none;width:16px;height:16px;min-height:0;margin:0}
-.fold-body .discussion-form>footer{grid-column:2;grid-row:2}
-.fold-body .discussion-form textarea{width:100%;margin:0;field-sizing:content;max-height:40vh}
-.fold-body .discussion-form footer{display:flex;gap:8px;margin:0;padding:0;border:0}
+[data-fold=Messages] .discussion-form{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center}
+[data-fold=Messages] .discussion-form>*{grid-column:1/-1}
+[data-fold=Messages] .discussion-form>.here-check{display:flex;grid-column:1;grid-row:2;align-items:center;gap:8px;font-size:13.5px;font-weight:400}
+[data-fold=Messages] .here-check input{flex:none;width:16px;height:16px;min-height:0;margin:0}
+[data-fold=Messages] .discussion-form>footer{grid-column:2;grid-row:2}
+[data-fold=Messages] .discussion-form textarea{width:100%;margin:0;field-sizing:content;max-height:40vh}
+[data-fold=Messages] .discussion-form footer{display:flex;gap:8px;margin:0;padding:0;border:0}
 .here-linked{display:grid;gap:6px}
 .here-linked ul{gap:6px}
 .here-linked li{display:grid;gap:1px;overflow-wrap:anywhere}

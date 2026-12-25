@@ -16,6 +16,7 @@ import {
   settingsButton,
   topBar,
   view,
+  writeBox,
 } from "./fixtures/nav";
 import { suggests } from "./fixtures/suggests";
 
@@ -345,8 +346,8 @@ test("a window that is on something in a project that goes says so, and loses no
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
   await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeVisible();
-  const note = issue(page).getByRole("textbox", { name: "Note" });
-  await issue(page).locator("summary", { hasText: "Activity" }).click();
+  // The question on it is open, so its messages stand open too, with the box for a new one.
+  const note = writeBox(page).getByRole("textbox", { name: "Your message" });
   await note.fill("Sweeps too fast");
   hub.store.remove(hub.id);
   await expect(issue(page)).toContainText("This issue isn't in Hub any more.");
