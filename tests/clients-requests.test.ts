@@ -1162,12 +1162,12 @@ test("hidden characters are refused with the same reason in every field for the 
     ])
       expect(c.write(builder, "review", { id, ...evidence, ...field })).toMatchObject(refused);
     // Two lines where one is wanted hides nothing, and says nothing of the kind.
-    expect(
-      c.write(builder, "decide", { id, ...question, question: "One\ntwo" }),
-    ).not.toHaveProperty("why");
-    expect(c.write(builder, "review", { id, ...evidence, build: "One\ntwo" })).not.toHaveProperty(
-      "why",
-    );
+    expect(c.write(builder, "decide", { id, ...question, question: "One\ntwo" })).toMatchObject({
+      why: "question has to be on one line.",
+    });
+    expect(c.write(builder, "review", { id, ...evidence, build: "One\ntwo" })).toMatchObject({
+      why: "build has to be on one line.",
+    });
     // Through the desktop work method too.
     const agent = await sessions.open({ type: "session", name: "Builder" });
     expect(

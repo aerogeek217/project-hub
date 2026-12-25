@@ -349,7 +349,10 @@ test("a Decide blocks only from a live claim, and an existing hold stays the own
   const id = act(issue("Garage selection"));
   const ask = (as: As) =>
     act({ type: "ask", id, kind: "decide", blocks: true, decide: question("Which first?") }, as);
-  expect(refusal(() => ask(asBuilder))).toEqual({ reason: "expired" });
+  expect(refusal(() => ask(asBuilder))).toEqual({
+    reason: "expired",
+    why: "You have no claim on this now. Inspect the item, and if nobody else has it, claim it and send this once more.",
+  });
   act({ type: "claim", id, worker: builder }, asBuilder);
   expect(refusal(() => ask(agent("g/two", "Builder")))).toEqual({ reason: "claimed" });
   // Asking without blocking needs no claim.
@@ -2657,7 +2660,7 @@ test("a bug a failed check filed shares what the work above it reserves (B60)", 
   // With no claim at all, it is expired as before.
   expect(
     refusal(() => act({ ...concern, concerns: [...concern.concerns] }, asCoordinator)),
-  ).toEqual({ reason: "expired" });
+  ).toMatchObject({ reason: "expired", why: expect.stringMatching(/^You have no claim on this/) });
   // Without a concern, the parent's claim closes it.
   act({ type: "review", id: bug, note: "Fixed" }, asBuilder);
   expect(item(bug)?.stage).toBe("Done");

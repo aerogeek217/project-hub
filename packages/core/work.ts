@@ -329,7 +329,8 @@ function keepLiveScope(current: Item, item: Item, live: Item["lease"], client: s
   const before = reserved(current);
   const after = reserved(item);
   if (before.map(folded).sort().join("\n") === after.map(folded).sort().join("\n")) return;
-  if (live.client !== client || !covers(after, before)) throw new WorkError("claimed");
+  if (live.client !== client) throw new WorkError("claimed");
+  if (!covers(after, before)) throw refused("claimed", why.onlyAdds);
 }
 /**
  * What an item holds: its declared resources from the moment it starts, through
@@ -616,19 +617,38 @@ const why = {
   sameFollowUp: "Two of these follow-ups have the same ID.",
   takenBack:
     "The owner took this work back from you or gave it to somebody else. Leave it, with your steps under it, unless they ask you to go on.",
+  ranOut:
+    "Your claim has run out. Inspect the item, and if nobody else has it, claim it again and send this once more.",
+  unclaimed:
+    "You have no claim on this now. Inspect the item, and if nobody else has it, claim it and send this once more.",
+  yours: "You have this already. progress renews your claim.",
+  onlyAdds:
+    "While you have a claim on this, you can only add to what it writes. Take something out once you have released it.",
+  handOver: "While you have a claim on this, give it to somebody else with handoff.",
   claimBug:
     "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
 } as const;
-/** Refuses who has no claim any more, and says so where the owner took the work from them (B151). */
-export const claimGone = (
+/** That the owner took some work, or what is above it, from whoever held it (B151). */
+export const takenBack = (
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
   client: string,
 ) =>
   [item, ...workAbove(item, items)].some((i) => takenFrom(p, i) === client)
-    ? refused("expired", why.takenBack)
-    : new WorkError("expired");
+    ? why.takenBack
+    : undefined;
+/** Refuses an agent that has no claim any more, and says what became of it and what to do now. */
+export function claimGone(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  client: string,
+) {
+  const had = [item, ...workAbove(item, items)].some((i) => lastHolder(p, i) === client);
+  const says = takenBack(p, item, items, client) ?? (had ? why.ranOut : why.unclaimed);
+  return refused("expired", says);
+}
 /** Why an agent's step can't report a concern under work the owner is done with (B63). */
 const concernUnseen = (key: string, how: string, held: boolean) =>
   `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue, and leave that to the owner with triage and leave: true. ${held ? "This is on hold as well, so once the hold is lifted," : "Then"} send this review again without it.`;
@@ -2114,7 +2134,9 @@ function update(
         (active.client !== client ||
           JSON.stringify(a.fields.worker) !== JSON.stringify(current.worker))
       )
-        throw new WorkError("claimed");
+        throw active.client === client
+          ? refused("claimed", why.handOver)
+          : new WorkError("claimed");
       Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, fields);
       // What somebody reported stays in their words until it is planned (B64).
       if (me && (item.title !== current.title || item.description !== current.description)) {
@@ -2232,7 +2254,8 @@ function update(
       item.lease = null;
       break;
     case "claim": {
-      if (active) throw new WorkError("claimed");
+      if (active)
+        throw active.client === client ? refused("claimed", why.yours) : new WorkError("claimed");
       if (item.stage === "Done") throw new WorkError("blocked");
       if (owner) refuseTime(gateOf(p, current, items, now));
       else refuseEarly(p, current, items, now);
