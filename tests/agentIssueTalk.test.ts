@@ -506,7 +506,7 @@ test("an old connector gets it all, and the runner's look counts for nobody (B15
       () => {},
     );
   const old = { version: "0.19.0", tools: 23 };
-  expect(toolsLevel).toBe(30);
+  expect(toolsLevel).toBe(32);
   const looked = await call("inspect", { projectId: p, id: "DE-1" }, runnerClient);
   expect(looked.talk.latest).toMatchObject([{ body: "The hinge is out of stock." }]);
   const { revision } = b.get(p);

@@ -72,8 +72,22 @@ const images = z
   .max(requestLimits.images)
   .optional();
 export const operations = {
+  /**
+   * The project's items. The filters go together, and without a `stage` finished work is left out
+   * (B161, ADR 0083). They are loose on purpose: core says which stages and epics there are.
+   */
   list: z.strictObject({
     offset: z.number().int().nonnegative().optional(),
+    /** A stage by Hub's name or the owner's, or `Triage` for what isn't planned. */
+    stage: z.string().max(200).optional(),
+    /** What is in this epic, by its key or ID. */
+    epic: z.string().max(200).optional(),
+    /** Who has it: a name, `me` or `nobody`. */
+    who: z.string().max(200).optional(),
+    /** Only what `next` gives as ready. */
+    ready: z.boolean().optional(),
+    /** Rows with the key, the title, the stage and who has it. */
+    short: z.boolean().optional(),
     /** Only finished issues whose commit isn't merged, pushed or all committed (B164). */
     unmerged: z.boolean().optional(),
   }),
@@ -439,7 +453,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 30;
+export const toolsLevel = 32;
 const runnerMark = "+runner";
 /**
  * What the runner says it is. It looks at an issue under the session of the agent that it starts,

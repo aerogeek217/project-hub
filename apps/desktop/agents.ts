@@ -676,13 +676,15 @@ export class Sessions {
         if (info.scope && target !== undefined && target !== info.scope.projectId)
           return fail("forbidden", { why: refusalWords.otherProject });
         // An owner session may name an item or a requirement by key alone; its prefix
-        // selects the project. A topic on an issue names that (B150).
+        // selects the project. A topic on an issue names that (B150), and a list may an epic.
         const named =
           operation === "propose"
             ? args.of
             : operation === "discuss"
               ? field(args.action, "item")
-              : args.id;
+              : operation === "list"
+                ? args.epic
+                : args.id;
         const prefix = typeof named === "string" ? prefixIn(named) : undefined;
         const projectId =
           info.scope?.projectId ?? target ?? (prefix && this.db.keyOwner?.(prefix)) ?? "";
@@ -708,6 +710,7 @@ export class Sessions {
           upSince: { value: () => this.upSince() },
           ...(isRunner(parsed.data.client) ? { receive: { value: undefined } } : {}),
         });
+        const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
         const send = (found?: Pictures, unmerged?: CommitsResult) => {
           const reply = dispatch(db, grant, issued, found, reach, unmerged);
           if (!reply.ok) fail(field(reply, "reason"));
@@ -720,9 +723,9 @@ export class Sessions {
           if (first && reply.ok && !isRunner(parsed.data.client))
             Object.assign(reply, this.introduce(info, session, parsed.data.client?.tools));
           // Whoever takes the next item has to know that none may be taken now (B114).
-          return operation === "next" && reply.ok ? { ...reply, paused: this.paused } : reply;
+          const starts = operation === "next" || listed?.ready;
+          return starts && reply.ok ? { ...reply, paused: this.paused } : reply;
         };
-        const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
         if (this.commits && listed?.unmerged && this.db.get(projectId)) {
           // Only of the project this grant reads. Reading takes a moment, and the owner may revoke
           // it meanwhile, or take the project out of Hub (B164).

@@ -48,6 +48,7 @@ import { onlyNamed } from "./issueTalk";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { heldByEpic } from "./later";
 import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
+import { narrowed, onePage, shortRow, type Wanted } from "./listing";
 import { unmerged } from "./merged";
 import { toolNames } from "./names";
 import { inactiveStatuses, laterCount, laterSays, nextPage, nextRows, rankBy } from "./next";
@@ -1138,6 +1139,15 @@ export function dispatch(
     return { review, now, names: toolNames(lists) };
   };
   const inactive = () => inactiveStatuses(db.preferences().statuses ?? defaults().statuses);
+  const rankOf = ({ priorities = defaults().priorities }: ReturnType<Owner["preferences"]>) =>
+    rankBy(priorities);
+  /** What is planned, in order, and whether this agent could start it now. */
+  const upNext = (projects: readonly Project[], kept: ReturnType<Owner["preferences"]>) =>
+    nextRows(projects, rankOf(kept), {
+      agent: creator.name,
+      standard: kept.review,
+      inactive: inactive(),
+    });
   const there = () => withAsker(db.there?.(), { agent: creator.name, client, full: !!grant.full });
   /** Who checks an item once it's finished, for the replies to what files, claims and reads it (B155). */
   const checksIt = (p: Project, id: string) => {
@@ -1266,14 +1276,8 @@ export function dispatch(
           : [];
       if (projectId && !projects.length) return fail("unavailable");
       const kept = db.preferences();
-      const { priorities } = { ...defaults(), ...kept };
-      const rank = rankBy(priorities);
-      const later = laterCount(projects, rank);
-      const rows = nextRows(projects, rank, {
-        agent: creator.name,
-        standard: kept.review,
-        inactive: inactive(),
-      });
+      const later = laterCount(projects, rankOf(kept));
+      const rows = upNext(projects, kept);
       const shown = rows.slice(offset, offset + nextPage);
       return {
         ok: true,
@@ -1584,46 +1588,68 @@ export function dispatch(
       const p = db.get(projectId);
       const asked = operations.list.parse(payload);
       if (!p) return fail("unavailable");
-      if (asked.unmerged && !commits)
-        return fail("unavailable", "This Hub can't look into Git folders.");
-      if (asked.unmerged && commits) {
+      const { offset = 0, short = false } = asked;
+      const kept = db.preferences();
+      const find = (ref: string) => itemIn(db, projectId, ref);
+      // What `next` gives as ready, by the same rule.
+      const ready = () => new Set(upNext([p], kept).flatMap((row) => (row.ready ? [row.id] : [])));
+      const narrow = (more: Wanted = {}) =>
+        narrowed(p, { ...asked, ...more }, { me: creator.name, stages: kept.stages, find, ready });
+      if (asked.unmerged) {
+        if (!commits) return fail("unavailable", "This Hub can't look into Git folders.");
         const { revision, title } = p;
-        return { ok: true, requestId, revision, title, ...unmerged(p, commits, asked.offset ?? 0) };
+        const narrows = [asked.stage, asked.epic, asked.who].some((one) => one?.trim());
+        const found = narrow({ stage: asked.stage?.trim() || "Done" });
+        if ("why" in found) return fail(found.reason, found.why);
+        const fits = new Set(found.rows.map(({ item }) => item.id));
+        const rows =
+          narrows || asked.ready ? commits.rows.filter((row) => fits.has(row.item)) : commits.rows;
+        return {
+          ...{ ok: true, requestId, revision, title },
+          ...unmerged(p, { ...commits, rows }, offset),
+        };
       }
+      const found = narrow();
+      if ("why" in found) return fail(found.reason, found.why);
       const { items } = workspace(p);
+      const standard = standards();
+      const present = there();
+      const waits = (item: Item) => standingOf(p, item, items, standard, present);
+      const head = { ok: true, requestId, revision: p.revision, title: p.title, ...found.about };
+      if (short)
+        return {
+          ...head,
+          ...onePage(found.rows, offset, true, (item) => {
+            // Work the owner put away has no state there, and nobody works on it either.
+            const state = takenIn(item) ? undefined : (waits(item)?.state ?? "dropped");
+            return { ...shortRow(p, item), ...(state ? { triage: state } : {}) };
+          }),
+        };
       const numbers = itemNumbers(p);
       const last = lastLeaseEvents(p);
       const sentBack = returned(p);
-      const offset = asked.offset ?? 0;
-      const standard = standards();
-      const present = there();
-      const rows = [...items.values()].slice(offset, offset + 25).map((item) => ({
-        kind: item.kind,
-        id: item.id,
-        key: formatKey(p.key, numbers.get(item.id), item.id),
-        title: item.title,
-        stage: item.stage,
-        // When its turn is: only an epic has one (B153).
-        ...(item.kind === "Epic" ? { lane: item.lane } : {}),
-        ...placing(p, item, numbers),
-        dependencies: item.dependencies,
-        ...readiness(p, item, items, numbers, sentBack, creator.name),
-        ...citedKeys(p, item),
-        ...inTriage(standingOf(p, item, items, standard, present)),
-        ...closerOf(p, item, items, standard),
-        ...holding(item, client, last),
-        ...timing(p, item),
-      }));
       return {
-        ok: true,
-        requestId,
-        revision: p.revision,
-        title: p.title,
+        ...head,
         // Work here must declare what it writes before it starts (B72).
         ...(scopeRequired(p) ? { scopeRequired: true } : {}),
         ...sessionNow(p),
-        items: rows,
-        next: offset + rows.length < items.size ? offset + rows.length : null,
+        ...onePage(found.rows, offset, false, (item) => ({
+          kind: item.kind,
+          id: item.id,
+          key: formatKey(p.key, numbers.get(item.id), item.id),
+          title: item.title,
+          stage: item.stage,
+          // When its turn is: only an epic has one (B153).
+          ...(item.kind === "Epic" ? { lane: item.lane } : {}),
+          ...placing(p, item, numbers),
+          dependencies: item.dependencies,
+          ...readiness(p, item, items, numbers, sentBack, creator.name),
+          ...citedKeys(p, item),
+          ...inTriage(waits(item)),
+          ...closerOf(p, item, items, standard),
+          ...holding(item, client, last),
+          ...timing(p, item),
+        })),
       };
     }
     if (operation === "requests") {
