@@ -59,7 +59,12 @@ test("a call in another form than Hub takes is refused with what is wrong (B161)
   const why = (operation: string, payload: object) =>
     refused(operation, { projectId, ...payload }, "write");
   // What is missing comes first, since nothing else can be right without it.
-  expect(await why("claim", {})).toBe("id and expectedRevision are missing.");
+  const meaning = "expectedRevision is the project's revision, from the last reply that gave one.";
+  expect(await why("claim", {})).toBe(`id and expectedRevision are missing. ${meaning}`);
+  // The smallest number that is allowed, which isn't 0 here.
+  expect(await why("claim", { id: "PS-1", expectedRevision: 0 })).toBe(
+    `expectedRevision has to be 1 or more. ${meaning}`,
+  );
   expect(await why("progress", { ...base, id: "PS-1" })).toBe("note is missing.");
   expect(await why("claim", { ...base, item: "PS-1" })).toBe(
     "id is missing. Hub doesn't take item here. It takes id, expectedRevision, resources and note.",
@@ -110,7 +115,7 @@ test("with full access a call without its project is told where to find it (B161
 
 test("a desktop method says what is wrong and where all of its input is (B161)", async () => {
   const why = await refused("desktop", { method: "work", input: { projectId } }, "full");
-  expect(why).toMatch(/ (?:is|are) missing\. schema gives all that this method takes\.$/);
+  expect(why).toMatch(/ are missing\..* schema gives all that this method takes\.$/);
   expect(await refused("schema", { method: "wrok" }, "full")).toMatch(/^method has to be /);
   // There are too many of these to name, and schema has them.
   const input = { projectId, requestId: crypto.randomUUID(), expectedRevision: 1 };

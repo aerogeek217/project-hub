@@ -1,25 +1,26 @@
 import { type Budget, CantTell } from "./gitFiles";
 
 /**
- * What .gitignore files say (B164), by Git's own rules: the last line that fits counts, and a file
+ * What .gitignore and .gitattributes files say (B164), by Git's own rules: the last line that fits counts, and a file
  * further down counts before one further up. It works on bytes, as Git does. There is no regular
  * expression made from a line, and the work for one is bounded by its length times the name's, so
  * a line made to be slow can't stop Hub.
  */
-type Line = {
+type Pattern = {
   text: string;
-  not: boolean;
   folder: boolean;
   /** It has no slash, so it goes by the name alone, at any depth. */
   name: boolean;
   /** Nothing in it stands for anything else. */
   plain: boolean;
-  /** How much of it comes before the first letter that does. Git holds that beside a path first. */
+  /** How much of what comes before the first letter that does is held beside a path first. */
   start: number;
 };
+type Line = Pattern & { not: boolean };
 export type Lines = { base: string; lines: Line[] };
 
 const longest = 1024;
+const linesRead = 10_000;
 /** Text as one letter for each byte. */
 const bytes = (text: string) =>
   /^[\0-\x7f]*$/.test(text) ? text : Buffer.from(text).toString("latin1");
@@ -34,16 +35,33 @@ export function ignoreLines(data: Buffer, base: string): Lines {
     line = trimmed(line);
     const not = line.startsWith("!");
     if (not) line = line.slice(1);
-    const folder = line.endsWith("/");
-    if (folder) line = line.slice(0, -1);
-    if (!line) continue;
-    if (line.length > longest || lines.length >= 10_000) throw new CantTell("big");
-    const name = !line.includes("/");
-    if (line.startsWith("/")) line = line.slice(1);
-    const start = line.search(/[*?[\\]/);
-    lines.push({ text: line, not, folder, name, plain: start < 0, start });
+    const pattern = patternOf(line);
+    if (!pattern) continue;
+    if (lines.length >= linesRead) throw new CantTell("big");
+    lines.push({ ...pattern, not });
   }
   return { base: bytes(base), lines };
+}
+function patternOf(line: string): Pattern | undefined {
+  const folder = line.endsWith("/");
+  if (folder) line = line.slice(0, -1);
+  if (!line) return undefined;
+  if (line.length > longest) throw new CantTell("big");
+  const name = !line.includes("/");
+  if (line.startsWith("/")) line = line.slice(1);
+  const special = line.search(/[*?[\\]/);
+  // The letter before is held beside the path once more, since "a**/b" isn't "a/**/b" (Git 2.52).
+  return { text: line, folder, name, plain: special < 0, start: Math.max(0, special - 1) };
+}
+/** Whether a line is about a path in the folder that its file is in. */
+function fits(line: Pattern, base: string, text: string, name: string, anyCase: boolean) {
+  const about = line.name ? name : text.slice(base.length);
+  return line.plain
+    ? equal(line.text, about, anyCase)
+    : line.name
+      ? wildmatch(line.text, about, false, anyCase)
+      : equal(line.text.slice(0, line.start), about.slice(0, line.start), anyCase) &&
+        wildmatch(line.text.slice(line.start), about.slice(line.start), true, anyCase);
 }
 /** Without the spaces at its end, except one that a backslash keeps. */
 function trimmed(line: string) {
@@ -74,18 +92,116 @@ export function ignoredBy(
       const line = lines[n] as Line;
       if (line.folder && !folder) continue;
       budget.check();
-      const about = line.name ? name : text.slice(base.length);
-      const fits = line.plain
-        ? equal(line.text, about, anyCase)
-        : line.name
-          ? wildmatch(line.text, about, false, anyCase)
-          : equal(line.text.slice(0, line.start), about.slice(0, line.start), anyCase) &&
-            wildmatch(line.text.slice(line.start), about.slice(line.start), true, anyCase);
-      if (fits) return !line.not;
+      if (fits(line, base, text, name, anyCase)) return !line.not;
     }
   }
   return undefined;
 }
+/** What is said of a file: yes, no, a word, or that nothing is. */
+type Said = string | boolean | undefined;
+type Sets = [name: string, value: Said][];
+export type Attributes = {
+  base: string;
+  lines: (Pattern & { sets: Sets })[];
+  /** Names that stand for several others. */
+  macros: Map<string, Sets>;
+};
+/** The lines of one .gitattributes file. Only one at the top may give several a name of their own. */
+export function attributeLines(data: Buffer, base: string, top: boolean): Attributes {
+  const lines: Attributes["lines"] = [];
+  const macros: Attributes["macros"] = new Map();
+  const text = data.toString("latin1").replace(/^\xef\xbb\xbf/, "");
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/^[ \t]+/, "");
+    // Git passes over longer ones.
+    if (!line || line.startsWith("#") || raw.length >= 2048) continue;
+    if (lines.length + macros.size >= linesRead) throw new CantTell("big");
+    const quoted = line.startsWith('"') ? unquoted(line) : undefined;
+    const [first = "", ...words] = (quoted ? line.slice(quoted.end) : line)
+      .split(/[ \t\r]/)
+      .filter((word, i) => word || (quoted && !i));
+    const sets = words.flatMap((word): Sets => {
+      const is = word.indexOf("=");
+      if (is > 0) return [[word.slice(0, is), word.slice(is + 1)]];
+      if (word.startsWith("-")) return [[word.slice(1), false]];
+      return word.startsWith("!") ? [[word.slice(1), undefined]] : [[word, true]];
+    });
+    const said = quoted ? quoted.text : first;
+    if (said.startsWith("[attr]")) {
+      if (top) macros.set(said.slice(6), sets);
+      continue;
+    }
+    // Git takes neither one that starts with a mark of exclamation nor one for a folder.
+    const pattern = said.startsWith("!") ? undefined : patternOf(said);
+    if (pattern && !pattern.folder) lines.push({ ...pattern, sets });
+  }
+  return { base: bytes(base), lines, macros };
+}
+function unquoted(line: string) {
+  const out: string[] = [];
+  for (let i = 1; i < line.length; i++) {
+    if (line[i] === '"') return { text: out.join(""), end: i + 1 };
+    if (line[i] !== "\\") {
+      out.push(line[i] as string);
+      continue;
+    }
+    const octal = /^[0-3][0-7]{2}/.exec(line.slice(i + 1, i + 4))?.[0];
+    const letter = line[i + 1] ?? "";
+    const known: Record<string, string> = {
+      a: "\x07",
+      b: "\b",
+      f: "\f",
+      n: "\n",
+      r: "\r",
+      t: "\t",
+    };
+    out.push(octal ? String.fromCharCode(Number.parseInt(octal, 8)) : (known[letter] ?? letter));
+    i += octal ? 3 : 1;
+  }
+  return undefined;
+}
+const always: [string, Sets][] = [
+  [
+    "binary",
+    [
+      ["diff", false],
+      ["merge", false],
+      ["text", false],
+    ],
+  ],
+];
+/** What all of them say of one file. The last one that says something counts for each name. */
+export function attributesOf(
+  all: readonly Attributes[],
+  path: string,
+  anyCase: boolean,
+  budget: Budget,
+): ReadonlyMap<string, Said> {
+  const text = bytes(path);
+  const name = text.slice(text.lastIndexOf("/") + 1);
+  const macros = new Map([...always, ...all.flatMap((one) => [...one.macros])]);
+  const said = new Map<string, Said>();
+  const take = (sets: Sets) => {
+    const queue = [...sets];
+    for (let next = queue.pop(); next; next = queue.pop()) {
+      budget.check();
+      const [name, value] = next;
+      if (said.has(name)) continue;
+      said.set(name, value);
+      if (value === true) queue.push(...(macros.get(name) ?? []));
+    }
+  };
+  for (let i = all.length - 1; i >= 0; i--) {
+    const { base, lines } = all[i] as Attributes;
+    for (let n = lines.length - 1; n >= 0; n--) {
+      budget.check();
+      const line = lines[n] as Attributes["lines"][number];
+      if (fits(line, base, text, name, anyCase)) take(line.sets);
+    }
+  }
+  return said;
+}
+
 const lower = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 const equal = (a: string, b: string, anyCase: boolean) =>
   a === b || (anyCase && a.length === b.length && lower(a) === lower(b));

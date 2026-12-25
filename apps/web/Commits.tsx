@@ -1,44 +1,78 @@
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { CommitRow, CommitsResult } from "../../packages/contracts/commits";
 import type { Item } from "../../packages/contracts/work";
+import { namedCommits, unclearCommit } from "../../packages/core/commitNames";
 import { itemKeys } from "../../packages/core/keys";
+import { rowKind } from "../../packages/core/merged";
 import {
-  aloneWords,
   commitWords,
   folderWords,
-  leftOut,
+  groupWords,
   lookedWords,
-  namedCommits,
-  surelyMissing,
-} from "../../packages/core/merged";
+  noRemote,
+  ownWords,
+  shortWords,
+  sourceWords,
+  type Telling,
+  unclearWords,
+} from "../../packages/core/mergedWords";
 import { workspace } from "../../packages/core/work";
 import { commitsReady, readCommits } from "./catalog";
-import { useFold } from "./Fold";
+import { Fold, useFold } from "./Fold";
 import { OwnerOpened } from "./Pulls";
 import { useNames } from "./Settings";
-import { agoFrom, lasted } from "./time";
+import { agoFrom, dayOf, lasted } from "./time";
 
 /** Reading waits this long after opening, so moving through a list reads nothing. */
 const settleMs = 400;
 /** What was read this long ago says so. */
 const oldMs = 5 * 60_000;
-/** Rows of each part of the list at first, and more with each press. */
+const dayMs = 24 * 60 * 60_000;
+/** Rows of the list at first, and more with each press. */
 const shownAtOnce = 20;
+export const commitsFold = "Finished work in Git";
 
 const hasGit = (p: Project) => p.locations.some(({ kind }) => kind === "git");
 /** How long ago, as a sentence has it: "3 days ago". */
 const since = (now: number) => (from: number) => `${lasted(from, now)} ago`;
+/** The names of a project's folders, with the one above it where two are called the same. */
+function folderNames(p: Project) {
+  const parts = p.locations.map(({ id, path }) => ({
+    id,
+    all: path.split(/[/\\]/).filter(Boolean),
+  }));
+  const named = parts.map(({ id, all }) => {
+    const twice = parts.filter((one) => one.all.at(-1) === all.at(-1)).length > 1;
+    return [
+      id,
+      all
+        .slice(twice ? -2 : -1)
+        .join("/")
+        .replace(/[“”]/gu, "'"),
+    ] as const;
+  });
+  const names = new Map(named);
+  return (id: string) => names.get(id);
+}
+/** A branch's name is text from outside. It stands in these quotes, and keeps its direction there. */
+const Words = ({ children }: { children: string }) =>
+  children.split(/“([^”]*)”/u).map((part, i) => (i % 2 ? <bdi key={i}>“{part}”</bdi> : part));
 
 /**
  * What Hub last read of a project's commits, for one issue or all of them (B164). It reads when the
  * owner opens it, and again when `key` changes. There is no timer.
  */
-function useCommits(projectId: string, item: string | undefined, key: string, wanted: boolean) {
-  const [result, setResult] = useState<CommitsResult>();
+function useCommits(
+  { projectId, item, key = "" }: { projectId: string; item?: string; key?: string },
+  wanted: boolean,
+  /** Takes what was read, and whether the owner asked for it: by opening this or by Refresh. */
+  found: (got: CommitsResult, asked: boolean) => void,
+) {
   const [busy, setBusy] = useState(false);
   const [lost, setLost] = useState(false);
   const turn = useRef(0);
+  const first = useRef(true);
   async function look(again: boolean) {
     const mine = ++turn.current;
     setBusy(true);
@@ -49,8 +83,11 @@ function useCommits(projectId: string, item: string | undefined, key: string, wa
     }).catch(() => undefined);
     if (mine !== turn.current) return;
     setBusy(false);
-    setLost(!got);
-    if (got) setResult(got);
+    // Its reader may also have stopped, and then what was there before says more.
+    const failed = !got || got.why === "failed" || got.rows.some(({ why }) => why === "failed");
+    setLost(failed);
+    if (!failed) found(got, again || first.current);
+    first.current = false;
   }
   useEffect(() => {
     if (!wanted) return;
@@ -61,134 +98,220 @@ function useCommits(projectId: string, item: string | undefined, key: string, wa
       setBusy(false);
     };
   }, [projectId, item, key, wanted]);
-  return { result, busy, lost, again: () => void (busy || look(true)) };
+  return { busy, lost, again: () => void (busy || look(true)) };
 }
 
-function Refresh({ busy, again }: { busy: boolean; again: () => void }) {
-  return (
-    <button type="button" className="text-link" aria-disabled={busy} onClick={again}>
-      {busy ? "Reading…" : "Refresh"}
-    </button>
-  );
-}
+/** The same button all the time, so the focus stays on it while Hub reads and when it couldn't. */
+const Refresh = ({ busy, again }: { busy: boolean; again: () => void }) => (
+  <button type="button" className="text-link" aria-disabled={busy} onClick={again}>
+    {busy ? "Reading…" : "Refresh"}
+  </button>
+);
+const failedWords = "Hub couldn't look just now.";
 
 /**
- * On an issue in Review or Done: that its commit isn't in the main branch, that no remote has it, or
- * that files aren't committed (B164). It draws nothing while all is well, and nothing without Git or
- * a commit.
+ * On an issue in Review or Done that names a commit: whether that is in the main branch, on a
+ * remote and all committed (B164). It is one line from the start, so nothing below it moves when
+ * the answer comes, and the rest is behind a press. Without Git or a commit it isn't there.
  */
 export function CommitLine(props: { project: Project; item: Item; now: number }) {
   const { project, item } = props;
   const [named] = useMemo(() => namedCommits(project, item.id), [project, item.id]);
-  if (!commitsReady() || !named || !hasGit(project)) return null;
-  // Another issue, another commit or another folder starts over, so nothing of the last one stays.
-  const key = JSON.stringify([project.id, item.id, named.commit, project.locations]);
-  return <Line key={key} {...props} />;
+  const unclear = useMemo(() => unclearCommit(project, item.id), [project, item.id]);
+  if (!commitsReady() || !hasGit(project)) return null;
+  if (unclear)
+    return (
+      <details className="commit-line">
+        <summary data-keeps>Commit: the hand-in doesn't name one clearly</summary>
+        <p>{unclearWords(unclear, item.stage === "Review")}</p>
+      </details>
+    );
+  if (!named) return null;
+  // Another issue, another commit or another folder starts over, so nothing of the last one stays,
+  // nor does it once the owner has said yes to it.
+  const key = JSON.stringify([project.id, item.id, named, project.locations]);
+  return <Line key={key} {...props} commit={named.commit.slice(0, 7)} />;
 }
-function Line({ project, item, now }: { project: Project; item: Item; now: number }) {
+function Line({
+  project,
+  item,
+  now,
+  commit,
+}: {
+  project: Project;
+  item: Item;
+  now: number;
+  commit: string;
+}) {
   const opened = useContext(OwnerOpened);
-  const { result, busy, again } = useCommits(project.id, item.id, "", opened);
+  const [result, setResult] = useState<CommitsResult>();
+  const about = { projectId: project.id, item: item.id };
+  const { busy, lost, again } = useCommits(about, opened, setResult);
   const row = result?.rows[0];
-  if (!row) return null;
-  const old = result.at !== undefined && now - result.at >= oldMs;
+  const old = result?.at !== undefined && now - result.at >= oldMs;
+  const { heard } = row ?? {};
+  const missing = row?.main === "no" || row?.main === "part";
+  const tell = { ago: since(now), day: dayOf, folder: folderNames(project) };
+  const aged = missing && !row.files && heard !== undefined && now - heard >= dayMs;
+  const short = row
+    ? `${shortWords(row, dayOf)}${aged ? `, as of ${since(now)(heard)}` : ""}`
+    : lost
+      ? "Hub couldn't look"
+      : "Looking in Git…";
   return (
-    <p className="commit-line">
-      {commitWords(row, since(now))}
-      {old && ` Hub looked ${agoFrom(result.at ?? now, now)}.`}{" "}
-      <Refresh busy={busy} again={again} />
-    </p>
+    <details className="commit-line">
+      <summary data-keeps>
+        Commit <code>{commit}</code>
+        <span role="status">{short}</span>
+      </summary>
+      <p>
+        {row ? (
+          <Words>{commitWords(row, tell)}</Words>
+        ) : (
+          !lost && "Hub looks for this commit in the project's Git folder."
+        )}
+        {old && ` Hub looked ${agoFrom(result?.at ?? now, now)}.`}
+        <span role="status">{lost ? ` ${failedWords}` : ""}</span>{" "}
+        <Refresh busy={busy} again={again} />
+      </p>
+    </details>
   );
 }
 
 /**
- * A project's finished issues whose commit isn't merged, sent or all committed, in its Details
- * (B164). Hub reads the folders when the owner opens it. It isn't there without Git or a commit.
+ * A project's finished issues whose commit isn't merged or sent, in its Details (B164). Hub reads
+ * the folders when the owner opens it. It isn't there without Git or a commit.
+ *
+ * `result` is what the page shows of what was `found`. While the owner reads, something else than
+ * they asked for waits with the rest of the page until they want it (W21).
  */
 export function CommitList({
   project,
+  result,
+  found,
   now,
   openItem,
 }: {
   project: Project;
+  result: CommitsResult | undefined;
+  found: (commits: CommitsResult | undefined, asked: boolean) => void;
   now: number;
   openItem: (item: string) => void;
 }) {
   const named = useMemo(() => namedCommits(project), [project]);
-  const [fold] = useFold("Finished work in Git");
+  const [fold] = useFold(commitsFold);
   if (!commitsReady() || !named.length || !hasGit(project)) return null;
   const key = JSON.stringify([named, project.locations]);
   return (
-    <details className="fold" data-fold="Finished work in Git" {...fold}>
-      <summary data-keeps>Finished work in Git</summary>
+    <details className="fold" data-fold={commitsFold} {...fold}>
+      <summary data-keeps>{commitsFold}</summary>
       {/* It reads again each time it is opened, and nothing while it is closed. */}
       {fold.open && (
         <div className="fold-body">
-          <List about={key} project={project} now={now} openItem={openItem} />
+          <List about={key} {...{ project, result, found, now, openItem }} />
         </div>
       )}
     </details>
   );
 }
-function List({
-  about,
-  project,
-  now,
-  openItem,
-}: {
-  about: string;
-  project: Project;
-  now: number;
-  openItem: (item: string) => void;
-}) {
-  const { result, busy, lost, again } = useCommits(project.id, undefined, about, true);
+type ListProps = Parameters<typeof CommitList>[0];
+function List({ about, project, result, found, now, openItem }: ListProps & { about: string }) {
+  const { busy, lost, again } = useCommits({ projectId: project.id, key: about }, true, found);
+  // Closed, it forgets what it read, so it never opens with something old.
+  useEffect(() => () => found(undefined, false), [found]);
   const rows = result?.rows ?? [];
-  const part = { project, openItem };
+  const missing = rows.filter((row) => rowKind(row) === "missing");
+  const unsure = rows.filter((row) => rowKind(row) === "unsure");
+  const tell: Telling = { day: dayOf, folder: folderNames(project) };
+  const part = { project, openItem, words: (row: CommitRow) => commitWords(row, tell) };
+  const ago = since(now);
   return (
     <div className="commits">
-      <p className="quiet" role="status">
-        {result?.looked ? `${lookedWords(result, since(now))} ` : ""}
-        {lost && "Hub couldn't read this project's commits just now. "}
-        {result || lost ? <Refresh busy={busy} again={again} /> : "Reading…"}
+      <p className="quiet">
+        <span role="status">
+          {result ? `${lookedWords(result, ago)} ` : ""}
+          {lost ? `${failedWords} ` : ""}
+          {!result && !lost ? "Reading…" : ""}
+        </span>
+        {(result || lost) && <Refresh busy={busy} again={again} />}
       </p>
       {result?.why && <p>{folderWords(result.why)}</p>}
-      {result?.alone && <p>{aloneWords}</p>}
-      {result && !result.why && !rows.length && (
-        <p>{result.alone ? "Hub found nothing else missing." : "Hub found nothing missing."}</p>
+      {result?.alone && <p>{noRemote(result)}</p>}
+      {result && !result.why && !missing.length && (
+        <p>
+          {result.alone || unsure.length
+            ? "Hub knows of nothing else missing."
+            : "Hub knows of nothing missing in these."}
+        </p>
       )}
-      <Part {...part} title="Something is missing" rows={rows.filter(surelyMissing)} />
-      <Part {...part} title="Hub can't tell" rows={rows.filter((row) => !surelyMissing(row))} />
-      {!!result?.more && <p className="quiet">{leftOut(result.more)}</p>}
+      {missing.length > 0 && (
+        <Rows {...part} title={`Something is missing (${missing.length})`} rows={missing} />
+      )}
+      {unsure.length > 0 && <Unsures {...part} ago={ago} rows={unsure} />}
     </div>
   );
 }
-function Part({
+type RowsProps = { project: Project; openItem: (item: string) => void; rows: CommitRow[] };
+const otherRemote =
+  "These are in the main branch of one remote, but Hub can't tell about another one.";
+/** What Hub can't tell, folded away, with each reason once above the issues it is about. */
+function Unsures({
+  rows,
+  words,
+  ago,
+  ...part
+}: RowsProps & { words: (row: CommitRow) => string; ago: (from: number) => string }) {
+  const reasons = new Map<string, CommitRow[]>();
+  for (const row of rows) {
+    const about = row.why ?? (row.other ? "" : JSON.stringify([row.source, row.repo]));
+    reasons.set(about, [...(reasons.get(about) ?? []), row]);
+  }
+  return (
+    <Fold name="Hub can't tell" note={rows.length}>
+      {[...reasons].map(([about, some]) => {
+        const [first] = some;
+        if (!first) return null;
+        const { why, other } = first;
+        return (
+          <Rows
+            key={about}
+            {...part}
+            rows={some}
+            words={!why && other ? words : (row) => ownWords(row, dayOf)}
+            title={
+              <Words>
+                {why ? groupWords(some, why) : other ? otherRemote : sourceWords(first, ago)}
+              </Words>
+            }
+            quiet
+          />
+        );
+      })}
+    </Fold>
+  );
+}
+function Rows({
   title,
   rows,
+  words,
+  quiet = false,
   project,
   openItem,
-}: {
-  title: string;
-  rows: CommitRow[];
-  project: Project;
-  openItem: (item: string) => void;
-}) {
+}: RowsProps & { title: ReactNode; words: (row: CommitRow) => string; quiet?: boolean }) {
   const id = useId();
   const names = useNames();
   const [shown, show] = useState(shownAtOnce);
   const { items } = workspace(project);
   const keys = itemKeys(project);
-  if (!rows.length) return null;
   return (
     <section aria-labelledby={id}>
-      <h3 id={id}>
-        {title} ({rows.length})
-      </h3>
+      {quiet ? <p id={id}>{title}</p> : <h3 id={id}>{title}</h3>}
       <ul>
         {rows.slice(0, shown).map((row) => {
           const item = items.get(row.item);
           return (
             item && (
-              <li key={item.id}>
+              <li key={item.id} data-keeps>
                 <button
                   type="button"
                   className="text-link item-link"
@@ -198,7 +321,7 @@ function Part({
                   <span className="key">{keys.get(item.id)}</span> <bdi>{item.title}</bdi>
                 </button>
                 <small>
-                  {names[item.stage]}. {commitWords(row)}
+                  {names[item.stage]}. <Words>{words(row)}</Words>
                 </small>
               </li>
             )
@@ -206,7 +329,12 @@ function Part({
         })}
       </ul>
       {rows.length > shown && (
-        <button type="button" className="more" onClick={() => show(shown + shownAtOnce)}>
+        <button
+          type="button"
+          className="more"
+          data-more=""
+          onClick={() => show(shown + shownAtOnce)}
+        >
           Show more ({rows.length - shown} left)
         </button>
       )}

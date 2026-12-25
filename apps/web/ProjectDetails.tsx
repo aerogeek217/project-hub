@@ -1,5 +1,14 @@
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
+import type { CommitsResult } from "../../packages/contracts/commits";
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, type Preferences } from "../../packages/contracts/preferences";
 import { details } from "../../packages/core";
@@ -26,7 +35,7 @@ import { rulesFor } from "../../packages/core/standard";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { Artwork, hasCover } from "./Artwork";
-import { CommitList } from "./Commits";
+import { CommitList, commitsFold } from "./Commits";
 import { demo } from "./catalog";
 import { copyText } from "./copy";
 import { CoverDesigner, Repository } from "./Discovery";
@@ -133,15 +142,22 @@ export function ProjectDetails({
     count((n) => n + 1);
   };
   const data = useFocus(project);
+  /** What the owner asked for themselves shows at once, and what else was read waits (W21, B164). */
+  const [commits, setCommits] = useState<CommitsResult>();
+  const found = useCallback((got: CommitsResult | undefined, asked: boolean) => {
+    setCommits(got);
+    if (asked) count((n) => n + 1);
+  }, []);
   const latest = useMemo(
-    () => ({ project, data, waits, needs, now, view, turn }),
-    [project, data, waits, needs, now, view, turn],
+    () => ({ project, data, waits, needs, commits, now, view, turn }),
+    [project, data, waits, needs, commits, now, view, turn],
   );
   const folds = `project:${project.id}`;
   const open: DetailsOpen = {
     view,
     requirements: keptAs(`fold:${folds}:Requirements`, !!(page.requirement || page.write)),
     sessions: keptAs(`fold:${folds}:Work sessions`, false),
+    commits: keptAs(`fold:${folds}:${commitsFold}`, false),
   };
   const places = (one: DetailsFrom) => detailsPlaces(one, open, prefs.review);
   const {
@@ -272,6 +288,7 @@ export function ProjectDetails({
           openItem={openItem}
           openPicture={openPicture}
           openProposal={openProposal}
+          found={found}
           update={update}
           removal={removal}
         />
@@ -352,6 +369,7 @@ function Details({
   openItem,
   openPicture,
   openProposal,
+  found,
   update,
   removal,
 }: {
@@ -376,6 +394,8 @@ function Details({
   openItem: (item: string) => void;
   openPicture: () => void;
   openProposal: (requirement: string) => void;
+  /** Takes what Hub read of its commits, and whether the owner asked for it. */
+  found: (commits: CommitsResult | undefined, asked: boolean) => void;
   update: (p: Project) => void;
   removal: ReactNode;
 }) {
@@ -453,7 +473,13 @@ function Details({
               opened={page.github}
               update={update}
             />
-            <CommitList project={project} now={now} openItem={openItem} />
+            <CommitList
+              project={project}
+              result={drawn.commits}
+              found={found}
+              now={now}
+              openItem={openItem}
+            />
             {!demo && <Shortcuts project={project} />}
             {!demo && <CoverDesigner project={project} update={update} />}
             <Draft project={project} update={update} />

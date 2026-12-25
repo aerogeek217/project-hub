@@ -16,6 +16,7 @@ import type { z } from "zod";
 import {
   type Confirm,
   fileBytes,
+  intoFileName,
   pauseMs,
   pullsFileName,
   pullsSource,
@@ -201,8 +202,10 @@ test("the owner is asked once, in words that name the repository and what GitHub
 test("the file is the owner's alone, holds no text it should not, and is written whole", async () => {
   const { file, check, profile, saved, projectId } = await allowed();
   await check();
-  if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
-  expect(readdirSync(profile)).toEqual([pullsFileName]);
+  if (process.platform !== "win32")
+    for (const name of [pullsFileName, intoFileName])
+      expect(statSync(join(profile, name)).mode & 0o777).toBe(0o600);
+  expect(readdirSync(profile).sort()).toEqual([intoFileName, pullsFileName].sort());
   expect(saved().projects[projectId]).toEqual({
     ...{ repo, link: 2, linkedAt: noon, allowedAt: noon },
     saved: expect.anything(),
@@ -790,4 +793,54 @@ test("a smoke run reads and writes no file, and gets no permission", async () =>
     expect(await smoke.request(input, yes)).toMatchObject({ access: "off", repo, rows: [] });
   expect(hub.calls).toEqual([]);
   expect(JSON.stringify(JSON.parse(readFileSync(file, "utf8")))).toBe(before);
+});
+
+test("an older build finds every permission, and one taken away in either stays away (B164)", async () => {
+  const [one, two] = [bench(), bench("demo/lamp", "lamp")];
+  const itemIds = [one.file()];
+  const { ask, start, profile, file, hub, pass, saved } = desk([one, two]);
+  const [mine, other] = [one.state.p, two.state.p];
+  hub.pulls = [apiPull(41, { title: "PS-1: find items", state: "merged" })];
+  for (const { id: projectId } of [mine, other]) await ask({ type: "allow", projectId }, yes);
+  const check = { type: "check", projectId: mine.id, itemIds };
+  await ask(check);
+  const told = (p: typeof mine) => start().told(p);
+  const pull = { id: shaOf(41), merged: true, repo: "demo/sample" };
+  expect(told(mine)).toEqual([{ ...pull, into: "main" }]);
+  // The build before this one knows no such field, and takes a file with one for damaged.
+  const text = readFileSync(file, "utf8");
+  expect(text).toContain(shaOf(41));
+  expect(text).not.toContain("into");
+  expect(Object.keys(saved().projects).sort()).toEqual([mine.id, other.id].sort());
+  // What that build read later has no branch, also when the same pull request was turned to another.
+  const later = saved();
+  for (const one of later.projects[mine.id]?.saved?.pulls ?? []) one.at += 1;
+  writeFileSync(file, JSON.stringify(later));
+  expect(told(mine)).toEqual([pull]);
+  // A permission taken away there is away here, and the other way round.
+  pass(minute);
+  await ask({ ...check, refresh: true });
+  const without = saved();
+  delete without.projects[mine.id];
+  writeFileSync(file, JSON.stringify(without));
+  expect(told(mine)).toEqual([]);
+  expect(await ask({ type: "status", projectId: mine.id, itemIds })).toMatchObject({
+    access: "off",
+  });
+  await ask({ type: "forget", projectId: other.id });
+  expect(readdirSync(profile)).toEqual([]);
+  // Whatever stands in the second file, it allows nothing and proves nothing.
+  await ask({ type: "allow", projectId: mine.id }, yes);
+  await ask(check);
+  for (const bad of [
+    "",
+    "{}",
+    "x",
+    JSON.stringify({ version: 1, projects: { [mine.id]: [{}] } }),
+  ]) {
+    writeFileSync(join(profile, intoFileName), bad);
+    expect(told(mine)).toEqual([pull]);
+  }
+  rmSync(file);
+  expect(told(mine)).toEqual([]);
 });

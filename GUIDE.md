@@ -404,7 +404,7 @@ To remove it, choose **Take away** in Hub and delete the `project-hub` part from
 Hub gives every agent that you connect the same guide to working on issues. To give it to another agent, open **For agents** in a project's Details and choose **Copy the guide**. The first line of what you copy says which project it is. In short, an agent is told to:
 
 - **Take an issue before working on it,** and report at least every half hour, so that no two do the same.
-- **Work only on what's planned.** Whatever else it finds, it reports as a bug or an idea, which waits until it's sorted.
+- **Work only on what's planned.** Whatever else it finds, it reports as a bug or an idea, which waits until it's sorted. It searches the project first, so that nothing is reported twice.
 - **Split its work into small issues of its own,** which it closes itself. You only see how many there are, unless you ask for them.
 - **Say how you can check its work:** what changed, how to try it, what you should see, what it didn't test and what worries it. Where you'd see the change, it adds a picture from before and one from after.
 - **Ask you when it can't go on without a choice,** with two to four options and the one it would pick.
@@ -549,9 +549,9 @@ Hub asks before each request, and never fetches, pushes or changes a repository.
 
 ### See whether finished work is merged
 
-When a finished issue names the commit an agent handed in, Hub looks for it in the Git folder you linked. An issue in Review or Done then says when its commit isn't in the main branch, when it's on no remote such as GitHub, or when files aren't committed. **Finished work in Git,** in the project's Details, lists all of them, and agents can read that list too.
+When an agent finishes an issue and names its commit, Hub looks for that commit in the Git folder you linked. The issue then has a line that says whether the commit is in the main branch and on a remote such as GitHub, and whether files beside it still aren't committed. If the agent didn't name one commit clearly, or named one from before the work began, the line says that. Press it to see what to do. **Finished work in Git,** in the project's Details, lists every issue with something missing, and agents can read that list too.
 
-This works offline and changes nothing. What Hub knows of GitHub is as old as your last fetch or push, and it says when that was. If it can't tell, for example after some squash merges, it says so. Nothing there means that Hub found nothing missing, not that anybody checked the work.
+This works offline and changes nothing. What Hub knows of GitHub is as old as your last fetch or push, and it says when that was. A branch you deleted on GitHub still counts until you fetch with `git fetch --prune`. After a squash merge Hub goes by the files the work changed, and says on which day they went in. It can't always tell whether somebody took them out again later. If others changed the same files at once, it says that it can't tell. If you copied your project from another one on GitHub, Hub goes by your own main branch, and says when the original project doesn't have the work. While an issue is in Review, wait with the merge until you have said yes. "Nothing is missing" is about where the commit is, not about whether anybody checked the work.
 
 ### See pull requests and their checks
 

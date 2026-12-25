@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { Budget } from "../packages/platform/gitFiles";
 import { ignoredBy, ignoreLines } from "../packages/platform/gitIgnore";
+import { project } from "./fixtures/edits";
 import {
   clearRooms,
   type Dice,
@@ -36,19 +37,30 @@ const each = (count: number, ...found: number[]) => [
 ];
 /** Names that differ in case are one name on Windows and usually on a Mac, and Windows splits at \\. */
 const linux = process.platform === "linux";
+/** Making them with Git takes ten times as long on Windows. */
+const made = rounds * (linux ? 10 : 4);
+// Before 2.52 Git took "a**/b" for an "a" with "**/b" after it. Hub doesn't.
+const oldStars = / 2\.(?:\d|[1-4]\d|5[01])\./.test(`${gitIn(".")("version")}.`);
 
 /** A made-up history: branches that part and meet, wrong times, and commits with the same files. */
 function history(d: Dice, count: number) {
   const commits: Made[] = [];
+  const names = ["a", "b", "d/c", "d/e", "f/c"];
   for (let i = 0; i < count; i++) {
     const near = () => Math.max(0, i - 1 - d.below(Math.min(i, d.chance(0.8) ? 4 : 30)));
     const parents = i && !d.chance(0.03) ? [near()] : [];
     if (parents.length) for (let n = 0; n < 2; n++) if (d.chance(0.2)) parents.push(near());
-    const from = commits[parents[0] ?? -1]?.files ?? {};
+    const files = { ...commits[parents[0] ?? -1]?.files };
+    const from = d.one(names);
+    const to = d.one(names);
+    const act = d.below(20);
     // Few letters, so different commits come to the same files, and some go back to old ones.
-    const files = d.chance(0.15)
-      ? from
-      : { ...from, [d.one(["a", "b", "d/c"])]: d.one(["1", "2"]) };
+    if (act < 13) files[from] = d.one(["1", "2", "3"]);
+    else if (act < 15) delete files[from];
+    else if (act < 17 && files[from] && !files[to]) {
+      files[to] = files[from];
+      delete files[from];
+    }
     const time = 1_700_000_000 + (d.chance(0.15) ? d.below(5000) : i * 60);
     commits.push({ parents: [...new Set(parents)], time, files });
   }
@@ -65,12 +77,9 @@ function above(commits: Made[], from: number[]) {
   }
   return all;
 }
-const files = (one: Made | undefined) => JSON.stringify(Object.entries(one?.files ?? {}).sort());
-
 test(
   "finds what Git finds in made-up histories, loose and packed",
   async () => {
-    const seen: Record<string, number> = {};
     // Wrong times: a branch had what the commit went back to.
     for (const round of each(rounds, 346)) {
       const d = dice(round + 1);
@@ -89,12 +98,13 @@ test(
       if (d.chance(0.8)) git("config fastimport.unpackLimit 1000");
       const ids = grow(git, path, commits, refs);
       git("symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main");
+      for (const name of ["origin", "second"])
+        git(`config remote.${name}.url https://example.invalid/${name}.git`);
       if (d.chance(0.4)) git("repack -q -a -d --depth=50 --window=50");
       if (d.chance(0.5)) git("pack-refs --all");
       const facts = await reads(path, ids);
-      expect(facts).toMatchObject({ main: "main", remote: "one" });
+      expect(facts).toMatchObject({ main: "main", remote: "several" });
       expect(facts.why).toBeUndefined();
-      const inside = { here: above(commits, [here]), there: above(commits, [there]) };
       const pushed = above(commits, [there, other, more]);
       commits.forEach((_one, i) => {
         const said = facts.commits[i];
@@ -102,26 +112,12 @@ test(
         if (said?.why === "gone" && !yes(git, `cat-file -e ${ids[i]}`)) return;
         expect(said?.id, `round ${round}, commit ${i}, ${said?.why}`).toBe(ids[i]);
         expect(said?.pushed, `round ${round}, commit ${i}`).toBe(pushed.has(i));
-        const mine = above(commits, [i]);
-        for (const side of ["here", "there"] as const) {
-          const tip = side === "here" ? here : there;
-          const branch = inside[side];
-          const parted = [...mine]
-            .filter((n) => !branch.has(n))
-            .flatMap((n) => commits[n]?.parents ?? [])
-            .filter((n) => branch.has(n));
-          const same =
-            parted.length > 0 &&
-            parted.every((n) => files(commits[n]) !== files(commits[i])) &&
-            [...branch].some(
-              (n) =>
-                !mine.has(n) &&
-                files(commits[n]) === files(commits[i]) &&
-                parted.every((place) => above(commits, [n]).has(place)),
-            );
-          const is = branch.has(i) ? "in" : same ? "same" : mine.has(tip) ? "no" : "moved";
-          seen[is] = (seen[is] ?? 0) + 1;
-          expect(said?.[side], `round ${round}, commit ${i}, ${side}`).toBe(is);
+        for (const [side, tip] of [
+          ["here", here],
+          ["there", there],
+        ] as const) {
+          const is = above(commits, [tip]).has(i);
+          expect(said?.[side] === "in", `round ${round}, commit ${i}, ${side}`).toBe(is);
         }
       });
       // A few of them the slow way, as the owner would ask Git.
@@ -134,7 +130,40 @@ test(
         expect(is.pushed).toBe(git(`branch -r --contains ${ids[i]}`) !== "");
       }
     }
-    for (const kind of ["in", "same", "no", "moved"]) expect(seen[kind], kind).toBeGreaterThan(0);
+  },
+  slow,
+);
+
+test(
+  "never says that work went in when it didn't, nor that it is missing when all of it is there",
+  async () => {
+    const seen: Record<string, number> = {};
+    for (const round of each(made)) {
+      const { commits, main, works } = project(dice(round + 1));
+      if (!works.length) continue;
+      const path = room();
+      const git = gitIn(path);
+      git("init -q -b main");
+      const refs = Object.fromEntries(works.map(({ at }, i) => [`refs/heads/work/${i}`, at]));
+      const ids = grow(git, path, commits, { ...refs, "refs/heads/main": main });
+      const facts = await reads(
+        path,
+        works.map(({ at }) => ids[at] as string),
+      );
+      expect(facts.why).toBeUndefined();
+      works.forEach(({ at, ever, now, back }, i) => {
+        const is = facts.commits[i]?.here ?? "";
+        const about = `round ${round}, work at ${at}: ${is}, ever ${ever}, now ${now}, ${back}`;
+        seen[is] = (seen[is] ?? 0) + 1;
+        if (is === "same" || is === "back" || is === "undone") expect(ever, about).toBe(true);
+        if (is === "same") expect(back, about).toBe(false);
+        if (is === "no" || is === "part" || is === "undone") expect(now, about).not.toBe("all");
+      });
+      clearRooms();
+    }
+    if (process.env.HUB_ROUNDS) console.info(seen);
+    for (const kind of ["same", "back", "undone", "no", "part", "changed", "unseen", "empty"])
+      expect(seen[kind], kind).toBeGreaterThan(0);
   },
   slow,
 );
@@ -193,6 +222,16 @@ test(
   slow,
 );
 
+test("takes two stars after a letter for one, whatever Git is here", () => {
+  const out = (line: string, path: string) =>
+    ignoredBy([ignoreLines(Buffer.from(line), "")], path, false, false, new Budget(60_000));
+  expect(out("foo**/bar", "foobar")).toBeUndefined();
+  expect(out("foo**/bar", "foo/x/bar")).toBeUndefined();
+  expect(out("foo**/bar", "food/bar")).toBe(true);
+  expect(out("foo/**/bar", "foo/bar")).toBe(true);
+  expect(out("foo/**/bar", "foo/x/y/bar")).toBe(true);
+});
+
 /** A line for .gitignore, put together from what has a meaning in one. */
 function line(d: Dice) {
   const part = () =>
@@ -217,7 +256,9 @@ function line(d: Dice) {
   let text = d.chance(0.2) ? "!" : "";
   if (d.chance(0.2)) text += "/";
   for (let n = 1 + d.below(3); n > 0; n--) {
-    text += part() + (d.chance(0.3) ? part() : "");
+    const one = part();
+    const next = d.chance(0.3) ? part() : "";
+    text += one + (oldStars && next === "**" ? "*" : next);
     if (n > 1) text += "/";
   }
   return (

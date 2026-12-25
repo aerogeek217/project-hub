@@ -8,175 +8,303 @@ import {
   type Standing,
   type Unsure,
 } from "../contracts/commits";
-import { handIns } from "./handIns";
+import type { Named } from "./commitNames";
 import { formatKey, itemNumbers } from "./keys";
-import { isAgentTask, setAside } from "./tiers";
+import { commitWords, filesWait, folderWords, leftOut, noRemote } from "./mergedWords";
 import { workspace } from "./work";
 
 /**
- * Which commit each finished issue delivered, and what Hub says about it (B164, ADR 0081): that it
- * isn't in the main branch, that no remote has it, or that files aren't committed. Hub only says
- * what Git's own files show, and otherwise that it can't tell. It never says that something was
- * merged: when nothing is wrong it says nothing.
+ * What Hub says about the commit a finished issue was handed in with (B164, ADR 0081): whether it
+ * is in the main branch, whether a remote has it, and whether files aren't committed. Hub only says
+ * what Git's own files prove, and otherwise that it can't tell. Only the main branch of a remote on
+ * another computer proves that something is in, and a folder without one never speaks for the others.
+ * Of the folders with the same remote, the one that heard from it last speaks.
  */
-
-export type Named = {
-  item: string;
-  /** As much of the ID as was written. */
-  commit: string;
-  /** It can't be anything else, such as a date or a word. */
-  sure: boolean;
-};
-/** IDs and digests of other things that hold what looks like a commit. */
-const others =
-  /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\b(?:sha-?(?:224|256|384|512)|md5|blake\w*)\b[\s:=-]*[0-9a-f]+/giu;
-const token = /(?<![\p{L}\p{N}_])(?:(?<=-)g)?([0-9a-f]{7,40})(?![\p{L}\p{N}_])/giu;
-/** What stands before one when somebody says that it is a commit. */
-const saysSo = /\bcommits?(?:\s+(?:id|sha))?[\s:/`'"([]*$/iu;
-
-/** The one commit a text names. With `loose` a bare ID counts, as where only a version is asked for. */
-export function commitIn(text: string, loose: boolean): Omit<Named, "item"> | undefined {
-  const plain = text.replace(others, " ");
-  const found = [...plain.matchAll(token)].flatMap((match) => {
-    const commit = (match[1] ?? "").toLowerCase();
-    const said = saysSo.test(plain.slice(Math.max(0, match.index - 24), match.index));
-    const sure = said || commit.length === 40 || (/\d/.test(commit) && /[a-f]/.test(commit));
-    return loose || said || commit.length === 40 ? [{ commit, sure }] : [];
-  });
-  const [longest] = found
-    .filter(({ sure }) => sure || !found.some((other) => other.sure))
-    .sort((a, b) => b.commit.length - a.commit.length);
-  // Two that are different don't say which one was delivered.
-  if (!longest || found.some(({ commit, sure }) => sure && !longest.commit.startsWith(commit)))
-    return undefined;
-  if (!longest.sure && found.some(({ commit }) => commit !== longest.commit)) return undefined;
-  return longest;
-}
-
-/** The commit each finished issue delivered by its last hand-in, the newest first. */
-export function namedCommits(p: Project, only?: string): Named[] {
-  const { items } = workspace(p);
-  const finished = [...items.values()].filter(
-    (item) =>
-      (item.stage === "Review" || item.stage === "Done") &&
-      !setAside(item) &&
-      // The page of an agent's task may say it too. The list is about the owner's work.
-      (only === undefined ? !isAgentTask(p, item) : item.id === only),
-  );
-  const said = handIns(p, new Set(finished.map(({ id }) => id)));
-  return finished
-    .flatMap((item) => {
-      const last = said.get(item.id);
-      const commit =
-        (item.candidate && commitIn(item.candidate, true)) ||
-        (last?.stands && commitIn(last.text, false));
-      return commit ? [{ named: { item: item.id, ...commit }, at: last?.at ?? 0 }] : [];
-    })
-    .sort((a, b) => b.at - a.at)
-    .map(({ named }) => named);
-}
 
 /** What GitHub said of a commit, from a pull request that Hub read and kept. */
 export type Pulled = {
   /** The last commit of the pull request. */
   id: string;
   merged: boolean;
+  /** The repository it was read from, as in "me/app". */
+  repo: string;
   /** The branch it goes into, when Hub kept that. */
   into?: string;
 };
 
-type One = { folder: FolderFacts; facts: FolderFacts["commits"][number] };
-const isIn = (standing: Standing) => standing === "in" || standing === "same";
-const known = new Set<Standing>(["in", "same", "no", "moved", "none"]);
+type Facts = FolderFacts["commits"][number];
+type One = { folder: FolderFacts; facts: Facts };
+type Main = Pick<CommitRow, "main" | "why">;
+/** One remote's main branch, as a folder last heard about it. */
+type Branch = Pick<FolderFacts, "main" | "address" | "repo" | "heard">;
+type Said = One & { said: Main; branch: Branch; came?: number | undefined };
+/** What is known best first. */
+const order = ["in", "same", "pull", "undone", "part", "no", "unsure"] as const;
+const rank = ({ main }: Main) => order.indexOf(main as (typeof order)[number]);
 
-/** What one folder says of the main branch. */
-function mainIn({
-  folder,
-  facts: { here, there },
-}: One): Pick<CommitRow, "main" | "maybe" | "why"> {
-  if (isIn(there)) return {};
-  if (folder.remote && folder.main && there === "none") return { main: "unsure", why: "unfetched" };
-  if (isIn(here)) {
-    if (!folder.remote) return {};
-    if (!known.has(there)) return { main: "unsure", why: there as Unsure };
-    return { main: "here", ...(there === "moved" ? { maybe: true as const } : {}) };
+const stands = (standing: Standing, none: Unsure): Main => {
+  switch (standing) {
+    case "in":
+    case "same":
+    case "undone":
+    case "part":
+    case "no":
+      return { main: standing };
+    case "none":
+      return { main: "unsure", why: none };
+    default:
+      return { main: "unsure", why: standing };
   }
-  const why = [there, here].find((standing) => !known.has(standing));
-  if (why) return { main: "unsure", why: why as Unsure };
-  if (here === "none" && there === "none") return { main: "unsure", why: "nameless" };
-  return { main: "no", ...(here === "moved" || there === "moved" ? { maybe: true as const } : {}) };
+};
+const isIn = ({ main }: Main) => main === "in" || main === "same" || main === "pull";
+const heardAt = ({ branch }: { branch: Branch }) => branch.heard ?? -1;
+const latest = (a: { branch: Branch }, b: { branch: Branch }) => heardAt(b) - heardAt(a);
+/** Of some answers the one that knows most, and of two that say the same the one that heard last. */
+const best = (found: readonly Said[]) =>
+  [...found].sort((a, b) => rank(a.said) - rank(b.said) || latest(a, b))[0];
+/** The main branches a folder knows of: the project's own, and that of the repository it came from. */
+const branchesOf = (folder: FolderFacts): Branch[] => [
+  ...(folder.remote ? [folder] : []),
+  ...(folder.source ? [folder.source] : []),
+];
+/** Whether a pull request into this very branch of this very repository was merged. */
+const mergedInto = ({ address, main }: Branch, pulls: readonly Pulled[]) =>
+  pulls.some(
+    ({ merged, repo, into }) =>
+      merged && !!into && into === main && address === `github.com/${repo.toLowerCase()}`,
+  );
+/**
+ * What the remotes' main branches say, one answer for each remote. `lost` are the folders that
+ * don't have the commit.
+ */
+function remotesSay(sent: readonly One[], lost: readonly FolderFacts[], pulls: readonly Pulled[]) {
+  const remotes = new Map<string, Said[]>();
+  for (const { folder, facts } of sent)
+    for (const branch of branchesOf(folder)) {
+      const own = branch === folder;
+      const is = (own ? facts.there : facts.inSource) ?? "none";
+      const came = own ? (facts.cameThere ?? facts.cameHere) : facts.cameSource;
+      const about = branch.address ?? `${folder.id} ${own}`;
+      const said = { folder, facts, branch, came, said: stands(is, "unfetched") };
+      remotes.set(about, [...(remotes.get(about) ?? []), said]);
+    }
+  return [...remotes].flatMap(([about, all]): Said[] => {
+    // One that never heard of the main branch there has nothing to say beside one that did.
+    const heard = all.filter(({ said }) => said.why !== "unfetched");
+    const [first, ...rest] = (heard.length ? heard : all).sort(latest);
+    if (!first) return [];
+    // Which of them heard last isn't known, or the last one doesn't have the commit any more.
+    const mixed =
+      rest.some((one) => heardAt(one) === heardAt(first) && one.said.main !== first.said.main) ||
+      (first.said.main === "in" &&
+        lost
+          .flatMap(branchesOf)
+          .some((branch) => branch.address === about && heardAt({ branch }) > heardAt(first)));
+    const said: Main = mixed ? { main: "unsure", why: "mixed" } : first.said;
+    // It may have gone in there since this computer last heard.
+    return isIn(said) || said.main === "undone" || !mergedInto(first.branch, pulls)
+      ? [{ ...first, said }]
+      : [{ ...first, said: { main: "pull" } }];
+  });
 }
-const rank = (main: CommitRow["main"]) => ["here", "no", "unsure"].indexOf(main ?? "") + 1;
 
-/** What the folders and the pull requests Hub already keeps say of one commit, when something is to say. */
+/** Letters, digits and the plain signs in branch names, so none looks like a word of Hub's. */
+const plainName = /^(?!\p{M})(?!.*\p{M}{4})[\p{L}\p{M}\p{N}\-._/+#@=,!&()]+$/u;
+/** Characters that count as letters and show nothing. */
+const blank = /[\p{Default_Ignorable_Code_Point}\u{13441}\u{13442}]/u;
+const nameLength = 60;
+/** A branch's name as Hub shows it, or nothing for one that would mislead. It is text from outside. */
+export function shownBranch(name: string | undefined) {
+  if (!name || !plainName.test(name) || blank.test(name)) return undefined;
+  const all = [...name];
+  return all.length > nameLength ? `${all.slice(0, nameLength - 1).join("")}…` : name;
+}
+
+/** A commit this much older than the work isn't the work's. Two clocks are never quite the same. */
+const earlyMs = 5 * 60_000;
+
+/** What the folders and the pull requests Hub already keeps say of one issue's commit. */
 export function commitRow(
-  { item, commit, sure }: Named,
+  { item, commit, began, waits }: Named,
   folders: readonly FolderFacts[],
   pulls: readonly Pulled[] = [],
-): CommitRow | undefined {
+): CommitRow {
   const all = folders.map((folder) => {
     return { folder, facts: folder.commits.find(({ name }) => name === commit) };
   });
   const found = all.filter((one): one is One => !!one.facts?.id);
+  const lost = all.filter(({ facts }) => !facts?.id);
+  const whyLost = lost.map(({ folder, facts }) => folder.why ?? facts?.why ?? "broken");
+  /** Why a folder that doesn't say it has the commit may still have it. */
+  const doubt = whyLost.find((why) => why !== "gone");
   const start = commit.slice(0, 7);
+  const review = waits ? { waits } : {};
   if (!found.length) {
-    const whys = all.map(({ folder, facts }) => facts?.why ?? folder.why ?? "broken");
-    const why = whys.find((one) => one !== "gone") ?? whys[0];
-    // Without a commit there is nothing to say, as for a word that only looks like one.
-    if (!why || !sure) return undefined;
-    const names = folders.flatMap(({ main }) => main ?? []);
-    if (pulls.some((one) => one.id === commit && one.merged && names.includes(one.into ?? "")))
-      return undefined;
-    return { item, commit: why === "several" ? commit : start, main: "unsure", why };
-  }
-  // The folder that knows most of it speaks for them all, and of two that say the same the newer.
-  const [best] = found
-    .map((one) => ({ one, said: mainIn(one) }))
-    .sort(
-      (a, b) =>
-        rank(a.said.main) - rank(b.said.main) ||
-        (b.one.folder.heard ?? 0) - (a.one.folder.heard ?? 0),
+    const why = doubt ?? whyLost[0] ?? "broken";
+    // The branch may be gone here, and the pull request still names its last commit.
+    const fits = pulls.filter(({ id }) => id.startsWith(commit));
+    const one = new Set(fits.map(({ id }) => id)).size === 1 ? fits : [];
+    const known = folders.flatMap((folder) =>
+      branchesOf(folder).map((branch) => ({ folder, branch })),
     );
-  if (!best) return undefined;
-  const { folder, facts } = best.one;
-  let { main, maybe, why } = best.said;
-  const mine = pulls.filter(({ id }) => id === facts.id);
-  const merged = mine.filter((pull) => pull.merged);
-  if (folder.main && merged.some(({ into }) => into === folder.main)) main = undefined;
-  // Hub read this one before it kept which branch it went into.
-  else if (main === "no" && merged.some(({ into }) => !into)) maybe = true;
-  if (!main) [maybe, why] = [undefined, undefined];
+    const merged = why === "gone" && known.find(({ branch }) => mergedInto(branch, one));
+    const { folder, branch: about } = merged || known[0] || {};
+    const from = folder?.source;
+    const branch = shownBranch(about?.main);
+    return {
+      ...{ item, commit: why === "several" ? commit : start },
+      ...review,
+      ...(merged ? { main: "pull" as const } : { main: "unsure" as const, why }),
+      ...(branch ? { branch } : {}),
+      ...(merged && from ? sourceOf(from, about === from ? "in" : "unsure", folder) : {}),
+      ...(folder?.remote ? { remote: folder.remote } : {}),
+      ...(about?.heard === undefined ? {} : { heard: about.heard }),
+    };
+  }
+  // What waits in the main branch's own folder belongs to later work, once the issue is done.
+  const files = filesOf(found.flatMap(({ facts }) => (waits ? facts.files : facts.aside) ?? []));
+  if (found.some(({ facts }) => began && facts.at && facts.at < began - earlyMs))
+    return {
+      ...{ item, commit: start, ...review, main: "unsure", why: "early" },
+      ...(files && filesWait({ files }) ? { files } : {}),
+    };
 
-  const sent = found.map((one) => one.facts.pushed);
-  const has = sent.includes(true) || mine.length > 0;
-  const away = has
-    ? undefined
-    : found.every((one) => !one.folder.remote)
-      ? ("alone" as const)
-      : // What came into the main branch as another commit needs nothing sent.
-        !main
-        ? undefined
+  const sent = found.filter(({ folder }) => folder.remote);
+  const mine = pulls.filter(({ id }) => found.some(({ facts }) => facts.id === id));
+  const remotes = remotesSay(
+    sent,
+    lost.map(({ folder }) => folder),
+    mine,
+  );
+  /** The repositories that others were copied from. Where only those have an answer, they count. */
+  const sources = new Set(folders.flatMap(({ source }) => source?.address ?? []));
+  const isSource = ({ folder, branch }: Said) =>
+    branch === folder.source || sources.has(branch.address ?? "");
+  const owned = remotes.filter((one) => !isSource(one));
+  const ours = owned.length ? owned : remotes;
+  const source = owned.length ? best(remotes.filter(isSource)) : undefined;
+  const there = best(ours);
+  const onThis = found.map(
+    (one): Said => ({
+      ...{ ...one, branch: one.folder, came: one.facts.cameHere },
+      said: stands(one.facts.here, "nameless"),
+    }),
+  );
+  const { folder } = there ?? best(onThis) ?? (found[0] as One);
+  const here = best(
+    onThis.filter(
+      (one) =>
+        // A branch of another name in another folder is none of its business.
+        one.folder.main === folder.main &&
+        // And one that only is as the remote was before proves nothing now.
+        (one.folder === folder ||
+          !there ||
+          isIn(there.said) ||
+          !isIn(stands(one.facts.there, "gone"))),
+    ),
+  );
+  const near = here?.said ?? { main: "unsure", why: "nameless" };
+  /** Without a remote in the folders that have it, another folder may have one. */
+  const elsewhere =
+    doubt ?? (lost.some((one) => one.folder.remote) ? ("apart" as const) : undefined);
+
+  /** Only the repository that this one was copied from has it. */
+  const only = there && source && !isIn(there.said) && isIn(source.said) ? source : undefined;
+  const answer = only ?? there;
+  let said: Main;
+  if (answer) {
+    said = answer.said;
+    if (!isIn(said) && said.main !== "undone" && isIn(near))
+      said = {
+        main: near.main === "in" ? "here" : "sameHere",
+        // Known to be missing there is all that is to say.
+        ...(said.main === "unsure" && said.why ? { why: said.why } : {}),
+      };
+  } else if (isIn(near))
+    said = {
+      main: near.main === "in" ? "here" : "sameHere",
+      ...(elsewhere ? { why: elsewhere } : {}),
+    };
+  // Not in the main branch here says little about the one of a folder that can't be asked.
+  else said = elsewhere ? { main: "unsure", why: elsewhere } : near;
+  const done = isIn(said);
+  /** Another remote whose main branch doesn't have it, or may not. */
+  const others =
+    done && !only
+      ? ours.filter((one) => !isIn(one.said) && !!one.branch.address && !!there?.branch.address)
+      : [];
+  const other = others.find((one) => one.said.main !== "unsure") ?? others[0];
+  /** The one this came from, where that may not have what the project's own has. */
+  const lacks = done && !only && source && !isIn(source.said) ? source : undefined;
+  const pushed = sent.map((one) => one.facts.pushed);
+  const nowhere = !!sent.length && !mine.length && pushed.every((one) => one === false);
+  // The commit itself is in the main branch here and in no branch there, whatever else is.
+  if (said.main === "here" && nowhere && said.why !== "unfetched") said = { main: "here" };
+  const away =
+    done || pushed.includes(true) || mine.length
+      ? undefined
+      : !sent.length
+        ? elsewhere
+          ? ("unsure" as const)
+          : ("alone" as const)
         : // Without the remote's main branch here, what else isn't here says little.
-          why !== "unfetched" && sent.every((one) => one === false)
+          said.why !== "unfetched" && nowhere
           ? ("remote" as const)
           : ("unsure" as const);
-
-  const states = found.flatMap((one) => one.facts.files ?? []);
-  const files = filesOf(states);
-  if (!main && !away && !files) return undefined;
+  const later =
+    !filesWait({ files }) &&
+    filesWait({ files: filesOf(found.flatMap(({ facts }) => facts.files ?? [])) });
+  // Where nothing can be told of the files, that is only worth a word while it isn't in.
+  const over = done || (away === "alone" && isIn(near));
+  const came =
+    said.main === "sameHere"
+      ? here?.came
+      : said.main === "same" || said.main === "undone" || said.why === "back"
+        ? (answer ?? here)?.came
+        : undefined;
+  const branch = shownBranch((only?.branch ?? folder).main);
+  const otherBranch = shownBranch(other?.branch.main);
+  const heard = Math.min(
+    ...[answer ?? { branch: folder }, other, lacks].flatMap((one) => (one ? heardAt(one) : [])),
+  );
   return {
     item,
     commit: start,
-    ...(main ? { main } : {}),
-    ...(maybe ? { maybe } : {}),
-    ...(why ? { why } : {}),
-    ...(folder.main ? { branch: folder.main } : {}),
+    ...said,
+    ...(branch ? { branch } : {}),
+    ...(came ? { came } : {}),
+    ...review,
+    ...(other
+      ? {
+          folder: folder.id,
+          other: {
+            folder: other.folder.id,
+            ...(otherBranch ? { branch: otherBranch } : {}),
+            main: other.said.main === "unsure" ? ("unsure" as const) : ("no" as const),
+          },
+        }
+      : {}),
+    ...(only ? sourceOf(only.branch, "in") : {}),
+    ...(lacks
+      ? sourceOf(lacks.branch, lacks.said.main === "unsure" ? "unsure" : "no", folder)
+      : {}),
     ...(away ? { away } : {}),
-    ...(files ? { files } : {}),
+    ...(files && !(over && files === "unsure") ? { files } : {}),
+    ...(later ? { later } : {}),
     ...(folder.remote ? { remote: folder.remote } : {}),
-    ...(folder.heard === undefined ? {} : { heard: folder.heard }),
+    ...(folder.near ? { near: folder.near } : {}),
+    ...(heard < 0 ? {} : { heard }),
   };
 }
+/** What a row says of the repository that this one was copied from. */
+const sourceOf = (
+  { repo }: Branch,
+  is: "in" | "no" | "unsure",
+  own?: Branch,
+): Pick<CommitRow, "source" | "repo"> => ({
+  source: { ...(repo ? { repo } : {}), is },
+  ...(is !== "in" && own?.repo ? { repo: own.repo } : {}),
+});
 function filesOf(states: readonly FilesState[]): CommitRow["files"] {
   const has = (...which: FilesState[]) => states.some((state) => which.includes(state));
   if (has("both") || (has("changed") && has("new"))) return "both";
@@ -186,148 +314,62 @@ function filesOf(states: readonly FilesState[]): CommitRow["files"] {
   return states.some((state) => state !== "clean") ? "unsure" : undefined;
 }
 
-/** What Hub found for one issue, or with `whole` for all of a project's finished ones. */
+/** Whether something is missing, Hub can't tell, or nothing is left to say. */
+export function rowKind(row: CommitRow): "missing" | "unsure" | "fine" {
+  const { why, other, source } = row;
+  if (filesWait(row) || other?.main === "no") return "missing";
+  if (isIn(row)) return other || (source && source.is !== "in") ? "unsure" : "fine";
+  return why ? "unsure" : "missing";
+}
+/**
+ * The list's order. Of what Hub can't tell, the likeliest to be missing comes first, and what only
+ * the repository this one came from lacks comes last, since that may be all of it.
+ */
+const place = (row: CommitRow) =>
+  rowKind(row) === "missing" ? 0 : row.why === "unseen" ? 1 : row.why || row.other ? 2 : 3;
+
+/** What Hub found for all of a project's finished issues. `finished` is how many there are. */
 export function commitsOf(
   named: readonly Named[],
   folders: readonly FolderFacts[],
   pulls: readonly Pulled[],
-  whole: boolean,
+  finished: number,
 ): Omit<CommitsResult, "more"> {
-  const rows = named.flatMap((one) => commitRow(one, folders, pulls) ?? []);
-  // What only looks like a commit, and isn't one that a folder has, was never delivered.
-  const has = ({ commit }: Named) =>
-    folders.some(({ commits }) => commits.some(({ name, id }) => id && name === commit));
-  const looked = named.filter((one) => one.sure || has(one)).length;
-  if (!whole) return { looked, rows };
+  const about = { looked: named.length, finished };
   const [why] = folders.flatMap((folder) => folder.why ?? []);
-  if (why && folders.every((folder) => folder.why)) return { looked, rows: [], why };
+  if (why && folders.every((folder) => folder.why)) return { ...about, rows: [], why };
   const [first, ...rest] = folders.flatMap(({ remote, heard }) =>
     remote ? [{ remote, heard }] : [],
   );
-  if (first) {
-    const all = [first, ...rest];
-    const ages = all.flatMap(({ heard }) => heard ?? []);
-    return {
-      ...{ looked, rows },
-      remote: rest.some(({ remote }) => remote !== first.remote) ? "several" : first.remote,
-      // One that Hub can't tell the age of leaves it open for them all.
-      ...(ages.length === all.length ? { heard: Math.min(...ages) } : {}),
-    };
-  }
-  // It holds for every commit there, so the list says it once.
-  const others = rows.flatMap(({ away, ...row }) => {
-    const own = away && away !== "alone" ? { ...row, away } : row;
-    return own.main || own.files || "away" in own ? [own] : [];
+  const alone = !first && !why;
+  // Without a remote that holds for every commit there, so the list says it once.
+  const all = named.flatMap((one) => {
+    const { away, ...row } = commitRow(one, folders, pulls);
+    if (away !== "alone" || !alone) return away ? { ...row, away } : row;
+    return (row.main === "here" || row.main === "sameHere") && !filesWait(row) ? [] : row;
   });
-  return { looked, rows: others, alone: true };
-}
-
-/** Whether Hub knows that something is missing. The other rows are those where it can't tell. */
-export const surelyMissing = ({ main, maybe, away, files }: CommitRow) =>
-  main === "here" ||
-  (main === "no" && !maybe) ||
-  away === "alone" ||
-  files === "changed" ||
-  files === "new" ||
-  files === "both";
-
-const remotes = { github: "GitHub", one: "the remote", several: "a remote" } as const;
-/** Why Hub can't tell, as the first half of a sentence. Those about one commit are below. */
-const unsureWords: Record<Exclude<Unsure, "gone" | "several" | "unfetched">, string> = {
-  away: "This project's Git folder can't be reached now",
-  format: "This Git folder is kept in a way that Hub can't read",
-  broken: "Something in this Git folder can't be read",
-  big: "This Git folder holds more than Hub can look through",
-  moving: "This Git folder changed while Hub read it",
-  shallow: "This Git folder doesn't have the whole history",
-  nameless: "This Git folder doesn't say which branch is the main one",
-};
-/** Why nothing could be read, for the list as a whole. */
-export const folderWords = (why: Unsure) =>
-  why === "gone" || why === "several" || why === "unfetched"
-    ? "Hub can't tell anything about these commits."
-    : `${unsureWords[why]}, so Hub can't tell what was merged.`;
-
-/** How old what Hub knows of the remote is. `ago` puts a moment in words, such as "3 days ago". */
-export function heardWords(
-  { remote, heard }: Pick<CommitRow, "remote" | "heard">,
-  ago: (from: number) => string,
-) {
-  if (!remote) return undefined;
-  return heard === undefined
-    ? `Hub can't tell when this computer last heard from ${remotes[remote]}.`
-    : `That's as of the last fetch or push, ${ago(heard)}.`;
-}
-/** What the list was made from: how many, when, and how old what Hub knows of the remote is. */
-export function lookedWords(
-  { looked, at, remote, heard }: CommitsResult,
-  ago: (from: number) => string,
-) {
-  const many =
-    looked === 1 ? "the commit of 1 finished issue" : `the commits of ${looked} finished issues`;
-  const when = at === undefined ? "" : `, ${ago(at)}`;
-  const first = `Hub looked at ${many}${when}.`;
-  if (!remote) return first;
-  return heard === undefined
-    ? `${first} ${heardWords({ remote }, ago)}`
-    : `${first} It knows ${remotes[remote]} as of the last fetch or push, ${ago(heard)}.`;
-}
-/** Hub looks at so many commits. The others are the ones handed in longest ago. */
-export const leftOut = (n: number) =>
-  `Hub left out ${n === 1 ? "1 issue that was" : `${n} issues that were`} handed in longest ago.`;
-/** What Hub says of an issue's commit, in plain sentences. Without `ago` it leaves out how old it is. */
-export function commitWords(row: CommitRow, ago?: (from: number) => string): string {
-  const { commit, main, maybe, away, files, why } = row;
-  const branch = row.branch ?? "the main branch";
-  const there = remotes[row.remote ?? "one"];
-  const says: string[] = [];
-  /** The commit's name the first time, and "it" from then on. */
-  const it = () => (says.length ? "it" : `commit ${commit}`);
-  const unsure = `so Hub can't tell whether commit ${commit} is in ${branch}.`;
-  if (main === "unsure")
-    says.push(
-      why === "gone"
-        ? `Hub can't find commit ${commit} in this project's Git folder, so it can't tell whether it was merged.`
-        : why === "several"
-          ? `More than one commit starts with ${commit}, so Hub can't tell which one this is.`
-          : why === "unfetched"
-            ? `This Git folder doesn't have ${branch} as it is on ${there}, so Hub can't tell whether commit ${commit} is in it.`
-            : `${unsureWords[why ?? "broken"]}, ${unsure}`,
-    );
-  else if (main === "here")
-    says.push(
-      `Commit ${commit} is in ${branch} on this computer, but not ${away === "remote" ? "" : `in ${branch} `}on ${there} yet.`,
-    );
-  else if (main === "no") says.push(`Commit ${commit} isn't in ${branch}.`);
-  if (maybe) says.push("If it went in by a squash or a rebase, Hub can't tell.");
-  if (away === "alone")
-    says.push(
-      `This Git folder has no remote, so as far as Hub knows ${it()} is only on this computer.`,
-    );
-  else if (away === "remote" && main !== "here") says.push(`No branch on ${there} has it.`);
-  else if (away === "unsure" && main !== "unsure")
-    says.push(`Hub can't tell whether ${there} has it.`);
-  const age =
-    ago && says.length && row.branch && why !== "unfetched" ? heardWords(row, ago) : undefined;
-  if (age) says.push(age);
-  const place = `the folder where ${it()} is checked out`;
-  const The = `The${place.slice(3)}`;
-  if (files === "unlinked")
-    says.push(
-      `${The} isn't linked to this project, so Hub can't tell whether everything there is committed.`,
-    );
-  else if (files === "unsure")
-    says.push(`Hub can't tell whether everything is committed in ${place}.`);
-  else if (files === "changed") says.push(`${The} has changes that aren't committed.`);
-  else if (files === "new") says.push(`${The} has new files that aren't in Git.`);
-  else if (files === "both")
-    says.push(`${The} has changes that aren't committed, and new files that aren't in Git.`);
-  return says.join(" ");
+  const rows = all.filter((row) => rowKind(row) !== "fine").sort((a, b) => place(a) - place(b));
+  if (!first)
+    return {
+      ...about,
+      rows,
+      ...(alone ? { alone: true as const } : {}),
+      ...(alone && folders.some(({ near }) => near) ? { near: true as const } : {}),
+    };
+  const heard = [first, ...rest].flatMap((one) => one.heard ?? []);
+  return {
+    ...about,
+    rows,
+    remote: rest.some(({ remote }) => remote !== first.remote) ? "several" : first.remote,
+    // One that Hub can't tell the age of leaves it open for them all.
+    ...(heard.length === rest.length + 1 ? { heard: Math.min(...heard) } : {}),
+  };
 }
 
 /**
- * The same list for an agent that may read the project: which issues, and what is missing. It holds
- * no path and no pull request.
+ * The same list for an agent that may read the project: which issues, and what is missing. How many
+ * Hub looked at always stands with it, since the others name no commit clearly. It holds no path and no
+ * pull request.
  */
 export function unmerged(p: Project, found: CommitsResult, offset: number) {
   const { items } = workspace(p);
@@ -336,10 +378,12 @@ export function unmerged(p: Project, found: CommitsResult, offset: number) {
   const notes = [
     found.none && "No Git folder is linked to this project.",
     found.why && folderWords(found.why),
-    found.alone && aloneWords,
+    found.alone && noRemote(found),
     found.more && leftOut(found.more),
   ].filter((note) => !!note);
   return {
+    looked: found.looked,
+    finished: found.finished,
     ...(notes.length ? { note: notes.join(" ") } : {}),
     // The last fetch or push, which what Hub says of the remote is as old as. Null is not known.
     ...(found.remote
@@ -362,5 +406,3 @@ export function unmerged(p: Project, found: CommitsResult, offset: number) {
     next: offset + rows.length < found.rows.length ? offset + rows.length : null,
   };
 }
-export const aloneWords =
-  "This Git folder has no remote, so as far as Hub knows its commits are only on this computer.";

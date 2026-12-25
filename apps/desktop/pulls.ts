@@ -9,6 +9,8 @@ import {
   type GithubStop,
   githubKeysRequest,
   githubKeysResult,
+  type IntoFile,
+  intoFile,
   type PullProblem,
   type PullsPermission,
   type PullsRequest,
@@ -41,6 +43,7 @@ import {
 import { type GithubKeys, sameKey, writePrivate } from "./githubKeys";
 
 export const pullsFileName = "pulls-v1.json";
+export const intoFileName = "pulls-into-v1.json";
 /** The largest file Hub reads or writes. */
 export const fileBytes = 1024 * 1024;
 /** Refresh reads a project again at most this often. */
@@ -88,6 +91,8 @@ type Kept = {
  */
 function permissionFile(profile: string, readOnly: boolean) {
   const path = join(profile, pullsFileName);
+  /** Which branches the pull requests go into. It allows nothing, and without it Hub knows less. */
+  const beside = join(profile, intoFileName);
   /**
    * Projects whose permission ended while the file could not be changed. Every
    * write that succeeds clears it, so one still here is never about a newer yes.
@@ -105,14 +110,61 @@ function permissionFile(profile: string, readOnly: boolean) {
     const until = Math.min(problem.until, problem.at + pullLimits.maxWaitMs);
     return { ...allowed, saved: { ...saved, problem: { ...problem, until } } };
   }
+  /** The text of one of the files, when it is there and isn't too large. */
+  function textOf(at: string) {
+    const info = lstatSync(at, { throwIfNoEntry: false });
+    return info?.isFile() && info.size <= fileBytes ? readFileSync(at, "utf8") : undefined;
+  }
+  /** Adds the branch of each pull request that is still the one that was read with it. */
+  function addBranches(projects: Kept["projects"]) {
+    try {
+      const all = new Map(
+        Object.entries(intoFile.parse(JSON.parse(textOf(beside) ?? "")).projects),
+      );
+      for (const [id, { saved }] of projects)
+        for (const pull of saved?.pulls ?? []) {
+          const is = (one: IntoFile["projects"][string][number]) =>
+            one.number === pull.number && one.sha === pull.sha && one.at === pull.at;
+          const into = all.get(id)?.find(is)?.into;
+          if (into) pull.into = into;
+        }
+    } catch {
+      // Then Hub can't tell where they went.
+    }
+  }
+  /** A build from before the branches can't read a file with one in it. */
+  const withoutBranches = ({ saved, ...allowed }: PullsPermission): PullsPermission => ({
+    ...allowed,
+    ...(saved
+      ? { saved: { ...saved, pulls: saved.pulls.map(({ into: _into, ...pull }) => pull) } }
+      : {}),
+  });
+  /** Writes those branches down, and nothing about a project that isn't in the first file. */
+  function keepBranches(projects: Kept["projects"]) {
+    const all = [...projects].flatMap(([id, { saved }]) => {
+      const pulls = (saved?.pulls ?? []).flatMap(({ number, sha, at, into }) =>
+        into ? [{ number, sha, at, into }] : [],
+      );
+      return pulls.length ? [[id, pulls] as const] : [];
+    });
+    try {
+      const file: IntoFile = { version: 1, projects: Object.fromEntries(all) };
+      if (all.length) return writePrivate(beside, JSON.stringify(file));
+    } catch {
+      // What it says is of another reading then, so it counts for none.
+    }
+    try {
+      rmSync(beside, { force: true });
+    } catch {
+      // The next time something is written.
+    }
+  }
   /** In a map, so a project ID such as `constructor` finds nothing of JavaScript's own. */
   function read(): Kept {
     const nothing: Kept = { projects: new Map(), private: new Set() };
     if (readOnly) return nothing;
     try {
-      const info = lstatSync(path, { throwIfNoEntry: false });
-      const whole = info?.isFile() && info.size <= fileBytes;
-      said = whole ? readFileSync(path, "utf8") : undefined;
+      said = textOf(path);
     } catch {
       return { ...nothing, unread: true };
     }
@@ -122,10 +174,11 @@ function permissionFile(profile: string, readOnly: boolean) {
     if (said === undefined) return nothing;
     try {
       const file = pullsFile.parse(JSON.parse(said));
-      return {
-        projects: new Map(Object.entries(file.projects).map(([id, one]) => [id, trusted(one)])),
-        private: new Set(file.private),
-      };
+      const projects = new Map(
+        Object.entries(file.projects).map(([id, one]) => [id, trusted(one)]),
+      );
+      addBranches(projects);
+      return { projects, private: new Set(file.private) };
     } catch {
       return nothing;
     }
@@ -171,7 +224,8 @@ function permissionFile(profile: string, readOnly: boolean) {
     rmSync(path, { force: true });
     ended.clear();
     unwritten = undefined;
-    rmSync(`${path}.tmp`, { force: true, recursive: true });
+    for (const left of [`${path}.tmp`, beside, `${beside}.tmp`])
+      rmSync(left, { force: true, recursive: true });
   }
   /** Writes it whole. Too much to hold drops the oldest results first. */
   function save({ projects: all, private: hidden, unread }: Kept, current?: string) {
@@ -184,7 +238,7 @@ function permissionFile(profile: string, readOnly: boolean) {
     const text = () =>
       JSON.stringify({
         version: 1,
-        projects: Object.fromEntries(all),
+        projects: Object.fromEntries([...all].map(([id, one]) => [id, withoutBranches(one)])),
         ...(hidden.size ? { private: [...hidden].slice(-pullLimits.private) } : {}),
       });
     let next = text();
@@ -199,6 +253,7 @@ function permissionFile(profile: string, readOnly: boolean) {
     writePrivate(path, next);
     ended.clear();
     unwritten = undefined;
+    keepBranches(all);
   }
   return {
     load,
@@ -687,9 +742,11 @@ export function pullsSource(o: PullsSourceOptions) {
     tidy,
     /** What GitHub last said of commits, from what is kept. It asks nothing (B164). */
     told(p: Project): Pulled[] {
-      return (permission(p)?.saved?.pulls ?? []).map(({ sha, state, into }) => ({
+      const { saved } = permission(p) ?? {};
+      return (saved?.pulls ?? []).map(({ sha, state, into }) => ({
         id: sha,
         merged: state === "merged",
+        repo: saved?.repo ?? "",
         ...(into ? { into } : {}),
       }));
     },

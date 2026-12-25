@@ -16,7 +16,7 @@ This is for an agent with full access that files work for others, hands it out o
 
 ## A ticket, a task or a message
 
-- A ticket, with \`issue\`, is for a result of its own: a bug, a follow-up, something another agent could do. Look for the same one first. It waits in triage.
+- A ticket, with \`issue\`, is for a result of its own: a bug, a follow-up, something another agent could do. \`search\` for the same one first. It waits in triage.
 - A task, with \`task\`, is a step of the issue you hold. The owner sees only how many there are, and nobody checks one on its own.
 - A message, with \`discuss\`, is for a question, an answer or news. Write one about an issue on that issue. Nothing gets done because of it, so file a ticket if something should.
 - An old topic about one issue can go there too: \`discuss\` with \`move\`. Nothing in it changes, and it can be put back.

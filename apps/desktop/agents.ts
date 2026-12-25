@@ -55,12 +55,14 @@ import { crewIn, saidBy } from "../../packages/core/crew";
 import { openQuestionsOn, ownOnly, readable } from "../../packages/core/discussionReading";
 import { fold } from "../../packages/core/discussions";
 import { askWho, guideWithoutLinks } from "../../packages/core/guide";
+import { HowOften } from "../../packages/core/howOften";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
 import { InvalidPlan, journalFor } from "../../packages/core/planning";
 import { isSpot, requestRef, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
+import { searchesMost, searchWords } from "../../packages/core/searchReply";
 import { thereIn, withAsker } from "../../packages/core/trail";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
 import type { HeardBack } from "../../packages/core/undoNews";
@@ -481,6 +483,8 @@ export class Sessions {
     this.clock();
     return this.paused ? Number.POSITIVE_INFINITY : this.free;
   }
+  /** Hub's window waits while a project is searched, so nobody may keep Hub at that (B162). */
+  private searches = new HowOften(searchesMost);
   /** Notes that a grant was used, and by which session. Only once the call was let through. */
   private hear(info: SessionInfo, session = "") {
     const at = this.clock();
@@ -716,7 +720,9 @@ export class Sessions {
               ? field(args.action, "item")
               : operation === "list"
                 ? args.epic
-                : args.id;
+                : operation === "search"
+                  ? args.words
+                  : args.id;
         const prefix = typeof named === "string" ? prefixIn(named) : undefined;
         const projectId =
           info.scope?.projectId ?? target ?? (prefix && this.db.keyOwner?.(prefix)) ?? "";
@@ -726,6 +732,10 @@ export class Sessions {
         )
           return fail("invalid", { why: refusalWords.whichProject });
         if (this.paused && !reads.has(operation)) return paused();
+        if (operation === "search") {
+          const wait = this.searches.wait(info, session ?? "", this.now());
+          if (wait) return fail("limited", { why: searchWords.often(wait) });
+        }
         project(projectId);
         const grant = {
           client: holder,
@@ -746,7 +756,7 @@ export class Sessions {
           ...(isRunner(parsed.data.client) ? { receive: { value: undefined } } : {}),
         });
         const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
-        const send = (found?: Pictures, unmerged?: CommitsResult) => {
+        const send = (found?: Pictures, unmerged?: CommitsResult | "failed") => {
           const reply = dispatch(db, grant, issued, found, reach, unmerged);
           if (!reply.ok) fail(field(reply, "reason"));
           else if (!reads.has(operation)) this.changed(projectId);
@@ -764,7 +774,7 @@ export class Sessions {
         if (this.commits && listed?.unmerged && this.db.get(projectId)) {
           // Only of the project this grant reads. Reading takes a moment, and the owner may revoke
           // it meanwhile, or take the project out of Hub (B164).
-          const found = await this.commits.list(projectId).catch(() => undefined);
+          const found = await this.commits.list(projectId).catch(() => "failed" as const);
           authorize();
           return send(undefined, found);
         }
@@ -819,7 +829,10 @@ export class Sessions {
         );
         return ok ? { ok: true, requestId, ...said } : fail(reason, said);
       }
-      if (info.scope) return fail("forbidden", { why: refusalWords.fullAccess });
+      if (info.scope)
+        return fail("forbidden", {
+          why: operation === "projects" ? refusalWords.oneProject : refusalWords.fullAccess,
+        });
       const taken = tools[operation].safeParse(payload);
       if (!taken.success) {
         const takes = Object.keys(tools[operation].shape);
