@@ -293,10 +293,13 @@ test("Messages says what is true when all there is stands on issues, or was read
   await expect(thread(page, "The paint is here")).toBeVisible(soon);
   await thread(page, "The paint is here").getByRole("button", { name: "Mark as seen" }).click();
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);
+  // A narrow window opens no topic by itself, so none stands beside the list once it's wide.
+  await page.setViewportSize({ width: 390, height: 844 });
   await goTo(page, "Messages");
   await showWhose(page, "For you");
   await expect(topics(page)).toHaveCount(0);
   await expect(view(page)).toContainText("Nothing new for you here.");
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(view(page)).toContainText(
     "You've read what was written to you. What is about an issue is on that issue.",
   );
