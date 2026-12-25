@@ -395,7 +395,7 @@ To remove it, choose **Take away** in Hub and delete the `project-hub` part from
 Hub gives every agent that you connect the same guide to working on issues. To give it to another agent, open **For agents** in a project's Details and choose **Copy the guide**. The first line of what you copy says which project it is. In short, an agent is told to:
 
 - **Take an issue before working on it,** and report at least every half hour, so that no two do the same.
-- **Work only on what's planned.** Whatever else it finds, it reports as a bug or an idea, which waits until it's sorted.
+- **Work only on what's planned.** Whatever else it finds, it reports as a bug or an idea, which waits until it's sorted. It searches the project first, so that nothing is reported twice.
 - **Split its work into small issues of its own,** which it closes itself. You only see how many there are, unless you ask for them.
 - **Say how you can check its work:** what changed, how to try it, what you should see, what it didn't test and what worries it. Where you'd see the change, it adds a picture from before and one from after.
 - **Ask you when it can't go on without a choice,** with two to four options and the one it would pick.
