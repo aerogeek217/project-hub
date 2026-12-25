@@ -602,7 +602,9 @@ test("a check of one piece settles it just as its own Pass or Fail does (B62)", 
       } catch (e) {
         return { refused: (e as { reason?: string }).reason };
       }
-      const added = b.state.p.history.slice(from.history.length);
+      const added = b.state.p.history
+        .slice(from.history.length)
+        .map(({ part: _part, ...entry }) => entry);
       return added.filter(({ work: w }) => w?.type !== "requirement");
     };
     const followUps = [

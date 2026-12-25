@@ -13,6 +13,7 @@ import { groomAction } from "../contracts/groom";
 import { defaults, type ProjectStatus } from "../contracts/preferences";
 import { hiddenText, type Image, inert, requestLimits } from "../contracts/requests";
 import type { DocumentEntry, Item, ReviewSetting, WorkInput } from "../contracts/work";
+import { asWritten } from "./activity";
 import { type Alert, alertsFor, alertsOf, firstAlerts, isFor } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
@@ -91,6 +92,7 @@ import {
   triageReply,
   wholeEntry,
 } from "./triageTools";
+import { undoneOn, undoneSince, undoSays } from "./undoNews";
 import { whoChecks } from "./whoChecks";
 import {
   blockedBy,
@@ -827,6 +829,19 @@ function feedRow(
   acknowledged: Acknowledgement[],
   delivery: Delivery,
 ) {
+  if (e.type === "undo") {
+    const need = requirements(p).get(e.about);
+    return {
+      ...{ event: e.event, at: e.at, by: e.by, kind: e.kind, type: e.type, id: e.about },
+      key: need ? requirementKey(p, need) : formatKey(p.key, numbers.get(e.about), e.about),
+      title: need?.record.title ?? items.get(e.about)?.title ?? null,
+      // Which event is gone with it, and what holds now (B166).
+      undid: e.work.answer,
+      says: undoSays(p, p.history[e.event - 1] as Project["history"][number]),
+      ...{ to: e.to, state: e.state },
+      ...dealtWith(acknowledged),
+    };
+  }
   if (e.type !== "requirement") return itemRow(p, e, items, numbers, acknowledged, delivery);
   // About what the product must do, not about one piece of work (B62).
   const { act, requirement, note, check } = e.work;
@@ -1013,8 +1028,9 @@ export function historySince(p: Project, since: number, limit = 50) {
   const page = after.slice(0, limit);
   const numbers = itemNumbers(p);
   return {
-    history: page.map((e) => {
-      const work = e.work;
+    history: page.map((one) => {
+      const e = asWritten(one);
+      const { work } = e;
       const item = work && "item" in work ? work.item : undefined;
       const note = work && "note" in work ? work.note : undefined;
       // Which requirement changed and how, so an agent sees whether what it builds has (B62).
@@ -1026,6 +1042,9 @@ export function historySince(p: Project, since: number, limit = 50) {
         by: author(e),
         ...(e.session ? { session: e.session } : {}),
         type: work?.type ?? (e.location ? "location" : e.launch ? "launch" : "project"),
+        // The revision at which the owner took this back, and what that changed (B166).
+        ...(one.undone ? { undoneBy: one.undone.by } : {}),
+        ...(work?.type === "undo" ? { undid: work.answer, says: undoSays(p, e) } : {}),
         ...(item
           ? {
               id: item.id,
@@ -1068,6 +1087,33 @@ export function historySince(p: Project, since: number, limit = 50) {
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
   };
 }
+/** How far each session has read each project, by what Hub replied to it. This process keeps it. */
+const readTo = new Map<string, { at: number; requestId: string; says: string[] }>();
+const readKept = 5000;
+/**
+ * What the owner took back of what a session has read in a project, which it hears with whatever it
+ * asks or writes next, once, or again where the same call is sent again (B166). `expected` is the
+ * revision it goes by itself, and `about` what it asks about when Hub hasn't heard from it since
+ * it was started.
+ */
+export function hearsBack(
+  client: string,
+  p: Project,
+  requestId: string,
+  { expected, about }: { expected?: number; about?: string } = {},
+): { takenBack?: string[] } {
+  const key = `${client} ${p.id}`;
+  const had = readTo.get(key);
+  // Of a catalog restored from a backup it read what is there now, and no more.
+  const seen = Math.min(had?.at ?? expected ?? p.revision, expected ?? p.revision, p.revision);
+  const known = had || expected !== undefined;
+  const news = known ? undoneSince(p, seen) : about ? undoneOn(p, about) : [];
+  const says = had?.requestId === requestId ? had.says : news.map((one) => one.says);
+  readTo.delete(key);
+  readTo.set(key, { at: p.revision, requestId, says });
+  for (const old of [...readTo.keys()].slice(0, -readKept)) readTo.delete(old);
+  return says.length ? { takenBack: says } : {};
+}
 /** The last things said to sessions with a write, by the write. This process keeps them. */
 const lately = new Map<string, object>();
 const latelyKept = 200;
@@ -1085,10 +1131,44 @@ function saidOnce<T extends object>(client: string, requestId: string, said: () 
   return now;
 }
 /**
+ * Answer one call by a grant, and say beside that what the owner took back since that session
+ * last read the project (B166).
+ */
+export function dispatch(db: Owner, grant: Grant, input: unknown, ...rest: Found) {
+  const reply = answerTo(db, grant, input, ...rest);
+  const { data: call } = envelope.safeParse(input);
+  // What the runner looks at under an agent's session wasn't given to that agent (B156).
+  if (!call || !db.receive) return reply;
+  const { operation, requestId, payload } = call;
+  const { projectId, client } = grant;
+  const all = operation === "queue" || operation === "next";
+  const read: (Project | undefined)[] = projectId
+    ? [db.get(projectId)]
+    : all
+      ? list({ all: () => db.all?.() ?? [] }).projects
+      : [];
+  const { expectedRevision: expected, id: ref } = (payload ?? {}) as Record<string, unknown>;
+  const says = read.flatMap((p) => {
+    if (!p) return [];
+    const about = typeof ref === "string" ? (itemIn(db, p.id, ref) ?? ref) : undefined;
+    const from = {
+      ...(typeof expected === "number" ? { expected } : {}),
+      ...(about ? { about } : {}),
+    };
+    return hearsBack(client, p, requestId, from).takenBack ?? [];
+  });
+  // The feed has said it already where the event itself is there.
+  const events = "events" in reply ? (reply.events as object[]) : [];
+  const left = says.filter((one) => !events.some((e) => "says" in e && e.says === one));
+  if (left.length) Object.assign(reply, { takenBack: left });
+  return reply;
+}
+type Found = [pictures?: Pictures, reach?: Reach, commits?: CommitsResult];
+/**
  * Answer one call by a grant. `pictures` is what Hub found for it on the disk,
  * when `picturesFor` says it needs that (B61). Without it, images are refused.
  */
-export function dispatch(
+function answerTo(
   db: Owner,
   grant: Grant,
   input: unknown,

@@ -94,7 +94,8 @@ export function plainLater(
   };
   /** What the project says of itself is in every entry again, so each text of that is read once. */
   const told = new Set<string>();
-  for (const { work: w, actor, at: _at, before: _before, ...facts } of p.history) {
+  // Which answer an entry is part of is Hub's own ID, and names nothing (B166).
+  for (const { work: w, actor, at: _at, before: _before, part: _part, ...facts } of p.history) {
     for (const text of texts(facts))
       if (!told.has(text)) {
         told.add(text);

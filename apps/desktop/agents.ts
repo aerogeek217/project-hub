@@ -35,6 +35,7 @@ import { type Catalog, Conflict, holderSession, list, storageWhy } from "../../p
 import {
   claimLost,
   dispatch,
+  hearsBack,
   hiddenIn,
   historySince,
   keyForId,
@@ -816,6 +817,7 @@ export class Sessions {
         const p = this.db.get(projectId);
         if (!p) return fail("unavailable");
         names(p);
+        const hears = hearsBack(holder, p, requestId);
         if (since !== undefined)
           return {
             ok: true,
@@ -824,8 +826,9 @@ export class Sessions {
             title: p.title,
             revision: p.revision,
             ...historySince(p, since),
+            ...hears,
           };
-        return { ok: true, requestId, project: p };
+        return { ok: true, requestId, project: p, ...hears };
       }
       if (operation === "schema") {
         const { method } = tools.schema.parse(payload);
@@ -899,14 +902,20 @@ export class Sessions {
       const reason = outcome(result);
       // A refused work write says why in plain words (B60).
       const why = field(result, "why");
-      if (reason) return fail(reason, typeof why === "string" ? { why } : {});
+      const written = method === "work" ? workCommand.parse(data) : undefined;
+      const about = written && this.db.get(written.projectId);
+      const hears =
+        written && about
+          ? hearsBack(holder, about, written.requestId, { expected: written.expectedRevision })
+          : {};
+      if (reason) return fail(reason, { ...(typeof why === "string" ? { why } : {}), ...hears });
       names(field(result, "project"));
       if (
         !["planning", "usage", "cover", "checkLocations", "backup", "draft"].includes(method) &&
         !(method === "preferences" && value === undefined)
       )
         this.changed(target ?? field(field(result, "project"), "id"));
-      const cmd = method === "work" ? workCommand.parse(data) : undefined;
+      const cmd = written;
       const touched =
         cmd && "id" in cmd.action && typeof cmd.action.id === "string"
           ? cmd.action.id
@@ -940,7 +949,7 @@ export class Sessions {
         return says ? { whoChecks: says } : undefined;
       };
       const reply = compact(result, touched, cmd?.requestId, criteria, more);
-      return { ok: true, requestId, result: reply };
+      return { ok: true, requestId, result: reply, ...hears };
     } catch (e) {
       if (!(e instanceof z.ZodError)) return fail("unavailable");
       const why = hiddenIn(e);

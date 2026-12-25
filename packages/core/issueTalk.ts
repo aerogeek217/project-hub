@@ -7,6 +7,7 @@ import { holderOf, owner, personId } from "./issuePanel";
 import { itemByNumber, namesIn, prefixesOf } from "./keys";
 import { facts } from "./rollup";
 import { ownerOf, perProject } from "./tiers";
+import type { Wrote } from "./undo";
 
 /*
  * Talk on an issue (B150, W28, ADR 0079): on which issue a topic shows now, who has that issue and
@@ -74,6 +75,16 @@ export function spotOf(p: Project, d: Pick<Discussion, "about">): Spot | undefin
   }
   return spots.get(d.about);
 }
+
+/** What agents wrote on issues, for whether an answer there can still be taken back (B166). */
+export const agentsWrote = (p: Project, topics: readonly Discussion[]): Wrote[] =>
+  topics.flatMap((d) => {
+    const on = spotOf(p, d)?.item.id;
+    if (!on) return [];
+    return d.messages.flatMap(({ by, at }) =>
+      by.kind === "Agent" ? [{ on, agent: by.name, at }] : [],
+    );
+  });
 
 type Named = { kind: string; name?: string } | null | undefined;
 const sameName = (a: Named, b: Named) =>

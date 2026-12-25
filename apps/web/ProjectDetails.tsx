@@ -626,7 +626,7 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
           <article key={entry.revision}>
             <small>{moment(entry.at)}</small>
             <p>
-              <Named text={entryLine(entry, items)} name={namesIn(entry)} />
+              <Named text={entryLine(entry, items, project)} name={namesIn(entry)} />
             </p>
             {github !== undefined && (
               <p>{github ? `Linked to ${github.repo} on GitHub` : "No longer linked to GitHub"}</p>

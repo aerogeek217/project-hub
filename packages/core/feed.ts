@@ -10,6 +10,7 @@ import { forCoordinator, isSpot, ledItself, type Request, requests } from "./req
 import { agentTasks, perProject, setAside, sortedByHub } from "./tiers";
 import { type There, withAsker } from "./trail";
 import { decides } from "./triage";
+import { tookBack } from "./undo";
 import { namesOn } from "./waits";
 import { workspace } from "./work";
 
@@ -70,7 +71,11 @@ type Happened = {
 };
 /** `type` is the history entry's own, and `work` the entry, with the item as it left it. */
 export type ItemEvent = Happened & { type: ItemWork["type"]; work: ItemWork };
-export type FeedEvent = ItemEvent | (Happened & { type: "requirement"; work: RequirementEvent });
+export type FeedEvent =
+  | ItemEvent
+  | (Happened & { type: "requirement"; work: RequirementEvent })
+  /** The owner took an answer back, whose own events are gone since (B166). */
+  | (Happened & { type: "undo"; work: Extract<WorkEvent, { type: "undo" }> });
 
 /** The writes that take an item up again. */
 const takes = new Set(["claim", "progress", "review", "release", "handoff"]);
@@ -226,6 +231,12 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
       };
       out.push(event);
       if (event.state === "waiting") proposed.set(id, event);
+      continue;
+    }
+    if (work?.type === "undo") {
+      const [about] = tookBack(p, entry)?.ids ?? [];
+      const info = { kind: "decision", to: null, state: "info" } as const;
+      if (about) out.push({ ...mark, type: work.type, work, about, ...info });
       continue;
     }
     if (!work || !("item" in work)) continue;

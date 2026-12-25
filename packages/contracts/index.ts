@@ -8,6 +8,7 @@ import { type Availability, type LocationAction, location, locationDelta } from 
 import type { PlaceRequest, PlaceResult } from "./places";
 import type { Command, PlanningEntry, PlanningResult } from "./planning";
 import { type Preferences, priorityKey, statusKey } from "./preferences";
+import { standing } from "./takenBack";
 import { type WorkCommand, workEvent } from "./work";
 
 const labels = z
@@ -82,6 +83,13 @@ export const event = z
     agent: agentName.optional(),
     /** The session of the agent that wrote a work entry, when it had one (ADR 0043, B55). */
     session: session.optional(),
+    /**
+     * The one answer or change of the owner that a work entry is part of (B166): the ID of the
+     * write, or of the first one where it takes several. Entries from before schema 42 have none.
+     */
+    part: z.uuid().optional(),
+    /** What the owner took back, and the entry that says so. Worked out as it is read, and never stored. */
+    undone: z.strictObject({ work: workEvent, by: z.int().positive() }).optional(),
     before: fields.nullable(),
     after: fields,
   })
@@ -92,12 +100,16 @@ export const event = z
   .refine((e) => e.session === undefined || e.actor === "Agent", {
     message: "Only agent entries name a session",
     path: ["session"],
+  })
+  .refine((e) => e.part === undefined || e.actor === "Owner", {
+    message: "Only the owner's entries are part of an answer",
+    path: ["part"],
   });
 export const project = fields.extend({
   locations: location.array().max(64).default([]),
   id: z.string().min(1),
   revision: z.number().int().positive(),
-  history: event.array(),
+  history: event.array().transform((all) => standing(all)),
 });
 export type Project = z.infer<typeof project>;
 export const snapshot = z.strictObject({ version: z.literal(2), projects: project.array() });

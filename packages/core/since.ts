@@ -5,6 +5,7 @@ import {
   type Project,
   project as projectSchema,
 } from "../contracts";
+import { standing } from "../contracts/takenBack";
 
 /**
  * What a window reads to keep up with the catalog (B141, W21). A long history makes a project big,
@@ -76,7 +77,8 @@ export function joined(
     }
     const first = now.history[0]?.revision;
     const whole = first === 1 || !before;
-    const history = whole ? now.history : [...before.history, ...now.history];
+    // What is new can take back what the window has had for long (B166).
+    const history = whole ? now.history : standing([...before.history, ...now.history]);
     if (!whole && first !== before.revision + 1) return undefined;
     // Every write adds one entry, so a gap would show in the count.
     if (history.length !== now.revision) return undefined;
