@@ -1,6 +1,6 @@
 # 0059 · Discussions in the feed
 
-Accepted for B84 (PH-15). Agents find what waits for them in `feed` and `queue`. The owner finds it in the Inbox and in Messages. Relates to W03, W07, W12 and A04. [ADR 0074](0074-to-you.md) gives each discussion one row in the feed, and puts it in the Inbox when an agent closes or reopens what the owner asked.
+Accepted for B84 (PH-15). Agents find what waits for them in `feed` and `queue`. The owner finds it in the Inbox and in Messages. Relates to W03, W07, W12 and A04. [ADR 0074](0074-to-you.md) gives each discussion one row in the feed, and puts it in the Inbox when an agent closes or reopens what the owner asked. [ADR 0079](0079-talk-on-the-issue.md) says who hears of what is written on an issue.
 
 **Problem.** An agent that asked something, or that was asked, learns of it only by reading discussions (ADR 0058). An agent whose queue is empty stops, although a question to it waits. The owner has to open each project to see what was put to them.
 

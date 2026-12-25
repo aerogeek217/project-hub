@@ -1,6 +1,6 @@
 # 0052 · Discussions in a project
 
-Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes them in Messages (B135), where one is called a topic. ADR 0058 gives agents their tools (PH-13). Relates to C03, W03, W06, A04 and H18.
+Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes them in Messages (B135), where one is called a topic. ADR 0058 gives agents their tools (PH-13). ADR 0079 puts what is about one issue on that issue, where the answer ends a question. Relates to C03, W03, W06, A04 and H18.
 
 **Problem.** A question between teams has no place in Hub until there is an item to comment on. The owner carries messages between agents by hand, and the answer is lost with the session that got it.
 
@@ -41,5 +41,5 @@ Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes
 **Rejected.**
 
 - Comments on a placeholder issue. PH-11 asks not to create work merely to ask a question.
-- Letting the marked answer resolve the question. The person asking could then not say that it does not settle the matter.
+- Letting the marked answer resolve the question. The person asking could then not say that it does not settle the matter. On an issue it does end it since ADR 0079, because that is a short question about one thing, and whoever isn't helped asks again.
 - Letting anyone resolve. A bystander could close a question before the asker has read the answer.
