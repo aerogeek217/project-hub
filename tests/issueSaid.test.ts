@@ -6,6 +6,7 @@ import { expect, test } from "vitest";
 import { discussionDesk, waitingForOwner } from "../packages/core/discussionDesk";
 import { readDiscussion } from "../packages/core/discussions";
 import { owner as me } from "../packages/core/issuePanel";
+import { openCatalog } from "../packages/sqlite";
 import { at, bench, type Reply, setClock, uuid } from "./timed";
 
 /*
@@ -338,6 +339,30 @@ test("what another session of the same name read doesn't silence the one at work
   mine(remark(id, "And the short screws."));
   expect(b.ask(p, "Builder/x", "inspect", { id }, x).talk.latest.at(-1).body).toContain("short");
   expect(b.progress("Builder/x", id, x)).not.toHaveProperty("said");
+});
+
+test("Hub opens also when what old sessions were given can't be cleared away (B150)", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "hub-tidy-")), "catalog.sqlite");
+  const b = await talk(path);
+  const id = b.issue("Rear cover");
+  b.ask(b.p, "Builder/x", "claim", { id });
+  b.mine(remark(id, "Use the left one."));
+  b.progress("Builder/x", id);
+  b.store.close();
+  const file = new DatabaseSync(path);
+  const given = () =>
+    file.prepare("SELECT count(*) AS n FROM discussion_receipt WHERE reader LIKE 'session:%'").get();
+  expect(given()).toEqual({ n: 1 });
+  file.exec(
+    "CREATE TRIGGER full BEFORE DELETE ON discussion_receipt BEGIN SELECT RAISE(ABORT, 'full'); END",
+  );
+  at(60 * 24 * 40);
+  (await openCatalog(path)).close();
+  expect(given()).toEqual({ n: 1 });
+  file.exec("DROP TRIGGER full");
+  (await openCatalog(path)).close();
+  expect(given()).toEqual({ n: 0 });
+  file.close();
 });
 
 test("a report that is sent again gets the same words again (B150)", async () => {

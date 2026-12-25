@@ -569,9 +569,13 @@ export async function openCatalog(
     });
     db.exec("PRAGMA foreign_keys=ON");
     // What a session was given matters while it runs. Its name keeps it for good (B150).
-    db.prepare("DELETE FROM discussion_receipt WHERE reader LIKE 'session:%' AND at<?").run(
-      new Date(Date.now() - sessionsKept).toISOString(),
-    );
+    try {
+      db.prepare("DELETE FROM discussion_receipt WHERE reader LIKE 'session:%' AND at<?").run(
+        new Date(Date.now() - sessionsKept).toISOString(),
+      );
+    } catch {
+      // Hub opens all the same, with a few rows too many until the next time.
+    }
     function readPreferences() {
       return preferences.parse(
         JSON.parse(String(db.prepare("SELECT record FROM definitions WHERE id=1").get()?.record)),
