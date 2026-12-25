@@ -63,7 +63,7 @@ test("Enter sends a new topic once it has its title (B169)", async ({ page }) =>
   await expect(form.getByLabel("Title")).toBeFocused();
   await page.keyboard.type("Two things");
   await form.getByLabel("Message").press("Enter");
-  await showWhose(page, "Everything");
+  await showWhose(page, "All topics");
   await expect(topic(page).getByRole("heading", { level: 2 })).toHaveText("Two things");
   await expect(said(page, 1)).toContainText("and another");
   hub.close();
