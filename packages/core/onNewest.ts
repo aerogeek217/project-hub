@@ -14,7 +14,7 @@ import { fieldsOf } from "./control";
 import { agentWrote, lastOn } from "./newer";
 import { listed, quoted } from "./requests";
 import type { Sends } from "./sends";
-import { asksFirst, type Held } from "./settle";
+import { askingStep, asksFirst, type Held, stepWhy, type Unsettled } from "./settle";
 import { nameOf, readOfEntry } from "./triagePage";
 import { workspace } from "./work";
 
@@ -107,7 +107,9 @@ export type OnNewest =
   /** These fields say something else by now, and not what the owner chose. */
   | { clash: (IssueField | DocField)[] }
   /** What the owner did was about something that has changed itself. */
-  | { moved: true };
+  | { moved: true }
+  /** A step in it waits for the owner or for a check, so it can't be done yet. */
+  | { step: Unsettled };
 
 const docParts = ["kind", "title", "body", "source"] as const;
 export type DocField = (typeof docParts)[number];
@@ -278,6 +280,8 @@ export function onNewest(
       const { stage } = fields;
       if (stage !== is.stage && asksFirst(now, is, stage) && !asksFirst(read, had, stage))
         return { moved: true };
+      const step = stage === "Done" && is.stage !== "Done" ? askingStep(now, is) : undefined;
+      if (step) return { step };
       return { action: { ...action, fields } };
     }
     case "document": {
@@ -406,6 +410,12 @@ export async function writeOn(
         ok: false as const,
         project: now,
         text: `${who} changed this just now, so nothing was saved. Look at what's there now, then do it again if you still want to.`,
+      };
+    if ("step" in is)
+      return {
+        ok: false as const,
+        project: now,
+        text: `${nameOf(now, id ?? "")} ${stepWhy(now, is.step)}, so nothing was saved.`,
       };
     const item = id ? workspace(now).items.get(id) : undefined;
     const by = new Map<string, string[]>();

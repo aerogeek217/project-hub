@@ -5,6 +5,7 @@ import {
   fold,
   isOver,
   type Message,
+  movedBy,
   type Resolution,
   sharedWith,
 } from "./discussions";
@@ -128,8 +129,8 @@ function round(d: Discussion) {
 
 /**
  * Everything in one discussion that is for a reader, oldest first. `receipts` are the reader's, and
- * `spot` is where it stands when that is an issue. Whoever has the issue hears what is written
- * there since they have it, also when it names nobody (B150).
+ * `spot` is where it stands when that is an issue. Whoever has the issue, or works on a step of it,
+ * hears what is written there since then, also when it names nobody (B150).
  */
 function noticesIn(
   d: Discussion,
@@ -169,18 +170,24 @@ function noticesIn(
   // Not there when it was shared from a later message on.
   const opening = d.messages.find((m) => m.id === d.id);
   const asked = isMe(d.by);
-  const holds = !!spot && isTo(spot.holder);
+  const [holds] = (spot?.hears.filter(({ who }) => isTo(who)) ?? []).sort((a, b) =>
+    a.since.localeCompare(b.since),
+  );
   // A topic that is moved there tells them once, with what they were never given, and nobody else.
-  const { moved } = d;
+  const moved = movedBy(d);
   const came =
-    holds &&
+    !!holds &&
     reader.kind === "Agent" &&
     !!moved &&
-    moved.at >= spot.since &&
+    moved.at >= holds.since &&
     !isOver(d) &&
-    ![...d.messages, ...d.resolutions].some((x) => (given.get(x.id) ?? 0) >= moved.revision);
+    !given.has(moved.id);
+  /** It was written on the issue since the reader has something to do there. */
+  const hears = (x: { at: string; on: string | null }) =>
+    !!spot && !!holds && isNews(x, spot, holds);
   const isTold = (m: Message) =>
-    (holds && (isNews(m, spot) || (came && !spot.has(m.on) && !given.has(m.id)))) ||
+    hears(m) ||
+    (came && !spot?.has(m.on) && !given.has(m.id)) ||
     (!!spot && m === opening && m.on !== null && isTo(d.to));
   const tookPart = isTo(askedOf) || wroteLast > 0 || kept.watch?.how === "follow";
   const out: Notice[] = [];
@@ -195,6 +202,7 @@ function noticesIn(
 
   const news: { kind: "answer" | "reply" | "message"; m: Message }[] = [];
   let questioned = false;
+  let listed = false;
   if (d.kind !== "update" && d.state === "open" && !d.answered && !overWith(d, spot)) {
     const forMe = isTo(askedOf);
     // To a namesake is still to this name. To anyone, it is not for whoever asked.
@@ -205,6 +213,7 @@ function noticesIn(
       round(d) === d.id && reader.kind !== "Owner" && !!opening?.acknowledged.some(isMe);
     if ((mine || others) && !acknowledged && (forMe || !muted)) {
       questioned = mine;
+      listed = true;
       const { by, at } = d;
       const more = { by, at, to: askedOf, mine };
       add(d.kind, round(d), { state: "waiting", message: opening ?? null, ...more });
@@ -212,20 +221,27 @@ function noticesIn(
   }
   for (const m of d.messages) {
     if (wrote(m.by)) continue;
-    // An outcome ends what was said before it.
-    if (d.resolutions.some((r) => r.revision > m.revision)) continue;
+    // An outcome ends what was said before it. What the owner said is told all the same, once.
+    const ended = d.resolutions.some((r) => r.revision > m.revision);
+    if (ended && (m.by.kind !== "Owner" || given.has(m.id))) continue;
     const { by, at } = m;
     const about = { message: m, by, at };
     const parent = d.messages.find((x) => x.id === m.to);
     if (mentions(m.body, known).has(myName)) {
       // The opening of a question is that question, until it is answered.
-      if (!seen(m) && (m !== opening || (!questioned && !d.answered)))
-        add("mention", m.id, { ...about, state: "waiting", to: meAs(reader) });
-    } else if (muted || isMe(m.by) || (m === opening && !(d.kind === "update" && isTold(m)))) {
+      if (seen(m) || (m === opening && (questioned || (d.answered && !ended)))) continue;
+      const waits = { state: "waiting", to: meAs(reader) } as const;
+      add("mention", m.id, { ...about, ...(ended ? {} : waits) });
+    } else if (muted || isMe(m.by)) {
       // Nothing more here for the reader.
+    } else if (m === opening && !(d.kind === "update" && isTold(m))) {
+      // A question is told as that while it waits. The owner's is news once it's over.
+      const theirs = m.by.kind === "Owner" && !listed && !given.has(m.id);
+      if (theirs && (m.revision > followed || isTold(m) || isTo(d.to)))
+        news.push({ kind: "message", m });
     } else if (m.answer && asked) {
       // On an issue the answer ends it, so there it is only news (B150).
-      if (spot) news.push({ kind: "answer", m });
+      if (spot || ended) news.push({ kind: "answer", m });
       else if (!seen(m)) add("answer", m.id, { ...about, state: "waiting", to: meAs(reader) });
     } else if (asked || isMe(parent?.by ?? null)) news.push({ kind: "reply", m });
     else if (m.revision > followed || isTold(m)) news.push({ kind: "message", m });
@@ -240,7 +256,12 @@ function noticesIn(
     if (m.revision > past && !knew(m.id) && !seen(m))
       add(kind, m.id, { message: m, by: m.by, at: m.at });
   const last = d.resolutions.at(-1);
-  if (last && !muted && tookPart) {
+  // How the owner settled it earlier is told too, also when it was asked again or settled anew.
+  if (!muted && reader.kind === "Agent")
+    for (const r of d.resolutions)
+      if (r.ended && r.by.kind === "Owner" && !given.has(r.id) && (tookPart || hears(r)))
+        add("outcome", r.id, { resolution: r, by: r.by, at: r.at });
+  if (last && !muted && (tookPart || hears(last.ended ?? last))) {
     const { ended } = last;
     /** What came of a question of the owner's waits for them to read it, and only that (B148). */
     const toRead = (read: boolean) =>
@@ -328,7 +349,7 @@ export type MessageDelivery = {
 };
 /**
  * How far a message got with each one it is for: whoever it was put to, whoever
- * it replies to, whoever it mentions, and on an issue whoever has that. `reach` says whether an open grant has
+ * it replies to, whoever it mentions, and on an issue whoever hears of it. `reach` says whether an open grant has
  * the name now, in the discussion's own project (null) or in one it is shared
  * with. That something was given out says nothing about who is there.
  */
@@ -388,7 +409,8 @@ export function deliveries(
   };
   if (m.id === d.id) put(putTo(d, spot));
   // A question that names somebody else is theirs, and not whose issue it is.
-  if (spot && isNews(m, spot) && (m.id !== d.id || d.kind === "update")) put(spot.holder);
+  if (spot && (m.id !== d.id || d.kind === "update"))
+    for (const one of spot.hears) if (isNews(m, spot, one)) put(one.who);
   for (const name of mentions(m.body, known))
     if (name === fold(ownerName)) owner();
     else called(known.find((k) => fold(k) === name) ?? name);

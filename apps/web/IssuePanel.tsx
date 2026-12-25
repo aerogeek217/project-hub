@@ -7,6 +7,7 @@ import { isBug, typeName } from "../../packages/core/issuePanel";
 import { itemKeys } from "../../packages/core/keys";
 import type { NeedRow } from "../../packages/core/now";
 import type { IdeaAt } from "../../packages/core/oldIdeas";
+import type { Wrote } from "../../packages/core/onNewest";
 import { drawnAsIdea } from "../../packages/core/picture";
 import { agentMark } from "../../packages/core/project";
 import { workspace } from "../../packages/core/work";
@@ -348,19 +349,23 @@ function Content({
     );
   const p = project;
   const at = { project: p.id, ...(item ? { item: item.id } : {}) };
-  const send: Send = (action, opened) => sendIt(action, opened, false);
-  async function sendIt(
+  const send: Send = async (action, opened) => {
+    const once = (anyway: boolean) => sendOnce(action, opened, anyway);
+    const sent = await once(false);
+    return !sent.ok && sent.held ? heldBack(p, action, sent.held, once) : sent.ok;
+  };
+  async function sendOnce(
     action: Parameters<Send>[0],
     opened: Parameters<Send>[1],
     anyway: boolean,
-  ): Promise<boolean> {
+  ): Promise<Wrote> {
     had.current = document.activeElement;
     setBusy(true);
     const sent = await write(p, action, opened, anyway);
     setBusy(false);
     if (!sent.ok && sent.held) {
       setError("");
-      return heldBack(p, action, sent.held, (anyway) => sendIt(action, opened, anyway));
+      return sent;
     }
     if (!sent.ok) {
       const fields = action.type === "edit" && workspace(sent.project).items.get(action.id);
@@ -371,14 +376,14 @@ function Content({
           : undefined;
       setRefused({ reason: sent.reason, ...(clash ? { clash } : {}) });
       setError(clash ? "" : sent.text);
-      return false;
+      return sent;
     }
     setError("");
     news.close();
     const made = action.type === "create" ? sent.requestId : shown.editing && shown.item;
     if (made && hasPage(workspace(sent.project).items.get(made))) toPage(made);
     else if (made) nav.turn({ project: p.id, item: made }, shown);
-    return true;
+    return sent;
   }
   /** An epic has a page (B152), which is under the form for it where that was opened from there. */
   function toPage(id: string) {

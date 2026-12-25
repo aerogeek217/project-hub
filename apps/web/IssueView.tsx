@@ -71,7 +71,7 @@ import { StopLine, useSeen } from "./asRead";
 import { useBecomingDesk } from "./Becoming";
 import { CommitLine } from "./Commits";
 import { copyText } from "./copy";
-import { forget, useKept, useKeptForm } from "./DiscussionForm";
+import { forget, savedAs, useKept, useKeptForm } from "./DiscussionForm";
 import { useEpicsDesk } from "./Epics";
 import { checksFold, Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
@@ -917,14 +917,15 @@ function Activity({ project, item, now, send }: Props) {
     // A review says what it delivers, so retests can be tied to it (B74).
     const delivered = type === "review" && candidate.trim() ? { candidate: candidate.trim() } : {};
     if (await send({ type, id, note, ...delivered })) {
-      setNote("");
-      setCandidate("");
+      savedAs(`${id}:note`, note);
+      savedAs(`${id}:candidate`, candidate);
     }
   }
   async function accept() {
     if (left) return toQuestion(row.current);
     const reason = note.trim();
-    if (await send({ type: "close", id, ...(reason ? { note: reason } : {}) })) setNote("");
+    if (await send({ type: "close", id, ...(reason ? { note: reason } : {}) }))
+      savedAs(`${id}:note`, note);
   }
   async function attach(file: File) {
     setError("");

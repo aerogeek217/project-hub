@@ -122,14 +122,9 @@ test("whoever has the issue hears what is new as it reports, each message once (
   // What was written before it came, but nothing that is settled.
   const claim = b.ask(p, "Builder/x", "claim", { id });
   expect(claim.said).toMatchObject([
-    {
-      kind: "message",
-      on: { key: "DE-1" },
-      by: { kind: "Owner", name: "Owner" },
-      body: "Use the blue one.",
-      given: null,
-    },
+    { kind: "message", by: { kind: "Owner", name: "Owner" }, body: "Use the blue one." },
   ]);
+  expect(claim.closedTopics).toBe(1);
   expect(claim).not.toHaveProperty("moreSaid");
   const report = (note: string) => b.ask(p, "Builder/x", "progress", { id, note });
   expect(report("Going on")).not.toHaveProperty("said");
@@ -206,7 +201,7 @@ test("inspect gives the open questions and the last messages of an issue, and no
   expect(tokens(seen) - without).toBeLessThan(1300);
   // It was given whole, so it isn't said again. What was cut is.
   const { said, moreSaid } = b.ask(p, "Builder/x", "progress", { id, note: "Going on" });
-  expect(said.map((r: Reply) => r.subject.slice(0, 11))).toEqual([
+  expect(said.map((r: Reply) => r.body.slice(0, 11))).toEqual([
     ...["Question 1.", "Question 2.", "Question 3."],
   ]);
   expect(moreSaid).toBe(4);
@@ -409,7 +404,7 @@ test("moving an old topic to an issue tells whoever has the issue, once (B150)",
   at(2);
   say("App/one", { type: "move", item: "DE-1" }, old.discussion);
   expect(b.ask(p, "Builder/x", "progress", { id, note: "On" }).said).toMatchObject([
-    { body: "An old remark.", on: { key: "DE-1" }, by: { name: "App" }, given: null },
+    { subject: "Hinges", body: "An old remark.", by: { name: "App" } },
   ]);
   expect(b.ask(p, "Builder/x", "progress", { id, note: "On" })).not.toHaveProperty("said");
   for (const who of ["Builder/x", "Other/o"]) expect(feed(who), who).toEqual([]);
@@ -516,7 +511,7 @@ test("an old connector gets it all, and the runner's look counts for nobody (B15
   expect(looked.talk.latest).toMatchObject([{ body: "The hinge is out of stock." }]);
   const { revision } = b.get(p);
   const claim = await call("claim", { projectId: p, id, expectedRevision: revision }, old);
-  expect(claim.said).toMatchObject([{ body: "The hinge is out of stock.", given: null }]);
+  expect(claim.said).toMatchObject([{ body: "The hinge is out of stock." }]);
   // The key alone says which project it is, also for access to all of them.
   const start = { action: { type: "start", item: "DE-1", body: "On it." } };
   expect(tools.discuss.safeParse(start).success).toBe(true);

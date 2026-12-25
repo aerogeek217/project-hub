@@ -191,7 +191,7 @@ export function standsHere(d: Discussion, spot: Spot): string {
  * `reaches` says whether an agent of that name has access now, and `to` is an agent it is written to.
  */
 export function hearsWords(
-  { holder, item }: Spot,
+  { holder, item, hears }: Spot,
   asks: boolean,
   reaches: (name: string) => boolean,
   to?: string,
@@ -216,6 +216,15 @@ export function hearsWords(
       text: `${name} has this, and Hub can't tell people. Agents in this project can read it here.`,
       name,
     };
+  }
+  // Whoever works on a step of it hears it too.
+  const steps = hears.flatMap(({ who }) =>
+    who.kind === "Agent" && reaches(who.name) ? [agentName(who.name)] : [],
+  );
+  const [name] = steps;
+  if (name) {
+    const others = new Set(steps).size > 1 ? " and others are" : " is";
+    return { text: `${name}${others} working on part of this and will see it.`, name };
   }
   if (asks) return { text: "Any agent in this project can answer this." };
   if (holder) return { text: "You have this yourself. Agents can read what you write here." };

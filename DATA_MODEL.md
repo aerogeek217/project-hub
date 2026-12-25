@@ -25,7 +25,7 @@ The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at
 | operations | What Tools & runs left, as one record for each project. Nothing writes it any more, and only the export reads it (ADR 0067) |
 | inference_usage | UUID, UTC day, task, model, reserved maximum, simulated cents used and status. No prompt or response |
 | discussion | One row for each entry of a discussion, only added: `requestId` (primary key), `discussionId` with `revision` (unique), `projectId`, `record`, `command`, and `place`, its order over the whole catalog, which is never shown (ADR 0052, 0058). The index `discussion_share` finds what is shared with a project |
-| discussion_receipt, discussion_watch | When Hub first gave an entry to a reader, and who follows or mutes a discussion. `reader` is `owner`, `agent/` and a name in lower case, or for a guest `agent:`, its project's ID, `/` and the name (ADR 0059, 0060). A row of `session:` with a grant and session is what that session was given. It is kept for 30 days and isn't in an export (ADR 0079) |
+| discussion_receipt, discussion_watch | When Hub first gave an entry to a reader, and who follows or mutes a discussion. `reader` is `owner`, `agent/` and a name in lower case, or for a guest `agent:`, its project's ID, `/` and the name (ADR 0059, 0060). A row of `session:` with a grant and session is what that session was given. Hub deletes those of a session that was given nothing for 30 days, and they aren't in an export (ADR 0079) |
 | acknowledgement | The feed events an agent has dealt with: `requestId`, `projectId`, `event` (a history revision), `agent`, `client`, `at`. One for each event and agent, and the first stands (ADR 0053) |
 | alert_acknowledgement | The same for alerts and discussion rows, by `item` and the name of the `event`, such as `ready@41` or `stopped@52`. `item` is the item, the work session or the discussion (ADR 0056) |
 | removed_project | `projectId` and `at`, for each project the owner took out of Hub. Every read and write leaves those out. Nothing else of them changes, and putting one back deletes its row (ADR 0072) |
@@ -94,7 +94,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 - **Requirements.** Status, which work counts, who last put a link in play, and work that is all done without a check.
 - **Checks.** Whether a plan's yes still holds, when a spot check leaves the list, whether a returned review still waits, and whether a retest needs a fresh check.
 - **Time.** Whether a work session is over, an item's cutoff, what is overdue, how a claim ended, who held an item, the feed, alerts and the closing handoff.
-- **Discussions.** Whether one is open, and which outcome stands. For talk on an issue also the subject it was started without, which is its first line, the issue it shows on when that was merged into another, and who has the issue and so hears of it (B150).
+- **Discussions.** Whether one is open, and which outcome stands. For talk on an issue also the subject it was started without, which is its first line, the issue it shows on when that was merged into another, who has the issue or works on a step of it and so hears of it, and whether a question there is the owner's (B150).
 
 ## Schema steps
 

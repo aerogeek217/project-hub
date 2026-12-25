@@ -2262,8 +2262,8 @@ export function dispatch(
         : {}),
       // What is new on the issue, which an agent that never reads its feed hears here (B150).
       ...(hears
-        ? talked(now, (about) => ({
-            ...saidOnce(client, requestId, () => about.said(id)),
+        ? talked<object>(now, (about) => ({
+            ...saidOnce(client, requestId, () => about.said(id, operation === "claim")),
             ...(operation === "review"
               ? openQuestionsOn(now, about.threads, id, reader, place)
               : {}),
