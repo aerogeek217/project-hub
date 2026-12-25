@@ -120,9 +120,9 @@ const put = new WeakMap<Discussion, Map<string, Written>>();
 export function asPut(w: Written, spot: Spot | undefined): Written {
   const { d } = w;
   const [first] = d.messages;
-  const told =
-    spot?.holder?.kind === "Owner" && d.by.kind === "Agent" && !!first && isNews(first, spot);
-  const to = d.kind !== "update" ? putTo(d, spot) : (d.to ?? (told ? spot.holder : null));
+  const has = spot?.hears.find(({ who }) => who.kind === "Owner");
+  const told = spot && has && d.by.kind === "Agent" && !!first && isNews(first, spot, has);
+  const to = d.kind !== "update" ? putTo(d, spot) : (d.to ?? (told ? has.who : null));
   if (to === d.to || !to) return w;
   const all = put.get(d) ?? new Map<string, Written>();
   put.set(d, all);

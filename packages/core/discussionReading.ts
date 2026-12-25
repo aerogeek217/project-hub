@@ -1,6 +1,5 @@
 import type { Project } from "../contracts";
 import type { DiscussionEntry, Voice } from "../contracts/discussions";
-import { ownEntries } from "./assignments";
 import {
   type Dealt,
   deliveries,
@@ -16,8 +15,10 @@ import {
 import {
   type Discussion,
   entryShown,
+  movedBy,
   onceShown,
   readDiscussion,
+  reopeningsIn,
   type Seat,
   seenFrom,
 } from "./discussions";
@@ -27,14 +28,16 @@ import {
   type FeedCount,
   feedText,
   leftOpen,
+  movedRow,
   noticeRow,
   type Place,
   type ReaderView,
+  saidRow,
   type Thread,
   talkOn,
 } from "./discussionTools";
 import { issueNews } from "./issueNews";
-import { spotOf, standsOn } from "./issueTalk";
+import { type Spot, spotOf, standsOn } from "./issueTalk";
 import { itemKeys } from "./keys";
 import { workspace } from "./work";
 
@@ -141,12 +144,17 @@ const clientOf = ({ grant, session }: { grant: string; session?: string | undefi
  * never have seen (B150).
  */
 export const sessionKey = ({ client }: Pick<Agent, "client">) => `session:${client}`;
+/** What a reply gives to its reader, and who wrote it, since nobody is given their own words. */
+type Entry = Given & { by?: Voice };
+type Handed<Row> = { t: Thread; row: Row; given: Entry[] };
+const handed = (d: Discussion, some: { entry: string; by?: Voice }[]): Entry[] =>
+  some.map((one) => ({ ...one, discussion: d.id, revision: d.revision }));
 /** Keeps that Hub gave these to a reader. A read answers also when that fails (PH-15). */
 export function handOver(
   db: DiscussionShelf,
   t: Pick<Thread, "home" | "project">,
   reader: Agent,
-  rows: (Given & { by: Voice })[],
+  rows: Entry[],
 ) {
   // Kept with the discussion's own project, where a guest is named with its project.
   const key = readerKey({ ...reader, project: t.project });
@@ -160,11 +168,11 @@ export function handOver(
     if (!t.project)
       keep(
         sessionKey(reader),
-        rows.filter((r) => !wrote(r.by)),
+        rows.filter((r) => !r.by || !wrote(r.by)),
       );
     keep(
       key,
-      rows.filter((r) => readerKey(r.by) !== key),
+      rows.filter((r) => !r.by || readerKey(r.by) !== key),
     );
   } catch {
     // It counts as not given out, and comes again.
@@ -190,18 +198,34 @@ export const openQuestionsOn = (
 const issueRows = 3;
 /** So many messages at the most are in one of them, and so long is it, and all of `said`, as text. */
 const [inRow, rowSize, saidSize] = [8, 2000, 4000];
-/** Since when a session has had some work the last time that it did. */
-function heldSince(p: Project, id: string, client: string) {
-  let since: string | undefined;
-  for (const { at, work } of [...ownEntries(p, id)].reverse()) {
-    const its = work.item.lease?.client === client;
-    if (since && !its) break;
-    if (its) since = at;
-  }
-  return since;
+/**
+ * The move that a session hasn't heard of, where it was told of a topic on this issue that isn't
+ * there any more, or was told that and it is there again (B150). What it was told last is where the
+ * topic stood as Hub last gave it something of it, or as it wrote there itself.
+ */
+function movedFor(
+  d: Discussion,
+  at: Spot,
+  me: {
+    had: (x: { id: string }) => { revision: number } | undefined;
+    wrote: (by: Voice) => boolean;
+  },
+) {
+  const move = movedBy(d);
+  if (!move || me.wrote(move.by)) return undefined;
+  const written = [...d.messages, ...d.resolutions, ...reopeningsIn(d), ...d.places];
+  const knew = Math.max(
+    0,
+    ...written.map((x) => (me.wrote(x.by) ? x.revision : (me.had(x)?.revision ?? 0))),
+  );
+  const was = d.places.filter((x) => x.revision <= knew).at(-1);
+  if (!was || knew >= move.revision) return undefined;
+  const [before, now] = [at.has(was.about), at.has(d.about)];
+  if (before === now) return undefined;
+  // One that comes there is told with what is in it. Only a row that said that it left asks for more.
+  const left = d.places.slice(1, -1).some((x) => !at.has(x.about) && me.had(x));
+  return now && !left ? undefined : move;
 }
-const inTime = (a: Notice | undefined, b: Notice | undefined) =>
-  (a?.at ?? "").localeCompare(b?.at ?? "") || (a?.event ?? "").localeCompare(b?.event ?? "");
 /**
  * A project's discussions as one reader has them, with what is kept beside them (PH-15). With `own`
  * only those that are its own, and nothing is read of another project.
@@ -285,26 +309,38 @@ export function talk(
   /** What a row is about. An invitation is an entry too. */
   const entryOf = ({ kind, message, resolution, event }: Notice) =>
     message?.id ?? resolution?.id ?? (kind === "shared" ? event.split("@")[1] : undefined);
-  type Had = (entry: string) => { at: string; revision: number } | undefined;
-  const byName: Had = (entry) => mine.get(entry);
   /** Whether the reader was told that it is asked again. */
-  const toldAgain = (n: Notice, had: Had) => {
+  const toldAgain = (n: Notice) => {
     const again = askedAgain(n);
-    const first = had(entryOf(n) ?? "");
-    return !!again && (!!had(again.id) || (!!first && first.revision >= again.revision));
+    const first = mine.get(entryOf(n) ?? "");
+    return !!again && (mine.has(again.id) || (!!first && first.revision >= again.revision));
   };
   /** Not given to the reader yet, or asked again since. */
   const isNew = (n: Notice) =>
-    !mine.has(entryOf(n) ?? "") || (!!askedAgain(n) && !toldAgain(n, byName));
+    (n.kind !== "reopened" && !mine.has(entryOf(n) ?? "")) || (!!askedAgain(n) && !toldAgain(n));
+  /** What it hands over. A reopening doesn't say what the outcome was. */
+  const gives = (n: Notice, again = n.kind === "reopened") => {
+    const entry = n.kind === "reopened" ? undefined : entryOf(n);
+    const reason = again ? askedAgain(n) : undefined;
+    return [
+      ...(entry ? [{ entry, by: n.by }] : []),
+      ...(reason ? [{ entry: reason.id, by: reason.by }] : []),
+    ];
+  };
+  /** That its topic was put there, which a row with what that brought says as well (B150). */
+  const putThere = (d: Discussion) => {
+    const move = movedBy(d);
+    return move && spot(d) ? [{ entry: move.id }] : [];
+  };
   /** A row about something, with others of the same discussion in it, and what it hands over. */
   const written = (
     first: Notice,
-    o: { had: Had; also?: readonly Notice[]; feed?: FeedCount | undefined },
+    o: { also?: readonly Notice[]; feed?: FeedCount | undefined },
   ) => {
     const { discussion: d, message: m } = first;
     const t = threads.get(d.id);
     if (!t) return undefined;
-    const { also = [], had, feed } = o;
+    const { also = [], feed } = o;
     // A question whose opening is not shared has no entry to give.
     const entry = entryOf(first);
     const on = m && !first.mine && first.to ? readerKey(first.to) : null;
@@ -313,25 +349,28 @@ export function talk(
       : undefined;
     const row = noticeRow(p, first, t, reader, place, {
       delivery: delivery?.state,
-      given: entry ? had(entry) : undefined,
-      toldAgain: toldAgain(first, had),
+      given: entry ? mine.get(entry) : undefined,
+      toldAgain: toldAgain(first),
       ...(feed ? { feed } : {}),
       also,
     });
-    const again = "reopened" in row ? askedAgain(first) : undefined;
     // A row that says no more than when it was given hands over nothing to this session.
-    const silent = !!feed && !!entry && !!had(entry);
-    const given = [
-      ...(entry && !silent ? [{ entry, by: first.by }] : []),
-      ...(again ? [{ entry: again.id, by: again.by }] : []),
-      ...also.flatMap(({ message, by }) => (message ? [{ entry: message.id, by }] : [])),
-    ].map((one) => ({ ...one, discussion: d.id, revision: d.revision }));
-    return { t, row, given };
+    const silent = !!feed && !!entry && mine.has(entry);
+    const said = gives(first, "reopened" in row).filter((one) => !silent || one.entry !== entry);
+    return { t, row, given: handed(d, [...said, ...also.flatMap((n) => gives(n))]) };
   };
-  type Written = NonNullable<ReturnType<typeof written>>;
+  /** A row for what a session hears with a write, and what that hands over. */
+  const told = (news: readonly Notice[], o: Parameters<typeof saidRow>[4]) => {
+    const [first] = news;
+    const t = first && threads.get(first.discussion.id);
+    const row = t && saidRow(t, news, reader, place, o);
+    if (!row) return undefined;
+    const all = news.flatMap((n) => gives(n, n.kind === "reopened" || n.message?.id === t.d.id));
+    return { t, row, given: handed(t.d, all) };
+  };
   /** Hands over what is in some rows, in one write for each project's discussions. */
-  const give = (all: readonly Written[]) => {
-    const out = new Map<string, { t: Thread; given: Written["given"] }>();
+  const give = <Row>(all: readonly Handed<Row>[]) => {
+    const out = new Map<string, { t: Thread; given: Entry[] }>();
     for (const { t, given } of all) {
       const to = out.get(t.home) ?? { t, given: [] };
       to.given.push(...given);
@@ -342,25 +381,24 @@ export function talk(
   };
   /**
    * One row with as much of what is new in a discussion on an issue as fits, in the order in which
-   * it was written, and with how much that leaves. When not all fits, the owner's words go first,
-   * then how it ended or began again and what waits for the reader (B150).
+   * it was written. When not all fits, the owner's words go first, then how it ended or began again
+   * and what waits for the reader (B150).
    */
-  const inOne = (
+  const inOne = <Row>(
     fresh: readonly Notice[],
-    had: Had,
     most: number,
-    left: (n: Notice[]) => number,
+    make: (some: Notice[]) => Handed<Row> | undefined,
   ) => {
-    const turn = (n: Notice) => (n.kind === "outcome" || n.kind === "reopened" ? 0 : 1);
+    const turns = (n: Notice) => n.kind === "outcome" || n.kind === "reopened";
     const weighs = (n: Notice) =>
-      n.by.kind === "Owner" ? 0 : !turn(n) || n.state === "waiting" ? 1 : 2;
+      n.by.kind === "Owner" ? 0 : turns(n) || n.state === "waiting" ? 1 : 2;
     const byWeight = [...fresh].sort((a, b) => weighs(a) - weighs(b) || order(a) - order(b));
     for (let n = Math.min(fresh.length, inRow); n > 0; n--) {
-      const some = byWeight.slice(0, n).sort((a, b) => turn(a) - turn(b) || order(a) - order(b));
-      const [first, ...also] = some;
-      const feed = { count: fresh.length, unread: left(some) };
-      const one = first && written(first, { had, also, feed });
-      if (one && (n === 1 || JSON.stringify(one.row).length <= most)) return one;
+      const some = byWeight.slice(0, n).sort((a, b) => order(a) - order(b));
+      const one = make(some);
+      if (!one || (n > 1 && JSON.stringify(one.row).length > most)) continue;
+      const { d } = one.t;
+      return { ...one, given: [...one.given, ...handed(d, putThere(d))] };
     }
     return undefined;
   };
@@ -370,7 +408,7 @@ export function talk(
     thread: (id: string) => threads.get(id),
     notices: found,
     /** A row for each of these, as the queue has them. It hands over what they are about. */
-    rows: (list: readonly Notice[]) => give(list.flatMap((n) => written(n, { had: byName }) ?? [])),
+    rows: (list: readonly Notice[]) => give(list.flatMap((n) => written(n, {}) ?? [])),
     /**
      * Rows for the feed. One stands for all there is in a discussion, and says how much that is.
      * About an issue it has all that is new, as far as that fits (B150).
@@ -378,13 +416,13 @@ export function talk(
     feedRows: (list: readonly FeedRow[]) =>
       give(
         list.flatMap(({ first, fresh, counts }) => {
-          if (!fresh.length) return written(first, { had: byName, feed: counts }) ?? [];
+          if (!fresh.length) return written(first, { feed: counts }) ?? [];
           const whole = ({ message }: Notice) => !!message && message.body.length <= alsoText;
-          const one = inOne(
-            ...([fresh, byName, rowSize] as const),
-            (some) => counts.unread - some.filter(whole).length,
-          );
-          if (one && "count" in one.row) one.row.count = counts.count;
+          const one = inOne(fresh, rowSize, ([its, ...also]) => {
+            const read = [its, ...also].filter((n) => n && whole(n)).length;
+            const feed = { count: counts.count, unread: counts.unread - read };
+            return its && written(its, { also, feed });
+          });
           return one ?? [];
         }),
       ),
@@ -403,14 +441,16 @@ export function talk(
             const first = [...fresh].sort(inOrder)[0] as Notice;
             return [{ first, fresh, counts: { count: some.length, unread } }];
           }
-          // What waits for the reader comes one by one, what it hasn't had first. Then how the
-          // discussion ended or began again, and whatever is new beside what it was given and
-          // still waits for it. Then a question nobody answered. Of other news the last will do.
+          // What waits for the reader comes one by one, what it hasn't had first, and so does what
+          // the owner wrote. Then how the discussion ended or began again, and whatever is new
+          // beside what it was given and still waits for it. Then a question nobody answered. Of
+          // other news the last will do.
           const waits = some.filter((n) => n.state === "waiting" && n.mine);
           const news = some.filter((n) => n.state === "info");
           const turns = news.filter((n) => n.kind === "outcome" || n.kind === "reopened");
           const first =
             waits.find(isNew) ??
+            news.find((n) => n.by.kind === "Owner" && isNew(n)) ??
             turns.filter(isNew).at(-1) ??
             (waits.length ? news.slice(-1).find(isNew) : undefined) ??
             waits[0] ??
@@ -457,61 +497,94 @@ export function talk(
       return rows.filter((row) => some.has(row));
     },
     /**
-     * What a session hasn't heard yet of what is written on the issue that it reports on, so that
-     * it hears it without looking for it (B150). What doesn't fit comes with its next report.
+     * What a session hasn't heard yet of what is written on the issue that it reports on, or on the
+     * one that has its step, so that it hears it without looking for it (B150). Whoever reports
+     * works there, so it hears all of it. What doesn't fit comes with its next report. `beginning`
+     * is whether it takes the work, and then it's told how many topics it can look up besides.
      */
-    said(id: string) {
-      const here = onIssueOf(p, own, id);
-      const at = here[0] && spot(here[0].d);
+    said(
+      id: string,
+      beginning: boolean,
+    ): { said?: object[]; moreSaid?: number; closedTopics?: number } {
+      const at = spotOf(p, { about: id });
       if (!at) return {};
       const heard = new Map((db.heard?.(p.id, sessionKey(reader)) ?? []).map((r) => [r.entry, r]));
-      // One that no session is kept for was given out long ago, and then its name will do.
-      const had: Had = (entry) => {
-        const one = heard.get(entry);
-        if (!one) return mine.get(entry);
-        return one.at === null || one.revision === null
-          ? undefined
-          : { at: one.at, revision: one.revision };
+      // Of what was written before it was on an issue, Hub may have kept only who had it by name.
+      const had = (x: { id: string; on?: string | null }) => {
+        const one = heard.get(x.id);
+        if (!one) return x.on ? undefined : mine.get(x.id);
+        return one.revision === null ? undefined : { revision: one.revision };
       };
-      const isMe = (to: Discussion["to"]) => !!to && readerKey(to) === homeKey;
       const me = {
-        ...{ had, isMe, holds: isMe(at.holder) },
-        since: heldSince(p, id, reader.client) ?? at.since,
+        had,
+        isMe: (to: Discussion["to"]) => !!to && readerKey(to) === homeKey,
         wrote: (v: Voice) => v.kind === "Agent" && clientOf(v) === reader.client,
         known: (entry: string) => mine.has(entry),
       };
-      const topics = here
-        .map(({ d }) => {
-          const raw = notices([d], reader, names, { receipts: [], dealt: [], watches, spot });
-          const muted = view.watch(d.id) === "mute";
-          const forMe = raw.filter((n) => n.mine);
-          return issueNews(d, at, forMe, { ...me, muted }).sort((a, b) => order(a) - order(b));
-        })
-        .filter((fresh) => fresh.length > 0);
-      const rank = (fresh: Notice[]) =>
-        fresh.some((n) => n.by.kind === "Owner")
-          ? 0
+      const keys = itemKeys(p);
+      const here = keys.get(at.item.id) ?? at.item.id;
+      const on = id === at.item.id ? undefined : here;
+      const nothing = { fresh: [], unheard: 0, over: false, passed: false };
+      const newsOf = (d: Discussion, hearer: Parameters<typeof issueNews>[3]) => {
+        const kept = { receipts: [], dealt: [], watches, spot };
+        const forMe = notices([d], reader, names, kept).filter((n) => n.mine);
+        return issueNews(d, at, forMe, hearer);
+      };
+      type Row = Handed<object>;
+      type Topic = { rank: number; first: string; make: (most: number) => Row | undefined };
+      const topics: Topic[] = [];
+      let closed = 0;
+      for (const t of own) {
+        const { d } = t;
+        const muted = view.watch(d.id) === "mute";
+        const to = spot(d)?.item.id;
+        const { fresh, unheard, over, passed } =
+          to === at.item.id ? newsOf(d, { ...me, muted }) : nothing;
+        if (passed) closed++;
+        const moved = fresh.length || muted ? undefined : movedFor(d, at, me);
+        if (moved) {
+          const o = { from: here, to: to ? (keys.get(to) ?? to) : null };
+          const row = movedRow(t, moved, reader, place, o);
+          const make = () => ({ t, row, given: handed(d, [{ entry: moved.id }]) });
+          topics.push({ rank: 2, first: moved.at, make });
+        }
+        if (!fresh.length) continue;
+        fresh.sort((a, b) => order(a) - order(b));
+        const theirs = fresh.filter((n) => n.by.kind === "Owner");
+        const rank = theirs.length
+          ? Number(over)
           : fresh.some((n) => n.state === "waiting")
-            ? 1
-            : 2;
-      topics.sort((a, b) => rank(a) - rank(b) || inTime(a[0], b[0]));
-      const rows: Written[] = [];
+            ? 2
+            : 3;
+        topics.push({
+          rank,
+          first: (rank === 1 ? theirs.at(-1) : fresh[0])?.at ?? "",
+          make: (most) =>
+            inOne(fresh, most, (some) =>
+              told(some, { on, unread: unheard - some.filter((n) => n.message).length }),
+            ),
+        });
+      }
+      // The owner's words first, in what is still open and then in what is over, the newest of that
+      // first. Then what waits, and then the rest.
+      const inTurn = (a: Topic, b: Topic) =>
+        a.rank - b.rank || a.first.localeCompare(b.first) * (a.rank === 1 ? -1 : 1);
+      topics.sort(inTurn);
+      const rows: Row[] = [];
       let room = saidSize;
-      for (const fresh of topics.slice(0, issueRows)) {
-        const one = inOne(
-          fresh,
-          had,
-          Math.min(rowSize, room),
-          (some) => fresh.length - some.length,
-        );
+      for (const { make } of topics.slice(0, issueRows)) {
+        const one = make(Math.min(rowSize, room));
         const size = one ? JSON.stringify(one.row).length + 1 : 0;
         if (!one || size > room) break;
         room -= size;
         rows.push(one);
       }
-      if (!rows.length) return {};
       const left = topics.length - rows.length;
-      return { said: give(rows), ...(left ? { moreSaid: left } : {}) };
+      return {
+        ...(rows.length ? { said: give(rows) } : {}),
+        ...(rows.length && left ? { moreSaid: left } : {}),
+        ...(closed && (rows.length || beginning) ? { closedTopics: closed } : {}),
+      };
     },
     /** What `inspect` says of the talk on an issue, or nothing where there is none (B150). */
     talk(id: string) {

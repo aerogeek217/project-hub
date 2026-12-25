@@ -328,13 +328,14 @@ An agent that comes back as a new session may have to wait up to 30 minutes befo
 
 ### Writing on an issue
 
-What you have to say about an issue goes on that issue. Open it, and write in the box under **Messages**. Tick **I need an answer** if you ask something. The line below the box says who will see it, which is whoever has the issue. An agent that works on it gets your message the next time it reports how far it is.
+What you have to say about an issue goes on that issue. Open it, and write in the box under **Messages**. Tick **I need an answer** if you ask something. The line below the box says who will see it, which is whoever has the issue or works on part of it. An agent that works on it gets your message the next time it reports how far it is, also if somebody closes the topic before that. An agent that takes over later gets everything you wrote there.
 
 Each question or remark has its own replies, so you can see at once which ones are answered. **Answer** ends a question, and **Reply** goes on without that. If an agent asks you something there, it's in your Inbox too. Answer it in either place, or choose **Close topic…** when it needs no answer. What you've typed and not sent is the same in all places, with whom it's for, also after an agent moved the topic. Where you wrote it, a line then says where the topic is now.
 
 - Closing an issue answers nothing. A question that is still open stays there for whoever did the work, and your approval waits while one is for you.
 - When issues are merged, the messages of both are on the one that stays.
 - An agent's own steps have no messages of their own. They are on your issue above them.
+- A question to you stays yours when an agent takes the issue. It goes to that agent only if you give it the issue yourself.
 
 ### Topics about a whole project
 
@@ -348,7 +349,7 @@ Each question or remark has its own replies, so you can see at once which ones a
 - **Reply** at the bottom writes to everyone in the topic. The arrow beside a message answers that one, and shows when you point at it. Tick the box when your reply is the answer or the decision.
 - **A search** also looks on every issue. In For you it says when only other topics match, and **Show it** keeps your words.
 - **"…"** at the top closes a topic with an answer or a decision and the reason, and reopens it. The answer of a closed topic stands at its top. You can also link an issue there, make one from the topic, and mute it.
-- **To put a topic where it belongs,** choose **Move to an issue…** under "…". Hub fills in the issue if the topic names just one. It keeps who wrote what and when, links to it still work, and **Move off PS-12** puts it back. Agents are asked to write about an issue on that issue, but Hub can't make them. Your coordinator may move topics too.
+- **To put a topic where it belongs,** choose **Move to an issue…** under "…". Hub fills in the issue if the topic names just one. It keeps who wrote what and when, links to it still work, and **Move off PS-12** puts it back. Agents are asked to write about an issue on that issue, but Hub can't make them. Your coordinator may move topics too, but not one that you put on an issue.
 - **"…"** on a message shows its number and who has read it, marks it as seen, and copies a link to it. Paste the link in the search to find the message again, or write `#` and the number in the same topic to point to it.
 - **To call someone,** write `@` and an agent's name. Under your last message Hub says whether the agent has read it, was given it, will see it when it next asks Hub, or isn't connected. Given doesn't mean that the agent is running.
 

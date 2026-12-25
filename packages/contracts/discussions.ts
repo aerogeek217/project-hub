@@ -214,6 +214,7 @@ export const discussionResult = z.discriminatedUnion("ok", [
       "audience",
       "decide",
       "mover",
+      "placed",
       "moves",
     ]),
     /** What is wrong with the owner's own text, in plain words. The window says the rest itself. */

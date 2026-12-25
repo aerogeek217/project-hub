@@ -3,71 +3,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
-import { discussionDesk, waitingForOwner } from "../packages/core/discussionDesk";
 import { readDiscussion } from "../packages/core/discussions";
 import { owner as me } from "../packages/core/issuePanel";
 import { openCatalog } from "../packages/sqlite";
-import { at, bench, type Reply, setClock, uuid } from "./timed";
+import {
+  agent,
+  asks,
+  heard,
+  move,
+  owner,
+  remark,
+  reply,
+  talk,
+  topic,
+  words,
+} from "./fixtures/issue-talk";
+import { at, type Reply, setClock, uuid } from "./timed";
 
 /*
  * What a session hears of an issue as it reports on it, whom a move tells, and who settles what is
  * the owner's (B150, W28, ADR 0079).
  */
 setClock();
-async function talk(path?: string) {
-  const b = await bench(path);
-  const { p, ask, store } = b;
-  const say = (who: string, action: object, discussion?: string, more: object = {}) =>
-    ask(p, who, "discuss", { ...(discussion ? { discussion } : {}), action }, more);
-  const feed = (who: string) => ask(p, who, "feed", { mine: true }).discussions as Reply[];
-  const command = (action: object, discussion: string | null = null) => {
-    const one = { requestId: uuid(), projectId: p, discussion, action };
-    return {
-      id: one.requestId,
-      ...discussionDesk(store as never)({ type: "write", command: one }),
-    };
-  };
-  /** The owner writes in the window. */
-  const mine = (action: object, discussion: string | null = null) => {
-    const { id, ok } = command(action, discussion);
-    expect(ok).toBe(true);
-    return id;
-  };
-  const progress = (who: string, id: string, more: object = {}) =>
-    ask(p, who, "progress", { id, note: "On" }, more);
-  const project = (title: string, key: string) =>
-    store.save({
-      ...{ version: 2, requestId: uuid(), expectedRevision: 0 },
-      fields: { title, key },
-    }).id;
-  const waits = () =>
-    waitingForOwner(store as never, store.discussedProjects()).map((w) => [w.line, w.item]);
-  return { ...b, say, feed, mine, command, progress, project, waits };
-}
-const asks = (item: string | null, body: string, more: object = {}) => ({
-  ...{ type: "start", kind: "question", body },
-  ...(item ? { item } : { subject: body, to: null, audience: "project" }),
-  ...more,
-});
-const remark = (item: string, body: string, more: object = {}) => ({
-  ...{ type: "start", item, body },
-  ...more,
-});
-const topic = (body: string, more: object = {}) => ({
-  ...{ type: "start", kind: "update", subject: body, body, to: null, audience: "project" },
-  ...more,
-});
-const reply = (body: string, more: object = {}) => ({ type: "reply", to: null, body, ...more });
-const [owner, agent] = [{ kind: "Owner" }, (name: string) => ({ kind: "Agent", name })];
-const move = (item: string | null) => ({ type: "move", item });
-/** All that some rows say, one after the other. */
-const words = (rows: Reply[] = []) =>
-  rows.flatMap((r) => [
-    ...(r.body === undefined ? [] : [r.body]),
-    ...(r.also ?? []).map((one: Reply) => one.body),
-  ]);
-const heard = (r: Reply) => words(r.said);
-
 test("a thread in which something waits still brings what is written there later (B150)", async () => {
   const b = await talk();
   const { p, say, mine, progress, feed } = b;
@@ -89,10 +46,10 @@ test("a thread in which something waits still brings what is written there later
   say("App/one", reply("I have steel."), threads[3]);
   const { said, ...rest } = progress("Builder/x", id);
   expect(rest).not.toHaveProperty("moreSaid");
+  expect(said[0]).not.toHaveProperty("unread");
   expect(said).toMatchObject([
     {
-      ...{ discussion: threads[3], subject: "Question 4?", body: "The left one." },
-      ...{ by: owner, count: 3, unread: 0 },
+      ...{ discussion: threads[3], subject: "Question 4?", body: "The left one.", by: owner },
       also: [
         { body: "And stop using brass.", by: owner },
         { body: "I have steel.", by: { kind: "Agent", name: "App" } },
@@ -197,7 +154,7 @@ test("a move tells whoever has the issue once, and nobody else (B150)", async ()
   b.ask(p, "Builder/x", "claim", { id });
   at(1);
   // There and back before they report.
-  const away = mine(remark(id, "Use steel, not brass."));
+  const away = say("App/one", remark(id, "Use steel, not brass.")).discussion;
   say("Lead/l", move("DE-2"), away);
   at(2);
   say("Lead/l", move("DE-1"), away);
@@ -224,10 +181,13 @@ test("a move tells whoever has the issue once, and nobody else (B150)", async ()
   for (const one of [old, read, closed, named]) say("Lead/l", move("DE-1"), one);
   at(5);
   const { said, moreSaid } = progress("Builder/x", id);
-  expect(said.map((r: Reply) => r.subject)).toEqual(["Hinges"]);
+  // Of the one that is closed it's only what the owner said.
+  expect(said).toMatchObject([
+    { subject: "Which screw?", kind: "outcome", by: owner, body: "The short one.", unread: 1 },
+    { subject: "Hinges" },
+  ]);
   expect(moreSaid).toBeUndefined();
-  expect(said[0].count).toBe(21);
-  expect(said[0].unread).toBe(21 - words(said).length);
+  expect(said[1].unread).toBe(21 - words(said.slice(1)).length);
   expect(JSON.stringify(said).length).toBeLessThan(2100);
   for (let n = 0; n < 3; n++) expect(progress("Builder/x", id)).not.toHaveProperty("said");
   expect(feed("Nav/z").length).toBeLessThanOrEqual(before);

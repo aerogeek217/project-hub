@@ -36,6 +36,8 @@ type Refusal =
   | "decide"
   /** Only the owner, whoever started it or an agent with full access moves it. */
   | "mover"
+  /** The owner put it on its issue, so no agent takes it off. */
+  | "placed"
   /** Agents have moved it as often as they can. */
   | "moves";
 export class DiscussionError extends Error {
@@ -64,6 +66,8 @@ export const discussionWords: Record<Refusal, string> = {
     "On an issue you can write a remark or ask a question. If the owner has to choose something there, use decide.",
   mover:
     "Only the owner, whoever started this topic or an agent with full access can move it to an issue or back.",
+  placed:
+    "The owner chose the issue this topic is on, so only they can move it. If you think it belongs elsewhere, say so in a reply.",
   moves: `Agents have moved this topic ${discussionLimits.moves} times, which is as often as they can. Leave it where it is. The owner can still move it.`,
 };
 type Opening = Extract<DiscussionEntry, { type: "start" }>;
@@ -105,6 +109,8 @@ export type Resolution = Mark & {
       })
     | null;
 };
+/** An issue that a topic was put on, or none, by its start or by a move (B150). */
+export type Place = Mark & { id: string; revision: number; about: string | null };
 /** Another project that may read and answer it, all of it or one agent there (PH-14). */
 export type Share = Mark & {
   id: string;
@@ -124,8 +130,11 @@ export type Discussion = Mark &
     named: boolean;
     /** The issue it stands on, as it was started or last moved, or null for none (B150). */
     about: string | null;
-    /** The last time that it was moved, where that is how it came to stand there. */
-    moved: { at: string; revision: number } | null;
+    /**
+     * Where it stood, from its start on, and the entry that put it there. The last one is `about`. A
+     * guest is told of none.
+     */
+    places: Place[];
     revision: number;
     /** When it was last written to. */
     last: string;
@@ -220,7 +229,7 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
     subject: first.subject ?? firstLine(first.body),
     named: first.subject !== undefined,
     about,
-    moved: null,
+    places: [{ id, by, at, revision, about }],
     to: first.to,
     audience: first.audience,
     revision,
@@ -234,8 +243,6 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
     shares: [],
     guest: null,
   };
-  /** How it came to stand where it does. */
-  let put: Mark = { by, at };
   for (const e of rest) {
     const mark = { by: e.by, at: e.at, revision: e.revision };
     d.revision = e.revision;
@@ -291,8 +298,7 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
         break;
       case "move":
         d.about = e.item;
-        d.moved = { at: e.at, revision: e.revision };
-        put = { by: e.by, at: e.at };
+        d.places.push({ ...mark, id: e.id, about: e.item });
         break;
       case "share": {
         const { project, name } = e.guest;
@@ -312,10 +318,15 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
     }
   }
   // Where it stands is work it is about, so whoever looks for that finds it.
-  if (d.about && !d.items.some((i) => i.id === d.about && !i.project))
-    d.items.push({ ...put, id: d.about, created: false, project: null });
+  if (d.about && !d.items.some((i) => i.id === d.about && !i.project)) {
+    const put = d.places.at(-1) ?? d;
+    d.items.push({ by: put.by, at: put.at, id: d.about, created: false, project: null });
+  }
   return d;
 }
+/** The move that put a topic where it is, or undefined when it began there. */
+export const movedBy = (d: Pick<Discussion, "places">) =>
+  d.places.length > 1 ? d.places.at(-1) : undefined;
 /**
  * Whether a question is over. On an issue its answer ends it, and nobody has to resolve it (B150).
  * Elsewhere whoever asked settles it.
@@ -354,7 +365,7 @@ export function seenFrom(d: Discussion, { project, name }: Seat): Discussion | n
   });
   return {
     ...d,
-    ...(project === null ? {} : { about: null, moved: null }),
+    ...(project === null ? {} : { about: null, places: [] }),
     subject: d.named || ids.has(d.id) ? d.subject : untitled,
     messages: messages.map((m) => ({ ...m, to: here(m.to), ...on(m) })),
     resolution: d.resolution && shown(d.resolution) ? outcome(d.resolution) : null,
@@ -514,6 +525,8 @@ export function nextEntry(
       if (guest || a.item === d.about || (a.item && !write.items.has(a.item)))
         throw new DiscussionError("invalid");
       if (by.kind !== "Owner" && !write.full && !same(d.by, by)) throw new DiscussionError("mover");
+      if (by.kind !== "Owner" && d.about && d.places.at(-1)?.by.kind === "Owner")
+        throw new DiscussionError("placed");
       if (owners() && !write.waits?.(whole, a.item)) throw new DiscussionError("owner");
       if (by.kind !== "Owner" && movesIn(entries) >= discussionLimits.moves)
         throw new DiscussionError("moves");

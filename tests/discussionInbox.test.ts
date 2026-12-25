@@ -777,11 +777,12 @@ test("what came of the owner's question waits in the Inbox once, until they have
   says(theirs, { type: "reply", to: null, body: "I'd take knots" });
   resolve("Systems/a", theirs);
   expect(waits()).toEqual([]);
-  // For agents an outcome is news, as before, and waits for nobody.
-  const news = feed("App/one", { mine: true }).discussions;
-  expect(news.filter((d: Reply) => d.discussion === theirs)).toMatchObject([
-    { kind: "outcome", state: "info" },
-  ]);
+  // For agents an outcome is news, as before, and waits for nobody. What the owner said before it
+  // comes first, and isn't lost behind it (B150).
+  const news = () =>
+    feed("App/one", { mine: true }).discussions.filter((d: Reply) => d.discussion === theirs);
+  expect(news()).toMatchObject([{ kind: "reply", state: "info", body: "I'd take knots" }]);
+  expect(news()).toMatchObject([{ kind: "outcome", state: "info", body: expect.any(String) }]);
   b.store.close();
 });
 
