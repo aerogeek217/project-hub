@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { release, runnerClient, toolsLevel } from "../packages/contracts/clients";
+import { release, runnerClient } from "../packages/contracts/clients";
 import { discussionDesk } from "../packages/core/discussionDesk";
 import { reportPictures } from "../packages/core/images";
 import { gave, lastLook } from "../packages/core/known";
@@ -394,7 +394,7 @@ test("a note that is cut says how long it is, and one more call reads it whole (
   const h = await harbour({ issues: 1 });
   try {
     const id = h.ids[0] as string;
-    const old = { client: { version: release, tools: toolsLevel - 1 } };
+    const old = { client: { version: release, tools: 35 } };
     const [first, second, third] = [`${h.text(1990)} END`, h.text(240), h.text(1800)];
     h.owner({ type: "comment", id, note: first });
     const at = h.get().revision;
