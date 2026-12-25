@@ -687,7 +687,9 @@ export class Sessions {
               ? field(args.action, "item")
               : operation === "list"
                 ? args.epic
-                : args.id;
+                : operation === "search"
+                  ? args.words
+                  : args.id;
         const prefix = typeof named === "string" ? prefixIn(named) : undefined;
         const projectId =
           info.scope?.projectId ?? target ?? (prefix && this.db.keyOwner?.(prefix)) ?? "";

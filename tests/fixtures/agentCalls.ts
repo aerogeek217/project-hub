@@ -95,7 +95,7 @@ export function calls(p: string, h: RemovedHub, key?: string) {
   const ofTools: Record<Exclude<keyof typeof tools, "schema" | "desktop">, object> = {
     ...{ list: at, standard: at, inspect: { ...at, id }, next: at, queue: at, requests: at },
     ...{ feed: { ...at, after: 0 }, closing: at, images: at, requirements: at },
-    discussions: { ...at, id: h.ofSynth },
+    ...{ discussions: { ...at, id: h.ofSynth }, search: { ...at, words: "Moogle" } },
     issue: {
       ...at,
       expectedRevision: 5,

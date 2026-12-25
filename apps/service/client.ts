@@ -19,6 +19,7 @@ import { listed } from "./listed";
 
 const automaticIds = new Set([
   "list",
+  "search",
   "inspect",
   "standard",
   "projects",

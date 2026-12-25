@@ -60,7 +60,7 @@ test("the guide and the tools stay short, as an agent's program gets them (B161)
     });
     // Without rules of the owner's a program gets the guide alone as it connects, and all of it.
     expect(instructions).toBe(JSON.parse(replies[0] ?? "").standard);
-    expect(tools).toHaveLength(33);
+    expect(tools).toHaveLength(34);
     const now = { guide: instructions.length, tools: listed.length };
     expect(now.guide + now.tools).toBeLessThanOrEqual(ceiling);
   } finally {
