@@ -30,11 +30,6 @@ import { returned, workspace } from "./work";
 
 /** So many lines at the most. The rest is counted, and `feed` has it. */
 const newsMost = 20;
-/**
- * Work that stopped this long before the command was started is told as well, since the agent may
- * have looked just before that. Work that stopped earlier it has seen.
- */
-const lookedMs = 10 * 60_000;
 
 /** What a question or a message is to the agent. */
 const talkWords: Record<Notice["kind"], string> = {
@@ -91,9 +86,9 @@ function workNews(
   me: Asker,
   kinds: ReadonlySet<NewsKind>,
   from: number | undefined,
-  began: number,
+  looked: number,
+  now: number,
 ): Found[] {
-  const now = Date.now();
   const { review, statuses = defaults().statuses } = db.preferences();
   const standard: Standard = { review, now };
   const there = withAsker(db.there?.(), { agent: me.name, client: me.client, full: me.full });
@@ -196,8 +191,7 @@ function workNews(
     const kept = (db.alertAcknowledgements?.(p.id) ?? []).filter((k) => k.agent === me.name);
     const alerts = alertsOf(p, new Date(now), review, undefined, inactiveStatuses(statuses), up);
     for (const a of alertsFor(p, alerts, me.name, kept)) {
-      if (a.kind !== "stopped" || Math.max(Date.parse(a.at), up) + stopMs < began - lookedMs)
-        continue;
+      if (a.kind !== "stopped" || Math.max(Date.parse(a.at), up) + stopMs <= looked) continue;
       if (kept.some((k) => k.id === a.id && k.event === a.event)) continue;
       const about = items.has(a.id) ? keyed(a.id) : "Your work session";
       const what = "nobody has worked on it for 30 minutes";
@@ -294,17 +288,18 @@ export function waitReply(db: Owner, grant: Grant, call: WaitCall, reach: Reach)
   const { client, name = "External client", write, full = false } = grant;
   const me: Asker = { name, client, session: holderSession(client), write, full };
   const kinds = new Set(payload.kinds);
+  const now = Date.now();
   const message = cursorOf(db, p.id, name);
   const reads = kinds.has("messages") && message !== (payload.message ?? null);
   const talked = reads ? talkNews(db, p, me, payload.message, reach) : [];
   if (!talked) return fail("rewound", refusalWords.rewoundTalk);
-  const all = lines([...workNews(db, p, me, kinds, from, payload.began), ...talked]);
+  const all = lines([...workNews(db, p, me, kinds, from, payload.looked, now), ...talked]);
   return {
     ok: true,
     requestId,
     title: p.title,
     news: all.slice(0, newsMost),
     more: Math.max(0, all.length - newsMost),
-    place: { after: cursorAt(p, p.revision), message },
+    place: { after: cursorAt(p, p.revision), message, looked: now },
   };
 }

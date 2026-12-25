@@ -12,7 +12,7 @@ const kindSays: Record<(typeof newsKinds)[number], string> = {
   reports: "reports and ideas for you to sort",
   answers: "the owner's answers to what you asked",
   messages: "messages for you, and all of a discussion you follow",
-  work: "what is handed in, finished, released, put on hold or stopped in the work you coordinate",
+  work: "what is handed in, finished, released or put on hold in the work you coordinate, and that it stopped, if the owner named you its coordinator",
   notes: "each progress note there, which comes often",
 };
 
@@ -48,7 +48,7 @@ ${o.file ? "" : "\nIt needs `PROJECT_HUB_GRANT` in its environment, as your othe
     : "Ask Hub's own app for the command: this answer came without one.\n"
 }
 - \`--project\` takes the project's ID, as \`projects\` gives it, in the place of PROJECT_ID. One command waits for one project.
-- \`--after\` and \`--message\` say where you have read to. The command prints both when it ends: add them the next time, and you miss nothing in between. Without them it first tells you what waits for you now, and if nothing does, it waits.
+- \`--after\` and \`--message\` say where you have read to. The command prints both when it ends: add them the next time, and you miss nothing in between. With \`work\` it prints \`--looked\` too, so that you hear once of work that stopped. Without them it first tells you what waits for you now, and if nothing does, it waits.
 - \`--for\` chooses what ends it, with commas between: ${newsKinds.map((kind) => `\`${kind}\` (${kindSays[kind]})`).join(", ")}. Without it that's ${usualKinds.map((kind) => `\`${kind}\``).join(", ")}. If you coordinate, add \`work\`.
 - \`--minutes\` is how long it waits at the most: ${waitMinutes.usual} without it, and up to ${waitMinutes.most}.
 

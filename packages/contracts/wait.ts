@@ -18,8 +18,8 @@ export const waitCall = z.strictObject({
     after: z.string().regex(placePattern).optional(),
     message: z.string().regex(messagePattern).optional(),
     kinds: z.enum(newsKinds).array().min(1).max(newsKinds.length),
-    /** When the command was started. Work that stopped long before then is no news. */
-    began: z.int().nonnegative(),
+    /** Work that had stopped by this time is no news. */
+    looked: z.int().nonnegative(),
   }),
   session: session.optional(),
 });

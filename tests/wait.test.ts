@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
 import { rememberedApps } from "../apps/desktop/remembered";
 import { type Options, optionsFrom, pace, waiting } from "../apps/service/wait";
@@ -17,6 +17,7 @@ import { openCatalog } from "../packages/sqlite";
 const closing: (() => void)[] = [];
 afterEach(() => {
   for (const close of closing.splice(0).reverse()) close();
+  vi.useRealTimers();
 });
 const uuid = () => crypto.randomUUID();
 const [minute, hour] = [60_000, 3_600_000];
@@ -142,10 +143,14 @@ async function wait(
   return { ...ending, waited: now - start, asked, lines: ending?.text.split("\n") ?? [] };
 }
 const newsIn = (lines: string[]) => lines.filter((line) => line.startsWith("- "));
-const placeIn = (text = "") => ({
-  after: /--after (\S+)/.exec(text)?.[1] ?? "",
-  message: /--message (\S+)/.exec(text)?.[1] ?? "",
-});
+const placeIn = (text = "") => {
+  const looked = Number(/--looked (\S+)/.exec(text)?.[1] ?? 0);
+  return {
+    after: /--after (\S+)/.exec(text)?.[1] ?? "",
+    message: /--message (\S+)/.exec(text)?.[1] ?? "",
+    ...(looked ? { looked } : {}),
+  };
+};
 /** Agents check each other's work here, so what one hands in waits for another. */
 const delegate = (b: Bench) => b.owner({ type: "level", level: "delegated" });
 
@@ -358,7 +363,7 @@ test("two sessions that wait are both woken, each by what is its own (B180)", as
 const stamp = (b: Bench) =>
   Date.parse((b.store.get(b.project) as Project).history.at(-1)?.at ?? "");
 
-test("the owner's answers, reports and work that stops wake it too (B180)", async () => {
+test("the owner's answers and reports wake it too (B180)", async () => {
   const b = await bench();
   const file = (await b.app("Claude")).grantFile;
   await b.app("Antigravity");
@@ -391,6 +396,50 @@ test("the owner's answers, reports and work that stops wake it too (B180)", asyn
   expect(newsIn(sort.lines)).toEqual([
     "- DE-2: a report for you to sort, by Antigravity (agent, a1)",
   ]);
+});
+
+test("work that stops without a word wakes its coordinator, and only once (B180, B163)", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const b = await bench();
+  const file = (await b.app("Claude")).grantFile;
+  await b.app("Antigravity");
+  // Only a coordinator that the owner named hears of it.
+  b.owner({ type: "level", level: null, coordinator: "Claude" });
+  const epic = b.issue("Lights", { kind: "Epic" });
+  const id = b.issue("One", { parent: epic });
+  await b.call("Antigravity", "a1", "claim", { id });
+  await b.call("Antigravity", "a1", "release", { id });
+  const kinds = [...usualKinds, "work" as const];
+  const place = { after: `${b.revision()}:${stamp(b)}`, kinds };
+  // The time in Hub goes on with the one of the command.
+  const start = Date.now();
+  const every = (from: number) =>
+    Object.fromEntries(
+      Array.from({ length: 300 }, (_, i) => [
+        i * 20_000,
+        () => vi.setSystemTime(start + from + i * 20_000),
+      ]),
+    );
+  const first = await wait(b, file, { ...place, minutes: 60 }, every(0));
+  expect(newsIn(first.lines)).toEqual(["- DE-1: nobody has worked on it for 30 minutes"]);
+  expect(first.waited).toBeGreaterThanOrEqual(30 * minute);
+  expect(first.waited).toBeLessThanOrEqual(32 * minute);
+  // It starts again at once, and hears no more of what it was just told.
+  const next = await wait(
+    b,
+    file,
+    { ...placeIn(first.text), kinds, minutes: 30 },
+    every(first.waited),
+  );
+  expect(next.text).toContain("Nothing new");
+});
+
+test("a Hub from before this says that it is another version (B180)", async () => {
+  const old = { ok: false, reason: "invalid", why: "No such operation." };
+  const options = { kinds: usualKinds, minutes: 5 };
+  const world = { grant: () => "x", now: () => 0, sleep: async () => {}, wanted: () => true };
+  const out = await waiting(options, { ...world, ask: async () => old });
+  expect([out?.code, out?.text]).toEqual([2, expect.stringContaining("another version")]);
 });
 
 test("it says plainly why it can't go on (B180)", async () => {
@@ -444,7 +493,7 @@ test("an access sees no more by waiting than with its tools (B180)", async () =>
   const ask = async (write: boolean, projectId?: string) => {
     const grant = { type: "grant" as const, name: uuid().slice(0, 8), projectId: b.project, write };
     const { secret } = await b.hub().open(grant);
-    const payload = { kinds: ["checks", "work"], began: 0, ...(projectId ? { projectId } : {}) };
+    const payload = { kinds: ["checks", "work"], looked: 0, ...(projectId ? { projectId } : {}) };
     return callOwner(secret, { ...call, requestId: uuid(), payload });
   };
   const call = { schemaVersion: 1, operation: "wait" };
@@ -476,15 +525,17 @@ test("the command line says what is wrong with it, and never repeats what was ty
   expect(wrong("--after", secret)).toContain("--after takes");
   expect(wrong("--message", secret)).toContain("--message takes");
   expect(wrong("--for", secret)).toContain("--for takes");
+  expect(wrong("--looked", secret)).toContain("--looked takes");
   expect(wrong("--minutes", "0")).toContain("--minutes takes");
   expect(wrong("--minutes", "1441")).toContain("--minutes takes");
   expect(optionsFrom(["--project", "p"], { CLAUDE_CODE_SESSION_ID: "c1" })).toEqual({
     ...{ project: "p", session: "c1", kinds: usualKinds, minutes: 240 },
   });
   const all = ["--project", "p", "--session", "s", "--for", "work,checks", "--minutes", "5"];
-  expect(optionsFrom([...all, "--after", "4:5", "--message", "start"], {})).toEqual({
+  const place = ["--after", "4:5", "--message", "start", "--looked", "9"];
+  expect(optionsFrom([...all, ...place], {})).toEqual({
     ...{ project: "p", session: "s", kinds: ["checks", "work"], minutes: 5 },
-    ...{ after: "4:5", message: "start" },
+    ...{ after: "4:5", message: "start", looked: 9 },
   });
 });
 

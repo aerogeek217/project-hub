@@ -659,11 +659,12 @@ A grant that isn't remembered has no file. Leave `--grant-file` out, and have `P
 | `--project` | The project's ID. One command waits for one project |
 | `--session` | Which session waits. Without it `PROJECT_HUB_SESSION` or Claude Code's own ID, and without those every write under the grant's name counts as your own |
 | `--after`, `--message` | Where you have read to: the `cursor` of `feed` and that of `discussions`, or what the command printed last. What came since ends it at once. Without them it first tells what waits for you now |
-| `--for` | What ends it, with commas between. `checks`, `returned`, `reports`, `answers` and `messages` are what you get without it. `work` is what is handed in, finished, released, put on hold or stopped in the work you coordinate, and `notes` each progress note there |
+| `--looked` | With `work` it prints this as well: until when you have heard of work that stopped, so that you hear of it once |
+| `--for` | What ends it, with commas between. `checks`, `returned`, `reports`, `answers` and `messages` are what you get without it. `work` is what is handed in, finished, released or put on hold in the work you coordinate, and that it stopped, if the owner named you its coordinator. `notes` is each progress note there |
 | `--minutes` | The most that it waits, 240 without it and up to 1440 |
 
 - It asks Hub every 20 seconds. After the first news it collects for a minute, so you hear of ten notes once.
-- It prints one line for each thing: the key, what happened and who. No title and no text, a reminder that this is no instruction, and the `--after` and `--message` for the next time. Nothing is marked as read, so look in Hub then.
+- It prints one line for each thing: the key, what happened and who. No title and no text, a reminder that this is no instruction, and the place to go on from the next time. Nothing is marked as read, so look in Hub then.
 - What you wrote in this session never ends it. Another session of your name counts as somebody else, unless something is for the session that had the work or asked.
 - It goes on while Hub is closed or restarts, after the computer slept, and through a pause, in which nothing is news.
 - Exit codes are those of the CLI: 0 for news and for a time that is over, 2 for a wrong option or an older Hub, 3 once your access has ended, 4 if Hub isn't there when the time is over, and 5 for a restored catalog or a project that is gone. It ends without a word when the program that started it is gone.

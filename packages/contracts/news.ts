@@ -42,7 +42,14 @@ export const waitMinutes = { usual: 240, most: 1440 };
 /** One line of news: which work or discussion, what happened and who did it. No text of theirs. */
 export type News = { about: string; what: string; by: string | null; count?: number };
 /** Where to go on from: everything up to here was looked at. */
-export type NewsPlace = { after: string; message: string };
+export type NewsPlace = {
+  after: string;
+  message: string;
+  /** For work that stopped, which writes no entry: until when that was looked at. */
+  looked: number;
+};
+/** Without that, work that stopped this long before the command was started is told as well. */
+export const lookedMs = 10 * 60_000;
 export type WaitReply =
   | { ok: true; requestId: string; title: string; news: News[]; more: number; place: NewsPlace }
   /** The owner has paused the agents, so nothing is news until they go on. */
