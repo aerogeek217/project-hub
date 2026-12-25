@@ -31,16 +31,26 @@ const lineEnd = /\r\n?|[\n\v\f\u0085\u2028\u2029]/;
 const hidden = new RegExp(unseen.source, "gu");
 /** A control character stands between words. What only hides in one is left out of it. */
 const cleaned = (text: string) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(hidden, "");
-/** Text as it is compared: without case, accents, wide forms or anything that can't be seen. */
-export function fold(text: string): string {
-  if (/^[\t\n\r\x20-\x7e]*$/.test(text)) return text.toLowerCase();
-  return cleaned(text)
+const plain = (text: string) =>
+  cleaned(text)
     .normalize("NFKD")
     .toLowerCase()
     .replace(accents, "")
     .replace(spelling, (one) => spelled[one] ?? one)
     .normalize("NFC");
+/** What single characters come to, such as é or a dash, since the same few are in most texts. */
+const singles = new Map<string, string>();
+function folded(part: string) {
+  if (part.length > 1) return plain(part);
+  const known = singles.get(part) ?? plain(part);
+  singles.set(part, known);
+  return known;
 }
+/**
+ * Text as it is compared: without case, accents, wide forms or anything that can't be seen. Most of
+ * what is written is ASCII, and only what isn't takes time.
+ */
+export const fold = (text: string) => text.toLowerCase().replace(/[\u0080-\uffff]+/g, folded);
 
 const letter = /[\p{L}\p{N}\p{M}]/u;
 /** Writing that puts no space between words, so a word can begin anywhere in it. */
@@ -125,9 +135,9 @@ function find(text: string, word: Word, from = 0) {
 }
 /** Which of the words are in a text, by their places in the list. */
 function has(text: string, words: readonly Word[]) {
-  const folded = fold(text);
+  const plainly = fold(text);
   const found: number[] = [];
-  for (let i = 0; i < words.length; i++) if (find(folded, words[i] as Word) !== -1) found.push(i);
+  for (let i = 0; i < words.length; i++) if (find(plainly, words[i] as Word) !== -1) found.push(i);
   return found;
 }
 
@@ -156,12 +166,12 @@ function cut(line: string, words: readonly Word[], weigh: Weigh) {
     for (let i = 0; i < text.length; i++) from.push(index);
     parts.push(text);
   }
-  const folded = parts.join("");
+  const whole = parts.join("");
   const hits: { at: number; word: number }[] = [];
   for (const [i, word] of words.entries())
-    for (let at = find(folded, word), n = 0; at !== -1 && n < 50; n++) {
+    for (let at = find(whole, word), n = 0; at !== -1 && n < 50; n++) {
       hits.push({ at: from[at] ?? 0, word: i });
-      at = find(folded, word, at + 1);
+      at = find(whole, word, at + 1);
     }
   hits.sort((a, b) => a.at - b.at);
   // One character at each end is for the dots.
