@@ -115,6 +115,9 @@ if ("error" in chosen) {
   app.setPath("userData", folder);
   app.setPath("sessionData", folder);
 }
+// On Windows the browser in Electron would look for a proxy on the local network as Hub starts, though
+// nothing goes through it: what Hub asks of GitHub or an AI service goes through Node (B90, S01).
+app.commandLine.appendSwitch("no-proxy-server");
 // Electron looks for the dictionary as soon as there is a session, so it is there before that (B90).
 const ownSpelling = process.platform !== "darwin";
 const canSpell =
