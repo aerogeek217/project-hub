@@ -435,7 +435,7 @@ You can let agents work through your list one issue after another, with one chec
 - **Runs.** When a program that starts agents reports to Hub, **Runs** in the Overview of **Agents** shows each run: what it works on, since when, and how it ended. One that has said nothing for 15 minutes reads **stopped reporting**. It counts only while somebody still waits for it.
 - **A limit on returns.** Agents can send the same work back and forth for a long time. On that page you can choose, for a project, that it comes to you after a number of returns. The check then says how often it was sent back, and why. It's off until you choose it.
 - **Keep Hub open when I close its window.** Agents lose their connection when Hub closes. With this on, Hub stays in the menu bar, or in the notification area on Windows. Choose **Open** there to get the window back, and **Quit** to end Hub. It's off until you choose it.
-- **The runner** is a program that comes with Hub. You start it in a terminal, and it starts one fresh session of Claude Code or Codex for each issue. See [the runner](docs/runner.md).
+- **The runner** is a program that comes with Hub. You start it in a terminal and say each time how long it may run, such as `--for 3h`. It starts one fresh session of Claude Code or Codex for each issue, and ends them when the time is up. See [the runner](docs/runner.md).
 - **Heavy jobs,** such as full test runs, can [take turns](docs/turns.md), so that two never run at once.
 
 The two settings and the list of runs belong to this computer. They aren't in backups.

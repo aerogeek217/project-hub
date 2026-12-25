@@ -2,7 +2,7 @@
 
 The runner works through your list for you. It asks Hub what is next, starts a fresh session of Claude Code or Codex for each item, and goes on with the next when that one ends. Each session works in a folder and on a branch of its own.
 
-It is optional. Hub works the same without it, and you can go on by hand or in chats beside it. Hub never starts it: you do, in a terminal, and you stop it with Ctrl-C (B122, B123, [ADR 0065](adr/0065-optional-runner.md)).
+It is optional. Hub works the same without it, and you can go on by hand or in chats beside it. Hub never starts it: you do, in a terminal, and each time you say how long it may run. You can stop it sooner with Ctrl-C (B122, B123, B165, [ADR 0065](adr/0065-optional-runner.md)).
 
 ## What you need
 
@@ -94,15 +94,30 @@ It says what would start now, and for each other item why it wouldn't. It change
 ## Start and stop
 
 ```sh
-hub-runner --settings /Users/me/hub-runner/settings.json
+hub-runner --settings /Users/me/hub-runner/settings.json --for 3h
 ```
+
+Every start has exactly one of the first three. Without one, or with something it can't read, the runner starts nothing and shows an example of each. There is no default and no setting for it. A dry run needs none.
 
 | Option | What it does |
 |---|---|
-| `--once` | Look once, wait for the runs that started, and stop. Good for a first try |
+| `--for 3h` | Stop after that long. You can also write `45m` or `1h30m` |
+| `--until 23:30` | Stop the next time the computer's clock says 23:30. In the evening, `07:00` is tomorrow morning. With a date, write `--until "2026-12-26 07:00"` |
+| `--no-limit` | Go on until you stop it |
+| `--once` | Look once, wait for the runs that started, and stop. If they take longer than the time you gave, it stops then. Good for a first try |
 | `--forget` | Try again what it left alone after too many tries |
 
-**Ctrl-C** stops it. It ends the runs, which can take 20 seconds, and releases their claims with a note. What they did stays in the worktree and on the branch, and the next start goes on from there. A second Ctrl-C ends everything at once.
+At the start it says when it will stop, with the date when that isn't today. The most is 30 days.
+
+**When the time is up,** it ends the runs, which can take 20 seconds, and releases their claims with a note that says why. What they did stays in the worktree and on the branch, and the next start goes on from there. If the computer was asleep at that time, it does this right after the computer wakes, and starts nothing before.
+
+- Work that an agent has sent to review stays in review, and a question to you stays open.
+- A start that was half done isn't made. Its folder is there for the next time.
+- Its last lines name what it couldn't do: a program that couldn't be ended, or an item whose claim Hub couldn't release, such as when Hub is closed. The next start tries again. A claim that nobody releases runs out by itself within 30 minutes.
+
+**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once. The exit code is 0 after the first Ctrl-C and when the time is up, since both are what you asked for.
+
+**If the computer's clock is changed,** the runner gets no more time from it. Set forward, it stops sooner. Set back, the end moves back too, and the runner says so, so with `--until 23:30` it can stop before the clock says 23:30. Only a clock that was set back while the computer slept may go unnoticed. When summer time starts or ends, 3 hours are still 3 hours. A time that comes twice that night counts the first time, and one that is skipped counts as the moment after.
 
 **Pause all agents** in Hub keeps new runs from starting. Those that run go on, but can't change anything in Hub.
 
@@ -131,7 +146,7 @@ It stops a run that has met the limit, so that it doesn't go on with usage that 
 
 ## After a crash
 
-Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it can identify as its own.
+Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it can identify as its own. If it can't end that one, it says so and starts nothing on the item, so that two sessions never work in one folder.
 
 On Windows a session ends together with the runner, so usually none is left. A command that the session had started may go on, such as a long test run. The runner doesn't look for those, so end them yourself.
 
@@ -159,7 +174,7 @@ To remove everything, stop the runner, remove the worktrees like that, and delet
 
 ## What it never does
 
-- Start by itself, or take work from a project you haven't named.
+- Start by itself, go on after the time you gave it, or take work from a project you haven't named.
 - Take what a person or another agent has.
 - Merge, push, or delete a branch. A reviewer it starts is told not to merge either, also when it is the coordinator, and to say in its note that the branch still has to be merged.
 - Close or accept work. Only a reviewer session does that, and only where the project's review level lets it.
@@ -172,5 +187,6 @@ The runner has been tested with made-up agents only. These wait for the trial wi
 
 - **Sandboxes,** as above. It also isn't documented how Codex handles approvals for Hub's tools in a run like this.
 - **The end of a run at a limit.** Claude Code's documents describe [the event](https://code.claude.com/docs/en/agent-sdk/typescript#sdkratelimitevent) that says a limit was met, but not what the program does next. [Codex's](https://learn.chatgpt.com/docs/non-interactive-mode) name no event for it, so the runner goes by the words of the error. A new wording would count as a failed try.
+- **Sleep.** Waking after the time is up was tested with a clock that jumps, and not with a computer that slept.
 - **Long quiet commands.** A test run of more than 15 minutes that prints nothing, or a long wait for a turn, may look like silence. Raise `silentMinutes` if that happens.
 - **Windows.** Name an `.exe`, or `node` and the program's script, since a `.cmd` file needs a shell. A session is ended there without time to finish. Agents are told to take turns only if you start the runner with Node 24 instead of Hub's own program.

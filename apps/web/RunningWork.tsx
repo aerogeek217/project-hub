@@ -145,17 +145,18 @@ export function RunningWork({
 
       <Step n={5} title="Or let the runner start the agents">
         <p>
-          The runner is a small program that comes with Hub. You start it in a terminal, and it runs
-          until you stop it. It starts one fresh session for each issue, in a separate copy of the
-          project's folder, so no session gets too long. It uses the Claude Code and Codex programs
-          you have signed in to, and your plans' limits. It merges and sends nothing.
+          The runner is a small program that comes with Hub. You start it in a terminal, and say
+          each time how long it may run. It starts one fresh session for each issue, in a separate
+          copy of the project's folder, so no session gets too long. It uses the Claude Code and
+          Codex programs you have signed in to, and your plans' limits. It merges and sends nothing.
         </p>
         <Runner projects={projects} state={state} />
         <Now seen={seen.runs} />
         <ul>
           <li>
-            <b>To stop it,</b> press Ctrl-C once. It ends its sessions, and their issues are free
-            again.
+            <b>It stops when its time is up,</b> or as soon as the computer wakes if it was asleep
+            then. To stop it sooner, press Ctrl-C once. Either way it ends its sessions, and their
+            issues are free again.
             <b> Pause all agents</b> on Agents keeps it from starting anything.
           </li>
           <li>
@@ -429,8 +430,13 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
       </p>
       <p>Do a dry run first. It says what would start, and starts nothing:</p>
       <Copy text={line(["--dry-run"])} label="the dry run" />
-      <p>Then start it, and leave that window open:</p>
-      <Copy text={line([])} label="the command that starts the runner" />
+      <p>Then start it, and leave that window open. This one stops after 3 hours:</p>
+      <Copy text={line(["--for", "3h"])} label="the command that starts the runner" />
+      <p>
+        For another time, replace <code>--for 3h</code> with <code>--for 45m</code> or{" "}
+        <code>--until 23:30</code>, or with <code>--no-limit</code> to let it go on until you stop
+        it.
+      </p>
     </details>
   );
 }

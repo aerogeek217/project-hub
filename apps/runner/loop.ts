@@ -24,6 +24,7 @@ import {
   talk,
   Unreachable,
   type Who,
+  type Written,
 } from "./hub";
 import { type Started, type System, sameStart } from "./processes";
 import {
@@ -56,11 +57,17 @@ export type Deps = {
   /** Prints one line for the owner. Keys and fixed words only (rule 9). */
   say: (line: string) => void;
   wait: (ms: number) => Promise<void>;
+  /** Whether the time is up that the owner gave this start (B165). */
+  timeUp: () => boolean;
 };
 const second = 1000;
 const minute = 60 * second;
 /** How long a program has to end by itself after it was asked to. */
 const grace = 20 * second;
+/** How long to wait for one that was ended by force. After that the system doesn't let go of it. */
+const lastWait = 30 * second;
+/** Two looks at the clock are a second apart. When it was this much more, the computer slept. */
+const nap = 30 * second;
 const reportEvery = minute;
 const tidyEvery = 10 * minute;
 /** A reviewer that has settled its check may finish what it is saying. */
@@ -75,6 +82,7 @@ const notes = {
   held: "The runner stopped this session because the item was put on hold. What it did so far is in the worktree and on the branch of this item.",
   owner:
     "The runner was stopped. What this session did so far is in the worktree and on the branch of this item.",
+  time: "The runner was stopped because its time was up. What this session did so far is in the worktree and on the branch of this item.",
   limit:
     "This session met the usage limit of its service. The runner goes on when the limit lifts. What it did so far is in the worktree and on the branch of this item.",
   open: "This session ended without sending the work to review. What it did so far is in the worktree and on the branch of this item.",
@@ -106,9 +114,9 @@ type Live = {
   /** When it last printed anything, and when Hub was last told. */
   life: number;
   told: number;
-  /** When it was asked to stop, and whether it was ended since. */
+  /** When it was asked to stop, and when it was ended by force. */
   asked?: number;
-  forced?: boolean;
+  forced?: number;
   /** When a reviewer's check was first seen settled. */
   settled?: number;
   limit?: Limit;
@@ -163,6 +171,12 @@ export class Runner {
   private passing?: Promise<void>;
   private stopping = false;
   private stopped?: Promise<void>;
+  /** It stops because its time is up, and not because the owner said so. */
+  private late = false;
+  /** Why Hub didn't take the last release, when it answered. */
+  private refusal?: "paused" | "refused";
+  /** When the clock was last looked at. */
+  private looked: number;
   /** Cleared for `--once` after its one pass. */
   accepting = true;
   /** When the next pass is due. */
@@ -175,6 +189,7 @@ export class Runner {
   constructor(private d: Deps) {
     this.state = readState(d.settings.state);
     this.hub = talk(d.hub);
+    this.looked = d.now();
   }
   /** How many programs run now. */
   get running() {
@@ -218,7 +233,12 @@ export class Runner {
     for (const r of [...state.runs]) {
       if (r.over) continue;
       const pid = await this.find(r);
-      if (pid !== undefined) await this.endLeft(pid, r);
+      // While it goes on, a second program for the same run would work beside it.
+      if (pid !== undefined && !(await this.endLeft(pid, r))) {
+        const about = r.key ? `Nothing starts on ${r.key}` : "No coordinator starts";
+        d.say(`That program couldn't be ended. ${about} until you end process ${pid} yourself.`);
+        continue;
+      }
       state.runs = state.runs.filter((other) => other !== r);
       if (r.role === "coordinator" || !r.id || !r.key) {
         this.owe(r, "failed");
@@ -243,14 +263,15 @@ export class Runner {
     // The runner may have been ended before it had written those down.
     return (await system.findRun(r.run))?.pid;
   }
-  private async endLeft(pid: number, r: RunState) {
+  /** Ends a program that an earlier runner left. Gives whether it is gone. */
+  private async endLeft(pid: number, r: RunState): Promise<boolean> {
     const { system, wait } = this.d;
     const began = await system.startedAt(pid);
     const there = async () => {
       const at = await system.startedAt(pid);
       return at !== undefined && began !== undefined && sameStart(at, began);
     };
-    if (began === undefined) return;
+    if (began === undefined) return true;
     this.d.say(
       `${r.key ?? "A coordinator"}: a program of an earlier runner still runs. Stopping it.`,
     );
@@ -265,9 +286,9 @@ export class Runner {
       return !(await there());
     };
     system.stopTree(pid, false);
-    if (await gone(grace)) return;
+    if (await gone(grace)) return true;
     system.stopTree(pid, true);
-    await gone(5 * second);
+    return gone(5 * second);
   }
   /** Forgets how often each item was tried, for `--forget`. */
   forget() {
@@ -285,17 +306,45 @@ export class Runner {
   /** Ends what was asked to stop and didn't. Quick, and called about once a second. */
   tick() {
     for (const one of this.live.values())
-      if (one.asked !== undefined && !one.forced && this.d.now() - one.asked >= grace) {
-        one.forced = true;
+      if (
+        one.asked !== undefined &&
+        one.forced === undefined &&
+        this.d.now() - one.asked >= grace
+      ) {
+        one.forced = this.d.now();
         one.program.stop(true);
       }
   }
-  /** The computer slept: that time counts neither as silence nor as time to stop in. */
-  slept(ms: number) {
-    for (const one of this.live.values()) {
-      one.life += ms;
-      if (one.asked !== undefined) one.asked += ms;
+  /**
+   * Called about once a second, also while a pass goes on, so that nothing of that waits for Hub
+   * or for Git. Time that the computer slept counts neither as silence nor as time to stop in, and
+   * a clock that was set back holds up nothing.
+   */
+  look() {
+    const at = this.d.now();
+    const slept = Math.max(0, at - this.looked - second);
+    if (slept > nap || at < this.looked) {
+      const moved = (time: number) => Math.min(time + slept, at);
+      for (const one of this.live.values()) {
+        one.life = moved(one.life);
+        one.told = Math.min(one.told, at);
+        if (one.asked !== undefined) one.asked = moved(one.asked);
+        if (one.forced !== undefined) one.forced = moved(one.forced);
+      }
+      this.due = 0;
     }
+    this.looked = at;
+    this.tick();
+    this.ending();
+  }
+  /**
+   * Whether it stops now. This is where the time the owner gave runs out: whatever starts something
+   * asks here as its last step before it, so nothing starts between the end of the time, or waking
+   * after it, and the next look at the clock.
+   */
+  ending(): boolean {
+    if (!this.stopping && this.d.timeUp()) this.stop("time").catch(() => undefined);
+    return this.stopping;
   }
   /** Looks at everything once. A second call while one goes on waits for that one. */
   pass(): Promise<void> {
@@ -312,7 +361,7 @@ export class Runner {
       await this.watch();
       await this.debts();
       await this.signs();
-      if (this.accepting && !this.stopping) await this.fill();
+      if (this.accepting && !this.ending()) await this.fill();
       this.tell("hub", undefined);
     } catch (error) {
       if (error instanceof Unreachable)
@@ -340,7 +389,8 @@ export class Runner {
     one.asked = this.d.now();
     one.run.stopped = why;
     this.save();
-    this.d.say(`${one.run.key ?? "The coordinator"}: stopping, because ${stopWords[why]}.`);
+    const because = why === "owner" && this.late ? "the time is up" : stopWords[why];
+    this.d.say(`${one.run.key ?? "The coordinator"}: stopping, because ${because}.`);
     one.program.stop(false);
   }
   /** Stops runs whose item was taken over, put on hold, closed or put away. */
@@ -388,14 +438,14 @@ export class Runner {
           : ended === "limited"
             ? notes.limit
             : r.stopped === "owner"
-              ? notes.owner
+              ? this.stopNote
               : ended === "stopped"
                 ? notes.held
                 : done || asked
                   ? notes.over
                   : notes.open;
       const { how } = await this.hub.release(who, r.projectId, item.id, note);
-      owes = how === "paused" && !done && !asked;
+      owes = this.notTaken(how) && !done && !asked;
     }
     // From here on nothing asks Hub, so a run is never settled twice.
     this.state.runs = this.state.runs.filter((other) => other !== r);
@@ -536,6 +586,14 @@ export class Runner {
       this.state.reports = this.state.reports.filter((other) => other !== one);
     }
   }
+  private get stopNote() {
+    return this.late ? notes.time : notes.owner;
+  }
+  private notTaken(how: Written["how"]) {
+    if (how !== "paused" && how !== "refused") return false;
+    this.refusal = how;
+    return true;
+  }
   /** Releases and notes that Hub couldn't take before, such as while agents were paused. */
   private async debts() {
     await this.sendReports();
@@ -548,9 +606,10 @@ export class Runner {
           const name = (look?.mine && look.holderName) || nameIn(look, a.owes);
           if (name) a.name = name;
         }
-        const note = a.tell ? notes.open : notes.owner;
+        const note = a.tell ? notes.open : this.stopNote;
         const { how } = await this.hub.release(who, a.projectId, a.id, note);
-        if (how === "paused") continue;
+        // What Hub refuses for another reason is tried once more by the next pass or start.
+        if (this.notTaken(how) && (how === "paused" || this.stopping)) continue;
         delete a.owes;
         this.save();
       }
@@ -655,15 +714,15 @@ export class Runner {
         this.drop(a.role, a.id);
       }
     for (const c of candidates(viewOf(settings, this.state, lists, now())).can) {
-      if (this.stopping) return;
+      if (this.ending()) return;
       if (this.room(c.service) && (await this.begin(c))) return;
     }
-    if (coordinator && !this.stopping) await this.groom(usable(lists.next).length);
+    if (coordinator && !this.ending()) await this.groom(usable(lists.next).length);
   }
   private entry(c: Candidate) {
     return this.state.again.find((a) => a.role === c.role && a.id === c.id);
   }
-  /** Starts a run on an item, if it is still ready. True when agents turn out to be paused. */
+  /** Starts a run on an item, if it is still ready. True when nothing more is to start now. */
   private async begin(c: Candidate): Promise<boolean> {
     const { d } = this;
     const { settings } = d;
@@ -687,6 +746,7 @@ export class Runner {
       return verdict === "go";
     };
     if (!(await ready())) return false;
+    if (this.ending()) return true;
     let cwd: string;
     try {
       cwd = await this.folder(project, c, run);
@@ -699,7 +759,7 @@ export class Runner {
       return false;
     }
     // Making the folder may have taken a while.
-    if (!(await ready()) || this.stopping || !this.room(c.service)) return false;
+    if (!(await ready()) || !this.room(c.service)) return false;
     this.drop(c.role, c.id);
     const told = instruction(
       { role: c.role, key: c.key, projectId: c.projectId },
@@ -721,6 +781,12 @@ export class Runner {
       cwd,
       told,
     );
+    if (!one) {
+      // An interrupted run may still have its claim, which is released from there.
+      if (before) this.keep(before);
+      this.save();
+      return true;
+    }
     d.say(`${c.key}: started ${roleWords[c.role]} (${c.service}).`);
     const reply = await this.alive(one);
     return !!reply?.paused;
@@ -751,8 +817,11 @@ export class Runner {
     }
     return path;
   }
-  /** Starts a program. The state says so before and after, so a crash loses track of nothing. */
-  private async launch(run: RunState, cwd: string, told: string): Promise<Live> {
+  /**
+   * Starts a program, unless the runner is ending. The state says so before and after, so a crash
+   * loses track of nothing.
+   */
+  private async launch(run: RunState, cwd: string, told: string): Promise<Live | undefined> {
     const { settings, system, now, env } = this.d;
     const program = settings.services[run.service];
     if (!program) throw Error("No such service");
@@ -764,6 +833,11 @@ export class Runner {
     });
     this.state.runs.push(run);
     this.save();
+    // The last look at the clock. From here to the start of the program nothing waits.
+    if (this.ending()) {
+      this.state.runs = this.state.runs.filter((other) => other !== run);
+      return undefined;
+    }
     const one: Live = { run, life: now(), told: now(), program: { stop() {}, over: never } };
     one.program = system.start({
       command,
@@ -829,7 +903,6 @@ export class Runner {
     if (!wantsCoordinator({ ...coordinator, ...found, now: now(), ready, last })) return;
     const run = randomUUID();
     const cwd = await trees.empty(run, coordinator.service === "codex");
-    if (this.stopping) return;
     const told = instruction({
       role: "coordinator",
       projectIds: settings.projects.map((p) => p.id),
@@ -841,6 +914,11 @@ export class Runner {
       cwd,
       told,
     );
+    if (!one) {
+      trees.leave(run);
+      this.save();
+      return;
+    }
     this.d.say(`Started a coordinator (${service}).`);
     await this.alive(one);
   }
@@ -884,22 +962,28 @@ export class Runner {
     }
   }
   /**
-   * Starts nothing more, stops every run and releases its claim. What Hub can't take now stays
-   * in the state, and the next start finishes it. Until then the claim runs out by itself.
+   * Starts nothing more, stops every run and releases its claim. It is the same after Ctrl-C and
+   * when the time is up, and only the words differ. What can't be done now is said and stays in
+   * the state, and the next start finishes it. Until then a claim runs out by itself.
    */
-  stop(): Promise<void> {
-    this.stopped ??= this.halt();
+  stop(why?: "owner" | "time"): Promise<void> {
+    this.stopped ??= this.halt(why);
     return this.stopped;
   }
-  private async halt() {
+  private async halt(why?: "owner" | "time") {
+    const { say, now, wait } = this.d;
     this.stopping = true;
+    this.late = why === "time";
+    const ends = this.live.size ? "Stopping the runs and releasing their claims." : "Stopping.";
+    if (why) say(this.late ? `The time is up. ${ends}` : ends);
     for (const one of this.live.values()) this.end(one, "owner");
-    // A pass that goes on may be starting something: it looks at `stopping` before it does.
+    // A pass that goes on may be starting something: it asks `ending` before it does.
     await this.passing?.catch(() => undefined);
     for (const one of this.live.values()) this.end(one, "owner");
-    while (this.live.size) {
-      this.tick();
-      await this.d.wait(100);
+    const waits = ({ forced }: Live) => forced === undefined || now() - forced < lastWait;
+    while ([...this.live.values()].some(waits)) {
+      this.look();
+      await wait(100);
     }
     // An interrupted run that wasn't started again may still have its claim.
     for (const a of this.state.again) {
@@ -908,14 +992,46 @@ export class Runner {
       a.owes = a.run;
       delete a.run;
     }
-    try {
-      await this.settleAll();
-      await this.debts();
-    } catch (error) {
-      if (!(error instanceof Unreachable || error instanceof NotAllowed)) throw error;
-      this.d.say("Hub can't be reached, so claims are released at the next start or run out.");
+    this.save();
+    this.sayLeft(await this.settleLast());
+  }
+  /** Settles what has ended. Gives why Hub doesn't take it, if it doesn't. */
+  private async settleLast(): Promise<string> {
+    // Hub may need a moment, such as right after the computer woke.
+    for (let i = 1; ; i++) {
+      this.refusal = undefined;
+      try {
+        await this.settleAll();
+        await this.debts();
+        break;
+      } catch (error) {
+        if (!(error instanceof Unreachable || error instanceof NotAllowed)) throw error;
+        if (error instanceof NotAllowed) return "Hub refuses what the runner asks";
+        if (i >= 3) return "Hub can't be reached";
+        await this.d.wait(second);
+      }
     }
     this.save();
+    return this.refusal === "paused" ? "agents are paused in Hub" : "Hub refused to release it";
+  }
+  /** Names what a stop couldn't do. */
+  private sayLeft(why: string) {
+    const { runs, again } = this.state;
+    for (const { over, key, pid } of runs)
+      if (!over)
+        this.d.say(
+          `${key ?? "The coordinator"}: its program couldn't be ended${pid ? `, and still runs as process ${pid}` : ""}. End it yourself. The next start of the runner tries again too.`,
+        );
+    const owed = [...runs.filter((r) => r.over), ...again.filter((a) => a.owes)];
+    const keys = [...new Set(owed.flatMap(({ key }) => key ?? []))];
+    if (!keys.length) return;
+    const claims =
+      keys.length === 1
+        ? "the claim, or it runs out by itself"
+        : "the claims, or they run out by themselves";
+    this.d.say(
+      `${keys.join(", ")} may still be claimed, because ${why}. The next start of the runner releases ${claims}.`,
+    );
   }
   /** Ends every program at once. The next start takes the runs up again. */
   kill() {
@@ -935,7 +1051,10 @@ function endWords(r: RunState, ended: Ended, done: boolean, asked: boolean) {
         ? `${what} finished, and sent the work to review`
         : `${what} finished`;
   if (ended === "limited") return `${what} met the usage limit. The item goes on when it lifts`;
-  if (ended === "stopped") return `${what} was stopped`;
+  if (ended === "stopped")
+    return r.stopped === "owner" && (done || asked)
+      ? `${what} was stopped, after it had ${done ? "done its part" : "asked you something"}`
+      : `${what} was stopped`;
   if (ended === "silent") return `${what} gave no sign of life and was stopped`;
   if (r.over?.failed) return `${what} couldn't be started`;
   if (done || asked) return `${what} ended with an error, after it had done its part`;
