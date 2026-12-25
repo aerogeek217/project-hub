@@ -78,7 +78,7 @@ See [finding a project](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-re
 
 [ADR 0057](docs/adr/0057-closing-handoff.md) gives a work session a closing handoff (PH-9). packages/core/closing.ts works it out for a given time from history, and nothing stores it. The agent dispatch and apps/web/Session.tsx read the same function.
 
-[ADR 0056](docs/adr/0056-coordinator-alerts.md) adds alerts to that feed (PH-8). packages/core/alerts.ts works them out for a given time from history, assignments and the work session, and stores nothing. apps/desktop/agents.ts tells the dispatch whether an agent of a given name has an open grant for the project. packages/sqlite keeps which alerts were dealt with.
+[ADR 0056](docs/adr/0056-coordinator-alerts.md) adds alerts to that feed (PH-8). packages/core/alerts.ts works them out for a given time from history, assignments and the work session, and stores nothing. stops.ts beside it finds the epics and sessions that have stopped (PH-72), and stopWaits.ts says what each open issue waits for, to the coordinator and on Agents. apps/desktop/agents.ts tells the dispatch whether an agent of a given name has an open grant for the project, and since when agents could work. packages/sqlite keeps which alerts were dealt with.
 
 [ADR 0054](docs/adr/0054-timed-assignments.md) adds timed assignments (PH-3). packages/core/assignments.ts decides what `assign` leaves on an item and works out its cutoff, checkpoints and past workers from the session and the history at a time it is given. work.ts writes them, and the client dispatch adds them to its replies.
 

@@ -145,6 +145,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 27 | A discussion opens with its last messages and has `earlier`, and the feed has one row for each, with `count` and `unread`. `answered` also has what the owner said about finished work |
 | 28 | Who checks finished work: `whoChecks` in the replies, `groom` sets the `reviewer`, and `standard` takes `topic: "coordinating"` (ADR 0068). An epic under Later: nobody is offered its issues or may start on them, and `later` in `next`, `queue`, `list` and `inspect` says so. `next` goes by priority, and only an epic has a `lane` (ADR 0077). `rules` gives the owner's rules and documents, `suggest` suggests a change to them, and a reply has `rules` when there is something new to read there (ADR 0080) |
 | 29 | Talk about an issue is on the issue (ADR 0079): `item` in a start, `move`, `on` in rows, `talk` in `inspect`, `said` in the replies to `claim`, `progress` and `review`, and `openQuestions` when you finish or close it. An older connector gets all of these in its replies, but can't start on an issue or move a topic |
+| 30 | The alert `stopped`. An older connector gets it too, and can acknowledge it |
 
 ## Tools
 
@@ -581,8 +582,9 @@ The owner sees each change with its reason in the project's backlog, under Issue
 | `deadline` | The work session is nearly over. `id` is the session, and `key` and `title` are `null` | `deadline@` and its end |
 | `reassess` | It is time to look at the assignment again | `reassess@` and that time |
 | `ready` | Something held the work back, and now it can start. `because` names what freed it | `ready@` and that revision |
+| `stopped` | You coordinate an epic that was begun, some of it is open, and nobody has worked on it for 30 minutes. `open` counts its issues, `waits` groups them by what they wait for, and `says` is the rest. For issues picked for the work session `id` is the session, and `key` and `title` are `null` | `stopped@` and the revision with which work last went on |
 
-Each has `id`, `key`, `title`, `stage`, `at` and `to`, and the first two `last`, the last report. The name stays the same at every read, so announce it once. New time, a new report or a new blocker makes a new alert. Work that was ready when it was filed gives none, nor does a yes to its own plan, which is in the events. What waits for an epic under Later gives none either, nor does work in a project that agents leave alone, unless the owner gave it to an agent by name.
+Each has `id`, `key`, `title`, `at` and `to`, all but `stopped` have `stage`, and the first two `last`, the last report. The name stays the same at every read, so announce it once. New time, a new report, a new blocker or work that goes on and stops again makes a new alert. Work that was ready when it was filed gives none, nor does a yes to its own plan, which is in the events. What waits for an epic under Later gives none either, nor does work in a project that agents leave alone, unless the owner gave it to an agent by name.
 
 **Discussions** come with every reply too, up to 25 with `moreDiscussions` (see Discussions).
 
@@ -596,9 +598,9 @@ Each has `id`, `key`, `title`, `stage`, `at` and `to`, and the first two `last`,
 4. Every few minutes, more often near a cutoff, and always after a lost connection, read `waiting: true` from the start. An older event can settle without a new row.
 5. Remember what you announced, by `id` and `event`.
 
-- `acknowledge` returns `acknowledged` (`by`, `at`), `state` and `settled`. It holds for your agent's name in later sessions, and the first one stands. It gives no right to anything. For a `deadline` the `id` is the work session, and for a discussion row the discussion. `unavailable` means that there is no such event.
+- `acknowledge` returns `acknowledged` (`by`, `at`), `state` and `settled`. It holds for your agent's name in later sessions, and the first one stands. It gives no right to anything. For a `deadline`, or a work session's issues that have stopped, the `id` is the session, and for a discussion row the discussion. `unavailable` means that there is no such event.
 - `conflict` with `cause: "rewound"` means that your cursor isn't in the history, most likely after a restored backup. Read again without `after`.
-- **Hub doesn't push.** It starts no agent, sends nothing outside and spends nothing. A listener that does needs its owner's permission, and a row isn't that. A claim that lapses is no event: `list` says `expired`, and `late` and `cutoff` tell of it on timed work.
+- **Hub doesn't push.** It starts no agent, sends nothing outside and spends nothing. A listener that does needs its owner's permission, and a row isn't that. A claim that lapses is no event: `list` says `expired`, `late` and `cutoff` tell of it on timed work, and `stopped` once nobody works on the epic.
 
 ## The closing handoff
 
