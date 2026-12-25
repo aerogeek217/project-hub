@@ -6,7 +6,7 @@ import {
   wroteSince,
 } from "../../packages/core/discussions";
 import { nameIn } from "../../packages/core/topics";
-import { isKept, moreWords, type Refused, refusals, useKept } from "./DiscussionForm";
+import { isKept, isUnsure, moreWords, type Refused, refusals, useKept } from "./DiscussionForm";
 import type { HasRead } from "./TopicForms";
 
 /*
@@ -84,7 +84,7 @@ export function useOwnReply(
     },
     /** Without an answer from Hub it may have been saved, so it stays as it was sent. */
     settled(refused: Refused | undefined) {
-      if (refused?.reason !== "storage") setSent(undefined);
+      if (!refused || !isUnsure(refused)) setSent(undefined);
       return refused;
     },
   };
