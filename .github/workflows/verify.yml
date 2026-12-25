@@ -16,6 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        # Together these are `pnpm check`: everything but the browser tests, and those in two halves.
+        # One after the other they took longer on a Mac than a job may.
+        part: [code, 1/2, 2/2]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -27,22 +30,29 @@ jobs:
           node-version: 24.22.3
       - run: npm install -g pnpm@11.25.0
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec install-electron
-      - if: runner.os == 'Linux'
+      - if: matrix.part == 'code'
+        run: pnpm exec install-electron
+      - if: matrix.part != 'code' && runner.os == 'Linux'
         run: pnpm exec playwright install --with-deps chromium
-      - if: runner.os == 'Windows'
+      - if: matrix.part != 'code' && runner.os == 'Windows'
         run: pnpm exec playwright install --only-shell chromium
-      - if: runner.os == 'macOS'
+      - if: matrix.part != 'code' && runner.os == 'macOS'
         run: pnpm exec playwright install chromium
       # macOS temp folders sit under the /var symlink, which location checks refuse (ADR 0034).
-      - run: pnpm check
+      - if: matrix.part == 'code'
+        run: pnpm check:code
+        env:
+          TMPDIR: ${{ runner.os == 'macOS' && runner.temp || '' }}
+      - if: matrix.part != 'code'
+        run: pnpm e2e --shard=${{ matrix.part }}
         env:
           TMPDIR: ${{ runner.os == 'macOS' && runner.temp || '' }}
       - name: Verify standalone catalog
+        if: matrix.part == 'code'
         run: node -e "require('node:assert/strict').deepEqual(JSON.parse(require('node:child_process').execFileSync(process.execPath,['dist/service.cjs'])),{version:2,projects:[]})"
       # Packaging and installer checks run in release.yml, on demand (ADR 0042).
       - name: Smoke test the desktop app
-        if: runner.os != 'Linux'
+        if: matrix.part == 'code' && runner.os != 'Linux'
         run: node tests/start.mjs
         env:
           TMPDIR: ${{ runner.os == 'macOS' && runner.temp || '' }}

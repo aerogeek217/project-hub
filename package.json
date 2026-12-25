@@ -20,7 +20,8 @@
     "test:agents": "vitest run tests/orchestration",
     "benchmark": "vitest run tests/portfolio.bench.test.ts --disableConsoleIntercept",
     "e2e": "playwright test",
-    "check": "biome check . && tsc --noEmit && pnpm test && pnpm test:agents && pnpm build && pnpm e2e",
+    "check": "pnpm check:code && pnpm e2e",
+    "check:code": "biome check . && tsc --noEmit && pnpm test && pnpm test:agents && pnpm build",
     "package:win": "pnpm build && electron-builder --win nsis --x64 --publish never",
     "package:mac": "pnpm build && electron-builder --mac --publish never"
   },

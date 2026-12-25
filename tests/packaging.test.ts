@@ -39,7 +39,11 @@ test("macOS images are ad hoc signed dmg and zip builds for both architectures (
 test("CI verifies Linux, Windows and macOS and smoke tests the desktop app (B38, B48)", () => {
   expect(workflow).toContain("os: [ubuntu-latest, windows-latest, macos-latest]");
   expect(workflow).toMatch(/TMPDIR: \$\{\{ runner\.os == 'macOS' && runner\.temp/);
-  expect(workflow).toContain("run: pnpm check");
+  // Its parts are the whole of `pnpm check`.
+  expect(manifest.scripts.check).toBe("pnpm check:code && pnpm e2e");
+  expect(workflow).toContain("part: [code, 1/2, 2/2]");
+  expect(workflow).toContain("run: pnpm check:code");
+  expect(workflow).toMatch(/run: pnpm e2e --shard=\$\{\{ matrix\.part \}\}/);
   // It starts the app as a smoke run, and reads that it asked the network for nothing (B90).
   expect(workflow).toContain("run: node tests/start.mjs");
   expect(readFileSync("tests/start.mjs", "utf8")).toContain('[".", "--smoke", ');
