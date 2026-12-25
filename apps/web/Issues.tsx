@@ -2,7 +2,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -201,7 +201,8 @@ function Views({
     anew.current = true;
     show();
   };
-  useEffect(() => {
+  // Before anything can be pressed, as in `useStill`. Later, it would undo a `showNew` that came first.
+  useLayoutEffect(() => {
     drawn.current = next;
     anew.current = false;
   });

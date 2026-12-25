@@ -495,8 +495,12 @@ describe("what Hub says", () => {
   ];
   const remoteKinds: FolderFacts["remote"][] = ["github", "one", "several", undefined];
   /** Everything one folder can say of a commit that it has. */
-  function* every(files = states, remotes = remoteKinds): Generator<FolderFacts> {
-    for (const here of standings)
+  function* every(
+    files = states,
+    remotes = remoteKinds,
+    heres: typeof standings = standings,
+  ): Generator<FolderFacts> {
+    for (const here of heres)
       for (const there of standings)
         for (const pushed of [true, false, "broken"] as const)
           for (const file of files)
@@ -508,8 +512,10 @@ describe("what Hub says", () => {
             }
   }
   const proven = (one: string) => one === "in" || one === "same";
-  test("that nothing is missing only for what the remote's main branch has", () => {
-    for (const one of every()) {
+  // One at a time, since all of them together take seconds on a busy computer.
+  const only = "that nothing is missing only for what the remote's main branch has";
+  test.each(standings)(`${only}, with "%s" in the folder's own`, (here) => {
+    for (const one of every(states, remoteKinds, [here])) {
       const row = commitRow(named, [one]);
       const [said] = one.commits;
       const all = [commitWords(row, { ago }), commitWords(row), shortWords(row), ownWords(row)];
