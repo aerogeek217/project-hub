@@ -48,11 +48,31 @@ const known = z.enum(["project", "shared"]).optional();
 export const open = {
   type: z.literal("start"),
   kind: z.enum(discussionKinds),
-  subject,
+  /** Left out on an issue, where the first line of the message will do (B150). */
+  subject: subject.optional(),
   body: visible(discussionLimits.body),
   to: addressee.nullable(),
   audience,
 };
+/** Why a topic was refused that says too little of itself. */
+export const startText =
+  "A topic that isn't on an issue needs kind, subject, body, to and audience. On an issue, item and body will do.";
+/**
+ * How one is started. With `item` it is about that one issue and stands there, so it needs nothing
+ * else but what it says (B150, ADR 0079). An agent can name the issue by its key.
+ */
+export const starting = <T extends z.ZodType<string>>(item: T) =>
+  z
+    .strictObject({
+      type: open.type,
+      item: item.optional(),
+      kind: open.kind.optional(),
+      subject: open.subject,
+      body: open.body,
+      to: open.to.optional(),
+      audience: open.audience.optional(),
+    })
+    .refine((a) => a.item || (a.kind && a.subject && a.to !== undefined && a.audience), startText);
 export const reply = {
   type: z.literal("reply"),
   body: visible(discussionLimits.body),
@@ -78,6 +98,8 @@ export const reopen = {
 };
 /** An item keeps its ID as it is. */
 export const link = { type: z.literal("link"), item: z.uuid() };
+/** Puts the whole topic on an issue, or with null among those about the whole project (B150). */
+export const move = { type: z.literal("move"), item: z.uuid().nullable() };
 /** Lets another project read and answer this one discussion (PH-14, ADR 0060). */
 export const share = {
   type: z.literal("share"),
@@ -94,7 +116,6 @@ export const watching = z.enum(["follow", "mute"]);
 export const replying = { ...reply, to: id.nullable(), audience: known };
 /** What the owner and agents can both do, apart from naming work (PH-13) and replying. */
 export const otherWrites = [
-  z.strictObject(open),
   z.strictObject(acknowledge),
   /** `seen` is the discussion's revision the writer read, so no resolution misses a reply. */
   z.strictObject({ ...resolve, seen: z.int().positive() }),
@@ -103,6 +124,3 @@ export const otherWrites = [
   z.strictObject({ ...share, seen: z.int().positive() }),
   z.strictObject(unshare),
 ] as const;
-const [opening, ...rest] = otherWrites;
-/** In the order agents have always had them, so their tools are the same. */
-export const discussionWrites = [opening, z.strictObject(replying), ...rest] as const;

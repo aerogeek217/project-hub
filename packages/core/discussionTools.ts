@@ -506,6 +506,8 @@ export function changedDiscussions(
         case "link":
         case "followUp":
           return { item: itemKey(p, e.item) };
+        case "move":
+          return { on: e.item && itemKey(p, e.item) };
         case "share":
         case "unshare": {
           const s = d.shares.find((x) => x.id === (e.type === "share" ? e.id : e.share));

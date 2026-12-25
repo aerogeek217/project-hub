@@ -479,7 +479,7 @@ test("a v28 catalog upgrades after a backup, and assignments survive a restart (
     const store = await openCatalog(path);
     expect(store.get(a.p)).toEqual(before);
     store.close();
-    expect(version(path)).toBe(40);
+    expect(version(path)).toBe(41);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));

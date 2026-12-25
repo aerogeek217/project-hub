@@ -104,7 +104,7 @@ let fresh: Project[] | undefined;
 function sortDemo(data: BrowserData): BrowserData {
   const linked = new Set(
     data.discussions.flatMap(({ entries }) =>
-      entries.flatMap((e) => ("item" in e ? [e.item] : [])),
+      entries.flatMap((e) => ("item" in e && e.item ? [e.item] : [])),
     ),
   );
   const now = new Date();

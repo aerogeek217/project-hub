@@ -4,6 +4,7 @@ import {
   discussionLimits,
   link,
   madeId,
+  move,
   open,
   otherWrites,
   reopen,
@@ -11,6 +12,7 @@ import {
   replying,
   resolve,
   share,
+  starting,
   unshare,
   watching,
 } from "./discussionActions";
@@ -26,7 +28,12 @@ import { workFields } from "./work";
  * text follows the inert rule of requests: it hides nothing from its reader.
  */
 
-export { type DiscussionKind, discussionKinds, discussionLimits } from "./discussionActions";
+export {
+  type DiscussionKind,
+  discussionKinds,
+  discussionLimits,
+  startText,
+} from "./discussionActions";
 
 const id = z.uuid();
 /** A project that the discussion is shared with. Left out for the discussion's own. */
@@ -57,8 +64,10 @@ export const discussionAction = z.discriminatedUnion("type", [
    * something else (B141). Agents say it with `answer`, and their tools have no `seen`.
    */
   z.strictObject({ ...replying, seen: z.int().positive().optional() }),
+  starting(z.uuid()),
   ...otherWrites,
   z.strictObject(link),
+  z.strictObject(move),
   /** Records the one item made by the same request, whose ID that item takes. */
   z.strictObject({ type: z.literal("followUp") }),
 ]);
@@ -70,7 +79,8 @@ const written = {
   by: voice,
 };
 export const discussionEntry = z.discriminatedUnion("type", [
-  z.strictObject({ ...written, ...open }),
+  /** `item` is the issue it was started on. */
+  z.strictObject({ ...written, ...open, item: id.optional() }),
   z.strictObject({ ...written, ...reply, to: id }),
   z.strictObject({ ...written, ...acknowledge }),
   z.strictObject({ ...written, ...resolve }),
@@ -83,6 +93,7 @@ export const discussionEntry = z.discriminatedUnion("type", [
     item: id,
     project: guest.optional(),
   }),
+  z.strictObject({ ...written, ...move }),
   z.strictObject({ ...written, ...share }),
   z.strictObject({ ...written, ...unshare }),
 ]);
@@ -191,6 +202,8 @@ export const discussionResult = z.discriminatedUnion("ok", [
       "resolved",
       "full",
       "audience",
+      "decide",
+      "mover",
     ]),
     /** What is wrong with the owner's own text, in plain words. The window says the rest itself. */
     why: z.string().min(1).max(500).optional(),

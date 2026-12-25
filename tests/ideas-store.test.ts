@@ -476,7 +476,7 @@ for (const schema of [22, 34, 35])
     const upgraded = await openCatalog(path);
     const after = all(upgraded);
     upgraded.close();
-    expect(version(path)).toBe(40);
+    expect(version(path)).toBe(41);
     const at = after.flatMap((p) => p.history).find((e) => e.actor === "Migration")?.at as string;
     expect(after).toEqual(projects.map((p) => expected(p, ideas[p.id] ?? [], at)));
     // Row for row: only those entries are new, and only the projects' own revision has moved.

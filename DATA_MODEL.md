@@ -1,6 +1,6 @@
 # Data model
 
-The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 40. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
+The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 41. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
 
 | Read | For |
 |---|---|
@@ -80,7 +80,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 
 **A requirement** (B62) is a `requirement` entry with the whole record: the ID of the request that made it, title, statement, up to 20 numbered criteria, `for`, `capability`, the owner's `state` (proposed, accepted, deferred or dropped), an own ID in `ref`, and what it was made `from`. `act` is write, propose, settle, verify or fail, and `same` marks a change of wording only. A proposed change waits in `pending` with only the parts that differ, why, by whom and at which revision. Its new criteria have no number yet, and `removes` has those taken out. `verify` and `fail` have a `check` with the requests they settled and the numbers `unmet`.
 
-**A discussion entry** has `id`, `revision`, `at`, `by` (the owner, or an agent's name, grant and session) and one of `start`, `reply`, `acknowledge`, `resolve`, `reopen`, `link`, `followUp`, `share` or `unshare`. A follow-up also writes its item into the project's history in the same transaction. The link is only in the discussion. `by.project` names a writer's project when it is another one, and a guest's entry keeps the discussion's own `projectId`, while its follow-up goes into the guest's history.
+**A discussion entry** has `id`, `revision`, `at`, `by` (the owner, or an agent's name, grant and session) and one of `start`, `reply`, `acknowledge`, `resolve`, `reopen`, `link`, `followUp`, `move`, `share` or `unshare`. A `start` can name the issue it is about in `item`, and then it may have no `subject`. A `move` has the `item` the topic stands on from then on, or null for none, and changes nothing else (B150, ADR 0079). A follow-up also writes its item into the project's history in the same transaction. The link is only in the discussion. `by.project` names a writer's project when it is another one, and a guest's entry keeps the discussion's own `projectId`, while its follow-up goes into the guest's history.
 
 **A planning entry** is an `idea`, `turn`, `promote`, `publish`, `move`, `drop` or `back`. New ones have `by`, the owner or an agent with name and session. Older ones have none, and nothing fills it in. A `move` has `into`, the project and the parked item the idea became, whose description and comments hold the whole conversation. All of that is one transaction (ADR 0064).
 
@@ -94,7 +94,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 - **Requirements.** Status, which work counts, who last put a link in play, and work that is all done without a check.
 - **Checks.** Whether a plan's yes still holds, when a spot check leaves the list, whether a returned review still waits, and whether a retest needs a fresh check.
 - **Time.** Whether a work session is over, an item's cutoff, what is overdue, how a claim ended, who held an item, the feed, alerts and the closing handoff.
-- **Discussions.** Whether one is open, and which outcome stands.
+- **Discussions.** Whether one is open, and which outcome stands. For talk on an issue also the subject it was started without, which is its first line, the issue it shows on when that was merged into another, and who has the issue and so hears of it (B150).
 
 ## Schema steps
 
@@ -118,6 +118,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | 38 | removed_project |
 | 39 | A project status that agents leave alone (B154, ADR 0078). No table change, and nothing is converted: without `resting`, Paused counts as one |
 | 40 | rules (B156, ADR 0080). Nothing is converted |
+| 41 | `item` in a discussion's `start`, and `move` (B150, ADR 0079). No table change, and nothing is converted |
 
 Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, and 36 adds a `triage` entry for each plain idea in Later. Those entries aren't in the feed and don't count as activity. B59 and B61 needed no step.
 

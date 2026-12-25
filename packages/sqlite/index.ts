@@ -440,10 +440,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 40)
+    if (typeof initial === "number" && initial >= 1 && initial < 41)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 40)
+    if (typeof initial !== "number" || initial < 13 || initial > 41)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -484,7 +484,8 @@ export async function openCatalog(
         v !== 37 &&
         v !== 38 &&
         v !== 39 &&
-        v !== 40
+        v !== 40 &&
+        v !== 41
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -558,7 +559,9 @@ export async function openCatalog(
       // Schema 40 adds the owner's rules for agents, with all versions and suggestions (B156, ADR
       // 0080). Nothing is converted. A v39 build would work without a word of them to any agent.
       if (typeof v === "number" && v < 40) db.exec(rulesTable);
-      if (v !== 40) db.exec("PRAGMA user_version=40");
+      // Schema 41: a topic on an issue, and moving one there or back (B150, ADR 0079), no table
+      // change. A v40 build can't read such an entry, and would fail on the whole list of topics.
+      if (v !== 41) db.exec("PRAGMA user_version=41");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -1014,9 +1017,10 @@ export async function openCatalog(
       },
       /**
        * Writes one entry, with a follow-up's item in the same transaction. A
-       * request sent again gives its first entry and writes nothing (PH-12).
+       * request sent again gives its first entry and writes nothing (PH-12). `full` is an
+       * agent's full access, with which it can move any topic (B150).
        */
-      discuss(input: unknown, client: string, by: Voice) {
+      discuss(input: unknown, client: string, by: Voice, full = false) {
         const cmd = discussionCommand.parse(input);
         const payload = JSON.stringify([client, cmd]);
         return transaction(db, () => {
@@ -1051,6 +1055,7 @@ export async function openCatalog(
             by,
             now: new Date(),
             guest: home !== cmd.projectId,
+            full,
             known: (id) => !!get(id),
             // New work closes nothing, so there is no draw to make (B63).
             judged: { standard: prefs.review, pick: false },

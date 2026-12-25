@@ -146,7 +146,8 @@ function discussionLines(
   const by = (v: Voice) => whoFrom(v, title);
   const d = readDiscussion(entries);
   const state = d.state === "none" ? "" : ` · ${d.state}`;
-  const lines = [`${d.kind} · ${d.subject}${state}`];
+  const on = d.about ? ` · on ${key(d.about)}` : "";
+  const lines = [`${d.kind} · ${d.subject}${state}${on}`];
   for (const m of d.messages) {
     const to = m.to === null ? "" : ` · to #${d.messages.find((x) => x.id === m.to)?.number}`;
     lines.push(`  #${m.number} · ${by(m.by)} · ${m.at}${to}${m.answer ? " · answer" : ""}`, m.body);
@@ -156,7 +157,13 @@ function discussionLines(
     lines.push(`  outcome · ${by(r.by)} · ${r.at}${ended}`, r.text, `why · ${r.rationale}`);
     if (r.ended?.reason) lines.push(`${r.ended.how} · ${r.ended.reason}`);
   }
+  for (const e of entries)
+    if (e.type === "move") {
+      const to = e.item ? `moved to ${key(e.item)}` : "moved back to the topics of the project";
+      lines.push(`  ${to} · ${by(e.by)} · ${e.at}`);
+    }
   for (const i of d.items) {
+    if (i.id === d.about && !i.project) continue;
     const of = i.project ? ` · of ${title(i.project) ?? "another project"}` : "";
     lines.push(`  ${i.created ? "follow-up" : "linked"} · ${key(i.id)}${of}`);
   }

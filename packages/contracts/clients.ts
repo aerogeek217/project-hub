@@ -1,6 +1,14 @@
 import { z } from "zod";
 import { me, type Told } from "./crew";
-import { discussionKinds, discussionWrites, madeId, watching } from "./discussionActions";
+import {
+  discussionKinds,
+  madeId,
+  move,
+  otherWrites,
+  replying,
+  starting,
+  watching,
+} from "./discussionActions";
 import { groomFields } from "./groom";
 import {
   concernList,
@@ -279,8 +287,12 @@ export const operations = {
   discuss: z.strictObject({
     discussion: madeId.optional(),
     action: z.discriminatedUnion("type", [
-      ...discussionWrites,
+      starting(ref),
+      z.strictObject(replying),
+      ...otherWrites,
       z.strictObject({ type: z.literal("link"), item: ref }),
+      /** The issue it stands on from now on, or null for none (B150). */
+      z.strictObject({ ...move, item: ref.nullable() }),
       /** The caller's name follows or mutes it. Nothing is written in it (PH-15). */
       z.strictObject({ type: z.literal("watch"), how: watching.nullable() }),
     ]),

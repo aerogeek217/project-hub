@@ -1,6 +1,11 @@
 import type { Project } from "../contracts";
 import { envelope, type Grant, noticeName, operations, release } from "../contracts/clients";
-import type { DiscussionCommand, DiscussionEntry, Voice } from "../contracts/discussions";
+import type {
+  DiscussionCommand,
+  DiscussionEntry,
+  DiscussionInput,
+  Voice,
+} from "../contracts/discussions";
 import { evaluationLimits, imageType } from "../contracts/evaluation";
 import { groomAction } from "../contracts/groom";
 import { defaults, type ProjectStatus } from "../contracts/preferences";
@@ -156,7 +161,13 @@ export interface Owner extends DiscussionShelf {
     client: string,
     agent: string,
   ): AlertAcknowledgement;
-  discuss?(command: DiscussionCommand, client: string, by: Voice): { entry: DiscussionEntry };
+  /** With `full` access an agent moves any topic to an issue or back (B150). */
+  discuss?(
+    command: DiscussionCommand,
+    client: string,
+    by: Voice,
+    full?: boolean,
+  ): { entry: DiscussionEntry };
 }
 export type Acknowledgement = { event: number; agent: string; at: string };
 export type AlertAcknowledgement = { id: string; event: string; agent: string; at: string };
@@ -1766,8 +1777,8 @@ export function dispatch(
         grant: grantOf(client),
         ...(session ? { session } : {}),
       };
-      const write =
-        action.type === "link"
+      const write: DiscussionInput =
+        "item" in action && action.item
           ? { ...action, item: resolveItem(db, projectId, action.item) }
           : action;
       try {
@@ -1775,6 +1786,7 @@ export function dispatch(
           { requestId, projectId, discussion, action: write },
           client,
           by,
+          !!grant.full,
         );
         const now = seat(projectId)(discussion ?? entry.id);
         if (!now) return fail("unavailable");

@@ -697,7 +697,7 @@ test("a v29 catalog upgrades after a backup, and what was dealt with is kept (PH
     expect(again.names()).toEqual([event]);
     again.deal(id, event);
     store.close();
-    expect(version(path)).toBe(40);
+    expect(version(path)).toBe(41);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
