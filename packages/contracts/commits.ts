@@ -20,6 +20,8 @@ export const commitLimits = {
 export const unsure = z.enum([
   /** The folder can't be reached, or isn't the one that was linked. */
   "away",
+  /** Hub's reader stopped before it had an answer. */
+  "failed",
   /** The folder keeps its history in a way that Hub can't read. */
   "format",
   /** Something in it can't be read or isn't what it should be. */
@@ -38,6 +40,16 @@ export const unsure = z.enum([
   "nameless",
   /** There is a remote, but nothing here says how its main branch stands. */
   "unfetched",
+  /** There is a remote, but nothing here says where it is. */
+  "unplaced",
+  /** Only a folder without a remote has it, and another folder of the project has one. */
+  "apart",
+  /** The files that the work changed are different in the main branch, in another way. */
+  "changed",
+  /** Nothing shows one place where the work left the main branch. */
+  "crossed",
+  /** It changes no file. */
+  "empty",
 ]);
 export type Unsure = z.infer<typeof unsure>;
 
@@ -49,12 +61,14 @@ const full = z.string().regex(/^[a-f0-9]{40}$/);
 export const standing = z.enum([
   /** The commit is in it. */
   "in",
-  /** It isn't, but one that came after the two parted has exactly the same files, as a squash makes. */
+  /** It isn't, but every file it changed once was in the branch just as it left them, as after a squash. */
   "same",
-  /** It isn't, and nothing went into the branch since the two parted, so nothing brought its changes. */
+  /** The same, and later all of them were back as they were before. */
+  "undone",
+  /** It isn't, and in the branch every file it changed still is as it was before. */
   "no",
-  /** It isn't, but the branch went on, so a squash or a rebase may have brought its changes. */
-  "moved",
+  /** The same holds for some of them. */
+  "part",
   /** There is no such branch. */
   "none",
   ...unsure.options,
@@ -90,7 +104,7 @@ export const commitFacts = z.strictObject({
 });
 export type CommitFacts = z.infer<typeof commitFacts>;
 
-const branch = z.string().min(1).max(200);
+const branch = z.string().min(1).max(1024);
 export const folderFacts = z.strictObject({
   /** The linked folder. */
   id: z.uuid(),
@@ -98,8 +112,13 @@ export const folderFacts = z.strictObject({
   why: unsure.optional(),
   /** The branch it was compared with. */
   main: branch.optional(),
-  /** What the remotes are called: all on GitHub, another one, or several. Missing without any. */
+  /**
+   * What the remotes are called: all on GitHub, another one, or several. One that is a folder on
+   * this computer isn't among them. Missing without any.
+   */
   remote: z.enum(["github", "one", "several"]).optional(),
+  /** It has none but one that is a folder. */
+  near: z.literal(true).optional(),
   /** When this computer last heard from the remote about its main branch, if that can be told. */
   heard: z.int().nonnegative().optional(),
   commits: commitFacts.array().max(commitLimits.issues),
@@ -118,26 +137,38 @@ export const commitsTask = z.strictObject({
 });
 export type CommitsTask = z.infer<typeof commitsTask>;
 
-/** What Hub can say of one issue's commit. packages/core/merged.ts puts it in words. */
+/** What Hub can say of one issue's commit. packages/core/mergedWords.ts puts it in words. */
 export const commitRow = z.strictObject({
   item: z.uuid(),
-  /** The start of its ID. */
+  /** The start of its ID, or all of what was written when that fits several. */
   commit: commitName,
-  /**
-   * The main branch: the commit isn't in it, is only in the one on this computer, or Hub can't tell.
-   * Missing when it is in.
-   */
-  main: z.enum(["no", "here", "unsure"]).optional(),
-  /** It may have come in as another commit, which Hub can't tell. */
-  maybe: z.literal(true).optional(),
-  /** The branch's name. */
-  branch: branch.optional(),
+  /** The main branch of the remote, and where that doesn't say, the one on this computer. */
+  main: z.enum([
+    /** The commit is in it, or every file it changed went in just as it left them. */
+    "in",
+    "same",
+    /** GitHub said that the pull request with this commit was merged into it. */
+    "pull",
+    /** The same two, but only in the main branch on this computer. */
+    "here",
+    "sameHere",
+    "no",
+    /** Only some of its files aren't in it. */
+    "part",
+    /** It went in and was taken out again. */
+    "undone",
+    "unsure",
+  ]),
+  /** Why Hub can't tell, or can't tell more than what is so on this computer. */
+  why: unsure.optional(),
+  /** The branch's name, when it can be shown. */
+  branch: z.string().min(1).max(60).optional(),
   /** No branch of a remote has it, or there is no remote at all. */
   away: z.enum(["remote", "alone", "unsure"]).optional(),
+  /** Only said while the commit isn't in the main branch. Later they belong to other work. */
   files: z.enum(["changed", "new", "both", "unlinked", "unsure"]).optional(),
-  /** Why Hub can't tell about the main branch. */
-  why: unsure.optional(),
   remote: folderFacts.shape.remote,
+  near: folderFacts.shape.near,
   heard: folderFacts.shape.heard,
 });
 export type CommitRow = z.infer<typeof commitRow>;
@@ -151,10 +182,14 @@ export const commitsRequest = z.strictObject({
 });
 export type CommitsRequest = z.infer<typeof commitsRequest>;
 export const commitsResult = z.strictObject({
-  /** Issues with something to say, those handed in last first. One where all is well has no row. */
+  /**
+   * For one issue what Hub knows of its commit. For a project the issues with something missing and
+   * then those where Hub can't tell, each with those handed in last first.
+   */
   rows: commitRow.array().max(commitLimits.issues),
-  /** How many issues name a commit that Hub looked for. */
+  /** How many of the finished issues name a commit that Hub looked for. */
   looked: z.int().nonnegative(),
+  finished: z.int().nonnegative(),
   /** How many older ones it left out, because there are too many. */
   more: z.int().nonnegative(),
   /** No Git folder is linked. */
@@ -163,6 +198,7 @@ export const commitsResult = z.strictObject({
   why: unsure.optional(),
   /** None of them has a remote. The list says it once, and the issue says it itself. */
   alone: z.literal(true).optional(),
+  near: folderFacts.shape.near,
   /** When Hub read the folders. */
   at: z.int().nonnegative().optional(),
   /** The remotes, and when this computer last heard from the one it heard from longest ago. */

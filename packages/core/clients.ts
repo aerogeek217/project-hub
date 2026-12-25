@@ -1058,7 +1058,7 @@ export function dispatch(
   pictures?: Pictures,
   reach: Reach = () => false,
   /** What the Git folders say of finished issues, when it was read for this (B164). */
-  commits?: CommitsResult,
+  commits?: CommitsResult | "failed",
 ) {
   const parsed = envelope.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
@@ -1532,9 +1532,13 @@ export function dispatch(
       const p = db.get(projectId);
       const asked = operations.list.parse(payload);
       if (!p) return fail("unavailable");
-      if (asked.unmerged && !commits)
-        return fail("unavailable", "This Hub can't look into Git folders.");
-      if (asked.unmerged && commits) {
+      if (asked.unmerged) {
+        if (!commits) return fail("unavailable", "This Hub can't look into Git folders.");
+        if (commits === "failed")
+          return fail(
+            "unavailable",
+            "Hub couldn't look into this project's Git folders just now. Ask again later.",
+          );
         const { revision, title } = p;
         return { ok: true, requestId, revision, title, ...unmerged(p, commits, asked.offset ?? 0) };
       }

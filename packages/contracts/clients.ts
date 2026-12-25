@@ -71,7 +71,7 @@ const images = z
 export const operations = {
   list: z.strictObject({
     offset: z.number().int().nonnegative().optional(),
-    /** Only finished issues whose commit isn't merged, pushed or all committed (B164). */
+    /** Only finished issues with work that isn't merged or pushed, or where Hub can't tell (B164). */
     unmerged: z.boolean().optional(),
   }),
   /** Without a topic it is the whole guide. A topic is one page of its own (B155). */
