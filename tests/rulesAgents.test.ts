@@ -238,7 +238,7 @@ test("the first reply of a session brings the rules whole, whatever it asks, and
         ["projects", {}],
         ["me", { model: "made-up" }],
         ["list", { projectId: h.radio }],
-        ["desktop", { method: "usage" }],
+        ["desktop", { method: "planning" }],
         ["schema", { method: "work" }],
       ] as const
     ).entries()) {

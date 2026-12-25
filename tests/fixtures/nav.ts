@@ -94,7 +94,6 @@ type DetailsPart =
   | "Finished work in Git"
   | "Program shortcuts"
   | "Design a cover"
-  | "Draft what it's for or what's next"
   | "For agents";
 /** A part of a project's Details, which starts closed. Opens it. */
 export async function openPart(page: Page, name: DetailsPart) {

@@ -70,7 +70,6 @@ export async function openHub(
         planning: async () => [],
         preferences: async () => prefs,
         checkLocations: async () => ({}),
-        usage: async () => 0,
         discover: async () => ({ kind: "watches", roots: [] }),
         inbox: async () => ({ state: { pending: [] } }),
         access: () => hub.hubAccess?.(),

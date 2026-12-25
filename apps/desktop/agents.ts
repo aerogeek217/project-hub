@@ -20,7 +20,6 @@ import {
 } from "../../packages/contracts/clients";
 import type { CommitsResult } from "../../packages/contracts/commits";
 import { discovery } from "../../packages/contracts/discovery";
-import { draftRequest } from "../../packages/contracts/inference";
 import { locationAction } from "../../packages/contracts/locations";
 import { moveCommand } from "../../packages/contracts/moves";
 import {
@@ -299,8 +298,6 @@ export const inputs = {
   cover,
   planning: empty,
   plan: planningCommand,
-  draft: draftRequest,
-  usage: empty,
   work: workCommand,
   discover: discovery,
   destinations: moveCommand,
@@ -311,7 +308,7 @@ export const inputs = {
 } satisfies Record<Method, z.ZodType>;
 
 /** Desktop methods that change nothing and spend nothing; answered while paused. */
-const desktopReads = new Set<Method>(["planning", "usage", "cover", "checkLocations"]);
+const desktopReads = new Set<Method>(["planning", "cover", "checkLocations"]);
 
 /**
  * How many calls of one access may be open for another one that can take minutes to be taken. The
@@ -979,7 +976,7 @@ export class Sessions {
       if (reason) return fail(reason, { ...(typeof why === "string" ? { why } : {}), ...hears });
       names(field(result, "project"));
       if (
-        !["planning", "usage", "cover", "checkLocations", "backup", "draft"].includes(method) &&
+        !["planning", "cover", "checkLocations", "backup"].includes(method) &&
         !(method === "preferences" && value === undefined)
       )
         this.changed(target ?? field(field(result, "project"), "id"));

@@ -15,7 +15,7 @@ Read this first part, then the sections your change concerns:
 | [Work sessions, time and the feed](#work-sessions-time-and-the-feed), [Discussions](#discussions) | What agents read and write to coordinate |
 | [Requests](#requests), [Requirements](#requirements) | Questions, checks, closing the owner's work, and what the product must do |
 | [Review settings](#review-settings) | Hands-on, Checkpoints and Delegated, plans, spot checks, [Triage](#triage) and [Ideas](#ideas) |
-| [Offline inference](#offline-inference), [Planning](#planning) | Drafts and the planning journal |
+| [Planning](#planning) | The planning journal |
 | [Discovery and repositories](#discovery-and-repositories), [Git without Git](#git-without-git), [Pull requests](#pull-requests), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, what Hub reads of a repository, GitHub, AI providers and keys |
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
 | [Harness sessions](#harness-sessions) | Sessions of Claude Code, Codex and Antigravity, answering Claude Code, and the context folder |
@@ -721,10 +721,6 @@ An idea is something the product could do, or a product that could be made. It i
 - **An agent with full access can still make a project itself** and write the same things in it. The history then has that agent's name on it.
 - **Parking a piece of work can make a requirement look finished,** when it was the last open piece. Only the owner can do that, and the sorting never touches work with a link.
 - **Hub can still take a plan for an idea when it sorts Later,** when the owner wrote down its words and nothing else ever happened to it, or when somebody wrote of it only by its title. **Accept** makes it planned work again, in Later where it was, or in the lane that the owner has chosen since. A lane that an agent chose doesn't count. An idea taken for a plan stays in Later, and **Make it an idea** in its panel puts that right.
-
-## Offline inference
-
-The planning and drafting adapters are simulations without credentials. They send nothing out, fetch no secret and spend nothing. The owner builds the context from a short list of sources, and what they don't select never reaches the provider's input. Saving a proposal can copy private text into the project's history and exports. Provider failures give fixed reasons. A test looks for a made-up secret in logs, stored data, backups, recovery and exports. Read ADR 0010 before you add live access.
 
 ## Planning
 

@@ -77,8 +77,6 @@ importers:
 
   packages/core: {}
 
-  packages/inference: {}
-
   packages/platform: {}
 
   packages/sqlite: {}

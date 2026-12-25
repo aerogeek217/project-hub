@@ -2,7 +2,6 @@ import { z } from "zod";
 import { type Access, type AccessState, session } from "./clients";
 import type { CommitsRequest, CommitsResult } from "./commits";
 import type { DiscussionRequest, DiscussionResult, WaitingFound } from "./discussions";
-import type { DraftRequest, DraftResult } from "./inference";
 import { launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
 import type { PlaceRequest, PlaceResult } from "./places";
@@ -281,8 +280,6 @@ export interface Portfolio {
   discover(input: Discovery): Promise<DiscoveryResult>;
   planning(): Promise<PlanningEntry[]>;
   plan(input: Command): Promise<PlanningResult>;
-  draft(input: DraftRequest): Promise<DraftResult>;
-  usage(): Promise<number>;
   access(input: Access): Promise<AccessState>;
   work(input: WorkCommand): Promise<WorkResult>;
   manageLocation(input: LocationAction): Promise<LocationResult>;

@@ -20,7 +20,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | Let agents take one issue after another | [Running work with agents](#running-work-with-agents) |
 | Link, move or find folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Move a folder](#move-a-project-folder), [Find projects](#find-projects-on-this-computer), [GitHub](#git-and-github) |
 | Change statuses, priorities and stages | [Settings](#settings) |
-| Use AI or drafts | [Optional AI](#optional-ai-for-housekeeping), [Draft what a project is for](#draft-what-a-project-is-for-or-whats-next) |
+| Use AI | [Optional AI](#optional-ai-for-housekeeping) |
 | Back up, restore, or fix something that went wrong | [Catalog and recovery](#catalog-and-recovery) |
 | Install a build, or work on Hub itself | [Desktop builds](#desktop-builds-and-releases), [Setup](#setup) |
 
@@ -593,10 +593,6 @@ Where you find projects, tick up to 25 matches and expand **Sort what you select
 **Suggest details** is in **New project** and **Edit project**. It needs **Suggest a project's details** and a saved key. Hub shows you everything first: the title, what you've written, the names of your categories and tags, and the start of the project's readme if it has one, also for a new project that starts from a folder. The suggestions stand beside the form. **Use this** puts one into its field, **Undo** takes it back, and nothing is saved until you save the project. If you choose another folder for a new project, suggestions about the first one go with it.
 
 Settings shows today's requests and an estimate of what they cost. The provider's bill is what counts, so set a limit there too. It is separate from any chat or coding subscription.
-
-## Draft what a project is for, or what's next
-
-In a project's Details, expand **Draft what it's for or what's next**. Tick up to four pieces of text it may use, read exactly what would be sent, and choose **Write a draft**. Nothing is really sent: both choices work offline, and the prices are made up, with a limit of 100 cents a day. The draft stays until you choose **Use draft** or **Discard draft**. Using it replaces only that one field.
 
 ## Catalog and recovery
 

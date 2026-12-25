@@ -149,6 +149,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 32 | `stage`, `epic`, `who`, `ready` and `short` in `list`, which leaves out finished work unless `stage` asks for it. An older connector can't ask, so it goes on getting all of it. An older app refuses all five as `invalid`, and the connector says so. The guide and the descriptions are half as long (ADR 0083) |
 | 33 | `search`. An older app refuses it as `invalid`, and the connector says so (ADR 0084) |
 | 34 | The owner can take an answer back (ADR 0082): `takenBack` in every reply about a project's work, the event `undo`, and `undoneBy` and `undid` in a project's history. An older connector gets all of these too |
+| 35 | Nothing new. `draft` and `usage` are gone from `desktop` (ADR 0085) |
 
 ## Tools
 
@@ -196,7 +197,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `schema` | method | The JSON schema of the method's input, or null for none |
 | `desktop` | method, input, jpeg for `save` | The result of a desktop command. One that changed a project gives only its ID, title, key and revision, and a `work` result the item as well |
 
-- **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `shortcut` and `backup`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
+- **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `work`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `shortcut` and `backup`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
 - **IDs of writes.** Give the latest revision and a new UUID inside `input` where the command asks for them. The outer `requestId` only names the call, and doesn't make it safe to repeat.
 - **`preferences`** has the owner's lists from Settings. An agent can add categories and tags to the end of theirs. Any other change is the owner's, and is `forbidden` with a `why`.
 - **`save` replaces all fields,** so read the project first and send them all.

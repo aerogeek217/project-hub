@@ -359,7 +359,7 @@ Projects (B134) shows where each project is heading and what waits there. It has
 - **Requirements,** each epic with its own, as below.
 - **Work sessions** says when the latest ended and counts its work by outcome. **Show summary** opens what came of it in place (ADR 0057). Sessions with no open issue are listed there as well. For one with work of its own, what waits for the owner, what is on hold and what the agent finished are listed without asking, and what is left is counted besides those (ADR 0068).
 - **Finished work in Git** (B164) lists the issues in Review and Done with something missing, those handed in last first, each with its number, title, stage and a sentence that says what to do. Below them, one closed fold holds those where Hub can't tell, with each reason once above its issues, first those of which Hub found nothing in the main branch as delivered, and last what only the original project lacks. A line at the top says how many of the finished issues Hub looked at, that the others name none clearly, when it looked, and how old what it knows of the remote is, with **Refresh**. Hub reads the folders each time it is opened. What changes while the owner reads waits for **Show new changes**. It isn't there while no Git folder is linked or no finished issue names a commit.
-- **Folders and repositories, Git and GitHub, Program shortcuts, Design a cover,** and the simulated drafts. While one of them is open, what agents write waits until it closes.
+- **Folders and repositories, Git and GitHub, Program shortcuts** and **Design a cover.** While one of them is open, what agents write waits until it closes.
 - **For agents** says in a sentence what it's for. **Copy the guide** copies the project's key and what a connected agent gets from Hub about working on issues, and the way to Agent access is beside it. The text shows only if copying fails. **Rules for agents here** leads to the project's rules on [How agents work](#how-agents-work). What they come to is in the guide.
 - **Remove from Hub…** stands last, under every fold, with a line that says that nothing is erased.
 
@@ -428,7 +428,6 @@ Projects (B134) shows where each project is heading and what waits there. It has
 
 **History** has the changes of a project with the newest first. It says in words who changed what and when, how much the owner set, and what a plan and its answer were. Of the facts it names those that changed, now and before. Names and titles in it keep their own direction and stay inside their quotation marks.
 
-- **Draft what it's for or what's next,** in Details, starts with nothing selected, previews exactly the approved excerpts and shows simulated prices and a cited proposal. A draft stays until the owner uses or discards it, whatever else is saved. Discarding changes nothing, and using it saves only that field, by the rule of Edit project.
 
 ## Messages
 

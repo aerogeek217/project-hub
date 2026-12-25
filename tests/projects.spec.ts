@@ -658,7 +658,6 @@ test("Details has what is known of a project and isn't work, folded, and Back le
     "Git and GitHub",
     "Program shortcuts",
     "Design a cover",
-    /^Draft what it's for/,
     "For agents",
   ]);
   await projectLink(page, "History");

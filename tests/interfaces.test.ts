@@ -74,7 +74,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
       const sessions = new Sessions(
         db,
         (_ctx, method, input) => {
-          if (method === "usage") return 0;
+          if (method === "planning") return [];
           if (method === "save") return { ok: true, project: db.save(input) };
           throw Error("unexpected");
         },
@@ -169,16 +169,16 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
             },
           }),
         ).toMatchObject({ ok: true, result: { project: { title: "Created via " + mode } } });
-        expect(await run(write.secret, "desktop", { method: "usage" })).toMatchObject({
+        expect(await run(write.secret, "desktop", { method: "planning" })).toMatchObject({
           reason: "forbidden",
         });
         expect(await run(full.secret, "list", { projectId: p.id })).toMatchObject({
           ok: true,
           title: mode,
         });
-        expect(await run(full.secret, "desktop", { method: "usage" })).toMatchObject({
+        expect(await run(full.secret, "desktop", { method: "planning" })).toMatchObject({
           ok: true,
-          result: 0,
+          result: [],
         });
         expect(await run(full.secret, "schema", { method: "work" })).toMatchObject({
           ok: true,

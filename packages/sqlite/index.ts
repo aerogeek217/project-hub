@@ -33,7 +33,6 @@ import type { There } from "../core/trail";
 import { lostPriority, undoable, undoWords } from "../core/undo";
 import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
-import { budget, ledgerSchema } from "./ledger";
 import { readKept, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
 import { rulesShelf, rulesTable } from "./rules";
@@ -245,7 +244,15 @@ function migrate(db: DatabaseSync, version: number) {
  rootDevice TEXT NOT NULL,device TEXT NOT NULL,fileId TEXT NOT NULL,
  UNIQUE(projectId,platform,device,fileId),UNIQUE(projectId,platform,path),UNIQUE(projectId,position)
  ) STRICT; PRAGMA user_version=4;`);
-  if (version < 7) db.exec(ledgerSchema);
+  // What the old drafting used of its made-up money. Nothing writes it any more (B170).
+  if (version < 7)
+    db.exec(`CREATE TABLE inference_usage(
+ id TEXT PRIMARY KEY,day TEXT NOT NULL,task TEXT NOT NULL,model TEXT NOT NULL,
+ maximum INTEGER NOT NULL CHECK(maximum>0),actual INTEGER CHECK(actual>=0 AND actual<=maximum),
+ status TEXT NOT NULL CHECK(status IN ('reserved','completed','interrupted'))
+ ) STRICT;
+ CREATE INDEX usage_day ON inference_usage(day);
+ PRAGMA user_version=7;`);
   if (version < 8)
     db.exec(`CREATE TABLE planning(
  position INTEGER PRIMARY KEY,requestId TEXT NOT NULL UNIQUE,record TEXT NOT NULL,
@@ -920,7 +927,6 @@ export async function openCatalog(
           return next;
         });
       },
-      ledger: budget(db),
       /**
        * `check` refuses a new request by throwing; a replayed one skips it (B59).
        * `images` are those Hub read for this write (B61), or wrote for it (B64). A command

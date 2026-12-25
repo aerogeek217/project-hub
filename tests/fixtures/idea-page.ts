@@ -72,7 +72,6 @@ export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height
         plan: (cmd: unknown) => hub.hubPlan?.(cmd),
         preferences: (input?: unknown) => hub.hubSettings?.(input),
         checkLocations: async () => ({}),
-        usage: async () => 0,
         discover: async () => ({ kind: "watches", roots: [] }),
         inbox: async () => ({ state: { pending: [] } }),
         access: async (cmd: { change?: Change }) => {

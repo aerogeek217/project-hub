@@ -397,8 +397,6 @@ const method = z.enum([
   "cover",
   "planning",
   "plan",
-  "draft",
-  "usage",
   "work",
   "discover",
   "destinations",
@@ -409,8 +407,8 @@ const method = z.enum([
 ]);
 export type Method = z.infer<typeof method>;
 /**
- * The desktop methods that can take minutes: they wait for the owner, look through a disk, move a
- * folder or have a text drafted. A connection to Hub stays open for as long.
+ * The desktop methods that can take minutes: they wait for the owner, look through a disk or move
+ * a folder. A connection to Hub stays open for as long.
  */
 export const longMethods: ReadonlySet<unknown> = new Set<Method>([
   "discover",
@@ -418,7 +416,6 @@ export const longMethods: ReadonlySet<unknown> = new Set<Method>([
   "manageLocation",
   "shortcut",
   "backup",
-  "draft",
 ]);
 /** What an agent hears when too many of its requests are open for another one to be taken. */
 export const manyWait =
@@ -462,7 +459,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 34;
+export const toolsLevel = 35;
 /** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
 export const stageLevel = 32;
 const runnerMark = "+runner";

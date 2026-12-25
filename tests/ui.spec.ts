@@ -631,51 +631,6 @@ test("dependency controls and inert attachments in a narrow window", async ({ pa
   await expect(projects(page)).toBeVisible();
 });
 
-test("offline context is opt-in and rejecting a cited draft preserves the brief", async ({
-  page,
-  context,
-}) => {
-  await page.goto("/");
-  await openProject(page, "Pocket Synth");
-  await context.setOffline(true);
-  const dialog = view(page);
-  const click = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
-  await projectLink(page, "Docs");
-  await click("New document");
-  await dialog.getByLabel("Title").fill("Private decision");
-  await dialog.getByLabel("Text").fill("Do not share this");
-  await click("Save");
-  await projectLink(page, "Details");
-  await openPart(page, "Draft what it's for or what's next");
-  const help = dialog.getByRole("button", { name: "How drafting works" });
-  await help.focus();
-  await expect(dialog.getByRole("tooltip")).toContainText("Hub only uses the notes you tick");
-  await help.press("Escape");
-  await expect(dialog.getByRole("tooltip")).toHaveCount(0);
-  const brief = "Tune the oscillator and test the new filter circuit.";
-  await dialog.getByLabel("Include What it's for").check();
-  await dialog.getByRole("combobox", { name: "How", exact: true }).selectOption("anthropic-sim");
-  await expect(dialog.locator(".context-preview")).not.toContainText("Do not share this");
-  await expect(dialog.locator(".context-preview")).toContainText(brief);
-  await click("Write a draft");
-  await expect(dialog.getByRole("textbox", { name: "Draft", exact: true })).toHaveValue(
-    /\[Brief v2\]/,
-  );
-  await click("Discard draft");
-  await expect(dialog.getByText(brief, { exact: true }).first()).toBeVisible();
-  await dialog.getByLabel("What to draft").selectOption("nextAction");
-  await expect(dialog.getByRole("combobox", { name: "How", exact: true })).toHaveValue("fake");
-  await click("Write a draft");
-  await click("Use draft");
-  await expect(dialog).toContainText("Follow up on Tune the oscillator");
-  await context.setOffline(false);
-  await page.reload();
-  await openProject(page, "Pocket Synth");
-  await expect(dialog).toContainText("Follow up on Tune the oscillator");
-  // Rejecting wrote nothing: the document and the saved next action are the only changes.
-  await projectLink(page, "History");
-  await expect(dialog.getByText("Change history (3)")).toBeVisible();
-});
 test("independent conversation, editable promotion and linked project survive reload", async ({
   page,
 }) => {
@@ -1603,7 +1558,6 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
         preferences: async () => prefs,
         checkLocations: async () => ({ [source.id]: "available" }),
         access: async () => null,
-        usage: async () => 0,
         discover: async () => ({ kind: "watches", roots: [] }),
         save: async (cmd: { fields: { status: string } }) => {
           project = { ...project, status: cmd.fields.status, revision: 2 };
@@ -2615,7 +2569,6 @@ test("the folders of all projects that show are checked, each once a minute, and
           planning: async () => [],
           preferences: async () => prefs,
           access: async () => null,
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           checkLocations: async (id: string) => {
             calls.push(id);
@@ -2706,7 +2659,6 @@ test("one change to several projects saves each with a revision check, and moves
           checkLocations: async (id: string) =>
             Object.fromEntries((store.get(id)?.locations ?? []).map((l) => [l.id, "available"])),
           access: async () => null,
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           destinations: async () => ({
             kind: "places",
@@ -2951,7 +2903,6 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
           preferences: async () => prefs,
           checkLocations: async () => ({}),
           access: async () => null,
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           inbox: async (req: { type: string; id?: string; comment?: string }) => {
             calls.push(req);
@@ -3469,7 +3420,6 @@ async function stubDesktop(
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           inbox: async () => ({ state: { pending } }),
           access: async (req: { type: string; paused?: boolean }) => {

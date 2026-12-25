@@ -56,7 +56,6 @@ async function open(page: Page, p: Project, said: CommitsResult | "fails", old =
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
-          usage: async () => 0,
           inbox: async () => ({ state: { pending: [] } }),
           access: async () => ({ grants: [], events: [], changes: 0 }),
           discover: async () => ({ kind: "watches", roots: [] }),

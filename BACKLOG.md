@@ -14,7 +14,7 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B05 · merged #4 | Linked locations | C02. ADR 0006 |
 | B06 · merged #5 | Launching | Taken out by B137. ADR 0067 |
 | B07 · merged #7 | Work, knowledge and the queue | W01–W05. ADR 0008 |
-| B08 · merged #9 | Work clients and inference | A01–A04. ADRs 0009, 0010 |
+| B08 · merged #9 | Work clients and inference | A01–A04. ADR 0009. The simulated drafts went with B170 |
 | B09 · merged #11 | Ideas and planning | I01–I02, P01. ADR 0011 |
 | B10 · merged #12 | Discovery | D01–D03. ADR 0012 |
 | B11 · merged #13 | Tools | Taken out by B137. ADR 0067 |
@@ -166,3 +166,4 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B167 · built | Drag the line beside a list | W21. The list on the Inbox, Agents, Messages and How agents work was always 380 pixels wide, and the issue panel 460. Now the owner drags the line between the two sides, also with the arrow keys, and a double-click gives the usual width back. One place counts for every list, and this computer remembers it. Both sides keep enough room |
 | B168 · built | A click outside closes a popup | W21. Menus did that already, but of the dialogs only the search and a picture did. Now all of them do. Settings, Edit project, Find projects and the reason for a hold ask first when something isn't saved, and Escape asks in Settings and Find projects too, where it lost that without a word |
 | B169 · built | Enter sends a message | W21, PH-12. Enter started a new line in every box, and only the button sent. Now Enter posts a message, as in any chat, and Shift+Enter starts a new line. A reason, a description and the words that go with an approval keep Enter for a new line |
+| B170 · built | The simulated drafts are gone | A01, A02, A03, A04. A project's Details offered to draft what it's for, but no AI wrote it, and the prices were made up. **Suggest details** does this for real now (B146). The owner's decision. The little it stored stays in the catalog and in backups. Agents lose `draft` and `usage`, at tools level 35. No schema change. ADR 0085 |

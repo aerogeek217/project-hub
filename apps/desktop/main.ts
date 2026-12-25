@@ -40,7 +40,6 @@ import { foldersFacts } from "../../packages/contracts/commits";
 import { report } from "../../packages/contracts/discovery";
 import { docsIndex } from "../../packages/contracts/docs";
 import { inboxRequest } from "../../packages/contracts/inbox";
-import { draftRequest } from "../../packages/contracts/inference";
 import { moveCommand } from "../../packages/contracts/moves";
 import type { PlanningResult } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
@@ -49,7 +48,6 @@ import { connectSetup } from "../../packages/core/connect";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { linkSessions } from "../../packages/core/harness";
 import { Gate } from "../../packages/core/inbox";
-import { generate } from "../../packages/core/inference";
 import { linkPort } from "../../packages/core/issueLink";
 import { itemKeys } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
@@ -57,7 +55,6 @@ import { requirements } from "../../packages/core/requirements";
 import { listSince } from "../../packages/core/since";
 import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
-import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
 import { listenForLinks } from "../../packages/platform/links";
 import { claudeEntry, localFolders, localReader } from "../../packages/platform/localSessions";
@@ -156,7 +153,6 @@ app
       () => there(),
     );
     if (!smoke) {
-      store.ledger.recover();
       const schedule = () =>
         dailyBackup(path).catch(() =>
           dialog.showErrorBox(
@@ -191,6 +187,9 @@ app
         nodeIntegration: false,
       },
     });
+    // Each part of Hub below tidies up once when the window closes. They are more than the ten
+    // listeners that Node takes for a leak.
+    win.setMaxListeners(20);
     // The page hears that something was saved, and then reads what (B141, W21).
     news = newsTo(win.webContents);
     store.onSaved(() => news());
@@ -712,23 +711,6 @@ app
       if (args.length !== 1) return { ok: false, reason: "invalid" };
       return planReply(event, store, args[0]);
     });
-    register("usage", (event, ...args) => {
-      event.authorize();
-      if (args.length) throw Error("Invalid request");
-      return store.ledger.used();
-    });
-    register("draft", async (event, ...args) => {
-      event.authorize();
-      const req = draftRequest.safeParse(args[0]);
-      if (args.length !== 1 || !req.success) return { ok: false, reason: "invalid" };
-      try {
-        const project = store.get(req.data.projectId);
-        if (!project) return { ok: false, reason: "conflict" };
-        return await generate(project, req.data, store.ledger, adapters);
-      } catch {
-        return { ok: false, reason: "storage" };
-      }
-    });
     register("work", async (event, ...args): Promise<WorkResult> => {
       event.authorize();
       const reply = workReply(store, event, ...args);
@@ -1026,12 +1008,11 @@ app
         if(harness.state!=="off"||harness.sessions.length||await window.portfolio.harness({type:"configure",enabled:true,port:4777}).then(()=>true,()=>false))return false
         const edited=await window.portfolio.save({...request,id:project.id,requestId:crypto.randomUUID(),expectedRevision:1,fields:{title:"Updated",brief:"Test context"}})
         const work=await window.portfolio.work({requestId:crypto.randomUUID(),expectedRevision:2,projectId:project.id,action:{type:"create",fields:{kind:"Issue",title:"Smoke issue"}}})
-        const draft=await window.portfolio.draft({task:"resume",model:"fake",sources:["brief"],projectId:project.id,expectedRevision:3})
         const idea=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:0,action:{type:"idea",title:"Idea",category:"General",prompt:"",text:"Plan"}})
         const skill=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:1,action:{type:"publish",kind:"Skill",content:{title:"Test",purpose:"Inspect",steps:[{gate:true,instruction:"Check",evidence:"Notes"}]}}})
         if((await window.portfolio.destinations({action:"move",path:"."})).reason!=="invalid")return false
         if((await window.portfolio.discover({action:"scan",root:"."})).reason!=="invalid")return false
-        return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
+        return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
       // The dictionary Hub brings along is read, so nothing is fetched for it (B90).

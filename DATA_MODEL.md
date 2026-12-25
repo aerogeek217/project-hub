@@ -23,7 +23,7 @@ The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at
 | rules | The owner's rules and documents for agents, only added: position, unique request ID and a record. A trigger refuses to change or delete a row (ADR 0080) |
 | definitions | One row with a revision: statuses, each with whether it counts as completed and whether agents leave its projects alone (`resting`), priorities, stages, kinds, lanes, categories and tags, and how much the owner checks by default with the agent that coordinates, if they named one (ADR 0018, 0021, 0078) |
 | operations | What Tools & runs left, as one record for each project. Nothing writes it any more, and only the export reads it (ADR 0067) |
-| inference_usage | UUID, UTC day, task, model, reserved maximum, simulated cents used and status. No prompt or response |
+| inference_usage | What the simulated drafts used of their made-up money: day, task, model, cents and status. Nothing reads or writes it any more, and it isn't in an export (ADR 0085) |
 | discussion | One row for each entry of a discussion, only added: `requestId` (primary key), `discussionId` with `revision` (unique), `projectId`, `record`, `command`, and `place`, its order over the whole catalog, which is never shown (ADR 0052, 0058). The index `discussion_share` finds what is shared with a project |
 | discussion_receipt, discussion_watch | When Hub first gave an entry to a reader, and who follows or mutes a discussion. `reader` is `owner`, `agent/` and a name in lower case, or for a guest `agent:`, its project's ID, `/` and the name (ADR 0059, 0060). A row of `session:` with a grant and session is what that session was given. Hub deletes those of a session that was given nothing for 30 days, and they aren't in an export (ADR 0079) |
 | acknowledgement | The feed events an agent has dealt with: `requestId`, `projectId`, `event` (a history revision), `agent`, `client`, `at`. One for each event and agent, and the first stands (ADR 0053). When the owner has taken back an answer that had settled the event, one from while that stood counts no more, and the agent's next replaces it (ADR 0082) |
@@ -104,7 +104,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | Schema | What it added |
 |---|---|
 | 2 to 4 | Categories and tags, covers, locations |
-| 5 to 7 | Launch entries, work records and documents, inference usage, the planning journal |
+| 5 to 7 | Launch entries, work records and documents, inference_usage, the planning journal |
 | 9 | `github` in history |
 | 10 to 12 | Operations, graphs and evaluations, teams |
 | 13, 14 | Definitions, completion flags in place of status mappings |

@@ -20,8 +20,6 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 | `portfolio.destinations(input)` | Lists destinations, adds one with the native picker, edits its name and status IDs, removes one, dismisses a recovery notice, or moves one folder by projectId, expectedRevision, locationId and destination ID. Takes no path and no approval. Returns places with free bytes or null, or the moved project with `cleanupPending` |
 | `portfolio.preferences(record?)` | Reads the definitions, or saves the complete record with the revision that was read. Refuses stale revisions, changes to the stage mappings of issues, unsafe removals, and a new name that Hub uses for something else (`newClash`). A retired status or priority needs an added entry with its ID, group, name and a live replacement (ADR 0018, 0078). `review` is the default level as `{ level }`, Checkpoints when left out |
 | `portfolio.planning()`, `portfolio.plan(input)` | The planning journal, and one entry in it (see below) |
-| `portfolio.draft(input)` | projectId, expectedRevision, `task` (`resume` or `nextAction`), `model` (`fake` or `anthropic-sim`) and 1 to 4 source IDs. Returns text and simulated usage, or `invalid`, `conflict`, `budget`, `interrupted` or `storage`. Saving it is a separate `save` |
-| `portfolio.usage()` | Simulated cents reserved or used today in UTC |
 | `portfolio.work(input)` | One action on a project's work (see below) |
 | `portfolio.shortcut(input)` | On Windows and macOS: lists, adds with the native picker, removes or opens one by its stored ID. Takes no path and no arguments |
 | `portfolio.discover(command)` | See Discovery |

@@ -69,7 +69,6 @@ export async function openInbox(
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           harness: async () => ({
             enabled: true,

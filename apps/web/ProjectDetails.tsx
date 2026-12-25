@@ -41,7 +41,6 @@ import { copyText } from "./copy";
 import { CoverDesigner, Repository } from "./Discovery";
 import { keep, keptAs } from "./DiscussionForm";
 import { DocsPage, docsBridge } from "./Docs";
-import { Draft } from "./Draft";
 import { Fold, FoldsOf } from "./Fold";
 import { SessionsPanel } from "./Harness";
 import { KeepsSize } from "./KeepsSize";
@@ -482,7 +481,6 @@ function Details({
             />
             {!demo && <Shortcuts project={project} />}
             {!demo && <CoverDesigner project={project} update={update} />}
-            <Draft project={project} update={update} />
           </div>
           <Fold name="For agents">
             <ForAgents guide={rulesFor(project)} access={agents} rules={rules} />
