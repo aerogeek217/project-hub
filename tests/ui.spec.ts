@@ -1256,6 +1256,8 @@ test("single cover review keeps tree edits and renamed classification colors", a
   await click("Add this project");
   await expect(d).toContainText("Orbit Planner is in Hub now.");
   await click("Close");
+  // Desk Lamp is still ticked, which closing would lose (B168).
+  await click("Close without adding");
   await page.getByRole("combobox", { name: "Status" }).selectOption({ label: "Completed" });
   await click("Filter");
   await page

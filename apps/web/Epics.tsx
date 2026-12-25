@@ -54,6 +54,7 @@ import {
 } from "../../packages/core/triagePage";
 import { Named } from "./Said";
 import { SureDialog } from "./SureDialog";
+import { showDialog } from "./showDialog";
 import { lineOf, type SavingDesk, useSaving } from "./useSaving";
 
 /** What the owner does with an epic, and with the issues in it from its page (W21, B152). */
@@ -304,7 +305,7 @@ function CloseEpic({
   const ready = !first.length && (!open.length || (!!choice && !cant.length));
   useEffect(() => {
     if (ref.current?.open) return;
-    ref.current?.showModal();
+    showDialog(ref.current);
     // The issues listed above it only lead away, and the choice is what this is for.
     ref.current?.querySelector("input")?.focus();
   }, []);

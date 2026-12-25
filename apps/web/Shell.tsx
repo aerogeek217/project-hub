@@ -35,6 +35,7 @@ import { isAgentTask } from "../../packages/core/tiers";
 import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { Config } from "./Settings";
+import { showDialog } from "./showDialog";
 import { useHeldRows } from "./useHeldRows";
 
 /** The pages that belong to a project's Details (B134). */
@@ -573,8 +574,7 @@ export function Palette({
   const [found, setFound] = useState<{ query: string; hits: DocHit[] }>();
   const [searching, setSearching] = useState(false);
   useEffect(() => {
-    ref.current?.setAttribute("closedby", "any");
-    ref.current?.showModal();
+    showDialog(ref.current);
   }, []);
   // After a pause, from three characters; an answer for an older query is dropped.
   const asked = query.trim();

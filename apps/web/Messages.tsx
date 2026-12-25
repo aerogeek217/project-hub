@@ -25,6 +25,7 @@ import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { demo, discuss } from "./catalog";
 import { refusalWords } from "./DiscussionForm";
+import { Divider } from "./Divider";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
 import { useHere } from "./Requirements";
 import { Said } from "./Said";
@@ -701,6 +702,7 @@ export function Messages(props: MessagesProps) {
       onPointerLeave={within.onPointerLeave}
     >
       {list || <h1 className="sr-only">Messages</h1>}
+      {list && !narrow && <Divider side="list" label="Width of the list" />}
       {showsPane && (
         <div className="ip-right" tabIndex={-1}>
           {pane()}

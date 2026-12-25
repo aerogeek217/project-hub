@@ -183,7 +183,10 @@ export function Collection({
   const excluded = rows.filter((r) => r.state === "Ignored").length;
   return (
     <>
-      <div className={reviewing ? "collection final-review" : "collection"}>
+      <div
+        className={reviewing ? "collection final-review" : "collection"}
+        data-unsaved={chosen.length > 0 || undefined}
+      >
         <div hidden={reviewing}>
           <ImportTree
             rows={rows}

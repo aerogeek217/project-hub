@@ -47,6 +47,7 @@ import { firstClick } from "./press";
 import { onlySpace } from "./Requests";
 import { Named, Said } from "./Said";
 import { SuggestTitle } from "./SuggestTitle";
+import { showDialog } from "./showDialog";
 
 /**
  * The form where the owner reports a bug or adds an idea (H37, B64). What is made of it, where it
@@ -212,7 +213,7 @@ export function ReportDialog({
   const { waitFor } = useAnswerDesk();
   const long = tooLong(kind, text, !project);
   useEffect(() => {
-    dialog.current?.showModal();
+    showDialog(dialog.current);
     start.current?.focus();
   }, []);
   // A button can go as it is pressed, such as the one that leaves the pictures out.

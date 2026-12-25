@@ -27,6 +27,8 @@ import { LevelSettings, unsavedLevels } from "./Levels";
 import { LinkSettings } from "./LinkSettings";
 import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
+import { SureDialog } from "./SureDialog";
+import { holdsUnsaved, showDialog } from "./showDialog";
 import { WatchSettings } from "./Watches";
 
 const renaming =
@@ -114,7 +116,7 @@ export function Settings({
   open: (target: SettingsTarget) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => ref.current?.showModal(), []);
+  useEffect(() => showDialog(ref.current), []);
   const config = useContext(Config);
   // As they were when Settings opened, which the changes made here start from.
   const [original] = useState(config);
@@ -124,6 +126,9 @@ export function Settings({
   const [chosen, setChosen] = useState<ReviewSetting>();
   const standard = had ?? { level: "checkpoints" as const };
   const unsaved = chosen !== undefined && !sameSetting(chosen, standard);
+  /** Where the owner was going when something else here isn't saved, which Hub asks about first. */
+  const [asks, ask] = useState<{ go: () => void }>();
+  const changed = () => p !== original || !!name.trim() || holdsUnsaved(ref.current);
   const levelsTab = useRef<HTMLButtonElement>(null);
   const [removing, remove] = useState("");
   const [panel, panelSet] = useState("definitions");
@@ -180,10 +185,13 @@ export function Settings({
     if (row) next.splice(i + by, 0, row);
     replace(next);
   }
-  /** Goes elsewhere, but not past a default the owner chose and hasn't saved (B63). */
+  /** Goes elsewhere, but not past what the owner chose or typed and hasn't saved (B63, B168). */
   function leave(go: () => void) {
     if (busy) return;
-    if (!unsaved) return go();
+    if (!unsaved) {
+      if (changed()) return ask({ go });
+      return go();
+    }
     panelSet("levels");
     say(unsavedLevels);
     // What was pressed may be gone with the page it was on.
@@ -238,15 +246,16 @@ export function Settings({
       className="wide work studio settings"
       ref={ref}
       aria-label="Settings"
-      onClose={close}
+      onClose={(e) => e.target === e.currentTarget && close()}
       onCancel={(e) => {
-        if (!unsaved && !busy) return;
+        if (e.target !== e.currentTarget || (!unsaved && !busy && !changed())) return;
         e.preventDefault();
         leave(close);
       }}
       onKeyDown={(e) => {
         // Before the browser hears it: pressed twice, it would close a dialog that asks to stay.
-        if (e.key !== "Escape" || e.defaultPrevented || (!unsaved && !busy)) return;
+        if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing || asks) return;
+        if (!unsaved && !busy && !changed()) return;
         e.preventDefault();
         leave(close);
       }}
@@ -604,6 +613,17 @@ export function Settings({
             Save settings
           </button>
         </footer>
+      )}
+      {asks && (
+        <SureDialog
+          text="Close this without saving what you changed?"
+          yes="Close without saving"
+          no="Keep editing"
+          answer={(sure) => {
+            ask(undefined);
+            if (sure) asks.go();
+          }}
+        />
       )}
     </dialog>
   );

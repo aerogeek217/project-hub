@@ -24,6 +24,7 @@ import {
   workflowRow,
 } from "../../packages/core/savedWorkflows";
 import { Slots } from "./AnswerForm";
+import { Divider } from "./Divider";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
 import { ConfirmOpen, confirmRow } from "./RuleConfirm";
 import {
@@ -531,6 +532,7 @@ function Page({
       {...rows.page}
     >
       {list || <h1 className="sr-only">{pageName}</h1>}
+      {list && !narrow && <Divider side="list" label="Width of the list" />}
       {showsPane && (
         <div className="ip-right" tabIndex={-1}>
           <Pane

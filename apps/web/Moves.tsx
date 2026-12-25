@@ -4,6 +4,7 @@ import { type MoveResult, moveResult, type Project } from "../../packages/contra
 import type { Listing, MoveCommand, MoveError, PlaceInfo } from "../../packages/contracts/moves";
 import { display } from "../../packages/contracts/preferences";
 import { Config } from "./Settings";
+import { showDialog } from "./showDialog";
 import "./moves.css";
 
 const messages: Record<MoveError, string> = {
@@ -257,7 +258,7 @@ export function MoveDialog({
         set({ ...result, places });
         from(first?.id ?? "");
       } else if (result.kind === "error") say(messages[result.reason]);
-      ref.current?.showModal();
+      showDialog(ref.current);
     });
     return () => {
       active = false;

@@ -22,7 +22,9 @@ import { useKept } from "./DiscussionForm";
 import { useFold } from "./Fold";
 import { PullSettings, useGitHub } from "./PullSettings";
 import { Config } from "./Settings";
+import { SureDialog } from "./SureDialog";
 import { saveFields } from "./saveFields";
+import { holdsUnsaved, showDialog } from "./showDialog";
 
 const messages = {
   disabled: "Switch this on first, in Settings under AI providers.",
@@ -108,13 +110,19 @@ export function DiscoveryView({
   }
   const [selected, setSelected] = useState<Candidate>();
   useEffect(() => {
-    ref.current?.showModal();
+    showDialog(ref.current);
     if (initialWatch.current) void scan("watched");
     return () => {
       void discover({ action: "discard" });
     };
   }, []);
 
+  const [asks, ask] = useState(false);
+  /** Closes it, and asks first while projects are ticked that aren't added yet (B168). */
+  function leave() {
+    if (holdsUnsaved(ref.current)) ask(true);
+    else close();
+  }
   async function scan(action: "scan" | "watched" = "scan") {
     setBusy(true);
     setSelected(undefined);
@@ -137,14 +145,25 @@ export function DiscoveryView({
       className="wide work studio discovery"
       ref={ref}
       aria-label="Find projects on this computer"
-      onClose={close}
+      onClose={(e) => e.target === e.currentTarget && close()}
       onCancel={(e) => {
-        if (busy) e.preventDefault();
+        if (e.target !== e.currentTarget || (!busy && !holdsUnsaved(ref.current))) return;
+        e.preventDefault();
+        if (!busy) leave();
+      }}
+      onKeyDown={(e) => {
+        // The browser closes a dialog for good when Escape is pressed again, whatever it was told.
+        if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing || asks) return;
+        if (!busy && !holdsUnsaved(ref.current)) return;
+        // A menu of the tree is open, and closes itself.
+        if (ref.current?.querySelector(":popover-open")) return;
+        e.preventDefault();
+        if (!busy) leave();
       }}
     >
       <div className="row studio-head">
         <h2>Find projects on this computer</h2>
-        <button type="button" disabled={busy} className="soft" aria-label="Close" onClick={close}>
+        <button type="button" disabled={busy} className="soft" aria-label="Close" onClick={leave}>
           <X size={18} />
         </button>
       </div>
@@ -231,6 +250,17 @@ export function DiscoveryView({
           </div>
         )}
       </fieldset>
+      {asks && (
+        <SureDialog
+          text="Close this without adding the projects you ticked?"
+          yes="Close without adding"
+          no="Go back"
+          answer={(sure) => {
+            ask(false);
+            if (sure) close();
+          }}
+        />
+      )}
     </dialog>
   );
 }

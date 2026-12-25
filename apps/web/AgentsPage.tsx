@@ -23,6 +23,7 @@ import { foldKeys, Overview } from "./AgentsOverview";
 import { useAgentWork } from "./agentWork";
 import type { AgentView } from "./ClientAccess";
 import { keptAs, useKept } from "./DiscussionForm";
+import { Divider } from "./Divider";
 import { KeepsSize } from "./KeepsSize";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
 import { Config } from "./Settings";
@@ -252,6 +253,7 @@ export function AgentsPage(props: AgentsPageProps) {
       onPointerLeave={within.onPointerLeave}
     >
       {list || <h1 className="sr-only">Agents</h1>}
+      {list && !narrow && <Divider side="list" label="Width of the list" />}
       {showsPane && (
         <div className="ip-right" tabIndex={-1}>
           <Pane

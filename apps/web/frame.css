@@ -100,3 +100,18 @@ main{padding:12px 12px 32px}
 /* A low window has no room for bars that stay. */
 @media(max-height:479px){.menu{position:relative;height:auto}.menu-end{margin-top:0}}
 @media(max-width:899px) and (max-height:479px){:root{--top:0px}.menu{height:56px}.topbar{position:relative;top:0}}
+
+/* The line between a list and what is open beside it, and the one before the issue panel (B167).
+   --list and --panel are what the owner chose, and the -now ones what there is room for. */
+:root{--list-usual:380px;--list-now:clamp(260px,var(--list,var(--list-usual)),max(260px,100vw - var(--menu) - 370px));--panel-now:clamp(360px,var(--panel,460px),max(360px,100vw - var(--menu) - 420px))}
+@media(max-width:1100px){:root{--list-usual:320px}}
+.divider{position:relative;z-index:3;width:9px;height:auto;margin:0;padding:0;border:0;background:none;cursor:col-resize;touch-action:none}
+.divider::after{content:"";position:absolute;inset:0 3px;background:#329681;opacity:0;transition:opacity .12s .08s}
+.divider:is(:hover,:focus-visible)::after,[data-dividing] .divider:active::after{opacity:1}
+.divider:focus-visible{outline:none}
+/* A little of it lies over the list, so that the list's own scroll bar stays in reach. */
+.divider[data-side=list]{grid-area:1/2/span 2;justify-self:start;margin-left:-4px}
+.divider[data-side=panel]{position:fixed;top:var(--top);right:calc(var(--panel-now) - 5px);bottom:0;z-index:10}
+[data-dividing],[data-dividing] *{cursor:col-resize!important;user-select:none}
+@media(max-width:899px){.divider{display:none}}
+@media(prefers-reduced-motion:reduce){.divider::after{transition:none}}
