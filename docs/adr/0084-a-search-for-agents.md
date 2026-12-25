@@ -16,6 +16,7 @@ Accepted for B162, with A04 and W12. Goes on from ADR 0083, which had left a sea
 **Decision, for who finds what.**
 
 - **A search goes through what the same grant can read with the other tools, and nothing else.** packages/core/grantReads.ts says in one place what that is, and `inspect`, `requests`, `requirements` and `feed` ask it too. Discussions come from the one function that every other tool uses for them. A test compares both ways, for seven kinds of access: every text the other tools give is found, and none that they don't.
+- **What the owner took back is left out** (ADR 0082): the answer, its note, and what it had made, such as a bug, for as long as nobody has gone on with that. A search goes by the log as it stands after the Undo, and keeps no text from one search to the next. What others wrote about such a thing in a discussion is still found.
 - **A grant that can only read finds titles, holds and discussions,** and hears that nothing else was looked at. It hears that every time, so it says nothing about a single text. It gets a date for discussions alone, since no other tool tells it when the rest was written, and the date of a requirement moves with a statement that it can't read.
 - **"Nothing found" has the same words whether something is hidden or not.**
 - **Every reply with results says that people and agents wrote them.** Hidden and control characters are taken out, and every text is one line.
@@ -24,7 +25,7 @@ Accepted for B162, with A04 and W12. Goes on from ADR 0083, which had left a sea
 
 **What keeps it short.** Agents are answered in the process that has Hub's window, which waits meanwhile. So a search takes 16 words at most, and one session may ask 30 times a minute, all on one grant 60 times. What a character is compared as is worked out once for each that there is, and not for every text, which had taken seconds in Cyrillic. Where the words stand in a text is gone through once, and not each place against every other.
 
-**What it costs to read.** The tool, its parameters and the sentences in the guide are 1,056 characters. The guide and the tools come to 53,616, under the 54,669 of ADR 0083.
+**What it costs to read.** The tool, its parameters and the sentences in the guide are 1,056 characters. The guide and the tools come to 53,872, under the 54,669 of ADR 0083.
 
 **What it doesn't look through,** though some access can read it elsewhere: a title or description from before an edit, the project's own page, what a work session was for, the files an issue has claimed, commits and their IDs, who did or wrote something, files and pictures that are attached or in linked folders, ideas that belong to no project, and the owner's rules with what was suggested for them. The owner's notes are only in it for full access, which reads them with `project`.
 

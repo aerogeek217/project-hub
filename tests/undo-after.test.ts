@@ -6,17 +6,19 @@ import { rememberedApps } from "../apps/desktop/remembered";
 import { workflowStore } from "../apps/desktop/workflow";
 import { failAction } from "../packages/core/answers";
 import { foundBugs } from "../packages/core/checks";
+import { finishedIssues, namedCommits } from "../packages/core/commitNames";
 import { noneWanted } from "../packages/core/detailsPage";
 import { readDiscussion } from "../packages/core/discussions";
 import { agentsWrote } from "../packages/core/issueTalk";
 import { narrowed } from "../packages/core/listing";
+import { unmerged } from "../packages/core/merged";
 import { openOn, type Request } from "../packages/core/requests";
 import { requirementRows } from "../packages/core/requirementPage";
 import { requirementList } from "../packages/core/requirementTools";
 import { undoWords } from "../packages/core/undo";
 import { wayBack } from "../packages/core/undoDesk";
 import { bench as needs } from "./fixtures/requirements";
-import { at, bench, type Reply, refusal, setClock, uuid } from "./timed";
+import { at, bench, iso, type Reply, refusal, setClock, uuid } from "./timed";
 
 /*
  * What goes on around an answer of the owner's and the undo of it (B166): what ends Undo, what an
@@ -75,6 +77,107 @@ test("a bug that an undone answer had filed doesn't end the Undo of an earlier o
   const found = narrowed(b.state.p, {}, here);
   expect("rows" in found && found.rows.map(({ item }) => item.id)).toEqual([id]);
 });
+
+test("a search finds nothing of an undone answer, and nothing that it had made", async () => {
+  const b = await finished();
+  const asked = b.issue("Pick a seal");
+  const { requestId: request } = b.ask(b.p, "Builder/one", "decide", {
+    ...{ id: asked, question: "Which seal?", why: "Both fit" },
+    ...{ options: [{ title: "Cork" }, { title: "Rubber" }], default: "Cork" },
+  });
+  const idea = b.write(b.p, {
+    ...{ type: "create", fields: { kind: "Issue", title: "Glow in the dark" } },
+    ...{ suggest: true, origin: "idea" },
+  });
+  const [check] = openOn(b.get(b.p), b.id) as [Request];
+  const bug = uuid();
+  const decision = { id: uuid() };
+  const answers: [action: object, words: string[], titles?: string[]][] = [
+    [{ type: "return", id: b.id, request: check.id, note: "It whistles" }, ["whistles"]],
+    // The bug has the owner's words in it.
+    [
+      failAction(check, "It gurgles at night", { id: bug, title: "Pump burps" }),
+      ["gurgles"],
+      ["burps"],
+    ],
+    [
+      {
+        ...{ type: "answer", id: asked, request, outcome: "answered", choice: 1, decision },
+        note: "Rubber survives frost",
+      },
+      ["frost"],
+    ],
+    [
+      {
+        ...{ type: "requirement", from: { type: "item", id: idea } },
+        fields: { title: "It shimmers", statement: "Glimmer all night" },
+      },
+      ["glimmer"],
+      ["shimmers"],
+    ],
+  ];
+  const find = (words: string, access: object = {}) =>
+    b.ask(b.p, "Lead/one", "search", { words }, access) as Reply;
+  const accesses = [{ write: false, full: false }, { full: false }, {}];
+  /** How many of three kinds of access find it: one that only reads, one that works, and full access. */
+  const finders = (words: string) => accesses.filter((one) => find(words, one).count > 0).length;
+  for (const [action, words, titles = []] of answers) {
+    expect([...words, ...titles].map(finders)).toEqual([
+      ...words.map(() => 0),
+      ...titles.map(() => 0),
+    ]);
+    b.write(b.p, action);
+    expect([...words, ...titles].map(finders)).toEqual([
+      ...words.map(() => 2),
+      ...titles.map(() => 3),
+    ]);
+    b.write(b.p, { type: "undo", event: b.get(b.p).revision });
+    for (const word of [...words, ...titles])
+      for (const access of accesses) {
+        const reply = find(word, access);
+        expect(reply, word).toMatchObject({ ok: true, count: 0 });
+        expect(JSON.stringify({ ...reply, takenBack: [] }).toLowerCase(), word).not.toContain(word);
+      }
+  }
+  // The question waits again, without the answer it had.
+  expect(find("seal").results).toContainEqual(
+    expect.objectContaining({ request, kind: "Question", status: "open" }),
+  );
+  // What somebody else wrote about the bug is theirs, and found by itself.
+  const body = "A burp like that comes from the valve";
+  const action = { type: "start", kind: "question", subject: "The valve", body, item: bug };
+  expect(b.ask(b.p, "Builder/one", "discuss", { action }).ok).toBe(true);
+  expect(find("burp").results).toMatchObject([{ kind: "Discussion" }]);
+});
+
+test.each(["close", "return"] as const)(
+  "after the Undo of a %s, what is said of its commit is what was said before",
+  async (type) => {
+    const b = await finished();
+    const commit = "1a2b3c4";
+    const id = b.issue("Tube");
+    b.ask(b.p, "Builder/one", "claim", { id });
+    at(4);
+    b.ask(b.p, "Builder/one", "review", { id, ...note, candidate: commit });
+    const said = () => {
+      const p = b.get(b.p);
+      const rows = [{ item: id, commit, main: "no" as const, waits: true as const }];
+      const listed = unmerged(p, { rows, looked: 1, finished: 1, more: 0 }, 0).items;
+      return { named: namedCommits(p), finished: finishedIssues(p).length, listed };
+    };
+    const before = said();
+    expect(before).toMatchObject({
+      named: [{ item: id, commit, began: Date.parse(iso(2)), waits: true }],
+      ...{ finished: 2, listed: [{ stage: "Review" }] },
+    });
+    at(10);
+    const event = give(b, id, type);
+    expect(said()).not.toEqual(before);
+    at(11);
+    b.write(b.p, { type: "undo", event });
+    expect(said()).toEqual(before);
+  },
+);
 
 test("a requirement that went with its answer is in no list and no count", () => {
   const b = needs();
