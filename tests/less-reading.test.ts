@@ -13,8 +13,12 @@ import { connected } from "./fixtures/toolTexts";
  * Made-up projects only.
  */
 
-/** Characters of the guide and of the whole reply to `tools/list`, so that they can't grow back unseen. */
-const ceiling = 94_700;
+/**
+ * Characters of the guide and of the whole reply to `tools/list`, so that they can't grow back
+ * unseen. It is half of what they were before (34,318 and 75,021). Who adds a sentence that agents
+ * need looks for one that they don't, and only raises this where a rule would be lost.
+ */
+const ceiling = 54_669;
 
 async function hub() {
   const profile = mkdtempSync(join(tmpdir(), "hub-reading-"));

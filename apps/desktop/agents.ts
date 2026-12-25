@@ -64,6 +64,7 @@ import { stageSaid, triageReply } from "../../packages/core/triageTools";
 import { thereMs } from "../../packages/core/waits";
 import { whoChecks } from "../../packages/core/whoChecks";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
+import { wrongInput } from "../../packages/core/wrongInput";
 import { listen } from "../../packages/platform/channel";
 import type { AgentRules } from "./agentRules";
 import type { CommitsSource } from "./commits";
@@ -313,6 +314,8 @@ const desktopReads = new Set<Method>(["planning", "usage", "cover", "checkLocati
  * channel holds 16 connections, and the rest stays free for reads and issues, whatever waits.
  */
 const longMost = 12;
+/** Said with what is wrong in the input of a desktop method. */
+const lookUp = "schema gives all that this method takes.";
 
 function field(value: unknown, key: string): unknown {
   return value && typeof value === "object" && Object.hasOwn(value, key)
@@ -665,7 +668,7 @@ export class Sessions {
     try {
       if (this.left(info)) this.close(info.id);
       authorize();
-      if (!parsed.success) return fail("invalid");
+      if (!parsed.success) return fail("invalid", { why: wrongInput(parsed.error, input) });
       const { session, client: _client, ...request } = parsed.data;
       const { operation, payload, requestId } = request;
       // Sessions on one grant hold their own claims; the grant still authorizes (ADR 0043).
@@ -692,7 +695,7 @@ export class Sessions {
           typeof projectId !== "string" ||
           (!projectId && operation !== "standard" && operation !== "queue" && operation !== "next")
         )
-          return fail("invalid");
+          return fail("invalid", { why: refusalWords.whichProject });
         if (this.paused && !reads.has(operation)) return fail("paused");
         project(projectId);
         const grant = {
@@ -784,13 +787,21 @@ export class Sessions {
         return ok ? { ok: true, requestId, ...said } : fail(reason, said);
       }
       if (info.scope) return fail("forbidden", { why: refusalWords.fullAccess });
+      const taken = tools[operation].safeParse(payload);
+      if (!taken.success) {
+        const takes = Object.keys(tools[operation].shape);
+        return fail("invalid", { why: wrongInput(taken.error, payload, takes) });
+      }
       if (operation === "run") {
         // It changes no project, so it is taken in a pause too: that a run stopped is news (B116).
         const report = tools.run.parse(payload);
         const p = this.db.get(report.projectId);
         if (!p || !this.workflow) return fail("unavailable");
         names(p);
-        if (report.item && !workspace(p).items.has(report.item)) return fail("invalid");
+        if (report.item && !workspace(p).items.has(report.item))
+          return fail("invalid", {
+            why: "There is no such item in this project. item takes its ID.",
+          });
         return this.workflow.report(report, info.name)
           ? { ok: true, requestId, paused: this.paused }
           : fail("forbidden", { why: "That run was reported by another agent." });
@@ -845,14 +856,15 @@ export class Sessions {
       }
       if (operation !== "desktop") return fail("forbidden", { why: refusalWords.fullAccess });
       const { method, input: value, jpeg } = tools.desktop.parse(payload);
-      if (jpeg !== undefined && method !== "save") return fail("invalid");
+      if (jpeg !== undefined && method !== "save")
+        return fail("invalid", { why: "Only save takes a jpeg." });
       // Images go through review and decide, where Hub reads and checks them (B61).
       if (method === "work" && namesImages(value))
         return fail("invalid", { why: refusalWords.imagesInWork });
       const { data, error } = inputs[method].safeParse(value);
       if (error) {
         const why = hiddenIn(error) ?? (method === "work" ? keyForId(value, error) : undefined);
-        return fail("invalid", why ? { why } : {});
+        return fail("invalid", { why: why ?? `${wrongInput(error, value)} ${lookUp}` });
       }
       const action = field(data, "action");
       const verb =

@@ -115,6 +115,7 @@ import {
   workspace,
 } from "./work";
 import { openPackage, openSession, projectSessions, sessionClock } from "./workSession";
+import { wrongInput } from "./wrongInput";
 export interface Owner extends DiscussionShelf {
   get(id: string): Project | undefined;
   /**
@@ -242,6 +243,7 @@ export const refusalWords = {
   readNeedsWrite:
     "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
   otherProject: "This grant is for another project.",
+  whichProject: "Say in projectId which project you mean. projects lists them with their IDs.",
   fullAccess: "This needs full access.",
   me: "Give me a model, in one line of up to 60 characters, and in coordinator the name of who coordinates you, if you know it.",
   sharing:
@@ -301,13 +303,15 @@ export function keyForId(input: unknown, error: { issues: { path: PropertyKey[] 
   }
   return undefined;
 }
-/** Why input of the wrong shape was refused, where the reason alone says too little (B60, B61, B62, B64). */
+/** Hub's own words for some input of the wrong shape (B60, B61, B62, B64). `wrongInput` has the rest. */
 function shapeWords(
   operation: string,
   error: { issues: { message: string; path: PropertyKey[] }[] },
 ) {
-  if (operation === "propose") return refusalWords.proposal;
   const field = (name: string) => error.issues.some((issue) => issue.path[0] === name);
+  // Every write takes it, so what follows would say nothing of it (B161).
+  if (field("expectedRevision")) return undefined;
+  if (operation === "propose") return refusalWords.proposal;
   if (field("images")) return refusalWords.imageList;
   if (field("requirements")) return refusalWords.requirementList;
   if (field("criteria")) return refusalWords.criteria;
@@ -1099,7 +1103,8 @@ export function dispatch(
   commits?: CommitsResult,
 ) {
   const parsed = envelope.safeParse(input);
-  if (!parsed.success) return { ok: false, reason: "invalid" };
+  if (!parsed.success)
+    return { ok: false, reason: "invalid", why: wrongInput(parsed.error, input) };
   const { requestId, operation, payload } = parsed.data;
   const fail = (reason: string, why = whyNot(reason)) => ({
     ok: false,
@@ -1110,7 +1115,11 @@ export function dispatch(
   const wrongPlace = misplaced(operation, payload);
   if (wrongPlace) return fail("invalid", wrongPlace);
   const params = operations[operation].safeParse(payload);
-  if (!params.success) return fail("invalid", shapeWords(operation, params.error));
+  if (!params.success) {
+    const { error } = params;
+    const takes = Object.keys(operations[operation].shape);
+    return fail("invalid", shapeWords(operation, error) ?? wrongInput(error, payload, takes));
+  }
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
   const reader = { ...creator, grant: grantOf(client), client };
