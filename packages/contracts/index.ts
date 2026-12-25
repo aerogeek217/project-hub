@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { type Access, type AccessState, session } from "./clients";
-import type { DiscussionRequest, DiscussionResult, DiscussionsWaiting } from "./discussions";
+import type { DiscussionRequest, DiscussionResult, WaitingFound } from "./discussions";
 import type { DraftRequest, DraftResult } from "./inference";
 import { launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
@@ -277,9 +277,10 @@ export interface Portfolio {
   discuss?(input: DiscussionRequest): Promise<DiscussionResult>;
   /**
    * What waits on the owner in discussions, across projects (PH-15); desktop only as well. `sure` is
-   * a project it has to have read, or else it fails (B150).
+   * a project it has to have read. It fails when that can't be read now, and says so when its
+   * messages never can be (B150).
    */
-  discussionsWaiting?(sure?: string): Promise<DiscussionsWaiting>;
+  discussionsWaiting?(sure?: string): Promise<WaitingFound>;
   /**
    * Pictures agents name on requests (ADR 0044, B61), and those the owner adds to
    * a bug (B64); desktop only, not a client method. Takes a project, a request or

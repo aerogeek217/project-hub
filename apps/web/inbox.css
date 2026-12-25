@@ -170,6 +170,8 @@ html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
 .answer+.answer,.answers [role=alert]+[role=status]>.answer:first-child{margin-top:8px}
 .answer{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:11px 14px;border-radius:11px;background:#17332d;color:white;font-size:14px;box-shadow:0 8px 26px #10252140}
 .answer span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+.answer[data-wide]{position:relative;column-gap:4px}
+.answer[data-wide]>span{flex-basis:100%;padding-right:26px}
 .answer b{display:block;font-weight:650}
 .answer button{font-weight:650;color:#bfe6d8;border-radius:6px;padding:4px 6px}
 .answer button:hover{color:white}
@@ -177,6 +179,7 @@ html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
 .answer .answer-undo{color:#17332d;background:white;padding:6px 14px;border-radius:8px}
 .answer .answer-undo:hover{background:#e2efe9;color:#17332d}
 .answer .answer-close{display:grid;padding:5px}
+.answer[data-wide]>.answer-close{position:absolute;top:8px;right:8px}
 .answers [role=alert]{color:inherit}
 .answer[data-state=refused]{background:white;color:#7a2a18;border:1px solid #d9a99c}
 .answer[data-state=refused] button{color:#14513f}

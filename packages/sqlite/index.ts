@@ -16,7 +16,7 @@ import type { Image } from "../contracts/requests";
 import { workCommand } from "../contracts/work";
 import { applyChange, by, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
-import { applyDiscussion } from "../core/discussions";
+import { applyDiscussion, Unreadable } from "../core/discussions";
 import { sortLater, texts } from "../core/ideas";
 import { keptOf, picturesOn } from "../core/images";
 import { waitsForOwner } from "../core/issueTalk";
@@ -388,12 +388,19 @@ const sharedIds =
   "SELECT discussionId FROM discussion WHERE json_extract(record,'$.type')='share' AND json_extract(record,'$.guest.project')=?1";
 const shareIndex =
   "CREATE INDEX IF NOT EXISTS discussion_share ON discussion(json_extract(record,'$.guest.project'),discussionId) WHERE json_extract(record,'$.type')='share'";
+function entryIn(record: string) {
+  try {
+    return discussionEntry.parse(JSON.parse(record));
+  } catch (e) {
+    throw new Unreadable(e);
+  }
+}
 /** Rows in the order of discussion and revision, as each discussion's entries. */
 function threads(rows: Record<string, unknown>[]) {
   const all = new Map<string, { home: string; entries: DiscussionEntry[] }>();
   for (const row of rows) {
     const id = String(row.discussionId);
-    const entry = discussionEntry.parse(JSON.parse(String(row.record)));
+    const entry = entryIn(String(row.record));
     const thread = all.get(id);
     if (thread) thread.entries.push(entry);
     else all.set(id, { home: String(row.projectId), entries: [entry] });

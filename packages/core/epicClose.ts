@@ -26,7 +26,7 @@ import { listed, quoted } from "./requests";
 import { requirementKey } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
-import { unreadWords, unsettled, unsettledSteps } from "./settle";
+import { type Look, type Unseen, unseenWords, unsettled, unsettledSteps } from "./settle";
 import { takenIn } from "./tiers";
 import { nameOf, titleShown } from "./triagePage";
 
@@ -115,7 +115,11 @@ export function cantLeave(
 export type Closed = { from: string; changed: Changed[] };
 const statusOf = (item: Item) => item.stageId ?? item.stage;
 type Prefs = Pick<Preferences, "stages" | "priorities" | "lanes">;
-type Context = ChangeContext & { prefs: Prefs };
+type Context = ChangeContext & {
+  prefs: Prefs;
+  /** Reads what waits in messages again, since a question there changes no project (B150). */
+  look?: () => Promise<Look>;
+};
 /** The status that stands for one of Hub's own, by the owner's word for it. */
 const stageOf = (stages: readonly Definition[], is: Item["stage"]) =>
   stages.find(({ id }) => id === is) ?? stages.find(({ semantic }) => semantic === is);
@@ -123,7 +127,8 @@ const titled = (item: Item) => quoted(item.title, titleShown);
 
 /**
  * Closes an epic, after what is still open in it went where the owner said. `seen` are the open ones
- * they were shown: with any other the epic stays open, and so it does when one of them can't go.
+ * they were shown: with any other the epic stays open, and so it does when one of them can't go. Hub
+ * looks for a question before any of them goes, and the write that closes it looks once more.
  */
 export async function closeEpic(
   sends: Sends,
@@ -133,8 +138,8 @@ export async function closeEpic(
   seen: readonly string[],
   context: Context,
   step?: (done: number) => void,
-): Promise<Made & { closed?: Closed; at?: string }> {
-  const { now, prefs, look } = context;
+): Promise<Made & { closed?: Closed; at?: string; held?: Unseen }> {
+  const { now, prefs, look, anyway } = context;
   const epic = epicAt(project, id);
   /** What waits in messages, as it was read last. */
   let talk = context.talk;
@@ -159,15 +164,18 @@ export async function closeEpic(
     const names = listed(added.slice(0, 3).map((item) => nameOf(p, item.id)));
     return `${names} ${added.length === 1 ? "is" : "are"} open in ${titled(epic)} by now, so that stays open. Have a look first.`;
   };
-  /** Read again before each write that closes something, since a question changes no project. */
-  const looked = async () => {
-    const read = look ? await look() : (talk ?? []);
-    if (read) talk = read;
-    return !!read;
-  };
-  if (!(await looked())) return no(project, unreadWords(titled(epic)));
+  /** Nobody could say whether a question waits, so nothing goes on. */
+  const unseen = (p: Project, held: Unseen) => ({
+    ...no(p, unseenWords(p, held, titled(epic), !!went?.changed.length)),
+    held,
+  });
+  const found = look ? await look() : undefined;
+  if (Array.isArray(found)) talk = found;
+  // What the window knows of counts as well when that failed.
   const before = wrong(project, false);
   if (before) return no(project, before);
+  if (typeof found === "string" && !(found === "unreadable" && anyway))
+    return unseen(project, found);
   const { open, stay } = closingOf(project, id, now, talk);
   const go = to?.to === "none" ? open.filter((item) => !stay.includes(item)) : open;
   let p = project;
@@ -178,7 +186,6 @@ export async function closeEpic(
     p = went.project;
     const [stop] = went.left;
     if (stop) return no(p, `${went.text} ${titled(epic)} stays open.`, stop.at ?? stop.id);
-    if (!(await looked())) return no(p, unreadWords(titled(epic)));
   }
   let from = statusOf(epic);
   let late: string | undefined;
@@ -192,10 +199,14 @@ export async function closeEpic(
       return { action: { type: "edit", id, fields } };
     },
     (now) => !!epicAt(now, id) && !wrong(now, true),
+    anyway,
   );
   p = sent.project;
   if (late) return no(p, late);
   if (!sent.ok) {
+    const { held } = sent;
+    if (held?.held === "asked") talk = held.talk;
+    else if (held) return unseen(p, held.held);
     const why = (sent.reason && refusalText(p, id, sent.reason, namesOf(prefs))) || sent.text;
     return no(p, wrong(p, true) ?? `${titled(epic)} stays open: ${why}`);
   }

@@ -1,4 +1,5 @@
 import type { Told } from "../../packages/contracts/crew";
+import type { DiscussionsWaiting, WaitingFound } from "../../packages/contracts/discussions";
 import type { WorkInput } from "../../packages/contracts/work";
 import { Conflict } from "../../packages/core";
 import { dispatch } from "../../packages/core/clients";
@@ -91,7 +92,10 @@ export async function hub() {
       const p = store.get(projectId);
       return p && workspace(p).items.get(item);
     },
-    waiting: (sure?: string) => waitingForOwner(store, store.discussedProjects(), sure),
+    waiting: ((sure?: string) => waitingForOwner(store, store.discussedProjects(), sure)) as {
+      (): DiscussionsWaiting;
+      (sure: string | undefined): WaitingFound;
+    },
     /** Who has access, and to which project if not to all. Hub hasn't heard from a silent one lately. */
     grants: [{ name: "Systems" }] as { name: string; projectId?: string; silent?: true }[],
     /** What agents said of themselves (B130). */

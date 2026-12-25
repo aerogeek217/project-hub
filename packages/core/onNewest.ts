@@ -7,7 +7,7 @@ import { fieldsOf } from "./control";
 import { agentWrote, lastOn } from "./newer";
 import { listed, quoted } from "./requests";
 import type { Sends } from "./sends";
-import { asksFirst } from "./settle";
+import { asksFirst, type Held } from "./settle";
 import { nameOf, readOfEntry } from "./triagePage";
 import { workspace } from "./work";
 
@@ -269,6 +269,8 @@ export type Wrote =
       why?: string | undefined;
       /** The fields the owner has to choose between, as they are now. */
       clash?: (IssueField | DocField)[];
+      /** It would finish work past a question, or past not knowing of one (B150). */
+      held?: Held;
     };
 /**
  * Writes what the owner did on what they read, on the newest state of it. `latest` is what the
@@ -282,12 +284,15 @@ export async function writeOn(
     action,
     opened,
     words,
+    anyway,
   }: {
     read: Project;
     latest: Project;
     action: WorkInput;
     opened?: IssueFields | DocFields | undefined;
     words: Preferences;
+    /** The owner goes on where the messages of the project can't be read. */
+    anyway?: boolean | undefined;
   },
 ): Promise<Wrote> {
   let why: { is: Exclude<OnNewest, { action: unknown }>; now: Project } | undefined;
@@ -332,6 +337,7 @@ export async function writeOn(
       return "action" in is ? is.action && { action: is.action } : { action };
     },
     (p) => "action" in on(p),
+    anyway,
   );
   return sent.ok ? sent : (refused() ?? sent);
 }

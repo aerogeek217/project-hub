@@ -9,8 +9,9 @@ import {
 } from "react";
 import type { Project } from "../../packages/contracts";
 import type { DiscussionsWaiting } from "../../packages/contracts/discussions";
-import type { Preferences } from "../../packages/contracts/preferences";
+import { display, type Preferences } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
+import { anywayWords } from "../../packages/core/answerNames";
 import {
   type Closed,
   cantLeave,
@@ -56,7 +57,7 @@ import {
 import { askedNow } from "./catalog";
 import { Named } from "./Said";
 import { SureDialog } from "./SureDialog";
-import { lineOf, type SavingDesk, useSaving } from "./useSaving";
+import { lineOf, onward, type SavingDesk, useSaving } from "./useSaving";
 import { InMessages } from "./Waiting";
 
 /** What the owner does with an epic, and with the issues in it from its page (W21, B152). */
@@ -105,12 +106,18 @@ export function useEpics({
   /** The same at once, for a second press before the page is drawn again. */
   const under = useRef(new Set<string>());
   const today = (p: Project) => project(p.id) ?? p;
-  const context = (p: Project) => ({
-    ...{ now: Date.now(), prefs, talk },
+  const context = (p: Project, anyway = false) => ({
+    ...{ now: Date.now(), prefs, talk, anyway },
     look: () => askedNow(p.id),
   });
 
-  async function send(was: Project, id: string, to: LeftTo | undefined, seen: readonly string[]) {
+  async function send(
+    was: Project,
+    id: string,
+    to: LeftTo | undefined,
+    seen: readonly string[],
+    anyway = false,
+  ) {
     const p = today(was);
     const line = lineOf(p, id);
     const title = facts(p).items.get(id)?.title ?? "";
@@ -123,7 +130,7 @@ export function useEpics({
         });
     };
     const made = await run(pictureId(p, id), { to: "done" }, () =>
-      closeEpic(sendsFor(p), p, id, to, seen, context(p), step),
+      closeEpic(sendsFor(p), p, id, to, seen, context(p, anyway), step),
     );
     if (!made) return;
     const undo =
@@ -135,6 +142,8 @@ export function useEpics({
       ...lineOf(made.project, id, made.at),
       text: made.text,
       ...(undo ? { undo: () => void undo() } : {}),
+      // Nobody could say whether a question waits in it (B150).
+      ...onward(made.held, anywayWords.epic, (anyway) => send(made.project, id, to, seen, anyway)),
     });
   }
   async function reopen(was: Project, id: string, lane?: string): Promise<boolean> {
@@ -198,7 +207,7 @@ export function useEpics({
     });
   }
 
-  async function change(was: Project, ids: readonly string[], to: Change) {
+  async function change(was: Project, ids: readonly string[], to: Change, anyway = false) {
     const p = today(was);
     const keys = ids.map((id) => pictureId(p, id));
     if (!ids.length || keys.some((key) => under.current.has(key))) return undefined;
@@ -216,7 +225,7 @@ export function useEpics({
     const step = (n: number) => {
       if (ids.length > 1) say({ ...line, text: `${n} of ${ids.length} saved…`, busy: true });
     };
-    const going = changeMany(sendsFor(p), p, ids, to, context(p), step);
+    const going = changeMany(sendsFor(p), p, ids, to, context(p, anyway), step);
     waitFor(going.then(({ ok }) => ok));
     let made: Many;
     try {
@@ -237,11 +246,15 @@ export function useEpics({
     // The way to what has to be settled first, which can be a step in one of them.
     const [stop] = made.left;
     const first = stop && lineOf(made.project, only, stop.at ?? stop.id).open;
+    const status = to.to === "status" ? display(prefs.stages, to.id) : "";
     say({
       ...line,
       ...(first ? { open: first } : {}),
       text: made.text,
       ...(undo ? { undo: () => void undo() } : {}),
+      ...onward(made.held, anywayWords.status(status), (anyway) =>
+        change(made.project, made.rest, to, anyway),
+      ),
     });
     return made;
   }

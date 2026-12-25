@@ -1,52 +1,129 @@
-import type { Project } from "../contracts";
-import type { DiscussionsWaiting } from "../contracts/discussions";
-import type { Item } from "../contracts/work";
+import type { Project, WorkResult } from "../contracts";
+import type { DiscussionsWaiting, WaitingFound } from "../contracts/discussions";
+import type { Item, WorkInput } from "../contracts/work";
 import { awaitingDecision, counted } from "./focus";
 import { claimed, holderOf, owner, personId } from "./issuePanel";
 import { levelFor, type Standard } from "./levels";
-import { goAhead, isPlan } from "./plans";
-import { isCheck, openOn } from "./requests";
+import { goAhead, isPlan, planChoice } from "./plans";
+import { isCheck, openOn, quoted, requests } from "./requests";
+import { requirements } from "./requirements";
 import { facts } from "./rollup";
 import { isAgentTask } from "./tiers";
 import { type TalkAsk, talkAsks } from "./topics";
 import { nameOf } from "./triagePage";
+import { workspace } from "./work";
 
 /*
  * What has to be settled before the owner's work is done or put away (W21, B152): what an agent
  * holds, and a check, a question or a plan that waits, on the work itself or on any step under it.
- * A question in the messages on an issue counts like one that was sent with choices (B150), so each
- * of these takes what waits for the owner in messages. The page of an epic, the board, the panel and
- * several at once all ask here. Pure.
+ * A question in the messages on an issue holds back what finishes the work, like one that was sent
+ * with choices, and nothing else (B150). The page of an epic, the board, the panel and several at
+ * once all ask here first, by what the window has. Whatever finishes work is then sent in one way,
+ * which looks once more. Pure.
  */
 
 /** What waits for the owner in messages. Without it there are none, as in the demo. */
 type Talk = DiscussionsWaiting;
-/** For whoever writes a change: that, as the window has it, and how to read it again. */
-export type Looks = {
-  talk?: Talk | undefined;
-  /**
-   * Read before a write, since a question in the messages changes no project (B150). Undefined when
-   * it can't be read.
-   */
-  look?: (() => Promise<Talk | undefined>) | undefined;
-};
-/**
- * Reads what waits in messages, once more if that fails. Undefined when it fails again, and then
- * nobody can say whether a question was asked, so nothing is approved or closed (ADR 0071).
- */
-export async function lookTwice(look: () => Promise<Talk>): Promise<Talk | undefined> {
+/** Why nobody can say what waits there: a look that failed, or messages Hub can never read. */
+export type Unseen = "unread" | "unreadable";
+/** What a look right before a write gives (ADR 0071). */
+export type Look = Talk | Unseen;
+/** Reads what waits in the messages of a project, once more if that fails. */
+export async function lookTwice(look: () => Promise<WaitingFound>): Promise<Look> {
   for (let left = 2; left > 0; left--) {
     try {
-      return await look();
+      const found = await look();
+      return "unreadable" in found ? "unreadable" : found;
     } catch {
       // Once more, and then the owner decides.
     }
   }
-  return undefined;
+  return "unread";
 }
-/** Why something stays open when that couldn't be read. */
-export const unreadWords = (name: string) =>
-  `Hub couldn't check whether an agent asked you something about ${name}, so nothing was changed. Try again.`;
+
+/** The writes that can finish work. A test goes through all others to see that they don't. */
+export type Finishing = Extract<
+  WorkInput,
+  { type: "edit" | "review" | "close" | "verify" | "answer" }
+>;
+/**
+ * The work that a write finishes or approves, with the steps that would be left behind in it. A
+ * question to the owner about any of it comes first, however they finish it.
+ */
+export function finishes(p: Project, action: WorkInput): string[] {
+  const { items } = workspace(p);
+  const on = (all: readonly string[]) => all.flatMap((id) => requests(p).get(id)?.on ?? []);
+  switch (action.type) {
+    case "edit": {
+      const item = items.get(action.id);
+      if (!item || item.stage === "Done" || action.fields.stage !== "Done") return [];
+      const steps = stepsOf(p, item).filter(({ stage }) => stage !== "Done");
+      return [item, ...steps].map(({ id }) => id);
+    }
+    case "review": {
+      // An agent's own step is done once it's handed in, and so can a bug be that a check found
+      // (B60, B63). All else goes to a check.
+      const item = items.get(action.id);
+      return item && (item.found || isAgentTask(p, item)) ? [item.id] : [];
+    }
+    case "close":
+      return [action.id, ...(action.closes ?? [])];
+    case "verify": {
+      const { back = [], closes = [] } = action;
+      const met = action.requirements.filter((one) => one.met);
+      const work = met.flatMap(({ id }) => requirements(p).get(id)?.work ?? []);
+      const returned = new Set(on(back));
+      const all = [...on(action.requests), ...work, ...closes];
+      return [...new Set(all)].filter((id) => !returned.has(id));
+    }
+    case "answer": {
+      const plan = requests(p).get(action.request);
+      return plan && isPlan(plan) && action.choice === planChoice.go ? [plan.on] : [];
+    }
+    default:
+      return [];
+  }
+}
+/** Why a write that finishes work wasn't sent. `talk` is what waited then, which is newer than what the window has. */
+export type Held =
+  { ok: false; held: "asked"; asks: TalkAsk; talk: Talk } | { ok: false; held: Unseen };
+/**
+ * The one way a write goes out (B150, ADR 0071). If it finishes work, Hub looks right before it for
+ * a question to the owner in the messages, which changes no project. With one, or when nobody can
+ * say, it isn't sent. `known` is what the window has, for when the look fails. With `anyway` the
+ * owner goes on where the messages can't be read at all.
+ */
+export async function afterLook(
+  p: Project,
+  action: WorkInput,
+  { look, known, anyway }: { look: () => Promise<Look>; known: () => Talk; anyway?: boolean },
+  write: () => Promise<WorkResult>,
+): Promise<WorkResult | Held> {
+  const work = finishes(p, action);
+  if (!work.length) return write();
+  const found = await look();
+  if (found === "unreadable") return anyway ? write() : { ok: false, held: found };
+  const talk = found === "unread" ? known() : found;
+  // What is asked about an agent's own step stands on the issue above it, and counts there.
+  const asks = talkAsks(p, work, talk).find(({ item }) => work.includes(item));
+  if (asks) return { ok: false, held: "asked", asks, talk };
+  return found === "unread" ? { ok: false, held: found } : write();
+}
+/** What is in the way where Hub can never read the messages of a project. */
+export const blindWords = (p: Project, name: string) =>
+  `Hub can't read the messages of ${quoted(p.title)}, so it can't tell whether somebody asked you something about ${name} first.`;
+/** Why nothing was changed when nobody could say whether a question waits. `more` is whether some was. */
+export function unseenWords(p: Project, unseen: Unseen, name: string, more = false) {
+  if (unseen === "unread")
+    return `Hub couldn't check whether an agent asked you something about ${name}, so nothing${more ? " more" : ""} was changed.`;
+  return `${blindWords(p, name)} Nothing${more ? " more" : ""} was changed.`;
+}
+/** The same for any of the reasons, about what a write was for. */
+export function heldWords(p: Project, action: WorkInput, held: Held) {
+  if (held.held === "asked")
+    return `${held.asks.who} asked you something about ${nameOf(p, held.asks.item)}, so nothing was changed. Answer that first.`;
+  return unseenWords(p, held.held, "id" in action && action.id ? nameOf(p, action.id) : "this");
+}
 
 /** Who works on it now, but for the owner. While they do, what it says is theirs. */
 export function heldBy(item: Item, now: number) {
@@ -71,8 +148,12 @@ export function asking(p: Project, item: Item, talk: Talk = []): Asks | undefine
   const open = openOn(p, item);
   if (open.some(isPlan)) return { why: "has a plan for you to read", is: "plan" };
   if (open.some(({ kind }) => kind === "decide")) return answer;
-  // What is asked about a step stands on the issue above it, and is told of there.
-  const asked = talkAsks(p, [item.id], talk).find((one) => one.item === item.id);
+  // What is asked about a step stands on the issue above it, and is told of there. What is done
+  // isn't finished by anything any more, so a question on it is in the way of nothing.
+  const asked =
+    item.stage === "Done"
+      ? undefined
+      : talkAsks(p, [item.id], talk).find((one) => one.item === item.id);
   if (asked) return { ...answer, talk: asked };
   if (!waitsForCheck(p, item)) return undefined;
   const check = open.find(isCheck);
@@ -80,9 +161,12 @@ export function asking(p: Project, item: Item, talk: Talk = []): Asks | undefine
 }
 /** The same as the end of a sentence about it. */
 export const asksWords = (p: Project, item: Item, talk?: Talk) => asking(p, item, talk)?.why;
-/** What comes before another status. A check stays open while the work stays in Review. */
+/**
+ * What comes before another status. A check stays open while the work stays in Review, and a
+ * question in the messages is only in the way of Done.
+ */
 export function asksFirst(p: Project, item: Item, to: Item["stage"] | undefined, talk?: Talk) {
-  const asks = asking(p, item, talk);
+  const asks = asking(p, item, to === "Done" ? talk : undefined);
   return asks?.is === "check" && to === "Review" ? undefined : asks;
 }
 

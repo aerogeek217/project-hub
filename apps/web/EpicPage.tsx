@@ -55,6 +55,7 @@ import { Config } from "./Settings";
 import { type Beside, Crumbs } from "./Shell";
 import { SureDialog } from "./SureDialog";
 import { useFollow } from "./useFollow";
+import { useHeldBack } from "./useHeldBack";
 import { useOrder } from "./useOrder";
 import { useRows } from "./useRows";
 import { useStill } from "./useStill";
@@ -547,13 +548,22 @@ function Top({
 /** Saves what the owner changes about the epic itself, by the rules of the panel. */
 function useSend(project: Project, update: (p: Project) => void) {
   const write = useWrite([project], update);
+  const heldBack = useHeldBack();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const send: Send = async (action, opened) => {
+  const send = async (
+    action: Parameters<Send>[0],
+    opened?: Parameters<Send>[1],
+    anyway = false,
+  ): Promise<boolean> => {
     const from = document.activeElement;
     setBusy(true);
-    const sent = await write(project, action, opened);
+    const sent = await write(project, action, opened, anyway);
     setBusy(false);
+    if (!sent.ok && sent.held) {
+      setError("");
+      return heldBack(project, action, sent.held, (anyway) => send(action, opened, anyway));
+    }
     setError(sent.ok ? "" : sent.text);
     // A field that saves is off for a moment, and the focus stays on it.
     requestAnimationFrame(() => {

@@ -1,8 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
-import { openRow, pane } from "./fixtures/inbox";
-import { topic } from "./fixtures/messages";
-import { entry, goTo, issue, issueRow, needYou } from "./fixtures/nav";
+import { openRow, pane, rows } from "./fixtures/inbox";
+import { said, showWhose, topic, topicRow } from "./fixtures/messages";
+import { entry, goTo, issue, issueRow, needYou, view } from "./fixtures/nav";
 
 /* What the owner has typed on an issue and not sent is never lost: it's one reply for each topic,
    wherever that shows, and goes along when the topic or the issue goes elsewhere (B150, W28). */
@@ -115,6 +115,7 @@ test("a topic that goes elsewhere while the owner writes in it leaves a line, an
   );
   // On another issue it's in the form there, which stands open.
   hub.agent("Nav", "discuss", move(id, "RA-2"));
+  await expect(topic(page).getByRole("button", { name: "Open RA-2" })).toBeVisible(soon);
   await open(page, "Front cover");
   await expect(thread(page, "Which hinge?").getByRole("textbox")).toHaveValue(
     "The brass one, since",
@@ -279,5 +280,296 @@ test("each button says which topic it is for, and what was sent is said (B150, W
   await thread(page, "It squeaks.").getByRole("button", { name: "Reply", exact: true }).click();
   await expect(says.last()).toHaveText("Your reply was sent.");
   await expect(talk(page).getByRole("button", { name: "Reply: “It squeaks.”" })).toBeFocused();
+  hub.close();
+});
+
+const crew = [{ name: "Builder" }, { name: "Nav" }, { name: "Cam" }];
+const reply = (discussion: string, body: string) => ({
+  discussion,
+  action: { type: "reply", to: null, body },
+});
+const first = (hub: Hub) => hub.store.discussions(hub.id)[0]?.[0]?.id ?? "";
+/** What was written last in the first topic, and the message it replies to. */
+function lastIn(hub: Hub) {
+  const all = hub.store.discussions(hub.id)[0] ?? [];
+  const bodies = new Map(all.flatMap((e) => ("body" in e ? [[e.id, e.body] as const] : [])));
+  const last = all.at(-1);
+  if (last?.type !== "reply") throw Error("That isn't a reply");
+  return { body: last.body, to: bodies.get(last.to ?? "") };
+}
+/** Both rows are named after the topic, and the older one stands first. */
+const [nav, cam] = [0, 1];
+async function openNth(page: Page, n: number) {
+  await rows(page).nth(n).click();
+  await expect(rows(page).nth(n)).toHaveAttribute("aria-current", "true");
+}
+/** Nav's remark on an issue, and Cam's below it. Each waits for the owner in a row of its own. */
+function twoAsk(hub: Hub) {
+  hub.grants = crew;
+  hub.issue("Rear cover");
+  const { discussion } = hub.agent(
+    ...(["Nav", "discuss"] as const),
+    on("RA-1", "Paint is matte. @Owner, fine?", { subject: "Paint" }),
+  );
+  hub.agent("Cam", "discuss", reply(discussion, "I'd drill it first. @Owner, may I?"));
+  return discussion;
+}
+const camsText = "I'd drill it first. @Owner, may I?";
+const answer = "No, don't drill anything";
+
+test("a reply begun in the Inbox says on the issue whom it is for, and goes to them (B150)", async ({
+  page,
+}) => {
+  const hub = await openHub(page, { before: twoAsk });
+  await goTo(page, "Inbox");
+  await openNth(page, cam);
+  await expect(pane(page).getByRole("textbox", { name: "Reply to Cam" })).toBeVisible();
+  await pane(page).getByRole("textbox").fill(answer);
+  await pane(page).getByRole("button", { name: "Open the issue" }).click();
+  const here = thread(page, "matte");
+  await expect(here.getByRole("textbox")).toHaveValue(answer);
+  await expect(here.getByRole("button", { name: `To Cam: “${camsText}”` })).toBeVisible();
+  // The buttons stay below the text.
+  const top = async (one: Locator) => (await one.boundingBox())?.y ?? 0;
+  expect(await top(here.getByRole("button", { name: "Reply", exact: true }))).toBeGreaterThan(
+    await top(here.getByRole("textbox")),
+  );
+  await here.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(here.getByRole("textbox")).toHaveCount(0);
+  expect(lastIn(hub)).toEqual({ body: answer, to: camsText });
+  // Nav still waits, since that was for Cam.
+  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
+  hub.close();
+});
+
+test("in the row of another agent a reply says whom it was begun for, and changes only on a press (B150)", async ({
+  page,
+}) => {
+  const hub = await openHub(page, { before: twoAsk });
+  await goTo(page, "Inbox");
+  await openNth(page, cam);
+  await pane(page).getByRole("textbox").fill(answer);
+  await openNth(page, nav);
+  const begun = pane(page).getByText("You began this as a reply to Cam");
+  await expect(begun).toContainText(`You began this as a reply to Cam: “${camsText}”`);
+  // What it says and what the button does go together.
+  await expect(pane(page).getByRole("textbox", { name: "Reply to Cam" })).toHaveValue(answer);
+  await expect(pane(page)).toContainText("Cam gets your reply.");
+  await pane(page).getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(view(page)).toContainText(
+    "You replied to Cam. What Nav wrote is still waiting for you.",
+    soon,
+  );
+  expect(lastIn(hub)).toEqual({ body: answer, to: camsText });
+  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
+
+  // The other way: they make it one for the row they are in.
+  hub.agent("Cam", "discuss", reply(first(hub), "Then I glue it. @Owner, ok?"));
+  await openNth(page, cam);
+  await pane(page).getByRole("textbox").fill("Yes, both");
+  await openNth(page, nav);
+  await pane(page).getByRole("button", { name: "Make it a reply to Nav" }).click();
+  await expect(begun).toHaveCount(0);
+  const field = pane(page).getByRole("textbox", { name: "Reply to Nav" });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("Yes, both");
+  await openNth(page, cam);
+  await expect(pane(page)).toContainText(
+    "You began this as a reply to Nav: “Paint is matte. @Owner, fine?”",
+  );
+  await openNth(page, nav);
+  await pane(page).getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
+  expect(lastIn(hub)).toEqual({ body: "Yes, both", to: "Paint is matte. @Owner, fine?" });
+  hub.close();
+});
+
+test("a message chosen in Messages stays what the reply is for in the Inbox (B150)", async ({
+  page,
+}) => {
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = crew;
+      hub.issue("Rear cover");
+      const { discussion } = hub.agent("Nav", "discuss", {
+        action: {
+          ...{ type: "start", kind: "update", subject: "Paint", to: null, audience: "project" },
+          body: "Matte is fine. @Owner, ok?",
+        },
+      });
+      hub.agent("Cam", "discuss", reply(discussion, "I'd drill it first."));
+    },
+  });
+  await goTo(page, "Messages");
+  await showWhose(page, "All topics");
+  await topicRow(page, "Paint").click();
+  await said(page, 2).hover();
+  await said(page, 2)
+    .getByRole("button", { name: /^Reply/ })
+    .first()
+    .click();
+  const form = topic(page).getByRole("form", { name: "Reply" });
+  // Chosen without a word, it has nothing to say anywhere else yet.
+  await goTo(page, "Inbox");
+  await openRow(page, /Paint/);
+  await expect(pane(page).getByRole("textbox", { name: "Reply to Nav" })).toBeVisible();
+  await expect(pane(page)).not.toContainText("You began this");
+  await goTo(page, "Messages");
+  await form.getByRole("textbox").fill(answer);
+  await expect(form).toContainText("To Cam: “I'd drill it first.”");
+  await goTo(page, "Inbox");
+  await openRow(page, /Paint/);
+  await expect(pane(page).getByRole("textbox", { name: "Reply to Cam" })).toHaveValue(answer);
+  await pane(page).getByRole("button", { name: "Reply", exact: true }).click();
+  await expect.poll(() => lastIn(hub).body, soon).toBe(answer);
+  expect(lastIn(hub).to).toBe("I'd drill it first.");
+  hub.close();
+});
+
+test("the line about a topic that moved is there when the owner comes back to the issue (B150)", async ({
+  page,
+}) => {
+  let id = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = grants;
+      hub.issue("Rear cover");
+      hub.issue("Front cover");
+      ({ discussion: id } = hub.agent(
+        ...(["Nav", "discuss"] as const),
+        on("RA-1", "Which hinge?", { ...asks, subject: "Hinges" }),
+      ));
+    },
+  });
+  await open(page, "Rear cover");
+  await thread(page, "Which hinge?").getByRole("button", { name: "Reply" }).click();
+  await thread(page, "Which hinge?").getByRole("textbox").fill("The brass one, since");
+  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+  hub.agent("Nav", "discuss", move(id, "RA-2"));
+  await open(page, "Rear cover");
+  const left = thread(page, "What you haven't sent yet is there too.");
+  await expect(left).toHaveText(
+    "“Hinges” is on RA-2 Front cover now. What you haven't sent yet is there too.",
+    soon,
+  );
+  // Also when they come from elsewhere, and once more.
+  await open(page, "Front cover");
+  await expect(thread(page, "Which hinge?").getByRole("textbox")).toHaveValue(
+    "The brass one, since",
+  );
+  await open(page, "Rear cover");
+  // It says so wherever the topic goes on to.
+  hub.agent("Nav", "discuss", move(id, null));
+  await expect(left).toHaveText(
+    "“Hinges” is among the topics about the whole project now. What you haven't sent yet is there too.",
+    soon,
+  );
+  await left.getByRole("button").click();
+  await topic(page).getByRole("form", { name: "Reply" }).getByRole("button").last().click();
+  await expect(topic(page).getByRole("textbox", { name: "Your reply" })).toHaveValue("", soon);
+  // Once it is sent there is nothing to look for any more.
+  await open(page, "Rear cover");
+  await expect(talk(page).locator(".here-list > li")).toHaveCount(0);
+  hub.close();
+});
+
+test("Messages says where a topic went that the owner was writing in there (B150)", async ({
+  page,
+}) => {
+  let id = "";
+  const general = { kind: "question", item: undefined, to: null, audience: "project" };
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = grants;
+      hub.issue("Rear cover");
+      const start = (subject: string, body: string) =>
+        hub.agent("Nav", "discuss", { action: { type: "start", ...general, subject, body } });
+      id = start("Hinges", "Which hinge?").discussion;
+      start("Paint", "Matte or not?");
+    },
+  });
+  await goTo(page, "Messages");
+  await showWhose(page, "All topics");
+  await topicRow(page, "Hinges").click();
+  await topic(page).getByRole("textbox", { name: "Your reply" }).fill("The brass one, since");
+  await goTo(page, "Agents");
+  hub.agent("Nav", "discuss", move(id, "RA-1"));
+  await goTo(page, "Messages");
+  await topicRow(page, "Paint").click();
+  await goTo(page, "Agents");
+  await goTo(page, "Messages");
+  const line = view(page).getByText("“Hinges” is on");
+  await expect(line).toHaveText(
+    "“Hinges” is on RA-1 Rear cover now. What you haven't sent yet is there too.",
+    soon,
+  );
+  await line.getByRole("button").click();
+  const field = thread(page, "Which hinge?").getByRole("textbox");
+  await expect(field).toHaveValue("The brass one, since");
+  await expect(field).toBeFocused();
+  // Thrown away, it leaves nothing behind.
+  await field.fill("");
+  await goTo(page, "Messages");
+  await expect(topicRow(page, "Paint")).toBeVisible();
+  await expect(line).toHaveCount(0);
+  hub.close();
+});
+
+test("a reply begun in the Inbox is still to be seen when others can read the topic (B150, PH-14)", async ({
+  page,
+}) => {
+  let [id, other] = ["", ""];
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = grants;
+      hub.issue("Rear cover");
+      other = hub.add("Synth", "SY");
+      id = hub.agent("Nav", "discuss", on("RA-1", "Blue or green?", toOwner)).discussion;
+    },
+  });
+  await goTo(page, "Inbox");
+  await openRow(page, "Blue or green?");
+  await pane(page).getByRole("textbox").fill("Green, because of the sea");
+  const share = { type: "share", guest: { project: other, name: null }, from: null, seen: 1 };
+  const written = hub.discuss({
+    type: "write",
+    command: {
+      ...{ requestId: crypto.randomUUID(), projectId: hub.id },
+      discussion: id,
+      action: share,
+    },
+  });
+  expect(written.ok).toBe(true);
+  await expect(pane(page)).toContainText(
+    "Other projects can read this too, so open the issue to send your reply. It's there as well.",
+    soon,
+  );
+  await expect(pane(page)).toContainText("Your reply, not sent yet");
+  await expect(pane(page)).toContainText("Green, because of the sea");
+  await pane(page).getByRole("button", { name: "Open the issue" }).click();
+  await expect(thread(page, "Blue or green?").getByRole("textbox")).toHaveValue(
+    "Green, because of the sea",
+  );
+  hub.close();
+});
+
+test("messages that the owner folded away say that a reply there isn't sent (B150)", async ({
+  page,
+}) => {
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = grants;
+      hub.issue("Rear cover");
+      hub.agent("Nav", "discuss", on("RA-1", "Which hinge? @Owner", asks));
+    },
+  });
+  await open(page, "Rear cover");
+  await talk(page).locator(":scope > summary").click();
+  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+  await goTo(page, "Inbox");
+  await openRow(page, /Which hinge/);
+  await pane(page).getByRole("textbox").fill("The brass one, since");
+  await open(page, "Rear cover");
+  await expect(talk(page).locator(":scope > summary")).toHaveText("Messages (1 open, 1 not sent)");
   hub.close();
 });

@@ -79,11 +79,46 @@ test("neither does one whose messages can't be read (B150, W26)", async () => {
       expect(
         waitingForOwner(store as never, store.discussedProjects()).map((w: Reply) => w.line),
       ).toEqual(["Blue or green?"]);
-    // Whoever is about to go by the questions of that one hears that nobody could look.
-    const sure = (id: string) =>
-      waitingForOwner(store as never, store.discussedProjects(), id).length;
-    expect(() => sure(made.other)).toThrow();
-    expect(sure(made.p)).toBe(1);
+    // Whoever is about to go by the questions of that one hears that nobody can ever look.
+    const sure = (id: string) => waitingForOwner(store as never, store.discussedProjects(), id);
+    for (let look = 0; look < 2; look++) expect(sure(made.other)).toEqual({ unreadable: true });
+    expect(sure(made.p)).toHaveLength(1);
+    store.close();
+  });
+});
+
+test("a look that failed is told from messages that can't be read at all (B150, W26)", async () => {
+  await onFile(async (path) => {
+    const { store, p, other } = await two(path);
+    const sure = (on: object) => waitingForOwner(on as never, store.discussedProjects(), p);
+    const failing = {
+      ...store,
+      discussions: (id: string) => {
+        if (id === p) throw Error("database is locked");
+        return store.discussions(id);
+      },
+    };
+    expect(() => sure(failing)).toThrow();
+    // What waits in the others is there all the same.
+    const rest = waitingForOwner(failing as never, store.discussedProjects());
+    expect(rest.map(({ projectId }) => projectId)).toEqual([other]);
+    // Entries that are each fine and make no topic are as unreadable as damaged ones.
+    const broken = {
+      ...store,
+      discussions: (id: string) =>
+        store.discussions(id).map((entries) => entries.map((one) => ({ ...one, type: "reply" }))),
+    };
+    expect(sure(broken)).toEqual({ unreadable: true });
+    // The project itself can't be read now, which is no word on its messages.
+    const gone = {
+      ...store,
+      get: (id: string) => {
+        if (id === p) throw Error("database is locked");
+        return store.get(id);
+      },
+    };
+    expect(() => sure(gone)).toThrow();
+    expect(sure({ ...store })).toHaveLength(2);
     store.close();
   });
 });

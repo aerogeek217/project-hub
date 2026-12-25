@@ -17,6 +17,8 @@ export type Write = (
   read: Project,
   action: WorkInput,
   opened?: IssueFields | DocFields,
+  /** They go on where the messages of the project can't be read (B150). */
+  anyway?: boolean,
 ) => Promise<Wrote>;
 /**
  * Writes what the owner does on a page, on what they `read`, to the newest state of a project
@@ -29,9 +31,11 @@ export function useWrite(projects: readonly Project[], update: (p: Project) => v
   const latest = useRef(projects);
   latest.current = projects;
   const sends = useSendAny(projects, update);
-  return async (read, action, opened) => {
+  return async (read, action, opened, anyway) => {
     const now = latest.current.find(({ id }) => id === read.id) ?? read;
-    const sent = await writeOn(sends(now), { read, latest: now, action, opened, words });
+    const sent = await writeOn(sends(now), {
+      ...{ read, latest: now, action, opened, words, anyway },
+    });
     const { reason, why } = sent.ok ? {} : sent;
     // That it changed, or that nobody knows, says itself what to do now.
     if (sent.ok || !reason || reason === "conflict" || reason === "storage") return sent;

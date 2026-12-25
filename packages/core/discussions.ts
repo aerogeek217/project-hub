@@ -43,6 +43,12 @@ export class DiscussionError extends Error {
     super(reason);
   }
 }
+/** What is stored isn't a topic Hub can read, which another look doesn't change (B150). */
+export class Unreadable extends Error {
+  constructor(cause: unknown) {
+    super("Stored messages can't be read", { cause });
+  }
+}
 /** Why a write was refused, in plain words. */
 export const discussionWords: Record<Refusal, string> = {
   invalid: "That doesn't fit this discussion as it is now. Read it again, then retry.",

@@ -351,7 +351,9 @@ test("Hub opens also when what old sessions were given can't be cleared away (B1
   b.store.close();
   const file = new DatabaseSync(path);
   const given = () =>
-    file.prepare("SELECT count(*) AS n FROM discussion_receipt WHERE reader LIKE 'session:%'").get();
+    file
+      .prepare("SELECT count(*) AS n FROM discussion_receipt WHERE reader LIKE 'session:%'")
+      .get();
   expect(given()).toEqual({ n: 1 });
   file.exec(
     "CREATE TRIGGER full BEFORE DELETE ON discussion_receipt BEGIN SELECT RAISE(ABORT, 'full'); END",

@@ -1,7 +1,17 @@
 import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import { openRow, pane } from "./fixtures/inbox";
-import { entry, goTo, issue, issueRow, issuesView, needYou, status, view } from "./fixtures/nav";
+import {
+  entry,
+  fold,
+  goTo,
+  issue,
+  issueRow,
+  issuesView,
+  needYou,
+  status,
+  view,
+} from "./fixtures/nav";
 
 /* Nothing goes to Done past a question, wherever the owner does it and however it was asked (B150,
    W26), with a synthetic catalog and Hub's real rules. */
@@ -121,32 +131,179 @@ for (const [how, { ask, opened }] of Object.entries(kinds)) {
   });
 }
 
-test("a question that comes as the owner closes something still stops it, and so does not knowing (B150, W26)", async ({
+/** Nobody can look for a question: this time, or never, as when what is stored there is damaged. */
+const failing = () => {
+  throw Error("Not now");
+};
+const never = (sure?: string) => (sure ? { unreadable: true as const } : []);
+const check = (key: string) =>
+  `Hub couldn't check whether an agent asked you something about ${key}, so nothing was changed.`;
+const blind = (key: string) =>
+  `Hub can't read the messages of “Radio”, so it can't tell whether somebody asked you something about ${key} first. Nothing was changed.`;
+/** An issue that waits for the owner without a check: only they put it in Review. */
+const inReview = (hub: Hub) => hub.issue("Rear cover", undefined, { stage: "Review" });
+/** The ways to finish a single issue, and what the button is called that goes on anyway. */
+const ways = {
+  "with its status": {
+    make: (hub: Hub) => hub.issue("Rear cover"),
+    async press(page: Page) {
+      await goTo(page, "Issues");
+      await issueRow(page, "Rear cover").click();
+      await status(page).selectOption({ label: "Done" });
+    },
+    anyway: "Set to Done anyway",
+  },
+  "on the board": {
+    make: (hub: Hub) => hub.issue("Rear cover"),
+    async press(page: Page) {
+      await goTo(page, "Issues");
+      await issuesView(page, "Board");
+      const done = view(page).getByRole("region", { name: "Done", exact: true });
+      await issueRow(page, "Rear cover").dragTo(done);
+    },
+    anyway: "Set to Done anyway",
+  },
+  "in the Inbox, without a check": {
+    make: inReview,
+    async press(page: Page) {
+      await goTo(page, "Inbox");
+      await openRow(page, /Rear cover/);
+      await pane(page).getByRole("button", { name: "Approve and close" }).click();
+    },
+    anyway: "Approve anyway",
+  },
+  "on the issue, without a check": {
+    make: inReview,
+    async press(page: Page) {
+      await goTo(page, "Issues");
+      await issueRow(page, "Rear cover").click();
+      await fold(page, "Activity");
+      await issue(page).getByRole("button", { name: "Approve and close" }).click();
+    },
+    anyway: "Approve anyway",
+  },
+};
+for (const [how, { make, press, anyway }] of Object.entries(ways)) {
+  test(`finishing it ${how} stops at a question that comes only then (B150, W26)`, async ({
+    page,
+  }) => {
+    let id = "";
+    const hub = await openHub(page, {
+      before: (hub) => {
+        hub.grants = grants;
+        id = make(hub);
+      },
+    });
+    // The window is a moment behind, so only the last look finds it.
+    const was = hub.waiting;
+    let late = true;
+    Object.assign(hub, { waiting: (sure?: string) => (sure || !late ? was(sure) : []) });
+    writes(hub, "RA-1", "Blue or green?");
+    const before = stageOf(hub, id);
+    await press(page);
+    // The board only opens it, as when it knew before.
+    if (how !== "on the board")
+      await expect(bar(page)).toContainText(
+        "Nav asked you something about RA-1, so nothing was changed. Answer that first.",
+        soon,
+      );
+    await expect(issue(page)).toBeVisible(soon);
+    late = false;
+    await kinds["in the messages"].opened(page, "Blue or green?");
+    expect(stageOf(hub, id)).toBe(before);
+    hub.close();
+  });
+
+  test(`finishing it ${how} waits for a look, and goes on anyway only where none can help (B150, W26)`, async ({
+    page,
+  }) => {
+    let id = "";
+    const hub = await openHub(page, {
+      before: (hub) => {
+        hub.grants = grants;
+        id = make(hub);
+      },
+    });
+    const was = hub.waiting;
+    const before = stageOf(hub, id);
+    Object.assign(hub, { waiting: failing });
+    await press(page);
+    await expect(bar(page)).toContainText(check("RA-1"), soon);
+    const again = bar(page).getByRole("button", { name: "Try again" });
+    const on = bar(page).getByRole("button", { name: anyway });
+    await expect(again).toBeVisible();
+    await expect(on).toHaveCount(0);
+    expect(stageOf(hub, id)).toBe(before);
+    // They look again, and it turns out that nobody ever can.
+    Object.assign(hub, { waiting: never });
+    await again.click();
+    await expect(bar(page)).toContainText(blind("RA-1"), soon);
+    await expect(again).toBeVisible();
+    expect(stageOf(hub, id)).toBe(before);
+    await on.click();
+    await expect.poll(() => stageOf(hub, id), soon).toBe("Done");
+    Object.assign(hub, { waiting: was });
+    hub.close();
+  });
+}
+
+test("several at once and an epic go on anyway too where the messages can't be read (B150, W26)", async ({
+  page,
+}) => {
+  let [epic, rear, front] = ["", "", ""];
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = grants;
+      epic = hub.issue("Cover", undefined, { kind: "Epic" });
+      rear = hub.issue("Rear cover", undefined, { parent: epic });
+      front = hub.issue("Front cover", undefined, { parent: epic });
+    },
+  });
+  await goTo(page, "Issues");
+  await issuesView(page, "Epics");
+  await view(page).getByRole("button", { name: "Cover", exact: true }).click();
+  Object.assign(hub, { waiting: never });
+  for (const name of ["RA-2 Rear cover", "RA-3 Front cover"])
+    await view(page).getByRole("checkbox", { name }).check();
+  const ticked = page.getByRole("region", { name: "What is ticked" });
+  await ticked.getByRole("button", { name: "Status", exact: true }).click();
+  await ticked.getByRole("button", { name: /^Done/ }).click();
+  await expect(bar(page)).toContainText(blind("them"), soon);
+  expect([rear, front].map((id) => stageOf(hub, id))).toEqual(["To do", "To do"]);
+  await bar(page).getByRole("button", { name: "Set to Done anyway" }).click();
+  await expect(bar(page)).toContainText("Moved 2 issues to Done.", soon);
+  expect([rear, front].map((id) => stageOf(hub, id))).toEqual(["Done", "Done"]);
+
+  await view(page).getByRole("button", { name: "Close epic", exact: true }).click();
+  await expect(bar(page)).toContainText(blind("“Cover”"), soon);
+  expect(stageOf(hub, epic)).toBe("To do");
+  await bar(page).getByRole("button", { name: "Close epic anyway" }).click();
+  await expect.poll(() => stageOf(hub, epic), soon).toBe("Done");
+  hub.close();
+});
+
+test("a question in the messages holds back nothing but what finishes the work (B150, W26)", async ({
   page,
 }) => {
   let id = "";
   const hub = await openHub(page, {
     before: (hub) => {
       hub.grants = grants;
-      id = hub.issue("Rear cover");
+      id = hub.issue("Rear cover", undefined, { stage: "Done" });
+      writes(hub, "RA-1", "It broke again. May I open this?");
     },
   });
+  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
   await goTo(page, "Issues");
+  await issuesView(page, "Board");
   await issueRow(page, "Rear cover").click();
-  const was = hub.waiting;
-  hub.waiting = () => {
-    throw Error("Not now");
-  };
+  for (const to of ["To do", "Doing", "Review"]) {
+    await status(page).selectOption({ label: to });
+    await expect.poll(() => stageOf(hub, id), soon).toBe(to);
+  }
   await status(page).selectOption({ label: "Done" });
-  await expect(issue(page).getByRole("alert")).toHaveText(
-    "Hub couldn't check whether an agent asked you something about RA-1, so nothing was changed. Try again.",
-  );
-  expect(stageOf(hub, id)).toBe("To do");
-  await expect(status(page)).toHaveValue("To do");
-  hub.waiting = was;
-  await status(page).selectOption({ label: "Done" });
-  await expect(status(page)).toHaveValue("Done", soon);
-  await expect(issue(page).getByRole("alert")).toHaveCount(0);
+  await kinds["in the messages"].opened(page, "It broke again. May I open this?");
+  expect(stageOf(hub, id)).toBe("Review");
   hub.close();
 });
 
@@ -169,14 +326,20 @@ test("an approval isn't saved when Hub can't look for questions, and goes on wit
   await openRow(page, /Rear cover/);
   await pane(page).getByRole("button", { name: "Approve and close" }).click();
   const was = hub.waiting;
-  hub.waiting = () => {
-    throw Error("Not now");
-  };
+  Object.assign(hub, { waiting: failing });
   await expect(bar(page)).toContainText(
     "Your answer wasn't saved, because Hub couldn't check whether an agent asked you something about RA-1.",
     soon,
   );
   expect(stageOf(hub, id)).toBe("Review");
+  // Messages that can never be read don't keep it for good.
+  Object.assign(hub, { waiting: never });
+  await bar(page).getByRole("button", { name: "Try again" }).click();
+  await expect(bar(page)).toContainText(
+    "Your answer wasn't saved. Hub can't read the messages of “Radio”, so it can't tell whether somebody asked you something about RA-1 first.",
+    soon,
+  );
+  await expect(bar(page).getByRole("button", { name: "Approve anyway" })).toBeVisible();
   hub.waiting = was;
   await bar(page).getByRole("button", { name: "Try again" }).click();
   await expect.poll(() => stageOf(hub, id), soon).toBe("Done");

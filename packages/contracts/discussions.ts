@@ -177,6 +177,14 @@ export const discussionsWaiting = z
     since: z.iso.datetime(),
   })
   .array();
+/**
+ * The same as somebody is about to close work of one project, whose messages can't be read. That
+ * stays so, however often Hub looks, which a look that merely failed doesn't (B150, ADR 0071).
+ */
+export const waitingFound = z.union([
+  discussionsWaiting,
+  z.strictObject({ unreadable: z.literal(true) }),
+]);
 export const discussionResult = z.discriminatedUnion("ok", [
   z.strictObject({
     ok: z.literal(true),
@@ -214,6 +222,7 @@ export const discussionResult = z.discriminatedUnion("ok", [
 ]);
 export type DiscussionCommand = z.infer<typeof discussionCommand>;
 export type DiscussionsWaiting = z.infer<typeof discussionsWaiting>;
+export type WaitingFound = z.infer<typeof waitingFound>;
 export type DiscussionRequest = z.input<typeof discussionRequest>;
 export type DiscussionResult = z.infer<typeof discussionResult>;
 export type DiscussionInput = z.input<typeof discussionAction>;

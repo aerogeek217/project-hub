@@ -4,6 +4,7 @@ import { dispatch } from "../packages/core/clients";
 import type { There } from "../packages/core/trail";
 import { WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { knewBefore } from "./fixtures/finished";
 
 /* A synthetic catalog with a work session, on a clock the test sets (PH-3, PH-4). */
 export const nine = Date.parse("2026-12-21T14:00:00.000Z");
@@ -29,11 +30,13 @@ export async function bench(path = ":memory:", coordinator?: () => boolean, ther
   /** The owner, or a full-access agent's session such as `Lead/one`, through the work method. */
   const write = (projectId: string, action: object, who = "", requestId = uuid()) => {
     const [name] = who.split("/");
+    const was = get(projectId);
     store.work(
-      { projectId, requestId, expectedRevision: get(projectId).revision, action },
+      { projectId, requestId, expectedRevision: was.revision, action },
       who ? `g-${who}` : "owner",
       name || undefined,
     );
+    if (!who) knewBefore(was, action, get(projectId));
     return requestId;
   };
   /** One of the agent tools, called by a session such as `Builder/one`. */

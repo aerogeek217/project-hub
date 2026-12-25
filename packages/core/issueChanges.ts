@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import type { DiscussionsWaiting } from "../contracts/discussions";
 import { display, type Preferences } from "../contracts/preferences";
 import type { Item, Participant, WorkInput } from "../contracts/work";
 import { fieldsOf, refusalText } from "./control";
@@ -16,9 +17,9 @@ import {
   asksFirst,
   endsGoAhead,
   heldBy,
-  type Looks,
   stepWhy,
-  unreadWords,
+  type Unseen,
+  unseenWords,
   unsettledSteps,
 } from "./settle";
 import { takenIn, waitsInTriage } from "./tiers";
@@ -43,8 +44,12 @@ export type Change =
   /** Kept for later, as an idea. */
   | { to: "park" }
   | { to: "drop" };
-export type ChangeContext = Looks & {
+export type ChangeContext = {
   now: number;
+  /** What waits for the owner in messages, as the window has it. */
+  talk?: DiscussionsWaiting | undefined;
+  /** They go on where the messages of the project can't be read (B150). */
+  anyway?: boolean | undefined;
   prefs: Pick<Preferences, "stages" | "priorities"> & Partial<Pick<Preferences, "review">>;
 };
 /** What it takes to say whether a change fits. Without the statuses only Hub's own are known. */
@@ -114,9 +119,12 @@ function ownStop(
       ? "is kept for later"
       : undefined;
   if (item.stage === "Done" && takenIn(item)) return "is done";
-  const asks = asksFirst(p, item, undefined, talk)?.why;
-  /** What is under it goes on when it is done or put away, so that comes first. */
-  const step = (): Stop | undefined => {
+  const asks = asksFirst(p, item, undefined)?.why;
+  /**
+   * What is under it goes on when it is done or put away, so that comes first. A question in the
+   * messages is only in the way of what finishes it (B150).
+   */
+  const step = (talk?: DiscussionsWaiting): Stop | undefined => {
     const [first] = unsettledSteps(p, item, now, talk);
     return first && { why: stepWhy(p, first), at: first.id };
   };
@@ -125,7 +133,9 @@ function ownStop(
       return unplanned;
     case "status": {
       const is = semanticOf(change.id, context);
-      return unplanned ?? asksFirst(p, item, is, talk)?.why ?? (is === "Done" ? step() : undefined);
+      return (
+        unplanned ?? asksFirst(p, item, is, talk)?.why ?? (is === "Done" ? step(talk) : undefined)
+      );
     }
     case "who":
       return unplanned ?? asks;
@@ -251,6 +261,8 @@ type One =
       at?: string;
       /** Hub doesn't get anything saved now, so there is no use in going on. */
       stop?: true;
+      /** Nobody could say whether a question waits on it, nor on any other (B150). */
+      held?: Unseen;
     };
 const itemIn = (p: Project, id: string) => facts(p).items.get(id);
 /** The fields a change writes. */
@@ -284,7 +296,7 @@ async function changeOne(
   change: Change,
   context: ChangeContext,
 ): Promise<One> {
-  const { now, prefs, talk } = context;
+  const { now, prefs, talk, anyway } = context;
   const item = itemIn(project, id);
   const no = (p: Project): Stop | undefined => {
     const is = itemIn(p, id);
@@ -297,10 +309,14 @@ async function changeOne(
     const to = prefs.stages.find((one) => one.id === change.id);
     if (!to) return { ok: false, project, why: "wasn't changed: that status is gone" };
     const moved = await moveIssue(sends, project, id, to, prefs, {
-      ...{ from: statusOf(item), now, talk },
+      ...{ from: statusOf(item), now, talk, anyway },
     });
-    const { ok, project: then, ends } = moved;
-    if (!ok) return { ok, project: then, ...(no(then) ?? { why: endWords(moved.text) }) };
+    const { ok, project: then, ends, held, at } = moved;
+    if (!ok) {
+      // A question that came while the others were saved is known only from the look at this one.
+      const stop = no(then) ?? { why: moved.why ?? endWords(moved.text), ...(at ? { at } : {}) };
+      return { ok, project: then, ...stop, ...(held ? { held } : {}) };
+    }
     return {
       ...{ ok, project: then },
       ...(moved.undo ? { changed: { id, change, was: item } } : {}),
@@ -413,33 +429,24 @@ export type Many = {
   /** What it did to others, a sentence each. */
   after: string[];
   fixed: Fixed;
+  /** Why it stopped before `rest`, where nobody could say whether a question waits. */
+  held?: Unseen;
 };
 /** Those that no Undo leaves as they were, and which of them agents need a new plan for. */
 type Fixed = { stay: readonly string[]; plans: readonly string[] };
 /**
  * Makes one change to one issue after another. One that it doesn't fit, or that is refused, stays as
- * it is and is named. When nothing gets saved any more it stops, and says where.
+ * it is and is named. When nothing gets saved any more it stops, and says where. So it does when
+ * nobody can say whether a question waits, since that is so for all of them.
  */
 export async function changeMany(
   sends: Sends,
   project: Project,
   ids: readonly string[],
   change: Change,
-  { look, ...known }: ChangeContext,
+  context: ChangeContext,
   step: (done: number) => void = () => {},
 ): Promise<Many> {
-  const read = await look?.();
-  const context: ChangeContext = { ...known, talk: read ?? known.talk };
-  // Nothing goes to Done past a question that nobody could look for (B150).
-  if (look && !read && change.to === "status" && semanticOf(change.id, context) === "Done") {
-    const [only = ""] = ids;
-    const text = unreadWords(ids.length === 1 ? nameOf(project, only) : "them");
-    const left = ids.map((id) => ({ id, why: "wasn't changed" }));
-    return {
-      ...{ project, ok: false, text, changed: [], left, rest: [], after: [] },
-      fixed: { stay: [], plans: [] },
-    };
-  }
   let p = project;
   const done: string[] = [];
   const changed: Changed[] = [];
@@ -448,10 +455,15 @@ export async function changeMany(
   const stay: string[] = [];
   const plans: string[] = [];
   let rest: string[] = [];
+  let unseen: { held: Unseen; ids: readonly string[] } | undefined;
   for (const [at, id] of ids.entries()) {
     const item = itemIn(p, id);
     const one = await changeOne(sends, p, id, change, context);
     p = one.project;
+    if (!one.ok && one.held) {
+      unseen = { held: one.held, ids: ids.slice(at) };
+      break;
+    }
     if (one.ok) {
       done.push(id);
       if (one.changed) changed.push(one.changed);
@@ -468,14 +480,27 @@ export async function changeMany(
     step(at + 1);
   }
   const fixed = { stay, plans };
+  const said = done.length + left.length > 0;
+  const others = unseen?.ids ?? [];
+  const what =
+    others.length === 1 && others[0]
+      ? nameOf(p, others[0])
+      : said
+        ? `the other ${others.length}`
+        : "them";
   const text = [
     ...(done.length ? [didWords(p, change, done, ids.length, context.prefs)] : []),
     ...(left.length ? [leftWords(p, left)] : []),
+    ...(unseen ? [unseenWords(p, unseen.held, what, done.length > 0)] : []),
     ...(rest.length ? [stoppedWords(p, rest)] : []),
     ...after.slice(0, 1),
     ...undoWords(p, fixed, changed.length > 0),
   ].join(" ");
-  return { project: p, ok: !left.length, text, changed, left, rest, after, fixed };
+  rest.push(...others);
+  return {
+    ...{ project: p, ok: !left.length && !others.length, text, changed, left, rest, after, fixed },
+    ...(unseen ? { held: unseen.held } : {}),
+  };
 }
 /** What Undo doesn't put back as it was, and why. `undo` is whether there is one at all. */
 export function undoWords(p: Project, { stay, plans }: Fixed, undo: boolean) {
