@@ -35,7 +35,6 @@ import { type Catalog, Conflict, holderSession, list, storageWhy } from "../../p
 import {
   claimLost,
   dispatch,
-  hearsBack,
   hiddenIn,
   historySince,
   keyForId,
@@ -47,7 +46,6 @@ import {
   picturesFor,
   type Reach,
   refusalWords,
-  takenBackIn,
   whyNot,
 } from "../../packages/core/clients";
 import { closedSays } from "../../packages/core/coordinators";
@@ -55,6 +53,7 @@ import { crewIn, saidBy } from "../../packages/core/crew";
 import { openQuestionsOn, ownOnly, readable } from "../../packages/core/discussionReading";
 import { fold } from "../../packages/core/discussions";
 import { askWho, guideWithoutLinks } from "../../packages/core/guide";
+import { type HeardBack, hearsBack, takenBackIn } from "../../packages/core/hearsBack";
 import { HowOften } from "../../packages/core/howOften";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
@@ -65,7 +64,6 @@ import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { searchesMost, searchWords } from "../../packages/core/searchReply";
 import { thereIn, withAsker } from "../../packages/core/trail";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
-import type { HeardBack } from "../../packages/core/undoNews";
 import { thereMs } from "../../packages/core/waits";
 import { whoChecks } from "../../packages/core/whoChecks";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
@@ -637,8 +635,16 @@ export class Sessions {
   }
   /** When the owner gave a remembered access, which is before Hub opened it now. */
   private given = new WeakMap<SessionInfo, number>();
-  /** What the sessions of an access were told of answers the owner took back, also before a restart (B166). */
-  private heardBack(info: SessionInfo): HeardBack | undefined {
+  /**
+   * What the sessions of an access were told of answers the owner took back, also before a restart
+   * (B166). Null for the runner: what it looks at under an agent's session wasn't given to that
+   * agent, which would miss it otherwise (B156).
+   */
+  private heardBack(
+    info: SessionInfo,
+    client: Parameters<typeof isRunner>[0],
+  ): HeardBack | null | undefined {
+    if (isRunner(client)) return null;
     const { workflow } = this;
     if (!workflow) return undefined;
     return {
@@ -702,11 +708,12 @@ export class Sessions {
       if (this.left(info)) this.close(info.id);
       authorize();
       if (!parsed.success) return fail("invalid", { why: wrongInput(parsed.error, input) });
-      const { session, client: _client, ...request } = parsed.data;
+      const { session, client, ...request } = parsed.data;
       const { operation, payload, requestId } = request;
       // Sessions on one grant hold their own claims; the grant still authorizes (ADR 0043).
       const holder = session ? `${info.id}/${session}` : info.id;
       this.hear(info, session);
+      const heard = this.heardBack(info, client);
       if (Object.hasOwn(operations, operation)) {
         const { projectId: target, ...args } = payload;
         if (info.scope && target !== undefined && target !== info.scope.projectId)
@@ -744,16 +751,15 @@ export class Sessions {
           name: info.name,
           full: !info.scope,
           // One from before it said so is older still.
-          tools: parsed.data.client?.tools ?? 0,
+          tools: client?.tools ?? 0,
         };
         const issued = { ...request, payload: args };
         const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
-        // What the runner looks at under an agent's session wasn't given to that agent, which would
-        // miss it otherwise (B156, B150).
+        // Nor does the runner's look take a message for given (B150).
         const db: Owner = Object.create(this.db, {
           upSince: { value: () => this.upSince() },
-          heardBack: { value: this.heardBack(info) },
-          ...(isRunner(parsed.data.client) ? { receive: { value: undefined } } : {}),
+          heardBack: { value: heard },
+          ...(isRunner(client) ? { receive: { value: undefined } } : {}),
         });
         const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
         const send = (found?: Pictures, unmerged?: CommitsResult | "failed") => {
@@ -765,8 +771,8 @@ export class Sessions {
             Object.assign(reply, { standard: guideWithoutLinks });
           const first = operation === "standard" || operation === "queue";
           // What the runner asks under an agent's session isn't the agent's (B156).
-          if (first && reply.ok && !isRunner(parsed.data.client))
-            Object.assign(reply, this.introduce(info, session, parsed.data.client?.tools));
+          if (first && reply.ok && !isRunner(client))
+            Object.assign(reply, this.introduce(info, session, client?.tools));
           // Whoever takes the next item has to know that none may be taken now (B114).
           const starts = operation === "next" || listed?.ready;
           return starts && reply.ok ? { ...reply, paused: this.paused } : reply;
@@ -877,7 +883,7 @@ export class Sessions {
         const p = this.db.get(projectId);
         if (!p) return missing();
         names(p);
-        const hears = takenBackIn(hearsBack(holder, p, requestId, { heard: this.heardBack(info) }));
+        const hears = takenBackIn(hearsBack(holder, p, requestId, heard));
         if (since !== undefined)
           return {
             ok: true,
@@ -969,14 +975,7 @@ export class Sessions {
       const written = method === "work" ? workCommand.parse(data) : undefined;
       const about = written && this.db.get(written.projectId);
       const hears =
-        written && about
-          ? takenBackIn(
-              hearsBack(holder, about, written.requestId, {
-                expected: written.expectedRevision,
-                heard: this.heardBack(info),
-              }),
-            )
-          : {};
+        written && about ? takenBackIn(hearsBack(holder, about, written.requestId, heard)) : {};
       if (reason) return fail(reason, { ...(typeof why === "string" ? { why } : {}), ...hears });
       names(field(result, "project"));
       if (

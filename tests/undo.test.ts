@@ -4,9 +4,10 @@ import type { WorkInput } from "../packages/contracts/work";
 import { entriesOn, entrySaid, workSaid } from "../packages/core/activity";
 import { historySince } from "../packages/core/clients";
 import { fieldsOf } from "../packages/core/control";
+import { undoneSince } from "../packages/core/hearsBack";
 import { requests } from "../packages/core/requests";
 import { answerAt, endedBy, lastAnswerOn, undoable, undoWords } from "../packages/core/undo";
-import { undoneSince } from "../packages/core/undoNews";
+import { undoHeard } from "../packages/core/undoNews";
 import { workspace } from "../packages/core/work";
 import { asBuilder, asCoordinator, bench, issue, owner, texts } from "./fixtures/requirements";
 
@@ -267,7 +268,9 @@ test("an agent that read the answer is told once what was taken back and what ho
   const seen = b.state.p.revision;
   undo(b);
   const says = "The owner took back that they approved PS-1, so it waits for their check again.";
-  expect(undoneSince(b.state.p, seen)).toEqual([{ revision: seen + 1, says }]);
+  const [heard, ...more] = undoneSince(b.state.p, seen);
+  expect(heard && [heard.revision, undoHeard(b.state.p, heard)]).toEqual([seen + 1, says]);
+  expect(more).toEqual([]);
   // It was there and gone again before this one looked.
   expect(undoneSince(b.state.p, read)).toEqual([]);
   expect(undoneSince(b.state.p, seen + 1)).toEqual([]);

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { rememberedApps } from "../apps/desktop/remembered";
 import { workflowStore } from "../apps/desktop/workflow";
+import { runnerClient } from "../packages/contracts/clients";
 import { entriesOn, entrySaid, workSaid } from "../packages/core/activity";
 import { failAction } from "../packages/core/answers";
 import { foundBugs } from "../packages/core/checks";
@@ -446,6 +447,105 @@ test("each session that worked here before the undo is told, and nothing of long
   expect(heard((await restarted())(b, "Tester/one", "queue"))).toEqual([]);
 });
 
+type Hub = { answer(info: object, input: unknown, authorize: () => void): Promise<Reply> };
+/** Hub as the desktop app has it, just started. `profile` is where it keeps its small files. */
+async function started(b: Bench, profile: string) {
+  vi.resetModules();
+  const { Sessions } = await import("../apps/desktop/agents");
+  const none = undefined;
+  const store = workflowStore({ profile });
+  /** What an agent with full access writes through `desktop`. */
+  const invoke = async (_caller: object, _method: string, cmd: { action: object }) => ({
+    ...{ ok: true, project: b.get(b.p) },
+    did: b.write(b.p, cmd.action, "Planner/s1"),
+  });
+  const hub = new Sessions(b.store as never, invoke as never, Date.now, none, none, none, store);
+  const given = (hub as unknown as { given: WeakMap<object, number> }).given;
+  return { store, given, hub: hub as unknown as Hub };
+}
+
+test("a write that names an older revision doesn't hide an Undo from who has read the answer", async () => {
+  const names = async (again: boolean) => {
+    const b = await finished();
+    const other = b.issue("Drain");
+    const old = b.get(b.p).revision;
+    const event = give(b, b.id, "return");
+    let say = await restarted();
+    say(b, "Builder/one", "inspect", { id: b.id });
+    b.write(b.p, { type: "undo", event });
+    if (again) say = await restarted();
+    const wrote = say(b, "Builder/one", "claim", { id: other, expectedRevision: old });
+    return [wrote.ok, heard(wrote).length, heard(say(b, "Builder/one", "queue")).length];
+  };
+  expect(await names(false)).toEqual([false, 1, 0]);
+  expect(await names(true)).toEqual([false, 1, 0]);
+});
+
+test("of many Undos at once an agent hears ten, and the rest with its next calls", async () => {
+  const b = await bench();
+  const ids = Array.from({ length: 24 }, (_, i) => b.issue(`Issue ${i + 1}`));
+  const events = ids.map((id) => {
+    b.write(b.p, { type: "dismiss", id });
+    return b.get(b.p).revision;
+  });
+  b.ask(b.p, "Builder/one", "queue");
+  b.ask(b.p, "Builder/two", "queue");
+  for (const event of events) b.write(b.p, { type: "undo", event });
+  const about = (from: number, to: number) =>
+    ids.slice(from, to).map((_, i) => expect.stringContaining(` DE-${from + i + 1},`));
+  const more = (n: number) =>
+    `The owner took back ${n} more answers in DE. Your next call there says which.`;
+  const requestId = uuid();
+  const first = b.ask(b.p, "Builder/one", "queue", {}, { requestId });
+  expect(first.takenBack).toEqual([...about(0, 10), more(14)]);
+  // Its reply was lost, so the same call is sent again.
+  expect(b.ask(b.p, "Builder/one", "queue", {}, { requestId }).takenBack).toEqual(first.takenBack);
+  // What it reads as events is said by that, and doesn't come once more.
+  const feed = b.ask(b.p, "Builder/one", "feed", { after: b.get(b.p).revision - 2 });
+  expect(feed.events).toHaveLength(2);
+  expect(feed.takenBack).toEqual([...about(10, 20), more(2)]);
+  expect(b.ask(b.p, "Builder/one", "queue").takenBack).toEqual(about(20, 22));
+  expect(b.ask(b.p, "Builder/one", "queue")).not.toHaveProperty("takenBack");
+  // One that goes on in a feed that has them all needs nothing beside it.
+  expect(b.ask(b.p, "Builder/two", "feed", { after: events.at(-1) })).not.toHaveProperty(
+    "takenBack",
+  );
+});
+
+test.each(["queue", "project", "project since", "desktop"])(
+  "what the runner looks at with %s leaves an agent what it has to hear",
+  async (how) => {
+    const profile = mkdtempSync(join(tmpdir(), "undo-runner-"));
+    onTestFinished(() => rmSync(profile, { recursive: true, force: true }));
+    const b = await finished();
+    const info = { id: uuid(), name: "Planner", started: 0 };
+    const { hub } = await started(b, profile);
+    const ask = (operation: string, payload: object, client?: object) => {
+      const call = { schemaVersion: 1, requestId: uuid(), operation, payload, session: "s1" };
+      return hub.answer(info, { ...call, ...(client ? { client } : {}) }, () => {});
+    };
+    const projectId = b.p;
+    await ask("queue", { projectId });
+    const event = give(b, b.id, "return");
+    await ask("queue", { projectId });
+    b.write(b.p, { type: "undo", event });
+    const input = {
+      ...{ projectId, requestId: uuid(), expectedRevision: b.get(b.p).revision },
+      action: { type: "comment", id: b.id, note: "It stopped" },
+    };
+    const looked = await (how === "desktop"
+      ? ask("desktop", { method: "work", input }, runnerClient)
+      : ask(
+          how.split(" ")[0] ?? "",
+          { projectId, ...(how.endsWith("since") ? { since: 1 } : {}) },
+          runnerClient,
+        ));
+    expect(looked).toMatchObject({ ok: true });
+    expect(looked).not.toHaveProperty("takenBack");
+    expect((await ask("queue", { projectId })).takenBack).toHaveLength(1);
+  },
+);
+
 test("what a remembered access was told outlasts Hub, in a small file of its own", async () => {
   const profile = mkdtempSync(join(tmpdir(), "undo-told-"));
   onTestFinished(() => rmSync(profile, { recursive: true, force: true }));
@@ -455,16 +555,7 @@ test("what a remembered access was told outlasts Hub, in a small file of its own
   const apps = rememberedApps(profile);
   const app = apps.add("Planner");
   const info = { id: app.id, name: "Planner", started: Date.now(), grantFile: "planner" };
-  type Hub = { answer(info: object, input: unknown, authorize: () => void): Promise<Reply> };
-  const begin = async () => {
-    vi.resetModules();
-    const { Sessions } = await import("../apps/desktop/agents");
-    const none = undefined;
-    const store = workflowStore({ profile });
-    const hub = new Sessions(b.store as never, none as never, Date.now, none, none, none, store);
-    const given = (hub as unknown as { given: WeakMap<object, number> }).given;
-    return { store, given, hub: hub as unknown as Hub };
-  };
+  const begin = () => started(b, profile);
   const ask = ({ hub }: Awaited<ReturnType<typeof begin>>, by: object = info, session = "s1") =>
     hub.answer(
       by,

@@ -341,8 +341,11 @@ export function feedNow(
  */
 export function cursorAt(p: Project, revision: number) {
   const entry = p.history.find((e) => e.revision === revision);
-  return `${revision}:${entry ? Date.parse(entry.at) : 0}`;
+  return entry ? cursorOf(entry) : `${revision}:0`;
 }
+/** The same of an entry at hand. */
+export const cursorOf = ({ revision, at }: Pick<Project["history"][number], "revision" | "at">) =>
+  `${revision}:${Date.parse(at)}`;
 /** The revision to read on from, or undefined when it is not in this history. */
 export function placeOf(p: Project, after: number | string) {
   const revision = Number(String(after).split(":")[0]);

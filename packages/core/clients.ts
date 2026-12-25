@@ -59,8 +59,9 @@ import {
 import { mayRead } from "./grantReads";
 import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
+import { type HeardBack, hearsBack, takenBackIn } from "./hearsBack";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
-import { author, brief, Conflict, DiskFull, holderSession, list } from "./index";
+import { author, brief, Conflict, DiskFull, list } from "./index";
 import { onlyNamed } from "./issueTalk";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { heldByEpic } from "./later";
@@ -110,15 +111,7 @@ import {
   triageReply,
   wholeEntry,
 } from "./triageTools";
-import {
-  type Heard,
-  type HeardBack,
-  type SaidBack,
-  saidLately,
-  undoneLately,
-  undoneSince,
-  undoSays,
-} from "./undoNews";
+import { undoSays } from "./undoNews";
 import { whoChecks } from "./whoChecks";
 import {
   blockedBy,
@@ -184,8 +177,11 @@ export interface Owner extends DiscussionShelf {
    * always (B163).
    */
   upSince?(): number;
-  /** What the sessions of the access that asks were told of answers the owner took back (B166). */
-  heardBack?: HeardBack;
+  /**
+   * What the sessions of the access that asks were told of answers the owner took back, or null
+   * when it isn't the agent that asks (B166).
+   */
+  heardBack?: HeardBack | null;
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
@@ -1135,56 +1131,6 @@ export function historySince(p: Project, since: number, limit = 50) {
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
   };
 }
-/** How far each session has read each project, by what Hub replied to it. This process keeps it. */
-const readTo = new Map<string, { at: number; requestId: string; news: Heard[] }>();
-const readKept = 5000;
-/** What each access was told, where whoever calls keeps nothing of that. */
-const saidBack = new Map<string, SaidBack[]>();
-const heardHere = (access: string): HeardBack => ({
-  since: 0,
-  said: () => saidBack.get(access) ?? [],
-  keep: (all) => void saidBack.set(access, saidLately(all, Date.now())),
-});
-/**
- * What the owner took back of what a session has read in a project, which it hears with whatever it
- * asks or writes next, once, or again where the same call is sent again (B166). `expected` is the
- * revision it goes by itself. Where there is none and Hub hasn't heard from it since it was
- * started, it goes by what this access was told of the last undos.
- */
-export function hearsBack(
-  client: string,
-  p: Project,
-  requestId: string,
-  { expected, heard }: { expected?: number | undefined; heard?: HeardBack | undefined } = {},
-): Heard[] {
-  const key = `${client} ${p.id}`;
-  const had = readTo.get(key);
-  const session = holderSession(client) ?? "";
-  const kept = heard ?? heardHere(grantOf(client));
-  const said = (event: number) => ({ project: p.id, event: cursorAt(p, event), session });
-  const isSaid = (event: number) => {
-    const one = said(event);
-    return kept
-      .said()
-      .some((s) => s.project === one.project && s.event === one.event && s.session === session);
-  };
-  // Of a catalog restored from a backup it read what is there now, and no more.
-  const seen = Math.min(had?.at ?? p.revision, expected ?? p.revision, p.revision);
-  const now = Date.now();
-  const found =
-    had || expected !== undefined ? undoneSince(p, seen) : undoneLately(p, session, kept, now);
-  const again = had?.requestId === requestId;
-  const news = again ? had.news : found.filter(({ revision }) => !isSaid(revision));
-  if (news.length && !again)
-    kept.keep([...kept.said(), ...news.map(({ revision }) => ({ ...said(revision), at: now }))]);
-  readTo.delete(key);
-  readTo.set(key, { at: p.revision, requestId, news });
-  for (const old of [...readTo.keys()].slice(0, -readKept)) readTo.delete(old);
-  return news;
-}
-/** The same as a reply has it. */
-export const takenBackIn = (news: readonly Heard[]) =>
-  news.length ? { takenBack: news.map(({ says }) => says) } : {};
 /** The last things said to sessions with a write, by the write. This process keeps them. */
 const lately = new Map<string, object>();
 const latelyKept = 200;
@@ -1208,9 +1154,8 @@ function saidOnce<T extends object>(client: string, requestId: string, said: () 
 export function dispatch(db: Owner, grant: Grant, input: unknown, ...rest: Found) {
   const reply = answerTo(db, grant, input, ...rest);
   const { data: call } = envelope.safeParse(input);
-  // What the runner looks at under an agent's session wasn't given to that agent (B156).
-  if (!call || !db.receive) return reply;
-  const { operation, requestId, payload } = call;
+  if (!call) return reply;
+  const { operation, requestId } = call;
   const { projectId, client } = grant;
   const all = operation === "queue" || operation === "next";
   const read: (Project | undefined)[] = projectId
@@ -1218,17 +1163,11 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, ...rest: Found
     : all
       ? list({ all: () => db.all?.() ?? [] }).projects
       : [];
-  const { expectedRevision } = (payload ?? {}) as Record<string, unknown>;
-  const expected = typeof expectedRevision === "number" ? expectedRevision : undefined;
-  const news = read.flatMap((p) =>
-    p ? hearsBack(client, p, requestId, { expected, heard: db.heardBack }) : [],
-  );
-  // The feed has said it already where the event itself is there.
+  // The feed says it already where the event itself is there.
   const events = "events" in reply ? (reply.events as { type: string; event: number }[]) : [];
-  const left = news.filter(
-    ({ revision }) => !events.some((e) => e.type === "undo" && e.event === revision),
-  );
-  Object.assign(reply, takenBackIn(left));
+  const shows = new Set(events.flatMap(({ type, event }) => (type === "undo" ? [event] : [])));
+  const says = read.flatMap((p) => (p ? hearsBack(client, p, requestId, db.heardBack, shows) : []));
+  Object.assign(reply, takenBackIn(says));
   return reply;
 }
 type Found = [pictures?: Pictures, reach?: Reach, commits?: CommitsResult | "failed"];
