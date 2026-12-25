@@ -364,7 +364,7 @@ app
       record: (projectId, action) => {
         const p = list(store).projects.find((x) => x.id === projectId);
         if (!p) throw Error("Unknown project");
-        return store.work(
+        const saved = store.work(
           workCommand.parse({
             projectId,
             requestId: crypto.randomUUID(),
@@ -372,7 +372,8 @@ app
             action,
           }),
           "desktop-owner",
-        ).revision;
+        );
+        return { event: saved.revision, at: saved.history.at(-1)?.at ?? "" };
       },
       fingerprint: () =>
         JSON.stringify([
@@ -725,14 +726,14 @@ app
         return { ok: false, reason: "storage" };
       }
     });
-    register("work", (event, ...args): WorkResult => {
+    register("work", async (event, ...args): Promise<WorkResult> => {
       event.authorize();
       const reply = workReply(store, event, ...args);
       const { data } = workCommand.safeParse(args[0]);
       // A note that was made an issue waits in the Inbox again once that is taken back (B166).
-      if (reply.ok && data?.action.type === "undo")
-        void context.undone(data.projectId, data.action.event);
-      return reply;
+      if (!reply.ok || data?.action.type !== "undo") return reply;
+      const note = await context.undone(data.projectId, data.action.event);
+      return note ? { ...reply, note } : reply;
     });
     register("save", (event, ...args): Result => {
       event.authorize();

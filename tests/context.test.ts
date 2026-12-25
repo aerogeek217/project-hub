@@ -453,7 +453,8 @@ test("notes dropped in handoffs folders wait in the inbox until accepted or dism
         if (refuse) throw Error("conflict");
         recorded.push(action);
         act(get(projectId), action as Record<string, unknown>);
-        return get(projectId).revision;
+        const { revision: event, history } = get(projectId);
+        return { event, at: history.at(-1)?.at ?? "" };
       },
       now: () => new Date(2026, 11, 19, 9),
       everyMs: 60_000,
@@ -541,19 +542,32 @@ test("notes dropped in handoffs folders wait in the inbox until accepted or dism
     expect((await folder.request({ type: "back", id: dismissed })).outcome).toBe("gone");
     expect((await folder.request({ type: "back", id: sweeps })).outcome).toBe("gone");
     const told = get(synth.id).history.find((h) => h.work?.type === "comment")?.revision ?? 0;
-    await folder.undone(lamp.id, told);
+    // The project shows that first, as a window does.
+    act(get(synth.id), { type: "undo", event: told });
+    expect(await folder.undone(lamp.id, told)).toBeUndefined();
     expect(folder.state().drops.map((d) => d.id)).not.toContain(sweeps);
-    await folder.undone(synth.id, told);
+    expect(await folder.undone(synth.id, told)).toBe("back");
     expect(folder.state().drops.find((d) => d.id === sweeps)).toMatchObject({ key: "PS-1" });
     // Also when Hub was started again since then, and only once.
     const again = await folder.request({ type: "accept", id: sweeps });
     const restarted = contextFolder(options);
-    await restarted.undone(synth.id, again.event ?? 0);
+    expect(await restarted.undone(synth.id, again.event ?? 0)).toBe("back");
     expect(restarted.state().drops.map((d) => d.id)).toContain(sweeps);
     const later = contextFolder(options);
-    await later.undone(synth.id, again.event ?? 0);
+    expect(await later.undone(synth.id, again.event ?? 0)).toBe("left");
     expect(later.state().drops).toEqual([]);
     await folder.scan();
+    // A backup from before it was restored, and another entry has the number of that answer now.
+    const lost = await folder.request({ type: "accept", id: sweeps });
+    const { history } = get(synth.id);
+    const newer = history.map((e) =>
+      e.revision === lost.event ? { ...e, at: "2027-01-01T00:00:00.000Z" } : e,
+    );
+    const projects = () => [{ ...get(synth.id), history: newer }];
+    expect(await contextFolder({ ...options, projects }).undone(synth.id, lost.event ?? 0)).toBe(
+      "left",
+    );
+    expect(existsSync(join(box, "PS-1 sweep done.md"))).toBe(false);
     // Never over another file.
     await folder.request({ type: "dismiss", id: dismissed });
     writeFileSync(join(box, "dismiss-me.md"), "A newer one");
@@ -578,7 +592,7 @@ test("notes dropped in handoffs folders wait in the inbox until accepted or dism
     expect(folder.state().drops.map((d) => d.file)).not.toContain("lamp.md");
     await folder.request({ type: "configure", enabled: false, folder: target });
     expect(folder.state().drops).toEqual([]);
-    expect(recorded).toHaveLength(3);
+    expect(recorded).toHaveLength(4);
     folder.stop();
   } finally {
     db.close();

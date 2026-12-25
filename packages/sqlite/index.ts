@@ -30,7 +30,7 @@ import { checkFields, checkItem, configure } from "../core/preferences";
 import { usesOf } from "../core/removedUses";
 import { Talks } from "../core/talks";
 import type { There } from "../core/trail";
-import { undoable, undoWords } from "../core/undo";
+import { lostPriority, undoable, undoWords } from "../core/undo";
 import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
 import { budget, ledgerSchema } from "./ledger";
@@ -947,10 +947,8 @@ export async function openCatalog(
           if (cmd.action.type === "undo" && agent === undefined) {
             const found = undoable(current, cmd.action.event, wroteOn(current));
             if ("why" in found) throw refused("invalid", found.why);
-            // Only a priority can be gone: every other name an issue ever had can't be removed.
-            const known = new Set(prefs.priorities.map(({ id }) => id));
-            for (const { priority } of found.answer.items.values())
-              if (priority && !known.has(priority)) throw refused("invalid", undoWords.priority);
+            if (lostPriority(found.answer, prefs.priorities))
+              throw refused("invalid", undoWords.priority);
           }
           if (cmd.action.type === "create" || cmd.action.type === "edit")
             checkItem(prefs, cmd.action.fields);
@@ -1260,12 +1258,14 @@ export async function openCatalog(
       /**
        * Records that an agent has dealt with an event. The agent's first record
        * stands: sending it again, or from another session or grant of that name,
-       * gives it back and writes nothing (PH-7).
+       * gives it back and writes nothing (PH-7). `anew` says that the event has waited
+       * again since that one, so this takes its place (B166).
        */
       acknowledge(
         input: { requestId: string; projectId: string; event: number },
         client: string,
         agent: string,
+        anew = false,
       ) {
         const { requestId, projectId, event } = input;
         return transaction(db, () => {
@@ -1281,7 +1281,7 @@ export async function openCatalog(
           const kept = db
             .prepare("SELECT at FROM acknowledgement WHERE projectId=? AND event=? AND agent=?")
             .get(projectId, event, agent);
-          if (kept) return { event, agent, at: String(kept.at) };
+          if (kept && (!anew || sent)) return { event, agent, at: String(kept.at) };
           refuseUsed(requestId, "history", "discussion", "alert_acknowledgement");
           if (
             !db
@@ -1290,6 +1290,11 @@ export async function openCatalog(
           )
             throw new Conflict("unknown");
           const at = new Date().toISOString();
+          db.prepare("DELETE FROM acknowledgement WHERE projectId=? AND event=? AND agent=?").run(
+            projectId,
+            event,
+            agent,
+          );
           db.prepare("INSERT INTO acknowledgement VALUES(?,?,?,?,?,?)").run(
             requestId,
             projectId,

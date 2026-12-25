@@ -47,11 +47,19 @@ import {
   type Thread,
   wholeDiscussion,
 } from "./discussionTools";
-import { cursorAt, type FeedEvent, feedEvents, feedNow, type ItemEvent, placeOf } from "./feed";
+import {
+  cursorAt,
+  dealtStill,
+  type FeedEvent,
+  feedEvents,
+  feedNow,
+  type ItemEvent,
+  placeOf,
+} from "./feed";
 import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
-import { author, brief, Conflict, DiskFull, list } from "./index";
+import { author, brief, Conflict, DiskFull, holderSession, list } from "./index";
 import { onlyNamed } from "./issueTalk";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { heldByEpic } from "./later";
@@ -100,7 +108,15 @@ import {
   triageReply,
   wholeEntry,
 } from "./triageTools";
-import { undoneOn, undoneSince, undoSays } from "./undoNews";
+import {
+  type Heard,
+  type HeardBack,
+  type SaidBack,
+  saidLately,
+  undoneLately,
+  undoneSince,
+  undoSays,
+} from "./undoNews";
 import { whoChecks } from "./whoChecks";
 import {
   blockedBy,
@@ -166,17 +182,20 @@ export interface Owner extends DiscussionShelf {
    * always (B163).
    */
   upSince?(): number;
+  /** What the sessions of the access that asks were told of answers the owner took back (B166). */
+  heardBack?: HeardBack;
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
   all?(): unknown[];
   /** Who has dealt with which events of a project's feed (PH-7). */
   acknowledgements?(projectId: string): Acknowledgement[];
-  /** Records one, or gives the one this agent already has for the event. */
+  /** Records one, or gives the one this agent already has for the event, unless this one is `anew`. */
   acknowledge?(
     input: { requestId: string; projectId: string; event: number },
     client: string,
     agent: string,
+    anew?: boolean,
   ): Acknowledgement;
   /** The same for alerts, which are named and not numbered (PH-8). */
   alertAcknowledgements?(projectId: string): AlertAcknowledgement[];
@@ -1113,32 +1132,55 @@ export function historySince(p: Project, since: number, limit = 50) {
   };
 }
 /** How far each session has read each project, by what Hub replied to it. This process keeps it. */
-const readTo = new Map<string, { at: number; requestId: string; says: string[] }>();
+const readTo = new Map<string, { at: number; requestId: string; news: Heard[] }>();
 const readKept = 5000;
+/** What each access was told, where whoever calls keeps nothing of that. */
+const saidBack = new Map<string, SaidBack[]>();
+const heardHere = (access: string): HeardBack => ({
+  since: 0,
+  said: () => saidBack.get(access) ?? [],
+  keep: (all) => void saidBack.set(access, saidLately(all, Date.now())),
+});
 /**
  * What the owner took back of what a session has read in a project, which it hears with whatever it
  * asks or writes next, once, or again where the same call is sent again (B166). `expected` is the
- * revision it goes by itself, and `about` what it asks about when Hub hasn't heard from it since
- * it was started.
+ * revision it goes by itself. Where there is none and Hub hasn't heard from it since it was
+ * started, it goes by what this access was told of the last undos.
  */
 export function hearsBack(
   client: string,
   p: Project,
   requestId: string,
-  { expected, about }: { expected?: number; about?: string } = {},
-): { takenBack?: string[] } {
+  { expected, heard }: { expected?: number | undefined; heard?: HeardBack | undefined } = {},
+): Heard[] {
   const key = `${client} ${p.id}`;
   const had = readTo.get(key);
+  const session = holderSession(client) ?? "";
+  const kept = heard ?? heardHere(grantOf(client));
+  const said = (event: number) => ({ project: p.id, event: cursorAt(p, event), session });
+  const isSaid = (event: number) => {
+    const one = said(event);
+    return kept
+      .said()
+      .some((s) => s.project === one.project && s.event === one.event && s.session === session);
+  };
   // Of a catalog restored from a backup it read what is there now, and no more.
-  const seen = Math.min(had?.at ?? expected ?? p.revision, expected ?? p.revision, p.revision);
-  const known = had || expected !== undefined;
-  const news = known ? undoneSince(p, seen) : about ? undoneOn(p, about) : [];
-  const says = had?.requestId === requestId ? had.says : news.map((one) => one.says);
+  const seen = Math.min(had?.at ?? p.revision, expected ?? p.revision, p.revision);
+  const now = Date.now();
+  const found =
+    had || expected !== undefined ? undoneSince(p, seen) : undoneLately(p, session, kept, now);
+  const again = had?.requestId === requestId;
+  const news = again ? had.news : found.filter(({ revision }) => !isSaid(revision));
+  if (news.length && !again)
+    kept.keep([...kept.said(), ...news.map(({ revision }) => ({ ...said(revision), at: now }))]);
   readTo.delete(key);
-  readTo.set(key, { at: p.revision, requestId, says });
+  readTo.set(key, { at: p.revision, requestId, news });
   for (const old of [...readTo.keys()].slice(0, -readKept)) readTo.delete(old);
-  return says.length ? { takenBack: says } : {};
+  return news;
 }
+/** The same as a reply has it. */
+export const takenBackIn = (news: readonly Heard[]) =>
+  news.length ? { takenBack: news.map(({ says }) => says) } : {};
 /** The last things said to sessions with a write, by the write. This process keeps them. */
 const lately = new Map<string, object>();
 const latelyKept = 200;
@@ -1172,20 +1214,17 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, ...rest: Found
     : all
       ? list({ all: () => db.all?.() ?? [] }).projects
       : [];
-  const { expectedRevision: expected, id: ref } = (payload ?? {}) as Record<string, unknown>;
-  const says = read.flatMap((p) => {
-    if (!p) return [];
-    const about = typeof ref === "string" ? (itemIn(db, p.id, ref) ?? ref) : undefined;
-    const from = {
-      ...(typeof expected === "number" ? { expected } : {}),
-      ...(about ? { about } : {}),
-    };
-    return hearsBack(client, p, requestId, from).takenBack ?? [];
-  });
+  const { expectedRevision } = (payload ?? {}) as Record<string, unknown>;
+  const expected = typeof expectedRevision === "number" ? expectedRevision : undefined;
+  const news = read.flatMap((p) =>
+    p ? hearsBack(client, p, requestId, { expected, heard: db.heardBack }) : [],
+  );
   // The feed has said it already where the event itself is there.
-  const events = "events" in reply ? (reply.events as object[]) : [];
-  const left = says.filter((one) => !events.some((e) => "says" in e && e.says === one));
-  if (left.length) Object.assign(reply, { takenBack: left });
+  const events = "events" in reply ? (reply.events as { type: string; event: number }[]) : [];
+  const left = news.filter(
+    ({ revision }) => !events.some((e) => e.type === "undo" && e.event === revision),
+  );
+  Object.assign(reply, takenBackIn(left));
   return reply;
 }
 type Found = [pictures?: Pictures, reach?: Reach, commits?: CommitsResult];
@@ -1815,7 +1854,7 @@ function answerTo(
       const dealt = new Map<number, Acknowledgement[]>();
       for (const a of db.acknowledgements?.(projectId) ?? [])
         dealt.set(a.event, [...(dealt.get(a.event) ?? []), a]);
-      const by = (e: FeedEvent) => dealt.get(e.event) ?? [];
+      const by = (e: FeedEvent) => dealtStill(p, e, dealt.get(e.event) ?? []);
       const now = new Date();
       const standard = standards(now.getTime());
       const reads = grant.full ? { agent: creator.name, client } : undefined;
@@ -2088,7 +2127,17 @@ function answerTo(
       }
       const e = p && feedEvents(p).find((one) => one.event === event && one.about === id);
       if (!p || !e || !db.acknowledge) return fail("unavailable");
-      const { agent, at } = db.acknowledge({ requestId, projectId, event }, client, creator.name);
+      const had = (db.acknowledgements?.(projectId) ?? []).filter(
+        (a) => a.event === event && a.agent === creator.name,
+      );
+      // Its record is from before an answer was taken back, and the event has waited again since.
+      const anew = had.length > 0 && !dealtStill(p, e, had).length;
+      const { agent, at } = db.acknowledge(
+        { requestId, projectId, event },
+        client,
+        creator.name,
+        anew,
+      );
       const view = e.type === "requirement" ? requirements(p).get(id) : undefined;
       return {
         ok: true,

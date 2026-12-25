@@ -736,7 +736,8 @@ test("no import brings rules: not a project's folder, not an accepted note, not 
       fingerprint: () => String(h.store.saved()),
       record: (projectId, action) => {
         h.write(projectId, action as never);
-        return h.store.get(projectId)?.revision ?? 0;
+        const p = h.store.get(projectId);
+        return { event: p?.revision ?? 0, at: p?.history.at(-1)?.at ?? "" };
       },
     });
     const pages = join(h.dir, "context");

@@ -353,6 +353,19 @@ export function noteTarget(p: Project, name: string, text: string) {
 export const noteLabel =
   "Handoff dropped in the context folder (author unverified), accepted by the owner";
 
+/** The note an entry took in, by its file, when it did. An answer that was taken back counts too. */
+export function noteIn({ work, undone }: Project["history"][number]) {
+  const from = undone?.work ?? work;
+  const text =
+    from?.type === "create"
+      ? from.item.description
+      : from?.type === "comment"
+        ? from.note
+        : undefined;
+  return text?.startsWith(`${noteLabel} · `)
+    ? text.slice(noteLabel.length + 3).split("\n", 1)[0]
+    : undefined;
+}
 /**
  * How an accepted note is recorded with the ordinary work commands: a comment
  * on the item it names, or a new To do issue in the project when it names none.

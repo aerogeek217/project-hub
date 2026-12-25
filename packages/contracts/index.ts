@@ -159,7 +159,12 @@ export const locationResult = z.discriminatedUnion("ok", [
 ]);
 export type LocationResult = z.infer<typeof locationResult>;
 export const workResult = z.discriminatedUnion("ok", [
-  z.strictObject({ ok: z.literal(true), project }),
+  z.strictObject({
+    ok: z.literal(true),
+    project,
+    /** Whether the file of a note went back to its place, once the answer to it was taken back (B166). */
+    note: z.enum(["back", "left"]).optional(),
+  }),
   z.strictObject({
     ok: z.literal(false),
     reason: z.enum([

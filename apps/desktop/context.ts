@@ -15,6 +15,7 @@ import type { WorkInput } from "../../packages/contracts/work";
 import {
   type ContextLists,
   contextPages,
+  noteIn,
   noteTarget,
   noteWork,
   syncedService,
@@ -43,6 +44,8 @@ const answeredFile = z
     to: z.string(),
     stamp: z.string(),
     event: z.int().positive(),
+    // The time of that entry: another one can have its number once a backup was restored.
+    at: z.string(),
   })
   .array();
 const answeredMost = 200;
@@ -75,7 +78,7 @@ export type ContextOptions = {
    * Record an accepted note as the owner, through the ordinary work commands
    * with a revision check. Throws when the catalog refuses it, and gives the entry it made.
    */
-  record?(projectId: string, action: WorkInput): number;
+  record?(projectId: string, action: WorkInput): { event: number; at: string };
   readOnly?: boolean;
   now?: () => Date;
   everyMs?: number;
@@ -112,12 +115,12 @@ export function contextFolder(o: ContextOptions) {
   const answeredPath = join(o.profile, "context-answered-v1.json");
   const answered = new Map<
     string,
-    { projectId: string; from: string; to: string; stamp: string; event?: number }
+    { projectId: string; from: string; to: string; stamp: string; event?: number; at?: string }
   >((o.readOnly ? [] : read(answeredPath, answeredFile, [])).map(({ id, ...one }) => [id, one]));
   /** One that was only dismissed has its Undo in the bar, which is gone after a restart anyway. */
   function keepAnswered() {
-    const kept = [...answered].flatMap(([id, { event, ...one }]) =>
-      event === undefined ? [] : [{ id, ...one, event }],
+    const kept = [...answered].flatMap(([id, { event, at, ...one }]) =>
+      event === undefined || at === undefined ? [] : [{ id, ...one, event, at }],
     );
     try {
       save(answeredPath, kept.slice(-answeredMost));
@@ -205,16 +208,15 @@ export function contextFolder(o: ContextOptions) {
       return gone;
     }
     if (!here([drop]).length) return gone;
-    let event: number | undefined;
+    let recorded: { event: number; at: string } | undefined;
     if (accept) {
       if (!o.record) return { outcome: "failed" };
       try {
-        event = o.record(drop.projectId, noteWork(drop, drop.itemId));
+        recorded = o.record(drop.projectId, noteWork(drop, drop.itemId));
       } catch {
         return { outcome: "failed" };
       }
     }
-    const recorded = event === undefined ? {} : { event };
     drops.delete(id);
     try {
       const to = await moveToDone(drop.path, id.slice(0, 8));
@@ -225,7 +227,10 @@ export function contextFolder(o: ContextOptions) {
       // Recorded but not moved: it stays out of the inbox until its file changes.
       problem = "Hub couldn't move a note you've answered to done/. Move it there yourself.";
     }
-    return { outcome: accept ? "accepted" : "dismissed", ...recorded };
+    return {
+      outcome: accept ? "accepted" : "dismissed",
+      ...(recorded ? { event: recorded.event } : {}),
+    };
   }
   /** Puts the file of an answered note back where it was, so that the next look finds it again. */
   async function back(id: string): Promise<Handled> {
@@ -303,10 +308,20 @@ export function contextFolder(o: ContextOptions) {
     sync,
     scan,
     state,
-    /** The owner took back an answer, in any window. Was that a note, it waits in the Inbox again. */
-    async undone(projectId: string, event: number) {
+    /**
+     * The owner took back an answer, in any window. Was that a note, its file goes back, so that it
+     * waits in the Inbox again. It says whether it does, and nothing of any other answer.
+     */
+    async undone(projectId: string, event: number): Promise<"back" | "left" | undefined> {
+      const p = o.projects().find((one) => one.id === projectId);
+      const entry = p?.history.find(({ revision }) => revision === event);
+      const file = entry && noteIn(entry);
+      if (!file) return undefined;
       for (const [id, one] of answered)
-        if (one.projectId === projectId && one.event === event) await back(id);
+        if (one.projectId === projectId && one.event === event && one.at === entry.at)
+          await back(id);
+      const waits = [...drops.values()].some((d) => d.projectId === projectId && d.file === file);
+      return waits ? "back" : "left";
     },
     async request(input: unknown): Promise<ContextResult> {
       const parsed = contextRequest.safeParse(input);

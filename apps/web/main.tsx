@@ -499,6 +499,7 @@ function App() {
         [...(topics.talks?.get(p.id)?.topics.values() ?? [])].map(({ d }) => d),
       ),
       talk: discussions,
+      priorities: prefs.priorities,
     }),
     offer: (p, { does, item }) => {
       if (does === "fix") return openAsk(p, item);

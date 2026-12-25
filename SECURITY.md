@@ -309,7 +309,7 @@ Hub records it as closed by that agent and not checked by the owner, and ends an
 - **The store decides,** on the newest revision and in the write itself, whether an agent or the owner has gone on from the answer. The window only shows what the store would say. When an agent was a moment faster, nothing changes.
 - **It goes back whole or not at all,** and gives no agent a right it didn't have before the answer. What an agent did because of the answer is never undone. It ends the Undo.
 - **What the answer let agents do ends with it.** An approved plan waits again, so nobody starts by it. No claim is left standing on it, since a claim ends the Undo.
-- **Agents hear only of what they can read.** The sentence under `takenBack` names the work by its key, with none of the owner's text or another agent's, and only for projects that the grant covers.
+- **Agents hear only of what they can read.** The sentence under `takenBack` names the work by its key, with none of the owner's text or another agent's, and only for projects that the grant covers. So that a remembered access hears of it once also when Hub is closed in between, `told-back-v1.json` in the profile has which ones its sessions were told of: IDs, revisions and times, for seven days, and until the access is taken away. A program that runs as the same user can change it, and then an agent hears something twice or not at all.
 - **An answer to a rule an agent suggested** goes back in the journal of the rules. The old text then counts again, so Hub refuses it while that text isn't confirmed on this computer.
 - **What can still go wrong.** An agent that has read the answer and began without telling Hub isn't stopped. It hears of the Undo with its next call, and what it did outside Hub stays.
 

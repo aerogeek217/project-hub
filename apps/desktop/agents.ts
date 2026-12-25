@@ -47,6 +47,7 @@ import {
   picturesFor,
   type Reach,
   refusalWords,
+  takenBackIn,
   whyNot,
 } from "../../packages/core/clients";
 import { closedSays } from "../../packages/core/coordinators";
@@ -62,6 +63,7 @@ import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { thereIn, withAsker } from "../../packages/core/trail";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
+import type { HeardBack } from "../../packages/core/undoNews";
 import { thereMs } from "../../packages/core/waits";
 import { whoChecks } from "../../packages/core/whoChecks";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
@@ -287,8 +289,8 @@ function compact(
 }
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
 type Approval = Extract<Access, { type: "grant" | "session" }>;
-/** A remembered app's lasting identity and grant (ADR 0038). */
-export type Kept = { id: string; secret: string; grantFile: string };
+/** A remembered app's lasting identity and grant (ADR 0038), and when the owner gave it. */
+export type Kept = { id: string; secret: string; grantFile: string; created?: number };
 const cover = z.strictObject({ projectId: z.string().min(1), key: coverKey });
 const empty = z.undefined();
 export const inputs = {
@@ -369,7 +371,15 @@ export class Sessions {
     /** Keeps the runs that are reported (B116). Without one, a report is refused. */
     private workflow?: Pick<
       WorkflowStore,
-      "report" | "runs" | "settings" | "crew" | "tell" | "heardAt" | "keepHeard"
+      | "report"
+      | "runs"
+      | "settings"
+      | "crew"
+      | "tell"
+      | "heardAt"
+      | "keepHeard"
+      | "saidBack"
+      | "keepSaidBack"
     >,
     /** Whether a link in a chat opens here now (B128). Agents hear it with `standard`. */
     private links?: () => boolean,
@@ -591,6 +601,7 @@ export class Sessions {
       kept?.secret,
     );
     if (before !== undefined) this.lastHeard.set(info, new Map([["", before]]));
+    if (kept?.created !== undefined) this.given.set(info, kept.created);
     this.active.set(id, { info, close: channel.close });
     return { id, secret: channel.secret };
   }
@@ -618,6 +629,19 @@ export class Sessions {
       ...(!client || client.tools < toolsLevel
         ? { outdated: true, hub: release, connector: client?.version ?? null }
         : {}),
+    };
+  }
+  /** When the owner gave a remembered access, which is before Hub opened it now. */
+  private given = new WeakMap<SessionInfo, number>();
+  /** What the sessions of an access were told of answers the owner took back, also before a restart (B166). */
+  private heardBack(info: SessionInfo): HeardBack | undefined {
+    const { workflow } = this;
+    if (!workflow) return undefined;
+    return {
+      since: this.given.get(info) ?? info.started,
+      said: () => workflow.saidBack(info.id),
+      // The access of any other ends with Hub, so nothing of it is written down.
+      keep: (all) => workflow.keepSaidBack(info.id, all, info.grantFile !== undefined),
     };
   }
   /** The sessions that were asked who they are, so that each hears it once. */
@@ -718,6 +742,7 @@ export class Sessions {
         // miss it otherwise (B156, B150).
         const db: Owner = Object.create(this.db, {
           upSince: { value: () => this.upSince() },
+          heardBack: { value: this.heardBack(info) },
           ...(isRunner(parsed.data.client) ? { receive: { value: undefined } } : {}),
         });
         const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
@@ -839,7 +864,7 @@ export class Sessions {
         const p = this.db.get(projectId);
         if (!p) return missing();
         names(p);
-        const hears = hearsBack(holder, p, requestId);
+        const hears = takenBackIn(hearsBack(holder, p, requestId, { heard: this.heardBack(info) }));
         if (since !== undefined)
           return {
             ok: true,
@@ -932,7 +957,12 @@ export class Sessions {
       const about = written && this.db.get(written.projectId);
       const hears =
         written && about
-          ? hearsBack(holder, about, written.requestId, { expected: written.expectedRevision })
+          ? takenBackIn(
+              hearsBack(holder, about, written.requestId, {
+                expected: written.expectedRevision,
+                heard: this.heardBack(info),
+              }),
+            )
           : {};
       if (reason) return fail(reason, { ...(typeof why === "string" ? { why } : {}), ...hears });
       names(field(result, "project"));

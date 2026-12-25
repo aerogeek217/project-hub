@@ -107,6 +107,71 @@ export function answerAt(p: Project, event: number): Answer | undefined {
   return out;
 }
 
+/** What a thing went through and which entries came together, so that no undo reads all of the log. */
+const trails = perProject((p) => {
+  const on = new Map<string, Entry[]>();
+  const parts = new Map<string, Entry[]>();
+  const taken = new Map<number, Entry[]>();
+  const serves = new Map<string, Set<string>>();
+  const raised = new Map<string, string>();
+  const undos: Entry[] = [];
+  const add = <K>(all: Map<K, Entry[]>, key: K, e: Entry) => {
+    const had = all.get(key);
+    if (had) had.push(e);
+    else all.set(key, [e]);
+  };
+  for (const e of p.history) {
+    if (e.part) add(parts, e.part, e);
+    if (e.undone) add(taken, e.undone.by, e);
+    const work = e.undone?.work ?? e.work;
+    if (work?.type === "undo") undos.push(e);
+    const thing = work && thingOf(work);
+    if (!work || !thing) continue;
+    add(on, thing.id, e);
+    if (!onItem(work)) continue;
+    for (const need of work.item.cites ?? [])
+      serves.set(need, (serves.get(need) ?? new Set()).add(thing.id));
+    if (work.raise) raised.set(work.raise.id, thing.id);
+    // A request can be settled by what is written on something else.
+    const settled = new Set(work.resolve?.map(({ id }) => raised.get(id)));
+    for (const id of settled) if (id !== undefined && id !== thing.id) add(on, id, e);
+  }
+  /** What an answer that was taken back had made, and the entries that made it and put it away. */
+  const gone = new Set<number>();
+  const away = new Set<string>();
+  for (const { work, part } of undos) {
+    if (work?.type !== "undo") continue;
+    for (const e of [...together(p, parts, work.answer), ...(parts.get(part ?? "") ?? [])])
+      gone.add(e.revision);
+    for (const e of parts.get(part ?? "") ?? []) {
+      const thing = e.work && thingOf(e.work);
+      if (thing && on.get(thing.id)?.at(-1) === e) away.add(thing.id);
+    }
+  }
+  return { on, parts, taken, serves, gone, away };
+});
+const entryAt = (p: Project, revision: number) => {
+  const e = p.history[revision - 1];
+  return e?.revision === revision ? e : p.history.find((one) => one.revision === revision);
+};
+/** The entries that came with one of the owner's, whether or not they still count. */
+function together(p: Project, parts: ReadonlyMap<string, Entry[]>, event: number): Entry[] {
+  const entry = entryAt(p, event);
+  if (!entry) return [];
+  if (entry.part) return parts.get(entry.part) ?? [];
+  const at = p.history.indexOf(entry, Math.max(0, Math.min(event, p.history.length) - 1));
+  const same = (e: Entry | undefined) => e?.actor === "Owner" && !e.part && e.at === entry.at;
+  let [from, to] = [at, at];
+  while (from > 0 && same(p.history[from - 1])) from--;
+  while (same(p.history[to + 1])) to++;
+  return p.history.slice(from, to + 1);
+}
+/**
+ * What answers that were taken back had made, for as long as it's put away. It keeps its number and
+ * its page, but nobody decided against it, so no list and no count has it among what won't be done.
+ */
+export const putAway = (p: Project): ReadonlySet<string> => trails(p).away;
+
 /** What ends the time in which an answer can be taken back: the entry, and what it says. */
 export type Ended = {
   text: string;
@@ -119,8 +184,11 @@ export type Ended = {
   /** What it was on, where that is some work. */
   on?: string;
 };
-/** What an agent said in the messages on some work since the answer. The store and the window both have it. */
-export type Wrote = { on: string; agent: string; at: string };
+/**
+ * What an agent said in the messages on some work, or that it closed a topic there. The store and
+ * the window both have it.
+ */
+export type Wrote = { on: string; agent: string; at: string; closed?: true };
 
 /**
  * The first thing since an answer that builds on it, or undefined while it can be taken back.
@@ -134,6 +202,7 @@ export function endedBy(
   wrote: readonly Wrote[] = [],
 ): Ended | undefined {
   const { items: before, made, needs } = answer;
+  const { gone, away } = trails(p);
   const ours = new Set(answer.entries.map((e) => e.revision));
   const now = workspace(p).items;
   /** Everything as it would be without the answer. */
@@ -165,7 +234,10 @@ export function endedBy(
           ? needName(p, main.requirement)
           : "this";
   const said = (e: Entry, id: string, how = ""): Ended => ({
-    text: `${didWords(p, e, name(id))}${name(id) === it || !how ? "" : `, ${how}`}.`,
+    text:
+      e.work?.type === "writes" && how === shares
+        ? `${whoDid(e) === "You" ? "You've taken" : `${whoDid(e)} has taken`} the same files for ${name(id)} since.`
+        : `${didWords(p, e, name(id))}${name(id) === it || !how ? "" : `, ${how}`}.`,
     ...madeBy(e),
     on: id,
   });
@@ -213,16 +285,19 @@ export function endedBy(
     if (holds && ((over(item) && !over(had)) || work.type === "review"))
       return `which ${it} is part of`;
     const starts = work.type === "claim" || (begun(item) && !begun(had));
-    if (!starts) return undefined;
+    // Somebody at work already can take more files, also those that the answer let go of.
+    const wider = begun(item) && !!item.resources?.some((one) => !had?.resources?.includes(one));
+    if (!starts && !wider) return undefined;
     const open = new Set(blockedBy(item, now));
-    if (blockedBy(item, without).some((id) => !open.has(id))) return `which was waiting for ${it}`;
+    if (starts && blockedBy(item, without).some((id) => !open.has(id)))
+      return `which was waiting for ${it}`;
     const share = sharing(p, Date.parse(e.at), !agent);
     const taken = new Set(reservedBy(item, now, share).map(({ id }) => id));
     if (
       reserved({ ...item, stage: "Doing" }).length &&
       reservedBy(item, without, share).some(({ id }) => before.has(id) && !taken.has(id))
     )
-      return "which changes the same files";
+      return shares;
     return undefined;
   };
   const days = answer.entries.some((e) => e.work?.type === "snooze");
@@ -233,7 +308,8 @@ export function endedBy(
     const later = revision > answer.first && !ours.has(revision);
     if (later && days && e.before?.revisitDate !== e.after.revisitDate)
       found = plain(e, "chosen another day");
-    if (!work) continue;
+    // What an answer made that was itself taken back since is put away, and builds on nothing.
+    if (!work || gone.has(revision)) continue;
     if (onItem(work)) {
       const { id } = work.item;
       if (later && by(id, e))
@@ -266,16 +342,26 @@ export function endedBy(
         found = plain(e, `chosen who checks what's in ${it}`);
     }
   }
+  /** From its first entry on. What came in the same moment is taken for later. */
+  const since = answer.entries[0]?.at ?? answer.at;
   const [note] = wrote
-    .filter(({ on: id, at }) => touched.has(id) && at > answer.at)
+    .flatMap((one) => {
+      const item = now.get(one.on);
+      if (one.at < since || away.has(one.on)) return [];
+      if (touched.has(one.on)) return [{ ...one, how: "" }];
+      const inside = !!item && [...above(item)].some((id) => touched.has(id));
+      return inside ? [{ ...one, how: `, which is part of ${it}` }] : [];
+    })
     .sort((a, b) => a.at.localeCompare(b.at));
   if (note && !(found && found.at <= note.at)) {
     const who = whoDid({ actor: "Agent", agent: note.agent });
-    const text = `${who} has written about ${name(note.on)} since.`;
+    const did = note.closed ? "closed a topic" : "written";
+    const text = `${who} has ${did} about ${name(note.on)} since${note.how}.`;
     return { text, revision: p.revision, owner: false, by: who, at: note.at, on: note.on };
   }
   return found;
 }
+const shares = "which changes the same files";
 const madeBy = (e: Entry) => ({
   ...{ revision: e.revision, owner: e.actor === "Owner", at: e.at },
   ...(e.actor === "Owner" ? {} : { by: whoDid(e) }),
@@ -308,6 +394,8 @@ function didWords(p: Project, { work, actor, agent }: Entry, it: string) {
       return `${has} written about ${it} since`;
     case "close":
       return `${has} closed ${it} since`;
+    case "writes":
+      return `${has} changed the files of ${it} since`;
     case "release":
       return `${has} ${actor === "Owner" ? "taken" : "given"} ${it} back since`;
     case "handoff":
@@ -508,16 +596,26 @@ export type TookBack = {
 };
 export function tookBack(p: Project, { work: by, revision: at }: Entry): TookBack | undefined {
   if (by?.type !== "undo") return undefined;
-  const ours = p.history.filter((e) => e.undone?.by === at || e.revision === by.answer);
-  /** The work of an entry as it stood when the answer was given. */
-  const stood = ({ work, undone }: Entry) => (undone && undone.by > by.answer ? undone.work : work);
+  const { on, taken } = trails(p);
+  const last = entryAt(p, by.answer);
+  const ours = [...(taken.get(at) ?? []), ...(last && last.undone?.by !== at ? [last] : [])].sort(
+    (a, b) => a.revision - b.revision,
+  );
   const things = ours.flatMap((e) => {
     const work = e.undone?.work ?? e.work;
     const thing = work && thingOf(work);
     if (!work || !thing) return [];
-    const before = p.history.filter(({ revision }) => revision < e.revision).map(stood);
-    const had = before.filter((w) => w && thingOf(w)?.id === thing.id).at(-1);
-    return [{ id: thing.id, work, had: had && thingOf(had) }];
+    /** The thing in an entry as it stood when the answer was given. */
+    const stood = ({ work, undone }: Entry) => {
+      const w = undone && undone.by > by.answer ? undone.work : work;
+      const one = w && thingOf(w);
+      return one?.id === thing.id ? one : undefined;
+    };
+    const all = on.get(thing.id) ?? [];
+    let at = all.indexOf(e) - 1;
+    while (at >= 0 && !stood(all[at] as Entry)) at--;
+    const had = all[at];
+    return [{ id: thing.id, work, had: had && stood(had) }];
   });
   // Its own entry comes last. What it wrote on the way there has no words, or the same ones.
   const main = things.filter(({ work, had }) => answered(p, work, had)).at(-1) ?? things.at(-1);
@@ -531,6 +629,32 @@ export function tookBack(p: Project, { work: by, revision: at }: Entry): TookBac
     ...(main.work.type === "comment" ? { wrote: true } : {}),
   };
 }
+let small = 0;
+/**
+ * A project with only what one thing went through until a revision, and with what counted at that
+ * time. It is for reading that thing as it stood then, and nothing else in it can be asked for.
+ */
+export function asOf(p: Project, revision: number, id: string): Project {
+  const { on, serves } = trails(p);
+  const all = [id, ...(serves.get(id) ?? [])].flatMap((one) => on.get(one) ?? []);
+  const history = [...new Set(all)]
+    .filter((e) => e.revision <= revision)
+    .sort((a, b) => a.revision - b.revision)
+    .map((e) => (e.undone && e.undone.by > revision ? { ...e, work: e.undone.work } : e));
+  // What is kept for each project goes by its ID and revision, so this is none that is there.
+  return { ...p, id: "", revision: --small, history };
+}
+/** The entries on a thing after a revision that still count. */
+export const entriesSince = (p: Project, id: string, revision: number) =>
+  (trails(p).on.get(id) ?? []).filter((e) => e.revision > revision && !!e.work);
+/** Whether an undo put a thing away, since the answer had made it. */
+export const putAwayBy = (p: Project, { part }: Entry, id: string) =>
+  (trails(p).parts.get(part ?? "") ?? []).some(
+    ({ work }) =>
+      !!work &&
+      (work.type === "dismiss" || work.type === "requirement") &&
+      thingOf(work)?.id === id,
+  );
 /** Whether the answer an entry is part of was taken back already. */
 export function takenBack(p: Project, event: number) {
   if (p.history.find(({ revision }) => revision === event)?.undone) return true;
@@ -558,6 +682,14 @@ export function undoable(
   const ended = endedBy(p, answer, undefined, wrote);
   return ended ? { why: ended.text } : { answer };
 }
+/**
+ * Whether what an answer changed had a priority that is gone from Settings since. Every other name
+ * that an issue ever had can't be removed there.
+ */
+export const lostPriority = ({ items }: Answer, priorities: readonly { id: string }[]) => {
+  const known = new Set(priorities.map(({ id }) => id));
+  return [...items.values()].some(({ priority }) => !!priority && !known.has(priority));
+};
 /** The day the project was put off until before an answer that put it off, or undefined for any other. */
 export function dayBefore(p: Project, answer: number) {
   const { entries = [] } = answerAt(p, answer) ?? {};

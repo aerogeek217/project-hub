@@ -17,6 +17,7 @@ import {
   endedBy,
   eventOf,
   lastAnswerOn,
+  lostPriority,
   takenBack,
   undoable,
   undoWords,
@@ -65,6 +66,8 @@ export type Now = {
   wrote?: readonly Wrote[];
   talk?: DiscussionsWaiting;
   now?: number;
+  /** The priorities there are in Settings. */
+  priorities?: readonly { id: string }[];
 };
 /** What the owner reads of an answer beside it: nothing more while Undo is there. */
 export type Way = { undo: true } | { undo?: undefined; ended: Ended; offers: Offer[] };
@@ -109,7 +112,12 @@ export function wayBack(p: Project, event: number, on?: string, state: Now = {})
   const answer = answerAt(p, event);
   if (!answer) return undefined;
   const at = on ?? thingIn(answer);
-  const ended = endedBy(p, answer, at, state.wrote);
+  const lost = !!state.priorities && lostPriority(answer, state.priorities);
+  const ended =
+    endedBy(p, answer, at, state.wrote) ??
+    (lost
+      ? { text: undoWords.priority, revision: answer.event, owner: true, at: answer.at }
+      : undefined);
   return ended ? { ended, offers: offersFor(p, at, ended, state) } : { undo: true };
 }
 

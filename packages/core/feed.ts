@@ -268,6 +268,32 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
   return out;
 });
 
+/** When answers about each thing stood that the owner has taken back since, by what they were about. */
+const stood = perProject((p) => {
+  const out = new Map<string, { answer: number; from: string; to: string }[]>();
+  for (const { type, event, about, at, work } of feedEvents(p)) {
+    if (type !== "undo") continue;
+    const from = p.history.find(({ revision }) => revision === work.answer)?.at ?? at;
+    const { ids = [about] } = tookBack(p, p.history[event - 1] as Project["history"][number]) ?? {};
+    for (const id of ids)
+      out.set(id, [...(out.get(id) ?? []), { answer: work.answer, from, to: at }]);
+  }
+  return out;
+});
+/**
+ * The records that somebody has dealt with an event. One from while an answer stood that was taken
+ * back since was about something that was over, and now it waits again (B166).
+ */
+export const dealtStill = <T extends { at: string }>(p: Project, e: FeedEvent, all: T[]) =>
+  e.state !== "waiting" || !all.length
+    ? all
+    : all.filter(
+        ({ at }) =>
+          !stood(p)
+            .get(e.about)
+            ?.some(({ answer, from, to }) => e.event < answer && at >= from && at <= to),
+      );
+
 /**
  * The same with whom each report and idea in triage waits for now: nobody in particular when any
  * coordinator may sort it, or when nobody is there to (B129). It goes by the level where it is, by

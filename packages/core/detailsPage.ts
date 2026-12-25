@@ -14,6 +14,7 @@ import {
 import { requirements } from "./requirements";
 import { sessionBoard } from "./sessionBoard";
 import { sessionResult } from "./sessionWork";
+import { putAway } from "./undo";
 import { workspace } from "./work";
 import { projectSessions, sessionClock } from "./workSession";
 
@@ -50,7 +51,7 @@ export const suggested = (p: Project) =>
 export function noneWanted(p: Project) {
   const waiting = suggested(p).length;
   if (waiting) return `${waiting} suggested, waiting in your Inbox`;
-  const aside = requirements(p).size;
+  const aside = [...requirements(p).keys()].filter((id) => !putAway(p).has(id)).length;
   return aside ? `${aside} dropped or kept for later` : "none yet";
 }
 /** How the last work session stands. */

@@ -155,9 +155,14 @@ export const agentsWrote = (p: Project, topics: readonly Discussion[]): Wrote[] 
   topics.flatMap((d) => {
     const on = spotOf(p, d)?.item.id;
     if (!on) return [];
-    return d.messages.flatMap(({ by, at }) =>
-      by.kind === "Agent" ? [{ on, agent: by.name, at }] : [],
-    );
+    return [
+      ...d.messages.flatMap(({ by, at }) =>
+        by.kind === "Agent" ? [{ on, agent: by.name, at }] : [],
+      ),
+      ...d.resolutions.flatMap(({ by, at }) =>
+        by.kind === "Agent" ? [{ on, agent: by.name, at, closed: true as const }] : [],
+      ),
+    ];
   });
 
 type Named = { kind: string; name?: string } | null | undefined;

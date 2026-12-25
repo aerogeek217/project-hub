@@ -1,0 +1,321 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { rememberedApps } from "../apps/desktop/remembered";
+import { workflowStore } from "../apps/desktop/workflow";
+import { failAction } from "../packages/core/answers";
+import { foundBugs } from "../packages/core/checks";
+import { noneWanted } from "../packages/core/detailsPage";
+import { readDiscussion } from "../packages/core/discussions";
+import { agentsWrote } from "../packages/core/issueTalk";
+import { narrowed } from "../packages/core/listing";
+import { openOn, type Request } from "../packages/core/requests";
+import { requirementRows } from "../packages/core/requirementPage";
+import { requirementList } from "../packages/core/requirementTools";
+import { undoWords } from "../packages/core/undo";
+import { wayBack } from "../packages/core/undoDesk";
+import { bench as needs } from "./fixtures/requirements";
+import { at, bench, type Reply, refusal, setClock, uuid } from "./timed";
+
+/*
+ * What goes on around an answer of the owner's and the undo of it (B166): what ends Undo, what an
+ * undone answer leaves behind, and what agents hear, also when Hub was started again in between.
+ * Synthetic projects in memory or in temporary folders only.
+ */
+setClock();
+type Bench = Awaited<ReturnType<typeof bench>>;
+const note = { note: "Ready", evidence: "Photo", verification: "Held", remaining: "None" };
+/** Work with a step that Builder finished and handed in, which nobody has answered. */
+async function finished() {
+  const b = await bench();
+  const id = b.issue("Pump housing", { resources: ["src/pump"] });
+  const step = b.write(b.p, {
+    type: "create",
+    fields: { kind: "Subtask", title: "Sand it", parent: id },
+  });
+  at(1);
+  b.ask(b.p, "Builder/one", "claim", { id });
+  b.ask(b.p, "Builder/one", "review", { id, ...note, release: true });
+  at(2);
+  return { ...b, id, step };
+}
+/** The owner answers the open check, and it is the last thing that happened. */
+function give(b: Bench, id: string, type: "close" | "return") {
+  const [r] = openOn(b.get(b.p), id);
+  b.write(b.p, { type, id, ...(r ? { request: r.id } : {}), note: "It leaks" });
+  return b.get(b.p).revision;
+}
+const topicsOf = (b: Bench) => b.store.discussions(b.p).map((entries) => readDiscussion(entries));
+const undo = (b: Bench, event: number) => refusal(() => b.write(b.p, { type: "undo", event }))?.why;
+
+test("a bug that an undone answer had filed doesn't end the Undo of an earlier one", () => {
+  const b = needs();
+  const need = b.propose({ title: "Holds the pitch" });
+  const id = b.act({ type: "create", fields: { kind: "Issue", title: "Tune it" } } as never);
+  b.cite(id, [need]);
+  b.deliver(id);
+  b.settle(need, "accept");
+  const approval = b.state.p.revision;
+  const [check] = openOn(b.state.p, id) as [Request];
+  const bug = uuid();
+  b.act(failAction(check, "The needle sticks", { id: bug, title: "Needle sticks" }) as never);
+  expect(wayBack(b.state.p, approval)).toMatchObject({ ended: { owner: true } });
+  b.act({ type: "undo", event: b.state.p.revision } as never);
+  expect(wayBack(b.state.p, approval)).toEqual({ undo: true });
+  // Nothing lists it as something that somebody decided against.
+  const [again] = openOn(b.state.p, id) as [Request];
+  expect(foundBugs(b.state.p, again)).toMatchObject({ open: [], stays: [] });
+  const here = {
+    me: "Builder",
+    find: () => undefined,
+    ready: () => new Set<string>(),
+    now: b.state.now,
+  };
+  const found = narrowed(b.state.p, {}, here);
+  expect("rows" in found && found.rows.map(({ item }) => item.id)).toEqual([id]);
+});
+
+test("a requirement that went with its answer is in no list and no count", () => {
+  const b = needs();
+  const idea = b.act({
+    ...{ type: "create", fields: { kind: "Issue", title: "Glow in the dark" } },
+    ...{ suggest: true, origin: "idea" },
+  } as never);
+  const from = { type: "item", id: idea };
+  b.act({ type: "requirement", from, fields: { title: "It glows" } } as never);
+  expect(requirementList(b.state.p, 0).total).toBe(1);
+  b.act({ type: "undo", event: b.state.p.revision } as never);
+  expect(requirementList(b.state.p, 0).total).toBe(0);
+  expect(noneWanted(b.state.p)).toBe("none yet");
+  expect(requirementRows(b.state.p, []).flatMap(({ folded }) => folded)).toEqual([]);
+});
+
+test("an agent that takes the files an answer had freed ends Undo, and the words name them", async () => {
+  const b = await finished();
+  const other = b.issue("Drain");
+  b.ask(b.p, "Tester/one", "claim", { id: other });
+  const take = (resources: string[]) =>
+    refusal(() => b.write(b.p, { type: "writes", id: other, resources }, "Tester/one"));
+  expect(take(["src/pump"])).toMatchObject({ reason: "reserved" });
+  const event = give(b, b.id, "close");
+  at(3);
+  // Others are nothing to it.
+  expect(take(["src/drain"])).toBeNull();
+  expect(wayBack(b.get(b.p), event)).toEqual({ undo: true });
+  expect(take(["src/drain", "src/pump"])).toBeNull();
+  expect(undo(b, event)).toBe("Tester has taken the same files for DE-3 since.");
+});
+
+test.each([
+  ["a message at the same moment", 2, false],
+  ["a message later", 4, false],
+  ["a message on a step under it", 4, true],
+])("%s ends Undo", async (_name, when, under) => {
+  const b = await finished();
+  const event = give(b, b.id, "return");
+  at(when);
+  const text = "It doesn't leak here";
+  const start = { type: "start", kind: "question", subject: "Leak", body: text };
+  const topic = { action: { ...start, item: under ? b.step : b.id } };
+  expect(b.ask(b.p, "Builder/one", "discuss", topic).ok).toBe(true);
+  at(5);
+  expect(undo(b, event)).toMatch(
+    under ? /^Builder has written about DE-2 since, which is part of DE-1\.$/ : /has written about/,
+  );
+});
+
+test("an agent that settles a topic about it ends Undo, and one that settles another doesn't", async () => {
+  const b = await finished();
+  const start = { type: "start", kind: "question", subject: "Leak", body: "Which seal?" };
+  const other = b.issue("Drain");
+  const [here, there] = [b.id, other].map((item) =>
+    b.ask(b.p, "Builder/one", "discuss", { action: { ...start, item } }),
+  ) as [Reply, Reply];
+  at(3);
+  const event = give(b, b.id, "return");
+  at(4);
+  const settle = { type: "resolve", text: "Cork", rationale: "It's in the drawing", seen: 1 };
+  const close = ({ discussion }: Reply) =>
+    b.ask(b.p, "Builder/one", "discuss", { discussion, action: settle });
+  expect(close(there).ok).toBe(true);
+  const wrote = () => agentsWrote(b.get(b.p), topicsOf(b));
+  expect(wayBack(b.get(b.p), event, b.id, { wrote: wrote() })).toEqual({ undo: true });
+  expect(close(here).ok).toBe(true);
+  expect(undo(b, event)).toBe("Builder has closed a topic about DE-1 since.");
+});
+
+test("what an agent has dealt with waits again when that was over only by an undone answer", async () => {
+  const b = await finished();
+  const lead = (operation: string, payload: object) => b.ask(b.p, "Lead/one", operation, payload);
+  const waits = () => lead("feed", { waiting: true }).events.map((e: Reply) => e.event) as number[];
+  const [check] = waits();
+  const event = give(b, b.id, "close");
+  const done = { id: b.id, event: check };
+  expect(lead("acknowledge", done)).toMatchObject({ ok: true });
+  expect(waits()).toEqual([]);
+  at(3);
+  expect(undo(b, event)).toBeUndefined();
+  expect(waits()).toEqual([check]);
+  // Dealt with again it counts, and the second time writes nothing new.
+  at(4);
+  const again = lead("acknowledge", done);
+  expect(again).toMatchObject({ ok: true });
+  expect(waits()).toEqual([]);
+  at(5);
+  expect(lead("acknowledge", done).at).toBe(again.at);
+});
+
+test("a window that knows the priority is gone has no Undo, and says why", async () => {
+  const b = await bench();
+  const id = b.issue("Drain", { priority: "Low" });
+  b.write(b.p, { type: "triage", id, outcome: "park" });
+  b.write(b.p, { type: "triage", id, outcome: "accept", priority: "High" });
+  const { revision } = b.get(b.p);
+  const some = ["High", "Normal"].map((one) => ({ id: one }));
+  const priorities = [...some, { id: "Low" }];
+  expect(wayBack(b.get(b.p), revision, id, { priorities })).toEqual({ undo: true });
+  expect(wayBack(b.get(b.p), revision, id, { priorities: some })).toMatchObject({
+    ended: { text: undoWords.priority },
+  });
+});
+
+const back = (words: string) => `The owner took back that they ${words}`;
+test("the feed says how it was right after the Undo for good, and an agent hears what counts now", async () => {
+  for (const [first, second, heard] of [
+    ["return", "return", `${back("sent DE-1 back")}, then sent it back again.`],
+    ["close", "return", `${back("approved DE-1")}, then sent it back.`],
+    ["return", "close", `${back("sent DE-1 back")}, then approved it.`],
+  ] as const) {
+    const b = await finished();
+    const event = give(b, b.id, first);
+    b.ask(b.p, "Builder/one", "inspect", { id: b.id });
+    at(3);
+    b.write(b.p, { type: "undo", event });
+    const row = () =>
+      b.ask(b.p, "Lead/one", "feed", { after: 0 }).events.find((e: Reply) => e.undid === event)
+        .says;
+    const was = row();
+    expect(was).toBe(
+      `${back(first === "close" ? "approved DE-1" : "sent DE-1 back")}, so it waits for their check again.`,
+    );
+    at(4);
+    give(b, b.id, second);
+    expect(row()).toBe(was);
+    expect(b.ask(b.p, "Builder/one", "queue").takenBack).toEqual([
+      `${heard} What they said last counts.`,
+    ]);
+  }
+  // Somebody else went on, so it says how things are.
+  const b = await finished();
+  const event = give(b, b.id, "return");
+  b.ask(b.p, "Builder/one", "inspect", { id: b.id });
+  b.write(b.p, { type: "undo", event });
+  b.ask(b.p, "Lead/one", "claim", { id: b.id });
+  expect(b.ask(b.p, "Builder/one", "queue").takenBack).toEqual([
+    `${back("sent DE-1 back")}. It has changed since, and is in Doing now.`,
+  ]);
+});
+
+/** Hub started again, as far as it knows what each session has read. */
+async function restarted() {
+  vi.resetModules();
+  const { dispatch } = await import("../packages/core/clients");
+  return (b: Bench, who: string, operation: string, payload: object = {}, more: object = {}) =>
+    dispatch(
+      b.store,
+      {
+        ...{ client: `g-${who}`, projectId: b.p, write: true, name: who.split("/")[0], full: true },
+        ...more,
+      },
+      { schemaVersion: 1, requestId: uuid(), operation, payload },
+    ) as Reply;
+}
+const heard = (...all: Reply[]) => all.flatMap(({ takenBack }) => (takenBack as string[]) ?? []);
+test.each(["queue", "next", "list", "requests", "discussions", "inspect"])(
+  "an agent that read the answer before Hub was started again hears of it once, with %s",
+  async (first) => {
+    const b = await finished();
+    const event = give(b, b.id, "return");
+    let say = await restarted();
+    say(b, "Builder/one", "inspect", { id: b.id });
+    b.write(b.p, { type: "undo", event });
+    say = await restarted();
+    const one = say(b, "Builder/one", first, first === "inspect" ? { id: b.id } : {});
+    expect(heard(one)).toHaveLength(1);
+    expect(heard(say(b, "Builder/one", "queue"))).toEqual([]);
+    // Another session that was at work here before the undo hears it too, and a new one doesn't.
+    expect(heard(say(b, "Builder/new", "queue"))).toEqual([]);
+  },
+);
+test("each session that worked here before the undo is told, and nothing of long ago is", async () => {
+  const b = await finished();
+  b.ask(b.p, "Builder/two", "progress", { id: b.id, note: "Looked at it" });
+  const other = b.issue("Drain");
+  b.ask(b.p, "Builder/two", "claim", { id: other });
+  const event = give(b, b.id, "return");
+  b.write(b.p, { type: "undo", event });
+  const say = await restarted();
+  expect(heard(say(b, "Builder/one", "queue"))).toHaveLength(1);
+  expect(heard(say(b, "Builder/two", "queue"))).toHaveLength(1);
+  expect(heard(say(b, "Builder/three", "queue"))).toEqual([]);
+  at(7 * 24 * 60 + 5);
+  expect(heard((await restarted())(b, "Tester/one", "queue"))).toEqual([]);
+});
+
+test("what a remembered access was told outlasts Hub, in a small file of its own", async () => {
+  const profile = mkdtempSync(join(tmpdir(), "undo-told-"));
+  onTestFinished(() => rmSync(profile, { recursive: true, force: true }));
+  const file = join(profile, "told-back-v1.json");
+  const kept = () => JSON.parse(readFileSync(file, "utf8")) as Record<string, object[]>;
+  const b = await finished();
+  const apps = rememberedApps(profile);
+  const app = apps.add("Planner");
+  const info = { id: app.id, name: "Planner", started: Date.now(), grantFile: "planner" };
+  type Hub = { answer(info: object, input: unknown, authorize: () => void): Promise<Reply> };
+  const begin = async () => {
+    vi.resetModules();
+    const { Sessions } = await import("../apps/desktop/agents");
+    const none = undefined;
+    const store = workflowStore({ profile });
+    const hub = new Sessions(b.store as never, none as never, Date.now, none, none, none, store);
+    const given = (hub as unknown as { given: WeakMap<object, number> }).given;
+    return { store, given, hub: hub as unknown as Hub };
+  };
+  const ask = ({ hub }: Awaited<ReturnType<typeof begin>>, by: object = info, session = "s1") =>
+    hub.answer(
+      by,
+      {
+        ...{ schemaVersion: 1, requestId: uuid(), operation: "queue", session },
+        payload: { projectId: b.p },
+      },
+      () => {},
+    );
+  let run = await begin();
+  await ask(run);
+  // Nothing to tell, so nothing is written.
+  expect(existsSync(file)).toBe(false);
+  at(3);
+  b.write(b.p, { type: "undo", event: give(b, b.id, "return") });
+  at(4);
+  // Hub starts again: the access is from before the undo, whenever Hub opened it now.
+  run = await begin();
+  const later = { ...info, started: Date.now() };
+  run.given.set(later, Date.now() - 60 * 60_000);
+  expect((await ask(run, later)).takenBack).toHaveLength(1);
+  expect(kept()).toEqual({
+    [app.id]: [{ project: b.p, event: expect.any(String), session: "s1", at: Date.now() }],
+  });
+  run = await begin();
+  run.given.set(later, Date.now() - 60 * 60_000);
+  expect(await ask(run, later)).not.toHaveProperty("takenBack");
+  // One whose access is newer than the undo never read the answer.
+  const young = { ...info, id: uuid(), started: Date.now() };
+  expect(await ask(run, young)).not.toHaveProperty("takenBack");
+  // One that ends with Hub is told as well, and nothing of it is written.
+  const short = { id: uuid(), name: "Scout", started: 0 };
+  expect((await ask(run, short)).takenBack).toHaveLength(1);
+  expect(Object.keys(kept())).toEqual([app.id]);
+  run.store.forgetHeard([app.id]);
+  expect(kept()).toEqual({});
+});

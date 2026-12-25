@@ -27,6 +27,7 @@ import { facts, isTop } from "./rollup";
 import type { Write } from "./sends";
 import { perProject, takenIn } from "./tiers";
 import { awayWords } from "./triagePage";
+import { putAway } from "./undo";
 import { workspace } from "./work";
 
 /**
@@ -220,7 +221,10 @@ const foldPlace = ({ view }: RequirementChip) =>
  */
 export const mapsRequirements = perProject((p) =>
   p.history.some(
-    ({ work }) => work?.type === "requirement" && work.requirement.state === "accepted",
+    ({ work }) =>
+      work?.type === "requirement" &&
+      work.requirement.state === "accepted" &&
+      !putAway(p).has(work.requirement.id),
   ),
 );
 
@@ -234,6 +238,7 @@ export function requirementRows(p: Project, areas: Area[]): RequirementRow[] {
     return known.has(id) ? id : otherArea;
   };
   for (const view of requirements(p).values()) {
+    if (putAway(p).has(view.record.id)) continue;
     // A capability moved under another is part of that one now.
     const epic = view.record.capability ? items.get(view.record.capability) : undefined;
     const id = epic ? placeOf(epic) : otherArea;

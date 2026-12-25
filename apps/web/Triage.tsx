@@ -49,6 +49,7 @@ import {
   waitsForWords,
   waitsWords,
 } from "../../packages/core/triagePage";
+import { putAway } from "../../packages/core/undo";
 import { givenBy } from "../../packages/core/undoDesk";
 import { workspace } from "../../packages/core/work";
 import { InBar, More } from "./AnswerForm";
@@ -723,7 +724,9 @@ export function EntryStanding({
           {!undoes &&
             (ownersAway(project, item.id)
               ? "You decided not to do this."
-              : "This won't be done.")}{" "}
+              : putAway(project).has(item.id)
+                ? "This came from an answer that you took back."
+                : "This won't be done.")}{" "}
           No agent works on it any more.
         </p>
         {putAwayHolds(project, item).map(line)}
