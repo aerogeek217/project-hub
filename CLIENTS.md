@@ -147,6 +147,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 29 | Talk about an issue is on the issue (ADR 0079): `item` in a start, `move`, `on` in rows, `talk` in `inspect`, `said` in the replies to `claim`, `progress` and `review`, and `openQuestions` when you finish or close it. An older connector gets all of these in its replies, but can't start on an issue or move a topic |
 | 30 | The alert `stopped`, which an older connector gets too and can acknowledge, and `unmerged` in `list` (ADR 0081) |
 | 32 | `stage`, `epic`, `who`, `ready` and `short` in `list`, which leaves out finished work unless `stage` asks for it. An older connector can't ask, so it goes on getting all of it. An older app refuses all five as `invalid`, and the connector says so. The guide and the descriptions are half as long (ADR 0083) |
+| 33 | `search`. An older app refuses it as `invalid`, and the connector says so (ADR 0084) |
 
 ## Tools
 
@@ -158,6 +159,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `rules` | projectId, document | The owner's rules, the list of their documents, and what came of your suggestions, or one document whole. Any grant |
 | `suggest` | of, version, why, projectId, document, never, ask, may, also, title, when, body | Suggest a change to one of them. Work grant |
 | `list` | offset, stage, epic, who, ready, short, unmerged | The project's revision and its items, but for what is finished, narrowed down and in short rows if you like. Any grant |
+| `search` | words, offset | What has a few words, finished work included, the best first. Any grant |
 | `inspect` | id, before, revision | One item in full. Work grant |
 | `queue` | None | What waits for you, in every project you can read |
 | `next` | offset | Planned work in the order the owner wants it done, and what keeps each from starting. Any grant |
@@ -267,6 +269,15 @@ The reply also has `scopeRequired: true` when the project wants `resources` befo
 
 **`list` with `unmerged: true`** goes with the others but `short`, and gives only the owner's issues in Review and Done whose commit isn't in the main branch or on a remote, or whose files aren't all committed, and after them those where Hub can't tell. Each has its `stage`, and `says` in words what is missing, or why Hub can't tell. `looked` says how many of the `finished` issues name one commit clearly, and only those can be in it. So an empty list doesn't mean that all is merged. Hub reads this from the linked Git folder as it is on the owner's computer. `remoteAsOf` is the last fetch or push there, or null if Hub can't tell, and `note` says what holds for the whole list. A branch's name in `says` stands in “quotes” and is untrusted text. Give the commit you hand in as `candidate`, its ID and nothing else. Hub takes none when the hand-in says that something isn't committed, or when the commit is older than your work. What `says` tells you to do about work in Review waits until it is approved.
 
+**`search`** finds by a few words what was reported, decided or written before, in one project (B162, [ADR 0084](docs/adr/0084-a-search-for-agents.md)). `{"words":"metronome drift"}` looks through issues, requirements, questions to the owner and their decisions, discussions, and all that was written on an issue, whether it is finished, dropped or merged. Use it before you file anything.
+
+- **Words** count by how they begin, so `drift` finds "drifting", and in most of their English forms, so `saving` finds "save" and `copies` "copy". Case, accents and the order don't matter, and small words such as "the" are left out. A key finds the thing itself, however its dash is written: `PH-12` is `ph12` too. Parts of a name in code, such as `tempo` in "setTempo", count where nothing else has the word. Give up to 16 words and 200 characters.
+- **`results`** has the best first. A key you named comes before all else. Otherwise a word counts for more the fewer things have it, most in a title, less in a text near your other words, and least anywhere else. Each has its `title`, `kind`, `date`, where the words are as `in`, and the `line` around them, unless they are only in the title. Work and requirements have a `key`, work its `stage`, and what isn't planned `triage`, with `into` for what was merged.
+- **To read one whole,** pass the `key` to `inspect` or `requirements`, with the `revision` of a note. Pass `request` to `requests`, `link` to `discussions` and, with full access, a `document` is in `project`.
+- **`count`** is how many there are, and `next` the `offset` for more. If the project changes meanwhile, search again from the start. A reply has 5,000 characters at most. `revision` is the project's, for what you file next. When nothing has all the words, `says` tells you so, and you get what has some of them. Then try other words once before you file.
+- **You find what you can read.** A grant that only reads finds titles, holds and discussions, and `says` reminds you of it. It gets a `date` for discussions alone.
+- **`limited`** comes after 30 searches in a minute from one session, or 60 from all on one grant. `why` says when to go on.
+
 **`inspect`** gives the same and also:
 
 - the scope and acceptance, `retests` with each candidate, `candidate` from the last review, and `recheck` on a retest that names another one;
@@ -291,7 +302,7 @@ The reply also has `scopeRequired: true` when the project wants `resources` befo
 
 ## Starting work
 
-Look with `list` whether it's there already, and read an issue's scope before you claim it. Use one issue for each outcome that can be checked by itself.
+Look with `search` whether it's there already, and read an issue's scope before you claim it. Use one issue for each outcome that can be checked by itself.
 
 **A claim** lasts 30 minutes. It is refused, each with what is in the way:
 

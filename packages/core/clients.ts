@@ -47,6 +47,7 @@ import {
   wholeDiscussion,
 } from "./discussionTools";
 import { cursorAt, type FeedEvent, feedEvents, feedNow, type ItemEvent, placeOf } from "./feed";
+import { mayRead } from "./grantReads";
 import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
@@ -84,6 +85,7 @@ import {
   wholeRequirement,
 } from "./requirementTools";
 import { facts, rollupOf, tasksOf } from "./rollup";
+import { searchReply, searchWords } from "./searchReply";
 import { stoppedSays } from "./stopWaits";
 import { agentTasks, setAside, sortedByHub, takenIn } from "./tiers";
 import { type There, waitsAbove, withAsker } from "./trail";
@@ -259,9 +261,11 @@ export const refusalWords = {
   readOnly: "This grant can read but not write.",
   readNeedsWrite:
     "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
-  otherProject: "This grant is for another project.",
+  otherProject: "This grant is for another project. Leave out projectId.",
   whichProject: "Say in projectId which project you mean. projects lists them with their IDs.",
   fullAccess: "This needs full access.",
+  /** For `projects`, which most agents ask for first. */
+  oneProject: "Your access is for one project, so you don't need this. Go on with queue and next.",
   me: "Give me a model, in one line of up to 60 characters, and in coordinator the name of who coordinates you, if you know it.",
   sharing:
     "Only the owner, or an agent with full access, shares a discussion with another project. Ask the owner.",
@@ -1212,6 +1216,7 @@ export function dispatch(
     }
   };
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
+  const may = mayRead(grant);
   const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
   /** The item a write is about, for saying why it was refused. */
   let subject: string | undefined;
@@ -1443,7 +1448,7 @@ export function dispatch(
     if (operation === "requirements") {
       const { id: name, offset = 0 } = operations.requirements.parse(payload);
       // A grant that can only read sees which there are, as with items, and none of the text (B62).
-      if (name !== undefined && !grant.write) return noRead();
+      if (name !== undefined && !may.texts) return noRead();
       const p = db.get(projectId);
       if (!p) return fail("unavailable");
       const head = { ok: true, requestId, revision: p.revision };
@@ -1486,7 +1491,7 @@ export function dispatch(
       };
     }
     if (operation === "inspect") {
-      if (!grant.write) return noRead();
+      if (!may.texts) return noRead();
       const { id: ref, before, revision: at } = operations.inspect.parse(payload);
       const id = resolveItem(db, projectId, ref);
       const p = db.get(projectId);
@@ -1689,9 +1694,20 @@ export function dispatch(
         })),
       };
     }
+    if (operation === "search") {
+      const asked = operations.search.parse(payload);
+      const p = db.get(projectId);
+      if (!p) return fail("unavailable");
+      const { items } = workspace(p);
+      const [standard, present] = [standards(), there()];
+      const standing = (item: Item) => standingOf(p, item, items, standard, present);
+      const who = { ...grant, name: creator.name };
+      const found = searchReply(db, p, who, asked, { requestId, place, standing });
+      return "refused" in found ? fail("invalid", searchWords[found.refused]) : found;
+    }
     if (operation === "requests") {
       // Read like inspect: a work grant in its own project, or full access (B60).
-      if (!grant.write) return noRead();
+      if (!may.texts) return noRead();
       const { id, offset = 0 } = operations.requests.parse(payload);
       const p = db.get(projectId);
       if (!p) return fail("unavailable");
@@ -1726,7 +1742,7 @@ export function dispatch(
     }
     if (operation === "feed") {
       // Read like inspect: a work grant in its own project, or full access (PH-7).
-      if (!grant.write) return noRead();
+      if (!may.texts) return noRead();
       const { after = 0, waiting, mine, progress, lead } = operations.feed.parse(payload);
       const p = db.get(projectId);
       if (!p) return fail("unavailable");
@@ -1800,7 +1816,7 @@ export function dispatch(
     }
     if (operation === "closing") {
       // Read like inspect: a work grant in its own project, or full access (PH-9).
-      if (!grant.write) return noRead();
+      if (!may.texts) return noRead();
       const { session, offset = 0 } = operations.closing.parse(payload);
       const p = db.get(projectId);
       if (!p) return fail("unavailable");

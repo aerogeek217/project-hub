@@ -12,6 +12,8 @@ type Issue = {
   origin?: unknown;
   maximum?: unknown;
   minimum?: unknown;
+  /** Whether the limit itself is allowed too. */
+  inclusive?: unknown;
   format?: unknown;
   keys?: string[];
   values?: unknown[];
@@ -86,7 +88,8 @@ function says(issue: Issue, value: unknown): string {
         : `${where} has at most ${of(issue.maximum)}, and yours has ${count(size)}.`;
     case "too_small":
       return size === undefined
-        ? `${where} has to be ${count(issue.minimum)} or more.`
+        ? // Such a number is always a whole one here.
+          `${where} has to be ${count(Number(issue.minimum) + (issue.inclusive === false ? 1 : 0))} or more.`
         : `${where} is empty.`;
     case "invalid_value":
       return `${where} has to be ${listed((issue.values ?? []).map(String), "or")}.`;
@@ -129,5 +132,8 @@ export function wrongInput({ issues }: Wrong, input: unknown, takes?: readonly s
   const [first] = issues;
   if (!said.length)
     said.push(first ? says(first, inside(input, first.path)) : "This isn't in the form Hub takes.");
+  // The one number that an agent can't choose, and that some made up.
+  if (issues.some(({ path }) => path.at(-1) === "expectedRevision"))
+    said.push("expectedRevision is the project's revision, from the last reply that gave one.");
   return said.join(" ");
 }

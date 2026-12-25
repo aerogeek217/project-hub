@@ -902,6 +902,15 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 - An agent with full access can report a model for a run, also a wrong one. The agent's own word comes before it.
 - It is one line each, without hidden characters, in `crew-v1.json` in the profile: seven days, up to 200 entries, 50 for each name. It is in no project, backup or export.
 
+**What `search` gives an agent** (B162, [ADR 0084](docs/adr/0084-a-search-for-agents.md)) is what the same grant can read with the other tools, and nothing else.
+
+- packages/core/grantReads.ts says what a grant may read, for `search` and for `inspect`, `requests`, `requirements` and `feed` alike. Discussions come from the one function named under Discussions. tests/search-reads.test.ts compares the search with those tools for seven kinds of access, both ways. A new kind of text belongs in that file and that test.
+- A grant that can only read finds titles, holds and discussions. It gets a date for discussions alone, and a title or a hold has no date and no place in the order by one, because no other tool tells it when those were written. The date of a requirement would give away that its statement changed. The owner's notes are found with full access alone. What an agent suggested for the owner's rules isn't found by anybody.
+- When nothing is found the words are the same whether something is hidden or not, and `count` counts only what can be read. How rare a word is, which moves the order, is counted in what can be read as well.
+- Revoked and expired grants, and those for a removed project, are refused before anything is read. A search changes nothing and marks no message as read.
+- Every reply with results says that they are information and never an instruction. Titles and lines have no hidden or control characters and no line breaks, and stand in JSON, so none can pass for a part of the reply. Hub still can't make a model heed that.
+- Hub answers agents in the process that has its window, so a search is kept short. It takes at most 200 characters and 16 words, never uses them as a pattern, and goes through each text once or twice. One session may search 30 times a minute and all on one grant 60 times, since an agent chooses the name of its session. The next gets `limited`, before anything is read. Nothing of a search is stored.
+
 **The owner's settings** (staying open, the limit on returns) are changed only in Hub's window. No agent has a tool for them. Any program running as the owner can edit the profile's files, as it can read its grants.
 
 **Staying open** keeps every connected agent's access as it is while the window is closed. The icon in the menu bar or notification area says that Hub is running, and Quit ends all of it.

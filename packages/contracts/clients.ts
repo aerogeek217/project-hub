@@ -94,6 +94,11 @@ export const operations = {
     /** Only finished issues with work that isn't merged or pushed, or where Hub can't tell (B164). */
     unmerged: z.boolean().optional(),
   }),
+  /** Finds what a few words are in, best first and finished work included (B162, ADR 0084). */
+  search: z.strictObject({
+    words: z.string().trim().min(1).max(200),
+    offset: z.int().nonnegative().optional(),
+  }),
   /** Without a topic it is the whole guide. A topic is one page of its own (B155). */
   standard: z.strictObject({ topic: z.enum(["coordinating"]).optional() }),
   /**
@@ -359,6 +364,7 @@ export const operations = {
 /** Operations that change nothing in the catalog; they stay answered while agents are paused. */
 export const reads = new Set<string>([
   "list",
+  "search",
   "standard",
   "inspect",
   "queue",
@@ -456,7 +462,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 32;
+export const toolsLevel = 33;
 /** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
 export const stageLevel = 32;
 const runnerMark = "+runner";

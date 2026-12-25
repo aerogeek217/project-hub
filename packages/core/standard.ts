@@ -69,6 +69,8 @@ The owner looks at some of those closes later, marked \`spotCheck\` in \`request
 
 const triage = `## Reports and ideas
 
+Before you file anything, \`search\` once for what it's about. That finds finished work and decisions too, so don't read the whole \`list\` for it. If the results have only some of your words, try others once. If it's there, write what is new on that issue with \`discuss\`. If it was finished and is wrong again, report it and name that key.
+
 \`issue\` reports something outside the issue you hold, such as a bug or a follow-up. \`idea\` suggests what the product could do. Both wait in triage and count only once they are accepted, so don't claim one or work on anything under it. The reply says who \`decides\`, and under \`alike\` what looks like it: if one of those is the same, take yours back with \`triage\` and \`drop\`, and name it in \`note\`. \`queue\` says under \`reports\` what became of yours. Once something was dropped, don't report it again unless something has changed.
 
 Suggest few ideas, not each thing you notice: what the owner would want to hear of, and say whom it helps and how. They don't see one before an agent that didn't suggest it passes it on.
