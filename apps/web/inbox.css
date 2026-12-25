@@ -181,6 +181,13 @@ html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
 .answer .answer-undo:hover{background:#e2efe9;color:#17332d}
 .answer .answer-close{display:grid;padding:5px}
 .answer[data-wide]>.answer-close{position:absolute;top:8px;right:8px}
+/* With a button beside Undo, a narrow window has no room for the way to close it on the same line. */
+@media(max-width:480px){
+.answer:has(>button:not(.answer-undo,.answer-close)){position:relative;column-gap:4px}
+.answer:has(>button:not(.answer-undo,.answer-close))>span{flex-basis:100%;padding-right:26px}
+.answer:has(>button:not(.answer-undo,.answer-close))>span+button:not(.answer-undo){margin-left:-6px}
+.answer:has(>button:not(.answer-undo,.answer-close))>.answer-close{position:absolute;top:8px;right:8px}
+}
 .answers [role=alert]{color:inherit}
 .answer[data-state=refused]{background:white;color:#7a2a18;border:1px solid #d9a99c}
 .answer[data-state=refused] button{color:#14513f}

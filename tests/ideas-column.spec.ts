@@ -150,8 +150,10 @@ test("an issue nobody has started goes back to the ideas, by a drag or its menu,
   await expect(card(page, "Tune the filter by ear")).toContainText("Your idea");
   expect(d.item(tune).suggestion).toBe("parked");
   await button(bar(page), "Undo").last().click();
-  await expect(bar(page)).toContainText("SY-5 is in the backlog again.");
-  expect(d.item(tune)).toMatchObject({ suggestion: "accepted", priority: "High" });
+  await expect(bar(page)).toContainText("Undone. SY-5 is back in To do.");
+  // It's planned as it was, and never was a suggestion (B166).
+  expect(d.item(tune)).toMatchObject({ priority: "High" });
+  expect(d.item(tune).suggestion).toBeUndefined();
   await expect(card(page, "Tune the filter by ear")).toHaveCount(0);
 
   const low = column(page, "To do").getByRole("listitem").filter({ hasText: "Read the pedal" });

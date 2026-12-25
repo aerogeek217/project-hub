@@ -1948,8 +1948,10 @@ test("owner accepts or drops what agents report and reorders the backlog without
   const ticket = issueRow(page, "Wavefolder");
   await expect(ticket).toContainText("Won't do");
   await ticket.click();
-  await expect(issue(page).locator(".suggestion-row")).toContainText("You decided not to do this.");
-  await press("Put back");
+  // For as long as nobody has acted on it, it's Undo that brings it back (B166).
+  const last = issue(page).locator(".last-answer");
+  await expect(last).toContainText("You decided not to do this at ");
+  await last.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(ticket).toContainText("Not sorted yet");
   await issue(page).getByRole("button", { name: "Add to backlog", exact: true }).click();
   await expect(ticket).not.toContainText("Not sorted yet");
@@ -3034,6 +3036,9 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await page.screenshot({ path: "test-results/inbox.png" });
   const inbox = view(page);
   const said = (text: string) => inbox.getByRole("status").filter({ hasText: text });
+  /** What the owner decided is in the bar, with Undo (B166). */
+  const told = (text: string) =>
+    page.getByRole("complementary", { name: "Your answers" }).filter({ hasText: text });
 
   // a goes to the answer. Hub confirms it in a window of its own, and cancelling there keeps the
   // request waiting.
@@ -3076,7 +3081,7 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await page.keyboard.press("d");
   await page.keyboard.type("Add a test");
   await bar(page).getByRole("button", { name: "Send back" }).click();
-  await expect(said("You sent back SY-1.")).toBeVisible();
+  await expect(told("You sent back SY-1.")).toBeVisible();
 
   // j and k go through the list, and what is open goes with them.
   await openRow(page, "Desk");
@@ -3091,7 +3096,7 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await expect(title(page)).toHaveText("Look at Desk again");
   await expect(pane(page)).toContainText("Order bulbs");
   await page.keyboard.press("e");
-  await expect(said("Hub asks you about “Desk” again in 7 days.")).toBeVisible();
+  await expect(told("Hub asks you about “Desk” again in 7 days.")).toBeVisible();
   await expect(row(page, "Order bulbs")).toHaveCount(0);
   expect(
     (await calls())

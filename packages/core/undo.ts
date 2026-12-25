@@ -336,7 +336,7 @@ function begunBy(p: Project, item: Item, work: ItemWork) {
  * What an answer said, as it follows "You": "approved this". Undefined for what isn't an answer,
  * which has no line of its own. `it` is what the work is called there.
  */
-export function gaveWords(p: Project, work: WorkEvent, it = "this"): string | undefined {
+function gaveWords(p: Project, work: WorkEvent, it = "this"): string | undefined {
   if (work.type === "requirement") return needWords(work, it);
   if (work.type === "snooze") return `put ${it} off`;
   if (!onItem(work)) return undefined;

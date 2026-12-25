@@ -928,8 +928,7 @@ export async function answerEntry(
   return { ok: false, project: now, text: why ?? sent.text };
 }
 /** What is said when what the owner takes back isn't the last answer any more. */
-export const newerWords = (name: string) =>
-  `${name} has been decided again since, so it stays as it is.`;
+const newerWords = (name: string) => `${name} has been decided again since, so it stays as it is.`;
 /**
  * Takes back one answer to an entry, the owner's or an agent's. `answer` says which: when
  * somebody has answered it another way since, that stands.
