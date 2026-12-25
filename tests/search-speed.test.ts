@@ -8,35 +8,53 @@ import { longLog } from "./fixtures/long-log";
 const access = { write: true, full: true, name: "Lead" };
 const o = { place: () => ({ key: null, title: "Another" }), standing: () => undefined };
 
-test("a project with 2,000 issues and 50,000 entries is searched well within a second", () => {
-  const { shelf, vocabulary, after, ...made } = longLog();
-  let { p } = made;
-  const words = [...new Set(vocabulary)];
-  /** What is typed, and how many milliseconds it may take where other work goes on beside it. */
-  const asked: Record<string, [typed: string, most: number]> = {
-    "rare words": [words.slice(-4).join(" "), 1_000],
-    "common words": [words.slice(0, 5).join(" "), 1_000],
-    "what every text has": ["k l m s u", 1_000],
-    "what nobody wrote": ["xylophone jumps where nobody looked", 1_000],
-    "a key": ["LL-1999", 1_000],
-    Japanese: ["フィルターが低い音で飛ぶ", 1_000],
-    "one letter over and over": ["a".repeat(200), 1_000],
-    "as many words as there is room for": [words.slice(500, 540).join(" ").slice(0, 200), 2_000],
+/** How much of the processor's time something takes, so that what else goes on doesn't count. */
+const cost = (run: () => void) => {
+  const from = process.cpuUsage();
+  run();
+  const { user, system } = process.cpuUsage(from);
+  return Math.round((user + system) / 1000);
+};
+
+test("a project with 2,000 issues and 50,000 entries is searched quickly, in any script", () => {
+  const letters =
+    (from: number, step = 1) =>
+    (text: string) =>
+      text.replace(/[a-z]/g, (c) => String.fromCharCode(from + (c.charCodeAt(0) - 97) * step));
+  const scripts: Record<string, (text: string) => string> = {
+    English: (text) => text,
+    Cyrillic: letters(0x430),
+    // Without spaces, so that a word can begin at any character.
+    Chinese: (text) => letters(0x4e00, 97)(text).replaceAll(" ", ""),
+    "accents apart": (text) => text.replace(/[aeiou]/g, (c) => `${c}\u0301`),
   };
-  const times: Record<string, number[]> = {};
-  for (let i = 0; i < 2; i++)
-    for (const [what, [typed]] of Object.entries(asked)) {
-      // Another object each time, as after a write, so nothing is kept from the last one.
-      p = after(p, `A comment of ${i}`);
-      const from = performance.now();
-      const { things } = findable(shelf, p, access, o);
-      const reply = searchPage(things, typed, 0, () => ({}));
-      const took = performance.now() - from;
-      times[what] = [...(times[what] ?? []), Math.round(took)];
-      expect(JSON.stringify(reply).length).toBeLessThanOrEqual(5_000);
+  const words = [...new Set(longLog({ issues: 1, entries: 2 }).vocabulary)];
+  const asked: Record<string, string> = {
+    "rare words": words.slice(-2).join(" "),
+    "common words": words.slice(0, 5).join(" "),
+    "as many as there may be": words.slice(500, 516).join(" ").slice(0, 200),
+    "what nobody wrote": "xylophone jumps",
+    "a key": "LL-1999",
+  };
+  const slow: string[] = [];
+  for (const [script, write] of Object.entries(scripts)) {
+    const { shelf, after, ...made } = longLog({ accents: 0, write });
+    let { p } = made;
+    for (const [what, typed] of Object.entries(asked)) {
+      const took = [0, 1].map(() => {
+        // Another object each time, as after a write, so nothing is kept from the last one.
+        p = after(p, "A comment");
+        return cost(() => {
+          const { things } = findable(shelf, p, access, o);
+          const reply = searchPage(things, write(typed), 0, () => ({}));
+          expect(JSON.stringify(reply).length).toBeLessThanOrEqual(5_000);
+        });
+      });
+      // It is about a quarter of this on a computer that does nothing else (ADR 0084).
+      if (Math.min(...took) > 1_500) slow.push(`${script}, ${what}: ${took.join(" and ")} ms`);
     }
-  for (const [what, took] of Object.entries(times))
-    expect(Math.min(...took), what).toBeLessThan(asked[what]?.[1] ?? 0);
+  }
+  expect(slow).toEqual([]);
 }, 120_000);
 
 test("a text that is made to be slow isn't", () => {
@@ -44,6 +62,8 @@ test("a text that is made to be slow isn't", () => {
     ...{ names: [], title: { text: "Slow", at: "2026-01-01" }, row: () => ({}) },
     passages: [{ text, at: "2026-01-01", ref: {} }],
   });
+  const signs = Array.from({ length: 16 }, (_, i) => String.fromCharCode(0x4e00 + i * 7));
+  const pairs = Array.from({ length: 16 }, (_, i) => `${"abcdefghijklmnop"[i]}e`);
   for (const [text, typed] of [
     ["a".repeat(500_000), "a".repeat(150)],
     [`${"a".repeat(500_000)} ab`, "ab aab"],
@@ -52,9 +72,12 @@ test("a text that is made to be slow isn't", () => {
     [`${"é\u0301".repeat(200_000)} ab`, "ab"],
     ["滑块".repeat(200_000), "滑块"],
     [" ".repeat(500_000), "ab"],
+    // Everything in one line is what was looked for.
+    [signs.join("").repeat(20_000), signs.join(" ")],
+    [`${pairs.join(" ")} `.repeat(8_000), pairs.join(" ")],
+    ["aB".repeat(200_000), "xyz"],
   ] as const) {
-    const from = performance.now();
-    searchPage([thing(text)], typed, 0, () => ({}));
-    expect(performance.now() - from, text.slice(-9)).toBeLessThan(1_000);
+    const took = cost(() => searchPage([thing(text)], typed, 0, () => ({})));
+    expect(took, text.slice(-9)).toBeLessThan(1_000);
   }
 }, 30_000);

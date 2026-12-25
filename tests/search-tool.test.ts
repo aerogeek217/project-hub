@@ -7,6 +7,7 @@ import { Sessions } from "../apps/desktop/agents";
 import { rulesHere } from "../apps/desktop/rules";
 import { descriptions } from "../apps/service/descriptions";
 import { release, toolsLevel } from "../packages/contracts/clients";
+import { refusalWords } from "../packages/core/clients";
 import { coordinatingGuide } from "../packages/core/coordinating";
 import { agentGuide } from "../packages/core/guide";
 import { searchWords } from "../packages/core/searchReply";
@@ -104,8 +105,9 @@ test("nothing found reads the same whether there is something hidden or not (SEC
   const { ask } = await grant(h.synth, false, "Reader");
   const hidden = await ask("search", { words: word("progress") });
   const { requestId: _, ...reply } = hidden;
+  const { revision } = h.get(h.synth);
   expect(reply).toEqual({
-    ...{ ok: true, says: `${nothing} ${titles}`, count: 0, results: [], next: null },
+    ...{ ok: true, revision, says: `${nothing} ${titles}`, count: 0, results: [], next: null },
   });
   for (const words of ["accordion", word("Radio's progress"), word("open's question")]) {
     const { requestId: _, ...other } = await ask("search", { words });
@@ -176,11 +178,73 @@ test("words that hold none, or too many, are refused in plain words", async () =
   expect(await ask("search", { words: "?!" })).toMatchObject({
     ...{ ok: false, reason: "invalid", why: searchWords.noWords },
   });
+  const many = Array.from({ length: 17 }, (_, i) => `x${"abcdefghijklmnopq"[i]}`).join(" ");
+  expect(await ask("search", { words: many })).toMatchObject({
+    ...{ ok: false, reason: "invalid", why: searchWords.manyWords },
+  });
+  expect(searchWords.manyWords).toContain("more than 16 words");
   expect(await ask("search", {})).toMatchObject({ ok: false, why: "words is missing." });
   expect(await ask("search", { words: "a".repeat(201) })).toMatchObject({
     why: "words has at most 200 characters, and yours has 201.",
   });
   expect(await ask("search", { words: "x", offset: 10_000 })).toMatchObject({ results: [] });
+});
+
+test("the project's revision comes with it, so what is filed right after goes through", async () => {
+  const { ask } = await grant(h.synth, true);
+  const { revision } = await ask("search", { words: "a pump organ" });
+  expect(revision).toBe(h.get(h.synth).revision);
+  const filed = {
+    ...{ expectedRevision: revision, title: "The pump organ wheezes" },
+    ...{ scope: "The bellows", acceptance: "No wheeze", dependencies: [] },
+  };
+  expect(await ask("issue", filed)).toMatchObject({ ok: true });
+});
+
+test("one session searches 30 times a minute, and all on one access 60 times", async () => {
+  const { secret } = await sessions.open({
+    ...{ type: "grant", name: "Eager", projectId: h.synth, write: false },
+  });
+  const search = (session: string) =>
+    callOwner(secret, {
+      ...{ schemaVersion: 1, requestId: uuid(), operation: "search", session },
+      payload: { words: "accordion" },
+    }) as Promise<Reply>;
+  const from = clock;
+  for (let i = 0; i < 30; i++, clock += 1_000)
+    expect(await search("one"), String(i)).toMatchObject({ ok: true });
+  // The first of them was half a minute ago.
+  expect(await search("one")).toMatchObject({
+    ...{ ok: false, reason: "limited", why: searchWords.often(30) },
+  });
+  expect(searchWords.often(30)).toContain("in 30 seconds");
+  // Another name goes on for as long as all of them together don't ask too often.
+  for (let i = 0; i < 30; i++)
+    expect(await search(`other${i}`), String(i)).toMatchObject({ ok: true });
+  expect(await search("another")).toMatchObject({ ok: false, reason: "limited" });
+  // What was refused didn't count, nor does one agent keep another from it.
+  clock = from + 60_000;
+  expect(await search("one")).toMatchObject({ ok: true });
+  expect(await search("one")).toMatchObject({ why: searchWords.often(1) });
+  expect(await (await grant(h.synth, true)).ask("search", { words: "a" })).toMatchObject({
+    ok: true,
+  });
+  clock = Date.now();
+});
+
+test("an agent for one project is told how to go on when it asks as if it had all", async () => {
+  for (const write of [true, false]) {
+    const { ask } = await grant(h.synth, write);
+    expect(await ask("projects", {})).toMatchObject({
+      ...{ ok: false, reason: "forbidden", why: refusalWords.oneProject },
+    });
+    expect(await ask("queue", {})).toMatchObject({ ok: true });
+    expect(await ask("next", {})).toMatchObject({ ok: true });
+    const other = await ask("list", { projectId: h.radio });
+    expect(other).toMatchObject({ ok: false, reason: "forbidden" });
+    expect(other.why).toContain("Leave out projectId.");
+    expect(await ask("list", {})).toMatchObject({ ok: true });
+  }
 });
 
 test("a search is a look, and leaves every message as new as it was", async () => {

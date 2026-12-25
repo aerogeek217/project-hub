@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import { dispatch } from "../packages/core/clients";
 import { findable, mayRead } from "../packages/core/grantReads";
+import { requirements } from "../packages/core/requirements";
 import { searchPage } from "../packages/core/searching";
 import { standingOf } from "../packages/core/triageSays";
 import { workspace } from "../packages/core/work";
@@ -132,6 +133,33 @@ test("the texts that some access can't read are among those", () => {
     expect(finds("full, in Synth", what), what).toBe(true);
   }
   expect(finds("works in Synth", "rewritten decision's body")).toBe(true);
+});
+
+test("read-only access hears no date but a discussion's, and none moves the order", () => {
+  const reads = accesses()["reads Synth"] as Access;
+  const works = accesses()["works in Synth"] as Access;
+  const word = (what: string) => h.words.get(what) ?? "";
+  for (const what of ["Finished's title", "hold that stands", "requirement's title"]) {
+    expect(look(reads, word(what)).results[0], what).not.toHaveProperty("date");
+    expect(look(works, word(what)).results[0], what).toHaveProperty("date");
+  }
+  for (const what of ["remark on an issue", "project reply"])
+    expect(look(reads, word(what)).results[0], what).toHaveProperty("date");
+  // What changes in a text it doesn't read shows in nothing that it gets.
+  const need = (title: string) => {
+    const criteria = [{ text: "One" }];
+    h.work(h.synth, { type: "requirement", fields: { title, statement: "It holds", criteria } });
+    return [...requirements(h.get(h.synth)).values()].at(-1)?.record.id as string;
+  };
+  const older = need("The calliope stays");
+  need("The calliope shows");
+  const before = [reads, works].map((access) => JSON.stringify(look(access, "calliope")));
+  h.work(h.synth, {
+    ...{ type: "requirement", id: older, fields: { statement: "It holds in the rain" } },
+  });
+  expect(JSON.stringify(look(reads, "calliope"))).toBe(before[0]);
+  // Whoever reads it finds what changed last first.
+  expect(look(works, "calliope").results[0]?.title).toBe("The calliope stays");
 });
 
 test("each result leads to the whole text", () => {

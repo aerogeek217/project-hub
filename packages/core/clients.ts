@@ -261,9 +261,11 @@ export const refusalWords = {
   readOnly: "This grant can read but not write.",
   readNeedsWrite:
     "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
-  otherProject: "This grant is for another project.",
+  otherProject: "This grant is for another project. Leave out projectId.",
   whichProject: "Say in projectId which project you mean. projects lists them with their IDs.",
   fullAccess: "This needs full access.",
+  /** For `projects`, which most agents ask for first. */
+  oneProject: "Your access is for one project, so you don't need this. Go on with queue and next.",
   me: "Give me a model, in one line of up to 60 characters, and in coordinator the name of who coordinates you, if you know it.",
   sharing:
     "Only the owner, or an agent with full access, shares a discussion with another project. Ask the owner.",
@@ -1696,7 +1698,7 @@ export function dispatch(
       const standing = (item: Item) => standingOf(p, item, items, standard, present);
       const who = { ...grant, name: creator.name };
       const found = searchReply(db, p, who, asked, { requestId, place, standing });
-      return found ?? fail("invalid", searchWords.noWords);
+      return "refused" in found ? fail("invalid", searchWords[found.refused]) : found;
     }
     if (operation === "requests") {
       // Read like inspect: a work grant in its own project, or full access (B60).

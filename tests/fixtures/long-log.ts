@@ -15,9 +15,15 @@ function dice(seed: number) {
 /**
  * A made-up project after years of work (B162): so many issues, with a description each, and so many
  * entries of its log, of which the others are notes. `accents` is how many of the texts aren't plain
- * ASCII. Made without the rules of a write, which would take minutes.
+ * ASCII, and `write` puts each in another script. Made without the rules of a write, which would take minutes.
  */
-export function longLog({ issues = 2_000, entries = 50_000, topics = 300, accents = 0.2 } = {}) {
+export function longLog({
+  issues = 2_000,
+  entries = 50_000,
+  topics = 300,
+  accents = 0.2,
+  write = (text: string) => text,
+} = {}) {
   const roll = dice(7);
   const some = (n: number) => Math.floor(roll() * n);
   const parts = "ka lo mi ter sun vra pel dox ni ga ru sto fen bil qua zor ay em un del".split(" ");
@@ -26,10 +32,12 @@ export function longLog({ issues = 2_000, entries = 50_000, topics = 300, accent
   );
   /** Few words are used often, and most are rare, as in any writing. */
   const word = () => vocabulary[Math.floor(vocabulary.length * roll() ** 3)] ?? "ka";
+  /** In one piece, as a text is that was read from the disk. */
   const text = (length: number) => {
-    let out = "";
-    while (out.length < length) out += `${word()}${roll() < 0.08 ? ".\n" : " "}`;
-    return roll() < accents ? `${out}é …` : out;
+    const out: string[] = [];
+    for (let n = 0; n < length; n += out.at(-1)?.length ?? 0)
+      out.push(`${word()}${roll() < 0.08 ? ".\n" : " "}`);
+    return write(`${out.join("")}${roll() < accents ? "é …" : ""}`);
   };
   const at = (n: number) => new Date(Date.UTC(2024, 0, 1) + n * 900_000).toISOString();
   const fields = { title: "Long log", key: "LL" };

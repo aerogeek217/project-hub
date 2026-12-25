@@ -18,9 +18,11 @@ import { workspace } from "./work";
 /*
  * What a grant may read in a project it is for (B162, ADR 0084). `texts` is what is written in and
  * on work, requirements and requests: `inspect`, `requests`, `requirements` with an ID and `feed`
- * ask for it too. Without it a grant reads titles, holds and discussions. `documents` are what the
- * owner keeps beside the work, which only `project` gives. No other list says what an agent may
- * find, and which discussions it reads is for `readable` to say, as for every other tool.
+ * ask for it too. Without it a grant reads titles, holds and discussions, and only of the last does
+ * it hear when they were written: the time of the others would say when something changed that it
+ * doesn't read. `documents` are what the owner keeps beside the work, which only `project` gives.
+ * No other list says what an agent may find, and which discussions it reads is for `readable` to
+ * say, as for every other tool.
  */
 export const mayRead = ({ write, full }: Pick<Grant, "write" | "full">) => ({
   texts: write,
@@ -54,13 +56,14 @@ function said({ d }: Thread): Passage[] {
 }
 
 type Dated = { item: Item; title: string; description: string; hold: string };
-/** Each item with when its texts were written, and the notes on it. */
+/** Each item with when its texts were written, if the reader may know, and the notes on it. */
 function written(p: Project, reads: Reads, asked: ReadonlyMap<string, Request>) {
   const items = new Map<string, Dated>();
   const notes = new Map<string, Passage[]>();
-  for (const { work, at, revision } of p.history) {
+  for (const { work, at: when, revision } of p.history) {
     if (!work || !("item" in work)) continue;
     const { item, note, type } = work;
+    const at = reads.texts ? when : "";
     const was = items.get(item.id);
     items.set(item.id, {
       item,
@@ -129,8 +132,7 @@ function requirement(
   prefixes: readonly string[],
 ): Findable {
   const { record, proposal } = view;
-  const at = (revision: number) => p.history[revision - 1]?.at ?? "";
-  const since = at(view.wording);
+  const since = reads.texts ? (p.history[view.wording - 1]?.at ?? "") : "";
   const text = (text: string | undefined, where: string, at = since): Passage[] =>
     text ? [{ text, at, ref: { in: where } }] : [];
   const next = record.pending ? withChange(view) : record;
