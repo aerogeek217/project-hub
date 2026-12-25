@@ -470,7 +470,7 @@ export function Repository({
               </div>
             );
           })}
-        <p>Files that Git ignores count as changes here.</p>
+        <p>Files that the project tells Git to ignore don't count as changes here.</p>
         {saved && (
           <article>
             <b>{saved.repo}</b>

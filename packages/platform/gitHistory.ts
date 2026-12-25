@@ -1,0 +1,300 @@
+import { CantTell, type Folder, type Settings } from "./gitFiles";
+import type { Objects } from "./gitObjects";
+
+/** The branches of a repository and how its commits follow each other, read without Git (B164). */
+
+const id = /^[a-f0-9]{40}$/;
+/** A name as Git allows it, with nothing in it that shows as nothing. */
+export const refName = (name: string) =>
+  name.length <= 200 &&
+  !/[\p{Cc}\p{Cf}\s~^:?*[\\]|\.\.|@\{|\/\/|^\/|[/.]$/u.test(name) &&
+  name.split("/").every((part) => part && !part.startsWith(".") && !part.endsWith(".lock"));
+
+const refsRead = 20_000;
+const foldersDeep = 24;
+
+export class Refs {
+  private packed: Map<string, string> | undefined;
+  /** One of them couldn't be read, so what no branch has may still be on one. */
+  damaged = false;
+  constructor(private readonly git: Folder) {}
+
+  private packedRefs() {
+    if (this.packed) return this.packed;
+    const all = new Map<string, string>();
+    const file = this.git.read("packed-refs", 32 * 1024 * 1024);
+    for (const line of file?.data.toString().split(/\r?\n/) ?? []) {
+      this.git.budget.check();
+      if (!line || line.startsWith("#") || line.startsWith("^")) continue;
+      const name = line.slice(41);
+      if (!id.test(line.slice(0, 40)) || line[40] !== " " || !refName(name)) this.damaged = true;
+      else all.set(name, line.slice(0, 40));
+    }
+    this.packed = all;
+    return all;
+  }
+  /** What a file for a branch says: a commit, or the name of another branch. */
+  private loose(name: string) {
+    const info = this.git.stat(name);
+    if (!info || info.isDirectory()) return undefined;
+    const text = this.git.read(name, 1024)?.data.toString();
+    if (text === undefined) return undefined;
+    const said = /^(?:ref:\s*(refs\/\S+)|([a-f0-9]{40}))\s*$/.exec(text);
+    if (said?.[1] && refName(said[1])) return { to: said[1] };
+    if (said?.[2]) return { id: said[2] };
+    // Longer IDs belong to another kind of repository, which Hub can't read.
+    throw new CantTell(/^[a-f0-9]{64}\s*$/.test(text) ? "format" : "broken");
+  }
+  /** The commit a branch is at, or nothing when there is no such branch. */
+  at(name: string): string | undefined {
+    let at = name;
+    for (let i = 0; i < 6; i++) {
+      // Its own file is read first. Git writes the list of all before it deletes one.
+      const found = this.loose(at);
+      if (!found) return this.packedRefs().get(at);
+      if (found.id) return found.id;
+      at = found.to ?? "";
+    }
+    throw new CantTell("broken");
+  }
+  /** The branch another name stands for, such as origin/HEAD. */
+  meant(name: string) {
+    return this.loose(name)?.to;
+  }
+  /** Where the branches of every remote are, by name without refs/remotes. */
+  remotes(): Map<string, string> {
+    const all = new Map<string, string>();
+    const own = new Set<string>();
+    const queue = [{ name: "refs/remotes", deep: 0 }];
+    for (const { name, deep } of queue) {
+      if (deep > foldersDeep) throw new CantTell("big");
+      for (const entry of this.git.list(name, refsRead) ?? []) {
+        if (own.size + queue.length > refsRead) throw new CantTell("big");
+        const path = `${name}/${entry.name}`;
+        // Git passes over these too. The last one is what Windows leaves in folders.
+        if (/^\.|\.lock$|^desktop\.ini$/i.test(entry.name)) continue;
+        if (entry.kind === "folder") {
+          queue.push({ name: path, deep: deep + 1 });
+          continue;
+        }
+        try {
+          if (entry.kind !== "file" || !refName(path)) throw new CantTell("broken");
+          const found = this.loose(path);
+          if (!found) continue;
+          own.add(path.slice(13));
+          if (found.id) all.set(path.slice(13), found.id);
+        } catch (error) {
+          if (error instanceof CantTell && error.why !== "broken") throw error;
+          own.add(path.slice(13));
+          this.damaged = true;
+        }
+      }
+    }
+    for (const [name, at] of this.packedRefs())
+      if (name.startsWith("refs/remotes/") && !own.has(name.slice(13))) all.set(name.slice(13), at);
+    if (all.size > refsRead) throw new CantTell("big");
+    return all;
+  }
+}
+
+/** Commits by time, the newest first. It only orders the work: no answer goes by a time. */
+class Newest {
+  private readonly heap: { name: string; at: number }[] = [];
+  get size() {
+    return this.heap.length;
+  }
+  get first() {
+    return this.heap[0];
+  }
+  push(name: string, at: number) {
+    const { heap } = this;
+    let i = heap.length;
+    heap.push({ name, at });
+    while (i) {
+      const up = (i - 1) >> 1;
+      const [mine, other] = [heap[i], heap[up]];
+      if (!mine || !other || other.at >= mine.at) break;
+      heap[i] = other;
+      heap[up] = mine;
+      i = up;
+    }
+  }
+  pop() {
+    const { heap } = this;
+    const top = heap[0];
+    const last = heap.pop();
+    if (!last || !heap.length) return top;
+    heap[0] = last;
+    for (let i = 0; ; ) {
+      let next = i;
+      for (const child of [2 * i + 1, 2 * i + 2])
+        if ((heap[child]?.at ?? -1) > (heap[next]?.at ?? -1)) next = child;
+      const [mine, other] = [heap[i], heap[next]];
+      if (next === i || !mine || !other) break;
+      heap[i] = other;
+      heap[next] = mine;
+      i = next;
+    }
+    return top;
+  }
+}
+
+const branch = 1;
+const asked = 2;
+const both = 3;
+/** How a commit and some branches meet. */
+type Meeting = {
+  /** One of the branches has it. */
+  inside: boolean;
+  /** For every commit looked at: which side has it. */
+  sides: ReadonlyMap<string, number>;
+  /** The branches have commits that can't be read, so one that wasn't found may still be there. */
+  cut?: "shallow" | "broken";
+  /** The same for the commit that was asked about. */
+  askedCut: boolean;
+  /** Where the walk stopped. When the branches don't have the commit, both sides have all of these. */
+  left: string[];
+};
+
+export class History {
+  private readonly shallow: ReadonlySet<string>;
+  constructor(
+    private readonly git: Folder,
+    private readonly objects: Objects,
+  ) {
+    const text = git.read("shallow", 8 * 1024 * 1024)?.data.toString() ?? "";
+    this.shallow = new Set(text.split(/\s+/).filter(Boolean));
+  }
+  /** What came before a commit, and why that isn't known. */
+  private before(name: string) {
+    if (this.shallow.has(name)) return { parents: [], cut: "shallow" as const };
+    const commit = this.objects.commit(name);
+    return commit ? { parents: commit.parents } : { parents: [], cut: "broken" as const };
+  }
+  private time(name: string) {
+    return this.objects.commit(name)?.at ?? 0;
+  }
+  /**
+   * Which of some commits the branches certainly have, found on one walk back as far as the oldest
+   * of them. What isn't found this way is asked about one by one.
+   */
+  found(tips: Iterable<string>, wanted: readonly string[]) {
+    const left = new Set(wanted);
+    const inside = new Set<string>();
+    const oldest = Math.min(...wanted.map((name) => this.time(name)));
+    const seen = new Set<string>();
+    const queue = new Newest();
+    const add = (name: string) => {
+      if (seen.has(name)) return;
+      seen.add(name);
+      queue.push(name, this.time(name));
+    };
+    for (const tip of tips) add(tip);
+    for (let next = queue.pop(); next && left.size && next.at >= oldest; next = queue.pop()) {
+      this.git.budget.check();
+      if (left.delete(next.name)) inside.add(next.name);
+      for (const parent of this.before(next.name).parents) add(parent);
+    }
+    return inside;
+  }
+  /**
+   * Follows the branches and the commit back until all that is left is in both. A way from a branch
+   * to the commit can't lead through something that came before the commit, so none is missed,
+   * whatever the times say.
+   */
+  meet(tips: Iterable<string>, wanted: string): Meeting {
+    const sides = new Map<string, number>();
+    const waits = new Set<string>();
+    const queue = new Newest();
+    const cuts = new Map<string, "shallow" | "broken">();
+    /** Those waiting that only one side has. */
+    let open = 0;
+    const add = (name: string, side: number) => {
+      const had = sides.get(name) ?? 0;
+      const has = had | side;
+      if (has === had) return;
+      sides.set(name, has);
+      if (waits.has(name)) {
+        if (has === both) open--;
+        return;
+      }
+      waits.add(name);
+      if (has !== both) open++;
+      queue.push(name, this.time(name));
+    };
+    add(wanted, asked);
+    for (const tip of tips) add(tip, branch);
+    while (open > 0 && sides.get(wanted) !== both) {
+      this.git.budget.check();
+      const next = queue.pop();
+      if (!next) break;
+      waits.delete(next.name);
+      const side = sides.get(next.name) ?? 0;
+      if (side !== both) open--;
+      const { parents, cut } = this.before(next.name);
+      if (cut) cuts.set(next.name, cut);
+      for (const parent of parents) add(parent, side);
+    }
+    const inside = sides.get(wanted) === both;
+    const at = (side: number) => [...cuts].find(([name]) => sides.get(name) === side)?.[1];
+    return { inside, sides, cut: at(branch), askedCut: !!at(asked), left: [...waits] };
+  }
+  /**
+   * Whether a commit that isn't in a branch came into it as another one with exactly the same files,
+   * as a squash leaves behind. The other one has to come after every place where the two parted, or
+   * a branch that went back to how it once was would count. A commit that changes nothing never does.
+   */
+  sameFiles(wanted: string, meeting: Meeting) {
+    const { sides, cut, askedCut } = meeting;
+    const tree = this.objects.commit(wanted)?.tree;
+    if (cut || askedCut || !tree) return false;
+    const alike: string[] = [];
+    for (const [name, side] of sides)
+      if (side === branch && this.objects.commit(name)?.tree === tree) alike.push(name);
+    if (!alike.length || alike.length > 20) return false;
+    const parted = this.parted(meeting);
+    if (!parted?.size) return false;
+    for (const name of parted) if (this.objects.commit(name)?.tree === tree) return false;
+    // One that came before the commit itself can't come after all of them as well.
+    return alike.some((name) => [...parted].every((place) => this.meet([name], place).inside));
+  }
+  /**
+   * The places where a commit's own line left the branches, or nothing when there are too many. The
+   * walk stops once all that is left is on both sides. With wrong times it may have passed some that
+   * the branches have too, by a way that goes through what is left. They then have all that came
+   * before those as well, so if none of the first ones of the line is among them, no other is.
+   */
+  private parted({ sides, left }: Meeting) {
+    const before = (name: string) => this.objects.commit(name)?.parents ?? [];
+    const line = [...sides].flatMap(([name, side]) => (side === asked ? [name] : []));
+    const first = line.filter((name) => !before(name).some((one) => sides.get(one) === asked));
+    if (first.length > 100) return undefined;
+    const passed = first.some((name) => this.meet(left, name).inside);
+    if (passed && line.length > 100) return undefined;
+    const own = new Set(passed ? line.filter((name) => !this.meet(left, name).inside) : line);
+    const parted = new Set([...own].flatMap(before).filter((name) => !own.has(name)));
+    return parted.size > 100 ? undefined : parted;
+  }
+  /** Whether the branch is as it was when the commit's own line left it. */
+  still(tip: string, { sides }: Meeting) {
+    return sides.get(tip) === both;
+  }
+}
+
+/** The name of a repository's main branch, and the remote it is on. */
+export function mainBranch(refs: Refs, remotes: ReadonlyMap<string, string>, settings: Settings) {
+  const named = [...settings.remotes.keys()];
+  const seen = [...new Set([...remotes.keys()].map((name) => name.split("/")[0] ?? ""))];
+  const has = (remote: string) => [...remotes.keys()].some((name) => name.startsWith(`${remote}/`));
+  const remote =
+    named.includes("origin") || has("origin") ? "origin" : (named.find(has) ?? named[0] ?? seen[0]);
+  if (remote !== undefined && refName(remote)) {
+    const start = `refs/remotes/${remote}/`;
+    const said = refs.meant(`${start}HEAD`);
+    const name = said?.startsWith(start) ? said.slice(start.length) : undefined;
+    if (name && remotes.has(`${remote}/${name}`)) return { remote, name };
+  }
+  for (const name of ["main", "master"])
+    if (remotes.has(`${remote}/${name}`) || refs.at(`refs/heads/${name}`)) return { remote, name };
+  return { remote };
+}
