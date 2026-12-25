@@ -117,6 +117,7 @@ import {
   returned,
   scopeRequired,
   sharing,
+  takenBack,
   WorkError,
   workAbove,
   workspace,
@@ -246,6 +247,15 @@ export const refusalWords = {
   forbidden:
     "Only the owner can do that. Agents never answer questions, check work or settle their own requests, and a Review is settled only by the agent it names.",
   limited: "There are too many open requests here. Wait for the owner to answer some first.",
+  claimed: "Somebody else has this. Leave it to them.",
+  paused: "The owner has paused agents. You can still read. Wait, and send this again later.",
+  // The same for what isn't there and for what this agent can't see.
+  unavailable:
+    "Hub has nothing by that name here that you can see. list and queue give the keys, and projects the IDs of projects.",
+  /** Something in Hub failed, or isn't there in this one. A move may have gone through (B161). */
+  failed: "Hub couldn't do this. Look at what came of it before you send it again.",
+  /** A confirmation that nobody gave, which says `expired` like a claim that has run out. */
+  unconfirmed: "The owner hasn't confirmed this, so nothing was done.",
   readOnly: "This grant can read but not write.",
   readNeedsWrite:
     "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
@@ -287,10 +297,13 @@ export const refusalWords = {
   triage:
     "Give triage an outcome, which is accept, merge, park, drop or back, or leave: true, and always a note of up to 4,000 characters that says why. into and under each take one key or ID, and doneBy a name of up to 40 characters.",
 } as const;
-/** The plain reason for a `forbidden` or `limited` refusal, or nothing for the others (B60). */
+/** The refusals that an agent can't act on from the reason alone, and nothing says more of them. */
+const bare = new Set(["forbidden", "limited", "claimed", "paused", "unavailable"] as const);
+/** The plain reason for one of those, or nothing for the others (B60, B161). */
 export function whyNot(reason: string, why?: string) {
   if (why) return why;
-  return reason === "forbidden" || reason === "limited" ? refusalWords[reason] : undefined;
+  for (const one of bare) if (one === reason) return refusalWords[one];
+  return undefined;
 }
 /** Why input was refused as invalid, when hidden characters in the owner's text are why (B60). */
 export function hiddenIn(error: { issues: { message: string }[] }) {
@@ -471,7 +484,7 @@ export function claimLost(p: Project, id: string, client: string) {
   const lease = item?.lease;
   const live = !!lease && Date.parse(lease.until) > Date.now();
   if (live && lease.client === client) return null;
-  const took = item && !live ? claimGone(p, item, items, client).why : undefined;
+  const took = item && !live ? takenBack(p, item, items, client) : undefined;
   return {
     reason: live ? ("claimed" as const) : ("expired" as const),
     why: took ?? refusalWords.pastClaim,

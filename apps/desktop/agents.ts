@@ -126,14 +126,15 @@ export function agentName(caller: Caller) {
   return caller.client ? (caller.name ?? "Agent") : undefined;
 }
 /**
- * The desktop's reply to a work write that failed: the reason, and for
- * `forbidden` and `limited` why in plain words, which reach an agent through
- * `desktop` as they reach it through the issue tools (B60).
+ * The desktop's reply to a work write that failed: the reason, and why in plain
+ * words where the reason alone doesn't say what to do. They reach an agent through
+ * `desktop` as they reach it through the issue tools (B60). The owner's window has
+ * words of its own for a reason that comes without.
  */
-export function workFailure(e: unknown): WorkResult {
+export function workFailure(e: unknown, agent = true): WorkResult {
   if (e instanceof Conflict) return { ok: false, reason: "conflict" };
   if (!(e instanceof WorkError)) return { ok: false, reason: "storage", ...storageWhy(e) };
-  const why = whyNot(e.reason, e.why);
+  const why = agent ? whyNot(e.reason, e.why) : e.why;
   return { ok: false, reason: e.reason, ...(why ? { why } : {}) };
 }
 /** Where the definitions are kept, as far as `definitionsReply` needs to know. */
@@ -222,7 +223,7 @@ export function workReply(
     return lost ? { ok: false, ...lost } : { ok: true, project };
   } catch (e) {
     // A refusal an agent can't act on from its reason alone says why (B60).
-    return workFailure(e);
+    return workFailure(e, !!caller.client);
   }
 }
 /**
@@ -656,6 +657,9 @@ export class Sessions {
                 : "Failed";
       return { ok: false, reason, ...extra };
     };
+    const paused = () => fail("paused", { why: refusalWords.paused });
+    const missing = () => fail("unavailable", { why: refusalWords.unavailable });
+    const failed = () => fail("unavailable", { why: refusalWords.failed });
     const names = (p: unknown) => {
       const [id, title] = [field(p, "id"), field(p, "title")];
       if (typeof id !== "string" || typeof title !== "string") return;
@@ -696,7 +700,7 @@ export class Sessions {
           (!projectId && operation !== "standard" && operation !== "queue" && operation !== "next")
         )
           return fail("invalid", { why: refusalWords.whichProject });
-        if (this.paused && !reads.has(operation)) return fail("paused");
+        if (this.paused && !reads.has(operation)) return paused();
         project(projectId);
         const grant = {
           client: holder,
@@ -746,7 +750,7 @@ export class Sessions {
         if (wanted === "folder") return send(await this.pictures.place(projectId, authorize));
         return await this.pictures.naming(wanted, authorize, (found) => {
           authorize();
-          return this.paused ? fail("paused") : send(found);
+          return this.paused ? paused() : send(found);
         });
       }
       if (operation === "me") {
@@ -760,7 +764,8 @@ export class Sessions {
         if (info.scope && !info.scope.write)
           return fail("forbidden", { why: refusalWords.readOnly });
         const p = projectId === undefined ? undefined : this.db.get(projectId);
-        if (!this.workflow || (projectId !== undefined && !p)) return fail("unavailable");
+        if (projectId !== undefined && !p) return missing();
+        if (!this.workflow) return failed();
         names(p);
         const who = { by: info.name, ...(session ? { session } : {}) };
         if (said.model !== undefined || said.coordinator !== undefined)
@@ -779,8 +784,8 @@ export class Sessions {
       }
       if (operation === "rules" || operation === "suggest") {
         // Every access reads the owner's rules, also in a pause. Only the owner changes them (B156).
-        if (!this.rules) return fail("unavailable");
-        if (operation === "suggest" && this.paused) return fail("paused");
+        if (!this.rules) return failed();
+        if (operation === "suggest" && this.paused) return paused();
         project(info.scope?.projectId ?? payload.projectId);
         const { ok, reason, ...said } = this.rules[operation === "rules" ? "read" : "suggest"](
           info,
@@ -798,7 +803,8 @@ export class Sessions {
         // It changes no project, so it is taken in a pause too: that a run stopped is news (B116).
         const report = tools.run.parse(payload);
         const p = this.db.get(report.projectId);
-        if (!p || !this.workflow) return fail("unavailable");
+        if (!p) return missing();
+        if (!this.workflow) return failed();
         names(p);
         if (report.item && !workspace(p).items.has(report.item))
           return fail("invalid", {
@@ -830,7 +836,7 @@ export class Sessions {
       if (operation === "project") {
         const { projectId, since } = tools.project.parse(payload);
         const p = this.db.get(projectId);
-        if (!p) return fail("unavailable");
+        if (!p) return missing();
         names(p);
         if (since !== undefined)
           return {
@@ -880,7 +886,7 @@ export class Sessions {
         !desktopReads.has(method) &&
         !(method === "preferences" && value === undefined)
       )
-        return fail("paused");
+        return paused();
       // This one is among them.
       const open = [...this.running.values()].filter((id) => id === info.id).length;
       if (longMethods.has(method) && open > longMost) return fail("busy", { why: manyWait });
@@ -907,15 +913,18 @@ export class Sessions {
         },
       };
       const result = await this.invoke(caller, method, ...args());
-      if (caller.held)
-        return fail(
-          caller.held.decision,
-          caller.held.comment ? { comment: caller.held.comment } : {},
-        );
+      if (caller.held) {
+        const { decision, comment } = caller.held;
+        if (decision === "paused") return paused();
+        return fail(decision, {
+          ...(comment ? { comment } : {}),
+          ...(decision === "expired" ? { why: refusalWords.unconfirmed } : {}),
+        });
+      }
       authorize();
       const reason = outcome(result);
       // A refused work write says why in plain words (B60).
-      const why = field(result, "why");
+      const why = field(result, "why") ?? (reason === "unavailable" && refusalWords.failed);
       if (reason) return fail(reason, typeof why === "string" ? { why } : {});
       names(field(result, "project"));
       if (
@@ -959,7 +968,7 @@ export class Sessions {
       const reply = compact(result, touched, cmd?.requestId, criteria, more);
       return { ok: true, requestId, result: reply };
     } catch (e) {
-      if (!(e instanceof z.ZodError)) return fail("unavailable");
+      if (!(e instanceof z.ZodError)) return failed();
       const why = hiddenIn(e);
       return fail("invalid", why ? { why } : {});
     } finally {

@@ -27,7 +27,10 @@ import { candidate, resources, triageOutcomes } from "./work";
 
 const id = z.uuid();
 /** An item ID or its issue key, such as PS-12 (ADR 0029). The owner resolves keys in scope. */
-const ref = z.union([id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)]);
+const ref = z.union(
+  [id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)],
+  "An item is named by its key, such as PS-12, or by its ID",
+);
 const write = { id: ref, expectedRevision: z.number().int().positive() };
 const note = z.string().trim().min(1).max(2000);
 /** A link to a message, as Hub writes it. */
