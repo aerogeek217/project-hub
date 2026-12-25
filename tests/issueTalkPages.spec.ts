@@ -286,6 +286,8 @@ test("Messages says what is true when all there is stands on issues, or was read
     "Everything your agents and you wrote so far is on an issue.",
   );
   await expect(view(page)).not.toContainText("Nobody has written");
+  // Away from Messages first, or the new topic could open there and be the one to come back to.
+  await goTo(page, "Issues");
   // Something for them on an issue, which they have read since.
   hub.agent("Nav", "discuss", on("RA-1", "The paint is here, @Owner."));
   hub.agent("Nav", "discuss", start("How we name files", "By date.", news));
