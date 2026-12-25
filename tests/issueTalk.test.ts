@@ -150,7 +150,8 @@ test("another project sees neither the issue nor a line it wasn't given (B150)",
   act({ type: "reply", to: null, body: "Which seal do you use?", audience: "shared" }, app);
   const guest = seenFrom(read(), { project: "other", name: "Nav" });
   expect(guest).toMatchObject({ about: null, items: [], subject: untitled });
-  expect(JSON.stringify(guest)).not.toMatch(/Example Corp|1111|2222/);
+  for (const theirs of ["Example Corp", pump, lid])
+    expect(JSON.stringify(guest)).not.toContain(theirs);
   expect(findDiscussions(guest ? [guest] : [], { text: "Example" })).toEqual([]);
   // Whoever gets the first message gets its first line, too.
   act(
