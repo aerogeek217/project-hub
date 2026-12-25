@@ -22,6 +22,8 @@ Accepted for B162, with A04 and W12. Goes on from ADR 0083, which had left a sea
 
 **No index.** Hub goes through the texts at each search. Measured with 2,000 issues, 50,000 entries, 300 discussions and 27 MB of text, from the store to the reply: 0.25 to 0.3 seconds, also right after a write, and half a second for the longest question there can be.
 
+**What it costs to read.** The tool, its parameters and the sentences in the guide are 976 characters. The guide and the tools come to 53,536, under the 54,669 of ADR 0083.
+
 **Not in it.** A title or description from before an edit, the project's own page, the owner's rules and what was suggested for them, ideas that belong to no project, pictures, and files in linked folders. `inspect` and `requirements` don't show the first either. The owner's notes are only in it for full access, which reads them with `project`.
 
 **Rejected.** An index in memory: it would have to follow every write, every share and every move, and a mistake there would show somebody what isn't theirs. A quarter of a second doesn't ask for that. SQLite's own full-text index: a second place where all texts are stored, which can't tell who may read one. Meaning instead of words: it needs a model, and Hub works offline. All projects at once for full access: titles of one project would stand among those of another, and an agent files in one. The owner's own search in the same code: that one narrows a list while they type and matches any part of a word, and changing what they find is no part of this.
