@@ -574,6 +574,8 @@ const lastAnswers = perProject((p) => {
 });
 const thingOf = (work: WorkEvent) =>
   onItem(work) ? work.item : work.type === "requirement" ? work.requirement : undefined;
+const isParked = (thing: Item | Requirement | undefined) =>
+  !!thing && "suggestion" in thing && thing.suggestion === "parked";
 const sameAs = (
   { pending: _a, revision: _b, ...had }: RequirementWork["requirement"],
   { pending: _c, revision: _d, ...is }: RequirementWork["requirement"],
@@ -659,6 +661,8 @@ export type TookBack = {
   words: (it: string) => string;
   /** It was only a comment, which changed nothing on what it was about. */
   wrote?: true;
+  /** It was an idea before that answer too, which only kept it for later once more. */
+  still?: true;
 };
 export function tookBack(p: Project, { work: by, revision: at }: Entry): TookBack | undefined {
   if (by?.type !== "undo") return undefined;
@@ -694,6 +698,7 @@ export function tookBack(p: Project, { work: by, revision: at }: Entry): TookBac
     words: (it) =>
       answered(p, main.work, main.had, it, true) ?? `${main.had ? "changed" : "added"} ${it}`,
     ...(main.work.type === "comment" ? { wrote: true } : {}),
+    ...(isParked(main.had) && isParked(thingOf(main.work)) ? { still: true } : {}),
   };
 }
 let small = 0;

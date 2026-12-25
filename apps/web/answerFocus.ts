@@ -17,7 +17,9 @@ export function focusPlace() {
     "[data-page-focus]",
   ].map((place) => document.querySelector<HTMLElement>(place));
   // The page takes no focus while the issue panel covers it.
-  places.find((place) => place && !place.closest("[inert]"))?.focus({ preventScroll: true });
+  const to = places.find((place) => place && !place.closest("[inert]"));
+  to?.focus({ preventScroll: true });
+  if (to) put = to;
 }
 
 const inBarNow = () => document.querySelector<HTMLElement>(".answers .answer-one .answer-text");
@@ -116,17 +118,15 @@ const stillThere = ({ target }: Event) =>
   target === document.body ||
   (target instanceof Element && !!target.closest(".answers, .last-answer"));
 /**
- * Undo was pressed, and what comes in its place or under the focus must not hear the second half
- * of a double-click, or another Enter.
+ * Undo was pressed, or the × that closes the bar, and what comes in its place or under the focus
+ * must not hear the second half of a double-click, or another Enter.
  */
 export function onlyOnce() {
   const until = performance.now() + twiceMs;
   const heard = (e: Event) => {
     if (performance.now() > until) return;
     const again =
-      e instanceof KeyboardEvent
-        ? (e.key === "Enter" || e.key === " ") && stillThere(e)
-        : (e as MouseEvent).detail > 1;
+      e instanceof KeyboardEvent ? isPress(e) && stillThere(e) : (e as MouseEvent).detail > 1;
     if (!again) return;
     e.preventDefault();
     e.stopPropagation();
@@ -142,11 +142,25 @@ export function onlyOnce() {
 /** Where the bar is: over the issue panel, or over the page beside that. */
 export type Where = "panel" | "page";
 let pressedIn: Where = "page";
+const isPress = (e: Event): e is KeyboardEvent =>
+  e instanceof KeyboardEvent && (e.key === "Enter" || e.key === " ");
+/** How soon Enter or Space after the last one is the second half of a double press. */
+const quickMs = 500;
+let pressedAt = Number.NEGATIVE_INFINITY;
+let quick = false;
+/**
+ * Whether the key that is down is the second half of a double press, or still down since the first.
+ * An answer puts the focus on Undo, which must not hear either.
+ */
+export const secondPress = () => quick;
 /** Where the owner pressed last. In a dialog or in the bar they are still where they were. */
 export const lastPressed = () => pressedIn;
 export function useLastPressed() {
   useEffect(() => {
-    const heard = ({ target }: Event) => {
+    const heard = (e: Event) => {
+      const { target, timeStamp } = e;
+      quick = isPress(e) && (e.repeat || timeStamp - pressedAt < quickMs);
+      pressedAt = isPress(e) ? timeStamp : Number.NEGATIVE_INFINITY;
       if (!(target instanceof Element) || target.closest("dialog")) return;
       const bar = target.closest<HTMLElement>(".answers");
       pressedIn = (bar ? bar.dataset.in === "panel" : target.closest(".issue-panel"))

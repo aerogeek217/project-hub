@@ -237,7 +237,7 @@ test("an issue nobody has started goes back to the ideas, and Undo plans it wher
   const id = d.issue("Tune the filter", { parent: epic, priority: "High" });
   const had = d.item(id);
   const made = await toIdea(writer(d), d.p, id);
-  expect(made).toMatchObject({ ok: true, text: "SY-2 is an idea now." });
+  expect(made).toMatchObject({ ok: true, text: "You made SY-2 an idea." });
   expect(titles(look(d).ideas)).toEqual(["Tune the filter"]);
   expect(await back(d, made)).toMatchObject({
     ok: true,

@@ -1213,7 +1213,8 @@ test("a held key can't undo the answer it gave, and the bar is announced (B60)",
   await page.keyboard.down("Enter");
   await expect(undo).toBeFocused();
   await page.keyboard.up("Enter");
-  // A press of its own undoes.
+  // A press of its own undoes, once it can't be the second half of a double press.
+  await page.waitForTimeout(600);
   await page.keyboard.press("Enter");
   await expect(undo).toHaveCount(0);
   expect(await region.evaluate((e) => (e as unknown as { same?: boolean }).same)).toBe(true);

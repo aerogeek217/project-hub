@@ -3291,7 +3291,7 @@ test("notes dropped in the context folder wait on the Inbox as unverified handof
   await expect(
     page
       .getByRole("status")
-      .filter({ hasText: "The note is an issue now. Its file is in the folder “done”." }),
+      .filter({ hasText: "You added the note as an issue. Its file is in the folder “done”." }),
   ).toBeVisible();
   await expect(row(page, "ideas.md")).toHaveCount(0);
   // The next one is open already.

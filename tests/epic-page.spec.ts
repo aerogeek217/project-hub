@@ -323,7 +323,7 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
   await page.screenshot({ path: "test-results/epic-later-begun-1280.png" });
   // What nobody has planned goes to the epic, since the backlog doesn't have it.
   await button(view(page), "Add SY-14 to the epic").click();
-  await expect(bar(page)).toContainText("SY-14 is under SY-2 now.");
+  await expect(bar(page)).toContainText("You planned SY-14 under SY-2.");
   // Another epic in it has a page of its own, and this one is on the way back.
   await button(part(page, "inside"), "Pick a color").click();
   await expect(heading(page)).toHaveText("Pick a color");
@@ -819,7 +819,7 @@ for (const width of [1280, 390])
 
     // Opened again it is where it was, and Undo brings back what went elsewhere.
     await again.click();
-    await expect(bar(page)).toContainText("SY-1 is open again, under Now.");
+    await expect(bar(page)).toContainText("You opened SY-1 again, under Now.");
     await expect(button(view(page), "Close epic")).toBeFocused();
     expect(d.item(tune)).toMatchObject({ stage: "To do", lane: "Now" });
     await button(bar(page), "Undo").last().click();
@@ -849,5 +849,5 @@ test("an epic with everything done closes with one click, and Undo opens it agai
   await choice(page, "When").selectOption("Done");
   await expect(button(view(page), "Open again")).toBeVisible();
   await choice(page, "When").selectOption("Next");
-  await expect(bar(page)).toContainText("SY-1 is open again, under Next.");
+  await expect(bar(page)).toContainText("You opened SY-1 again, under Next.");
 });

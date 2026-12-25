@@ -214,6 +214,8 @@ export type Entry = {
   readonly already?: readonly string[];
   /** What the refused answer says is no longer what its pane does, so this one is not sent again. */
   readonly edited?: true;
+  /** The write that saved it, where that was another window's that said the same. Undo goes by that one. */
+  readonly as?: string;
   /** The owner pressed Undo while it was being saved, so it goes back as soon as it's known that it was (B166). */
   readonly undoing?: true;
   /**
@@ -227,6 +229,14 @@ export type Entry = {
 const pending = (e: Entry) => e.state === "waiting" || e.state === "sending";
 /** Whether an answer is about a request, or about a requirement by its ID. */
 const about = (e: Entry, id: string) => e.request === id || !!e.with?.includes(id);
+/** Whether an answer about an item or a requirement is on its way, so what was said of the last one is over. */
+export const answering = (list: readonly Entry[], p: Project, id: string) =>
+  list.some(
+    (e) =>
+      pending(e) &&
+      e.projectId === p.id &&
+      (e.on === id || about(e, id) || checks(p, e).includes(id)),
+  );
 /** The requests it settles. */
 const settles = ({ action: a, request }: Pick<Entry, "action" | "request">) =>
   a.type === "verify" ? a.requests : [request];
@@ -272,6 +282,27 @@ function reportedFirst(p: Project, e: Entry): string | undefined {
     : undefined;
 }
 
+const saidFirst = ({ requirements: all }: Extract<AnswerInput, { type: "verify" }>) =>
+  all.find((one) => !one.met) ?? all[0];
+/** The entry of the owner that settled a check of whole requirements as this answer does. */
+function wholeEntry(p: Project, e: Entry, a: Extract<AnswerInput, { type: "verify" }>) {
+  const said = saidFirst(a);
+  return p.history.find(
+    ({ revision, actor, work: w }) =>
+      revision > e.since &&
+      actor === "Owner" &&
+      w?.type === "requirement" &&
+      w.requirement.id === said?.id &&
+      w.act === (said.met ? "verify" : "fail") &&
+      !!w.check?.requests.every((id) => a.requests.includes(id)),
+  );
+}
+/** The write that settled what an answer is for, by its ID. */
+function writeOf(p: Project, e: Entry) {
+  if (e.action.type === "verify") return wholeEntry(p, e, e.action)?.part;
+  const at = requests(p).get(e.request)?.resolution?.revision;
+  return p.history.find(({ revision }) => revision === at)?.part;
+}
 /**
  * The same for a check of whole requirements, whose entry in the history names what it
  * settled. A bug or a follow-up of its own tells it from another window's; without either
@@ -282,16 +313,8 @@ function wholeStanding(p: Project, e: Entry, a: Extract<AnswerInput, { type: "ve
   const known = requests(p);
   const asked = a.requests.map((id) => known.get(id));
   const made = [...(a.bug ? [a.bug.id] : []), ...(a.followUps ?? []).map((f) => f.id)];
-  const said = a.requirements.find((one) => !one.met) ?? a.requirements[0];
-  const recorded = p.history.some(
-    ({ revision, actor, work: w }) =>
-      revision > e.since &&
-      actor === "Owner" &&
-      w?.type === "requirement" &&
-      w.requirement.id === said?.id &&
-      w.act === (said.met ? "verify" : "fail") &&
-      !!w.check?.requests.every((id) => a.requests.includes(id)),
-  );
+  const said = saidFirst(a);
+  const recorded = !!wholeEntry(p, e, a);
   const others = asked.some((r) => r?.resolution?.followUps?.length);
   if (made.length ? made.every((id) => items.has(id)) : recorded && !others) return "mine";
   if (asked.some((r) => !r) || !said || !requirements(p).has(said.id)) return "gone";
@@ -589,7 +612,7 @@ export class Outbox {
       (e) => e.state !== "refused" || e.projectId !== p.id || !(checked(e) || planned(e)),
     );
   }
-  private set(id: string, state: Entry["state"], refusal?: Refusal, at = 0) {
+  private set(id: string, state: Entry["state"], refusal?: Refusal, at = 0, as = id) {
     // It wasn't saved, and the owner didn't want it any more.
     if (state === "refused" && this.undoing(id)) return this.unsent(id);
     if (state === "saved") {
@@ -612,6 +635,7 @@ export class Outbox {
       return {
         ...{ ...rest, state },
         ...(refusal ? { refusal } : {}),
+        ...(as === id ? {} : { as }),
         // Not being saved is news, whatever came after it.
         ...(quiet && state !== "refused" ? { quiet } : {}),
       };
@@ -636,7 +660,7 @@ export class Outbox {
       const p = this.effects.project(entry.projectId);
       const now = standing(p, entry);
       if (now === "open") return false;
-      if (now === "mine") this.set(id, "saved", undefined, p?.revision);
+      if (now === "mine") this.set(id, "saved", undefined, p?.revision, p && writeOf(p, entry));
       else this.set(id, "refused", { reason: now });
       return true;
     };

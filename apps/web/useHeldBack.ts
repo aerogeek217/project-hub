@@ -29,8 +29,9 @@ export function useHeldBack() {
         action.type === "edit"
           ? display(prefs.stages, action.fields.stageId ?? action.fields.stage ?? "Done")
           : undefined;
+      // Only what closes work is held back, whichever way it does that.
       const done = name
-        ? `Moved ${nameOf(p, id)} to ${name}.`
+        ? `You closed ${nameOf(p, id)}.`
         : `You approved ${nameOf(p, id)}. It's closed now.`;
       const label = name ? anywayWords.status(name) : anywayWords.approve();
       const tell = (held: Held) => {

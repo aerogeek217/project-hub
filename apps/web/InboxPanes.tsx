@@ -879,7 +879,7 @@ export function ProposalOpen({
         ...givenBy(sent.project, sent.requestId),
       });
     if (outcome === "drop") return say(`You dropped ${key}.`);
-    if (outcome === "keep") return say(`${key} stays as it is.`);
+    if (outcome === "keep") return say(`You kept the old text of ${key}.`);
     say(acceptedWords(sent.project, record.id, isNew ? "accepted" : "changed"));
   }
   return (

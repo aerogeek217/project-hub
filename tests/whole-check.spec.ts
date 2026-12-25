@@ -1198,6 +1198,8 @@ test("a whole check works by keyboard at 360 pixels, with the focus always in si
   await button(pane(page), "Send back").focus();
   await page.keyboard.press("Enter");
   await expect(bar(page).getByRole("button", { name: "Undo" })).toBeFocused();
+  // A second Enter right after the first would be a double press.
+  await page.waitForTimeout(600);
   await page.keyboard.press("Enter");
   // Taken back, it is open again from its title on, and what they said is still there.
   await expect(title(page)).toBeFocused();

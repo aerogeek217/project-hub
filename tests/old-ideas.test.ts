@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { Project, WorkResult } from "../packages/contracts";
 import type { PlanningEntry } from "../packages/contracts/planning";
 import { defaults } from "../packages/contracts/preferences";
-import type { WorkInput } from "../packages/contracts/work";
+import type { Item, WorkInput } from "../packages/contracts/work";
 import { become } from "../packages/core/becomes";
 import type { Choice } from "../packages/core/choice";
 import { ideaList } from "../packages/core/ideas";
@@ -25,6 +25,7 @@ import { Sends } from "../packages/core/sends";
 import { trailOf } from "../packages/core/trail";
 import { whatBecame } from "../packages/core/triage";
 import { triageRows } from "../packages/core/triagePage";
+import { takeBack } from "../packages/core/undoDesk";
 import { IdeaDesk } from "./fixtures/idea-desk";
 import { goesBy } from "./fixtures/levels";
 
@@ -103,9 +104,14 @@ test("Keep for later gives an idea another month, decides nothing and tells no a
     ok: true,
     text: "You kept SY-1 for later. Hub brings it up again in a month.",
   });
-  // There is nothing to take back, and an Undo would take back what they had said before.
-  expect(kept.ok && kept.event).toBeUndefined();
   expect(old(d)).toEqual([]);
+  // Undo takes back this one, and not what they had said before.
+  const event = (kept.ok && kept.event) || 0;
+  const view = { status: ({ stage }: Item) => stage };
+  expect(await takeBack(writer(d), d.p, event, view)).toMatchObject({ ok: true });
+  expect(titles(old(d))).toEqual(["Keys that glow"]);
+  expect(trailOf(d.p, id)?.answer).toEqual(answer);
+  expect((await become(writer(d), d.p, id, { to: "idea" }, (one) => one)).ok).toBe(true);
   expect(titles(old(d, {}, now.getTime() + (untouchedDays + 1) * 86_400_000))).toEqual([
     "Keys that glow",
   ]);

@@ -146,7 +146,9 @@ export function undoSays(p: Project, entry: Entry) {
     ? "it's put away"
     : awayAt(p, id, entry.revision)
       ? "it's put away again"
-      : holds(asOf(p, entry.revision, id), id, "it", agents);
+      : back.still
+        ? "it's kept for later as before"
+        : holds(asOf(p, entry.revision, id), id, "it", agents);
   return `${start}, so ${left}.${end}`;
 }
 /** How something is now, for whoever reads of an answer that isn't the last thing that happened to it. */
@@ -185,13 +187,15 @@ const isDue = (p: Project) => revisit([p], new Date()).length > 0;
 const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 /** How the thing that an `undo` entry gave back stands now, for the owner. Undefined for a comment. */
 function givenBack(p: Project, entry: Entry, view: OwnersView) {
-  const { ids: [id] = [], wrote } = tookBack(p, entry) ?? {};
+  const { ids: [id] = [], wrote, still } = tookBack(p, entry) ?? {};
   if (id === undefined)
     return isDue(p)
       ? both("is waiting for you again")
       : both(`is ${offUntil(p)} again`, "are as they were before");
   if (wrote) return undefined;
   if (putAwayBy(p, entry, id)) return both("is put away");
+  if (still && workspace(p).items.get(id)?.suggestion === "parked")
+    return both("is still an idea", "are still ideas");
   return standsNow(p, id, { whose: "your", ...view });
 }
 /** The same for the owner, who has just done it: "Undone.", and how things stand now. */

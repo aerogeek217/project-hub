@@ -233,7 +233,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await button(view(page), "More for Follow a clock").click();
   await button(card(page, "Follow a clock"), "Open again under Later").click();
   await expect(cards(page, "Later")).toHaveText(["Follow a clock", "Print the case"]);
-  await expect(bar(page)).toContainText("SY-2 is open again, under Later.");
+  await expect(bar(page)).toContainText("You opened SY-2 again, under Later.");
   expect(d.item(clock)).toMatchObject({ stage: "To do", lane: "Later" });
   await button(bar(page), "Undo").last().click();
   await expect(cards(page, done)).toHaveText(["Follow a clock", "Etch the board"]);

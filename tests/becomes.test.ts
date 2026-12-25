@@ -3,10 +3,12 @@ import type { WorkResult } from "../packages/contracts";
 import type { Item, WorkInput } from "../packages/contracts/work";
 import { become, becomesWrong, linkWords, type Made, moveTo } from "../packages/core/becomes";
 import { Sends } from "../packages/core/sends";
+import { lastTouched } from "../packages/core/tiers";
 import { trailOf } from "../packages/core/trail";
 import { ownerTriage, triageWords } from "../packages/core/triage";
 import { backWords } from "../packages/core/triagePage";
 import { takeBack } from "../packages/core/undoDesk";
+import { undoSays } from "../packages/core/undoNews";
 import { workspace } from "../packages/core/work";
 import { IdeaDesk } from "./fixtures/idea-desk";
 
@@ -109,9 +111,9 @@ for (const [name, make] of Object.entries(kinds)) {
       const named = key(d, id);
       expect(made.text).toBe(
         {
-          epic: `${named} is now an epic under Later.`,
-          issue: `${named} is now an issue in “Sound”.`,
-          alone: `${named} is in the backlog now.`,
+          epic: `You made ${named} an epic under Later.`,
+          issue: `You added ${named} to “Sound”.`,
+          alone: `You added ${named} to the backlog.`,
           drop: `You decided not to do ${named}. You can still find it in Issues by its number.`,
         }[to],
       );
@@ -291,6 +293,27 @@ test("an idea that waits is kept, and Undo lets it wait for an answer again (B13
   expect(d.item(id).suggestion).toBe("open");
 });
 
+test("keeping an idea for later once more has Undo too, and it lies there as long as before (B153, B166)", async () => {
+  const d = new IdeaDesk(now);
+  const id = mine(d, "Glow in the dark");
+  const touched = () => lastTouched(d.p, d.item(id));
+  const had = touched();
+  const sends = writer(d);
+  const made = await become(sends, d.p, id, { to: "idea" }, lane);
+  expect(made).toMatchObject({
+    ok: true,
+    text: "You kept SY-1 for later. Hub brings it up again in a month.",
+  });
+  expect(touched()).not.toBe(had);
+  // It was an idea before that and is one still, so it isn't said to be one again.
+  expect(await back(sends, d, made)).toMatchObject({ text: "Undone. SY-1 is still an idea." });
+  expect(touched()).toBe(had);
+  const entry = d.p.history.at(-1);
+  expect(entry && undoSays(d.p, entry)).toBe(
+    "The owner took back that they kept SY-1 for later, so it's kept for later as before.",
+  );
+});
+
 test("an issue put in an epic with one requirement is linked to it, and Undo takes that off (ADR 0066, B132)", async () => {
   const d = new IdeaDesk(now);
   const [sound, power] = ["Sound", "Power"].map((title) => d.issue(title, { kind: "Epic" }));
@@ -303,13 +326,13 @@ test("an issue put in an epic with one requirement is linked to it, and Undo tak
   expect(linkWords(d.p, sound)).toBe("It counts toward SY-R1 then.");
   expect(linkWords(d.p, power)).toBeUndefined();
   const made = await become(sends, d.p, id, { to: "issue", epic: sound }, lane);
-  expect(made.text).toBe("SY-3 is now an issue in “Sound”. It counts toward SY-R1.");
+  expect(made.text).toBe("You added SY-3 to “Sound”. It counts toward SY-R1.");
   expect(d.item(id)).toMatchObject({ parent: sound, cites: [tune] });
   await back(sends, d, made);
   expect(stand(d.item(id))).toEqual(stand(had));
   // With several nobody can say which, so nothing is linked.
   const other = await become(sends, d.p, id, { to: "issue", epic: power }, lane);
-  expect(other.text).toBe("SY-3 is now an issue in “Power”.");
+  expect(other.text).toBe("You added SY-3 to “Power”.");
   expect(d.item(id).cites).toBeUndefined();
 });
 
@@ -328,7 +351,7 @@ test("a link that can't be saved is told, and the issue stays (B132)", async () 
   const made = await become(sends, d.p, id, { to: "issue", epic: sound }, lane);
   expect(made).toMatchObject({
     ok: true,
-    text: "SY-2 is now an issue in “Sound”. It isn't linked to SY-R1 yet: Something is wrong.",
+    text: "You added SY-2 to “Sound”. It isn't linked to SY-R1 yet: Something is wrong.",
   });
   expect(d.item(id)).toMatchObject({ parent: sound });
 });

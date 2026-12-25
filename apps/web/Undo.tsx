@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef } from "react";
 import type { Project } from "../../packages/contracts";
+import { answering } from "../../packages/core/answers";
 import { atTime } from "../../packages/core/dates";
 import { lineFor, useAnswerDesk } from "./Answers";
 import { onlyOnce } from "./answerFocus";
@@ -18,8 +19,9 @@ export function useLastAnswer(project: Project, id: string) {
  * "You approved this at 11:20", with Undo for as long as that works. After that it says who did what
  * since, with a button for each thing that still works. The bar says the same of the last answer.
  * Taken back, here or in the bar, it says so in the same place until the owner goes elsewhere: an
- * older answer, with an Undo of its own, never comes up under the pointer. `waits` is for a page
- * that shows a check now, where only that is left to say.
+ * older answer, with an Undo of its own, never comes up under the pointer. While a new answer is on
+ * its way only the bar speaks. `waits` is for a page that shows a check now, where only what was
+ * taken back is left to say.
  */
 export function LastAnswer({
   project,
@@ -41,6 +43,7 @@ export function LastAnswer({
   const undone = last.current && (since ? since.back && since.text : "Taking it back…");
   const box = { className: "last-answer", "data-about": `${project.id}:${id}` };
   const words = { className: "last-text", tabIndex: -1, ref: text };
+  if (answering(answers.list, project, id)) return null;
   if (undone)
     return (
       <div {...box}>

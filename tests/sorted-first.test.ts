@@ -416,7 +416,7 @@ test("the owner accepts an idea as an epic, and takes it back", async () => {
   const was = d.item(id);
   const past = d.p.history.length;
   const sent = await answerEntry(sends(d), d.p, id, { outcome: "accept", kind: "Epic" });
-  expect(sent).toMatchObject({ ok: true, text: `${key} is an epic now.` });
+  expect(sent).toMatchObject({ ok: true, text: `You made ${key} an epic.` });
   // The same item with its history, at the top, since an epic is an area of its own.
   expect(d.item(id)).toMatchObject({
     id,

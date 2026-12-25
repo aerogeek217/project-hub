@@ -114,7 +114,7 @@ for (const width of [1280, 390])
     await read(ideaIn(page));
     await shot(page, `panel-${width}`);
     await button(ideaIn(page), "Add to backlog").click();
-    await expect(bar(page)).toContainText("SY-5 is in the backlog now.");
+    await expect(bar(page)).toContainText("You added SY-5 to the backlog.");
     expect(d.sent.filter(({ type }) => type === "triage")).toHaveLength(1);
     expect(d.item(voice)).toMatchObject({ priority: "High", parent: null, suggestion: "accepted" });
     // The panel shows the issue it is now, and Undo gives the idea back.
@@ -138,14 +138,14 @@ test("a yes with an epic under Later says that it goes there, in the Inbox as in
   };
   await openRow(page, "The amp hisses");
   await into(pane(page));
-  await expect(bar(page)).toContainText("SY-6 is under SY-2 now.");
+  await expect(bar(page)).toContainText("You added SY-6 to SY-2.");
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText("Undone. SY-6 is waiting for you again.");
   expect(d.item(hiss)).toMatchObject({ suggestion: "open", parent: null });
   await openPicture(page);
   await button(view(page), "A second voice").click();
   await into(ideaIn(page));
-  await expect(bar(page)).toContainText("SY-5 is now an issue in “Print the case”.");
+  await expect(bar(page)).toContainText("You added SY-5 to “Print the case”.");
   await button(bar(page), "Undo").last().click();
   await expect(ideaIn(page)).toContainText("Coordinator left it to you.");
   await expect(bar(page)).not.toContainText("backlog");
@@ -173,7 +173,7 @@ test("an epic needs a lane and says that it's empty, and a question comes with i
   await expect(button(idea, "More to do with this")).toBeFocused();
   await chooseMore(idea, "Make it an epic…");
   await button(idea, "Make it an epic under Next").click();
-  await expect(bar(page)).toContainText("SY-5 is now an epic under Next.");
+  await expect(bar(page)).toContainText("You made SY-5 an epic under Next.");
   await button(bar(page), "Undo").last().click();
   await expect(idea).toBeVisible();
   expect(d.item(voice)).toMatchObject({ kind: "Issue", suggestion: "open" });

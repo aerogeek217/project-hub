@@ -78,7 +78,8 @@ type Props = {
   openItem: (p: Project, item: string) => void;
   /** Which ones the owner has kept for later, and what keeps this one. */
   kept: KeptHere;
-  keep: (id: string) => void;
+  /** Gives what takes it back. */
+  keep: (id: string) => () => void;
   work?: CameBy;
 };
 /**
@@ -224,9 +225,15 @@ export function LooseIdea(props: Props) {
     }
   }
   function keepIt() {
-    keep(id);
+    const back = keep(id);
     const line = { id, projectId: "", open: { idea: id, label: "Open" } };
-    answers.say({ ...line, text: keptOn(quoted(idea.title, 60)) });
+    const name = quoted(idea.title, 60);
+    const undo = () =>
+      answers.goBack(line, async () => {
+        back();
+        return { ok: true, text: `Undone. ${name} is still an idea.` };
+      });
+    answers.say({ ...line, text: keptOn(name), undo });
     // The line above goes, and the focus stays in the panel.
     next.current = heading;
     work?.done?.();

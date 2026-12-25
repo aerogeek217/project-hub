@@ -1367,6 +1367,17 @@ test("work that is reopened or settled while the answer waits is told, not sent 
   expect(f.b.view(f.tune).failed?.unmet).toEqual([1]);
 });
 
+test("a check that another window saved with the same words goes by that write (B166)", async () => {
+  vi.useFakeTimers();
+  const { b } = three();
+  const d = desk(b);
+  const check = only(b);
+  d.give(check, wholePass(b.state.p, check, {}));
+  const theirs = b.act(wholePass(b.state.p, check, {}));
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.outbox.list()).toMatchObject([{ state: "saved", as: theirs }]);
+});
+
 /** A step an agent takes under some work, sent with a problem it found. */
 function trouble(b: Bench, parent: string, as = third, concerns = ["failed-tests"]) {
   const step = b.act(

@@ -481,7 +481,7 @@ test("what a yes would do for an idea with no project is worked out as if it wer
   const { into } = (sent.ok && sent.entry) || {};
   const made = workspace(j.d.p).items.get(into?.item ?? "");
   expect(made).toMatchObject({ title: item.title, description: item.description });
-  expect(putWords(j.d.p, into?.item ?? "")).toBe("This is an idea in Synth now, as SY-2.");
+  expect(putWords(j.d.p, into?.item ?? "")).toBe("You put this idea in Synth. It's SY-2 there.");
   expect(asPutIn(j.entries, "gone", j.d.p, now)).toBeUndefined();
 });
 

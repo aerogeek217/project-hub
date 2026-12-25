@@ -210,7 +210,7 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await button(what(page), "Put it there as an idea").click();
   await expect(panel.getByRole("heading", { name: "Desk lamp" })).toBeFocused();
   await expect(panel.locator(".panel-head .key")).toHaveText("SY-1");
-  await expect(bar(page)).toContainText("This is an idea in Synth now, as SY-1.");
+  await expect(bar(page)).toContainText("You put this idea in Synth. It's SY-1 there.");
   await expect(row(page, "Desk lamp")).toContainText("Synth");
   await expect(what(page).getByRole("region", { name: "Work on this?" })).toBeVisible();
   await fold(page, "Activity");
@@ -720,7 +720,7 @@ test("an idea in no project becomes work in one step, and Undo leaves it in the 
   await expect(panel.locator(".panel-head .key")).toHaveText("SY-3");
   await expect(panel.getByRole("heading", { name: "Desk lamp" })).toBeFocused();
   await expect(what(page)).toHaveCount(0);
-  await expect(bar(page)).toContainText("SY-3 is now an issue in “Light”.");
+  await expect(bar(page)).toContainText("You added SY-3 to “Light”.");
   expect(d.sent).toMatchObject([
     { type: "triage", outcome: "accept", under: light, priority: "Low" },
   ]);
@@ -746,7 +746,7 @@ test("an idea in no project becomes work in one step, and Undo leaves it in the 
   await expect(panel.getByRole("alert")).toContainText("changed since you read it");
   await expect(panel.getByText("It ticks")).toBeVisible();
   await button(step, "Make it an epic under Next").click();
-  await expect(bar(page)).toContainText("SY-4 is now an epic under Next.");
+  await expect(bar(page)).toContainText("You made SY-4 an epic under Next.");
   await expect(panel.locator(".panel-head .key")).toHaveText("SY-4");
 });
 

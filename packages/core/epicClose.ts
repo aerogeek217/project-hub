@@ -268,7 +268,7 @@ export async function reopenEpic(
   }, stands);
   if (!sent.ok || !was) return refused(sent.project, sent.ok ? "" : sent.text);
   const under = display([...prefs.lanes], epicAt(sent.project, id)?.lane ?? "");
-  const text = `${nameOf(sent.project, id)} is open again, under ${under}.`;
+  const text = `You opened ${nameOf(sent.project, id)} again, under ${under}.`;
   // Closed again it would be the owner's own close, so with their yes there is nothing to take back.
   return { ok: true, project: sent.project, text, ...(sure ? {} : { was }) };
 }

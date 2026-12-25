@@ -28,6 +28,7 @@ import { fieldsOf } from "../packages/core/control";
 import { needsYou } from "../packages/core/now";
 import { planAsk } from "../packages/core/plans";
 import { openOn, type Request, requests } from "../packages/core/requests";
+import { eventOf, takenBack } from "../packages/core/undo";
 import { applyWork, WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { noDefault } from "./fixtures/levels";
@@ -386,6 +387,28 @@ test("another window's answer to a plan is taken for this one's only when it say
       kept ? { request: plan, label: "Open" } : { request: next, label: "Open the new plan" },
     );
   }
+});
+
+test("an answer that another window had saved first goes by the write that saved it (B166)", async () => {
+  const d = new Desk();
+  const check = d.deliver(d.issue("Label the row"));
+  d.look();
+  d.pass(check);
+  const theirs = d.act(passAction(d.request(check), [], []));
+  await vi.advanceTimersByTimeAsync(undoMs);
+  const saved = d.outbox.of(check);
+  expect(saved).toMatchObject({ state: "saved", as: theirs });
+  // So this window has the same Undo, and knows when that was taken back.
+  const event = eventOf(d.seen, saved?.as);
+  expect(event).toBe(d.p.revision);
+  d.act({ type: "undo", event: event ?? 0 });
+  d.look();
+  expect(takenBack(d.seen, event ?? 0)).toBe(true);
+  // One of its own goes by its own ID.
+  d.pass(check);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.outbox.of(check)?.state).toBe("saved");
+  expect(d.outbox.of(check)).not.toHaveProperty("as");
 });
 
 test("a second answer sends the first at once, in order (B60)", async () => {

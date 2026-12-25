@@ -10,6 +10,7 @@ import {
   inBar,
   lastPressed,
   onlyOnce,
+  secondPress,
   useLastPressed,
   type Where,
 } from "./answerFocus";
@@ -93,8 +94,8 @@ function UndoButton({
       className="answer-undo"
       aria-describedby={says}
       onKeyDown={(event) => {
-        // The key that answered may still be down, and Undo has just taken focus from it.
-        if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+        // The key that answered took the focus here, and may be down still or pressed twice.
+        if (secondPress()) event.preventDefault();
       }}
       onClick={(event) => {
         if (again(event)) return;
@@ -291,7 +292,9 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       type="button"
       className="answer-close"
       aria-label="Close this message"
-      onClick={() => {
+      onClick={(event) => {
+        if (again(event)) return;
+        onlyOnce();
         go();
         focusPlace();
       }}

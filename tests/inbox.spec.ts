@@ -637,7 +637,7 @@ test("many entries of one project are one row, which unfolds to answer one or se
   await expect(entries).toHaveCount(4);
   await expect(title(page)).toHaveText("Moon drifts");
   await press(page, "Add to backlog");
-  await expect(answers(page)).toContainText("OS-1 is in the backlog now.");
+  await expect(answers(page)).toContainText("You added OS-1 to the backlog.");
   // With three left they stand by themselves, and the next of them is open.
   await expect(title(page)).toHaveText("Labels overlap");
   await expect(row(page, "Zoom forgets")).toBeVisible();

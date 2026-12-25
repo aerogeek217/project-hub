@@ -960,11 +960,6 @@ export function undoneWords(back: readonly HowMany[], of: number, left: readonly
 /** The start of a sentence about several: "Both", "All 3" or "2 of 3". */
 export const ofAll = (n: number, of: number) =>
   n < of ? `${n} of ${of}` : n === 2 ? "Both" : `All ${n}`;
-/** The same with its verb: "Both are", "1 of 3 is" or "None of them is". */
-function areAll(n: number, of: number) {
-  if (!n) return of === 1 ? "It isn't" : "None of them is";
-  return of === 1 ? "It's" : `${ofAll(n, of)} ${n === 1 ? "is" : "are"}`;
-}
 /** How the owner still gets to what was dropped, and to what is kept for later. */
 export const droppedAt = "You can still find it in Issues by its number.";
 export const keptAt = "You'll find it under Ideas on the board.";
@@ -982,16 +977,16 @@ function answeredText(p: Project, id: string, { outcome, into, under, kind }: Tr
   const item = workspace(p).items.get(id);
   if (outcome === "back")
     return item?.suggestion === "parked"
-      ? `${name} is an idea again. ${keptAt}`
-      : `${name} is waiting for you again.`;
+      ? `You put ${name} back. It's an idea again. ${keptAt}`
+      : `You put ${name} back. It's waiting for you again.`;
   if (outcome === "merge" && into) return `You merged ${name} into ${nameOf(p, into)}.`;
   if (outcome === "park") return `You kept ${name} for later. ${keptAt}`;
   if (outcome === "drop") return droppedWords(name);
   if (kind === "Epic")
-    return `${name} is an epic now${under ? `, under ${nameOf(p, under)}` : ""}.`;
-  const above = under ?? item?.parent;
-  if (above) return `${name} is under ${nameOf(p, above)} now.`;
-  return `${name} is ${item && inBacklog(p, item) ? "in the backlog" : "planned"} now.`;
+    return `You made ${name} an epic${under ? ` under ${nameOf(p, under)}` : ""}.`;
+  if (under) return `You added ${name} to ${nameOf(p, under)}.`;
+  if (item?.parent) return `You planned ${name} under ${nameOf(p, item.parent)}.`;
+  return item && inBacklog(p, item) ? `You added ${name} to the backlog.` : `You planned ${name}.`;
 }
 function stuckAfter(
   p: Project,
@@ -1053,7 +1048,7 @@ function linkLeft(p: Project, id: string): LinkLeft | undefined {
   return {
     words: `${nameOf(p, id)} was for ${names}, and ${nameOf(p, to.id)} isn't linked to ${it}.`,
     label: `Link ${nameOf(p, to.id)}`,
-    done: `Linked ${nameOf(p, to.id)}. It's for ${names} now.`,
+    done: `You merged ${nameOf(p, id)} into ${nameOf(p, to.id)}, and linked that to ${names}.`,
     to: to.id,
     add: views.map((view) => view.record.id),
   };
@@ -1285,7 +1280,7 @@ export async function restoreEntry(
   if (!sent.ok) return { ok: false, project, text: sent.text };
   const item = workspace(project).items.get(id);
   const held = item && heldWords(project, item, "it");
-  const text = `${nameOf(project, id)} is planned again.${held ? ` ${held}` : ""}`;
+  const text = `You planned ${nameOf(project, id)} again.${held ? ` ${held}` : ""}`;
   return { ok: true, project, text };
 }
 
@@ -1303,10 +1298,17 @@ export function manyCalls(
   });
 }
 export const manyWords = {
-  advised: { button: "Do what's suggested", done: "done as agents suggested" },
-  park: { button: "Keep for later", done: "kept for later" },
-  drop: { button: wontDo, done: "marked as won't do" },
-} as const satisfies Record<Many, { button: string; done: string }>;
+  advised: { button: "Do what's suggested", did: (what) => `answered ${what} as agents suggested` },
+  park: { button: "Keep for later", did: (what) => `kept ${what} for later` },
+  drop: { button: wontDo, did: (what) => `marked ${what} as won't do` },
+} as const satisfies Record<Many, { button: string; did: (what: string) => string }>;
+/** What came of that: "You kept both for later." */
+function manyDid(p: Project | undefined, saved: readonly Saved[], of: number, what: Many) {
+  const [one] = saved;
+  if (!one) return of === 1 ? "It wasn't saved." : "None of them was saved.";
+  const name = of === 1 ? nameOf(p ?? one.row.project, one.row.item.id) : ofAll(saved.length, of);
+  return `You ${manyWords[what].did(of === 1 ? name : name.toLowerCase())}.`;
+}
 /** How many of the entries that weren't answered are named with why, and how much else is said of the rest. */
 const manyTold = 3;
 /** What was answered with the rest, and which answer that is, to undo it. */
@@ -1360,7 +1362,7 @@ export async function answerMany(
     step(row, sent);
   }
   const text = [
-    `${areAll(saved.length, picks.length)} ${manyWords[what].done}.`,
+    manyDid([...latest.values()][0], saved, picks.length, what),
     ...ownByMany(away, away.length === 1 ? "It also covers" : "They also cover"),
     ...some(left, "weren't."),
     ...some(after, "left something waiting."),

@@ -72,14 +72,14 @@ export function becomesWrong(p: Project, id: string, to: Becomes, now: Date) {
 }
 function madeText(p: Project, id: string, to: Becomes, laneName: (lane: string) => string) {
   const name = nameOf(p, id);
-  if (to.to === "epic") return `${name} is now an epic under ${laneName(to.lane)}.`;
+  if (to.to === "epic") return `You made ${name} an epic under ${laneName(to.lane)}.`;
   if (to.to === "idea") return `You kept ${name} for later.`;
   if (to.to === "merge") return `You merged ${name} into ${nameOf(p, to.into)}.`;
   if (to.to === "drop") return droppedWords(name);
   const epic = to.epic && itemOf(p, to.epic);
-  if (epic) return `${name} is now an issue in ${quoted(epic.title, titleShown)}.`;
+  if (epic) return `You added ${name} to ${quoted(epic.title, titleShown)}.`;
   const item = itemOf(p, id);
-  return item && inBacklog(p, item) ? `${name} is in the backlog now.` : `${name} is planned now.`;
+  return item && inBacklog(p, item) ? `You added ${name} to the backlog.` : `You planned ${name}.`;
 }
 /**
  * An issue in an epic with exactly one requirement is linked to that as well (picture.ts, rule 4),
@@ -107,16 +107,16 @@ export async function countToward(
     ? { project: sent.project, text: `It counts toward ${key}.` }
     : { project: sent.project, text: `It isn't linked to ${key} yet: ${sent.text}` };
 }
-/**
- * Keeps what is an idea already (B153). It changes nothing but when it was last touched, so there is
- * nothing to take back.
- */
+/** Keeps what is an idea already (B153). It changes nothing but when it was last touched. */
 async function keepOn(sends: Sends, id: string, read: string): Promise<Made> {
   const sent = await sends.send(
     () => ({ action: { type: "triage", id, outcome: "park" } }),
     (p) => readOfEntry(p, id) === read,
   );
-  if (sent.ok) return { ok: true, project: sent.project, text: keptOn(nameOf(sent.project, id)) };
+  if (sent.ok) {
+    const { project, part } = sent;
+    return { ok: true, project, text: keptOn(nameOf(project, id)), event: eventOf(project, part) };
+  }
   const same = readOfEntry(sent.project, id) === read;
   return { ok: false, project: sent.project, text: same ? sent.text : changedWords };
 }
@@ -186,7 +186,7 @@ export async function toIdea(
   const still = (p: Project) => itemOf(p, id)?.revision === item.revision;
   const sent = await answerEntry(sends, project, id, ideaCall(project, item), still);
   if (!sent.ok) return { ok: false, project: sent.project, text: sent.text };
-  const text = [`${nameOf(sent.project, id)} is an idea now.`, sent.stuck]
+  const text = [`You made ${nameOf(sent.project, id)} an idea.`, sent.stuck]
     .filter(Boolean)
     .join(" ");
   return { ok: true, project: sent.project, text, event: sent.event };

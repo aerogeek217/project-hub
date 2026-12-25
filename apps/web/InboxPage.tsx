@@ -660,7 +660,7 @@ export function InboxPage({
       if (done === "accepted")
         tell({
           ...line,
-          text: `The note is ${key ? `a comment on ${key}` : "an issue"} now. Its file is in the folder “done”.`,
+          text: `You added the note ${key ? `to ${key} as a comment` : "as an issue"}. Its file is in the folder “done”.`,
           ...(event === undefined ? {} : { given: [{ projectId, event, row: one }] }),
         });
       else tell({ ...line, text: noted.dismissed, undo: () => noteBack(one, note) });

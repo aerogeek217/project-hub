@@ -320,7 +320,7 @@ test("an idea becomes an epic where it is dropped, or an issue in the epic under
   await expect(idea(page, "Tape echo")).toHaveCount(0);
   // It is the same item, and its history says what it was.
   expect(d.item(echo)).toMatchObject({ kind: "Epic", lane: "Next", suggestion: "accepted" });
-  await expect(bar(page)).toContainText(/SY-\d+ is now an epic under Next\./);
+  await expect(bar(page)).toContainText(/You made SY-\d+ an epic under Next\./);
   await button(bar(page), "Undo").click();
   await expect(idea(page, "Tape echo")).toBeVisible();
   await expect(cards(page, "Next")).toHaveText(["Follow a clock"]);
@@ -337,7 +337,7 @@ test("an idea becomes an epic where it is dropped, or an issue in the epic under
   // One that serves one requirement counts toward that as well.
   await button(what(page), "Add to backlog").click();
   await expect(card(page, "Play a tune")).toContainText("1 of 3 done");
-  await expect(bar(page)).toContainText(/is now an issue in “Play a tune”\..*SY-R1/);
+  await expect(bar(page)).toContainText(/You added SY-\d+ to “Play a tune”\..*SY-R1/);
   expect(d.item(echo)).toMatchObject({ parent: play, cites: [tune], suggestion: "accepted" });
   await button(bar(page), "Undo").last().click();
   await expect(card(page, "Play a tune")).toContainText("1 of 2 done");
@@ -627,7 +627,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   await expect(cards(page, "Later")).toHaveText(["Print the case", "A second voice"]);
   await expect(what(page)).toHaveCount(0);
   await expect(panel.getByRole("heading", { name: "A second voice" })).toBeFocused();
-  await expect(bar(page)).toContainText("is now an epic under Later.");
+  await expect(bar(page)).toContainText("an epic under Later.");
   await button(bar(page), "Undo").last().click();
   await expect(what(page)).toBeVisible();
 
@@ -648,7 +648,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   await hears(page);
   await form.getByLabel(/^Epic/).selectOption({ label: "None" });
   await button(form, "Add to backlog").click();
-  await expect(bar(page)).toContainText(/SY-\d+ is in the backlog now\./);
+  await expect(bar(page)).toContainText(/You added SY-\d+ to the backlog\./);
   expect(d.item(voice)).toMatchObject({ parent: null, suggestion: "accepted" });
   await button(bar(page), "Undo").last().click();
   await expect(what(page)).toBeVisible();

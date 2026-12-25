@@ -267,7 +267,7 @@ test("with everything done an epic closes at once, and it can be opened again (B
   expect(titles(d, tune)).toEqual(["Trim it", "Warm it up"]);
 
   const again = await reopenEpic(writes(d), d.p, tune, "Next", { prefs });
-  expect(again).toMatchObject({ ok: true, text: "SY-1 is open again, under Next." });
+  expect(again).toMatchObject({ ok: true, text: "You opened SY-1 again, under Next." });
   expect(d.item(tune)).toMatchObject({ stage: "To do", lane: "Next" });
   if (!again.was) throw Error("Nothing to take back");
   const shut = await undoReopen(writes(d), d.p, tune, "Next", again.was, { prefs });

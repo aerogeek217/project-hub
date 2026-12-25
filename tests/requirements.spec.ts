@@ -605,7 +605,7 @@ test("a change that changes nothing any more can only be let go (B62)", async ({
   await expect(change).toContainText("SY-R2 already says this.");
   await expect(button(change, "Approve the change")).toHaveCount(0);
   await press(change, "Keep the old text");
-  await expect(bar(page)).toContainText("SY-R2 stays as it is.");
+  await expect(bar(page)).toContainText("You kept the old text of SY-R2.");
 });
 
 test("a change of wording alone keeps the owner's check (B62)", async ({ page }) => {
@@ -1055,7 +1055,7 @@ test("a change answered in the Inbox after its form was begun ends that form's d
   const accept = form(page, "Edit and approve the change to SY-R1");
   await box(accept, "Title").fill("Hold the pitch");
   await press(await proposal(page, "Stay in tune for an hour"), "Keep the old text");
-  await expect(bar(page)).toContainText("SY-R1 stays as it is.");
+  await expect(bar(page)).toContainText("You kept the old text of SY-R1.");
   await requirements(page);
   await chip(page, "SY-R1").click();
   await press(panel(page, "SY-R1"), "Edit");

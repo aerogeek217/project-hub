@@ -387,7 +387,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   /** The entry in the log that an answer of this window was saved as. */
   function eventFor(e: Entry) {
     const p = e.state === "saved" ? latest.current.project(e.projectId) : undefined;
-    const event = p && eventOf(p, e.id);
+    const event = p && eventOf(p, e.as ?? e.id);
     return p && event !== undefined ? { p, event } : undefined;
   }
   /** Takes answers back, one after another, and says in the bar what came of it (B166). */

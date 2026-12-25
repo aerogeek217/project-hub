@@ -181,7 +181,7 @@ test("the Overview says what comes next and what they finished, and the rest is 
     .filter({ hasText: "Play it from a phone" })
     .getByRole("button", { name: /^Put back:/ })
     .click();
-  await expect(did(page)).toContainText("PS-8 is waiting for you again.");
+  await expect(did(page)).toContainText("You put PS-8 back. It's waiting for you again.");
   await expect(decided.filter({ hasText: "Play it from a phone" })).toHaveCount(0);
 });
 
