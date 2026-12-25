@@ -430,7 +430,10 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
       </p>
       <p>Do a dry run first. It says what would start, and starts nothing:</p>
       <Copy text={line(["--dry-run"])} label="the dry run" />
-      <p>Then start it, and leave that window open. This one stops after 3 hours:</p>
+      <p>
+        Then start it. Leave that window open, because the time limit works only while the runner
+        does. This one stops after 3 hours:
+      </p>
       <Copy text={line(["--for", "3h"])} label="the command that starts the runner" />
       <p>
         For another time, replace <code>--for 3h</code> with <code>--for 45m</code> or{" "}

@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { drive } from "../../apps/runner/drive";
 import type { Hub } from "../../apps/runner/hub";
 import {
@@ -12,7 +12,7 @@ import {
   timeKeeper,
 } from "../../apps/runner/limit";
 import type { Deps } from "../../apps/runner/loop";
-import { type System, system } from "../../apps/runner/processes";
+import { endCommand, type System, system } from "../../apps/runner/processes";
 import { worktrees } from "../../apps/runner/worktrees";
 import { pause, until, type World, world } from "./fixtures/runnerWorld";
 
@@ -34,9 +34,9 @@ function read(line: string, now = evening) {
   const given = { for: values("--for"), until: values("--until") };
   return readLimit({ ...given, "no-limit": words.includes("--no-limit") }, now);
 }
-const refusal = (line: string) => {
+const refusal = (line: string, now = evening) => {
   try {
-    return `accepted: ${read(line)}`;
+    return `accepted: ${read(line, now)}`;
   } catch (error) {
     if (error instanceof LimitError) return error.message;
     throw error;
@@ -56,6 +56,12 @@ test("a start says for how long, until when, or that there is no limit (B165)", 
   expect(read("--until 20:00", evening - 1)).toBe(evening);
   expect(read('--until "2026-12-27 07:00"')).toBe(local(2026, 11, 27, 7, 0));
   expect(read("--until 2026-12-25T23:59")).toBe(local(2026, 11, 25, 23, 59));
+  // Without quotes, and with a space, as people type it.
+  expect(read("--until 2026-12-27 07:00 --once")).toBe(local(2026, 11, 27, 7, 0));
+  expect(read("--until=2026-12-27 07:00")).toBe(local(2026, 11, 27, 7, 0));
+  expect(read("--for 3 h --once")).toBe(evening + 3 * hour);
+  expect(read("--for 1h 30m")).toBe(evening + 90 * minute);
+  expect(read("--for 1 h 30 m")).toBe(evening + 90 * minute);
   expect(read("--no-limit")).toBe(Number.POSITIVE_INFINITY);
   expect(read("--once")).toBeUndefined();
 });
@@ -75,17 +81,22 @@ test("anything else is refused in one sentence, and the examples it shows are ta
     ["--for 3", "--for 3 doesn't say if that is hours (h) or minutes (m)."],
     ["--for", "--for needs a length of time after it, such as --for 3h."],
     ["--for --once", "--for needs a length of time after it, such as --for 3h."],
+    ["--for 3 hours", "--for 3 hours isn't a length of time like 3h, 45m or 1h30m."],
+    ["--for 3h please", "--for 3h please isn't a length of time like 3h, 45m or 1h30m."],
+    ["--no-limit 3h", "--no-limit takes nothing after it, and here it has 3h."],
+    ["--no-limit=3h", "--no-limit takes nothing after it, and here it has 3h."],
     ["--for 721h", "--for 721h is more than 30 days, so say --no-limit if you mean that."],
     ["--until", "--until needs a time after it, such as --until 23:30."],
-    ["--until 25:00", `--until 25:00 isn't a time like 23:30 or "2026-12-26 07:00".`],
-    ["--until 24:00", `--until 24:00 isn't a time like 23:30 or "2026-12-26 07:00".`],
-    ["--until 23:60", `--until 23:60 isn't a time like 23:30 or "2026-12-26 07:00".`],
-    ["--until -1:00", `--until -1:00 isn't a time like 23:30 or "2026-12-26 07:00".`],
-    ["--until later", `--until later isn't a time like 23:30 or "2026-12-26 07:00".`],
-    ["--until 11pm", `--until 11pm isn't a time like 23:30 or "2026-12-26 07:00".`],
+    ["--until 23:30 07:00", `--until 23:30 07:00 isn't a time like 23:30 or 2026-12-26 07:00.`],
+    ["--until 25:00", `--until 25:00 isn't a time like 23:30 or 2026-12-26 07:00.`],
+    ["--until 24:00", `--until 24:00 isn't a time like 23:30 or 2026-12-26 07:00.`],
+    ["--until 23:60", `--until 23:60 isn't a time like 23:30 or 2026-12-26 07:00.`],
+    ["--until -1:00", `--until -1:00 isn't a time like 23:30 or 2026-12-26 07:00.`],
+    ["--until later", `--until later isn't a time like 23:30 or 2026-12-26 07:00.`],
+    ["--until 11pm", `--until 11pm isn't a time like 23:30 or 2026-12-26 07:00.`],
     [
       "--until 2027-02-30T07:00",
-      `--until 2027-02-30T07:00 isn't a time like 23:30 or "2026-12-26 07:00".`,
+      `--until 2027-02-30T07:00 isn't a time like 23:30 or 2026-12-26 07:00.`,
     ],
     ["--until 2026-12-25T07:00", "--until 2026-12-25T07:00 is over already."],
     ["--until 2026-12-25T20:00", "--until 2026-12-25T20:00 is over already."],
@@ -157,6 +168,13 @@ test.skipIf(!takesZones)(
       expect(read("--until 02:30", autumn)).toBe(first);
       expect(read("--until 2026-10-25T02:30", autumn)).toBe(first);
       expect(read("--until 02:30", first + minute)).toBe(first + hour);
+      // Also the moment itself at which the clock is put back, and with the date before it.
+      const back = Date.UTC(2026, 9, 25, 1);
+      expect(read("--until 02:00", autumn)).toBe(back - hour);
+      expect(read("--until 02:00", first)).toBe(back);
+      expect(read("--until 2026-10-25T02:00", first)).toBe(back);
+      expect(read("--until 02:01", first)).toBe(back + minute);
+      expect(refusal("--until 2026-10-25T02:00", back)).toMatch(/is over already\.$/);
       expect(read("--until 03:00", autumn)).toBe(Date.UTC(2026, 9, 25, 2));
     });
     inZone("America/Santiago", () => {
@@ -242,6 +260,9 @@ test("time goes by the computer's clock, and setting it back gives no more of it
 });
 
 const slow = 30_000;
+/** Programs that never were, which only a test can end. */
+type StandIn = { end: () => void; stops: boolean[]; pid: number };
+const standIns: StandIn[] = [];
 const trial = (
   name: string,
   run: (w: World) => Promise<void>,
@@ -254,6 +275,7 @@ const trial = (
       try {
         await run(w);
       } finally {
+        for (const { end } of standIns.splice(0)) end();
         await w.close();
       }
     },
@@ -267,13 +289,13 @@ function start(
   more: Partial<Deps> = {},
 ) {
   const runner = w.runner(change, more);
-  const outside = { ask: () => {}, look: () => {}, left: 0 };
+  const outside = { ask: (_closed = false) => {}, look: () => {}, left: 0 };
   const over = drive(
     runner,
     {
       ...w.deps(),
       onAsk(ask) {
-        outside.ask = ask;
+        outside.ask = (closed = false) => ask(closed);
         return () => {};
       },
       every(_, look) {
@@ -288,10 +310,11 @@ function start(
   );
   return { runner, over, outside };
 }
-const releases = (w: World, id: string) =>
+const notesOf = (w: World, id: string, type: "release" | "comment") =>
   (w.db.get(w.id)?.history ?? []).flatMap(({ work }) =>
-    work && "item" in work && work.item.id === id && work.type === "release" ? [work.note] : [],
+    work && "item" in work && work.item.id === id && work.type === type ? [work.note] : [],
   );
+const releases = (w: World, id: string) => notesOf(w, id, "release");
 const alive = async (pid: number) => (await system.startedAt(pid)) !== undefined;
 const upNote =
   "The runner was stopped because its time was up. What this session did so far is in the worktree and on the branch of this item.";
@@ -347,6 +370,7 @@ trial(
     const id = w.add();
     const trees = worktrees(w.state);
     const starts: string[] = [];
+    const empties: string[] = [];
     /** It slept before anything was started. */
     let early = false;
     /** The computer sleeps during the nth question to Hub or work in Git. */
@@ -373,6 +397,7 @@ trial(
       };
       const empty: typeof trees.empty = async (...about) => {
         const path = await trees.empty(...about);
+        empties.push(path);
         step();
         return path;
       };
@@ -404,6 +429,9 @@ trial(
     }
     const roles = w.reports.runs().map((r) => r.role);
     expect(roles).toEqual(["coordinator", "worker"]);
+    // The empty folder that was made for a coordinator that didn't start is gone again.
+    expect(empties.length).toBeGreaterThan(1);
+    expect(empties.filter((path) => existsSync(path))).toEqual([]);
   },
   {
     settings: ({ grants }) => ({
@@ -549,9 +577,10 @@ trial(
     await over;
     expect(stops).toEqual([false, true]);
     expect(runner.running).toBe(1);
-    expect(w.lines.at(-1)).toBe(
-      `${w.key(id)}: its program couldn't be ended, and still runs as process 4242. End it yourself. The next start of the runner tries again too.`,
-    );
+    expect(runner.trouble).toBe(true);
+    const undead = `${w.key(id)}: its agent couldn't be ended and may still be working, so `;
+    const toEnd = `To end it yourself, type: ${endCommand(4242)}`;
+    expect(w.lines.at(-1)).toBe(`${undead}its claim stays. ${toEnd}`);
     const run = runner.state.runs[0]?.run;
     // Beside it, a second program for the same run would work in the same folder.
     let started = 0;
@@ -570,9 +599,7 @@ trial(
     await next.pass();
     expect(started).toBe(0);
     expect(next.state.runs).toMatchObject([{ run, pid: 4242 }]);
-    expect(w.lines.at(-1)).toBe(
-      `That program couldn't be ended. Nothing starts on ${w.key(id)} until you end process 4242 yourself.`,
-    );
+    expect(w.lines.at(-1)).toBe(`${undead}nothing starts on it. ${toEnd}`);
     gone();
   },
 );
@@ -695,6 +722,326 @@ trial("a pass that waits for Hub doesn't keep the runs going (B165)", async (w) 
   go();
   await over;
   expect(releases(w, id)).toEqual([upNote]);
+});
+
+/** Made-up programs, whose end the test decides, and what the runner asked of each. */
+function madeUp() {
+  const programs: StandIn[] = [];
+  const there = new Set<number>();
+  const change: Partial<System> = {
+    start: () => {
+      const pid = 4242 + programs.length;
+      const stops: boolean[] = [];
+      let end = () => {};
+      const over = new Promise<{ code: number | null }>((done) => {
+        end = () => {
+          there.delete(pid);
+          done({ code: null });
+        };
+      });
+      there.add(pid);
+      const one = { end, stops, pid };
+      programs.push(one);
+      standIns.push(one);
+      return { pid, over, stop: (force) => void stops.push(force) };
+    },
+    startedAt: async (pid) => (there.has(pid) ? 5000 : undefined),
+    findRun: async () => undefined,
+    stopTree: (pid, force) => void programs[pid - 4242]?.stops.push(force),
+  };
+  return { programs, there, change };
+}
+/** Leaves the state of a runner that was killed while these items were being worked on. */
+function crashed(w: World, ...left: { id: string; pid: number; began: number }[]) {
+  const runs = left.map(({ id, pid, began }) => ({
+    ...{ run: crypto.randomUUID(), role: "worker", service: "claude", projectId: w.id },
+    ...{ id, key: w.key(id), tries: 0, at: w.now, pid, began },
+  }));
+  writeFileSync(join(w.state, "runner.json"), JSON.stringify({ version: 1, runs }));
+  return runs.map(({ run }) => run);
+}
+
+for (const [when, sleeps] of [
+  ["at its time", 9 * hour],
+  ["in a pass long before that", minute],
+] as const)
+  trial(`a full disk keeps no agent going ${when} (B165)`, async (w) => {
+    const { runner, over, id, key, agent } = await working(w);
+    await until(() => runner.state.runs[0]?.began);
+    // This one has to be ended by force too.
+    w.does(agent.run, { stubborn: true });
+    await until(() => !existsSync(join(w.plans, `${agent.run}.do`)));
+    // From now on nothing of the state can be written, as on a full disk.
+    mkdirSync(join(w.state, "runner.json.tmp"));
+    w.later(sleeps);
+    await over;
+    expect(runner.running).toBe(0);
+    expect(await alive(agent.pid)).toBe(false);
+    expect(w.item(id).lease).toBeNull();
+    expect(releases(w, id)).toHaveLength(1);
+    expect(runner.trouble).toBe(true);
+    const file = join(w.state, "runner.json");
+    const wrong = `The runner can't write its file ${file}, because of an error (ERR_FS_EISDIR).`;
+    const ends = "Stopping the runs and releasing their claims.";
+    expect(w.lines.slice(1)).toEqual(
+      sleeps > hour
+        ? [
+            `The time is up. ${ends}`,
+            `${key}: stopping, because the time is up.`,
+            wrong,
+            `${key}: a worker was stopped.`,
+          ]
+        : [
+            `${wrong} ${ends}`,
+            `${key}: stopping, because the runner can't write its file.`,
+            `${key}: a worker was stopped.`,
+          ],
+    );
+  });
+
+trial("when it can't write its file it starts nothing (B165)", async (w) => {
+  const id = w.add();
+  mkdirSync(join(w.state, "runner.json.tmp"));
+  const first = start(w);
+  await first.over;
+  expect(w.lines).toHaveLength(1);
+  expect(w.lines[0]).toMatch(/^The runner can't write its file .*\. Stopping\.$/);
+  expect(first.runner.state.runs).toEqual([]);
+  expect(first.runner.trouble).toBe(true);
+  expect(w.reports.runs()).toEqual([]);
+  // Once it can be written again, the next start takes the item as if nothing had been.
+  rmdirSync(join(w.state, "runner.json.tmp"));
+  const second = start(w);
+  await w.agents(1);
+  expect(second.runner.state.runs).toMatchObject([{ id, tries: 0 }]);
+  second.outside.ask();
+  await second.over;
+});
+
+trial(
+  "an error of its own ends its runs too, and shows (B165)",
+  async (w) => {
+    let broken = false;
+    const trees = worktrees(w.state);
+    const work: typeof trees.work = (...about) =>
+      broken ? Promise.reject(Error("broken")) : trees.work(...about);
+    const { over, id, key, agent } = await working(w, {}, {}, { trees: { ...trees, work } });
+    broken = true;
+    w.add();
+    w.later(minute);
+    await expect(over).rejects.toThrow("broken");
+    expect(await alive(agent.pid)).toBe(false);
+    expect(w.item(id).lease).toBeNull();
+    expect(w.lines.slice(1)).toEqual([
+      "Stopping the runs and releasing their claims.",
+      `${key}: stopping, because the runner met an error.`,
+      `${key}: a worker was stopped.`,
+    ]);
+  },
+  {
+    settings: ({ command, grants }) => ({
+      services: { claude: { command, grantFile: grants.Runner, atOnce: 2 } },
+    }),
+  },
+);
+
+trial("words that nobody can read any more hold up no stop (B165)", async (w) => {
+  let closed = false;
+  const say = () => {
+    if (closed) throw Error("EIO");
+  };
+  const { over, id, agent, outside, runner } = await working(w, {}, {}, { say });
+  closed = true;
+  // The window is closed, which a runner may hear more than once.
+  outside.ask(true);
+  outside.ask(true);
+  await over;
+  expect(outside.left).toBe(0);
+  expect(runner.running).toBe(0);
+  expect(await alive(agent.pid)).toBe(false);
+  expect(w.item(id).lease).toBeNull();
+});
+
+trial("with little time left, programs get less of it to end by themselves (B165)", async (w) => {
+  w.add();
+  const { programs, change } = madeUp();
+  const { over, outside, runner } = start(w, {}, change);
+  await until(() => runner.state.runs[0]?.began);
+  runner.hurry(3000);
+  const asked = w.now;
+  outside.ask(true);
+  await until(() => programs[0]?.stops.length === 2, "the end by force");
+  expect(w.now - asked).toBeLessThan(5000);
+  programs[0]?.end();
+  await over;
+});
+
+trial("Ctrl-C while it ends what a crash left waits for that, and is right (B165)", async (w) => {
+  const [slow, gone] = [w.add(), w.add()];
+  const { programs, there, change } = madeUp();
+  // One of the two goes on for a while, and the other had ended with the computer.
+  change.start?.({} as never);
+  const runs = crashed(w, { id: slow, pid: 4242, began: 5000 }, { id: gone, pid: 77, began: 1 });
+  await w.claims(runs[0] ?? "", slow);
+  await w.claims(runs[1] ?? "", gone);
+  const { over, outside, runner } = start(w, {}, change);
+  await until(() => programs[0]?.stops.length, "the first word to stop");
+  outside.ask();
+  await until(() => programs[0]?.stops.length === 2, "the end by force");
+  programs[0]?.end();
+  await over;
+  expect(there.size).toBe(0);
+  expect(runner.trouble).toBe(false);
+  expect(runner.state).toMatchObject({ runs: [] });
+  expect([w.item(slow).lease, w.item(gone).lease]).toEqual([null, null]);
+  expect(w.lines.join("\n")).not.toMatch(/couldn't be ended|may still be claimed/);
+  expect(w.lines).toContain("Stopping.");
+});
+
+trial(
+  "what couldn't be ended counts as running, and its item is free once it is gone (B165)",
+  async (w) => {
+    const [first, second] = [w.add(), w.add()];
+    const { programs, change } = madeUp();
+    change.start?.({} as never);
+    const [run] = crashed(w, { id: first, pid: 4242, began: 5000 });
+    const { over, outside, runner } = start(w, {}, change);
+    const named = () => w.lines.filter((line) => line.includes("couldn't be ended"));
+    await until(() => named().length, "the word about it");
+    expect(named()).toEqual([
+      `${w.key(first)}: its agent couldn't be ended and may still be working, so nothing starts on it. To end it yourself, type: ${endCommand(4242)}`,
+    ]);
+    // Only one may run at once, so nothing starts on the other item either.
+    for (let i = 0; i < 3; i++) {
+      w.later(5 * minute);
+      await runner.pass();
+    }
+    expect(programs).toHaveLength(1);
+    expect(runner.state.runs).toMatchObject([{ run }]);
+    expect(named()).toHaveLength(1);
+    // The owner ends it, as they were told.
+    programs[0]?.end();
+    w.later(5 * minute);
+    await until(() => programs.length > 1, "a start");
+    expect(w.lines).toContain(`${w.key(first)}: a worker was interrupted. It is put back in line.`);
+    expect(runner.state.runs).toMatchObject([{ run, id: first }]);
+    expect(second).not.toBe(first);
+    outside.ask();
+    programs[1]?.end();
+    await over;
+    // Nothing is said to go on that has ended.
+    expect(named()).toHaveLength(1);
+    expect(runner.trouble).toBe(false);
+  },
+  { settings: () => ({ atOnce: 1 }) },
+);
+
+trial("a claim that ran out in Hub during the sleep still gets its note (B165)", async (w) => {
+  const { over, runner, id, key } = await working(w);
+  // The runner has seen the claim.
+  w.later(minute);
+  await until(() => runner.state.runs[0]?.name, "the name of the claim");
+  try {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 9 * hour });
+    w.later(9 * hour);
+    await over;
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(releases(w, id)).toEqual([]);
+  expect(notesOf(w, id, "comment")).toEqual([upNote]);
+  expect(w.lines.at(-1)).toBe(`${key}: a worker was stopped.`);
+});
+
+trial("the time is up during a start, and the words come in their order (B165)", async (w) => {
+  const id = w.add();
+  w.endsAt(w.now + hour);
+  let first = true;
+  const { over, outside } = start(
+    w,
+    {},
+    {
+      async startedAt(pid) {
+        if (first) {
+          first = false;
+          w.later(2 * hour);
+          outside.look();
+          await pause(100);
+        }
+        return system.startedAt(pid);
+      },
+    },
+  );
+  await over;
+  expect(w.lines).toEqual([
+    `${w.key(id)}: started a worker (claude).`,
+    "The time is up. Stopping the runs and releasing their claims.",
+    `${w.key(id)}: stopping, because the time is up.`,
+    `${w.key(id)}: a worker was stopped.`,
+  ]);
+});
+
+trial("a claim that Hub refuses to release is named (B165)", async (w) => {
+  const { hub } = w.deps();
+  const strict: Hub = {
+    ask: (who, operation, payload) =>
+      operation === "release"
+        ? Promise.resolve({ ok: false, reason: "conflict" })
+        : hub.ask(who, operation, payload),
+  };
+  const { over, runner, id, key, agent } = await working(w, {}, {}, { hub: strict });
+  w.later(9 * hour);
+  await over;
+  expect(w.lines.at(-1)).toBe(
+    `${key} may still be claimed, because Hub refused to release it. The next start of the runner releases the claim, or it runs out by itself.`,
+  );
+  expect(runner.state).toMatchObject({ runs: [], again: [{ id, owes: agent.run }] });
+});
+
+trial("a sleep before its time is no silence of its agents (B165)", async (w) => {
+  const id = w.add();
+  w.endsAt(w.now + 24 * hour);
+  const { over, outside, runner } = start(w);
+  const [agent] = await w.agents(1);
+  await until(() => runner.state.runs[0]?.began);
+  // It really is silent for a while, and then the computer sleeps for much longer than allowed.
+  w.later(9 * hour);
+  outside.look();
+  await runner.pass();
+  w.later(minute);
+  await runner.pass();
+  expect(runner.running).toBe(1);
+  expect(await alive(agent?.pid ?? 0)).toBe(true);
+  expect(w.lines).toEqual([`${w.key(id)}: started a worker (claude).`]);
+  outside.ask();
+  await over;
+});
+
+trial("a sleep while it stops takes nothing from the time to end in (B165)", async (w) => {
+  w.add();
+  const { programs, change } = madeUp();
+  let awake = 0;
+  const wait = async (ms: number) => {
+    w.later(ms);
+    awake += ms;
+    await pause(1);
+  };
+  const { over, outside, runner } = start(w, {}, change, { wait });
+  await until(() => runner.state.runs[0]?.began);
+  outside.ask();
+  const asked = awake;
+  await pause(20);
+  w.later(9 * hour);
+  await until(() => programs[0]?.stops.length === 2, "the end by force");
+  expect(awake - asked).toBeGreaterThan(17_000);
+  // Asleep again, right after it was ended by force. The system needs a moment for that.
+  w.later(9 * hour);
+  const forced = awake;
+  await until(() => awake - forced > 5000);
+  programs[0]?.end();
+  await over;
+  expect(runner.running).toBe(0);
+  expect(runner.trouble).toBe(false);
 });
 
 test("the starts that docs/runner.md shows say how long (B165)", () => {

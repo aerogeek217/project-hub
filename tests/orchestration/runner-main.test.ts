@@ -1,10 +1,11 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { system } from "../../apps/runner/processes";
+import { endCommand, system } from "../../apps/runner/processes";
+import { lockState } from "../../apps/runner/state";
 import { evilMark, until, type World, world } from "./fixtures/runnerWorld";
 
 /*
@@ -22,14 +23,20 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(build, { recursive: true, force: true }));
 
-/** Starts it with settings that differ from the world's in some fields. */
-function begin(w: World, flags: string[] = ["--no-limit"], more: object = {}, node: string[] = []) {
+/** Starts it with settings that differ from the world's in some fields, `under` another program. */
+function begin(
+  w: World,
+  flags: string[] = ["--no-limit"],
+  more: object = {},
+  node: string[] = [],
+  under: string[] = [],
+) {
   const file = join(w.dir, `settings-${crypto.randomUUID()}.json`);
   writeFileSync(file, JSON.stringify({ ...w.settings, ...more }));
-  const words = [...node, script, "--settings", file, ...flags];
-  const child = spawn(process.execPath, words, {
+  const words = [...under, process.execPath, ...node, script, "--settings", file, ...flags];
+  const child = spawn(words[0] ?? "", words.slice(1), {
     env: { ...process.env, OPENAI_API_KEY: "made-up-value" },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["pipe", "pipe", "pipe"],
   });
   const said = { out: "", err: "" };
   child.stdout.on("data", (chunk) => {
@@ -174,6 +181,21 @@ test(
   slow,
 );
 
+/** A clock for a runner of its own that the test moves, and whose timers know nothing of that. */
+function sleeper(w: World, more = "") {
+  const [file, clock] = [join(w.dir, "hours"), join(w.dir, "clock.cjs")];
+  writeFileSync(
+    clock,
+    `const now = Date.now.bind(Date), { readFileSync } = require("node:fs");
+const hours = () => { try { return Number(readFileSync(${JSON.stringify(file)}, "utf8")); } catch { return 0; } };
+Date.now = () => now() + hours() * 3600e3;
+${more}`,
+  );
+  return {
+    node: ["--require", clock],
+    moves: (hours: number) => writeFileSync(file, String(hours)),
+  };
+}
 // Windows has no gentle way to end another program, so there this would wait for the 20 seconds.
 test.skipIf(process.platform === "win32")(
   "it ends its runs when the computer wakes after its time, and leaves with 0 (B165)",
@@ -182,20 +204,13 @@ test.skipIf(process.platform === "win32")(
     let runner: ReturnType<typeof begin> | undefined;
     try {
       const id = w.add();
-      // The computer's clock jumps when this file is there, and the timers know nothing of it.
-      const [asleep, clock] = [join(w.dir, "asleep"), join(w.dir, "clock.cjs")];
-      writeFileSync(
-        clock,
-        `const now = Date.now, { existsSync } = require("node:fs");
-Date.now = () => now() + (existsSync(${JSON.stringify(asleep)}) ? 9 * 3600e3 : 0);
-`,
-      );
-      runner = begin(w, ["--for", "3h"], {}, ["--require", clock]);
+      const { node, moves } = sleeper(w);
+      runner = begin(w, ["--for", "3h"], {}, node);
       const [agent] = await w.agents(1);
       if (!agent) throw Error(runner.said.err);
       expect(runner.said.out).toMatch(/The runner stops at \d\d:\d\d.*, in 3 hours\./);
       expect(await w.claims(agent.run, id)).toMatchObject({ ok: true });
-      writeFileSync(asleep, "");
+      moves(9);
       expect(await runner.over, runner.said.err).toBe(0);
       expect(runner.said.out).toContain("The time is up. Stopping the runs and releasing");
       expect(runner.said.out).toMatch(/Stopped\.\n$/);
@@ -204,6 +219,122 @@ Date.now = () => now() + (existsSync(${JSON.stringify(asleep)}) ? 9 * 3600e3 : 0
       expect(w.reports.runs()).toMatchObject([{ run: agent.run, state: "stopped" }]);
     } finally {
       runner?.child.kill("SIGKILL");
+      await w.close();
+    }
+  },
+  slow,
+);
+
+test.skipIf(process.platform === "win32")(
+  "an agent that can't be ended keeps neither the runner nor the terminal, and is named (B165)",
+  async () => {
+    const w = await world();
+    let runner: ReturnType<typeof begin> | undefined;
+    try {
+      const id = w.add();
+      // The system ends no program for this runner, and once its time is up a second lasts long.
+      const { node, moves } = sleeper(
+        w,
+        `const kill = process.kill.bind(process);
+process.kill = (pid, signal) => pid < 0 || kill(pid, signal);
+const { setTimeout: later } = globalThis;
+let gone = 0;
+globalThis.setTimeout = (run, ms, ...more) => later(() => { if (hours() > 0) gone += 9 * ms; run(); }, ms, ...more);
+const before = Date.now;
+Date.now = () => before() + gone;`,
+      );
+      runner = begin(w, ["--for", "3h"], {}, node);
+      const { said } = runner;
+      const [agent] = await w.agents(1);
+      if (!agent) throw Error(said.err);
+      expect(await w.claims(agent.run, id)).toMatchObject({ ok: true });
+      // First the clock is set back, which gives the runner no more time.
+      moves(-24);
+      await until(() => said.out.includes("This computer's clock was set back"), "the word of it");
+      moves(9);
+      expect(await runner.over, said.err).toBe(1);
+      expect(said.out).toContain(
+        `${w.key(id)}: its agent couldn't be ended and may still be working, so its claim stays. To end it yourself, type: ${endCommand(agent.pid)}\n`,
+      );
+      expect(said.out).toMatch(/Stopped\.\n$/);
+      expect(await system.startedAt(agent.pid)).toBeDefined();
+      expect(spawnSync("sh", ["-c", endCommand(agent.pid)]).status).toBe(0);
+      // Neither does it say that all is well when it can't write its file.
+      mkdirSync(join(w.state, "runner.json.tmp"));
+      const full = begin(w, ["--once", "--for", "3h"]);
+      expect(await full.over, full.said.err).toBe(1);
+      expect(full.said.out).toContain("The runner can't write its file");
+      expect(w.reports.runs()).toHaveLength(1);
+    } finally {
+      runner?.child.kill("SIGKILL");
+      await w.close();
+    }
+  },
+  slow,
+);
+
+test.skipIf(process.platform === "win32")(
+  "closing its window ends the runs and releases their claims (B165)",
+  async () => {
+    const w = await world();
+    const runner = begin(w);
+    try {
+      const id = w.add();
+      const [agent] = await w.agents(1);
+      if (!agent) throw Error(runner.said.err);
+      expect(await w.claims(agent.run, id)).toMatchObject({ ok: true });
+      // Nobody reads its words any more.
+      runner.child.stdout.destroy();
+      runner.child.stderr.destroy();
+      runner.child.kill("SIGHUP");
+      expect(await runner.over).toBe(0);
+      expect(w.item(id).lease).toBeNull();
+      expect(await system.startedAt(agent.pid)).toBeUndefined();
+      expect(w.reports.runs()).toMatchObject([{ run: agent.run, state: "stopped" }]);
+    } finally {
+      runner.child.kill("SIGKILL");
+      await w.close();
+    }
+  },
+  slow,
+);
+
+/** Gives a program a terminal of its own, with what is typed there on the input. */
+const terminal = ["python3", "-c", "import pty, sys; pty.spawn(sys.argv[1:])"];
+const hasTerminal =
+  process.platform !== "win32" && spawnSync("python3", ["-c", "import pty"]).status === 0;
+test.skipIf(!hasTerminal)(
+  "a terminal that is held with Ctrl-S doesn't hold the time (B165)",
+  async () => {
+    const w = await world();
+    const { node, moves } = sleeper(w);
+    w.add();
+    w.add();
+    const services = { claude: { ...w.settings.services.claude, atOnce: 2 } };
+    const runner = begin(w, ["--for", "3h"], { atOnce: 2, services }, node, terminal);
+    try {
+      const [agent, other] = await w.agents(2);
+      if (!agent || !other) throw Error(runner.said.err);
+      await until(() => runner.said.out.split("started a worker").length > 2, "its words");
+      runner.child.stdin.write("\x13");
+      // It has something to say while the terminal takes nothing, and only then its time is up.
+      w.does(other.run, { exit: 1 });
+      const ended = () => w.reports.runs().some(({ state }) => state === "failed");
+      await until(ended, "the end of one");
+      expect(runner.said.out).not.toContain("ended with an error");
+      moves(9);
+      await until(() => {
+        const lock = lockState(w.state);
+        lock?.free();
+        return lock;
+      }, "the end");
+      expect(await system.startedAt(agent.pid)).toBeUndefined();
+      expect(runner.said.out).not.toContain("The time is up");
+      runner.child.stdin.write("\x11");
+      await runner.over;
+      expect(runner.said.out).toMatch(/ended with an error[\s\S]*The time is up[\s\S]*Stopped\./);
+    } finally {
+      runner.child.kill("SIGKILL");
       await w.close();
     }
   },

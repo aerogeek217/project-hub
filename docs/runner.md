@@ -102,22 +102,29 @@ Every start has exactly one of the first three. Without one, or with something i
 | Option | What it does |
 |---|---|
 | `--for 3h` | Stop after that long. You can also write `45m` or `1h30m` |
-| `--until 23:30` | Stop the next time the computer's clock says 23:30. In the evening, `07:00` is tomorrow morning. With a date, write `--until "2026-12-26 07:00"` |
+| `--until 23:30` | Stop the next time the computer's clock says 23:30. In the evening, `07:00` is tomorrow morning. With a date, write `--until 2026-12-26 07:00` |
 | `--no-limit` | Go on until you stop it |
 | `--once` | Look once, wait for the runs that started, and stop. If they take longer than the time you gave, it stops then. Good for a first try |
 | `--forget` | Try again what it left alone after too many tries |
 
 At the start it says when it will stop, with the date when that isn't today. The most is 30 days.
 
-**When the time is up,** it ends the runs, which can take 20 seconds, and releases their claims with a note that says why. What they did stays in the worktree and on the branch, and the next start goes on from there. If the computer was asleep at that time, it does this right after the computer wakes, and starts nothing before.
+**Leave its window open.** The time limit works only while the runner does. If you close the window, the runner first ends its runs and releases their claims, as with Ctrl-C. But if something ends the runner itself, such as Activity Monitor, its agents may go on without a limit until you start it again.
+
+**When the time is up,** it ends the runs, which can take 20 seconds, and releases their claims with a note that says why. What they did stays in the worktree and on the branch, and the next start goes on from there. If the computer was asleep at that time, it does this right after the computer wakes, and starts nothing before. After more than 30 minutes of sleep the claims have run out by themselves, so there is only the note.
 
 - Work that an agent has sent to review stays in review, and a question to you stays open.
 - A start that was half done isn't made. Its folder is there for the next time.
-- Its last lines name what it couldn't do: a program that couldn't be ended, or an item whose claim Hub couldn't release, such as when Hub is closed. The next start tries again. A claim that nobody releases runs out by itself within 30 minutes.
+- Its last lines name an item whose claim Hub couldn't release, such as when Hub is closed. The next start tries again. A claim that nobody releases runs out by itself within 30 minutes.
+- They also name an agent that couldn't be ended, with the command to end it yourself. Do that soon, because it may still be working. If the command doesn't help either, restart the computer.
 
-**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once. The exit code is 0 after the first Ctrl-C and when the time is up, since both are what you asked for.
+**Ctrl-C** does the same sooner. A second Ctrl-C ends everything at once.
 
-**If the computer's clock is changed,** the runner gets no more time from it. Set forward, it stops sooner. Set back, the end moves back too, and the runner says so, so with `--until 23:30` it can stop before the clock says 23:30. Only a clock that was set back while the computer slept may go unnoticed. When summer time starts or ends, 3 hours are still 3 hours. A time that comes twice that night counts the first time, and one that is skipped counts as the moment after.
+**When it can't write its file,** such as on a full disk, it stops its runs in the same way and says why. Without that file it couldn't clear up after a crash.
+
+The exit code is 0 after the first Ctrl-C and when the time is up, since both are what you asked for. It is 1 when an agent couldn't be ended, when a file couldn't be written, or after another error, and 2 when something in the command or the settings is wrong.
+
+**If the computer's clock is changed,** the runner gets no more time from it. Set forward, it stops sooner. Set back, the end moves back too, and the runner says so, so with `--until 23:30` it can stop before the clock says 23:30. Only a clock that was set back while the computer slept may go unnoticed. When summer time starts or ends, 3 hours are still 3 hours. If a time comes twice that night, the next one counts. If it is skipped, the moment after it counts.
 
 **Pause all agents** in Hub keeps new runs from starting. Those that run go on, but can't change anything in Hub.
 
@@ -146,7 +153,7 @@ It stops a run that has met the limit, so that it doesn't go on with usage that 
 
 ## After a crash
 
-Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it can identify as its own. If it can't end that one, it says so and starts nothing on the item, so that two sessions never work in one folder.
+Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it can identify as its own. If it can't end that one, it says how you can. Until it has ended, the runner starts nothing on that item, so that two sessions never work in one folder, and counts it as one of those that may run at once.
 
 On Windows a session ends together with the runner, so usually none is left. A command that the session had started may go on, such as a long test run. The runner doesn't look for those, so end them yourself.
 
@@ -188,5 +195,6 @@ The runner has been tested with made-up agents only. These wait for the trial wi
 - **Sandboxes,** as above. It also isn't documented how Codex handles approvals for Hub's tools in a run like this.
 - **The end of a run at a limit.** Claude Code's documents describe [the event](https://code.claude.com/docs/en/agent-sdk/typescript#sdkratelimitevent) that says a limit was met, but not what the program does next. [Codex's](https://learn.chatgpt.com/docs/non-interactive-mode) name no event for it, so the runner goes by the words of the error. A new wording would count as a failed try.
 - **Sleep.** Waking after the time is up was tested with a clock that jumps, and not with a computer that slept.
+- **Closing the window** was tested on Linux. On Windows the system ends the runner about 10 seconds later, so its agents get only 3 seconds to end by themselves. If that isn't enough, the next start clears up.
 - **Long quiet commands.** A test run of more than 15 minutes that prints nothing, or a long wait for a turn, may look like silence. Raise `silentMinutes` if that happens.
 - **Windows.** Name an `.exe`, or `node` and the program's script, since a `.cmd` file needs a shell. A session is ended there without time to finish. Agents are told to take turns only if you start the runner with Node 24 instead of Hub's own program.

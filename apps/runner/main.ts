@@ -1,7 +1,8 @@
 #!/usr/bin/env node
+import { write } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { drive } from "./drive";
+import { drive, type Outside } from "./drive";
 import { realHub } from "./hub";
 import {
   clockTime,
@@ -33,17 +34,37 @@ Asks Hub what is next, and starts a fresh agent session for each item. Hub has t
   --settings  Your settings file. docs/runner.md has an example.
   --dry-run   Say what would start and why the rest would not. Changes nothing.
   --for       Stop after this long, such as 3h, 45m or 1h30m.
-  --until     Stop the next time the clock says this, such as 23:30, or at "2026-12-26 07:00".
+  --until     Stop the next time the clock says this, such as 23:30, or at 2026-12-26 07:00.
   --no-limit  Go on until you stop it.
   --once      Look once, wait for the runs that started, and stop. It stops at its time too.
   --forget    Try again what was left alone after too many tries.
 When its time is up, or with Ctrl-C, it stops the runs and releases their claims.
 A second Ctrl-C ends the runs at once.
 `;
+/**
+ * Prints one line after the other, beside everything else. A window that is held, with Ctrl-S or by
+ * selecting text in it, would stop the whole runner with `process.stdout`, and its time would never
+ * be up. What a closed window doesn't take is lost.
+ */
+let printed = Promise.resolve();
+const print = (text: string) =>
+  new Promise<void>((done) => {
+    const rest = (bytes: Buffer) =>
+      write(1, bytes, (error, count) => {
+        // It takes nothing for now, such as a full pipe.
+        if (error?.code === "EAGAIN") setTimeout(rest, 50, bytes);
+        else if (error || count >= bytes.length) done();
+        else rest(bytes.subarray(count));
+      });
+    rest(Buffer.from(text));
+  });
 const say = (line: string) => {
   const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  process.stdout.write(`${time}  ${line}\n`);
+  printed = printed.then(() => print(`${time}  ${line}\n`));
 };
+/** Until all of it is printed. A window that is held doesn't take it, so this ends after a second. */
+const allPrinted = () =>
+  Promise.race([printed, new Promise<void>((done) => setTimeout(done, 1000).unref())]);
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /** What has to be right before anything starts, in the owner's words. */
@@ -73,6 +94,7 @@ async function main(argv: string[]): Promise<number> {
   try {
     given = read(argv);
   } catch (error) {
+    if (error instanceof LimitError) throw error;
     process.stderr.write(`${(error as Error).message}\n\n${usage}`);
     return 2;
   }
@@ -147,42 +169,56 @@ async function run(settings: Settings, given: { once?: boolean; forget?: boolean
   });
   introduce(settings);
   say(limitLine(end, Date.now()));
-  await drive(
-    runner,
-    {
-      ...clock,
-      onAsk(ask) {
-        const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-        for (const name of signals) process.on(name, ask);
-        return () => {
-          for (const name of signals) process.off(name, ask);
-        };
-      },
-      every(ms, look) {
-        const timer = setInterval(look, ms);
-        return () => clearInterval(timer);
-      },
-      leave: () => process.exit(130),
+  const outside: Outside = {
+    ...clock,
+    onAsk(ask) {
+      const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+      const hear = (name: NodeJS.Signals) => {
+        // The window was closed. Windows then ends the runner itself after about 10 seconds.
+        const closed = name === "SIGHUP";
+        if (closed && process.platform === "win32") runner.hurry(3000);
+        ask(closed);
+      };
+      for (const name of signals) process.on(name, hear);
+      return () => {
+        for (const name of signals) process.off(name, hear);
+      };
     },
-    given,
-  );
+    every(ms, look) {
+      const timer = setInterval(look, ms);
+      return () => clearInterval(timer);
+    },
+    leave: () => process.exit(130),
+  };
+  // When its time is up it has done what the owner asked, so that is no error, as with Ctrl-C.
+  let code = 0;
+  try {
+    await drive(runner, outside, given);
+  } catch (error) {
+    await allPrinted();
+    code = failed(error);
+  }
+  if (runner.trouble) code ||= 1;
   say("Stopped.");
   // A program that couldn't be ended would keep this one open, and with it the owner's terminal.
-  if (runner.running) process.stdout.write("", () => process.exit(0));
-  // When its time is up it has done what the owner asked, so that is no error, as with Ctrl-C.
-  return 0;
+  if (runner.running) void allPrinted().then(() => process.exit(code));
+  return code;
 }
 
-main(process.argv.slice(2)).then(
-  (code) => {
+/** Tells the owner what went wrong. Gives the exit code for it. */
+function failed(error: unknown): number {
+  const plain =
+    error instanceof SettingsError || error instanceof StateError || error instanceof LimitError;
+  const text = error instanceof Error ? error.message : "unknown";
+  process.stderr.write(plain ? `${text}\n` : `The runner stopped on an error: ${text}\n`);
+  if (error instanceof LimitError) process.stderr.write(`\n${limitExamples}`);
+  return plain ? 2 : 1;
+}
+
+// A closed window takes no more words, which is no reason to end without stopping the runs.
+process.stderr.on("error", () => undefined);
+main(process.argv.slice(2))
+  .catch(failed)
+  .then((code) => {
     process.exitCode = code;
-  },
-  (error: unknown) => {
-    const plain =
-      error instanceof SettingsError || error instanceof StateError || error instanceof LimitError;
-    const text = error instanceof Error ? error.message : "unknown";
-    process.stderr.write(plain ? `${text}\n` : `The runner stopped on an error: ${text}\n`);
-    if (error instanceof LimitError) process.stderr.write(`\n${limitExamples}`);
-    process.exitCode = plain ? 2 : 1;
-  },
-);
+  });

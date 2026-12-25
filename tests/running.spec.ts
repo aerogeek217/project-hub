@@ -277,6 +277,9 @@ test("the page says how to run work with agents, and its settings are off at fir
     "runner.cjs' --settings /Users/sam/hub-runner/settings.json --for 3h",
   );
   await expect(guide).toContainText(
+    "Leave that window open, because the time limit works only while the runner does.",
+  );
+  await expect(guide).toContainText(
     "For another time, replace --for 3h with --for 45m or --until 23:30, or with --no-limit to let it go on until you stop it.",
   );
   await shot(page, "page");

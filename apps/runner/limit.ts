@@ -18,16 +18,32 @@ export const limitExamples = `Every start needs one of these:
 
 export type LimitWords = { for?: string[]; until?: string[]; "no-limit"?: boolean };
 /**
- * Puts `--for -3h` into one word, and gives a missing value as an empty one. Otherwise the parser
- * answers with its own words about dashes, before anything here can say what is wrong.
+ * Puts what follows a limit into one word with it, such as in `--for 3 h`, `--for -3h` and
+ * `--until 2026-12-26 07:00`, and gives a missing value as an empty one. The runner takes no other
+ * words, so they can't mean anything else. Otherwise the parser answers with its own words about
+ * dashes and arguments, before anything here can say what is wrong.
  */
 export function joinLimits(argv: readonly string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const word = argv[i] ?? "";
-    if (word !== "--for" && word !== "--until") out.push(word);
-    else if (argv[i + 1]?.startsWith("--") ?? true) out.push(`${word}=`);
-    else out.push(`${word}=${argv[++i]}`);
+    const [, flag, first] = /^(--for|--until|--no-limit)(?:=(.*))?$/s.exec(word) ?? [];
+    if (!flag) {
+      out.push(word);
+      continue;
+    }
+    const values = first === undefined ? [] : [first];
+    const more = () => {
+      const next = argv[i + 1];
+      return next !== undefined && !next.startsWith(values.length ? "-" : "--");
+    };
+    while (more()) values.push(argv[++i] ?? "");
+    if (flag !== "--no-limit") out.push(`${flag}=${values.join(" ")}`);
+    else if (!values.length) out.push(flag);
+    else
+      throw new LimitError(
+        `--no-limit takes nothing after it, and here it has ${shown(values.join(" "))}.`,
+      );
   }
   return out;
 }
@@ -85,8 +101,8 @@ function nextTime(from: number, wanted: number): number {
     const now = minuteOfDay(at);
     const step = (now - before + 1440) % 1440;
     const away = (wanted - before + 1440) % 1440;
-    // More than half a day on is an hour back, which passes over nothing.
-    if (step <= 720 && away > 0 && away <= step) return at;
+    // More than half a day on is an hour back. That passes over nothing, but may land on it.
+    if (step > 720 ? now === wanted : away > 0 && away <= step) return at;
     before = now;
   }
   throw Error("No such time");
@@ -94,7 +110,7 @@ function nextTime(from: number, wanted: number): number {
 function untilMoment(text: string, now: number): number {
   if (!text.trim()) throw new LimitError("--until needs a time after it, such as --until 23:30.");
   const wrong = () =>
-    new LimitError(`--until ${shown(text)} isn't a time like 23:30 or "2026-12-26 07:00".`);
+    new LimitError(`--until ${shown(text)} isn't a time like 23:30 or 2026-12-26 07:00.`);
   const found = /^(?:(\d{4})-(\d\d)-(\d\d)[ T])?(\d\d?):(\d\d)$/.exec(text.trim());
   if (!found) throw wrong();
   const [, year, month, date, hours, minutes] = found;
@@ -105,8 +121,9 @@ function untilMoment(text: string, now: number): number {
   const start = new Date(y, m, d);
   // A date that isn't there, such as 30 February, turns into another one.
   if (start.getFullYear() !== y || start.getMonth() !== m || start.getDate() !== d) throw wrong();
-  const at = nextTime(start.getTime() - 1, wanted);
-  if (at <= now) throw new LimitError(`--until ${shown(text)} is over already.`);
+  const at = nextTime(Math.max(start.getTime() - 1, now), wanted);
+  if (new Date(at).toDateString() !== start.toDateString())
+    throw new LimitError(`--until ${shown(text)} is over already.`);
   return at;
 }
 

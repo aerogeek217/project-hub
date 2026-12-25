@@ -58,6 +58,10 @@ function stopTree(pid: number, force: boolean) {
   }
 }
 
+/** What the owner types to end a program and everything it started. */
+export const endCommand = (pid: number) =>
+  windows ? `taskkill /F /T /PID ${pid}` : `kill -9 -${pid}`;
+
 /** Cuts output into lines. Of a line that is too long only the first part is kept. */
 function lines(onLine: (line: string) => void) {
   let rest = "";
