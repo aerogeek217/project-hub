@@ -28,7 +28,7 @@ Accepted for B180 (PH-85), with A04. Goes on from ADR 0053, 0056, 0058 and 0059,
 
 - **Claude Code's channels** can put a message into a running session. They are a research preview, a server of one's own needs a flag that is called dangerous, and the documentation doesn't name the desktop app.
 - **Messages between Claude sessions** do wake one that is idle, but only a Claude session is documented as the sender.
-- **`codex queue`** can wake a Codex chat from outside. Hub would have to start a program that uses the owner's plan. Hub starts nothing (ADR 0065), so that is for the owner to decide. A success from it also doesn't prove that the chat woke.
+- **`codex queue`** can wake a Codex chat from outside, but Hub would have to start a program that uses the owner's plan. The owner decided on 25 December 2026 that Hub doesn't wake Codex chats itself, so it still starts nothing (ADR 0065). A coordinator can run that command itself. A success from it doesn't prove that the chat woke.
 - **Antigravity** documents no way in from outside that fits. Its agents may be told when a command they started ends, which would make this one work there too. That isn't documented and wasn't tried.
 
 **Rejected.** Hub keeping the question open until there is news: it would hold one of the 16 connections of an access for each one that waits, and need care for a restart, a pause and sleep. A timer in the agent: that is what this replaces. Printing the texts: planted text would reach a chat that asked for none.

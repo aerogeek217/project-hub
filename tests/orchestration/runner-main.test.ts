@@ -342,8 +342,15 @@ test.skipIf(process.platform === "win32")(
   slow,
 );
 
-/** Gives a program a terminal of its own, with what is typed there on the input. */
-const terminal = ["python3", "-c", "import pty, sys; pty.spawn(sys.argv[1:])"];
+/**
+ * Gives a program a terminal of its own, with what is typed there on the input. On a Mac a terminal
+ * whose program has ended reads as empty, and an older Python goes on waiting for the input then.
+ */
+const terminal = [
+  "python3",
+  "-c",
+  "import os, pty, sys\ndef read(fd):\n  data = os.read(fd, 1024)\n  if not data: raise OSError\n  return data\npty.spawn(sys.argv[1:], read)",
+];
 const hasTerminal =
   process.platform !== "win32" && spawnSync("python3", ["-c", "import pty"]).status === 0;
 test.skipIf(!hasTerminal)(
