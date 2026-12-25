@@ -62,6 +62,7 @@ class Desk {
   next: ("lost" | "dropped" | "hang" | WorkResult)[] = [];
   offline = false;
   left: string[] = [];
+  stayed: string[] = [];
   changes = 0;
   written = new Map<string, Project>();
   /** How agents' writes are judged. */
@@ -93,6 +94,9 @@ class Desk {
       },
       leave: (how) => {
         this.left.push(how);
+      },
+      stay: (how) => {
+        this.stayed.push(how);
       },
     });
   }
@@ -1048,6 +1052,8 @@ test("a refusal while the window closes keeps it open and says why (B60)", async
   expect(d.outbox.leaving("close")).toBe(true);
   await settle();
   expect([d.left, d.state(ask), d.verdicts(ask)]).toEqual([[], "refused", 0]);
+  // Main hears that it stays, so that the next close asks again about what is typed (B91).
+  expect(d.stayed).toEqual(["close"]);
   expect(d.words(ask)?.text).toContain(
     "Your answer wasn't saved, because too much is waiting for you in this project already. Answer some of the rest first.",
   );

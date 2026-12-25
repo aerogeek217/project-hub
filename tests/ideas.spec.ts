@@ -243,11 +243,15 @@ test("words of an agent say whose they are when options are compared and in a ne
     "Scout wrote the idea and messages 3 and 4. In the project all of this is recorded as yours, so read it first.",
   );
   await expect(panel.getByLabel("Prototype plan")).toHaveValue(
-    /^Message 2: In brass \[Field notes\]\n\nMessage 3 from Scout: # In oak/,
+    "Message 2: In brass [Field notes]\n\nMessage 3, by the agent `Scout`:\n> # In oak\n> <b>Cheap</b> [Field notes]",
   );
   await expect(panel.getByRole("textbox", { name: "Requirements", exact: true })).toHaveValue(
-    "Message 4 from Scout: Reads well at night [Field notes]",
+    "Message 4, by the agent `Scout`:\n> Reads well at night [Field notes]",
   );
+  for (const part of ["Project brief", "Notes", "What it's for"])
+    await expect(panel.getByRole("textbox", { name: part, exact: true })).toHaveValue(
+      part === "Notes" ? /^Message 2: In brass/ : "The idea, by the agent `Scout`:\n> Warm light",
+    );
   await shot(page, "project-from");
   await narrow(page, panel, "project-from");
 });
@@ -316,56 +320,243 @@ test("a message that isn't sent marks its idea, and is never cut (B91)", async (
   await expect(create).toBeFocused();
 });
 
-test("closing the window asks first while a new project has changes nobody saved (B91)", async ({
+/** What main heard last: what would be lost, and what to do with the window. */
+const held = (page: Page) => page.evaluate(() => (window as unknown as { held: unknown[] }).held);
+const lost = (what: { saving?: boolean; typed?: boolean; asks?: boolean }) => ({
+  ...{ saving: false, typed: false, asks: false },
+  ...what,
+});
+/** The owner closes the window, or quits, and main tells the page while something holds it. */
+const closes = (page: Page, ends: boolean) =>
+  page.evaluate(
+    (detail) => window.dispatchEvent(new CustomEvent("portfolio:closing", { detail })),
+    ends,
+  );
+
+test("Hub asks before it ends while a new project has changes nobody saved (B91)", async ({
   page,
 }) => {
   const d = await desk();
   await d.loose("Desk lamp", "Warm light");
   await open(page, d);
   await openPicture(page);
-  const held = () => page.evaluate(() => (window as unknown as { held: boolean[] }).held);
-  // Main asks the page while it holds the window.
-  const close = () => page.evaluate(() => window.dispatchEvent(new Event("portfolio:closing")));
   await button(ideas(page), "Desk lamp").click();
   const panel = issue(page);
   await button(what(page), "Make it a project…").click();
   const mark = row(page, "Desk lamp").getByText("Project not created yet");
   await expect(mark).toHaveCount(0);
-  expect(await held()).toEqual([false]);
+  expect(await held(page)).toEqual([lost({}), false]);
   const name = panel.getByLabel("Project title");
   await name.fill("Bright lamp");
   await expect(mark).toBeVisible();
-  await expect.poll(held).toEqual([true]);
-  await close();
+  await expect.poll(() => held(page)).toEqual([lost({ typed: true }), undefined]);
+  // A window that is only hidden keeps it, so there is nothing to ask.
+  await closes(page, false);
   const asks = page.getByRole("alertdialog");
+  await expect.poll(() => held(page)).toEqual([lost({ typed: true }), true]);
+  await expect(asks).toHaveCount(0);
+  await closes(page, true);
   await expect(asks).toContainText("Close Hub without creating the project?");
-  await expect(asks).toContainText("You changed what “Desk lamp” would start with as a project.");
+  await expect(asks).toContainText(
+    "You changed what “Desk lamp” would start with as a project. Hub keeps that only while it's open. The idea itself is saved, with every message in it.",
+  );
+  await expect.poll(() => held(page)).toEqual([lost({ typed: true, asks: true }), undefined]);
   await shot(page, "closing");
   await button(asks, "Keep Hub open").click();
   await expect(asks).toHaveCount(0);
   await expect(name).toHaveValue("Bright lamp");
+  await expect.poll(() => held(page)).toEqual([lost({ typed: true }), false]);
   // It asks again the next time, also when the owner is somewhere else by then.
-  await expect.poll(held).toEqual([true]);
   await page.keyboard.press("Escape");
   await goTo(page, "Inbox");
-  await close();
+  await closes(page, true);
   await button(asks, "Close Hub").click();
-  await expect.poll(held).toEqual([false, true]);
+  // The window is still here, as if a folder was moving. So the next time it asks as well.
+  await expect.poll(() => held(page)).toEqual([lost({ typed: true }), true]);
+  await closes(page, true);
+  await expect(asks).toBeVisible();
 });
 
-test("closing the window asks nothing once the project is cancelled (B91)", async ({ page }) => {
+test("Hub asks nothing before it ends once the project is cancelled (B91)", async ({ page }) => {
   const d = await desk();
   await d.loose("Desk lamp", "Warm light");
   await open(page, d);
   await openPicture(page);
-  const held = () => page.evaluate(() => (window as unknown as { held: boolean[] }).held);
   await button(ideas(page), "Desk lamp").click();
   await button(what(page), "Make it a project…").click();
   await issue(page).getByLabel("Milestone").fill("It glows");
-  await expect.poll(held).toEqual([true]);
+  await expect.poll(() => held(page)).toEqual([lost({ typed: true }), undefined]);
   await button(issue(page), "Cancel").click();
-  await expect.poll(held).toEqual([false]);
+  await expect.poll(() => held(page)).toEqual([lost({}), undefined]);
   await expect(row(page, "Desk lamp")).not.toContainText("created");
+});
+
+test("a message that isn't sent keeps all of it, and Hub asks before it ends (B91)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await d.loose("Desk lamp", "Warm light");
+  await d.loose("Desk clock");
+  await open(page, d);
+  await openPicture(page);
+  await button(ideas(page), "Desk lamp").click();
+  const panel = issue(page);
+  await fold(page, "Conversation");
+  const message = panel.getByRole("textbox", { name: "Message", exact: true });
+  const source = panel.getByRole("textbox", { name: "Where it's from" });
+  const kind = panel.getByLabel("Kind of message");
+  await kind.selectOption("Research");
+  await source.fill("Field notes");
+  const mark = row(page, "Desk lamp").getByText("Message not sent yet");
+  await expect(mark).toBeVisible();
+  await message.fill("In brass");
+  await button(ideas(page), "Desk clock").click();
+  await button(what(page), "Make it a project…").click();
+  await panel.getByLabel("Project title").fill("Loud clock");
+  await button(ideas(page), "Desk lamp").click();
+  await expect(kind).toHaveValue("Research");
+  await expect(source).toHaveValue("Field notes");
+  await expect(message).toHaveValue("In brass");
+
+  // One question names both, and only what is still there.
+  await closes(page, true);
+  const asks = page.getByRole("alertdialog");
+  await expect(asks).toContainText(
+    "Close Hub without sending your message or creating the project?",
+  );
+  await expect(asks).toContainText(
+    "You haven't sent what you wrote about “Desk lamp”. You changed what “Desk clock” would start with as a project. Hub keeps that only while it's open. The ideas themselves are saved, with every message in them.",
+  );
+  await shot(page, "closing-both");
+  await narrow(page, asks, "closing-both");
+  await button(asks, "Keep Hub open").click();
+  await button(ideas(page), "Desk clock").click();
+  await button(panel, "Cancel").click();
+  await closes(page, true);
+  await expect(asks).toContainText("Close Hub without sending your message?");
+  await button(asks, "Keep Hub open").click();
+  await button(ideas(page), "Desk lamp").click();
+  await button(panel, "Send message").click();
+  await expect(message).toHaveValue("");
+  await expect(source).toHaveValue("");
+  await expect(mark).toHaveCount(0);
+  expect(d.entries.at(-1)?.action).toMatchObject({
+    ...{ kind: "Research", text: "In brass", source: "Field notes" },
+  });
+  await expect.poll(() => held(page)).toEqual([lost({}), undefined]);
+});
+
+test("what is typed while a message is on its way is for the next one, and none goes twice (B91)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await d.loose("Desk lamp", "Warm light");
+  await d.loose("Desk clock");
+  // The store takes its time.
+  const journal = d.journal.bind(d);
+  let go = () => {};
+  const waits = () => {
+    const until = new Promise<void>((done) => {
+      go = done;
+    });
+    d.journal = async (...sent) => {
+      await until;
+      return journal(...sent);
+    };
+  };
+  await open(page, d);
+  await openPicture(page);
+  await button(ideas(page), "Desk lamp").click();
+  const panel = issue(page);
+  await fold(page, "Conversation");
+  const message = panel.getByRole("textbox", { name: "Message", exact: true });
+  const source = panel.getByRole("textbox", { name: "Where it's from" });
+  const send = button(panel, "Send message");
+  const sent = () =>
+    d.entries.flatMap(({ action: a }) => (a.type === "turn" ? [[a.text, a.source]] : []));
+  waits();
+  await source.fill("A shop");
+  await message.fill("In brass");
+  await send.click();
+  await expect.poll(() => held(page)).toEqual([lost({ saving: true }), undefined]);
+  // Once more here, and in the same idea when it is opened again.
+  await send.press("Enter");
+  await button(what(page), "Won't do").click();
+  await expect(
+    panel.getByText("Your message is still being sent. Try again in a moment."),
+  ).toBeVisible();
+  await button(ideas(page), "Desk clock").click();
+  await button(ideas(page), "Desk lamp").click();
+  await expect(message).toHaveValue("In brass");
+  await send.press("Enter");
+  await message.fill("In brass\nOr in oak");
+  await source.fill("A book");
+  await expect.poll(() => held(page)).toEqual([lost({ saving: true, typed: true }), undefined]);
+  go();
+  await expect(message).toHaveValue("Or in oak");
+  await expect(source).toHaveValue("A book");
+  expect(sent()).toEqual([["In brass", "A shop"]]);
+  await expect(row(page, "Desk lamp")).toContainText("Message not sent yet");
+
+  // It is refused, and nothing of either is gone.
+  waits();
+  await send.click();
+  await message.press("End");
+  await message.pressSequentially(", painted");
+  d.full = true;
+  go();
+  await expect(panel.getByRole("alert")).toContainText("The disk is full");
+  await expect(message).toHaveValue("Or in oak, painted");
+  await expect(message).toBeFocused();
+  d.full = false;
+  await send.click();
+  await expect(message).toHaveValue("");
+  await expect(message).toBeFocused();
+  expect(sent()).toEqual([
+    ["In brass", "A shop"],
+    ["Or in oak, painted", "A book"],
+  ]);
+});
+
+test("a workflow and a source that are too long say by how much, and nothing is cut (B91)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await d.loose("Desk lamp", "Warm light");
+  await open(page, d);
+  await openPicture(page);
+  await button(ideas(page), "Desk lamp").click();
+  const panel = issue(page);
+  await fold(page, "Conversation");
+  const over = (n: number, to: string) =>
+    `That's ${n} characters more than Hub can keep. Shorten it to ${to} it.`;
+  const field = (name: string) => panel.getByRole("textbox", { name, exact: true });
+  const long = async (name: string, most: number, to: string) => {
+    await field(name).fill("x".repeat(most + 7));
+    await expect(field(name)).toHaveValue("x".repeat(most + 7));
+    await expect(field(name)).toHaveAccessibleDescription(over(7, to));
+  };
+  await field("Message").fill("In brass");
+  await long("Where it's from", 500, "send");
+  await shot(page, "long-source");
+  await narrow(page, panel, "long-source");
+  await button(panel, "Send message").click();
+  await expect(field("Where it's from")).toBeFocused();
+  expect(d.entries).toHaveLength(1);
+  await field("Where it's from").fill("A shop");
+  await button(panel, "Send message").click();
+  await expect(field("Message")).toHaveValue("");
+
+  await button(what(page), "Make it a project…").click();
+  const steps = { "What it's for": 4000, "What to do in step 1": 4000 };
+  for (const [name, most] of Object.entries({ ...steps, "What shows that step 1 is done": 1000 })) {
+    await long(name, most, "save");
+    await button(panel, "Create project").click();
+    await expect(field(name)).toBeFocused();
+    await field(name).fill("Fine");
+    await expect(field(name)).toHaveAccessibleDescription("");
+  }
+  expect(d.entries).toHaveLength(2);
 });
 
 test("an idea in no project becomes work in one step, and Undo leaves it in the project (B153)", async ({

@@ -236,17 +236,26 @@ export const moveResult = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("error"), reason: moveError }),
 ]);
 export type MoveResult = z.infer<typeof moveResult>;
-/** The event main fires on the page when the owner closes a window that an answer holds (B60). */
+/**
+ * The event main fires on the page when the owner closes a window that something holds (B60). Its
+ * `detail` says whether Hub ends with that, or only hides the window.
+ */
 export const closingEvent = "portfolio:closing";
+/**
+ * What would be lost if the window went now: an answer on its way to be saved, or something the
+ * owner typed and hasn't saved, which only matters when Hub ends. `asks` while the page asks them.
+ */
+export const held = z.strictObject({ saving: z.boolean(), typed: z.boolean(), asks: z.boolean() });
+export type Held = z.infer<typeof held>;
 /** The event main fires on the page when something was saved. It has nothing in it (B141). */
 export const changedEvent = "portfolio:changed";
 export interface Portfolio {
   /**
-   * Desktop only. Tells main whether an answer waits to be saved, so that main
-   * holds the window when the owner closes it (B60). Main then fires `closing`
-   * on the page's window. With `close` the page has saved it, and main closes the window.
+   * Desktop only. Tells main what the page would lose, so that main holds the window when the
+   * owner closes it (B60, B91). Main then fires `closing` on the page's window, and the page saves
+   * or asks. `close` ends that: main closes the window now, or Hub stays open.
    */
-  holding?(on: boolean, close?: true): Promise<void>;
+  holding?(what: Held, close?: boolean): Promise<void>;
   destinations(input: MoveCommand): Promise<MoveResult>;
   preferences(input?: Preferences): Promise<Preferences>;
   shortcut(input: Shortcut): Promise<ShortcutResult>;

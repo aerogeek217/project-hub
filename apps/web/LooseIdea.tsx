@@ -1,7 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Action, PlanningEntry, Turn } from "../../packages/contracts/planning";
-import { messageMost, topics } from "../../packages/contracts/planning";
+import { messageMost, sourceMost, topics } from "../../packages/contracts/planning";
 import { addWords, wontDo } from "../../packages/core/answerNames";
 import type { Becomes } from "../../packages/core/becomes";
 import { moment } from "../../packages/core/dates";
@@ -29,7 +29,7 @@ import { useAnswerDesk } from "./Answers";
 import type { CameBy } from "./IdeaView";
 import { useMessage, useStart } from "./ideaTyping";
 import { KeyText } from "./KeyText";
-import { LongText } from "./LongText";
+import { LongLine, LongText } from "./LongText";
 import { Promotion } from "./Promotion";
 import { firstClick } from "./press";
 import { Named, Parts } from "./Said";
@@ -93,10 +93,10 @@ export function LooseIdea(props: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [compare, setCompare] = useState(false);
-  const [kind, setKind] = useState<Turn["kind"]>("Note");
-  const [source, setSource] = useState("");
-  const [text, write] = useMessage(id);
-  const [full, setFull] = useState(false);
+  const { idea, ended } = conversation(entries, id);
+  const { kind, source, text, sending, write, send } = useMessage(id, idea.title);
+  /** Why something else has to wait for the message. */
+  const [full, setFull] = useState<string>();
   const [talk, setTalk] = useState(() => messagesIn(entries, id).length > 1 || !!text);
   const heading = useRef<HTMLHeadingElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
@@ -120,7 +120,6 @@ export function LooseIdea(props: Props) {
     next.current = undefined;
     to.focus();
   });
-  const { idea, ended } = conversation(entries, id);
   const can = stillTo(ended);
   const became = ended && becameWords(ended, projects);
   const thread = messagesIn(entries, id);
@@ -156,15 +155,30 @@ export function LooseIdea(props: Props) {
       setBusy(false);
     }
   }
-  function setText(value: string) {
-    write(value);
-    setFull(false);
+  async function sendIt() {
+    const from = document.activeElement;
+    setFull(undefined);
+    const saved = await send(async (turn) => {
+      const sent = plan({ type: "turn", ideaId: id, ...turn });
+      answers.waitFor(sent.then(({ ok }) => ok));
+      const is = await sent;
+      if (is.ok) setError("");
+      else refused(is.text, from);
+      return is.ok;
+    });
+    // They can go on with the next one, unless they are somewhere else by then.
+    const at = document.activeElement;
+    if (saved && (at === from || at === document.body)) message.current?.focus();
   }
   /** Nothing ends the conversation while there is a message in the box, which would be lost. */
   function sentFirst(go: () => void) {
-    if (!text.trim()) return go();
+    if (!text.trim() && !sending) return go();
     setTalk(true);
-    setFull(true);
+    setFull(
+      sending
+        ? "Your message is still being sent. Try again in a moment."
+        : "Send this message first, or clear it.",
+    );
     // The box can be folded away still, and the line that says why is below it.
     requestAnimationFrame(() => {
       message.current?.focus();
@@ -376,34 +390,35 @@ export function LooseIdea(props: Props) {
             {can.includes("turn") && (
               <form
                 className="composer"
-                onSubmit={async (e) => {
+                onSubmit={(e) => {
                   e.preventDefault();
-                  if (await save({ type: "turn", ideaId: id, kind, text, source })) {
-                    setText("");
-                    setSource("");
-                    next.current = message;
-                  }
+                  void sendIt();
                 }}
               >
                 <div className="pair">
                   <label>
                     Kind of message
-                    <select value={kind} onChange={(e) => setKind(e.target.value as Turn["kind"])}>
+                    <select
+                      value={kind}
+                      onChange={(e) => write({ kind: e.target.value as Turn["kind"] })}
+                    >
                       {topics.map((t) => (
                         <option key={t}>{t}</option>
                       ))}
                     </select>
                   </label>
-                  <label>
-                    Where it's from
-                    <input
+                  <div>
+                    <LongLine
+                      label="Where it's from"
                       required={kind === "Research"}
                       value={source}
-                      onChange={(e) => setSource(e.target.value)}
+                      data-saved={source}
+                      onChange={(e) => write({ source: e.target.value })}
                       placeholder={kind === "Research" ? "Required for research" : "Optional"}
-                      maxLength={500}
+                      most={sourceMost}
+                      to="send"
                     />
-                  </label>
+                  </div>
                 </div>
                 {/* It is kept when the panel closes, so nothing in it is lost. */}
                 <LongText
@@ -412,16 +427,19 @@ export function LooseIdea(props: Props) {
                   box={message}
                   value={text}
                   data-saved={text}
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={(e) => {
+                    write({ text: e.target.value });
+                    setFull(undefined);
+                  }}
                   most={messageMost}
                   to="send"
                 />
                 {full && (
                   <p role="alert" ref={alert}>
-                    Send this message first, or clear it.
+                    {full}
                   </p>
                 )}
-                <button type="submit" className="soft">
+                <button type="submit" className="soft" aria-disabled={sending || undefined}>
                   Send message
                 </button>
               </form>

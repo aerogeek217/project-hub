@@ -8,6 +8,9 @@ const title = z.string().trim().min(1).max(160);
 /** How long a message can be, and each part of what a project starts with. */
 export const messageMost = 4000;
 const text = z.string().trim().min(1).max(messageMost);
+/** How long the source of a message can be, and what shows that a step is done. */
+export const sourceMost = 500;
+export const evidenceMost = 1000;
 export const topics = ["Note", "Alternative", "Research", "Feasibility", "Requirement"] as const;
 const idea = z.strictObject({
   type: z.literal("idea"),
@@ -27,7 +30,7 @@ const turn = z.strictObject({
   ideaId: id,
   kind: z.enum(topics),
   text,
-  source: z.string().trim().max(500),
+  source: z.string().trim().max(sourceMost),
 });
 export const instructions = z.strictObject({
   title,
@@ -37,7 +40,7 @@ export const instructions = z.strictObject({
       z.strictObject({
         instruction: text,
         gate: z.boolean(),
-        evidence: z.string().trim().min(1).max(1000),
+        evidence: z.string().trim().min(1).max(evidenceMost),
         skillId: id.optional(),
       }),
     )

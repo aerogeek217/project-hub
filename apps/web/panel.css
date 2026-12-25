@@ -80,6 +80,9 @@ body:has(.answer) .panel-news{bottom:0}
 .loose-idea fieldset{min-width:0;margin:0;padding:0;border:0}
 .loose-idea .composer{display:grid;gap:12px}
 .loose-idea .composer .soft{justify-self:start}
+.loose-idea .composer [aria-disabled]{opacity:.55;cursor:default}
+.loose-idea .composer .pair{align-items:start}
+.loose-idea .composer .pair p{margin:4px 0 0}
 
 /* Work on this? (B153): the same step in the panel, in the Inbox and after a drop. */
 .work-on{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;overflow-wrap:anywhere}

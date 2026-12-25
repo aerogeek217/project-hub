@@ -1,9 +1,16 @@
 import type { App, BrowserWindow } from "electron";
+import type { Held } from "../../packages/contracts";
 
 /**
  * Hub stays open without its window, when the owner wants that (B118, ADR 0065): closing the
  * window hides it, and the menu bar, or the notification area on Windows, brings it back or
  * quits. Off, which it is until they choose it, closing the window quits as it always has.
+ *
+ * What the page has yet to save holds the window (B60), and so does what the owner typed, but only
+ * when Hub ends: a hidden window keeps that (B91). Main holds it, not the page: Chromium gives a
+ * page about a second to object to closing and then closes it, so a busy page would lose the
+ * answer. The page saves or asks, and then says whether to go on. It doesn't close the window
+ * itself, which would destroy it without a word to main (B118).
  *
  * The parts of Electron come in from main.ts, so this has a test without a window.
  */
@@ -19,14 +26,20 @@ export type HubWindow = Pick<
   | "hide"
   | "show"
   | "focus"
+  | "close"
+  | "destroy"
 >;
 /** How long a quit may wait for an answer that is still being saved, before it counts as called off. */
 export const quitWaitsMs = 30_000;
+/** The second click of a double one is none of its own. */
+const doubleMs = 1000;
+const nothing: Held = { saving: false, typed: false, asks: false };
 
 export function background({
   win,
   app,
   stayOpen,
+  ask,
   tray,
   seen,
   told,
@@ -35,6 +48,8 @@ export function background({
   app: Pick<App, "on" | "quit">;
   /** The owner's setting, as it is now. */
   stayOpen: () => boolean;
+  /** Has the page save what it holds, and ask the owner first when Hub ends. */
+  ask: (ends: boolean) => void;
   /** Puts Hub in the menu bar, and gives back what takes it out again. */
   tray: (menu: { open: () => void; quit: () => void }) => () => void;
   /** Whether the window can be seen, for whatever only runs while it can. */
@@ -43,6 +58,11 @@ export function background({
   told: () => void;
 }) {
   let quitting = false;
+  let held = nothing;
+  /** Since when the page has been at that, and whether Hub ends after it. */
+  let closing: { at: number; ends: boolean } | undefined;
+  /** This close comes from the page, which is done. */
+  let through = false;
   let calledOff: ReturnType<typeof setTimeout> | undefined;
   let hidden = false;
   let said = false;
@@ -51,9 +71,13 @@ export function background({
     quitting = true;
     clearTimeout(calledOff);
   };
-  /** A quit that something may still stop: after a while it counts as called off. */
+  /**
+   * A quit that something may still stop: after a while it counts as called off, or the next close
+   * would end Hub without a word. A question to the owner takes as long as they like.
+   */
   const mayQuit = () => {
     clearTimeout(calledOff);
+    if (held.asks) return;
     calledOff = setTimeout(() => {
       quitting = false;
     }, quitWaitsMs);
@@ -108,24 +132,63 @@ export function background({
   win.on("session-end", quits);
   app.on("activate", show);
   app.on("second-instance", show);
-  // This is the last to hear of a close: a move of folders or an answer that still waits comes
-  // first, and may have stopped it.
+  // This is the last to hear of a close: a move of folders comes first, and may have stopped it.
   win.on("close", (event) => {
     if (event.defaultPrevented) {
-      // The window is closed again once the answer is saved, and that still quits. After a
-      // while the quit is over, or the next close would end Hub without a word.
+      // The window is closed again once the folder is there, and that still quits.
       if (quitting) mayQuit();
       return;
     }
+    const ends = quitting || !stayOpen();
+    if (!through && (held.saving || (held.typed && ends))) {
+      event.preventDefault();
+      if (quitting) mayQuit();
+      // One that only hid the window asked nothing.
+      if (!closing || (ends && !closing.ends)) {
+        closing = { at: Date.now(), ends };
+        return ask(ends);
+      }
+      if (Date.now() - closing.at <= doubleMs) return;
+      // A second one goes through, so a page or a write that never comes back can't trap the
+      // owner. What it still saves goes on when the window is only hidden.
+      closing = undefined;
+      if (!leave()) win.destroy();
+      return;
+    }
+    closing = undefined;
     if (leave()) event.preventDefault();
   });
+  /** What the page would lose now. `close` is what came of a close it was told about. */
+  function hold(what: Held, close?: boolean) {
+    const asked = held.asks;
+    held = what;
+    if (!closing) return;
+    if (close === undefined) {
+      // They may not have the window in sight.
+      if (what.asks) {
+        clearTimeout(calledOff);
+        show();
+      } else if (asked && quitting) mayQuit();
+      return;
+    }
+    if (close) {
+      through = true;
+      win.close();
+      through = false;
+    } else {
+      quitting = false;
+      clearTimeout(calledOff);
+    }
+    // Whatever stopped it, the next one asks again.
+    closing = undefined;
+  }
   win.on("closed", () => {
     clearTimeout(calledOff);
     remove?.();
     remove = undefined;
   });
   update();
-  return { update, show, leave };
+  return { update, show, hold };
 }
 
 /**

@@ -349,8 +349,8 @@ async function open(page: Page, d: FormDesk) {
       },
       holds: () => holds,
       portfolio: {
-        holding: async (on: boolean) => {
-          holds = on;
+        holding: async ({ saving }: { saving: boolean }) => {
+          holds = saving;
         },
         list: async () => ({ version: 2, projects: await hub.hubProjects() }),
         work: (cmd: unknown) => hub.hubWork(cmd),

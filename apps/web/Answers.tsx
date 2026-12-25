@@ -24,12 +24,11 @@ import type { Check } from "../../packages/core/checks";
 import { Drafts } from "../../packages/core/drafts";
 import { type Names, namesOf } from "../../packages/core/names";
 import { type ToldLine, toldWith } from "../../packages/core/report";
-import { listed, quoted } from "../../packages/core/requests";
 import { TriageDrafts } from "../../packages/core/triagePage";
 import { aboutWhole } from "../../packages/core/wholeAnswer";
 import { demo, submitWork } from "./catalog";
 import { hear } from "./DiscussionForm";
-import { changedStarts } from "./ideaTyping";
+import { endWords, type Typed, typedIdeas } from "./ideaTyping";
 import { Said } from "./Said";
 import { Config } from "./Settings";
 import { SureDialog } from "./SureDialog";
@@ -37,16 +36,6 @@ import type { After } from "./Triage";
 
 /** How long a saved line stays, unless the owner is on it. */
 const savedMs = 8000;
-
-/**
- * Closes the window once nothing in it waits. On the desktop main does that, because a page that
- * closes itself takes the window with it, also when the owner wants Hub to stay open (B118).
- */
-function closeWindow() {
-  const desktop = window.portfolio;
-  if (desktop?.holding) void desktop.holding(false, true);
-  else window.close();
-}
 
 /** What the app does for the answers: its catalog, its pages and starting afresh. */
 export type AnswersApp = {
@@ -87,8 +76,8 @@ export const aboutOf = (check: Check): About =>
   check.requirements.length ? aboutWhole(check) : { request: check.requests[0]?.id ?? "" };
 export type AnswersApi = {
   list: readonly Entry[];
-  /** The ideas by title that closing the window would lose something about, once it asks (B91). */
-  asks: readonly string[] | undefined;
+  /** What the owner typed and would lose, once Hub asks before it ends (B91). */
+  asks: readonly Typed[] | undefined;
   /** What the owner said to that. */
   close: (sure: boolean) => void;
   /** An answer's line, in the owner's words. */
@@ -177,38 +166,44 @@ export function useAnswers(app: AnswersApp): AnswersApi {
           for (const tell of listeners.current) tell();
           hold();
         },
-        leave: (how) => (how === "close" ? closeWindow() : latest.current.restart()),
+        leave: (how) => {
+          if (how === "reload") latest.current.restart();
+          // Not while Hub asks, which goes on once the owner has said so.
+          else if (!asking.current) hold(true);
+        },
+        stay: () => hold(false),
       }),
   );
-  /** The ideas whose new project the owner has changed and not created, while Hub asks about them. */
-  const [asks, ask] = useState<readonly string[]>();
-  /** They said that those changes can go, which counts until the window is in sight again. */
-  const letGo = useRef(false);
-  // Said before anything else can happen, so main knows by the time the owner closes the window.
-  const held = useRef<boolean>(undefined);
-  const hold = useCallback(() => {
-    const on = outbox.busy || (!letGo.current && changedStarts().length > 0);
-    if (held.current === on) return;
-    held.current = on;
-    void window.portfolio?.holding?.(on);
-  }, [outbox]);
+  const [asks, ask] = useState<readonly Typed[]>();
+  const asking = useRef(false);
+  const held = useRef("");
+  /**
+   * Tells main what would be lost, before anything else can happen, so it knows by the time the
+   * owner closes the window. `close` ends a close it told of. Main closes the window then, because
+   * a page that closes itself takes the window with it, also when Hub should stay open (B118).
+   */
+  const hold = useCallback(
+    (close?: boolean) => {
+      const what = { saving: outbox.busy, typed: typedIdeas().length > 0, asks: asking.current };
+      const said = JSON.stringify(what);
+      if (close === undefined && held.current === said) return;
+      held.current = said;
+      const desktop = window.portfolio;
+      if (desktop?.holding) void desktop.holding(what, close);
+      else if (close) window.close();
+    },
+    [outbox],
+  );
   useEffect(() => {
-    const seen = () => {
-      if (document.visibilityState === "visible") letGo.current = false;
-      hold();
-    };
-    hold();
-    document.addEventListener("visibilitychange", seen);
-    const quiet = hear(hold);
-    return () => {
-      document.removeEventListener("visibilitychange", seen);
-      quiet();
-    };
+    // Whatever the page before this one was asked, this one stays.
+    hold(false);
+    return hear(hold);
   }, [hold]);
   const leave = useCallback(() => {
-    if (outbox.busy) outbox.leaving("close");
-    else closeWindow();
-  }, [outbox]);
+    if (!outbox.busy) return hold(true);
+    hold();
+    outbox.leaving("close");
+  }, [outbox, hold]);
   const subscribe = useCallback((tell: () => void) => {
     listeners.current.add(tell);
     return () => void listeners.current.delete(tell);
@@ -217,13 +212,15 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   const [notices, setNotices] = useState<readonly Notice[]>([]);
   const [told, setTold] = useState<readonly Told[]>([]);
   useEffect(() => {
-    // Closing the desktop window: main holds it while something is being saved, and asks here.
-    function close() {
-      const started = changedStarts();
-      if (!started.length) return leave();
+    // Closing the desktop window: main holds it while something would be lost, and tells this.
+    // What is typed stays in a window that is only hidden, so then nothing is asked.
+    function close(event: Event) {
+      const typed = (event as CustomEvent<boolean>).detail ? typedIdeas() : [];
+      if (!typed.length) return leave();
+      asking.current = true;
       // Main shows the window for it.
-      void window.portfolio?.holding?.(true);
-      ask(started);
+      hold();
+      ask(typed);
     }
     // So the page unloading while that goes on is a reload, on the desktop.
     function before(e: BeforeUnloadEvent) {
@@ -248,19 +245,16 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       window.removeEventListener("beforeunload", before);
       window.removeEventListener("pagehide", gone);
     };
-  }, [outbox, leave]);
+  }, [outbox, leave, hold]);
   return useMemo(
     () => ({
       list,
       asks,
       close: (sure) => {
         ask(undefined);
-        // Main hears of it either way, so the next time it asks again.
-        letGo.current = sure;
-        held.current = undefined;
-        if (sure) return leave();
-        void window.portfolio?.holding?.(false);
-        hold();
+        asking.current = false;
+        if (sure) leave();
+        else hold(false);
       },
       words: (e) => answerWords(e, latest.current.project(e.projectId), latest.current.names()),
       notices,
@@ -485,15 +479,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
   return (
     <aside className="answers" ref={box} {...place}>
       {asks && (
-        <SureDialog
-          text={`Close Hub without creating the ${asks.length > 1 ? "projects" : "project"}?`}
-          more={[
-            `You changed what ${listed(asks.map((title) => quoted(title, 60)))} would start with as ${asks.length > 1 ? "projects" : "a project"}. Hub keeps that only while it's open. The idea itself is saved, with every message.`,
-          ]}
-          yes="Close Hub"
-          no="Keep Hub open"
-          answer={answers.close}
-        />
+        <SureDialog {...endWords(asks)} yes="Close Hub" no="Keep Hub open" answer={answers.close} />
       )}
       {refused.length + notices.length > 0 && (
         <div role="alert">

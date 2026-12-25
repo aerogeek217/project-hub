@@ -134,13 +134,15 @@ function fill(form: HTMLFormElement, fields: Fields) {
       field.value = value;
   }
 }
-/** What was typed or chosen since these fields were sent. Text that goes on from there keeps the rest. */
+/** What was typed since this was sent. Text that goes on from there keeps the rest. */
+export const typedOn = (now: string, sent: string) =>
+  now === sent ? "" : sent && now.startsWith(sent) ? now.slice(sent.length).trimStart() : now;
+/** What was typed or chosen since these fields were sent. */
 function since(now: Fields, sent: Fields): Fields {
   const was = new Map(sent);
   return now.flatMap(([name, value]): Fields => {
     const had = was.get(name);
-    if (value === had) return [];
-    return [[name, had && value.startsWith(had) ? value.slice(had.length).trimStart() : value]];
+    return value === had ? [] : [[name, typedOn(value, had ?? "")]];
   });
 }
 /** Keeps what is typed in a form with a write of its own, until `forget` is called for its name. */

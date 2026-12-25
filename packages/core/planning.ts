@@ -112,27 +112,52 @@ export function underMessage({ action: a, by, reply = "" }: PlanningEntry) {
   const again = a.type === "turn" ? about(a) : "";
   return { label: "Hub", text: reply.startsWith(again) ? reply.slice(again.length) : reply };
 }
+/**
+ * What was written, with a mark before every line of it. Any control character but a tab counts
+ * as a line break, since something somewhere may show it as one. Nothing is taken away.
+ */
+const quote = (text: string) => `> ${text.replace(/\r\n|[\p{Zl}\p{Zp}]|(?!\t)\p{Cc}/gu, "$&> ")}`;
+/** A title or a source has one line, whatever was sent for it. */
+const oneLine = (text: string) => text.replace(/[\p{Zl}\p{Zp}\p{Cc}]+/gu, " ").trim();
+/** Who wrote an entry, for the line above it. A name stands as code, so nothing in it is formatted. */
+function writer(by: PlanningEntry["by"]) {
+  if (!by) return ". Hub didn't record who wrote this.";
+  return by.actor === "Owner"
+    ? ", by the owner"
+    : `, by the agent \`${oneLine(by.agent.replace(/`/g, "'"))}\``;
+}
+/**
+ * What a new project starts with. Only the owner's words stand as they are. All others are in a
+ * quote, below a line that says whose they are, so none can pass for the owner's or for another
+ * message.
+ */
 export function preview(entries: PlanningEntry[], id: string): Proposal {
   const { idea, ended } = conversation(entries, id);
   if (ended) throw new Conflict();
   const said = messagesIn(entries, id);
+  const whose = (by: PlanningEntry["by"], text: string, what: string, own: string) =>
+    by?.actor === "Owner"
+      ? `${own}${text}`
+      : `${what}${writer(by).replace(/\.$/, "")}:\n${quote(text)}`;
+  const first = whose(said[0]?.by, idea.text, "The idea", "").slice(0, messageMost);
+  const title = oneLine(idea.title);
   function collect(kinds: Turn["kind"][], fallback: string) {
     const lines = said.flatMap(({ action: a, by }, i) => {
       if (a.type !== "turn" || !kinds.includes(a.kind)) return [];
-      const from = by?.actor === "Agent" ? ` from ${wroteWords(by)}` : "";
-      return [`Message ${i + 1}${from}: ${a.text}${a.source ? ` [${a.source}]` : ""}`];
+      const text = `${a.text}${a.source ? ` [${oneLine(a.source)}]` : ""}`;
+      return [whose(by, text, `Message ${i + 1}`, `Message ${i + 1}: `)];
     });
     return lines.join("\n\n").slice(0, messageMost) || fallback;
   }
-  const requirement = collect(["Requirement"], idea.text);
+  const requirement = collect(["Requirement"], first);
   const prototype = collect(
     ["Feasibility", "Alternative"],
-    `Test a small version of ${idea.title} and compare the outcome with the requirement.`,
+    `Test a small version of ${title} and compare the outcome with the requirement.`,
   );
-  const knowledge = collect(["Research", "Note", "Alternative"], idea.text);
+  const knowledge = collect(["Research", "Note", "Alternative"], first);
   return {
-    title: idea.title,
-    brief: idea.text,
+    title,
+    brief: first,
     requirement,
     prototype,
     knowledge,
@@ -143,8 +168,8 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
       { title: "Review feasibility", lane: "Later" },
     ],
     workflow: {
-      title: `${idea.title}, prototype review`.slice(0, 160),
-      purpose: idea.text,
+      title: `${title}, prototype review`.slice(0, 160),
+      purpose: first,
       steps: [
         { instruction: requirement, gate: true, evidence: "Approved acceptance criteria" },
         { instruction: prototype, gate: false, evidence: "Observations from the prototype" },
@@ -181,18 +206,6 @@ export function notYours(messages: readonly PlanningEntry[]) {
     /** The agents in it, in their order. */
     names: [...of.keys()].filter((who) => who !== undefined),
   };
-}
-/**
- * What was written, with a mark before every line of it. Any control character but a tab counts
- * as a line break, since something somewhere may show it as one. Nothing is taken away.
- */
-const quote = (text: string) => `> ${text.replace(/\r\n|[\p{Zl}\p{Zp}]|(?!\t)\p{Cc}/gu, "$&> ")}`;
-/** Who wrote an entry, for the line above it. A name stands as code, so nothing in it is formatted. */
-function writer(by: PlanningEntry["by"]) {
-  if (!by) return ". Hub didn't record who wrote this.";
-  return by.actor === "Owner"
-    ? ", by the owner"
-    : `, by the agent \`${by.agent.replace(/`/g, "'")}\``;
 }
 /** The entries that are messages of an idea, the first one included, as they were written. */
 export const messagesIn = (entries: PlanningEntry[], id: string) =>
