@@ -153,6 +153,6 @@ test("the tools level rises with the tools, and the release matches the package 
 });
 
 test("the standard says how to catch up after a stale conflict (B71)", () => {
-  expect(issueStandard).toContain("project with since");
+  expect(issueStandard).toContain("read `project` with `since`, your last revision");
   expect(issueStandard).toContain("outdated");
 });

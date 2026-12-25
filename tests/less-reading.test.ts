@@ -14,7 +14,7 @@ import { connected } from "./fixtures/toolTexts";
  */
 
 /** Characters of the guide and of the whole reply to `tools/list`, so that they can't grow back unseen. */
-const ceiling = 112_505;
+const ceiling = 94_700;
 
 async function hub() {
   const profile = mkdtempSync(join(tmpdir(), "hub-reading-"));
