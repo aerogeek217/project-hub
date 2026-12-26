@@ -18,6 +18,7 @@ import { callOwner } from "../packages/platform/channel";
 import { here } from "./fixtures/led";
 import { goesBy } from "./fixtures/levels";
 import { asBuilder, asCoordinator, bench, catalog, issue, refusal } from "./fixtures/requirements";
+import { allThere } from "./fixtures/saved";
 import { descriptions } from "./fixtures/toolTexts";
 
 /* What agents get of the owner's review settings, on synthetic projects in memory only (B63). */
@@ -839,6 +840,7 @@ test("a full queue with the level still fits in one reply", async () => {
   const sessions = new Sessions(
     {
       get: (id) => projects.find((p) => p.id === id),
+      notes: allThere,
       all: () => projects,
       preferences: () => ({}),
       work: () => {

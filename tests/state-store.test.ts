@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { constants, DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { event, type Project } from "../packages/contracts";
+import { withNotes } from "../packages/core/notes";
 import { listSince } from "../packages/core/since";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup } from "../packages/sqlite/recovery";
@@ -60,7 +61,7 @@ for (const format of [40, 42, 43])
     );
     const store = await openCatalog(path);
     const read = store.get(String(project?.id)) as Project;
-    expect(read.history).toEqual(entries);
+    expect(withNotes(read, store.notes).history).toEqual(entries);
     store.close();
     expect(version(path)).toBe(44);
     // What was there stays, letter for letter, and the lines give it.
@@ -99,8 +100,8 @@ test("what an old entry becomes hasn't changed since the states were saved", asy
     return hash("sha256", lines(path).join("\n"), "hex");
   });
   expect(await Promise.all(saved)).toEqual([
-    "c55c6e8dc052bbdf7ea0d1e7e16d2286d2e08664841222dc03c0c29ce3abacb0",
-    "c7570ef9496b7133c64222181f0a48443cd94a8e4697d271fe88bd5f30e5a8f0",
+    "c5f2440c8be56f005688fd49e08b7fe8b9c20a810bedcff1d74cfa2b1850c26b",
+    "c925fcb6bf7b074950be5f374495ccd33682320329247750103b904f9a64390f",
   ]);
 });
 

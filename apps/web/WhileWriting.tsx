@@ -9,6 +9,7 @@ import type { Asks } from "./IssueView";
 import { Markdown } from "./Markdown";
 import { Named } from "./Said";
 import { Config } from "./Settings";
+import { useNotes } from "./useNotes";
 import { Line } from "./WhatNext";
 
 /** What agents did on an issue after a revision. What the owner did, they know. */
@@ -86,6 +87,11 @@ export function WhileWriting({
     if (shows && box.current?.closest("aside")?.contains(at))
       at?.scrollIntoView({ block: "nearest" });
   }, [shows]);
+  const shown = missed.slice(-most);
+  const noteOf = useNotes(
+    project.id,
+    shown.map(({ revision, work }) => ({ revision, note: work.note })),
+  );
   const names = [...new Set(missed.map(({ agent }) => agent ?? "an agent"))];
   const rest = missed.length - most;
   return (
@@ -112,13 +118,14 @@ export function WhileWriting({
             />
           </p>
           <ul>
-            {missed.slice(-most).map((entry) => {
+            {shown.map((entry) => {
               const said = entrySaid(entry, (id) => nameOf(project, id));
               const text = editSaid(project, entry, words) ?? said.text;
+              const note = noteOf({ revision: entry.revision, note: entry.work.note });
               return (
                 <li key={entry.revision}>
                   <Named text={`${text}.`} name={said.names} />
-                  {entry.work.note && <Markdown text={entry.work.note} />}
+                  {note && <Markdown text={note} />}
                 </li>
               );
             })}

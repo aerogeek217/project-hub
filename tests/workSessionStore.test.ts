@@ -240,7 +240,7 @@ test("an agent reads the session and cannot change it, also with full access (PH
     });
   expect(get(p).revision).toBe(revision);
   // The full-access history read says what changed.
-  expect(historySince(get(p), revision - 1).history).toMatchObject([
+  expect(historySince(get(p), revision - 1, store.notes).history).toMatchObject([
     { type: "session", by: "Owner", workSession: { id, act: "start", end: one } },
   ]);
   // Over: it says so, without what the work was for.

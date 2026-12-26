@@ -356,15 +356,15 @@ export const tooLarge = (p: Project): ReadonlySet<string> => gathered(p).over;
  * What shows of an agent's text before Show all, or undefined when all of it
  * does. It is cut by characters and by lines, and while it is cut, blank lines
  * in a row count as one, so no run of them can push the answer off the page.
- * Text only a little over is not worth cutting.
+ * Text only a little over is not worth cutting. `more` says that this is only the start of it.
  */
-export function cutText(text: string, max: number, lines = 12): string | undefined {
+export function cutText(text: string, max: number, lines = 12, more = false): string | undefined {
   const rows = rowsOf(text);
-  if (text.length <= max * 1.2 && rows.length <= lines * 1.25) return undefined;
+  if (!more && text.length <= max * 1.2 && rows.length <= lines * 1.25) return undefined;
   const kept = closed(rows);
   const all = kept.join("\n");
   const short = clip(kept.slice(0, lines).join("\n"), max).trimEnd();
-  return short.length < all.trimEnd().length ? `${short}\u2026` : short;
+  return more || short.length < all.trimEnd().length ? `${short}\u2026` : short;
 }
 const rowsOf = (text: string) => text.split(/\r\n|[\n\u2028\u2029]/);
 /** Lines with one blank one for every run of them, and none at either end. */

@@ -4,14 +4,15 @@ import { event } from "../contracts";
 import {
   type Entry,
   entryOf,
+  inLine,
   type Line,
   lineOf,
   type Seen,
   same,
   seenIn,
   seenNothing,
-  written,
 } from "../core/light";
+import { noteOn, uncut } from "../core/notes";
 
 /**
  * The saved state of each project (B160, PH-66, ADR 0091): a slim line for each entry of its
@@ -65,8 +66,12 @@ function seenAfter(had: readonly Entry[]): Seen {
   seenAt.set(last, seen);
   return { fields: seen.fields, items: new Map(seen.items) };
 }
-/** An entry as the history has it. */
-const entryIn = ({ record }: Row) => event.parse(JSON.parse(String(record)));
+/** An entry as the history has it, which has every note whole. */
+function entryIn({ record }: Row) {
+  const entry = event.parse(JSON.parse(String(record)));
+  uncut(noteOn(entry));
+  return entry;
+}
 const laterOnes = "SELECT record FROM history WHERE projectId=? AND revision>? ORDER BY revision";
 /** The entries after so many of a project as its history has them, one row at a time. */
 export function wholeHistory(db: DatabaseSync, projectId: string, after = 0): Entry[] {
@@ -187,7 +192,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
   /** The line of an entry as it is stored, which has to give that entry again. */
   function lineFor(entry: Entry, writes: Seen, reads: Seen) {
     const line = JSON.stringify(lineOf(entry, writes));
-    if (same(entryOf(JSON.parse(line), entry.revision, reads), written(entry))) return line;
+    if (same(entryOf(JSON.parse(line), entry.revision, reads), inLine(entry))) return line;
     throw new Unfit(entry.revision);
   }
   const state = {
@@ -333,7 +338,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
             const entry = entryIn(row);
             const line = lines[at - from - 1];
             if (!line || entry.revision !== at || !same(line, lineOf(entry, writes))) return at;
-            if (!same(entryOf(line, at, lineReads), entry)) return at;
+            if (!same(entryOf(line, at, lineReads), inLine(entry))) return at;
             at++;
           }
           if (lines.length > rows.length) return at;

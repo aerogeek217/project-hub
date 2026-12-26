@@ -82,6 +82,7 @@ import { useFoot } from "./useFoot";
 import { useKeepsFocus } from "./useKeepsFocus";
 import { useKeepsPlace } from "./useKeepsPlace";
 import { useNewSteps } from "./useNewSteps";
+import { useNotes } from "./useNotes";
 import { useStands } from "./useNow";
 import type { Topics } from "./useTopics";
 import { Line } from "./WhatNext";
@@ -785,11 +786,12 @@ function LastWords({
 function HowFar({ project, item }: Pick<IssueProps, "project" | "item">) {
   const id = useId();
   const last = item.stage === "Doing" ? lastReport(project, item.id) : undefined;
+  const noteOf = useNotes(project.id, last ? [last] : []);
   if (!last) return null;
   return (
     <section className="sheet-text" aria-labelledby={id}>
       <h3 id={id}>How far it is</h3>
-      <PlainText text={last.note} />
+      <PlainText text={noteOf(last) ?? ""} />
       <p className="ip-dim">
         <Named text={`${last.by ?? "You"}, ${atTime(last.at)}`} name={last.by} />
       </p>

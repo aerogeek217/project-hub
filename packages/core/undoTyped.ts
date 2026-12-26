@@ -4,6 +4,7 @@ import { bugTitle, type Draft } from "./answers";
 import { checksOf } from "./checks";
 import { changesRequested } from "./control";
 import { draftKey } from "./drafts";
+import { uncut } from "./notes";
 import { answerLine } from "./ownerAsks";
 import { isPlan, planChoice } from "./plans";
 import { type Request, requests } from "./requests";
@@ -30,7 +31,8 @@ function draftOf(
   work: Extract<WorkEvent, { note?: unknown; item: unknown }>,
   titles: { bug: string | undefined; ups: string[] },
 ): Draft {
-  const { note, type } = work;
+  const { type } = work;
+  const note = uncut(work.note);
   const said = work.resolve?.find(({ id }) => id === r.id);
   if (r.kind === "decide") {
     if (isPlan(r)) return said?.choice === planChoice.no ? { form: "no", why: note ?? "" } : {};
@@ -79,13 +81,13 @@ export function typedIn(p: Project, event: number): Typed {
       whole = { requirement: id, note: whole?.note ?? work.note };
       if (work.act === "fail") unmet.push(...(work.check.unmet?.map((n) => `${id}:${n}`) ?? [id]));
     } else if (work && "item" in work) {
-      const { note, resolve = [], item } = work;
+      const { resolve = [], item } = work;
       const asked = resolve.flatMap(({ id }) => known.get(id) ?? []);
       for (const r of asked) {
         const draft = draftOf(r, work, titles);
         if (!r.resolution && Object.keys(draft).length) out.drafts.push({ key: r.id, draft });
       }
-      const text = note?.replace(changesRequested, "").trim();
+      const text = uncut(work.note)?.replace(changesRequested, "").trim();
       if (!resolve.length && text) out.notes.push({ item: item.id, text });
     }
   }

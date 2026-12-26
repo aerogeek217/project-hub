@@ -1,6 +1,6 @@
 import type { Project } from "../../packages/contracts";
 import type { DiscussionEntry } from "../../packages/contracts/discussions";
-import type { DiscussionShelf } from "../../packages/core/discussionReading";
+import { allThere } from "./saved";
 
 /** A random number that is the same each time, so that a slow search can be looked at again. */
 export function dice(seed: number) {
@@ -80,7 +80,7 @@ export function longLog({
       })),
     ] as DiscussionEntry[];
   });
-  const shelf: DiscussionShelf = { discussions: () => talk };
+  const shelf = { discussions: () => talk, notes: allThere };
   /** The same project after one more write, as Hub reads it again: another object, nothing kept. */
   const after = (project: Project, note: string): Project => {
     const { work } = project.history.at(-1) as { work: { item: object } };

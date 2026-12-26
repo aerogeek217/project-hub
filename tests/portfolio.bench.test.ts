@@ -254,7 +254,7 @@ test("2,000 issues in 50 projects draw and filter within 100 ms (B133)", () => {
 }, 120000);
 
 /** What ADR 0091 allows a project of 50,000 entries, in a process of its own that has just started. */
-const allowed = { openAndLoadMs: 1000, claimMs: 500, peakMB: 400 };
+const allowed = { openAndLoadMs: 1000, claimMs: 500, searchMs: 2000, peakMB: 400 };
 test("a project of 50,000 entries opens and takes a claim within the limits (B160, PH-66)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-long-"));
   try {
@@ -267,7 +267,7 @@ test("a project of 50,000 entries opens and takes a claim within the limits (B16
     buildSync({ ...bundled, entryPoints: ["tests/fixtures/openLong.ts"], outfile: script });
     const took = JSON.parse(execFileSync(process.execPath, [script, path, id]).toString());
     console.log(took);
-    expect(took).toMatchObject({ entries: 50_000, ok: [true, true, true] });
+    expect(took).toMatchObject({ entries: 50_000, ok: [true, true, true, true] });
     for (const [what, most] of Object.entries(allowed)) expect(took[what], what).toBeLessThan(most);
   } finally {
     rmSync(dir, { recursive: true, force: true });

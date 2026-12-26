@@ -32,6 +32,7 @@ import {
   temp,
 } from "./fixtures/requirements";
 import { said as entrySays } from "./fixtures/said";
+import { allThere } from "./fixtures/saved";
 
 /*
  * What the catalog keeps of ideas (H38, B65, ADR 0064, schema 36): an idea that is put in a
@@ -826,8 +827,10 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
     });
     // No line in the feed or in what changed, and the project is as quiet as it was.
     expect(feedEvents(p)).toEqual(feedEvents({ ...u.was, id: uuid() }));
-    expect(historySince(p, 0, 100)).toEqual(historySince({ ...u.was, id: uuid() }, 0, 100));
-    expect(historySince(p, u.was.revision)).toEqual({ history: [], next: null });
+    expect(historySince(p, 0, allThere, 100)).toEqual(
+      historySince({ ...u.was, id: uuid() }, 0, allThere, 100),
+    );
+    expect(historySince(p, u.was.revision, allThere)).toEqual({ history: [], next: null });
     const wide = { projects: [p], now: now.getTime() } as Parameters<typeof needsYou>[0];
     const narrow = { ...wide, projects: [u.was] };
     expect(needsYou(wide).map((r) => r.title)).toEqual(needsYou(narrow).map((r) => r.title));

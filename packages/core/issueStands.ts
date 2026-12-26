@@ -694,13 +694,14 @@ export function lastReturn(p: Project, item: string) {
 }
 /** What whoever had it wrote last, also as they gave it on, since it was last sent back or finished (B181). */
 export function lastReport(p: Project, item: string) {
-  for (const { work, actor, agent: name, at } of [...p.history].reverse()) {
+  for (const { work, actor, agent: name, at, revision } of [...p.history].reverse()) {
     if (!work || !("item" in work) || work.item.id !== item) continue;
     if (work.type === "return" || work.type === "review") return undefined;
     if ((work.type === "progress" || work.type === "handoff") && work.note)
       return {
         at,
         by: actor === "Owner" ? undefined : agentName(name ?? "An agent"),
+        revision,
         note: work.note,
       };
   }

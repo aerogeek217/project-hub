@@ -25,16 +25,20 @@ const again = ask("progress", {
   ...{ id, expectedRevision: claimed.revision, note: "The first half is done" },
 });
 const wrote = performance.now();
+// It reads every long note from the history.
+const found = ask("search", { words: "half done" });
+const searched = performance.now();
 store.close();
 console.log(
   JSON.stringify({
     entries: projects[0]?.revision,
-    ok: [first.ok, claimed.ok, again.ok],
+    ok: [first.ok, claimed.ok, again.ok, found.ok],
     openAndLoadMs: Math.round(loaded - start),
     openMs: Math.round(opened - start),
     listMs: Math.round(listed - loaded),
     claimMs: Math.round(done - listed),
     progressMs: Math.round(wrote - done),
+    searchMs: Math.round(searched - wrote),
     loadedMB,
     peakMB: peak(),
   }),

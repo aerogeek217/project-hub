@@ -17,6 +17,7 @@ const api: Portfolio = {
   cover: (id, key) => ipcRenderer.invoke("portfolio:cover", id, key),
   backup: () => ipcRenderer.invoke("portfolio:backup"),
   states: (input) => ipcRenderer.invoke("portfolio:states", input),
+  notes: (input) => ipcRenderer.invoke("portfolio:notes", input),
   harness: (input) => ipcRenderer.invoke("portfolio:harness", input),
   inbox: (input) => ipcRenderer.invoke("portfolio:inbox", input),
   context: (input) => ipcRenderer.invoke("portfolio:context", input),

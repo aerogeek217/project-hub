@@ -14,7 +14,7 @@ import { type PlanningEntry, planningCommand, planningEntry } from "../contracts
 import { defaults, preferences, upgradePreferences } from "../contracts/preferences";
 import type { Image } from "../contracts/requests";
 import { standing } from "../contracts/takenBack";
-import { workCommand } from "../contracts/work";
+import { wholeNote, workCommand } from "../contracts/work";
 import { applyChange, by, Conflict, checked, DiskFull } from "../core";
 import { imported, recordRemote } from "../core/discovery";
 import { applyDiscussion, readDiscussion, Unreadable } from "../core/discussions";
@@ -26,6 +26,7 @@ import { ideaWrong, spotEvery } from "../core/levels";
 import type { Entry } from "../core/light";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { namesOf, toolNames } from "../core/names";
+import { noteOn, uncut } from "../core/notes";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
 import { usesOf } from "../core/removedUses";
@@ -225,6 +226,8 @@ function persist(
   for (const [i, entry] of added.entries()) {
     const revision = previous + 1 + i;
     if (entry.revision !== revision) throw Error("Missing history");
+    // The history has every note whole (B160).
+    uncut(noteOn(entry));
     const last = revision === p.revision;
     insert.run(
       p.id,
@@ -769,6 +772,34 @@ export async function openCatalog(
       const next = p && endClaimWaits(p, new Date(), barred);
       if (next) record(next, null, null, p.revision);
       return next;
+    }
+    // CROSS JOIN makes SQLite look up each revision, and not go through the list for each entry.
+    const noteRows = db.prepare(
+      "SELECT h.revision,h.record FROM json_each(?2) r CROSS JOIN history h ON h.projectId=?1 AND h.revision=r.value",
+    );
+    /**
+     * The whole notes of these entries of a project, by revision, from its history (B160). Where one
+     * isn't there, or begins in another way than the state has it, the two differ, and what the
+     * history says counts.
+     */
+    function notes(projectId: string, asked: readonly number[]) {
+      const out = new Map<number, string>();
+      const history = get(projectId)?.history;
+      if (!history) return out;
+      for (const row of noteRows.iterate(projectId, JSON.stringify(asked))) {
+        // As the contract reads it, which the state has it from.
+        const { data: note } = wholeNote.safeParse(JSON.parse(String(row.record)).work?.note);
+        if (note !== undefined) out.set(Number(row.revision), note);
+      }
+      const off = asked.find((revision) => {
+        const entry = history[revision - 1];
+        const start = entry && noteOn(entry);
+        if (typeof start !== "object") return false;
+        const note = out.get(revision);
+        return note?.length !== start.length || !note.startsWith(start.start);
+      });
+      if (off) state.differ(projectId, off);
+      return out;
     }
     /** All projects of a statement, whose saved states are read together. */
     function every(rows: ReturnType<typeof portfolio.all>): Project[] {
@@ -1515,6 +1546,7 @@ export async function openCatalog(
         });
       },
       all: () => every(portfolio.all()),
+      notes,
       /** Each project with its revision, for whoever only asks whether anything changed. */
       revisions: () =>
         revisions.all().map((row): [string, number] => [String(row.id), Number(row.revision)]),

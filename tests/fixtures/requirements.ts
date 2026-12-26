@@ -5,6 +5,7 @@ import { type Project, project } from "../../packages/contracts";
 import { type Item, type WorkInput, workCommand } from "../../packages/contracts/work";
 import { Conflict, details } from "../../packages/core";
 import { fieldsOf } from "../../packages/core/control";
+import type { Notes } from "../../packages/core/notes";
 import { type Request, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import type { There } from "../../packages/core/trail";
@@ -119,6 +120,9 @@ export function bench(key?: string) {
     sent: [] as { action: WorkInput; as: As; requestId: string; now: Date }[],
     ...noDefault,
   };
+  const whole = new Map<number, string>();
+  /** The whole notes of the project, as the catalog reads them from its history. */
+  const notes: Notes = () => whole;
   const act: Act = (action, as, requestId) => write(action, undefined, as, requestId);
   /** A write that is one of several which are one answer of the owner's (B166). */
   const part = (action: WorkInput, of: string, as = owner) => write(action, of, as);
@@ -138,7 +142,7 @@ export function bench(key?: string) {
     const { standard, pick, coordinator, there } = state;
     const judged = { standard, pick, coordinator, there, full: !!as.full };
     // The next one goes by what Hub saved of it, as in the catalog (B160).
-    state.p = fromLines(applyWork(state.p, cmd, as.client, state.now, as.agent, judged));
+    state.p = fromLines(applyWork(state.p, cmd, as.client, state.now, as.agent, judged), whole);
     state.sent.push({ action, as, requestId, now: state.now });
     return cmd.requestId;
   };
@@ -185,7 +189,7 @@ export function bench(key?: string) {
     };
     state.p = project.parse({ ...state.p, revision, history: [...state.p.history, entry] });
   };
-  return { state, act, part, early, check, ...read, ...writes(act, () => state.p) };
+  return { state, notes, act, part, early, check, ...read, ...writes(act, () => state.p) };
 }
 /** How a write was refused: a work reason with its words, or a conflict. */
 export function refusal(write: () => unknown): {

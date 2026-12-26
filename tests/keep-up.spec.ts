@@ -847,6 +847,48 @@ test("a project that can't be read is named, and everything else keeps up", asyn
   hub.close();
 });
 
+test("the window reads the rest of an agent's long notes where they show (B160)", async ({
+  page,
+}) => {
+  let id = "";
+  let broken = false;
+  let asked = 0;
+  const long = (n: number) => `Step ${n}. ${"The case is sanded and oiled. ".repeat(40)}Done ${n}.`;
+  const hub: Hub = await openHub(page, {
+    also: {
+      notes(input) {
+        const { projectId, revisions } = input as { projectId: string; revisions: number[] };
+        asked = Math.max(asked, revisions.length);
+        if (broken) throw Error("Down");
+        return [...hub.store.notes(projectId, revisions)];
+      },
+    },
+    before: (hub) => {
+      hub.grants = [];
+      id = hub.issue("Oak case");
+      for (let n = 1; n <= 55; n++) progress(hub, id, long(n));
+    },
+  });
+  await ready(page);
+  await goTo(page, "Issues");
+  await issueRow(page, "Oak case").click();
+  const howFar = page.locator("section.sheet-text", { hasText: "How far it is" });
+  await howFar.getByRole("button", { name: "Show all" }).click();
+  await expect(howFar).toContainText("Done 55.");
+  const activity = await fold(page, "History");
+  await activity.getByRole("button", { name: /^Show all \d+ steps$/ }).click();
+  await expect(activity.locator("article", { hasText: "Step 1." })).toContainText("Done 1.");
+  for (const n of [2, 30, 54]) await expect(activity).toContainText(`Done ${n}.`);
+  expect(asked).toBe(50);
+  // When the rest can't be read, it says so, and what there is of it stays.
+  broken = true;
+  progress(hub, id, long(56));
+  const last = activity.locator("article", { hasText: "Step 56." });
+  await expect(last).toContainText("(Hub couldn't read the rest of this note.)", soon);
+  await expect(last).not.toContainText("Done 56.");
+  hub.close();
+});
+
 /** What the owner can ask of the saved states, as the desktop answers it (B160). */
 const states = (hub: () => Hub, full: () => boolean = () => false) => ({
   states(input: unknown) {

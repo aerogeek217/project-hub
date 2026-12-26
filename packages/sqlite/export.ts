@@ -8,6 +8,7 @@ import { author, list } from "../core";
 import { readDiscussion, whoFrom } from "../core/discussions";
 import { itemKeys } from "../core/keys";
 import { levelNames, levelsIn } from "../core/levels";
+import { withNotes } from "../core/notes";
 import { isPlan, planEndings } from "../core/plans";
 import { isSpot, type Request, requests } from "../core/requests";
 import { hubKey, type RequirementStatus, requirements } from "../core/requirements";
@@ -212,7 +213,9 @@ export async function exportCatalog(profile: string, destination: string) {
     // Everything the owner has, also the projects they took out of Hub, marked as such (B145).
     const removed = store.showRemoved();
     const removedAt = new Map(removed.map(({ projectId, at }) => [projectId, at]));
-    const data = list(store);
+    // With every note whole, as the history has them (B160).
+    const { projects, ...all } = list(store);
+    const data = { ...all, projects: projects.map((p) => withNotes(p, store.notes)) };
     const planning = store.planning();
     stage(destination, (dir) => {
       writeFileSync(join(dir, "definitions.json"), JSON.stringify(store.preferences(), null, 2));

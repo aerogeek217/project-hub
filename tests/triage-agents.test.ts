@@ -63,6 +63,7 @@ function plain(connected: () => boolean) {
   const { id } = get();
   const store: Parameters<typeof dispatch>[0] = {
     get: (one) => (one === id ? get() : undefined),
+    notes: b.notes,
     keyOwner: (prefix) => (prefix === "PS" ? id : undefined),
     preferences: () => ({}),
     there: () => thereWhen(connected()) ?? [],

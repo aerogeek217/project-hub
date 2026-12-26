@@ -90,6 +90,7 @@ import { Config, Mark, Options, useNames } from "./Settings";
 import { EntryStanding } from "./Triage";
 import { lasted } from "./time";
 import { LastAnswer } from "./Undo";
+import { useNotes } from "./useNotes";
 import { useStands } from "./useNow";
 import type { Topics } from "./useTopics";
 import { InMessages } from "./Waiting";
@@ -1056,6 +1057,11 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
     }
   }
   const entries = entriesOn(project, id).reverse();
+  const shown = all || !sheet ? entries : entries.slice(0, newest);
+  const noteOf = useNotes(
+    project.id,
+    shown.flatMap((e) => ("back" in e ? [] : [{ revision: e.revision, note: e.work.note }])),
+  );
   // What the owner says about it goes into Messages, so a note is for how the work itself goes on.
   const notes = live || finished || !!note || !!candidate;
   const button = (label: string, act: () => void) => (
@@ -1140,7 +1146,7 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
   return (
     <Fold name="History" start={sheet || !!note || !!candidate}>
       {!sheet && own}
-      {(all || !sheet ? entries : entries.slice(0, newest)).map((entry) => {
+      {shown.map((entry) => {
         if ("back" in entry) {
           const { at, revision } = entry.back;
           return (
@@ -1151,6 +1157,7 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
         }
         const { at, work, revision } = entry;
         const { text, names } = entrySaid(entry, (one) => nameOf(project, one));
+        const wrote = noteOf({ revision, note: work.note });
         return (
           <article key={revision}>
             <small title={author(entry)}>
@@ -1165,7 +1172,7 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
                 </>
               )}
             </p>
-            {work.note && <Markdown text={work.note} />}
+            {wrote && <Markdown text={wrote} />}
             {work.attachment && (
               <details>
                 <summary>{work.attachment.name}</summary>

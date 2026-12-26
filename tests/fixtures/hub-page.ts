@@ -51,6 +51,10 @@ export async function openHub(
     hubWaiting: (sure?: string) => hub.waiting(sure),
     // As the desktop answers, with only what the page doesn't have (B160).
     hubWork: (input: unknown) => newOnly(hub.work(input), input),
+    hubNotes: (input: unknown) => {
+      const { projectId, revisions } = input as { projectId: string; revisions: number[] };
+      return [...hub.store.notes(projectId, revisions)];
+    },
     hubAccess: () => ({
       grants: hub.grants.map(({ name, projectId, silent }) => ({
         ...{ id: name, name, started: 0, ...(silent ? {} : { heard: [] }) },
@@ -80,6 +84,7 @@ export async function openHub(
         discuss: (input: unknown) => hub.hubDiscuss?.(input),
         discussionsWaiting: (sure?: string) => hub.hubWaiting?.(sure),
         work: (input: unknown) => hub.hubWork?.(input),
+        notes: (input: unknown) => hub.hubNotes?.(input),
         ...Object.fromEntries(
           names.map((name) => [name, (input: unknown) => hub[`also_${name}`]?.(input)]),
         ),

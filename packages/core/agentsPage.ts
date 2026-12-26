@@ -1,6 +1,6 @@
 import type { Project } from "../contracts";
 import type { PendingRequest } from "../contracts/inbox";
-import type { Item } from "../contracts/work";
+import type { Item, Note } from "../contracts/work";
 import { ownEntries } from "./assignments";
 import { cutText, rowOf, sinceWords } from "./checks";
 import { type Choice, chosenOnly, type LeftOut, leftOutWords } from "./choice";
@@ -526,11 +526,12 @@ type Words = Pick<Report, "says" | "names" | "quote">;
 type Entry = Project["history"][number];
 const reportMost = 280;
 /** Somebody's own text, cut short. The marks around it are Hub's, so nothing in it closes them. */
-function quoteOf(note: string | undefined): Pick<Report, "quote"> {
-  const text = note?.trim().replace(/[\u201c\u201d]/g, '"');
-  return text ? { quote: cutText(text, reportMost, 4) ?? text } : {};
+function quoteOf(note: Note | undefined): Pick<Report, "quote"> {
+  const [has, more] = typeof note === "object" ? [note.start, true] : [note, false];
+  const text = has?.trim().replace(/[\u201c\u201d]/g, '"');
+  return text ? { quote: cutText(text, reportMost, 4, more) ?? text } : {};
 }
-const said = (says: string, note?: string, names: string[] = []): Words => ({
+const said = (says: string, note?: Note, names: string[] = []): Words => ({
   says,
   ...(names.length ? { names } : {}),
   ...quoteOf(note),
@@ -584,7 +585,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
         return said(`Stopped working on ${it} until this is over`, item.wait.for);
       return said(`Stopped working on ${it}`, note);
     case "return":
-      return said(`Sent ${it} back`, note?.replace(changesRequested, ""));
+      return said(`Sent ${it} back`, work.note?.replace(changesRequested, ""));
     case "close":
       return step ? undefined : said("Closed it", note);
     case "answer":
@@ -618,19 +619,19 @@ function othersWords(p: Project, entry: Entry, before: Item | undefined, who: Wh
   const { work, actor, agent } = entry;
   if (!work || !("item" in work)) return undefined;
   const by = actor === "Agent" ? agentName(agent ?? "An agent") : "You";
-  const { item, note, resolve } = work;
+  const { item, resolve } = work;
   if (work.type === "return")
-    return said(`${by} sent it back`, note?.replace(changesRequested, ""), [by]);
+    return said(`${by} sent it back`, work.note?.replace(changesRequested, ""), [by]);
   // How corrections were asked for before B73.
-  if (work.type === "comment" && note?.startsWith(changesRequested))
-    return said(`${by} asked for changes`, note.slice(changesRequested.length), [by]);
+  if (work.type === "comment" && work.note?.startsWith(changesRequested))
+    return said(`${by} asked for changes`, work.note.slice(changesRequested.length), [by]);
   if (work.type === "answer") {
     const r = resolve?.[0] && requests(p).get(resolve[0].id);
     if (r?.kind !== "decide" || r.by.agent !== who.name) return undefined;
     const choice = resolve?.[0]?.choice;
     const title =
       choice === undefined ? undefined : optionTitle(r.raise.decide?.options ?? [], choice);
-    return said(`${by} answered`, [title, note].filter(Boolean).join(". "), [by]);
+    return said(`${by} answered`, [title, work.note].filter(Boolean).join(". "), [by]);
   }
   const to = (one: Item | undefined) =>
     one?.assignee?.kind === "Agent" ? one.assignee.name : undefined;

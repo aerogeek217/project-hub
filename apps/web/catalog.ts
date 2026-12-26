@@ -4,6 +4,7 @@ import {
   catalogNews,
   type LocationResult,
   locationResult,
+  notesResult,
   type Portfolio,
   type Project,
   project,
@@ -68,6 +69,7 @@ import { sortLater } from "../../packages/core/ideas";
 import { keptOf } from "../../packages/core/images";
 import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/core/keys";
 import { applyLocation } from "../../packages/core/locations";
+import { notesAtOnce } from "../../packages/core/notes";
 import { InvalidPlan, isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
 import { usesOf } from "../../packages/core/removedUses";
 import { requests } from "../../packages/core/requests";
@@ -326,6 +328,18 @@ let unread: { id: string; title: string }[] = [];
 /** Those whose saved state differs from their history, as Hub said last (B160). */
 let differs: { id: string; title: string }[] = [];
 export const differingProjects = () => differs;
+/** The whole notes of these entries, by revision (B160). The demo has no other. */
+export async function readNotes(projectId: string, revisions: readonly number[]) {
+  const read = new Map<number, string>();
+  for (let from = 0; from < revisions.length; from += notesAtOnce) {
+    const some = revisions.slice(from, from + notesAtOnce);
+    for (const [revision, note] of notesResult.parse(
+      await window.portfolio?.notes?.({ projectId, revisions: some }),
+    ))
+      read.set(revision, note);
+  }
+  return read;
+}
 const askStates = async (input: StateRequest) => {
   const answer = await window.portfolio?.states?.(input);
   return answer && stateResult.parse(answer).differs;

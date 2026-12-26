@@ -19,6 +19,7 @@ import { applyWork } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { noDefault } from "./fixtures/levels";
 import { catalog, fixture, issue, now, owner, texts } from "./fixtures/requirements";
+import { allThere } from "./fixtures/saved";
 
 /* The agents' tools for requirements, on synthetic projects in memory only (B62). */
 type Row = Record<string, unknown>;
@@ -812,6 +813,7 @@ test("a project full of requirements pages, 25 at a time, and stays small (B62)"
   });
   const db: Owner = {
     get: () => p,
+    notes: allThere,
     preferences: () => ({}),
     work: (input, client, agent) => {
       // By the real clock, as the catalog does: the tools ask it whether a claim still stands.

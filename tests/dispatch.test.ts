@@ -20,6 +20,7 @@ import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 import { crewRow, titles } from "./fixtures/crew";
 import { asRead } from "./fixtures/reports";
+import { allThere } from "./fixtures/saved";
 
 /* Synthetic projects and agents only; nothing here starts a process (B35). */
 const rank = (p: string) => ({ High: 0, Normal: 1, Low: 2 })[p] ?? 1;
@@ -307,6 +308,7 @@ test("pausing ends held requests as paused and leaves leases running (B35)", asy
   const sessions = new Sessions(
     {
       get: () => undefined,
+      notes: allThere,
       work: () => {
         throw Error("unexpected");
       },
@@ -327,7 +329,7 @@ test("pausing ends held requests as paused and leaves leases running (B35)", asy
 });
 
 test("Hub says when agents were paused last, so that nobody is silent for it (B35, B131)", () => {
-  const nothing = { get: () => undefined, all: () => [], preferences: () => ({}) };
+  const nothing = { get: () => undefined, notes: allThere, all: () => [], preferences: () => ({}) };
   let now = 1_000_000;
   const minute = 60_000;
   const work = () => {

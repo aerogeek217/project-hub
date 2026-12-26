@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { Grant } from "../contracts/clients";
 import type { DiscussionShelf } from "./discussionReading";
 import { findable, mayRead } from "./grantReads";
+import type { Notes } from "./notes";
 import { searchPage, wordsMost } from "./searching";
 
 /*
@@ -32,7 +33,7 @@ export const searchWords = {
 
 /** It says why it is `refused` when `words` has no word in it, or too many. */
 export function searchReply(
-  db: DiscussionShelf,
+  db: DiscussionShelf & { notes: Notes },
   p: Project,
   grant: Pick<Grant, "write" | "full"> & { name: string },
   { words, offset = 0 }: { words: string; offset?: number | undefined },

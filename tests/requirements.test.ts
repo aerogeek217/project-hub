@@ -2038,7 +2038,7 @@ test("a link changes nobody's turn, and history names requirement entries (B62)"
   b.set(id, "deferred");
   const idea = b.propose({ title: "Quiet when idle" });
   // An agent sees from these lines whether what it is building has changed.
-  expect(historySince(b.state.p, since).history).toMatchObject([
+  expect(historySince(b.state.p, since, b.notes).history).toMatchObject([
     { type: "cite", key: "PS-1", by: "Coordinator (agent, lead)" },
     {
       type: "requirement",

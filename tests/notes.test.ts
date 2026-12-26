@@ -71,7 +71,10 @@ test("a long note is marked cut and reads back whole by its revision (B71)", asy
   });
 
   // History lines mark the cut as well.
-  const lines = historySince(store.get(p.id) as never, 0).history as Record<string, unknown>[];
+  const lines = historySince(store.get(p.id) as never, 0, store.notes).history as Record<
+    string,
+    unknown
+  >[];
   expect(lines.find((l) => l.revision === at)).toMatchObject({ cut: true, length: 2967 });
   expect(lines.find((l) => l.note === "Short")).not.toHaveProperty("cut");
   store.close();

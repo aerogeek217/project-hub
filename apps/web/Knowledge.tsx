@@ -9,6 +9,7 @@ import {
 } from "../../packages/contracts/work";
 import { asWritten, namesIn, whoDid, workSaid } from "../../packages/core/activity";
 import { moment } from "../../packages/core/dates";
+import { noteOn } from "../../packages/core/notes";
 import type { DocField, DocFields } from "../../packages/core/onNewest";
 import { quoted } from "../../packages/core/requests";
 import { madeFrom } from "../../packages/core/requirementPage";
@@ -16,6 +17,7 @@ import { requirementKey } from "../../packages/core/requirements";
 import { workspace } from "../../packages/core/work";
 import { Markdown } from "./Markdown";
 import { Named } from "./Said";
+import { useNotes } from "./useNotes";
 
 type Entry = Project["history"][number];
 /** What a named launch left in the history: a check that files were there. Hub has none now (ADR 0067). */
@@ -41,6 +43,8 @@ export function entryLine(e: Entry, items: ReadonlyMap<string, Item>, project?: 
       : `${whoDid(e)} changed the details of this project`;
 }
 function Source({ entry, project }: { entry?: Entry; project: Project }) {
+  const row = entry && { revision: entry.revision, note: noteOn(entry) };
+  const noteOf = useNotes(project.id, row ? [row] : []);
   if (!entry) return <p>Hub doesn't know which change this is about.</p>;
   const w = asWritten(entry).work;
   const { items } = workspace(project);
@@ -54,7 +58,12 @@ function Source({ entry, project }: { entry?: Entry; project: Project }) {
         {w?.type === "document"
           ? w.document.body
           : w && "item" in w
-            ? [w.item.description, w.item.stage, w.note, w.attachment?.content]
+            ? [
+                w.item.description,
+                w.item.stage,
+                noteOf({ revision: entry.revision, note: w.note }),
+                w.attachment?.content,
+              ]
                 .filter(Boolean)
                 .join("\n")
             : w?.type === "session"

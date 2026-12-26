@@ -1,11 +1,12 @@
 import type { Project } from "../contracts";
+import { clip } from "./index";
 
 /*
  * The saved state of a project (B160, ADR 0091): one line for each entry of its history, without
  * what the lines before it say already. An entry holds the project's fields twice and an item whole,
  * and nearly all of that is as it was, so the lines are a small part of the history. The entries
  * they give back are the same ones, so whoever works with a project's history works from the saved
- * state and doesn't know it.
+ * state. Only a long note of an agent isn't there as a whole, and the contract says so (notes.ts).
  *
  * A line depends on its entry and on those before it, and on nothing else. So a line that was
  * written with a change is the same text as one that is worked out again years later.
@@ -53,13 +54,31 @@ function applied(was: Values | null | undefined, { set, gone = [] }: Change): Va
   return next;
 }
 
-/** An entry as it was written, whatever the owner took back since. That isn't stored (B166). */
-export function written({ undone, ...entry }: Entry): Entry {
-  return undone ? { ...entry, work: undone.work } : entry;
+/** A note that is longer than `over` is cut to `to`. Pages show 280 characters of one at most. */
+const noteCut = { over: 350, to: 300 };
+/**
+ * What an entry does, with only the start of a long note where that is an agent's claim or report
+ * that raises, settles and doubts nothing. No rule reads those, and they are most of a history.
+ */
+function slim({ work, actor }: Entry): Entry["work"] {
+  if (work?.type !== "claim" && work?.type !== "progress") return work;
+  const { note, raise, resolve, concerns } = work;
+  if (actor !== "Agent" || raise || resolve || concerns) return work;
+  if (typeof note !== "string" || note.length <= noteCut.over) return work;
+  return { ...work, note: { start: clip(note, noteCut.to), length: note.length } };
+}
+/**
+ * An entry as its line gives it: as it was written, whatever the owner took back since, which isn't
+ * stored (B166), and with a long note cut.
+ */
+export function inLine({ undone, ...rest }: Entry): Entry {
+  const entry = undone ? { ...rest, work: undone.work } : rest;
+  const work = slim(entry);
+  return work === entry.work ? entry : { ...entry, work };
 }
 /** The line of the next entry, which `seen` then counts. */
 export function lineOf(entry: Entry, seen: Seen): Line {
-  const { revision, before, after, work, ...rest } = written(entry);
+  const { revision, before, after, work, ...rest } = inLine(entry);
   const fields = changed(after, before);
   const line: Record<string, unknown> = {
     ...rest,

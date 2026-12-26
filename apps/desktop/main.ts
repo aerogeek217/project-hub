@@ -32,6 +32,8 @@ import {
   closingEvent,
   coverKey,
   held,
+  type NotesResult,
+  notesRequest,
   type Result,
   type WorkResult,
 } from "../../packages/contracts";
@@ -790,6 +792,12 @@ app
     const rules = rulesHere({ store, profile, readOnly: smoke });
     // The owner's alone (B160). The first look waits until the page has its projects.
     const states = savedStates(store);
+    ipcMain.handle("portfolio:notes", (event, ...args): NotesResult => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const { projectId, revisions } = notesRequest.parse(args[0]);
+      return [...store.notes(projectId, revisions)];
+    });
     ipcMain.handle("portfolio:states", (event, ...args) => {
       authorize(event);
       if (args.length !== 1) throw Error("Invalid request");

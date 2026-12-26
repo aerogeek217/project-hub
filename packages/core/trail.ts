@@ -3,6 +3,7 @@ import type { SessionInfo } from "../contracts/clients";
 import type { Item, TriageOutcome, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
 import { holderSession } from "./index";
+import { uncut } from "./notes";
 import { type Author, isAgent, openOn, type Who } from "./requests";
 import type { Party } from "./rounds";
 import { agentMade, ownersReport, perProject, placedAsTask, takenIn, waitsInTriage } from "./tiers";
@@ -142,7 +143,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       revision,
       at,
       by,
-      ...(work.note && said ? { note: work.note } : {}),
+      ...(work.note && said ? { note: uncut(work.note) } : {}),
       ...(said?.under ? { under: said.under } : {}),
     };
     if (waitsInTriage(item)) {
@@ -163,7 +164,8 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
         trail.advice = [...trail.advice, { ...advice, ...(left ? { left } : {}) }];
         if (left) {
           trail.kept ??= { why: "left", by, at };
-          if (trail.kept.why === "left") trail.passed = { by, at, why: work.note ?? "", revision };
+          if (trail.kept.why === "left")
+            trail.passed = { by, at, why: uncut(work.note) ?? "", revision };
         }
       }
       continue;

@@ -154,6 +154,14 @@ export const stateResult = z.strictObject({
   differs: z.strictObject({ id: z.string(), title: z.string() }).array(),
 });
 export type StateResult = z.infer<typeof stateResult>;
+/** The whole notes of some entries of a project, of which the window has the start (B160). */
+export const notesRequest = z.strictObject({
+  projectId: z.string().min(1).max(200),
+  revisions: z.int().positive().array().min(1).max(50),
+});
+export type NotesRequest = z.infer<typeof notesRequest>;
+export const notesResult = z.tuple([z.int().positive(), z.string()]).array().max(50);
+export type NotesResult = z.infer<typeof notesResult>;
 export const result = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), project }),
   z.strictObject({
@@ -318,6 +326,8 @@ export interface Portfolio {
   backup(): Promise<boolean>;
   /** Whether the saved states are what the histories give (B160); desktop only, not a client method. */
   states?(input: StateRequest): Promise<StateResult>;
+  /** Long notes of a history, whole (B160); desktop only, since agents have reads of their own. */
+  notes?(input: NotesRequest): Promise<NotesResult>;
   /** Read-only harness sessions; optional so test doubles may leave it out. */
   harness?(input: HarnessRequest): Promise<HarnessState>;
   /** Owner inbox of held agent requests (ADR 0032); desktop only, not a client method. */

@@ -975,14 +975,15 @@ export class Sessions {
         const hears = takenBackIn(hearsBack(holder, p, requestId, heard));
         const head = { ok: true, requestId, id: p.id, title: p.title, revision: p.revision };
         if (revision !== undefined) {
-          const change = changeAt(p, revision);
+          const change = changeAt(p, revision, this.db.notes);
           return change
             ? { ...head, change, ...hears }
             : fail("unavailable", { why: "The project has no change with that revision." });
         }
         // One from before can read whole only what `inspect` gives (B171).
         const whole = (client?.tools ?? 0) >= wholeLevel;
-        if (since !== undefined) return { ...head, ...historySince(p, since, 50, whole), ...hears };
+        if (since !== undefined)
+          return { ...head, ...historySince(p, since, this.db.notes, 50, whole), ...hears };
         const project = shortHistory(p, (inspected) => !inspected && !whole);
         return { ok: true, requestId, project, ...hears };
       }

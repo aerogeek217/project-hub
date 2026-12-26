@@ -274,7 +274,7 @@ test("an agent that read the answer is told once what was taken back and what ho
   // It was there and gone again before this one looked.
   expect(undoneSince(b.state.p, read)).toEqual([]);
   expect(undoneSince(b.state.p, seen + 1)).toEqual([]);
-  expect(historySince(b.state.p, read).history).toMatchObject([
+  expect(historySince(b.state.p, read, b.notes).history).toMatchObject([
     { revision: seen, type: "close", undoneBy: seen + 1, key: "PS-1" },
     { revision: seen + 1, type: "undo", undid: seen, says },
   ]);

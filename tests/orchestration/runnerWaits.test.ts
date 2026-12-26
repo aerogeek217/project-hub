@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { startOf } from "../../packages/core/notes";
 import { type World, world } from "./fixtures/runnerWorld";
 
 /* What the runner does with a run that waits, or that let go of its work to wait (B182). */
@@ -74,7 +75,9 @@ trial(
       w.later(10 * minute);
     }
     await runner.pass();
-    expect(notes(w, id).filter((note) => note.includes("tried this 3 times"))).toEqual([]);
+    expect(notes(w, id).filter((note) => startOf(note)?.includes("tried this 3 times"))).toEqual(
+      [],
+    );
   },
 );
 

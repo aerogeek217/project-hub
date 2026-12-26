@@ -1,6 +1,7 @@
 import { type Change, extended, type Project, type Snapshot, snapshot } from "../contracts";
 import { session as sessionId } from "../contracts/clients";
 import { display, type Preferences } from "../contracts/preferences";
+import type { Note } from "../contracts/work";
 import { itemNumbers, prefixesOf } from "./keys";
 export interface Catalog {
   all(): unknown[];
@@ -111,14 +112,18 @@ export function clip(text: string, max: number) {
 }
 type Cut = { note: string; cut?: true; length?: number };
 /** Notes in lists stay short. A cut one says so, with its full length (B71). */
-const shorten = (note: string, to: number, over = to): Cut =>
-  note.length > over ? { note: clip(note, to), cut: true, length: note.length } : { note };
+const shorten = (note: string, to: number, over = to, length = note.length): Cut =>
+  length > over ? { note: clip(note, to), cut: true, length } : { note };
 export const brief = (note: string) => shorten(note, 1500);
 /**
  * What an agent gets of a note that isn't the newest: enough to see whether to read it (B171). A
  * few words more stay, since to read them would cost a call.
  */
-export const glimpse = (note: string) => shorten(note, 200, 250);
+export const glimpse = (note: Note) =>
+  typeof note === "string"
+    ? shorten(note, 200, 250)
+    : // The saved state has more of it than that (B160).
+      shorten(note.start, 200, 250, note.length);
 /** The session in a claim holder, `<grant>/<session>`; none for a grant alone (ADR 0043). */
 export function holderSession(holder: string) {
   const part = holder.split("/")[1];

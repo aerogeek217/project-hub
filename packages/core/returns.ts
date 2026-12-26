@@ -1,10 +1,11 @@
 import type { Project } from "../contracts";
+import type { Note } from "../contracts/work";
 
 /**
  * How often agents have sent some work back since it was last Done (B117, ADR 0065). The owner's
  * own returns don't count: the work was with them already. Pure.
  */
-export type AgentReturn = { revision: number; at: string; agent: string; note?: string };
+export type AgentReturn = { revision: number; at: string; agent: string; note?: Note };
 function trace(p: Project, id: string) {
   let returns: AgentReturn[] = [];
   /** Whether an agent's review gave it to the owner, who hadn't asked for it themselves. */

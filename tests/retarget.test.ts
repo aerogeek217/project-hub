@@ -6,6 +6,7 @@ import { historySince } from "../packages/core/clients";
 import { applyWork, recheck, reserved, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { noDefault } from "./fixtures/levels";
+import { allThere } from "./fixtures/saved";
 
 const now = new Date(2026, 11, 21, 12);
 const worker = { kind: "Agent", name: "Builder" } as const;
@@ -125,7 +126,7 @@ test("a retest is moved to another candidate in one write, before it starts (B75
   expect(recheck(item(retest) as never, items())).toEqual([]);
 
   // The agent's history read shows the prerequisite, the old and the new value.
-  const line = historySince(state.p, entries).history[0];
+  const line = historySince(state.p, entries, allThere).history[0];
   expect(line).toMatchObject({
     type: "retest",
     note: "Delivered again",

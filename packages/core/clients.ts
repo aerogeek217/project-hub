@@ -71,6 +71,7 @@ import { narrowed, onePage, shortRow, type Wanted } from "./listing";
 import { unmerged } from "./merged";
 import { toolNames } from "./names";
 import { inactiveStatuses, laterCount, laterSays, nextPage, nextRows, rankBy } from "./next";
+import { type Notes, notesAtOnce, wholeNotes } from "./notes";
 import { isPlan, planAsk, planWords } from "./plans";
 import {
   forCoordinator,
@@ -145,6 +146,8 @@ import { openPackage, openSession, projectSessions, sessionClock } from "./workS
 import { wrongInput } from "./wrongInput";
 export interface Owner extends DiscussionShelf {
   get(id: string): Project | undefined;
+  /** The whole notes of some entries, where `get` gives only the start of a long one (B160). */
+  notes: Notes;
   /**
    * `agent` names the agent the history entry is attributed to (B47). `check`
    * runs on the current project inside the write, after a retry has been
@@ -805,11 +808,11 @@ function closerOf(...of: Parameters<typeof toldOf>) {
   return coordinator === undefined ? {} : { coordinator };
 }
 /** How one worker's hold on an item ended. Never the grant behind it. */
-function endOf(p: Project, { worker, session, ended }: Stint, note = false) {
+function endOf(p: Project, { worker, session, ended }: Stint, notes?: Notes) {
   if (!ended) return null;
   const { how, at, to, revision } = ended;
-  const entry = note && revision ? p.history.find((e) => e.revision === revision) : undefined;
-  const text = entry?.work && "note" in entry.work ? entry.work.note : undefined;
+  const entry = notes && revision ? p.history.find((e) => e.revision === revision) : undefined;
+  const text = notes && entry && wholeNotes(p, [entry], notes)(entry);
   return {
     how,
     at,
@@ -832,12 +835,18 @@ function timing(p: Project, item: Item | undefined, now = new Date()) {
   return { assignment: { ...rest, for: item.assignee, ...(end ? { stopped: end } : {}) } };
 }
 /** The whole assignment: also its terms, the note it stopped with and who has held the item (PH-3). */
-function wholeAssignment(p: Project, item: Item | undefined, standard: Standard, now = new Date()) {
+function wholeAssignment(
+  p: Project,
+  item: Item | undefined,
+  standard: Standard,
+  notes: Notes,
+  now = new Date(),
+) {
   const clock = item && assignmentClock(p, item, now);
   const a = item?.assignment;
   if (!clock || !item || !a) return {};
   const { workers, stopped, ...rest }: AssignmentClock = clock;
-  const end = stopped && endOf(p, stopped, true);
+  const end = stopped && endOf(p, stopped, notes);
   const { items } = workspace(p);
   const next = a.followUp ? items.get(a.followUp) : undefined;
   const state = next && readiness(p, next, items, itemNumbers(p), new Map());
@@ -877,6 +886,7 @@ function wholeAssignment(p: Project, item: Item | undefined, standard: Standard,
     },
   };
 }
+type NoteOf = ReturnType<typeof wholeNotes>;
 /** One event of the feed as a coordinator reads it (PH-7). Never the grant behind it. */
 function feedRow(
   p: Project,
@@ -885,6 +895,7 @@ function feedRow(
   numbers: ReadonlyMap<string, number>,
   acknowledged: Acknowledgement[],
   delivery: Delivery,
+  noteOf: NoteOf,
 ) {
   if (e.type === "undo") {
     const need = requirements(p).get(e.about);
@@ -899,7 +910,8 @@ function feedRow(
       ...dealtWith(acknowledged),
     };
   }
-  if (e.type !== "requirement") return itemRow(p, e, items, numbers, acknowledged, delivery);
+  if (e.type !== "requirement")
+    return itemRow(p, e, items, numbers, acknowledged, delivery, noteOf);
   // About what the product must do, not about one piece of work (B62).
   const { act, requirement, note, check } = e.work;
   const view = requirements(p).get(requirement.id);
@@ -930,8 +942,10 @@ function itemRow(
   numbers: ReadonlyMap<string, number>,
   acknowledged: Acknowledgement[],
   delivery: Delivery,
+  noteOf: NoteOf,
 ) {
   const { work } = e;
+  const note = noteOf({ revision: e.event, work });
   const { id } = work.item;
   const item = items.get(id);
   const request = e.request ? requests(p).get(e.request) : undefined;
@@ -965,7 +979,7 @@ function itemRow(
     ...(work.concerns ? { concerns: work.concerns } : {}),
     ...(work.unchecked ? { unchecked: true } : {}),
     ...triagedIn(p, work),
-    ...(work.note ? brief(work.note) : {}),
+    ...(note ? brief(note) : {}),
     // What it was released to wait for, and whether that is over now (B182).
     ...(waited?.kind === "wake"
       ? {
@@ -1094,13 +1108,14 @@ const requestPage = 25;
 function changeRow(
   p: Project,
   one: Project["history"][number],
-  cut: (inspected: boolean) => typeof brief,
+  noteOf: NoteOf,
+  cut: (inspected: boolean) => (note: string) => ReturnType<typeof brief>,
 ) {
   const numbers = itemNumbers(p);
   const e = asWritten(one);
   const { work } = e;
   const item = work && "item" in work ? work.item : undefined;
-  const note = work && "note" in work ? work.note : undefined;
+  const note = noteOf(e);
   // Which requirement changed and how, so an agent sees whether what it builds has (B62).
   const { act, requirement } = work?.type === "requirement" ? work : {};
   const view = requirement && requirements(p).get(requirement.id);
@@ -1157,20 +1172,28 @@ function changeRow(
  * when it was updated is no change to tell of, and could fill page after page (B65). `whole` is
  * whether the caller can read any note whole. An older one can do that only for what `inspect` has.
  */
-export function historySince(p: Project, since: number, limit = 50, whole = true) {
+export function historySince(
+  p: Project,
+  since: number,
+  notes: Notes,
+  limit = notesAtOnce,
+  whole = true,
+) {
   const after = p.history.filter((e) => e.revision > since && !sortedByHub(e));
   const page = after.slice(0, limit);
+  const noteOf = wholeNotes(p, page.map(asWritten), notes);
   return {
     history: page.map((one) =>
-      changeRow(p, one, (inspected) => (inspected || whole ? glimpse : brief)),
+      changeRow(p, one, noteOf, (inspected) => (inspected || whole ? glimpse : brief)),
     ),
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
   };
 }
 /** The change made at a revision, with its note whole (B171). */
-export function changeAt(p: Project, revision: number) {
+export function changeAt(p: Project, revision: number, notes: Notes) {
   const one = p.history.find((e) => e.revision === revision);
-  return one && changeRow(p, one, () => (note) => ({ note }));
+  const noteOf = one && wholeNotes(p, [asWritten(one)], notes);
+  return noteOf && changeRow(p, one, noteOf, () => (note) => ({ note }));
 }
 /** The last things said to sessions with a write, by the write. This process keeps them. */
 const lately = new Map<string, object>();
@@ -1606,9 +1629,13 @@ function answerTo(
       const noted = p.history.filter(
         ({ work }) => work && "item" in work && work.item.id === id && work.note,
       );
-      const noteRow = (entry: Project["history"][number], cut: typeof brief) => {
+      const noteRow = (
+        entry: Project["history"][number],
+        noteOf: NoteOf,
+        cut: (note: string) => ReturnType<typeof brief>,
+      ) => {
         const { revision, at, work } = entry;
-        const note = work && "note" in work ? work.note : undefined;
+        const note = noteOf(entry);
         return {
           revision,
           at,
@@ -1629,7 +1656,7 @@ function answerTo(
           revision: p.revision,
           id,
           key: keyOf(p, id),
-          note: noteRow(entry, (note) => ({ note })),
+          note: noteRow(entry, wholeNotes(p, [entry], db.notes), (note) => ({ note })),
         };
       }
       // The long parts, which can be the same for days.
@@ -1694,7 +1721,8 @@ function answerTo(
         ({ revision }) => revision < (before ?? Infinity) && revision > from,
       );
       const page = fits.slice(-4);
-      const activity = page.map((e) => noteRow(e, e === noted.at(-1) ? brief : glimpse));
+      const noteOf = wholeNotes(p, page, db.notes);
+      const activity = page.map((e) => noteRow(e, noteOf, e === noted.at(-1) ? brief : glimpse));
       if (noted.some(({ revision }) => revision <= from)) leftOut.push("activity");
       // The bugs that failed checks filed under it and that are still open (B60).
       const bugs = [...items.values()]
@@ -1761,7 +1789,7 @@ function answerTo(
         ...holding(item, client, lastLeaseEvents(p)),
         // What it waits for, as whoever had it said (B182).
         ...(wait ? { wait } : {}),
-        ...wholeAssignment(p, item, standard),
+        ...wholeAssignment(p, item, standard, db.notes),
         rollup: rollupOf(p, item),
         ...(asked.length ? { requests: asked } : {}),
         ...(bugs.length ? { bugs } : {}),
@@ -1950,6 +1978,8 @@ function answerTo(
           about.notices().filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting")),
         ),
       );
+      const noted = page.map(({ event, work }) => ({ revision: event, work }));
+      const noteOf = wholeNotes(p, noted, db.notes);
       return {
         ok: true,
         requestId,
@@ -1967,7 +1997,7 @@ function answerTo(
         discussions: about.feedRows(about.page(talked, noticePage)),
         moreDiscussions: talked.length > noticePage,
         ...left,
-        events: page.map((e) => feedRow(p, e, items, numbers, by(e), delivery)),
+        events: page.map((e) => feedRow(p, e, items, numbers, by(e), delivery, noteOf)),
         // Everything up to here is read: the last event of a full page, else now.
         cursor: cursorAt(p, more ? (page.at(-1)?.event ?? from) : p.revision),
         more,
@@ -2510,7 +2540,9 @@ function answerTo(
       // Why this write renewed nothing, when its time is over or paused (PH-4).
       ...closedGate(now, current),
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
-      ...(operation === "claim" ? wholeAssignment(now, current, standard) : timing(now, current)),
+      ...(operation === "claim"
+        ? wholeAssignment(now, current, standard, db.notes)
+        : timing(now, current)),
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
       // Which coordinator it waits for, where the owner chose one (B138).
       ...(opened && sent && forCoordinator(opened)

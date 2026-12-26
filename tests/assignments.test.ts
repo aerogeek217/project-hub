@@ -143,7 +143,7 @@ test("renewing, releasing, replacing a worker or assigning again adds no time (P
   assign(id, session, { minutes: 150 }, { was: 110, who: "Builder/three" });
   assign(id, session, { minutes: 180 }, { was: 150, who: "", note: "Harder than it looked" });
   expect(seen(id)).toMatchObject({ started: iso(0), cutoff: iso(180) });
-  const { history } = historySince(get(p), get(p).revision - 1);
+  const { history } = historySince(get(p), get(p).revision - 1, store.notes);
   expect(history).toMatchObject([
     { type: "assign", note: "Harder than it looked", assigned: { from: 150, to: 180 } },
   ]);

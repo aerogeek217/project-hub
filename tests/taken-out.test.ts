@@ -2,9 +2,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
-import { entryLine } from "../apps/web/Knowledge";
 import type { Project } from "../packages/contracts";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
@@ -21,6 +20,12 @@ import left from "./fixtures/taken-out.json";
  * comparison, one from before teams, and a launch entry of every kind. The simulated drafts left
  * what they used of their made-up money (B170, ADR 0085).
  */
+let entryLine: typeof import("../apps/web/Knowledge")["entryLine"];
+beforeAll(async () => {
+  // The page looks where it is as it loads.
+  vi.stubGlobal("location", { protocol: "file:" });
+  ({ entryLine } = await import("../apps/web/Knowledge"));
+});
 const roots: string[] = [];
 afterEach(() => {
   for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });

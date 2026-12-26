@@ -440,7 +440,7 @@ test("reads show the holder, a lapsed lease, a handoff's recipient and dated not
     expect(row("g/a", "DE-2")).toMatchObject({ expired: true, mine: false, holder: null });
 
     // History after a revision, one line per change, paged.
-    const since = historySince(store.get(p.id) as Project, 5, 2);
+    const since = historySince(store.get(p.id) as Project, 5, store.notes, 2);
     expect(since.history).toEqual([
       expect.objectContaining({
         revision: 6,
@@ -594,7 +594,7 @@ test("notes and history name the session that wrote them (B55)", async () => {
     expect(created).toMatchObject({ actor: "Agent", agent: "claude" });
     expect(created).not.toHaveProperty("session");
     expect(saved.history[0]).not.toHaveProperty("session");
-    expect(historySince(saved, 5).history.map((l) => l.session)).toEqual([
+    expect(historySince(saved, 5, store.notes).history.map((l) => l.session)).toEqual([
       a,
       a,
       "drill-b",

@@ -240,10 +240,10 @@ test("when Hub can't read the discussions of another project, its own are still 
     throw Error("No");
   };
   const own = h.words.get("project reply") ?? "";
-  const some = findable({ discussions: h.store.discussions, shared: broken }, p, access, o);
+  const some = findable({ ...h.store, shared: broken }, p, access, o);
   expect(some.talkFailed).toBe(true);
   expect((searchPage(some.things, own, 0, () => ({})) as Reply).count).toBe(1);
-  const none = findable({ discussions: broken }, p, access, o);
+  const none = findable({ discussions: broken, notes: h.store.notes }, p, access, o);
   expect(none.talkFailed).toBe(true);
   expect((searchPage(none.things, own, 0, () => ({})) as Reply).count).toBe(0);
   const issue = h.words.get("Finished's title") ?? "";

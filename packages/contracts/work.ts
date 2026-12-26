@@ -49,6 +49,16 @@ const title = z.string().trim().min(1).max(160);
 export const commentMost = 16_000;
 export const descriptionMost = 8000;
 const text = z.string().trim().min(1).max(commentMost);
+/**
+ * The start of a long note of an agent, as a project's saved state has it (B160, ADR 0091). `length`
+ * is how long the whole note is. That is in the history, which gives it by its revision, and nobody
+ * writes a note like this one.
+ */
+const cutNote = z.strictObject({ start: z.string(), length: z.int().positive() });
+export type CutNote = z.infer<typeof cutNote>;
+/** A note as the history has it. */
+export const wholeNote = text;
+export type Note = string | CutNote;
 const actor = z.strictObject({
   kind: z.enum(["Human", "Agent"]),
   name: z.string().trim().min(1).max(80),
@@ -584,6 +594,54 @@ export const workCommand = z.strictObject({
   action,
   part: id.optional().describe("Not for agents."),
 });
+const itemEvent = {
+  item,
+  note: text.optional(),
+  attachment: attachment.optional(),
+  /** Opens a request on this item (B60). */
+  raise: raise.optional(),
+  /** Settles requests on this item (B60). */
+  resolve: resolution.array().min(1).max(requestLimits.resolves).optional(),
+  /** What the review reported, which sends it to the owner (B60). */
+  concerns: concernList.optional(),
+  /** Closed by the entry's agent, not checked by the owner (B60). */
+  unchecked: z.literal(true).optional(),
+  /**
+   * On a close the helper that did the work (B63), and on a `triage` entry the one that
+   * reported it (B64), both on the word of the entry's agent.
+   */
+  doneBy: helperNamed.optional(),
+  /** For `triage`: what was decided or advised (B64). */
+  triage: triaged.optional(),
+  /** The owner's pictures of a bug, on its `create` entry and never on the item (B64). */
+  images: reported.optional(),
+  /** An image the owner kept from a request (B61). */
+  kept: kept.optional(),
+  /** For `retest`: the prerequisite, and its candidate before and after (B75). */
+  retest: z
+    .strictObject({ dependency: id, from: candidate.nullable(), to: candidate.nullable() })
+    .optional(),
+  /** For `assign`: the minutes allowed before and after (PH-3). */
+  assigned: allowance.optional(),
+  /**
+   * Links an agent had made or brought back into play that the owner added
+   * again, which makes them the owner's (B62).
+   */
+  confirms: cited.optional(),
+};
+type ItemEvent = z.infer<z.ZodObject<typeof itemEvent>>;
+/** Whether an entry on an item has only what its type can have. */
+const sound = (e: Omit<ItemEvent, "note"> & { type: string }) =>
+  (e.type === "keep") === (e.kept !== undefined) &&
+  (!e.doneBy ||
+    (e.type === "close" && !!e.unchecked) ||
+    (e.type === "triage" && !e.triage?.advice)) &&
+  (e.type === "triage") === (e.triage !== undefined) &&
+  (!e.triage?.left || !!e.triage.advice) &&
+  (!e.triage || !!e.triage.left || e.triage.outcome !== undefined) &&
+  (!e.images || e.type === "create") &&
+  (!e.confirms || e.type === "cite") &&
+  (e.confirms?.every((id) => e.item.cites?.includes(id)) ?? true);
 export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), document }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
@@ -603,13 +661,12 @@ export const workEvent = z.discriminatedUnion("type", [
   levelAction,
   z
     .strictObject({
+      ...itemEvent,
       type: z.enum([
         "accept",
         "dismiss",
         "create",
         "edit",
-        "claim",
-        "progress",
         "review",
         "handoff",
         "release",
@@ -631,53 +688,16 @@ export const workEvent = z.discriminatedUnion("type", [
         "cite",
         "triage",
       ]),
-      item,
-      note: text.optional(),
-      attachment: attachment.optional(),
-      /** Opens a request on this item (B60). */
-      raise: raise.optional(),
-      /** Settles requests on this item (B60). */
-      resolve: resolution.array().min(1).max(requestLimits.resolves).optional(),
-      /** What the review reported, which sends it to the owner (B60). */
-      concerns: concernList.optional(),
-      /** Closed by the entry's agent, not checked by the owner (B60). */
-      unchecked: z.literal(true).optional(),
-      /**
-       * On a close the helper that did the work (B63), and on a `triage` entry the one that
-       * reported it (B64), both on the word of the entry's agent.
-       */
-      doneBy: helperNamed.optional(),
-      /** For `triage`: what was decided or advised (B64). */
-      triage: triaged.optional(),
-      /** The owner's pictures of a bug, on its `create` entry and never on the item (B64). */
-      images: reported.optional(),
-      /** An image the owner kept from a request (B61). */
-      kept: kept.optional(),
-      /** For `retest`: the prerequisite, and its candidate before and after (B75). */
-      retest: z
-        .strictObject({ dependency: id, from: candidate.nullable(), to: candidate.nullable() })
-        .optional(),
-      /** For `assign`: the minutes allowed before and after (PH-3). */
-      assigned: allowance.optional(),
-      /**
-       * Links an agent had made or brought back into play that the owner added
-       * again, which makes them the owner's (B62).
-       */
-      confirms: cited.optional(),
     })
-    .refine((e) => (e.type === "keep") === (e.kept !== undefined))
-    .refine(
-      (e) =>
-        !e.doneBy ||
-        (e.type === "close" && !!e.unchecked) ||
-        (e.type === "triage" && !e.triage?.advice),
-    )
-    .refine((e) => (e.type === "triage") === (e.triage !== undefined))
-    .refine((e) => !e.triage?.left || !!e.triage.advice)
-    .refine((e) => !e.triage || !!e.triage.left || e.triage.outcome !== undefined)
-    .refine((e) => !e.images || e.type === "create")
-    .refine((e) => !e.confirms || e.type === "cite")
-    .refine((e) => e.confirms?.every((id) => e.item.cites?.includes(id)) ?? true),
+    .refine(sound),
+  /** Three quarters of a long history, so the saved state has only the start of a long note (B160). */
+  z
+    .strictObject({
+      ...itemEvent,
+      type: z.enum(["claim", "progress"]),
+      note: z.union([text, cutNote]).optional(),
+    })
+    .refine(sound),
 ]);
 export type WorkCommand = z.infer<typeof workCommand>;
 export type WorkInput = z.input<typeof action>;

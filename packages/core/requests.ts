@@ -4,6 +4,7 @@ import { agentNamed, drawsNothing, helperLimit, requestLimits } from "../contrac
 import { commentMost, type Item, type ReviewLevel } from "../contracts/work";
 import { clip, holderSession } from "./index";
 import { itemKeys } from "./keys";
+import { uncut } from "./notes";
 import { lastPieceOf, requirementKey } from "./requirements";
 import { grantOf, type Party, roundOf, stepsDone, wholeOf } from "./rounds";
 import { agentMade, agentTasks, ownerOf, perProject, setAside, taskAmong } from "./tiers";
@@ -73,7 +74,7 @@ export const requests = perProject((p): ReadonlyMap<string, Request> => {
         revision: entry.revision,
         at: entry.at,
         by: author(entry),
-        ...(w.note ? { note: w.note } : {}),
+        ...(w.note ? { note: uncut(w.note) } : {}),
         ...(w.doneBy ? { doneBy: w.doneBy } : {}),
       });
     for (const r of w.resolve ?? []) {
@@ -84,7 +85,7 @@ export const requests = perProject((p): ReadonlyMap<string, Request> => {
         revision: entry.revision,
         at: entry.at,
         by: author(entry),
-        ...(w.note && r.outcome !== "ended" ? { note: w.note } : {}),
+        ...(w.note && r.outcome !== "ended" ? { note: uncut(w.note) } : {}),
         ...(w.unchecked ? { unchecked: true as const } : {}),
         ...(w.doneBy ? { doneBy: w.doneBy } : {}),
       };

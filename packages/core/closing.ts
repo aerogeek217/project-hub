@@ -5,6 +5,7 @@ import type { Item, WorkEvent } from "../contracts/work";
 import type { WorkSession } from "../contracts/workSession";
 import { assignmentClock, entriesOf, type Stint, stints } from "./assignments";
 import { author, clip } from "./index";
+import { uncut } from "./notes";
 import { isSpot, type Request, requests } from "./requests";
 import { agentTasks, takenIn, waitsInTriage } from "./tiers";
 import { recheck, workspace } from "./work";
@@ -249,7 +250,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
 const textLimit = 1000;
 /** The evidence, checks and remainder of a review: from its check, or from the note `review` writes. */
 function reported(work: Extract<WorkEvent, { item: Item }>): Reported {
-  const given = work.raise?.verify ?? inNote(work.note ?? "");
+  const given = work.raise?.verify ?? inNote(uncut(work.note) ?? "");
   return Object.fromEntries(
     (["evidence", "checks", "remaining"] as const).flatMap((part) => {
       const text = given[part];
