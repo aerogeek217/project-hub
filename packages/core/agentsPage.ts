@@ -603,7 +603,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       if (advice || !outcome) return said("Said what it would do", note);
       const did = {
         ...{ accept: "Added it to the plan", merge: "Merged it", drop: "Decided not to do it" },
-        ...{ park: "Kept it for later", back: "Restored it to New" },
+        ...{ park: "Kept it for later", back: "Moved it back to New" },
       };
       return said(did[outcome], note);
     }

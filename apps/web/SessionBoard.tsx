@@ -278,7 +278,7 @@ export function OpenSession({
       )}
       {rows.length === 0 && (
         <p className="quiet">
-          Nobody is working in this session yet, and no issues have been given out.
+          Nobody is working in this session yet, and no issues have been assigned.
         </p>
       )}
       <div className="session-groups">

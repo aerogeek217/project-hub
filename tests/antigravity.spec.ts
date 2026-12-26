@@ -125,10 +125,10 @@ for (const size of sizes) {
     await view(page).getByRole("button", { name: "Back", exact: true }).click();
     const quiet = view(page).getByRole("region", { name: "Inactive for 10+ minutes" });
     await expect(quiet).toContainText("star-map");
-    await expect(quiet).toContainText("Working, inactive for 14 min");
+    await expect(quiet).toContainText("Working, no activity for 14 min");
     const table = view(page).getByRole("table", { name: "All sessions" });
     await expect(table.getByRole("row", { name: /tide-table/ })).toContainText(
-      "Idle, inactive for 25 min",
+      "Idle, no activity for 25 min",
     );
     await expect(view(page)).not.toContainText("SECRET");
     await table.getByRole("button", { name: "star-map" }).click();

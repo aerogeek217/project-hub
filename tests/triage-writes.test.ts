@@ -1141,7 +1141,7 @@ test("a plan and a go-ahead end when the work goes back to triage", () => {
     );
     if (answered)
       expect(planSettled(b.state.p, b.request(plan))).toBe(
-        "You approved this plan, but you've restored PS-1 to New since.",
+        "You approved this plan, but you've moved PS-1 back to New since.",
       );
   }
 });

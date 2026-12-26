@@ -62,7 +62,7 @@ function sorted(entry: ItemEntry, it: string, name: (id: string) => string): str
     merge: `merged ${it}${to}`,
     park: `kept ${it} for later`,
     drop: `marked ${it} as won't do`,
-    back: item.suggestion === "parked" ? `made ${it} an idea again` : `restored ${it} to New`,
+    back: item.suggestion === "parked" ? `made ${it} an idea again` : `moved ${it} back to New`,
   }[outcome];
 }
 

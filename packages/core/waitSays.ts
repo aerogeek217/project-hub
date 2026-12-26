@@ -78,10 +78,10 @@ export function waitRow(
   const stops = stopsIt(p, item, items, now);
   const says = stops
     ? over
-      ? `The wait is over, but ${stops}, so nobody can go on with this yet.`
-      : `Nobody can go on with this yet, because ${stops}. If you know that what it waits for is over, say so with endWait.`
+      ? `The wait is over, but ${stops}, so nobody can continue this yet.`
+      : `Nobody can continue this yet, because ${stops}. If you know that what it waits for is over, say so with endWait.`
     : over
-      ? `The wait is over and nobody is working on this. ${mine ? "Start an agent on it, or claim it yourself." : "Claim it to go on with it."}`
+      ? `The wait is over and nobody is working on this. ${mine ? "Start an agent on it, or claim it yourself." : "Claim it to continue it."}`
       : mine
         ? lookDue(wait, now)
           ? "Look now whether that is over. If it is, say so with endWait, and start an agent on this or claim it yourself."

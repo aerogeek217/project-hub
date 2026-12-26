@@ -286,7 +286,7 @@ test("who reported it, and whom it waits for", () => {
   owner(d, bug, { outcome: "back" });
   expect(words(bug)).toEqual([
     "Reported by Builder",
-    "You restored this, so agents leave it to you.",
+    "You moved this back to New, so agents leave it to you.",
   ]);
 });
 
@@ -533,10 +533,10 @@ test("a report under another is told as well, before an answer and after it", as
   for (const id of [below, top]) owner(d, id, { outcome: "back" });
   expect((await page(d, top)({ outcome: "accept" })).text).not.toContain(b);
   expect(backLeaves(d.p, d.item(top))).toBe(
-    `If you restore this, you can't plan ${b}, which is under it, until you plan this again or move ${b} somewhere else.`,
+    `If you move this to New, you can't plan ${b}, which is under it, until you plan this again or move ${b} somewhere else.`,
   );
   expect((await page(d, top)({ outcome: "back" })).text).toBe(
-    `You restored ${t}. It's waiting for you again. ${b} is under ${t}. You can't plan it until you plan ${t} or move it somewhere else.`,
+    `You moved ${t} back to New. It's waiting for you again. ${b} is under ${t}. You can't plan it until you plan ${t} or move it somewhere else.`,
   );
   owner(d, top, { outcome: "accept" });
   d.act({ type: "dismiss", id: top }, -3);
@@ -802,7 +802,7 @@ test("each answer says what it did and where the entry is, and Undo brings it ba
   const back = async () => {
     expect(await answer({ outcome: "back" }, () => true)).toMatchObject({
       ok: true,
-      text: `You restored ${key}. It's waiting for you again.`,
+      text: `You moved ${key} back to New. It's waiting for you again.`,
     });
     expect(d.item(id)).toMatchObject({ suggestion: "open", lane: "Later" });
   };
@@ -1329,7 +1329,7 @@ test("taking an answer back takes back that one, and no newer one", async () => 
   const said = trailOf(d.p, hum)?.answer?.revision;
   expect(await undo(hum, said)).toMatchObject({
     ok: true,
-    text: `You restored ${h}. It's waiting for you again.`,
+    text: `You moved ${h} back to New. It's waiting for you again.`,
   });
   // Back there already, as after a second press.
   expect(await undo(hum, said)).toMatchObject({ ok: true });
@@ -1570,7 +1570,7 @@ test("lists and activity say triage in words, never as Hub stores it", () => {
     `You merged this into ${p}`,
     "Merged",
   ]);
-  expect(does({ outcome: "back" }, "")).toEqual(["You restored this to New", "New"]);
+  expect(does({ outcome: "back" }, "")).toEqual(["You moved this back to New", "New"]);
   expect(does({ outcome: "park" }, "")).toEqual(["You kept this for later", "Kept for later"]);
   expect(does({ outcome: "back" }, "")[1]).toBe("New");
   expect(does({ outcome: "drop" }, "")).toEqual(["You marked this as won't do", "Won't do"]);
@@ -1587,10 +1587,10 @@ test("putting an accepted one back says what under it would be stuck, before and
   d.issue("Buy the wire", { kind: "Subtask", parent: coil });
   const c = nameOf(d.p, coil);
   expect(backLeaves(d.p, d.item(hum))).toBe(
-    `If you restore this, nobody can work on ${c}, which is under it, until you plan this again or move ${c} somewhere else.`,
+    `If you move this to New, nobody can work on ${c}, which is under it, until you plan this again or move ${c} somewhere else.`,
   );
   expect((await page(d, hum)({ outcome: "back" })).text).toBe(
-    `You restored ${h}. It's waiting for you again. ${c} is under ${h}. Nobody can work on it until you plan ${h} or move it somewhere else.`,
+    `You moved ${h} back to New. It's waiting for you again. ${c} is under ${h}. Nobody can work on it until you plan ${h} or move it somewhere else.`,
   );
   // It waits now, so the pane says it.
   expect(backLeaves(d.p, d.item(hum))).toBeUndefined();
@@ -1610,7 +1610,7 @@ test("putting an accepted one back says what under it would be stuck, before and
   expect(heldWords(d.p, d.item(coil))).toBeUndefined();
   d.issue("Print the label", { parent: hum });
   expect(backLeaves(d.p, d.item(hum))).toBe(
-    `If you restore this, nobody can work on ${c} and 1 more, which are under it, until you plan this again or move them somewhere else.`,
+    `If you move this to New, nobody can work on ${c} and 1 more, which are under it, until you plan this again or move them somewhere else.`,
   );
 });
 
@@ -1620,8 +1620,8 @@ test("putting something back says what waits for it, before and after, and on th
   owner(d, hum, { outcome: "accept" }, -40);
   const record = d.issue("Record it", { dependencies: [hum] });
   const [h, r] = [hum, record].map((id) => nameOf(d.p, id));
-  const ahead = `If you restore this, nobody can work on ${r}, which waits for it, until you plan or merge this again, or take that link away.`;
-  const after = `You restored ${h}. It's waiting for you again. ${r} waits for ${h}. Nobody can work on it until you plan or merge ${h}, or take that link away.`;
+  const ahead = `If you move this to New, nobody can work on ${r}, which waits for it, until you plan or merge this again, or take that link away.`;
+  const after = `You moved ${h} back to New. It's waiting for you again. ${r} waits for ${h}. Nobody can work on it until you plan or merge ${h}, or take that link away.`;
   expect(waitsForWords(d.p, d.item(record))).toEqual([]);
   expect(backLeaves(d.p, d.item(hum))).toBe(ahead);
   expect((await page(d, hum)({ outcome: "back" })).text).toBe(after);
@@ -1632,7 +1632,9 @@ test("putting something back says what waits for it, before and after, and on th
   // Merged into work that can be done, it is held up by nothing until that is undone.
   owner(d, hum, { outcome: "merge", into: power });
   expect(waitsForWords(d.p, d.item(record))).toEqual([]);
-  expect(backLeaves(d.p, d.item(hum))).toBe(ahead);
+  expect(backLeaves(d.p, d.item(hum))).toBe(
+    ahead.replace("If you move this to New", "If you restore this"),
+  );
   expect((await page(d, hum)({ outcome: "back" })).text).toBe(after);
   // What was parked or dropped holds it up already.
   owner(d, hum, { outcome: "park" });
@@ -1711,7 +1713,7 @@ test("what an agent accepted tells in the fold what putting it back would leave 
     [
       "Hum",
       expect.stringContaining(
-        `If you restore this, nobody can work on ${nameOf(d.p, under)}, which is under it`,
+        `If you move this to New, nobody can work on ${nameOf(d.p, under)}, which is under it`,
       ),
     ],
     ["Pop", undefined],

@@ -57,6 +57,7 @@ import {
   nameOf,
   waitsForWords,
 } from "../../packages/core/triagePage";
+import { endsWork } from "../../packages/core/undoDesk";
 import { checkNext, type Told } from "../../packages/core/whatNext";
 import {
   blockedBy,
@@ -776,9 +777,11 @@ function Who({
   const who = hasNow(project, item);
   if (lease && claimed(item, now)) {
     const [words, name] = worksOn(who);
+    // It can be assigned to someone else than whoever works on it.
+    const other = item.assignee && item.assignee.name !== who?.name;
     return (
       <>
-        <span>Assignee</span>
+        <span>{other ? "Working on it" : "Assignee"}</span>
         <p className="fact-pair">
           <span>
             {/* The sentence above says that they work on it. */}
@@ -944,7 +947,7 @@ function WhoWorks({ project, item, now, send, stops }: IssueProps & { stops: boo
             </button>
             {!stops && (
               <button type="button" onClick={() => void send({ type: "release", id })}>
-                {yours ? "Stop work" : "Take over"}
+                {yours ? "Stop work" : endsWork(worker)}
               </button>
             )}
           </div>

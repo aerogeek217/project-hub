@@ -98,7 +98,7 @@ export const reworded = (was: Item | undefined, is: Item) =>
  */
 function deed(was: Item | undefined, is: Item, key: string) {
   if (aside(is) && !aside(was)) {
-    if (waitsInTriage(is)) return `restored ${key} to New`;
+    if (waitsInTriage(is)) return `moved ${key} back to New`;
     if (is.suggestion === "parked") return `kept ${key} for later`;
     return setAside(is) ? `marked ${key} as won't do` : `finished ${key}`;
   }

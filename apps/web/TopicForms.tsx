@@ -402,7 +402,7 @@ export function MakeForm({
         </label>
         {prefs.kinds.find((k) => k.id === kind)?.semantic === "Epic" && (
           <label>
-            When
+            Roadmap
             <select name="lane" defaultValue="Next">
               <Options rows={prefs.lanes} />
             </select>

@@ -544,7 +544,7 @@ test("an entry an agent settled while it was open says so, and can go back (B64)
   await expect(rows(page)).toHaveText([/It buzzes/]);
   await button(pane(page), "Restore").click();
   await expect(title(page)).toHaveText(/Hum at 50 Hz/);
-  await expect(pane(page)).toContainText("You restored this, so agents leave it to you.");
+  await expect(pane(page)).toContainText("You moved this back to New, so agents leave it to you.");
   // It is the owner's now.
   await expect(waits(page)).toHaveText("1 waiting for you");
   await expectNeedYou(page, 1);
@@ -565,9 +565,9 @@ test("an entry accepted while it was open says what putting it back leaves waiti
   await expect(pane(page)).toContainText("Coordinator added this to the plan.");
   await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText(
-    "If you restore this, nobody can work on SY-2, which waits for it, until you plan or merge this again, or take that link away.",
+    "If you move this to New, nobody can work on SY-2, which waits for it, until you plan or merge this again, or take that link away.",
   );
-  await button(pane(page), "Restore").click();
+  await button(pane(page), "Move to New").click();
   await expect(says(pane(page))).toHaveText(
     "Builder found this bug, and you decide whether agents fix it.",
   );
@@ -1344,7 +1344,9 @@ for (const width of [1280, 360])
     await fits(page, width);
     await shot(page, `decided-${width}`);
     await button(fold, "Restore: Hum at 50 Hz").click();
-    await expect(line(page)).toContainText("You restored SY-2. It's waiting for you again.");
+    await expect(line(page)).toContainText(
+      "You moved SY-2 back to New. It's waiting for you again.",
+    );
     // It stays open, and the entry is the owner's now.
     await expect(button(fold, "Restore: It buzzes")).toBeVisible();
     await expectNeedYou(page, 1);
@@ -1353,7 +1355,9 @@ for (const width of [1280, 360])
     expect(d.item(pop).suggestion).toBe("accepted");
 
     await button(fold, "Restore: It buzzes").click();
-    await expect(line(page)).toContainText("You restored SY-3. It's waiting for you again.");
+    await expect(line(page)).toContainText(
+      "You moved SY-3 back to New. It's waiting for you again.",
+    );
     await expect(fold).toHaveCount(0);
     await goTo(page, "Inbox");
     // Both were reported at the same time, so either can stand first.
@@ -1661,16 +1665,16 @@ test("work above and below says what is stuck, before and after it goes back (B6
   );
   // Agents is still as it was beside the panel.
   const leaves =
-    "If you restore this, nobody can work on SY-4, which is under it, until you plan this again or move SY-4 somewhere else.";
+    "If you move this to New, nobody can work on SY-4, which is under it, until you plan this again or move SY-4 somewhere else.";
   await expect(gone).toContainText(leaves);
   await button(gone, "Hum at 50 Hz").click();
   await fold(page, "About this issue");
   await expect(panel).toContainText(leaves);
   // So does what waits for it, before it goes back, after that, and on that work.
   await expect(panel).toContainText(
-    "If you restore this, nobody can work on SY-5, which waits for it, until you plan or merge this again, or take that link away.",
+    "If you move this to New, nobody can work on SY-5, which waits for it, until you plan or merge this again, or take that link away.",
   );
-  await button(panel, "Restore").click();
+  await button(panel, "Move to New").click();
   await expect(panel).toContainText(
     "SY-4 is under this. Nobody can work on it until you plan this or move it somewhere else.",
   );

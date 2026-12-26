@@ -807,7 +807,7 @@ test("work the owner takes from an agent is theirs to start, and nobody says the
   await issueRow(page, "Draw the needle").click();
   await fold(page, "Assignment");
   await expect(issue(page)).toContainText("Builder is working on this");
-  await button(issue(page), "Take over").click();
+  await button(issue(page), "Stop Builder's work").click();
   await expect(issue(page)).toContainText("For you, for 30 minutes");
   await button(issue(page), "Start work").click();
   await expect(issue(page)).toContainText("You're working on this until");
