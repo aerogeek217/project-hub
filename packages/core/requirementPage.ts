@@ -599,7 +599,7 @@ export function acceptedWords(
  */
 export const refusedWords = (why: string) =>
   why.startsWith("A capability ")
-    ? "That epic isn't at the top level of this project any more. Choose another one."
+    ? "That epic is no longer at the top level of this project. Choose another one."
     : why;
 
 export type CriterionDraft = {

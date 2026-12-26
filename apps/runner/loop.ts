@@ -858,7 +858,7 @@ export class Runner {
     const lists = await readLists(this.hub, settings, (rows) => usable(rows).length >= needed);
     this.tell("paused", lists.paused ? "Agents are paused in Hub. Nothing new starts." : undefined);
     if (lists.paused) return;
-    // A check that isn't in the list any more was settled by someone.
+    // A check that is no longer in the list was settled by someone.
     if (lists.checks.length < queueFull)
       for (const a of this.state.again) {
         if (a.role !== "reviewer" || a.owes || a.tell) continue;

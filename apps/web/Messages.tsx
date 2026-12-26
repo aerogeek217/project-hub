@@ -124,7 +124,7 @@ export function Messages(props: MessagesProps) {
     const back = page.chosen !== undefined;
     const others = back && page.chosen !== chosenIds;
     const left = others && row && choice.size && !row.projects.some((id) => choice.has(id));
-    // One on an issue that they have read by then isn't among these topics any more, unless they
+    // One on an issue that they have read by then is no longer among these topics, unless they
     // have a reply in it that wasn't sent.
     const over = back && row && !row.listed && !page.words && !typedText(replyIn(row.id));
     return left || over ? undefined : page.id;
@@ -220,7 +220,7 @@ export function Messages(props: MessagesProps) {
   });
   const byId = useMemo(() => new Map(topics.rows.map((row) => [row.id, row])), [topics.rows]);
   // Reading one is no news: it keeps its place for now, and nothing says that there are changes.
-  // Neither does it when one from an issue isn't listed any more after that.
+  // Neither does it when one from an issue is no longer listed after that.
   const stays = new Set(latest.ids);
   const still = value.ids.filter((id) => stays.has(id) || byId.get(id)?.listed !== false);
   const changes =

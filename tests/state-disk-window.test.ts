@@ -48,7 +48,7 @@ const titles = async () => (await window.load()).map(({ title }) => title);
 const add = (title: string) =>
   store.save({ version: 2, requestId: uuid(), expectedRevision: 0, fields: { title } }).id;
 
-test("a project that can't be read any more stays as it was, also after Check now", async () => {
+test("a project that can no longer be read stays as it was, also after Check now", async () => {
   store = await openCatalog(path);
   const id = add("Shed");
   add("Radio");

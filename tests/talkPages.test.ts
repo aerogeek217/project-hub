@@ -248,7 +248,7 @@ test("a yes isn't saved when a question was written on the issue in its five sec
   // It never helps where the messages can't be read, so there the owner can go on (ADR 0071).
   never = true;
   expect(await again()).toMatchObject({
-    text: "Your answer wasn't saved. Hub can't read the messages of “Demo”, so it can't tell whether somebody asked you something about DE-1 first.",
+    text: "Your answer wasn't saved. Hub can't read the messages of “Demo”, so it can't tell whether someone asked you something about DE-1 first.",
     ...{ retry: true, anyway: "Approve anyway" },
   });
   expect(sent).toEqual([]);

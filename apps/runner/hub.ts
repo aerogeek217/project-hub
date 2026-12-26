@@ -63,7 +63,7 @@ const count = z
   .array()
   .optional()
   .transform((v) => v?.length ?? 0);
-/** What an item waits for since somebody let go of it, and whether that is over (B182). */
+/** What an item waits for since someone let go of it, and whether that is over (B182). */
 const wakes = z
   .object({ from: z.string().optional(), until: z.string().optional(), over: some.optional() })
   .optional();
@@ -141,7 +141,7 @@ const look = z
   })
   .transform(({ holder, ...rest }) => ({
     ...rest,
-    /** Somebody has a live claim, and it isn't the caller. */
+    /** Someone has a live claim, and it isn't the caller. */
     taken: !!holder && !rest.mine,
     holderName: holder?.name ?? undefined,
     /** A question that nobody has answered holds it. */
@@ -170,7 +170,7 @@ const plain = z.object({
   revision: z.number().optional(),
 });
 
-/** How often a write is tried again when somebody else changed the project in between. */
+/** How often a write is tried again when someone else changed the project in between. */
 const attempts = 5;
 export type Written = {
   /** "gone" when there is nothing left to write to: no such item, or no claim to release. */

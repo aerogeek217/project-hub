@@ -28,7 +28,7 @@ export const groomWords = {
   triage:
     "This is still in triage, so it has no place in the backlog yet. inspect says what you can do about it.",
   beside:
-    "The item you named to place it by isn't in the backlog any more. Read next again and name another.",
+    "The item you named to place it by is no longer in the backlog. Read next again and name another.",
   lane: "Only an epic has a lane. Set the priority of this, or the lane of the epic it's in.",
   itself: "An item can't be placed before or after itself.",
   far: `Only the first ${orderMost} places of the backlog are kept in order. Move it further up, or set its priority.`,
@@ -90,7 +90,7 @@ export function orderWith(p: Project, shown: readonly string[], id: string, at: 
   const others = shown.filter((one) => one !== id);
   const placed = new Set(orderKept(p));
   const next = [...others.slice(0, at), id, ...others.slice(at)];
-  // Behind the last one somebody has placed, the ordinary rule goes on deciding.
+  // Behind the last one someone has placed, the ordinary rule goes on deciding.
   const last = next.reduce((far, one, i) => (i <= at || placed.has(one) ? i : far), 0);
   return next.slice(0, Math.min(last + 1, orderMost));
 }
@@ -189,7 +189,7 @@ function changeWords(field: GroomField, from: string, to: string) {
       if (!to) return `removed it from ${from}`;
       return from ? `moved it from ${from} to ${to}` : `moved it to ${to}`;
     case "dependencies":
-      if (!to) return `marked it as not blocked by ${from} any more`;
+      if (!to) return `marked it as no longer blocked by ${from}`;
       return `marked it as blocked by ${to}${from ? ` instead of ${from}` : ""}`;
     case "reviewer":
       if (!to) return `removed ${from} as its reviewer`;
@@ -288,7 +288,7 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
     for (const field of groomFields) {
       const [from, to] = [groomValue(was, field), groomValue(is, field)];
       if (sameValue(from, to)) continue;
-      // The lane that an issue had once says nothing any more.
+      // The lane that an issue had once says nothing now.
       if (field === "lane" && item.kind !== "Epic") continue;
       // Only while it is as the agent left it, and nothing it would name again is gone.
       const named = field === "parent" || field === "dependencies" ? [from ?? []].flat() : [];

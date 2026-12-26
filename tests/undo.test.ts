@@ -94,7 +94,7 @@ test("what an agent decided isn't the owner's to undo, and nor is who works on s
   expect(undoable(b.state.p, 9999)).toEqual({ why: undoWords.none });
 });
 
-test("it can't once somebody has built on it, and the words say who did what", () => {
+test("it can't once someone has built on it, and the words say who did what", () => {
   const cases: [string, (b: Bench, id: string) => unknown, string][] = [
     ["claim", (b, id) => claims(b, id), "Builder has already started on this."],
     [
@@ -159,7 +159,7 @@ test("work that only the answer let begin ends it, and other work doesn't", () =
   );
 });
 
-test("follow-ups and a bug are put away, and one that somebody took up keeps the answer", () => {
+test("follow-ups and a bug are put away, and one that someone took up keeps the answer", () => {
   const b = bench();
   const { id, request } = finished(b);
   const [more, bug] = [uuid(), uuid()];

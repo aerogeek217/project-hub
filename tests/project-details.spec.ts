@@ -37,7 +37,7 @@ const spot = async (one: Locator) => {
   const box = await one.boundingBox();
   return [Math.round(box?.x ?? -1), Math.round(box?.y ?? -1)];
 };
-/** Somebody writes a field of the project, as another window of the owner's would. */
+/** Someone writes a field of the project, as another window of the owner's would. */
 function changes(d: IdeaDesk, fields: object) {
   const { id, revision, history: _h, locations: _l, ...had } = d.p;
   const command = { version: 2, requestId: crypto.randomUUID(), id, expectedRevision: revision };
@@ -185,7 +185,7 @@ test("the status is set right in Details, and Undo puts it back (B134)", async (
   changes(d, { status: "Paused" });
   await button(bar, "Undo").click();
   await expect(bar).toContainText(
-    "Somebody else has set “Synth” to Paused by now, so Hub left that.",
+    "Someone else has set “Synth” to Paused by now, so Hub left that.",
   );
   await expect(status).toHaveValue("Paused");
 });

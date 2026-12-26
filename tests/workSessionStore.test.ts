@@ -194,7 +194,7 @@ test("of two starts one wins, and the other says why (PH-2)", async () => {
     why: expect.stringContaining("has a work session already"),
   });
   expect(projectSessions(get(p)).size).toBe(1);
-  // The next one starts only when somebody starts it.
+  // The next one starts only when someone starts it.
   at(240);
   expect(get(p).revision).toBe(revision + 1);
   const second = crypto.randomUUID();

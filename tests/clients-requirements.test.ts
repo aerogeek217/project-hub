@@ -685,7 +685,7 @@ test("work that comes back from a failed check says which criteria weren't met, 
     expect(full).toMatchObject({ lastCheck: { met: false, unmet: [2, 3], note } });
     // The owner's note goes to whoever may read the text, and only them.
     expect(JSON.stringify(c.send("requirements", {}, reader))).not.toContain("It clicks");
-    // What the owner has taken out isn't asked for any more, and the rest still is. They say it
+    // What the owner has taken out is no longer asked for, and the rest still is. They say it
     // is the same requirement, so the check stands.
 
     c.change(need, { criteria: [{ n: 1 }, { n: 3 }] }, { same: true });

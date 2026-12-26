@@ -215,7 +215,7 @@ const how = "Each message stands in a quote, below who wrote it.";
 const breaks = ["\r\n", "\n", "\v", "\f", "\r", "\u001c", "\u001d", "\u001e", "\u0085"];
 const ends = /(\r\n|\u2028|\u2029|(?!\t)\p{Cc})/u;
 /**
- * A copy as somebody reads it who only knows that a line with a mark is quoted: what stands
+ * A copy as someone reads it who only knows that a line with a mark is quoted: what stands
  * outside a quote, a line each, and what each quote says without its marks.
  */
 function read(text: string) {
@@ -534,7 +534,7 @@ test("an issue of the owner's that was always in Later with nothing on it is an 
   l.move(area, { parent: top });
   l.act(issue("Tune it", { parent: area, lane: "Now", priority: "High" }));
   expect(l.plain()).toEqual([l.id, second]);
-  // Nor what somebody writes of the area in passing, by its key or its ID.
+  // Nor what someone writes of the area in passing, by its key or its ID.
   const about = `The rest of ${itemKeys(l.state.p).get(area)} (${top}) is as it was`;
   const other = l.act(issue("Quiet the case"));
   l.act({ type: "comment", id: other, note: about }, asBuilder);
@@ -690,9 +690,9 @@ const planned: Record<string, (l: Later) => void> = {
     l.act({ type: "release", id: l.id });
     l.move(l.id, { stage: "To do", worker: null });
   },
-  "somebody holds it": (l) =>
+  "someone holds it": (l) =>
     put(l, l.id, { lease: { client: "g/build", until: now.toISOString() } }),
-  "somebody held it": (l) => {
+  "someone held it": (l) => {
     put(l, l.id, { lease: { client: "g/build", until: now.toISOString() } });
     put(l, l.id, { lease: null });
   },
@@ -701,7 +701,7 @@ const planned: Record<string, (l: Later) => void> = {
   "it was accepted from triage": (l) => put(l, l.id, { suggestion: "accepted" }),
   "it is parked": (l) => put(l, l.id, { suggestion: "parked" }),
   "it was put away": (l) => l.act({ type: "dismiss", id: l.id }),
-  "it is a bug somebody reported": (l) => put(l, l.id, { origin: "report" }),
+  "it is a bug someone reported": (l) => put(l, l.id, { origin: "report" }),
   "it has a milestone": (l) => {
     const milestone = l.act({
       type: "create",
@@ -715,8 +715,8 @@ const planned: Record<string, (l: Later) => void> = {
     l.move(l.id, { due: tomorrow });
     l.move(l.id, { due: null });
   },
-  "it is somebody's": (l) => l.move(l.id, { assignee: builder }),
-  "it was somebody's": (l) => {
+  "it is someone's": (l) => l.move(l.id, { assignee: builder }),
+  "it was someone's": (l) => {
     l.move(l.id, { assignee: builder });
     l.move(l.id, { assignee: null });
   },
@@ -736,7 +736,7 @@ const planned: Record<string, (l: Later) => void> = {
     l.act({ type: "hold", id: l.id, reason: "No parts" });
     l.act({ type: "unhold", id: l.id });
   },
-  "it is given to somebody in a session": (l) => put(l, l.id, { assignment: { session: uuid() } }),
+  "it is given to someone in a session": (l) => put(l, l.id, { assignment: { session: uuid() } }),
   "it has something delivered": (l) => put(l, l.id, { candidate: "a".repeat(40) }),
   "a check is open": (l) => put(l, l.id, { check: { id: uuid() } }),
   "a question holds it": (l) => put(l, l.id, { heldFor: uuid() }),
@@ -750,7 +750,7 @@ const planned: Record<string, (l: Later) => void> = {
   },
   "it is in the owner's documents": (l) => put(l, l.id, { ref: "SYN-7" }),
   "it has a field that comes later": (l) => put(l, l.id, { estimate: 3 }),
-  "somebody asks something about it": (l) => {
+  "someone asks something about it": (l) => {
     asked(l, question);
     expect(openOn(l.state.p, l.id)).toHaveLength(1);
   },
@@ -785,7 +785,7 @@ const planned: Record<string, (l: Later) => void> = {
     const from = { type: "item", id: l.id } as const;
     l.act({ type: "requirement", fields: { title: "Two voices" }, from } as WorkInput);
   },
-  "it comes next in somebody's session": (l) => {
+  "it comes next in someone's session": (l) => {
     const id = l.act(issue("Tune it"));
     put(l, id, { assignment: { session: uuid(), followUp: l.id } });
   },
@@ -820,13 +820,13 @@ const planned: Record<string, (l: Later) => void> = {
   },
   "its area was claimed and nothing else changed": (l) => put(l, l.area(), {}, "claim"),
   "its area is under way, with a priority": (l) => l.area({ stage: "Doing", priority: "High" }),
-  "its area is somebody's": (l) => l.area({ assignee: builder }),
+  "its area is someone's": (l) => l.area({ assignee: builder }),
   "its area belongs to a milestone": (l) => {
     const fields = { kind: "Milestone", title: "First batch" };
     l.area({ milestone: l.act({ type: "create", fields } as WorkInput) });
   },
   "its area is on hold": (l) => l.act({ type: "hold", id: l.area(), reason: "After the show" }),
-  "somebody commented on its area": (l) =>
+  "someone commented on its area": (l) =>
     l.act({ type: "comment", id: l.area(), note: "For release 2" }),
   "other work waits for its area": (l) => l.act(issue("Ship it", { dependencies: [l.area()] })),
   "its area has a level of its own": (l) =>
@@ -1393,7 +1393,7 @@ test("every plan for a part ends, however many there are, and a new one can be s
   expect(b.request(plan).resolution).toMatchObject({ outcome: "ended" });
 });
 
-test("a plan for a part stays while somebody can still work there", () => {
+test("a plan for a part stays while someone can still work there", () => {
   const b = at("hands-on");
   const id = b.act(issue("Quiet the case"));
   const part = b.act(step("Cut the foam", id));

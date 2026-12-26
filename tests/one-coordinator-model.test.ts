@@ -12,7 +12,7 @@ import { type As, bench, now, owner } from "./fixtures/requirements";
  * Random writes by agents and the owner, from fixed seeds, on synthetic projects in memory (B138,
  * W25). The owner chooses who coordinates for all projects, for the project and for a session's
  * package, changes it on the way, and time goes by, now and then backwards. Whatever comes in
- * whatever order, where they chose somebody no other agent closes their work, what that agent did
+ * whatever order, where they chose someone no other agent closes their work, what that agent did
  * itself it doesn't close either, and no agent's write changes who may close anything. Nor is any
  * finished work lost: an agent Hub hears from has it in its queue, or it is the owner's. Who that
  * is is worked out here from the writes as they are sent, and shares no code with the rules: Hub has
@@ -231,7 +231,7 @@ function run(seed: number) {
   latest = +now;
 
   for (let n = 0; n < steps; n++) {
-    // Time goes by, and sometimes somebody sets the clock back.
+    // Time goes by, and sometimes someone sets the clock back.
     if (roll.chance(0.3)) b.state.now = new Date(+b.state.now + roll.pick([5, 20, 90]) * minute);
     if (roll.chance(0.03)) b.state.now = new Date(+b.state.now - 60 * minute);
     if (roll.chance(0.1)) {
@@ -493,7 +493,7 @@ function run(seed: number) {
       const whole = item.kind === "Epic" && inside(item.id, items()).length > 0;
       const free = item.stage === "Review" && !item.hold;
       const leased = !!item.lease && Date.parse(item.lease.until) > now;
-      // Somebody moved it to Review for an agent, and nobody asked that one for a check. What was
+      // Someone moved it to Review for an agent, and nobody asked that one for a check. What was
       // put away from triage nobody has to go on with.
       const put = item.suggestion && item.suggestion !== "accepted";
       const byHand =
@@ -678,7 +678,7 @@ function run(seed: number) {
       ...(roll.chance(0.06) ? { concerns: ["security"] } : {}),
     };
     const say = (action: object, as = by) => ({ action: action as WorkInput, by: as });
-    // Nor to work that somebody moves to Review for an agent that isn't told.
+    // Nor to work that someone moves to Review for an agent that isn't told.
     if (item.stage !== "Done" && item.reviewer?.kind === "Agent" && roll.chance(0.2))
       return say(edit({ stage: "Review" }));
     const act = (action: object) => ({ type: "session", action });

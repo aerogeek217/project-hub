@@ -173,7 +173,7 @@ export function workflowStore({
     /** What the sessions of an access were told of answers that the owner took back. */
     saidBack: (id: string): readonly SaidBack[] =>
       Object.hasOwn(said, id) ? (said[id] ?? []) : [],
-    /** Written down only for an access that outlasts Hub, and only when somebody was told. */
+    /** Written down only for an access that outlasts Hub, and only when someone was told. */
     keepSaidBack(id: string, all: readonly SaidBack[], lasts: boolean) {
       said = { ...said, [id]: saidLately(all, now()) };
       if (!lasts) return;

@@ -32,7 +32,7 @@ export const Note = ({
 }: {
   text: string;
   wait?: boolean | undefined;
-  /** Only somebody to go on with it is missing, so it stands out (B182). */
+  /** Only someone to go on with it is missing, so it stands out (B182). */
   ready?: boolean | undefined;
 }) => (
   <small data-tone={wait ? "wait" : undefined} data-ready={ready || undefined} title={text}>

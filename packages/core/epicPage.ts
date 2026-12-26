@@ -238,7 +238,7 @@ const movedWords = ({ Done }: Names): Record<EpicPart, string> => ({
   needs: "Waiting for you now",
   doing: "In progress now",
   next: "Up next now",
-  later: "Not planned any more",
+  later: "No longer planned",
   done: `${Done} now`,
 });
 /** Everything where it stood while the owner reads, and each row as it is now (B141). */
@@ -260,7 +260,7 @@ export function epicNow(had: EpicView, now: EpicView, p: Project, names = hubNam
         const { waits: _waits, says: _says, unplanned: _un, placed: _placed, ...rest } = was;
         const there = rows.get(was.item.id);
         if (!there) return { ...rest, project: p, steps: [], gone: true };
-        return { ...rest, ...there, steps: [], moved: there.away ?? "Not in this epic any more" };
+        return { ...rest, ...there, steps: [], moved: there.away ?? "No longer in this epic" };
       }),
     })),
   };

@@ -18,7 +18,7 @@ import { workspace } from "./work";
 
 /**
  * What an item can have on it and still be a plain idea. A field that isn't here, also one that
- * comes later, says that somebody means to do it.
+ * comes later, says that someone means to do it.
  */
 const harmless = new Set<string>([
   ...(["id", "revision", "creator", "origin"] as const),
@@ -104,7 +104,7 @@ export function plainLater(
     if (!w) continue;
     // Whatever names it needs it for something: the owner's order, work that waits for it or went
     // into it, the check that asked for it, a requirement made from it, an area's level or areas,
-    // or somebody who writes that it comes next.
+    // or someone who writes that it comes next.
     for (const text of named(w)) read(text, "item" in w ? w.item.id : undefined);
     if (!("item" in w)) continue;
     const { id, kind, lane, parent, origin } = w.item;

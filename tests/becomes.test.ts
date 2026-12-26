@@ -174,7 +174,7 @@ test("the link to a requirement goes back in the same write, or nothing does (H3
   expect(stand(d.item(id))).toEqual(stand(had));
 });
 
-test("Undo that somebody's work stops leaves all of it as it was (B132, B166)", async () => {
+test("Undo that someone's work stops leaves all of it as it was (B132, B166)", async () => {
   const d = new IdeaDesk(now);
   const sound = d.issue("Sound", { kind: "Epic" });
   const tune = d.need("Stay in tune", { capability: sound });
@@ -223,7 +223,7 @@ test("an issue in no epic is under nothing, wherever the idea was, and Undo puts
   for (const [title, parent] of [
     ["In an epic", sound],
     ["Under an issue", filter],
-    // Accepted there it would be stuck, and here it isn't there any more.
+    // Accepted there it would be stuck, and here it is no longer there.
     ["Under an idea", mine(d, "Another voice")],
   ] as const) {
     for (const make of [
@@ -356,7 +356,7 @@ test("a link that can't be saved is told, and the issue stays (B132)", async () 
   expect(d.item(id)).toMatchObject({ parent: sound });
 });
 
-test("Undo takes back one answer and no later one, and nothing somebody has begun (B132)", async () => {
+test("Undo takes back one answer and no later one, and nothing someone has begun (B132)", async () => {
   const d = new IdeaDesk(now);
   const id = mine(d, "Glow in the dark");
   const sends = writer(d);
@@ -424,7 +424,7 @@ test("an epic moves to another lane and back, and keeps all else (B132)", async 
   expect(await moveTo(sends, d.p, id, "Next", lane, { from: "Now" })).toMatchObject({
     text: "Undone. SY-1 is back under Next.",
   });
-  // Undo of a move says so when somebody moved it since.
+  // Undo of a move says so when someone moved it since.
   d.change(id, { lane: "Later" }, 5);
   expect(await moveTo(sends, d.p, id, "Now", lane, { from: "Next" })).toMatchObject({
     ok: false,

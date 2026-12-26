@@ -419,8 +419,8 @@ export function TopicPane({
     void act(
       { type: "unshare", share: share.id },
       share.name
-        ? `${readerWords(share, title)} can't read this any more.`
-        : `Agents in ${readerWords(share, title)} can't read this any more.`,
+        ? `${readerWords(share, title)} can no longer read this.`
+        : `Agents in ${readerWords(share, title)} can no longer read this.`,
     );
   const muted = talk.muted.has(d.id);
   const mute = async () => {

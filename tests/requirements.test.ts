@@ -786,7 +786,7 @@ test("an agent adds a link but can't remove one (B62)", () => {
   const [id, other] = [b.need("Stay in tune"), b.need("Quiet when idle")];
   const work = b.act(issue("Trim the oscillator"));
   b.act({ type: "claim", id: work, worker: builder }, asBuilder);
-  // Somebody else's claim doesn't stop a link, as it would an edit.
+  // Someone else's claim doesn't stop a link, as it would an edit.
   b.cite(work, [id], asCoordinator);
   expect(b.item(work)).toMatchObject({ cites: [id], stage: "Doing", lease: { client: "g/build" } });
   expect(b.state.p.history.at(-1)).toMatchObject({ actor: "Agent", agent: "Coordinator" });
@@ -1447,7 +1447,7 @@ test("an accept that would change nothing is refused, and the text can be kept (
   const before = b.state.p;
   const nothing = {
     reason: "invalid",
-    why: "Approving this changes nothing about PS-R1 any more. Keep the current text instead.",
+    why: "Approving this changes nothing about PS-R1 now. Keep the current text instead.",
   };
   expect(refusal(() => b.settle(id, "accept"))).toEqual(nothing);
   expect(refusal(() => b.settle(id, "accept", { fields: { title: "Stay in tune" } }))).toEqual(

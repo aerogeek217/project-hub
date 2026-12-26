@@ -111,7 +111,7 @@ test("what let something else begin says what that is, with a way to take it bac
   const had = d.p.revision;
   expect(await takeWork(sends, d.p, next, state.now)).toMatchObject({
     ok: true,
-    text: "Nobody is working on SY-2 any more.",
+    text: "Nobody is working on SY-2 now.",
   });
   expect(d.p.revision).toBe(had);
 });

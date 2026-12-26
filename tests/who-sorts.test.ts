@@ -228,7 +228,7 @@ test("without another session the author's advice doesn't take an entry from who
   expect((await h.row(id, "two"))?.triage).toMatchObject({
     says: `${triageSays.reportYours} ${triageSays.pass}`,
   });
-  // Once somebody has said what it would do, later words of the author bring it back to nobody.
+  // Once someone has said what it would do, later words of the author bring it back to nobody.
   await h.write("triage", { id, outcome: "park", note: "Can wait" }, "two");
   await h.write("triage", { id, outcome: "accept", note: "It can't" }, "one");
   for (const session of ["one", "two", "three"]) expect(await h.row(id, session)).toBeUndefined();

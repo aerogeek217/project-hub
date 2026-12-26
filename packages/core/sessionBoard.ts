@@ -230,7 +230,7 @@ export function startWords(
   const { items } = workspace(p);
   const names = (ids: string[]) => listed(ids.map(key));
   if (item.lease && Date.parse(item.lease.until) > now.getTime())
-    return `${item.worker?.name ?? "Somebody"} is working on this`;
+    return `${item.worker?.name ?? "Someone"} is working on this`;
   if (item.hold) return `${holdWords}: ${item.hold}`;
   const unmet = blockedBy(item, items);
   if (unmet.length) return `Blocked by ${names(unmet)}`;
@@ -250,7 +250,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
   const { item, clock, group } = row;
   const { time, at: on, key } = names;
   const last = row.holds.at(-1);
-  const who = last?.worker?.name ?? "Somebody";
+  const who = last?.worker?.name ?? "Someone";
   const out: BoardLine[] = [];
   /** When it was last delivered, or last left Review for corrections. */
   const changed = (to: "Review" | "Doing") =>

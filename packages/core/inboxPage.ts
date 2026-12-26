@@ -130,9 +130,9 @@ export type InboxRow = {
   who: string | null;
   /** When it started waiting, in milliseconds, where that is known. */
   since: number | null;
-  /** Work or an agent can't go on until somebody answers, as far as Hub can tell. */
+  /** Work or an agent can't go on until someone answers, as far as Hub can tell. */
   stops: boolean;
-  /** The IDs of the issues that can't start before somebody has answered, where those are what stops. */
+  /** The IDs of the issues that can't start before someone has answered, where those are what stops. */
   holds?: string[];
   /** When an approval runs out by itself. */
   expires?: number;
@@ -421,7 +421,7 @@ const waits = {
     }),
   // An agent was to check it, and it is the owner's by now.
   owners: (read) => read.owners.map(({ waits, ...r }) => agentsRow(read, r, { waits })),
-  // A file somebody left. Hub doesn't know who, nor whether they wait.
+  // A file someone left. Hub doesn't know who, nor whether they wait.
   // Its project can be out of Hub before Hub is asked for the notes again (B145).
   note: ({ drops, byId }) =>
     drops.flatMap((note) => {
@@ -496,7 +496,7 @@ export function inThese(one: InboxRow, chosen: ReadonlySet<string>): InboxRow[] 
   return ideas.length ? [{ ...one, ...ideasRow(ideas) }] : [];
 }
 
-/** What nothing counts today: it waits for somebody else or for nobody, and the owner can answer it. */
+/** What nothing counts today: it waits for someone else or for nobody, and the owner can answer it. */
 const looks = {
   // Those nobody has come for say so.
   agents: (read) => {

@@ -55,7 +55,7 @@ test("two titles match by two shared words that are half of the shorter one's", 
     }
 });
 
-test("the best match comes first, then what somebody means to do, and no more than asked for", () => {
+test("the best match comes first, then what someone means to do, and no more than asked for", () => {
   const b = bench();
   const same = "Crash when the cable is pulled";
   const dropped = report(b, same);

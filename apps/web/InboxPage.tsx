@@ -175,11 +175,11 @@ const said = {
   approved: "You allowed it. The agent goes ahead now.",
   cancelled: "You didn't confirm it, so nothing happened. The request is still waiting for you.",
   denied: "You said no, and the agent knows.",
-  gone: "This request isn't waiting for you any more.",
+  gone: "This request is no longer waiting for you.",
 } as const;
 const noted = {
   dismissed: "You dismissed the note. Its file is in the folder “done” now.",
-  gone: "Somebody changed or moved this note just now. Hub looks at it again in a moment.",
+  gone: "Someone changed or moved this note just now. Hub looks at it again in a moment.",
   failed: "Hub couldn't save this note. It's still here, so try again.",
 } as const;
 /** It is read again before this is said, so there is nothing to reload. */
@@ -1621,7 +1621,7 @@ function Pane({
   stops: { text: string; wait: boolean } | undefined;
   /** The issues that wait for it, in place of the words that some do. */
   holds: ReactNode;
-  /** Why its buttons do nothing any more. */
+  /** Why its buttons do nothing now. */
   stop: Stop | undefined;
   /** Its content is there, so its title can take the focus. */
   drawn: () => void;
@@ -1804,12 +1804,12 @@ const byAgents = ({ resolution }: Request) => !!resolution?.by.agent || !resolut
 /** What became of something with no record of its own. */
 const goneWords = (row: InboxRow | undefined) =>
   row?.opens.pane === "approve"
-    ? "This request isn't waiting any more. Its time ran out, or you answered it somewhere else."
+    ? "This request is no longer waiting. Its time ran out, or you answered it somewhere else."
     : row?.opens.pane === "session"
-      ? "The session continues, so it isn't waiting for you any more."
+      ? "The session continues, so it is no longer waiting for you."
       : row?.opens.pane === "ideas"
         ? "You've been through all of these."
-        : "This isn't waiting for you any more.";
+        : "This is no longer waiting for you.";
 /** What became of the row that was open, rather than another in its place. */
 function Gone({
   here,

@@ -1,6 +1,6 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useReducer, useRef } from "react";
 
-/** The owner isn't reading any more once they have touched nothing for this long. */
+/** The owner is no longer reading once they have touched nothing for this long. */
 export const quietMs = 60_000;
 /** All that says they are there. A drag has events of its own. */
 const inputs = [

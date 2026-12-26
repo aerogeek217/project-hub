@@ -247,7 +247,7 @@ test("the owner moves a topic to the issue it names, and back (B150)", async ({ 
   await expect(form.locator("option:checked")).toHaveText("RA-2 Rear cover");
   await form.getByRole("button", { name: "Move", exact: true }).click();
   await expect(topic(page)).toContainText("You moved this to RA-2 Rear cover");
-  // It's on the issue with its title, its writer and its number, and not among the others any more.
+  // It's on the issue with its title, its writer and its number, and no longer among the others.
   await topic(page).getByRole("button", { name: "Open RA-2" }).click();
   await expect(thread(page, "brass hinge")).toContainText("Hinges");
   await expect(thread(page, "brass hinge")).toContainText("Nav");

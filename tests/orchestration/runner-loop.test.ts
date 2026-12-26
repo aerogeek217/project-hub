@@ -53,7 +53,7 @@ trial(
     const held = w.add({ worker: undefined });
     await w.claims("11111111-1111-4111-8111-111111111111", held, "Checker");
     const person = w.add({ assignee: sam });
-    const agent = w.add({ assignee: { kind: "Agent", name: "Somebody else" } });
+    const agent = w.add({ assignee: { kind: "Agent", name: "Someone else" } });
     const onHold = w.add();
     w.work(w.id, { type: "hold", id: onHold, reason: evil.split("\n")[0] } as never);
     const elsewhere = w.add({}, w.other);
@@ -293,7 +293,7 @@ trial(
     await runner.pass();
     expect(runner.running).toBe(0);
     w.work(w.id, { type: "unhold", id: held } as never);
-    w.work(w.id, dispatchAction({ ...(w.item(held) as Item) }, "Somebody else"));
+    w.work(w.id, dispatchAction({ ...(w.item(held) as Item) }, "Someone else"));
     await runner.pass();
     expect(runner.running).toBe(0);
     expect(runner.state.again).toEqual([]);

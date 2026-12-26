@@ -26,7 +26,7 @@ test("the next thing that ends is the work session or a claim, whichever comes f
   expect(nextMoment([d.p], at(60))).toBeUndefined();
 });
 
-test("whom finished work waits for is worked out again once something ends or somebody goes silent", () => {
+test("whom finished work waits for is worked out again once something ends or someone goes silent", () => {
   const { d, redesign, ids } = desk();
   d.leave([redesign], -60, 120);
   const [sent = ""] = ids;

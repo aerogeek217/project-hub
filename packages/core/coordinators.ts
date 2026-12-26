@@ -87,7 +87,7 @@ export function passesOn(p: Project, item: Item, who: Who, there: There | undefi
 /**
  * Whether the check an agent's review asks for waits for any coordinator, and not for the
  * owner. That is so in Delegated, and at Checkpoints where they chose who coordinates (B155), for
- * the owner's issues and subtasks, when somebody could settle it: an agent with full access is
+ * the owner's issues and subtasks, when someone could settle it: an agent with full access is
  * connected, and once this review is in it isn't only the owner who closes the work. Nor when the
  * owner still owes an answer on it: what is with them stays with them. Where they chose one agent (B138), it is that one that has to be
  * there, and what it did itself is the owner's, never another agent's. What was with the owner only
@@ -161,7 +161,7 @@ const eachOf = (
   );
 /**
  * Whether an agent settles a Review in the place of the one it names, where the owner chose no one
- * to close the work (B89): that one has no access any more or Hub hasn't heard from it for hours,
+ * to close the work (B89): that one no longer has access or Hub hasn't heard from it for hours,
  * and in Delegated this one may close the work and didn't ask for the Review itself. Nobody does
  * while it isn't known who is there. `item` is the work, and `who` the agent as `whoAt` has it.
  */
@@ -250,7 +250,7 @@ export const leadSays = {
   /** For whoever may close it while Hub doesn't hear from those that were asked first (B89). */
   instead: (names: string[], there?: There) =>
     `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to review this, but ${awaySays(names, there)}.`,
-  /** The same where one has worked on it since, and so can't check it any more. */
+  /** The same where one has worked on it since, and so can no longer check it. */
   worked: (names: string[]) =>
     `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to review this, but worked on it since.`,
   /**
@@ -415,7 +415,7 @@ export function waitsFor(
           ? "close"
           : "small";
     const row = { at: r.at, request: r.id, by, ...(own ? { own: true as const } : {}) };
-    // One that did some of it itself since can't settle its review any more.
+    // One that did some of it itself since can no longer settle its review.
     const worked = lead ? names.filter((name) => ledItself(p, item, name)) : [];
     const able = names.filter((name) => !worked.includes(name));
     const first = instead ? [] : able.filter((name) => !known || heard(known, name));
@@ -613,11 +613,11 @@ export const helperWords = {
     "Hub takes your word for who did the work only where agents review each other's, on the owner's issues and subtasks. Leave doneBy out.",
   known: "Hub already has who did this, and it wasn't you. Leave doneBy out.",
   others:
-    "doneBy is for what your own session sent. You worked on this and somebody else sent it, so leave it to another agent or to the owner.",
+    "doneBy is for what your own session sent. You worked on this and someone else sent it, so leave it to another agent or to the owner.",
   self: "doneBy names the helper that did this, not you. What you did yourself, another agent or the owner closes.",
   /** The last two where the owner chose who closes work, for that agent (B138). */
   othersLead:
-    "doneBy is for what your own session sent. You worked on this and somebody else sent it, so leave it to the owner.",
+    "doneBy is for what your own session sent. You worked on this and someone else sent it, so leave it to the owner.",
   selfLead:
     "doneBy names the helper that did this, not you. What you did yourself, only the owner closes.",
   taken:

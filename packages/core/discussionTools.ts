@@ -272,7 +272,7 @@ const around = 300;
 /** Why it was reopened, which nothing else in the row says. */
 const reasonText = 1500;
 /**
- * Whose words the title is, where somebody else wrote what the row is about: an agent's line above
+ * Whose words the title is, where someone else wrote what the row is about: an agent's line above
  * the owner's "Thanks." must not read like the owner's (B150). A neutral title is nobody's.
  */
 function titleBy(
@@ -466,7 +466,7 @@ export function saidRow(
       : {}),
   };
 }
-/** That a topic the session was told of isn't about its issue any more, or is again (B150). */
+/** That a topic the session was told of is no longer about its issue, or is again (B150). */
 export function movedRow(
   t: Thread,
   move: Pick<Notice, "by" | "at">,
@@ -476,7 +476,7 @@ export function movedRow(
 ): object {
   const { d } = t;
   const by = briefly(place);
-  const says = o.to === o.from ? `is about ${o.from} again` : `isn't about ${o.from} any more`;
+  const says = o.to === o.from ? `is about ${o.from} again` : `is no longer about ${o.from}`;
   return {
     discussion: d.id,
     kind: "moved" as const,

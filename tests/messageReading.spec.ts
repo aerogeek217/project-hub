@@ -145,7 +145,7 @@ test("scrolling to the bottom clears the dot, and Hub remembers it (B148)", asyn
   await bus.click();
   await expect(said(page, 1)).toBeInViewport();
   await through(page);
-  // On to another at once, as somebody does who is through with it.
+  // On to another at once, as someone does who is through with it.
   await topicRow(page, /Which map/).click();
   await expect(bus).not.toContainText("new between agents", soon);
   expect(read(hub)).toBeGreaterThanOrEqual(31);

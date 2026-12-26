@@ -187,7 +187,7 @@ export const byStuck = (a: Placed, b: Placed) =>
   a.id.localeCompare(b.id);
 /** Some work, without the project, which is a new object each time it is loaded. */
 type Work = { item: Item; key?: string };
-/** Who somebody is among the agents: a name and, when Hub knows it, a session. */
+/** Who someone is among the agents: a name and, when Hub knows it, a session. */
 type Who = { name: string; session?: string | undefined };
 /** What a project says of its agents, whatever the time and whoever is connected. */
 type Read = {
@@ -206,7 +206,7 @@ type Read = {
       "began" | "until" | "heard",
       number
     >)[];
-  /** What was sent back to somebody, and what waits for whom it is assigned to. */
+  /** What was sent back to someone, and what waits for whom it is assigned to. */
   sent: (Who & { work: Work })[];
   given: { name: string; work: Work; id: string; until: number }[];
   /** Open questions to the owner, and whether the work stands still until they answer. */
@@ -352,11 +352,11 @@ function gaveIt(p: Project, item: Item, name: string) {
 /** How many agents another one hears of at most. */
 const crewMost = 50;
 
-/** Whether what a silent run was for is over, on hold or somebody else's, so nobody waits for it. */
+/** Whether what a silent run was for is over, on hold or someone else's, so nobody waits for it. */
 function runOver(r: Run, on: Item | undefined) {
   if (!on) return false;
   if (on.stage === "Done" || setAside(on) || on.hold) return true;
-  // A check is always of somebody else's work. That work is back with them once it is in Doing.
+  // A check is always of someone else's work. That work is back with them once it is in Doing.
   if (r.role === "reviewer") return on.stage === "Doing";
   const has = on.worker ?? on.assignee;
   return r.role === "worker" && !!has && !(has.kind === "Agent" && has.name === r.by);

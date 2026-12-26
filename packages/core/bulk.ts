@@ -102,7 +102,7 @@ export function summarize(outcomes: Outcome[]) {
     `Saved ${count("saved")} of ${outcomes.length}.`,
     count("unchanged") && `${count("unchanged")} had this already.`,
     count("limit") && `${count("limit")} can't have more than 32.`,
-    count("conflict") && `Somebody changed ${count("conflict")} in the meantime.`,
+    count("conflict") && `Someone changed ${count("conflict")} in the meantime.`,
     count("failed") && `Hub couldn't save ${count("failed")}.`,
   ];
   return parts.filter(Boolean).join(" ");

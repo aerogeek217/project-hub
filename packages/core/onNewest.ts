@@ -359,7 +359,7 @@ function lastWriter(p: Project, id: string | undefined) {
   const document = (e: Project["history"][number]) =>
     e.work?.type === "document" && e.work.document.id === id;
   const last = lastOn(p, id, () => true) ?? [...p.history].reverse().find(document);
-  return last ? whoDid(last) : "Somebody";
+  return last ? whoDid(last) : "Someone";
 }
 export type Wrote =
   | { ok: true; project: Project; requestId: string }

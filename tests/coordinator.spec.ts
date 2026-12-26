@@ -195,7 +195,7 @@ test("a few issues are picked by number or name, and the start says what it chan
   await find(page).fill("sy-10");
   await found(page).first().click();
   await expect(find(page)).toBeFocused();
-  // An epic would take their place, so it isn't offered any more.
+  // An epic would take their place, so it is no longer offered.
   await find(page).fill("e");
   await expect(found(page).first()).not.toContainText("Epic");
   await find(page).press("Escape");

@@ -91,7 +91,7 @@ const row = (d: IdeaDesk, id: string) => {
   if (!found) throw Error("No such issue");
   return found;
 };
-/** One of every kind, some of them done, dropped or somebody's. */
+/** One of every kind, some of them done, dropped or someone's. */
 function some(d: IdeaDesk) {
   const sound = d.issue("Sound", { kind: "Epic" });
   const filter = d.issue("Tune the filter", { parent: sound, priority: "High" });
@@ -329,7 +329,7 @@ test("words say how many more have them, and what shows those (B133)", () => {
   d.other.issue("Tune the dial", { stage: "Done" });
   expect(hidden({ words: "tune the" })?.text).toMatch(/^1 more has/);
   expect(hidden({ words: "tune the" }, { choice: only(d.p) })).toBeUndefined();
-  // On the board what has no card shows in the list, and what only somebody has stays there.
+  // On the board what has no card shows in the list, and what only someone has stays there.
   const onBoard = (filters: Partial<Filters>) => board(d, { filters }).hidden?.show;
   expect(onBoard({ words: "loose" })).toMatchObject({
     list: true,
@@ -726,21 +726,21 @@ test("an issue an agent moved meanwhile stays where it is, and the move says whe
   const moved = await moveIssue(sends, seen, panel, stage("Review"), prefs, { from: "To do" });
   expect(moved).toMatchObject({
     ok: false,
-    text: "Somebody has moved SY-1 to In progress since, so it stays there.",
+    text: "Someone has moved SY-1 to In progress since, so it stays there.",
   });
 });
 
 test("a move that changes more than the status offers no Undo (B133)", async () => {
   const d = new IdeaDesk(now);
   const filter = d.issue("Tune the filter");
-  // Nobody has it any more once it is back in To do.
+  // Nobody has it now once it is back in To do.
   d.act({ type: "claim", id: filter, worker: { kind: "Human", name: "Owner" } }, -10);
   const moved = await moveIssue(writes(d), d.p, filter, stage("To do"), prefs, { from: "Doing" });
   expect(moved.ok).toBe(true);
   expect(moved.undo).toBeUndefined();
 });
 
-test("what the owner put in Review goes back, unless somebody sent it since (B133)", async () => {
+test("what the owner put in Review goes back, unless someone sent it since (B133)", async () => {
   for (const [from, name] of [
     ["Doing", "In progress"],
     ["Done", "Done"],
@@ -785,7 +785,7 @@ const done: Record<string, { make: (d: IdeaDesk) => string; asks: string | undef
       d.act({ type: "close", id, request: spot }, -10);
       return id;
     },
-    asks: "You reviewed this after Coordinator closed it, and that won't count any more. Reopen it?",
+    asks: "You reviewed this after Coordinator closed it, and that will no longer count. Reopen it?",
   },
   "what the owner approved": {
     make: (d) => {
@@ -793,7 +793,7 @@ const done: Record<string, { make: (d: IdeaDesk) => string; asks: string | undef
       d.act({ type: "close", id, request: d.deliver(id, -20) }, -10);
       return id;
     },
-    asks: "You approved this, and that won't count any more. Reopen it?",
+    asks: "You approved this, and that will no longer count. Reopen it?",
   },
   "what a requirement counts on": {
     make: (d) => {
@@ -803,7 +803,7 @@ const done: Record<string, { make: (d: IdeaDesk) => string; asks: string | undef
       d.check([need], -10);
       return id;
     },
-    asks: "You reviewed “Stay in tune” with this done, and that won't count any more. Reopen it?",
+    asks: "You reviewed “Stay in tune” with this done, and that will no longer count. Reopen it?",
   },
   "what an agent finished for itself": {
     make: (d) => {
@@ -848,7 +848,7 @@ test("the question names up to two requirements, and counts more (B133)", () => 
   expect(reopenAsks(d.p, id)).toMatch(/^You reviewed 3 requirements with/);
 });
 
-test("a move says so when somebody dropped the issue meanwhile, or kept it for later (B133)", async () => {
+test("a move says so when someone dropped the issue meanwhile, or kept it for later (B133)", async () => {
   const d = new IdeaDesk(now);
   const [gone, same, bug] = [d.issue("Add a fan"), d.issue("Cool the case"), d.bug("It rattles")];
   d.decide(bug, { outcome: "accept" }, -15, "");
@@ -1282,7 +1282,7 @@ test("a saved view keeps the filters, the order and which view it is (W21, B133)
     view: { ...mine, filters: { ...mine.filters, type: "work" } },
     gone: "The type this view was for is gone, so it shows more than before.",
   });
-  // The same goes for one of an epic that isn't there any more, and one that is closed still is.
+  // The same goes for one of an epic that is no longer there, and one that is closed still is.
   const d = new IdeaDesk(now);
   const sound = d.issue("Sound", { kind: "Epic", stage: "Done" });
   const inSound = { ...mine, filters: { ...mine.filters, epic: pictureId(d.p, sound) } };

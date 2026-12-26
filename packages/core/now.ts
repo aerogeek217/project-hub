@@ -128,7 +128,7 @@ export function onIssue(p: Project | undefined, { item }: DiscussionsWaiting[num
  * What is the owner's, each piece of work once (B138). What was handed to a person has its row for
  * that. What is in Review without a check has the row of any such review, which says why it is
  * theirs, whether or not that was one before. And an epic that other work comes before isn't theirs
- * yet, wherever somebody moved it: those are `later`.
+ * yet, wherever someone moved it: those are `later`.
  */
 export function ownersOnce(
   input: Pick<NeedsInput, "projects" | "owners" | "standard" | "there">,

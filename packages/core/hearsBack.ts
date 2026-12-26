@@ -10,7 +10,7 @@ import { undoHeard } from "./undoNews";
  */
 
 type Entry = Project["history"][number];
-/** The entries of what the owner took back that somebody hears of, oldest first. `far` ends the search. */
+/** The entries of what the owner took back that someone hears of, oldest first. `far` ends the search. */
 function undosFor(
   p: Project,
   far: (entry: Entry) => boolean,
@@ -27,7 +27,7 @@ function undosFor(
   return out.reverse();
 }
 /**
- * What the owner took back that somebody can have read, who last read the project at `seen`: it was
+ * What the owner took back that someone can have read, who last read the project at `seen`: it was
  * there then, and is gone since.
  */
 export const undoneSince = (p: Project, seen: number) =>

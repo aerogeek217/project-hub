@@ -281,7 +281,7 @@ export const refusalWords = {
   forbidden:
     "Only the owner can do that. Agents never answer questions, review work for the owner or settle their own requests, and a Review is settled only by the agent it names.",
   limited: "There are too many open requests here. Wait for the owner to answer some first.",
-  claimed: "Somebody else has this. Leave it to them.",
+  claimed: "Someone else has this. Leave it to them.",
   paused: "The owner has paused agents. You can still read. Wait, and send this again later.",
   // The same for what isn't there and for what this agent can't see.
   unavailable:
@@ -1736,7 +1736,7 @@ function answerTo(
       const sent = sentBack(p, id);
       const failed = unmetAt(p, sent?.entry.revision ?? 0);
       const reason = { ...("unmet" in failed ? { unmet: failed.unmet } : {}), note: sent?.note };
-      // It stays after somebody claimed the work or moved it, since it is corrected by that (B171).
+      // It stays after someone claimed the work or moved it, since it is corrected by that (B171).
       const corrects = !back && sent;
       const heard = !!talk && last?.talk === talk;
       if (heard) leftOut.push("talk");
@@ -2507,7 +2507,7 @@ function answerTo(
     // so a review shows whether it closed a task or waits on its reviewer, or on the owner
     // when none is named (B59).
     // A write that is sent again gets its first result, but its time as it is now: the
-    // claim may have been renewed since, or be somebody else's (PH-6).
+    // claim may have been renewed since, or be someone else's (PH-6).
     const current = workspace(now).items.get(id);
     const lease = current?.lease;
     // A review of the owner's work says which check it opened: the owner's Verify,
@@ -2522,7 +2522,7 @@ function answerTo(
         ? waitsFor(result, sent, workspace(result).items, standard, caller)
         : undefined;
     const hears = operation === "claim" || operation === "progress" || operation === "review";
-    // Until when it keeps the work without a word, or who hears that somebody has to be woken (B182).
+    // Until when it keeps the work without a word, or who hears that someone has to be woken (B182).
     const { items: held } = workspace(now);
     const keeps =
       lease?.client === client && current ? claimWait(current, standard.now) : undefined;

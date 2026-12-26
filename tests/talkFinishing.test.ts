@@ -192,7 +192,7 @@ test("the owner's own report on an agent's step finishes it, so a question stops
     "Builder",
   );
   const review = { type: "review", id: step, note: "Ready", release: true } as WorkInput;
-  // The owner takes over once nobody works on it any more. Nobody checks a step after that.
+  // The owner takes over once nobody works on it now. Nobody checks a step after that.
   d.act({ type: "claim", id: step, worker: owner } as WorkInput, -1);
   expect(finishes(d.p, review)).toEqual([step]);
   d.act(review, 0);
@@ -241,7 +241,7 @@ test("a question that came a moment ago keeps work from Done in the panel too, a
     }
 });
 
-test("a requirement that isn't met accepts no piece that somebody just asked about (B150, W26, B62)", async () => {
+test("a requirement that isn't met accepts no piece that someone just asked about (B150, W26, B62)", async () => {
   for (const how of waysToAsk) {
     const d = new IdeaDesk(now);
     const need = d.need("The lid closes");

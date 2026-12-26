@@ -1,7 +1,7 @@
 import type { CommitRow, CommitsResult, Unsure } from "../contracts/commits";
 
 /**
- * What Hub says of finished work in Git (B164, ADR 0081), for somebody who may not know Git well.
+ * What Hub says of finished work in Git (B164, ADR 0081), for someone who may not know Git well.
  * Each says what is so, and in a few words what to do or that nothing has to be done. Nothing is
  * left to do only where Git or GitHub says so itself. What went in with other commits is known from
  * the files alone, and then Hub says when they went in. A branch's name is text from outside, so it
@@ -189,7 +189,7 @@ function mainWords(row: CommitRow, tell: Telling): string[] {
   /** What the files alone don't show. */
   const later =
     main === "same" || main === "sameHere"
-      ? ["Hub can't tell whether somebody took them out later."]
+      ? ["Hub can't tell whether someone took them out later."]
       : [];
   switch (main) {
     case "in":

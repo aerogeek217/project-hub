@@ -116,7 +116,7 @@ export function RemovedProjects({
       )}
       <p role="status">
         <Said text={back} />
-        {!rows.length && " There are no removed projects any more."}
+        {!rows.length && " There are no removed projects now."}
       </p>
       <ul>
         {rows.map((row, i) => (

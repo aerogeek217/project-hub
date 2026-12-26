@@ -167,9 +167,9 @@ const waker = z.discriminatedUnion("kind", [
 ]);
 /**
  * What work waits for (B182, ADR 0089). `claim`: whoever has it keeps it until then, without a sign
- * of life in between. `wake`: it was let go of, and somebody has to wake an agent once that is over.
+ * of life in between. `wake`: it was let go of, and someone has to wake an agent once that is over.
  * `by` is who. Left out, it is the coordinator the owner chose for the work, or else the owner, as it
- * stands when somebody reads it. `look` is when they look at the latest, `from` who let go of it, and
+ * stands when someone reads it. `look` is when they look at the latest, `from` who let go of it, and
  * `over` who said that the wait is over.
  */
 const waiting = z.discriminatedUnion("kind", [
@@ -240,7 +240,7 @@ const item = workFields.extend({
   /** Whether it came in as a report or as an idea. Items from before B64 have none. */
   origin: origin.optional(),
   hold: hold.optional(),
-  /** What it waits for, while somebody keeps it or until somebody goes on with it (B182). */
+  /** What it waits for, while someone keeps it or until someone goes on with it (B182). */
   wait: waiting.optional(),
   /** Its reservation was released by hand. The next claim or start takes it again (B72). */
   unreserved: z.literal(true).optional(),
@@ -373,7 +373,7 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("handoff"), id, worker: actor, note: text }),
   /**
    * `note` is a checkpoint recorded with the release. The stage does not move (B73). With `wait`
-   * somebody has to wake an agent for it, "owner" or the agent of that name (B182).
+   * someone has to wake an agent for it, "owner" or the agent of that name (B182).
    */
   z.strictObject({
     type: z.literal("release"),
@@ -381,7 +381,7 @@ const action = z.discriminatedUnion("type", [
     note: text.optional(),
     wait: wantsWaking.optional(),
   }),
-  /** That what released work waits for is over, so that somebody can go on with it (B182). */
+  /** That what released work waits for is over, so that someone can go on with it (B182). */
   z.strictObject({
     type: z.literal("endWait"),
     id,

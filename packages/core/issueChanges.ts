@@ -203,7 +203,7 @@ export function fitsOf(p: Project, ids: readonly string[], change: Change, conte
   }
   return { fits, left };
 }
-const gone: Stop = { why: "isn't in Hub any more" };
+const gone: Stop = { why: "is no longer in Hub" };
 /** One that stays as it is, and why. `at` is the step in it that has to be settled first. */
 export type Left = { id: string; why: string; at?: string };
 /** How many of those that weren't changed are named. */
@@ -234,7 +234,7 @@ function several(why: string, n: number) {
   return from ? why.replace(from, to ?? "") : why;
 }
 
-/** What was changed, for taking back this and no later change of somebody else's. */
+/** What was changed, for taking back this and no later change of someone else's. */
 export type Changed = { id: string; change: Change; was: Item };
 type One =
   | {
@@ -520,7 +520,7 @@ async function undoOne(
   const newer = (p: Project): Undone => ({
     ok: false,
     project: p,
-    why: itemIn(p, id) ? "has changed since, so it stays as it is" : "isn't in Hub any more",
+    why: itemIn(p, id) ? "has changed since, so it stays as it is" : "is no longer in Hub",
   });
   if (!stillSo(project, changed, now)) return newer(project);
   if (change.to === "status") {
@@ -578,7 +578,7 @@ function backWords(
       : `as ${single ? "it was" : "they were"} before`;
   return `${one ? nameOf(p, id) : ofAll(back.length, changed.length)} ${single ? "is" : "are"} ${where}`;
 }
-/** Takes back what was changed, the last one first. What somebody has changed since stays. */
+/** Takes back what was changed, the last one first. What someone has changed since stays. */
 export async function undoMany(
   sends: Sends,
   project: Project,

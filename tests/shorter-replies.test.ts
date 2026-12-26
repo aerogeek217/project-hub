@@ -201,7 +201,7 @@ test("whatever happens between two looks, what is new makes the first one whole 
       hold: (id) => h.owner({ type: "hold", id, reason: h.text(60) }),
       unhold: (id) => h.owner({ type: "unhold", id, note: h.text(60) }),
       rekey: () => rekey(h, pick(["HB", "PIER", "QUAY"])),
-      // Somebody sets the clock of the computer.
+      // Someone sets the clock of the computer.
       clock: () => vi.setSystemTime(Date.now() + pick([-5000, -200, 200, 5000])),
     };
     const known = new Map<string, { reply: Reply; revision: number }>();
@@ -285,7 +285,7 @@ test("a returned item gives the whole reason, however old it is, until it is han
     expect(waits.activity.some((n: Reply) => n.revision === at)).toBe(false);
     expect(waits.returned).toMatchObject({ revision: at, by: "Owner", note: reason });
     expect(waits.returned.to.worker).toBe("Builder");
-    // Also for one that knows all else, and once somebody has claimed it.
+    // Also for one that knows all else, and once someone has claimed it.
     const again = await h.ask("inspect", { id, since: waits.revision });
     expect(again.returned).toEqual(waits.returned);
     expect(again).not.toHaveProperty("toCorrect");

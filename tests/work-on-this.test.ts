@@ -62,7 +62,7 @@ function plan() {
 }
 test("a yes says where it will be in the backlog, and there it is", () => {
   for (const [epic, priority, place] of [
-    // It's as old as when somebody had it, so it goes before what was added after it.
+    // It's as old as when someone had it, so it goes before what was added after it.
     [undefined, undefined, 3],
     [undefined, "High", 2],
     [undefined, "Low", 4],

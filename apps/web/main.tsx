@@ -949,7 +949,7 @@ function App() {
           ) : (
             <section className="page" aria-label="Project not found">
               <Crumbs path={projectPath} current="Project not found" back={nav.back} />
-              <p>This project isn't in Hub any more.</p>
+              <p>This project is no longer in Hub.</p>
             </section>
           )
         ) : page.kind === "issues" ? (
@@ -1033,7 +1033,7 @@ function App() {
           ) : (
             <section className="page" aria-label="Project not found">
               <Crumbs path={projectPath} current="Project not found" back={nav.back} />
-              <p>This project isn't in Hub any more.</p>
+              <p>This project is no longer in Hub.</p>
             </section>
           )
         ) : page.kind === "inbox" ? (

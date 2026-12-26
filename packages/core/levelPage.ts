@@ -200,8 +200,8 @@ export function lostWords(p: Project, was: Chosen, next: Chosen) {
   const titles = lost(p, was, next).map((area) => titleOf(p, area));
   if (!titles.length) return undefined;
   return titles.length === 1
-    ? `${titles[0]} isn't an epic of this project any more, so it can't have its own setting.`
-    : `${listed(titles)} aren't epics of this project any more, so they can't have their own settings.`;
+    ? `${titles[0]} is no longer an epic of this project, so it can't have its own setting.`
+    : `${listed(titles)} are no longer epics of this project, so they can't have their own settings.`;
 }
 
 /**
@@ -344,12 +344,12 @@ function leavingLine(leaves: Leaving[], name = "a coordinator") {
     return `1 finished issue is waiting for ${name}, who ${
       closable
         ? "can still close it if it's small, or leave it to you"
-        : "can't close it any more, only send it back or leave it to you"
+        : "can no longer close it, only send it back or leave it to you"
     }.${until}`;
   return `${n} finished issues are waiting for ${name}, who ${
     closable
       ? `can still close ${closable === n ? "small ones" : "some of them"} and leave the rest to you`
-      : "can't close them any more, only send them back or leave them to you"
+      : "can no longer close them, only send them back or leave them to you"
   }.${until}`;
 }
 /** The same in Settings, for every project that goes by the default, when that changes. */
@@ -681,7 +681,7 @@ export function levelRefusal({ reason, why }: Extract<WorkResult, { ok: false }>
   return why === levelWords.area ? gone : (why ?? "");
 }
 const movedOn = "The project changed just now.";
-const gone = "Not an epic any more.";
+const gone = "No longer an epic.";
 export type LevelsSaved = {
   ok: boolean;
   /** The levels as they are now, as far as this save knows: what the rest of the choice differs from. */
@@ -756,7 +756,7 @@ function failedWords(
   const what = saved.length
     ? `Saved for ${listed(saved)}, but not for ${listed([failed, ...rest])}.`
     : "Nothing was saved.";
-  return say(what, text === gone ? `${failed} isn't an epic of this project any more.` : text);
+  return say(what, text === gone ? `${failed} is no longer an epic of this project.` : text);
 }
 
 /** What changed about the levels elsewhere while the owner was choosing. */
@@ -770,7 +770,7 @@ export function movedWords(p: Project, was: Chosen, now: Chosen) {
     const title = titleOf(p, area);
     return level
       ? `${title} is set to ${levelNames[level]} now`
-      : `${title} doesn't have its own setting any more`;
+      : `${title} no longer has its own setting`;
   });
   if (was.coordinator !== now.coordinator)
     parts.push(

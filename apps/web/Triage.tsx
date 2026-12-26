@@ -115,7 +115,7 @@ export async function settle(
     },
   };
 }
-/** Takes back one answer, and no later one, where that can't be undone any more. */
+/** Takes back one answer, and no later one, where that can no longer be undone. */
 export async function putBack(
   sends: Sends,
   project: Project,
@@ -183,7 +183,7 @@ export function EntryPane({
 }: {
   project: Project;
   row: EntryRow;
-  /** Somebody else has answered it, and the line beside the buttons says so already. */
+  /** Someone else has answered it, and the line beside the buttons says so already. */
   ended?: boolean;
   /** The epic the owner dropped it on, which is chosen then (B153). */
   into?: string | undefined;
@@ -423,7 +423,7 @@ export function EntryPane({
   );
 }
 
-/** An entry that somebody else answered while the owner had it open, rather than another in its place. */
+/** An entry that someone else answered while the owner had it open, rather than another in its place. */
 export function SettledPane({
   project,
   item,
@@ -750,7 +750,7 @@ export function EntryStanding({
                 : ownersAway(project, item.id)
                   ? "You decided not to do this."
                   : "This won't be done.")}{" "}
-            No agent works on it any more.
+            No agent works on it now.
           </p>
         )}
         {putAwayHolds(project, item).map(line)}

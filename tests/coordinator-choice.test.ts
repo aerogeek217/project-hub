@@ -211,7 +211,7 @@ test("what a choice means for work that waits names the agent, and not what it d
   expect(line("checkpoints")).toBe(
     "2 finished issues are waiting for Planner, who can still close some of them and leave the rest to you. Until then you can see 1 of them in the Inbox.",
   );
-  expect(line("hands-on")).toContain("are waiting for Planner, who can't close them any more");
+  expect(line("hands-on")).toContain("are waiting for Planner, who can no longer close them");
   const was = setting("checkpoints");
   expect(defaultLine([b.state.p], setting("delegated"), "checkpoints", 0, planner)).toBeUndefined();
   b.act({ type: "level", level: null });

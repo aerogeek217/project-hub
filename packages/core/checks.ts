@@ -604,7 +604,7 @@ export function wentWords(
   // It leaves the list by itself, and nothing else has happened to it (B63).
   if (!s && isSpot(r)) {
     const left =
-      now >= spotUntil(r) ? `left this list after ${spotDays} days` : "isn't in this list any more";
+      now >= spotUntil(r) ? `left this list after ${spotDays} days` : "is no longer in this list";
     return { text: `${key} ${left}. You can still review it on its own page.` };
   }
   if (!s)
@@ -631,7 +631,7 @@ export function wentWords(
   const to = newer && r.kind !== "decide" ? { next: newer.id } : {};
   // An agent's close is never told as a check, whichever request it settled.
   if (s.unchecked) return { text: `${uncheckedWords(by, s.doneBy)}.`, ...to };
-  if (r.kind === "decide") return { text: "This question isn't open any more." };
+  if (r.kind === "decide") return { text: "This question is no longer open." };
   // Left to the owner by a coordinator, which opened a check of their own in the same write (B63).
   const left =
     forCoordinator(r) &&

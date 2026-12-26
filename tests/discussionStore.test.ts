@@ -148,7 +148,7 @@ test("a request sent again writes nothing more, and one ID means one thing (PH-1
   const id = started.requestId;
   const reply = { requestId: uuid(), discussion: id, action: say("Systems does.") };
   const first = send(reply, systems);
-  // The same agent from a later session, after somebody else wrote.
+  // The same agent from a later session, after someone else wrote.
   send({ requestId: uuid(), discussion: id, action: say("Thanks") }, flight);
   const retry = store.discuss({ projectId: p, ...reply }, "g-Systems/s2", {
     ...systems,

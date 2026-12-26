@@ -44,7 +44,7 @@ type Until =
   | "settled"
   /** The hold is lifted, or replaced. */
   | "lifted"
-  /** Somebody says what becomes of what waits in triage, or an agent leaves it to the owner. */
+  /** Someone says what becomes of what waits in triage, or an agent leaves it to the owner. */
   | "triaged";
 type ItemWork = Extract<WorkEvent, { item: Item }>;
 type Happened = {
@@ -128,7 +128,7 @@ function reading(
     case "handoff":
       return { kind: "handoff", to: item.worker?.name ?? null, until: "taken" };
     case "assign":
-      // New terms for work somebody already holds are routine (PH-3).
+      // New terms for work someone already holds are routine (PH-3).
       return waitsForWorker(work)
         ? { kind: "handoff", to: item.assignee?.name ?? null, until: "taken" }
         : { kind: "progress" };
@@ -289,7 +289,7 @@ const stood = perProject((p) => {
   return out;
 });
 /**
- * The records that somebody has dealt with an event. One from while an answer stood that was taken
+ * The records that someone has dealt with an event. One from while an answer stood that was taken
  * back since was about something that was over, and now it waits again (B166).
  */
 export const dealtStill = <T extends { at: string }>(p: Project, e: FeedEvent, all: T[]) =>

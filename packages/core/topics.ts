@@ -71,7 +71,7 @@ export function takeIn(had: Talk | undefined, { discussions, kept }: Read): Talk
 }
 
 /**
- * Why a topic waits for the owner: it asks them, somebody named them, they were answered, or what
+ * Why a topic waits for the owner: it asks them, someone named them, they were answered, or what
  * they asked was closed or reopened and they haven't read how.
  */
 export type Waits = "asks" | "names" | "answers" | "closed";
@@ -188,7 +188,7 @@ type About = {
   others: readonly { id: string; by: Voice; text: string; after?: readonly string[] }[];
   /** How often the owner wrote in it, whatever it was. */
   own: number;
-  /** The words it can be found by, once somebody looks. */
+  /** The words it can be found by, once someone looks. */
   words?: string;
 };
 const about = new WeakMap<Discussion, About>();
@@ -485,7 +485,7 @@ export function saidIn({ d, entries }: Written): Said[] {
         return share ? [{ ...mark, is: "unshared", share }] : [];
       }
       default:
-        // That somebody has seen a message stands with that message.
+        // That someone has seen a message stands with that message.
         return [];
     }
   });
@@ -631,7 +631,7 @@ export function standsWords(d: Discussion) {
   const decides = d.kind === "decision";
   if (d.answered) return decides ? "Answered, but not decided yet" : "Answered, but still open";
   if (!d.to && decides) return "Nobody has decided yet";
-  // Somebody may have answered without saying that it settles anything.
+  // Someone may have answered without saying that it settles anything.
   if (!d.to) return d.messages.length > 1 ? "Still open" : "Nobody has answered yet";
   if (mine(d.to as Voice)) return `Waiting for your ${decides ? "decision" : "answer"}`;
   return `Waiting for ${nameIn(d.to)} to ${decides ? "decide" : "answer"}`;

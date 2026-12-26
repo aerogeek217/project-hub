@@ -421,7 +421,7 @@ export function queueFor(
     any: new Set<QueueRow>(),
     mine: new Set<QueueRow>(),
   };
-  /** Those that somebody has to be woken for, or that can go on. */
+  /** Those that someone has to be woken for, or that can go on. */
   const first = new Set<QueueRow>();
   for (const p of projects) {
     const keys = itemKeys(p);

@@ -30,7 +30,7 @@ type About = {
   id: string;
   /**
    * The time it is about: when the report was due, when the time ends, when the work was freed, or
-   * when somebody last worked on it.
+   * when someone last worked on it.
    */
   at: string;
   /** Who it waits on: the worker, the agent it is for, or nobody in particular. */
@@ -44,7 +44,7 @@ export type Alert = About &
         /** Whether the time is up, or only nearly. */
         passed: boolean;
         cutoffBy: "assignment" | "session";
-        /** Whether somebody still holds the item, or their claim ran out without a word. */
+        /** Whether someone still holds the item, or their claim ran out without a word. */
         work: "working" | "lapsed";
         last: Stint["last"];
       }
@@ -161,7 +161,7 @@ type Bars = {
   freed: ReadonlyMap<string, Freed>;
   /** What one of those holds back now. */
   barred: ReadonlySet<string>;
-  /** The entry with which an item was new, or somebody last had it, or it was last delivered or closed. */
+  /** The entry with which an item was new, or someone last had it, or it was last delivered or closed. */
   begun: ReadonlyMap<string, number>;
   /** The entry that last put an item where it is. */
   placed: ReadonlyMap<string, number>;
@@ -307,7 +307,7 @@ export function alertsOf(
       // The owner has it in the Inbox, whatever the time.
       if (to) out.push({ event: `look@${look}`, kind: "look", id, at: look, to, for: what });
     }
-    // What the owner gave somebody by name was told to them as that.
+    // What the owner gave someone by name was told to them as that.
     const waits =
       gate ||
       (wake && !wake.over) ||
@@ -348,7 +348,7 @@ export function alertsOf(
       const next = Date.parse(checkpoint.next);
       const given = Date.parse(item.assignment?.assigned ?? last.last.at);
       const who = item.assignee?.name ?? null;
-      // Once nobody has it any more, work that is given to another agent, or again when its report
+      // Once nobody has it now, work that is given to another agent, or again when its report
       // was late already, owes one from then on.
       const anew =
         !!last.ended && given >= Date.parse(last.ended.at) && (who !== to || given >= next);

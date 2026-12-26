@@ -117,14 +117,14 @@ export function EpicPage(props: Props) {
       {item ? (
         <p>
           {item.kind === "Epic"
-            ? "This epic isn't planned any more. "
-            : "This isn't an epic any more. "}
+            ? "This epic is no longer planned. "
+            : "This is no longer an epic. "}
           <button type="button" className="text-link" onClick={() => openItem(project, id)}>
             Open it
           </button>
         </p>
       ) : (
-        <p>This epic isn't in Hub any more.</p>
+        <p>This epic is no longer in Hub.</p>
       )}
     </section>
   );
@@ -541,7 +541,7 @@ function Top({
 }: Omit<Parameters<typeof Troubles>[0], "send" | "asks" | "but"> & {
   asks: Asks | undefined;
   update: (p: Project) => void;
-  /** What it is, in the words of the Inbox, also while it is nobody's turn or somebody else's. */
+  /** What it is, in the words of the Inbox, also while it is nobody's turn or someone else's. */
   is: Told | undefined;
   /** For what is described by it. */
   id: string;

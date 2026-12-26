@@ -8,7 +8,7 @@ import { type Away, awayOf, type There } from "./trail";
 
 /*
  * What work waits for, as the agent that had it says (B182, ADR 0089). Either it keeps the work
- * while a long test or the like runs, or it lets go of it and somebody has to wake an agent once
+ * while a long test or the like runs, or it lets go of it and someone has to wake an agent once
  * that is over. Hub wakes nobody itself. Pure, and every time is passed in.
  */
 
@@ -22,8 +22,8 @@ export const claimWait = (item: Item, now: number): ClaimWait | undefined =>
     : undefined;
 
 /**
- * What released work waits for, until somebody takes it or it leaves Doing. Once that is over it has
- * `over`, and waits for somebody to go on with it.
+ * What released work waits for, until someone takes it or it leaves Doing. Once that is over it has
+ * `over`, and waits for someone to go on with it.
  */
 export const wakeWait = (item: Item, now: number): WakeWait | undefined =>
   item.wait?.kind === "wake" && item.stage === "Doing" && !live(item, now) && !setAside(item)
@@ -36,7 +36,7 @@ export const isOwnerName = (name: string) => [ownerName, `the ${ownerName}`].inc
 /** Whether two names are of one agent. Hub gives no two that differ only in case. */
 export const sameName = (a: string | undefined, b: string | undefined) =>
   a !== undefined && b !== undefined && folded(a) === folded(b);
-/** The name of an agent with access as Hub writes it, whatever case somebody wrote it in. */
+/** The name of an agent with access as Hub writes it, whatever case someone wrote it in. */
 export const nameIn = (there: There | undefined, name: string) =>
   there?.find((one) => sameName(one.name, name))?.name ?? name;
 
@@ -129,7 +129,7 @@ export const waitEnded = (item: Item, revision: number) => ({
   type: "endWait" as const,
   item: { ...item, revision },
 });
-/** The same work without a wait that no longer fits it: somebody has it, or it isn't in Doing. */
+/** The same work without a wait that no longer fits it: someone has it, or it isn't in Doing. */
 export function settled(item: Item, now: number): Item {
   if (!item.wait || claimWait(item, now) || wakeWait(item, now)) return item;
   const { wait: _over, ...rest } = item;

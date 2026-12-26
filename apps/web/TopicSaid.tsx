@@ -181,7 +181,7 @@ type RowProps<Is extends Said["is"]> = {
 export const whomWords = (whom: readonly string[] | undefined) =>
   whom && (whom.length ? `To ${names(whom.map(agentName))}` : "To anyone");
 /**
- * What is written to the owner says so for good, and so does what an agent asks somebody else, so
+ * What is written to the owner says so for good, and so does what an agent asks someone else, so
  * that the two are never mixed up (B148).
  */
 export const Marks = ({ yours, whom }: { yours: boolean; whom?: string | undefined }) => (

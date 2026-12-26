@@ -21,7 +21,7 @@ import { isNews, overWith, putTo, type Spot } from "./issueTalk";
  * The owner, or an agent by its name and the grant it reads with. `project` is
  * where it reads from when the discussion is shared with that project (PH-14).
  * With a `session` only what that one wrote is its own, and another one of its name
- * is somebody else (B180).
+ * is someone else (B180).
  */
 export type Reader =
   | { kind: "Owner" }
@@ -422,7 +422,7 @@ export function deliveries(
     if (to?.kind === "Agent") called(to.name);
   };
   if (m.id === d.id) put(putTo(d, spot));
-  // A question that names somebody else is theirs, and not whose issue it is.
+  // A question that names someone else is theirs, and not whose issue it is.
   if (spot && (m.id !== d.id || d.kind === "update"))
     for (const one of spot.hears) if (isNews(m, spot, one)) put(one.who);
   for (const name of mentions(m.body, known))

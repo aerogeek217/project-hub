@@ -21,7 +21,7 @@ const dice = (seed: number) => () => {
 };
 const [x, y, other] = ["Builder/x", "Builder/y", "Other/o"] as const;
 type Session = typeof x | typeof y | typeof other;
-/** Everything that somebody said in a topic, in order. Each text is there once. */
+/** Everything that someone said in a topic, in order. Each text is there once. */
 const saidIn = (d: Discussion) =>
   [
     ...d.messages.map((m) => ({ ...m, text: m.body, is: "message" as const })),

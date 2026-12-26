@@ -151,7 +151,7 @@ export function alsoReported(p: Project, item: Item) {
   };
 }
 
-/** The newest advice on an entry, and why it can't be done any more when that is so. */
+/** The newest advice on an entry, and why it can no longer be done when that is so. */
 export function adviceFor(p: Project, item: Item) {
   const advice = adviceOn(p, item, workspace(p).items);
   if (!advice) return {};

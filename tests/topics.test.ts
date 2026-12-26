@@ -102,7 +102,7 @@ test("topics of every project stand newest first, with who wrote last and what (
   expect(newsIn(rows())).toEqual({ toYou: 0, others: true });
   later();
   hub.agent("Nav", "discuss", { action: { ...start, subject: "Which chart?" } }, other);
-  // That somebody has seen a message brings nothing to the top.
+  // That someone has seen a message brings nothing to the top.
   later();
   hub.agent("App", "discuss", {
     discussion,
@@ -817,7 +817,7 @@ test("a reply to the owner's own words is new to them until they have read it (P
   says("App", mine, "Good");
   expect(by("Which bus?")).toMatchObject({ toYou: 2 });
   expect(by("Which bus?").waits).toBeUndefined();
-  // They never wrote where somebody only calls them.
+  // They never wrote where someone only calls them.
   hub.agent("App", "discuss", { action: { ...start, subject: "News", body: "@Owner, look" } });
   const { id } = by("News");
   closes("App", id, "Never mind");

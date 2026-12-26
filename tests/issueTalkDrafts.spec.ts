@@ -209,7 +209,7 @@ test("a topic with a reply that wasn't sent is never behind Show older (B150)", 
   hub.close();
 });
 
-test("a question that needs no answer is closed in two clicks, and stops nothing any more (B150, W26)", async ({
+test("a question that needs no answer is closed in two clicks, and stops nothing now (B150, W26)", async ({
   page,
 }) => {
   const hub = await openHub(page, {

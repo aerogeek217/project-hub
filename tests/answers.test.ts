@@ -803,7 +803,7 @@ test("a request that left the list while the owner was on it says what became of
     "SY-1 waits for your answer to a question first. This review comes back after that.",
   );
   d.act({ type: "answer", id, request: ask, outcome: "dismissed" });
-  expect(said(ask)).toEqual({ text: "This question isn't open any more." });
+  expect(said(ask)).toEqual({ text: "This question is no longer open." });
   // Ended by an agent: taken back, then sent again, which leaves a new check to answer.
   d.act({ type: "progress", id, note: "One more fix" }, builder);
   expect(said(first)).toEqual({ text: "Builder took SY-1 back." });
@@ -910,7 +910,7 @@ test("what stopped work that no request is about names who did it and the check 
   stage("Review");
   const read = d.p.revision;
   stage("Done");
-  const text = "This isn't waiting for you any more.";
+  const text = "This is no longer waiting for you.";
   expect(stoppedWork(d.p, item(), read)).toEqual({ text, by: undefined });
   stage("Doing");
   const check = d.deliver(id);
@@ -976,7 +976,7 @@ test("forbidden, limited and held keep the answer for another try (B60)", async 
   d.act({ type: "unhold", id });
   d.look();
   expect(d.words(check)).toEqual({
-    text: "It isn't on hold any more, and your answer is still here. Send it again.",
+    text: "It is no longer on hold, and your answer is still here. Send it again.",
     open: { request: check, label: "Open" },
     retry: true,
   });
@@ -1030,7 +1030,7 @@ test("a refused answer names itself, and is not sent again once the owner change
   expect(about(second)?.said.length).toBeLessThan(120);
   expect([d.words(first)?.retry, d.words(second)?.retry]).toEqual([true, true]);
 
-  // Once the owner chose something else, the old answer can't be sent any more.
+  // Once the owner chose something else, the old answer can no longer be sent.
   const [sent, changes] = [d.sent.length, d.changes];
   d.outbox.edited(first);
   d.outbox.edited(first);
@@ -1228,9 +1228,7 @@ test("another window's answer is never taken for this one's (B60)", async () => 
   d.act(answerAction(d.request(ask), { choice: 1 }, uuid()));
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.state(ask)).toBe("refused");
-  expect(d.words(ask)?.text).toBe(
-    "This question isn't open any more, so your answer wasn't saved.",
-  );
+  expect(d.words(ask)?.text).toBe("This question is no longer open, so your answer wasn't saved.");
   d.look();
   d.fail(check, "Upside down");
   d.act(failAction(d.request(check), "Upside down", { id: uuid(), title: "Upside down" }));
@@ -1335,7 +1333,7 @@ test("an answer that can't be a write is refused before it waits (B60)", async (
   await expect(d.outbox.flush()).resolves.toBe(false);
   expect(d.sent).toHaveLength(0);
   expect(d.words(check)).toEqual({
-    text: "What you answered isn't in Hub any more, so your answer wasn't saved.",
+    text: "What you answered is no longer in Hub, so your answer wasn't saved.",
     retry: false,
   });
 });

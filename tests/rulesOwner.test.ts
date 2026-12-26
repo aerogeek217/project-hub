@@ -469,10 +469,10 @@ test("the page names every text that starts to count, with who wrote it last and
       ["Tides", "… suggested by Builder and approved by you.", "Builder"],
       ["Your message for a reviewer", "It would be “Tides”.", undefined],
       [
-        ...["Rules for Radio", "You had this on this computer, and it isn't in Hub any more."],
+        ...["Rules for Radio", "You had this on this computer, and it is no longer in Hub."],
         undefined,
       ],
-      ["A document", "You had this on this computer, and it isn't in Hub any more.", undefined],
+      ["A document", "You had this on this computer, and it is no longer in Hub.", undefined],
       ["Your message for a worker", "It would be Hub's default text.", undefined],
     ]);
     for (const { says, digest } of rows.slice(0, 3)) {

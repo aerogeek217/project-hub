@@ -208,7 +208,7 @@ export async function planReply(
 }
 /**
  * The desktop's reply to a work write, from the owner's window or from an agent
- * with full access. An agent whose claim is not its own any more is told so, as
+ * with full access. An agent whose claim is no longer its own is told so, as
  * by the `claim` tool, though the write that made it stands (PH-6).
  */
 export function workReply(

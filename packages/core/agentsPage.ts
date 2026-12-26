@@ -61,7 +61,7 @@ export type AgentRow = {
   asks?: SessionRow;
   /** It has work, and access to no project that is in. */
   noAccess?: true;
-  /** It isn't in the list any more, and still stands where it was. */
+  /** It is no longer in the list, and still stands where it was. */
   gone?: true;
 };
 /** Who may connect, and to which project. Left out where Hub doesn't know. */
@@ -342,7 +342,7 @@ function teams(rows: AgentRow[], byId: ReadonlyMap<string, CrewRow>): AgentGroup
       top = lead;
     }
     const { coordinator } = top;
-    // Named by somebody, but not there itself.
+    // Named by someone, but not there itself.
     const team = (name: string) => `${agentName(name)}'s team`;
     if (!coordinator.owner) add(`team:${coordinator.name}`, team(coordinator.name), row);
     else if (top.coordinates.length) add(`team:${top.id}`, team(top.name), row);
@@ -373,7 +373,7 @@ export function rowAt(rows: readonly AgentRow[], id: string): AgentRow | undefin
 }
 /**
  * The same rows where they stood, for while the owner is in the list: each says what is so now, also
- * that it isn't in the list any more, and nothing comes or goes (B141).
+ * that it is no longer in the list, and nothing comes or goes (B141).
  */
 export function steady(
   had: readonly AgentGroup[],
@@ -432,9 +432,9 @@ export type AgentWork = CrewWork & {
   row: string;
   agent: string;
   noAccess?: boolean;
-  /** Why it isn't in this list any more, while it still stands where it was. */
+  /** Why it is no longer in this list, while it still stands where it was. */
   left?: string;
-  /** Its issue isn't in Hub any more, so there is nothing to open. */
+  /** Its issue is no longer in Hub, so there is nothing to open. */
   gone?: true;
 };
 const once = (list: AgentWork[]) => {
@@ -516,8 +516,8 @@ export const standOf = (item: Item) =>
 
 type Who = { name: string; session?: string | undefined };
 /**
- * What an agent did, or what somebody did with its work. `says` is Hub's sentence, with the names in
- * it, and `quote` is what somebody wrote, which never stands as if Hub said it. `it` is the work.
+ * What an agent did, or what someone did with its work. `says` is Hub's sentence, with the names in
+ * it, and `quote` is what someone wrote, which never stands as if Hub said it. `it` is the work.
  */
 export type Report = { id: string; at: string; says?: string; names?: string[]; quote?: string };
 /** The same of work that stands nowhere else on the page, so its key goes before it. */
@@ -525,7 +525,7 @@ export type LastReport = Report & { key?: string };
 type Words = Pick<Report, "says" | "names" | "quote">;
 type Entry = Project["history"][number];
 const reportMost = 280;
-/** Somebody's own text, cut short. The marks around it are Hub's, so nothing in it closes them. */
+/** Someone's own text, cut short. The marks around it are Hub's, so nothing in it closes them. */
 function quoteOf(note: Note | undefined): Pick<Report, "quote"> {
   const [has, more] = typeof note === "object" ? [note.start, true] : [note, false];
   const text = has?.trim().replace(/[\u201c\u201d]/g, '"');
@@ -577,7 +577,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       if (raise?.decide) return said("Asked you", raise.decide.question);
       return said("Asked for a review", note);
     case "handoff": {
-      const to = item.worker ? workerName(item.worker) : "somebody";
+      const to = item.worker ? workerName(item.worker) : "someone";
       return said(`Handed ${it} to ${to}`, note, [to]);
     }
     case "release":
@@ -614,7 +614,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
 /** Who has some work, as the owner reads it. */
 export const workerName = ({ kind, name }: { kind: string; name: string }) =>
   kind === "Agent" ? agentName(name) : name === "Owner" ? "you" : name;
-/** What somebody else did with work that this agent has. */
+/** What someone else did with work that this agent has. */
 function othersWords(p: Project, entry: Entry, before: Item | undefined, who: Who) {
   const { work, actor, agent } = entry;
   if (!work || !("item" in work)) return undefined;
@@ -678,7 +678,7 @@ const written = perProject((p) => {
   }
   return { by: all, items: workspace(p).items, keys: itemKeys(p) };
 });
-/** What an agent did last in any project, for one that has nothing in hand or isn't listed any more. */
+/** What an agent did last in any project, for one that has nothing in hand or is no longer listed. */
 export function lastOf(projects: readonly Project[], who: Who, most = 5): LastReport[] {
   const found = projects.flatMap((p) => {
     const rows: LastReport[] = [];
@@ -697,7 +697,7 @@ export function lastOf(projects: readonly Project[], who: Who, most = 5): LastRe
   });
   return found.sort((a, b) => b.at.localeCompare(a.at)).slice(0, most);
 }
-/** The name and session in the ID of a row, for an agent that isn't in the list any more. */
+/** The name and session in the ID of a row, for an agent that is no longer in the list. */
 export function whoIs(id: string): Who | undefined {
   try {
     const [name, session] = JSON.parse(id) as unknown[];

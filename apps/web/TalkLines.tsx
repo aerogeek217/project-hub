@@ -17,9 +17,9 @@ import { WentTo } from "./WentTo";
 
 /**
  * What the Inbox can't show as a row of its messages (B150), below the list, where it stays in
- * sight and moves no row: the projects whose messages Hub can't read, since its count is short by
+ * sight and moves no row: the projects whose messages Hub can no longer read, since its count is short by
  * what is asked there, and where a reply or a message is that the owner began here and never sent,
- * once nothing of its topic or its issue waits for them any more.
+ * once nothing of its topic or its issue waits for them.
  */
 export function TalkLines({
   projects,

@@ -103,8 +103,8 @@ export const askedWords = (asked: OwnerAsks, left: Left, { replyTo = [] }: Draft
 };
 
 /**
- * The owner's answer to a question in the text, or nothing where there is none, or it isn't asked
- * any more. One they wrote for other questions says which, for whoever reads it with a no.
+ * The owner's answer to a question in the text, or nothing where there is none, or it is no longer asked
+ *. One they wrote for other questions says which, for whoever reads it with a no.
  */
 export function replyIn(asked: OwnerAsks, draft: Draft) {
   const said = asked.inText.length && !draft.noReply ? cleaned(draft.reply ?? "") : "";

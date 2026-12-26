@@ -161,7 +161,7 @@ export function barWords(
     const names = listed(by.map((name) => (name === owner.name ? "you" : name)));
     switch (reason) {
       case "claimed":
-        return { text: `${names || "Somebody"} ${names === "you" ? "are" : "is"} working on this` };
+        return { text: `${names || "Someone"} ${names === "you" ? "are" : "is"} working on this` };
       case "assigned":
         return { text: `For ${names}` };
       case "held":

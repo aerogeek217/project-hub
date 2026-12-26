@@ -19,7 +19,7 @@ export const refusals: Partial<Record<string, string>> & { storage: string } = {
   conflict:
     "Something changed in the meantime, or an earlier version of this was saved already. Have a look, then send it again if you still need to.",
   changed:
-    "Somebody wrote in this topic while you were writing, so this wasn't saved. Read what's new, then send it again.",
+    "Someone wrote in this topic while you were writing, so this wasn't saved. Read what's new, then send it again.",
   resolved:
     "This topic was closed while you were writing, so this wasn't saved. Read the answer it has now, then send yours again.",
   audience:

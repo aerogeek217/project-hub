@@ -40,7 +40,7 @@ const titles = perProject((p): ReadonlyMap<string, ReadonlySet<string>> => {
       out.set(item.id, wordsOf(item.title));
   return out;
 });
-/** Between two that match as well, first what somebody means to do, then what may still come. */
+/** Between two that match as well, first what someone means to do, then what may still come. */
 const order: AlikeState[] = ["planned", "triage", "done", "parked", "dropped"];
 const stateOf = (item: Item): AlikeState => {
   if (waitsInTriage(item)) return "triage";

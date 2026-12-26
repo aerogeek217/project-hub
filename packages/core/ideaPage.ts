@@ -23,7 +23,7 @@ export type Became = {
   words: string;
   /** What of both isn't Hub's: the title of the project. */
   name?: string;
-  /** Where it went on. Undefined when it was dropped, or when that can't be found any more. */
+  /** Where it went on. Undefined when it was dropped, or when that can no longer be found. */
   to?: { project: Project; item?: string; label: string };
 };
 export function becameWords({ how, entry }: Ended, projects: readonly Project[]): Became {

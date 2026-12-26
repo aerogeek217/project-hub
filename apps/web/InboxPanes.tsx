@@ -710,7 +710,7 @@ export function AgentsOpen({
   open: () => void;
   /** Settles it right here, where nobody asked the owner. Else the issue is where they do that. */
   settle?: Settles | undefined;
-  /** Somebody has settled it since, so that it waits for nobody. */
+  /** Someone has settled it since, so that it waits for nobody. */
   ended?: boolean;
 }) {
   const { review } = useContext(Config);

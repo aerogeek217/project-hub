@@ -273,7 +273,7 @@ test("status, priority, who has it and its epic change in place (B127)", async (
   await expect(field(page, "Epic").locator("option:checked")).toHaveText("Filter");
   await expect(who.locator("option:checked")).toHaveText("You");
   await expect(field(page, "Due")).toHaveValue("2027-03-04");
-  // A claim is somebody's for a time, so the choice gives way to what can be done about it.
+  // A claim is someone's for a time, so the choice gives way to what can be done about it.
   await fold(page, "Assignment");
   await expect(mark).toBeChecked();
   await button(issue(page), "Start work").click();
@@ -646,7 +646,7 @@ test("a new task asks little, and the rest is folded and says what is set in it 
   await field(page, "Reviewer (name)").fill("Checker");
   await field(page, "Assignee (name)").fill("Sam");
   const line =
-    "More (due date, blocked by 1 issue, 2 affected files, assigned, somebody reviews it)";
+    "More (due date, blocked by 1 issue, 2 affected files, assigned, someone reviews it)";
   await expect(more.locator("summary")).toHaveText(line);
   // A fold that was closed again keeps it, and so does closing the panel.
   await more.locator("summary").click();

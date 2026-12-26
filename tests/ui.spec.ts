@@ -739,7 +739,7 @@ test("independent conversation, editable promotion and linked project survive re
   await page.getByRole("combobox", { name: "Status" }).selectOption("All");
   await expect(projects(page).getByRole("heading", { name: "Window garden" })).toHaveCount(1);
   await picture();
-  // It isn't an idea any more, so it is with what became of the others (B65).
+  // It is no longer an idea, so it is with what became of the others (B65).
   await view(page).getByText("Earlier ideas without a project (1)").click();
   await click("Plant shelf");
   await expect(panel).toContainText("Fit the window");
@@ -1273,7 +1273,7 @@ test("Settings keeps what Hub needs, and says what each entry does (B154)", asyn
   await expect(d.getByText("A larger piece of work with issues under it.")).toBeVisible();
   await d.getByLabel("New name").fill("Bug");
   await click("Add");
-  const taken = "Hub uses the name “Bug” for problems that somebody reported. Choose another name.";
+  const taken = "Hub uses the name “Bug” for problems that someone reported. Choose another name.";
   await expect(d.getByRole("alert")).toHaveText(taken);
   await expect(d.getByLabel("Name 5")).toHaveCount(0);
   await d.getByLabel("New name").fill("Repair");
@@ -2752,17 +2752,17 @@ test("one change to several projects saves each with a revision check, and moves
   await bulk.getByRole("combobox", { name: "New value" }).selectOption("High");
   await bulk.getByRole("button", { name: "Update 3 projects" }).click();
   await expect(bulk.getByRole("status")).toHaveText(
-    "Saved 2 of 3. Somebody changed 1 in the meantime.",
+    "Saved 2 of 3. Someone changed 1 in the meantime.",
   );
   await expect(bulk.getByRole("list", { name: "Not saved" })).toHaveText(
-    "Radio: somebody else changed it. Try again.",
+    "Radio: someone else changed it. Try again.",
   );
   // A bulk status change never offers a folder move, even for a linked folder.
   await bulk.getByRole("combobox", { name: "What to change" }).selectOption("status");
   await bulk.getByRole("combobox", { name: "New value" }).selectOption("Paused");
   await bulk.getByRole("button", { name: "Update 3 projects" }).click();
   await expect(bulk.getByRole("status")).toHaveText(
-    "Saved 2 of 3. Somebody changed 1 in the meantime.",
+    "Saved 2 of 3. Someone changed 1 in the meantime.",
   );
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const paused = page.locator(".project-card", { hasText: "Paused" });

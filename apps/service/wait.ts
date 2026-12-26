@@ -53,7 +53,7 @@ export function optionsFrom(
   for (let i = 0; i < args.length; i += 2) {
     const name = args[i]?.replace(/^--/, "") ?? "";
     const value = args[i + 1];
-    // What was typed isn't repeated: somebody may have put a secret there.
+    // What was typed isn't repeated: someone may have put a secret there.
     if (!args[i]?.startsWith("--") || !flags.some((flag) => flag === name))
       return `Word ${i + 1} isn't one that it takes. ${usage}`;
     if (value === undefined || value.startsWith("--")) return `--${name} needs a value. ${usage}`;
@@ -125,7 +125,7 @@ type World = {
 };
 const isReply = (x: unknown): x is WaitReply => !!x && typeof x === "object" && "ok" in x;
 
-/** Waits, and says what came of it. Undefined when nobody is there to hear it any more. */
+/** Waits, and says what came of it. Undefined when nobody is there to hear it now. */
 export async function waiting(o: Options, w: World): Promise<Ending | undefined> {
   const began = w.now();
   const over = began + o.minutes * minute;
@@ -181,7 +181,7 @@ export async function waiting(o: Options, w: World): Promise<Ending | undefined>
         if (news.length && (!answered || (found && w.now() >= found.until)))
           return { code: 0, text: summary(reply) };
         if (news.length) found = { news: reply, until: found?.until ?? w.now() + pace.collect };
-        // Settled in the meantime, by somebody else.
+        // Settled in the meantime, by someone else.
         else found = undefined;
         answered = true;
         place.after ??= reply.place.after;
@@ -213,7 +213,7 @@ const runs = (pid: number) => {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    // It is there, but somebody else's.
+    // It is there, but someone else's.
     return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };

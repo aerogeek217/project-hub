@@ -29,7 +29,7 @@ test("a topic goes from open to answered to closed, and back (PH-12)", async ({ 
   const form = view(page).getByRole("form", { name: "New topic" });
   await expect(view(page).getByRole("heading", { name: "New topic" })).toBeFocused();
   await expect(form).toContainText("Every agent with access to the project can read this");
-  // Hub knows Systems, since it is connected. Somebody it doesn't know is named.
+  // Hub knows Systems, since it is connected. Someone it doesn't know is named.
   await form.getByLabel("Who is it for?").selectOption("Another agent");
   await form.getByLabel("Agent's name").fill("Flight");
   await form.getByLabel("Who is it for?").selectOption("Systems");
@@ -302,7 +302,7 @@ test("the owner shares a topic from a message on, and stops it again (PH-14)", a
   expect(JSON.stringify(got)).not.toContain("two weeks");
   await pick(page, "Edit sharing…");
   await t.getByRole("button", { name: "Stop sharing with Air data" }).click();
-  await expect(note(page)).toContainText("Agents in Air data can't read this any more.");
+  await expect(note(page)).toContainText("Agents in Air data can no longer read this.");
   await form.getByRole("button", { name: "Cancel" }).click();
   await expect(t.locator("header")).not.toContainText("shared with");
   await expect(t).toContainText("You stopped sharing this topic with Air data");

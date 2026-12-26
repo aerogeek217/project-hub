@@ -641,7 +641,7 @@ test("a file an agent names opens, shows in its folder, and gives its path alone
   await expect(get.getByRole("status")).toHaveText("");
   await get.getByRole("button", { name: /^Show New panel.html in/ }).click();
   await button(page, "Open New panel.html").click();
-  await expect(get.getByRole("status")).toContainText("There's nothing there any more.");
+  await expect(get.getByRole("status")).toContainText("There's nothing there now.");
   await page.screenshot({ path: "test-results/request-places.png" });
   const asked = await page.evaluate(() => (window as unknown as { asked: object[] }).asked);
   expect(asked).toEqual(
@@ -850,7 +850,7 @@ test("Require my review is set when filing and switched in the panel (B60)", asy
   expect(works.at(-1)).toMatchObject({ type: "create", item: { ownerCheck: true } });
   // The panel switches it, and the activity says so in words.
   await mark.uncheck();
-  await expect(issue(page)).toContainText("You don't need to review this yourself any more");
+  await expect(issue(page)).toContainText("You no longer need to review this yourself");
   await mark.check();
   await expect(issue(page)).toContainText("You want to review this yourself");
   expect((await stored(page))?.map((w) => w.type).slice(-3)).toEqual([

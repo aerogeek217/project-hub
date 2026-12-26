@@ -164,7 +164,7 @@ for (const size of sizes)
     await expect(removed(page).getByRole("status")).toHaveText("“Macro Pad” is back in Hub.");
     await expect(rows.first().getByRole("button")).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(removed(page)).toContainText("There are no removed projects any more.");
+    await expect(removed(page)).toContainText("There are no removed projects now.");
     await expect(removed(page).getByRole("button", { name: "Close" })).toBeFocused();
     await page.keyboard.press("Escape");
     await openProject(page, "Macro Pad");
@@ -295,7 +295,7 @@ test("the question says who is working there and whose access ends, and what the
   await openProject(page, "Radio");
   const asks = await leaves(page);
   await expect(asks).toContainText(
-    "Scout is working on RA-1, and can't tell Hub about that any more.",
+    "Scout is working on RA-1, and can no longer tell Hub about that.",
   );
   await expect(asks).toContainText("Scout has access to this project alone, and that ends.");
   await shot(page, "remove-asks-agents");
@@ -335,7 +335,7 @@ test("a window that is on something in a project that goes says so, and loses no
   await expect(bar(page)).toContainText("with “Small”.");
   hub.store.remove(hub.id);
   await expect(bar(page).getByRole("alert")).toHaveText(
-    "Your answer What you answered isn't in Hub any more, so your answer wasn't saved.",
+    "Your answer What you answered is no longer in Hub, so your answer wasn't saved.",
     { timeout: 10_000 },
   );
   await shot(page, "answer-lost");
@@ -350,7 +350,7 @@ test("a window that is on something in a project that goes says so, and loses no
   const note = writeBox(page).getByRole("textbox", { name: "Your message" });
   await note.fill("Sweeps too fast");
   hub.store.remove(hub.id);
-  await expect(issue(page)).toContainText("This issue isn't in Hub any more.");
+  await expect(issue(page)).toContainText("This issue is no longer in Hub.");
   await leave(page);
   await expect(issueRow(page, "Filter sweep")).toHaveCount(0);
   hub.store.putBack(hub.id);
@@ -364,16 +364,16 @@ test("a window that is on something in a project that goes says so, and loses no
   const edit = page.getByRole("dialog", { name: "Edit project" });
   await edit.getByRole("textbox", { name: "Next action" }).fill("Solder the jack");
   hub.store.remove(hub.id);
-  await expect(page.getByText("This project isn't in Hub any more.")).toBeAttached();
+  await expect(page.getByText("This project is no longer in Hub.")).toBeAttached();
   await edit.getByRole("button", { name: "Save changes" }).click();
   await expect(edit.getByRole("alert")).toHaveText(
-    "This project isn't in Hub any more, so nothing was saved. What you typed is still here to copy.",
+    "This project is no longer in Hub, so nothing was saved. What you typed is still here to copy.",
   );
   await expect(edit.getByRole("textbox", { name: "Next action" })).toHaveValue("Solder the jack");
   expect(hub.store.all()).toHaveLength(1);
   // It comes back while the form is still open, and the same press saves it.
   hub.store.putBack(hub.id);
-  await expect(page.getByText("This project isn't in Hub any more.")).toHaveCount(0);
+  await expect(page.getByText("This project is no longer in Hub.")).toHaveCount(0);
   await edit.getByRole("button", { name: "Save changes" }).click();
   await expect(edit).toHaveCount(0);
   expect(hub.store.get(hub.id)).toMatchObject({ nextAction: "Solder the jack" });

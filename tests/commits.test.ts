@@ -230,7 +230,7 @@ test("goes by the last hand-in of what is in Review or Done", () => {
   move(one, "One", "To do");
   b.state.now += 60_000;
   b.deliver(one, "Now it does", { candidate: "3c4d5e6" });
-  // It began when somebody first took it.
+  // It began when someone first took it.
   const again = { item: one, commit: "3c4d5e6", began: noon };
   expect(namedCommits(b.state.p, one)).toEqual([{ ...again, waits: true }]);
   b.pass(one);
@@ -321,10 +321,10 @@ describe("what Hub says", () => {
       "went in as another commit, though its branch is gone from the remote",
       folder({}, { here: "none", there: "same", cameThere: came, pushed: false }),
       "Its files went into “main” on 2026-05-03",
-      `The files that commit 1aaaaaa changed went into “main” on GitHub on 2026-05-03 just as it had them. Hub can't tell whether somebody took them out later. ${aged}`,
+      `The files that commit 1aaaaaa changed went into “main” on GitHub on 2026-05-03 just as it had them. Hub can't tell whether someone took them out later. ${aged}`,
     ],
     [
-      "went in, and partly isn't there any more",
+      "went in, and partly is no longer there",
       folder({}, { here: "none", there: "back", cameThere: came }),
       "Went in, but at least one file is as before",
       `The files that commit 1aaaaaa changed went into “main” on GitHub on 2026-05-03 just as it had them. Since then at least one of them is as it was before, so Hub can't tell whether all of it is still there. ${aged}`,
@@ -351,7 +351,7 @@ describe("what Hub says", () => {
       "went in here as another commit",
       folder({ remote: "one", main: "trunk" }, { here: "same", cameHere: came, there: "no" }),
       "Went in here, but not on the remote yet",
-      `The files that commit 1aaaaaa changed went into “trunk” on this computer on 2026-05-03 just as it had them, but not on the remote yet. Push “trunk”. Hub can't tell whether somebody took them out later. ${aged}`,
+      `The files that commit 1aaaaaa changed went into “trunk” on this computer on 2026-05-03 just as it had them, but not on the remote yet. Push “trunk”. Hub can't tell whether someone took them out later. ${aged}`,
     ],
     [
       "is only partly in",
@@ -726,7 +726,7 @@ describe("a project with several folders", () => {
         copy("same", "part", { cameThere: came, cameSource: 5 }),
         "unsure",
         "In the main branch, not in the original",
-        `The files that commit 1aaaaaa changed went into “main” of me/app on 2026-05-03 just as it had them, but not into the original project (them/app). Hub can't tell whether somebody took them out later. ${aged}`,
+        `The files that commit 1aaaaaa changed went into “main” of me/app on 2026-05-03 just as it had them, but not into the original project (them/app). Hub can't tell whether someone took them out later. ${aged}`,
       ],
       [
         "says that it can't tell of the other one",
@@ -747,7 +747,7 @@ describe("a project with several folders", () => {
         copy("changed", "same", { here: "in", cameSource: came }),
         "fine",
         "Its files went into the original project",
-        `The files that commit 1aaaaaa changed went into “main” of the original project (them/app) on 2026-05-03 just as it had them. Hub can't tell whether somebody took them out later. ${aged}`,
+        `The files that commit 1aaaaaa changed went into “main” of the original project (them/app) on 2026-05-03 just as it had them. Hub can't tell whether someone took them out later. ${aged}`,
       ],
       [
         "speaks of its own where both have it",

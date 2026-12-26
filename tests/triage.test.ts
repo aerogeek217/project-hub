@@ -286,7 +286,7 @@ test("where an entry can't go, whoever asks", () => {
     expect(place(reviewed, as)).toEqual(both(keyed("is in review")));
     expect(place(under, as)).toEqual(both(keyed("is under this itself")));
   }
-  // An agent merges only into planned work, and not while somebody may be reading a check of it.
+  // An agent merges only into planned work, and not while someone may be reading a check of it.
   expect(merge(waiting)).toEqual(no(expect.stringContaining("Accept one of the two") as never));
   expect(merge(reviewed)).toEqual(no(expect.stringContaining("is in review") as never));
   d.change(under, { suggestion: "dismissed" });
@@ -362,7 +362,7 @@ test("putting work away ends what was going on, and keeps what is finished", () 
       stageId: "bench",
       lease: null,
     });
-  // Accepted while somebody works on it, it stays where it is.
+  // Accepted while someone works on it, it stays where it is.
   const going = answered(p, { ...item, stage: "Doing" }, { outcome: "accept" });
   expect(going).toMatchObject({ stage: "Doing", lane: "Later", stageId: "bench", lease });
 });
@@ -753,7 +753,7 @@ test("an agent puts back only what an agent decided and nobody has touched since
   const above = settled("accept");
   const step = d.act(issue("Measure it", { kind: "Subtask", parent: above }));
   expect(back(above)).toEqual(no(triageWords.holdsBack, "forbidden"));
-  // The owner can put all of them back, but not what somebody has started on.
+  // The owner can put all of them back, but not what someone has started on.
   for (const id of [linked, marked, holds, above])
     expect(ownerTriage(d.state.p, d.item(id), { outcome: "back" }, d.items(), now)).toBe(undefined);
   d.change(step, { stage: "Done" });
@@ -958,7 +958,7 @@ test("only the one that reported it changes its text, and only while it waits", 
   expect([text(id, asCoordinator), text(target)]).toEqual([undefined, undefined]);
 });
 
-test("advice counts until the text changes, and says when it can't be done any more", () => {
+test("advice counts until the text changes, and says when it can no longer be done", () => {
   // In Hands-on, where a coordinator only advises.
   const d = desk("hands-on");
   const target = d.act(issue("Quiet the power supply"));

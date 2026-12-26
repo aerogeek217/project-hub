@@ -174,7 +174,7 @@ for (const place of places)
     await expect(synth.getByRole("heading", { level: 2 })).toHaveText(/Synth\s*4/);
     expect(await boxes(page)).toEqual(was);
     expect(await order()).toEqual(all);
-    // Nothing goes before one that isn't there any more.
+    // Nothing goes before one that is no longer there.
     await expect(button(view(page), "Move Wire the jack up")).toBeDisabled();
     await button(view(page), "Move Buy screws up").click();
     await expect(row(page, "Buy screws")).toHaveText(/^1/);
@@ -198,7 +198,7 @@ for (const name of ["List", "Board", "Backlog"] as const)
     const was = await boxes(page);
     d.projects = () => [d.p, third];
     await hears(page);
-    await expect(night).toContainText("This issue isn't in Hub any more");
+    await expect(night).toContainText("This issue is no longer in Hub");
     expect(await boxes(page)).toEqual(was);
     // Playwright waits for a button that can be pressed, and this one never can.
     await night.locator("[data-pick]").click({ force: true });
@@ -232,7 +232,7 @@ for (const place of places)
     d.ask(filter, "Should it glow?", 0, true);
     d.act({ type: "close", id: panel, note: "Drawn" }, 0, "Coordinator");
     edit(d, sound, { title: "Sound and light", lane: "Next" });
-    const tail = "Tape echo with a long tail that goes on and on until somebody stops it";
+    const tail = "Tape echo with a long tail that goes on and on until someone stops it";
     d.act({ type: "edit", id: echo, fields: { kind: "Issue", title: tail } }, 0, "Scout");
     await hears(page);
     const card = view(page).locator(".epic-card", { hasText: "Sound and light" });
@@ -365,7 +365,7 @@ for (const place of places)
     await expect(synth.getByText("waiting for you")).toBeInViewport({ ratio: 1 });
     await expect(synth).toContainText("Now: Sound");
     const gone = at("Keyboard");
-    await expect(gone).toContainText("This project isn't in Hub any more.");
+    await expect(gone).toContainText("This project is no longer in Hub.");
     expect(await all()).toEqual(was);
     await gone.locator("[data-pick]").click({ force: true });
     await expect(projects(page).getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();

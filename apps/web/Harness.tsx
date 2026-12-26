@@ -500,7 +500,7 @@ function Answering({ answering }: { answering: NonNullable<HarnessState["answeri
               { type: "answering", enabled: e.target.checked },
               e.target.checked
                 ? "Claude Code's permission requests now come to your Inbox."
-                : "They don't come to your Inbox any more. Claude Code asks you as usual.",
+                : "They no longer come to your Inbox. Claude Code asks you as usual.",
             )
           }
         />
@@ -881,7 +881,7 @@ export function SourcesView({ projects }: { projects: Project[] }) {
               <li key={id}>
                 <span>
                   <b>{name}</b> is linked to {key ? `${key}, ` : ""}
-                  {project?.title ?? "a project that isn't in Hub any more"}
+                  {project?.title ?? "a project that is no longer in Hub"}
                 </span>
                 <button
                   type="button"

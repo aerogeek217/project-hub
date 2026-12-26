@@ -444,7 +444,7 @@ test("Hub forgets the folder once the project is made or the form is left (B145,
     const requestId = uuid();
     const made = await b.start(next.id, "Synth", requestId);
     if (made.type !== "started" || !made.result.ok) throw Error(JSON.stringify(made));
-    // An agent reads this ID of a project that is in Hub, and it stands for nothing any more.
+    // An agent reads this ID of a project that is in Hub, and it stands for nothing now.
     const known = made.result.project.locations[0]?.id ?? "";
     expect([known, next.id].map((one) => b.desk.folder(one))).toEqual([undefined, undefined]);
     b.store.remove(made.result.project.id);
@@ -584,7 +584,7 @@ test("the question before a removal says what goes, what stays and whom it stops
   expect(words.ask).toBe("Remove “Synth” from Hub?");
   expect(words.what).toContain("Its folder and files stay where they are.");
   expect(words.agents.map(({ text }) => text)).toEqual([
-    "Builder and Tester are working on SYN-1 and SYN-2, and can't tell Hub about that any more.",
+    "Builder and Tester are working on SYN-1 and SYN-2, and can no longer tell Hub about that.",
     "Builder has access to this project alone, and that ends.",
   ]);
   const none = removalWords({ ...p, locations: [] }, leavesBehind(p, [], undefined));

@@ -62,7 +62,7 @@ async function desk(o: { lead?: boolean; there?: There } = {}) {
   return { ...b, id, call, project, item, edit, inbox, page, note, who, claim, letGo, keep, step };
 }
 
-test("work that was given to the agent stays in the Inbox once its wait is over, until the owner wakes somebody (B182)", async () => {
+test("work that was given to the agent stays in the Inbox once its wait is over, until the owner wakes someone (B182)", async () => {
   const d = await desk({ lead: false });
   d.edit({ assignee: { kind: "Agent", name: "Builder" } });
   d.letGo({});
@@ -81,7 +81,7 @@ test("it is still given to that agent, and says that nobody is working on it (B1
   // It is that agent's to do, so the name stays beside it.
   expect.soft(d.who()).toBe("Builder");
 });
-test("timed work always has somebody it was given to, and stays in the Inbox as well (B182)", async () => {
+test("timed work always has someone it was given to, and stays in the Inbox as well (B182)", async () => {
   const d = await desk({ lead: false });
   const session = d.start(600);
   d.assign(d.id, session, { minutes: 600 }, { who: "" });
@@ -99,7 +99,7 @@ test("work that was given to an agent and put back without a wait says that nobo
     .toBe(
       "Builder stopped working on this. It's still assigned to Builder, and other agents leave it alone until you assign it to one of them.",
     );
-  // Given to somebody else since, it is theirs and waits for nothing more of the owner.
+  // Given to someone else since, it is theirs and waits for nothing more of the owner.
   const other = await desk({ lead: false });
   other.edit({ assignee: { kind: "Agent", name: "Builder" } });
   other.letGo({});
@@ -178,7 +178,7 @@ test("what the owner says of one wait never ends the next one (B182)", async () 
   const action = { type: "endWait" as const, id: d.id, note: "Run 1 failed" };
   expect(onNewest(read, d.project(), action)).toEqual({ moved: true });
 });
-test("pressing it when somebody has said it already gets an answer that is about that (B182)", async () => {
+test("pressing it when someone has said it already gets an answer that is about that (B182)", async () => {
   const d = await desk({ lead: false });
   d.letGo({});
   const read = d.project();
@@ -283,7 +283,7 @@ for (const [who, title] of [
     at(2);
     expect(states(d)).toContain("Builder/b working");
     if (who === "Builder/c") expect(states(d)).toContain("Builder/c working");
-    d.call("Builder/b", "release", { id: d.id, note: "Somebody else can go on" });
+    d.call("Builder/b", "release", { id: d.id, note: "Someone else can go on" });
     at(3);
     if (who === "Builder/b") expect(d.call(who, "claim", { id: step.id }).ok).toBe(true);
     at(4);

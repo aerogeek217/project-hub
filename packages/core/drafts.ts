@@ -162,7 +162,7 @@ export function splitWords(p: Project, { ticks, words }: Went): string {
 }
 
 /**
- * What became of ticks and words that aren't in a check any more, a line each: what is cleared
+ * What became of ticks and words that are no longer in a check, a line each: what is cleared
  * and what went to another check. `wrote` says that the owner's words are here still. When some
  * ticks went and others are cleared, one line says both, or each would seem to tell of them all.
  */
@@ -376,7 +376,7 @@ export class Drafts {
 
   /**
    * Where the words about a piece may be when it was asked in a check of whole requirements. One
-   * that is still asked whole keeps its own, also when this piece isn't part of it any more.
+   * that is still asked whole keeps its own, also when this piece is no longer part of it.
    */
   private wholesOf(p: Project, r: Request): string[] {
     const serves = [...requirements(p).values()].flatMap((view) =>

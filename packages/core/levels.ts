@@ -282,7 +282,7 @@ export function openWork(
 /**
  * What is wrong with the work the owner picked for a session, or undefined (B138): it is one epic
  * or a few issues that they have taken in, with something open of theirs in it. A session with
- * nothing to do in its package would only have somebody else close work.
+ * nothing to do in its package would only have someone else close work.
  */
 export function packageWrong(
   p: Project,
@@ -388,7 +388,7 @@ export function byHandWords(
   return `${levelWords.byHand} ${how}`;
 }
 
-/** Work somebody has begun and nobody has finished. */
+/** Work someone has begun and nobody has finished. */
 const begun = ({ stage }: Item) => stage === "Doing" || stage === "Review";
 /**
  * How it stands with the plan for an item, as agents read it: only for the owner's issues and
@@ -864,7 +864,7 @@ export const ledWords = {
   /** While it waits for whoever was asked to look first. */
   ownWaits: (names: string) =>
     `You did this or part of it yourself. It waits for a review by ${names}, and after that only the owner closes it.`,
-  /** For what it has only filed or begun: that isn't doing it, once somebody else has. */
+  /** For what it has only filed or begun: that isn't doing it, once someone else has. */
   begun:
     "Once another agent sends this to review, you review it and close it. What you send in yourself, only the owner closes.",
   begunSmall:
@@ -888,10 +888,10 @@ export const reviewerWords = (name: string) =>
 /** What an approved plan means while nobody can claim the work: `then` is when they can. */
 export const planLater = (then: string) =>
   `The owner said go ahead to a plan for this. Nobody can claim it now, so read the plan with requests and claim the work ${then}.`;
-/** The same for work somebody else has a live claim on. */
+/** The same for work someone else has a live claim on. */
 export const claimedWords = (worker: Item["worker"]) => {
   const owner = worker?.kind === "Human" && worker.name === "Owner";
-  const who = owner ? "The owner" : (worker?.name ?? "Somebody else");
+  const who = owner ? "The owner" : (worker?.name ?? "Someone else");
   return `${who} is working on this now, so you can't close it before they let go of it.`;
 };
 /** The same for an agent's own step, by how it stands with the owner's work it is for. */
@@ -976,7 +976,7 @@ export function levelSays(
   if (open && withTheOwner(p, item, who))
     return item.check?.kind === "verify" ? agentWords.withOwner : agentWords.owners;
   const lead = closer !== undefined && closer === agent && full;
-  /** With who is asked first, where that is somebody else, for work that isn't sent yet. */
+  /** With who is asked first, where that is someone else, for work that isn't sent yet. */
   const asked = (says: string) => {
     const name = open && item.stage !== "Review" ? reviewerOf(item) : undefined;
     if (!name || name === agent || name === closer || ledItself(p, item, name)) return says;
@@ -991,7 +991,7 @@ export function levelSays(
   if (!lead && openOn(p, item).some((r) => namesItsOwn(p, r, item, who))) return itsOwnWords;
   if (lead && open && wholeOf(p, item) && !deliveredHere(p, item, who)) return ledWords.whole;
   if (open && ownWork(p, item, who)) {
-    // What somebody else sent since is no helper's of this agent.
+    // What someone else sent since is no helper's of this agent.
     const helped = sessionsCount(item, who) && (item.stage !== "Review" || sentIt(p, item, who));
     if (!lead) return helped ? agentWords.ownDelegated : agentWords.own;
     const names = item.stage === "Review" ? reviewersIn(openOn(p, item)) : [];

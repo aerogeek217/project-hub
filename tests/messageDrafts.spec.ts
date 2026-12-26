@@ -106,7 +106,7 @@ test("a new topic stays in the project it was written for, or isn't sent (PH-14)
   await goTo(page, "Agents");
   await goTo(page, "Messages");
   if (!(await form.count())) await newTopic(page);
-  const gone = "Air data can't be chosen any more. Choose another project, so this can be sent.";
+  const gone = "Air data can no longer be chosen. Choose another project, so this can be sent.";
   await expect(form.getByRole("alert")).toHaveText(gone, soon);
   expect(await chosen(page, "Project")).toBe("Air data");
   await form.getByRole("button", { name: "Start topic" }).click();
@@ -122,7 +122,7 @@ test("a new topic stays in the project it was written for, or isn't sent (PH-14)
   hub.close();
 });
 
-test("who the owner chose stays chosen when that agent has no access any more (PH-13)", async ({
+test("who the owner chose stays chosen when that agent no longer has access (PH-13)", async ({
   page,
 }) => {
   const hub = await openHub(page);
@@ -362,7 +362,7 @@ test("an issue an agent files and links shows with its number and title (PH-12)"
   );
   // Until Hub has read it, nothing says that it is gone.
   const texts = await page.evaluate(() => [...(window as unknown as { texts: Set<string> }).texts]);
-  expect(texts.join("\n")).not.toContain("any more");
+  expect(texts.join("\n")).not.toContain("no longer");
   hub.close();
 });
 
@@ -409,7 +409,7 @@ test("what can't be done is said in the owner's words (PH-12)", async ({ page })
   hub.agent("Nav", "discuss", says(asked, "Wait"));
   go();
   await expect(close.getByRole("alert")).toHaveText(
-    "Somebody wrote in this topic while you were writing, so this wasn't saved. Read what's new, then send it again.",
+    "Someone wrote in this topic while you were writing, so this wasn't saved. Read what's new, then send it again.",
   );
   await close.getByRole("button", { name: "Close topic" }).click();
   await expect(answer(page)).toContainText("Paper");

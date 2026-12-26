@@ -332,7 +332,7 @@ function Status({ project, update }: { project: Project; update: (p: Project) =>
     if (saved?.reason !== "clash")
       return { ok: false, text: `Hub couldn't change the status of ${name}. Try again.` };
     update(saved.now);
-    const text = `Somebody else has set ${name} to ${named(saved.now.status)} by now, so Hub left that.`;
+    const text = `Someone else has set ${name} to ${named(saved.now.status)} by now, so Hub left that.`;
     return { ok: false, text };
   }
   return (
@@ -670,7 +670,7 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
             {computer && <p>This computer doesn't have the details.</p>}
             {changedFields(entry, prefs).map(({ name, now, was }) => (
               <p key={name}>
-                {name}: <bdi>{now || "nothing any more"}</bdi>
+                {name}: <bdi>{now || "nothing now"}</bdi>
                 {now && was && short(was) && (
                   <>
                     {" "}

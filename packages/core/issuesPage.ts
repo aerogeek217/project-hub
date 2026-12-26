@@ -87,7 +87,7 @@ export type IssueRow = {
    * Who has it or works on something of their own for it, or who did it last once it was sent off.
    * Nobody has what was put back while it was in work (B182).
    */
-  /** Somebody works on something of their own for it, such as an agent on a step. */
+  /** Someone works on something of their own for it, such as an agent on a step. */
   onStep?: true;
   who?: Participant;
   priority: string;
@@ -150,7 +150,7 @@ export const issueRows = perProject((p): ReadonlyMap<string, IssueRow> => {
 });
 
 const isOwner = (who: Participant | undefined) => !!who && personId(who) === personId(owner);
-/** What somebody is called in a row. */
+/** What someone is called in a row. */
 export const whoWords = (who: Participant | undefined) =>
   !who ? "Unassigned" : isOwner(who) ? "You" : who.name;
 /** Everybody who has something, for choosing one. The owner comes on their own. */
@@ -445,12 +445,12 @@ export const isFiltered = (
 export type Listed = IssueRow & {
   /** It is there only because an agent's own issue under it is. */
   context?: true;
-  /** Its issue isn't in Hub any more, so there is nothing to open. */
+  /** Its issue is no longer in Hub, so there is nothing to open. */
   gone?: true;
   /** Where it belongs by now, while it still stands where it was. */
   moved?: string;
 };
-export const goneWords = "This issue isn't in Hub any more";
+export const goneWords = "This issue is no longer in Hub";
 export type IssueList = Omit<Let, "rows"> & {
   rows: Listed[];
   /** How many fit, and how many of those are agents' own. */
@@ -534,7 +534,7 @@ export function countWords(
 
 /**
  * What an issue waits for or was sent back for, in a few words, or that nobody goes on with it.
- * `wait` is for the owner to act on, and `ready` stands out because only somebody to do it is missing.
+ * `wait` is for the owner to act on, and `ready` stands out because only someone to do it is missing.
  */
 export function noteOf(
   row: IssueRow,

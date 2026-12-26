@@ -6,7 +6,7 @@ import type { WorkInput } from "../../packages/contracts/work";
  */
 export const messages = {
   claimed:
-    "Nothing was saved, because somebody is working on this issue right now. Wait until they're done, or take over first.",
+    "Nothing was saved, because someone is working on this issue right now. Wait until they're done, or take over first.",
   cycle:
     "Nothing was saved, because these issues would block each other. Pick another parent, or another issue under Blocked by.",
   blocked:
@@ -23,8 +23,8 @@ export const messages = {
   over: "Nothing was saved, because the time for this is over.",
   sessionPaused:
     "Nothing was saved, because this issue belongs to a work session you paused. Resume the session first.",
-  expired: "Nothing was saved, because nobody is working on this issue any more.",
-  conflict: "Somebody changed this project just now, so nothing was saved. Try again.",
+  expired: "Nothing was saved, because nobody is working on this issue now.",
+  conflict: "Someone changed this project just now, so nothing was saved. Try again.",
   invalid:
     "Nothing was saved. Check the dates, the parent and the links. A subtask needs a parent.",
   storage: "Hub can't tell whether this was saved. Look at it before you try again.",

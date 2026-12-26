@@ -79,8 +79,7 @@ export function nextIdea(
 }
 
 /** "3 untouched for a month", for the top of the column, which says already that these are ideas. */
-export const oldWords = (n: number) =>
-  `${n || "None"} untouched for a month${n ? "" : " any more"}`;
+export const oldWords = (n: number) => `${n || "None"} untouched for a month${n ? "" : " now"}`;
 /** The same for a row of the Inbox. */
 export const oldTitle = (n: number) => `${n} ${n === 1 ? "idea" : "ideas"} untouched for a month`;
 /** Above the answers to one of them. `left` is how many more the owner has asked to go through. */

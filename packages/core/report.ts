@@ -237,7 +237,7 @@ const begun = (p: Project, id: string) =>
   );
 /**
  * Why what the owner reported or added stays, or undefined while it is as they left it. The line
- * with Undo can stand for hours. Dropping it then would undo what somebody else decided, or leave
+ * with Undo can stand for hours. Dropping it then would undo what someone else decided, or leave
  * other work that hangs on it with nothing to hang on.
  */
 function stays(p: Project, id: string): string | undefined {
@@ -555,7 +555,7 @@ export class ReportForm<Given extends { name: string }> {
   add(given: readonly Given[]) {
     if (!given.length) return;
     if (!this.reading) this.left = [];
-    // What is being sent doesn't change any more.
+    // What is being sent no longer changes.
     if (this.busy === "answer") this.skip(given, "saving");
     else this.spare = [...this.spare, ...given];
     this.pause();

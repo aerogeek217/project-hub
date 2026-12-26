@@ -10,7 +10,7 @@ function stand() {
   style.setProperty("--inbox-foot", `${foot.held}px`);
   style.setProperty("--inbox-lift", `${foot.held - foot.now}px`);
 }
-/** The bar has something else to say, or nothing any more, so it finds its place anew. */
+/** The bar has something else to say, or nothing now, so it finds its place anew. */
 export function barAnew() {
   foot.held = 0;
   stand();

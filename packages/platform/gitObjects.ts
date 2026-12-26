@@ -275,7 +275,7 @@ export class Objects {
     if (!file) return undefined;
     try {
       const packed = Number(file.info.size);
-      // Its start says what it is, so a large file that somebody committed isn't unpacked for that.
+      // Its start says what it is, so a large file that someone committed isn't unpacked for that.
       const start = fill(file.fd, Buffer.alloc(Math.min(packed, 4096)), 0);
       const said = /^(commit|tree|blob|tag) (\d{1,15})\0/.exec(startOf(start));
       if (!said) throw new CantTell("broken");

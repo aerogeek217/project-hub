@@ -221,7 +221,7 @@ export const workspace = perObject((p: Project) => {
 export { blockedBy, leaseMs };
 /** Item IDs of the newest Next up order event, or none. */
 export const nextUpOrder = (p: Project) => ordersOf(p).next().value ?? [];
-/** Every order somebody set, the newest first. */
+/** Every order someone set, the newest first. */
 function* ordersOf(p: Pick<Project, "history">) {
   for (let i = p.history.length - 1; i >= 0; i--) {
     const work = p.history[i]?.work;
@@ -650,7 +650,7 @@ const why = {
   yours: "You have this already. progress renews your claim.",
   onlyAdds:
     "While you have a claim on this, you can only add to what it writes. Take something out once you have released it.",
-  handOver: "While you have a claim on this, give it to somebody else with handoff.",
+  handOver: "While you have a claim on this, give it to someone else with handoff.",
   waitOwner: "Only an agent says what it waits for. Write a comment instead.",
   waitStep:
     "This is a step of an agent's work. Say what you wait for on the issue above it, which keeps that and its steps.",
@@ -662,7 +662,7 @@ const why = {
 } as const;
 /** Why nobody ends the wait of an agent that keeps the work meanwhile (B182). */
 const whyWaits = ({ worker }: Item) =>
-  `${worker?.name ?? "Somebody"} still has this and goes on with it once the wait is over. Only the one who has it says so earlier, with progress.`;
+  `${worker?.name ?? "Someone"} still has this and goes on with it once the wait is over. Only the one who has it says so earlier, with progress.`;
 /** That the owner took some work, or what is above it, from whoever held it (B151). */
 export const takenBack = (
   p: Project,
@@ -973,7 +973,7 @@ function requirementWrite(
       // says they accepted a change would tell of one nobody made.
       if (!isNew && factsOf(taken) === factsOf(record))
         throw invalid(
-          `Approving this changes nothing about ${key} any more. Keep the current text instead.`,
+          `Approving this changes nothing about ${key} now. Keep the current text instead.`,
         );
       // Nobody has checked a new one, so there is no check for `same` to keep.
       return isNew
@@ -2147,7 +2147,7 @@ function update(
         if (how)
           throw refused(
             "claimed",
-            `${current.worker?.name ?? "Somebody"} still has a claim on this. ${how}`,
+            `${current.worker?.name ?? "Someone"} still has a claim on this. ${how}`,
           );
         throw new WorkError("claimed");
       }
@@ -2199,7 +2199,7 @@ function update(
           ? refused("claimed", why.handOver)
           : new WorkError("claimed");
       Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, fields);
-      // What somebody reported stays in their words until it is planned (B64).
+      // What someone reported stays in their words until it is planned (B64).
       if (me && (item.title !== current.title || item.description !== current.description)) {
         const wrong = textWrong(p, current, me);
         if (wrong) throw refused("forbidden", wrong);
@@ -2435,7 +2435,7 @@ function update(
         const early = handsOn(current) && startBars(p, current, items, standard);
         throw early ? refused("forbidden", early) : refused("expired", why.claimBug);
       }
-      // Only whoever holds it reports on it. The owner can take it back, or give it to somebody
+      // Only whoever holds it reports on it. The owner can take it back, or give it to someone
       // else, at any time (B151).
       const lets = owner && (a.type === "release" || a.type === "handoff");
       if (active && active.client !== client && !lets) throw new WorkError("claimed");

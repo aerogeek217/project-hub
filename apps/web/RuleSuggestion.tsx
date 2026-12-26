@@ -209,7 +209,7 @@ export function SuggestionOpen({
           )}
           <NextStep
             next={{
-              text: nothing ? "There's nothing to change any more." : words.next,
+              text: nothing ? "There's nothing left to change." : words.next,
               names: [],
             }}
             id={`${id}-next`}

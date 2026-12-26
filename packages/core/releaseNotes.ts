@@ -14,7 +14,7 @@ import { localDay } from "./work";
  * edit and copy. Days are the owner's own, as YYYY-MM-DD. Pure: nothing here writes.
  */
 
-/** One the owner checked in the range that isn't verified any more, and what became of it. */
+/** One the owner checked in the range that is no longer verified, and what became of it. */
 export type LeftOut = {
   /** Its key, or its title in quotation marks in a project without keys. */
   name: string;
@@ -235,11 +235,11 @@ export function besideWords(notes: ReleaseNotes, since: string, day: Day, mine?:
     ...line(
       leftOut.map(({ name }) => name),
       mine
-        ? `${left} doesn't count as met any more, so a new draft would leave it out.${still("it")}`
-        : `${left} is left out, because it doesn't count as met any more.`,
+        ? `${left} no longer counts as met, so a new draft would leave it out.${still("it")}`
+        : `${left} is left out, because it no longer counts as met.`,
       mine
-        ? `${left} don't count as met any more, so a new draft would leave them out.${still("them")}`
-        : `${left} are left out, because they don't count as met any more.`,
+        ? `${left} no longer count as met, so a new draft would leave them out.${still("them")}`
+        : `${left} are left out, because they no longer count as met.`,
     ),
     ...line(
       unchecked,

@@ -136,7 +136,7 @@ test("an issue nobody has started goes back to the ideas, by a drag or its menu,
   const part = d.issue("Read the pedal", { parent: sound, priority: "Low" });
   await open(page, d);
   await openBoard(page);
-  // What somebody has begun stays: nothing is left half done.
+  // What someone has begun stays: nothing is left half done.
   await column(page, "In progress").getByRole("listitem").first().dragTo(ideas(page));
   expect(d.sent).toEqual([]);
   await expect(

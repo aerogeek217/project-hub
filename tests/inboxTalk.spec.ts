@@ -12,7 +12,7 @@ const grants = [{ name: "Builder" }, { name: "Nav" }];
 const start = (more: object) => ({ action: { type: "start", kind: "question", ...more } });
 const thread = (page: Page, words: string) =>
   issue(page).locator(".sheet-talk .here-list > li").filter({ hasText: words });
-const line = (page: Page) => view(page).getByText("doesn't wait for you any more");
+const line = (page: Page) => view(page).getByText("no longer waits for you");
 /** Whoever asked closes the topic themselves. */
 function closes(hub: Hub, id: string) {
   const { length: seen } = hub.store.discussions(hub.id).find(([one]) => one?.id === id) ?? [];
@@ -58,7 +58,7 @@ for (const [where, size] of [
     await openRow(page, "Paint");
     await pane(page).getByRole("textbox").fill("Matte, I think");
     closes(hub, whole);
-    await expect(pane(page)).toContainText("This isn't waiting for you any more.", soon);
+    await expect(pane(page)).toContainText("This is no longer waiting for you.", soon);
 
     // It is there after they were elsewhere too.
     await goTo(page, "Issues");
@@ -68,10 +68,10 @@ for (const [where, size] of [
     for (const one of await line(page).all()) await expect(one).toBeInViewport({ ratio: 1 });
     const first = line(page).filter({ hasText: "Blue or green?" });
     await expect(first).toHaveText(
-      "“Blue or green?” doesn't wait for you any more. What you haven't sent yet is still there, on RA-1 Rear cover.",
+      "“Blue or green?” no longer waits for you. What you haven't sent yet is still there, on RA-1 Rear cover.",
     );
     await expect(line(page).filter({ hasText: "Paint" })).toHaveText(
-      "“Paint” doesn't wait for you any more. What you haven't sent yet is still there, among the topics about the whole project.",
+      "“Paint” no longer waits for you. What you haven't sent yet is still there, among the topics about the whole project.",
     );
     await first.getByRole("button").click();
     await expect(issue(page).getByRole("heading", { name: "Rear cover" })).toBeVisible();

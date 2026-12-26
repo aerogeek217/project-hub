@@ -471,7 +471,7 @@ test("what the owner presses in a list goes on the newest one, box by box (B142)
     ["src/lid", "src/knob"],
   ]);
 
-  // A box that is back as it was isn't theirs any more, so what Scout does with it stays.
+  // A box that is back as it was is no longer theirs, so what Scout does with it stays.
   await open();
   await box("Jack").uncheck();
   await box("Jack").check();

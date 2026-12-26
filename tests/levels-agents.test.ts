@@ -386,7 +386,7 @@ test("an agent is told that work it filed isn't its own to close, until another 
   }
 });
 
-test("work somebody else has claimed is said to be, and never offered for closing", async () => {
+test("work someone else has claimed is said to be, and never offered for closing", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 22, 12) });
   const c = await catalog();
   const { says, builder, full, scoped } = readers(c);
@@ -606,7 +606,7 @@ test("an agent sends a plan, is told how it stands at every step, and starts onc
       const look = send(builder, "inspect", { id: one });
       expect([look.plan, look.levelSays]).toEqual([undefined, words]);
     }
-    // Reworded by an agent, the fix isn't what the owner asked for any more.
+    // Reworded by an agent, the fix is no longer what the owner asked for.
     c.move(bug.id, { title: "Hums and drifts" }, asBuilder);
     expect(send(builder, "inspect", { id: bug.id })).toMatchObject({ plan: "needed" });
   } finally {

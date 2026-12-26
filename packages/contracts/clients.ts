@@ -211,7 +211,7 @@ export const operations = {
   }),
   /**
    * `note` is a checkpoint recorded with the release (B73). `wait` says what has to be over before
-   * somebody can go on, and who wakes an agent then (B182).
+   * someone can go on, and who wakes an agent then (B182).
    */
   release: z.strictObject({ ...write, note: note.optional(), wait: wantsWaking.optional() }),
   /** What some released work waits for is over (B182, ADR 0089). */

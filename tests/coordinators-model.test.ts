@@ -11,7 +11,7 @@ import { type As, bench, now, owner, refusal } from "./fixtures/requirements";
 /*
  * Random writes by sessions of three connections and the owner, mostly in Delegated, from fixed
  * seeds, on synthetic projects in memory (B63). An area has a level of its own, and work moves in
- * and out of it. In every state finished work is where somebody
+ * and out of it. In every state finished work is where someone
  * finds it, what `queue` says to do about it works, and no agent closes what it did itself
  * without saying that a helper did it. Who did what, the levels and what is the owner's are
  * worked out here from the writes as they are sent, and share no code with the rules.
@@ -126,7 +126,7 @@ const steps = 90;
 
 const each = Array.from({ length: runs }, (_, run) => [run * seeds + 1, (run + 1) * seeds]);
 test.each(each)(
-  "in every state finished work is where somebody finds it, and what they are told to do works: seeds %i to %i",
+  "in every state finished work is where someone finds it, and what they are told to do works: seeds %i to %i",
   (first = 0, last = 0) => {
     for (let seed = first; seed <= last; seed++) run(seed);
     ran++;
@@ -594,7 +594,7 @@ function run(seed: number) {
     const others: object[] = [
       claim,
       send,
-      // Put away, and then somebody does it all the same. Linked work only the owner puts away.
+      // Put away, and then someone does it all the same. Linked work only the owner puts away.
       ...(item.cites ? [] : [{ type: "dismiss", id }]),
       { type: "ask", id, kind: "review", for: "Fourth" },
       { type: "create", fields: step },

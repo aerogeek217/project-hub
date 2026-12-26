@@ -114,7 +114,7 @@ export async function dayOfReading(
   let seen = h.get().revision - 40;
   for (const [n, id] of h.ids.slice(0, 12).entries()) {
     const { revision } = await read("first", "inspect", { id });
-    // Somebody goes on there, or on another one.
+    // Someone goes on there, or on another one.
     h.round(h.ids[n % 2 ? n : n + 12] as string, "go on");
     if (n % 2) await read("second", "inspect", { id, ...again(revision) });
     if (n % 3 === 2) {

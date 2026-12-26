@@ -66,7 +66,7 @@ function sorted(entry: ItemEntry, it: string, name: (id: string) => string): str
   }[outcome];
 }
 
-/** What somebody asked or answered on some work (B60, B69). */
+/** What someone asked or answered on some work (B60, B69). */
 function asked({ work, actor }: ItemEntry, it: string) {
   if (work.type === "ask") {
     if (work.raise?.kind === "review") return `asked for a review of ${it}`;
@@ -114,7 +114,7 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
     case "review":
       return `finished ${it}, and it's ready for review`;
     case "handoff":
-      return `assigned ${it} to ${item.worker ? workerName(item.worker) : "somebody else"}`;
+      return `assigned ${it} to ${item.worker ? workerName(item.worker) : "someone else"}`;
     // The one who works on it, or the owner who takes it from them: it is free either way.
     case "release":
       return item.wait
@@ -146,7 +146,7 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
     case "ownerCheck":
       return item.ownerCheck
         ? `want to review ${it} yourself`
-        : `don't need to review ${it} yourself any more`;
+        : `no longer need to review ${it} yourself`;
     case "keep":
       return `kept a picture of ${it}`;
     case "retest":

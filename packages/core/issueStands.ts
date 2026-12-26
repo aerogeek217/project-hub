@@ -154,7 +154,7 @@ export function withHeld(rows: readonly InboxRow[], p: Project, item: Item): rea
   return held && !rows.some(({ id }) => id === held.id) ? [...rows, held] : rows;
 }
 
-/** What waits for an answer, or for somebody's check. */
+/** What waits for an answer, or for someone's check. */
 function waitsWith(opens: Opens, now: StandsNow): Stands | undefined {
   switch (opens.pane) {
     case "verify":
@@ -223,7 +223,7 @@ function waitsWith(opens: Opens, now: StandsNow): Stands | undefined {
       return entry(opens.row);
     case "handoff": {
       const { requester, item } = opens.row;
-      const by = requester ? agentName(requester) : "Somebody";
+      const by = requester ? agentName(requester) : "Someone";
       const to = item?.worker ? workerName(item.worker) : "you";
       return to === "you"
         ? {
@@ -454,7 +454,7 @@ function closed(p: Project, item: Item, now: number): Stands {
     ),
   };
 }
-/** Work that somebody has, or had until just now. */
+/** Work that someone has, or had until just now. */
 function begun(p: Project, item: Item, now: number): Stands | undefined {
   const name = nameFor(item.worker);
   const back = sentBack(p, item.id);
@@ -468,7 +468,7 @@ function begun(p: Project, item: Item, now: number): Stands | undefined {
         act: "stop",
       };
     }
-    const who = name ?? "Somebody";
+    const who = name ?? "Someone";
     const keeps = keepsSays(who, item, now);
     if (keeps) return { ...agent(who, keeps.says), more: keeps.more };
     const by =
@@ -498,7 +498,7 @@ function begun(p: Project, item: Item, now: number): Stands | undefined {
         ),
         ...{ act: "goOn", about: "claim" },
       };
-    const who = name ?? "Somebody";
+    const who = name ?? "Someone";
     return {
       ...{ tone: "stuck", turn: "Stuck", act: "takeOver", about: "claim" },
       says: told(
@@ -548,7 +548,7 @@ function resting(p: Project, item: Item, { standard, names = hubNames, inactive 
     ? `Agents leave this alone until you move ${nameOf(p, later.id)} to ${names.Now} or ${names.Next}.`
     : undefined;
 }
-/** The owner or somebody else is to do it, who sends nobody a plan. */
+/** The owner or someone else is to do it, who sends nobody a plan. */
 const forPerson = ({ assignee }: Item) => !!assignee && assignee.kind !== "Agent";
 
 /** What keeps anybody from starting, the first thing first, as after an answer in whatNext.ts. */
@@ -637,7 +637,7 @@ export function issueStands(p: Project, item: Item, now: StandsNow, row?: InboxR
   if (stops) return stops;
   // Whoever put it back has it to do still, where it was given to them.
   if (putBack(p, item) && item.assignee) {
-    const [had = "Somebody", whose = "somebody"] = [item.worker, item.assignee].map(nameFor);
+    const [had = "Someone", whose = "someone"] = [item.worker, item.assignee].map(nameFor);
     const stopped = `${had === "you" ? "You" : had} stopped working on this`;
     if (whose === "you") return you(told(`${stopped}, and it's still yours to do.`, had));
     const more = "and other agents leave it alone until you assign it to one of them";

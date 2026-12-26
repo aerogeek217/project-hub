@@ -471,7 +471,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       return { id, projectId, text, ...(gone.length ? { undone: true } : {}), ...retry };
     }
     if (!first) return { id, projectId, text: gone[0]?.text ?? "", undone: true };
-    // Somebody was a moment faster, and the bar says so by itself, with what still works.
+    // Someone was a moment faster, and the bar says so by itself, with what still works.
     const p = latest.current.project(first.one.projectId);
     const way = p && wayBack(p, first.one.event, undefined, latest.current.now(p));
     if (p && way && !way.undo)

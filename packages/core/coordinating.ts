@@ -25,7 +25,7 @@ This is for an agent with full access that files work for others, hands it out o
 ## Who reviews what
 
 - \`hands-on\`: the owner reviews everything. An agent that the ticket names looks first, and closes nothing.
-- \`checkpoints\`: where the owner chose a coordinator, finished work goes to that agent. It closes what is small and internal, and passes the rest on to the owner. Where they chose none, the agent that the ticket names does the same. A ticket that names nobody waits for the owner, and until they answer you may close it too, if it's small and internal and somebody else did it.
+- \`checkpoints\`: where the owner chose a coordinator, finished work goes to that agent. It closes what is small and internal, and passes the rest on to the owner. Where they chose none, the agent that the ticket names does the same. A ticket that names nobody waits for the owner, and until they answer you may close it too, if it's small and internal and someone else did it.
 - \`delegated\`: the coordinator the owner chose closes it. Where they chose none, any other agent with full access may, and one that the ticket names comes first.
 
 Where the owner chose a coordinator, no other agent closes what others finish. As that coordinator, have a separate reviewer look first: name one on the ticket. It tries to break the work, and passes it on or sends it back. Wait for that: the row says \`wait\` until then, or until Hub hasn't heard from the reviewer for four hours and you go on yourself. Then you merge what passed, run the tests, and close it or hand it to the owner.

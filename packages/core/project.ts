@@ -18,7 +18,7 @@ import { blockedBy } from "./work";
 /** A piece of open work's stage in words. Only Waiting is amber. */
 export type ChipState = "waiting" | "inWork" | "blocked" | "held" | "todo";
 
-/** What is said of work that somebody has in hand. Waiting on a person is the only amber state. */
+/** What is said of work that someone has in hand. Waiting on a person is the only amber state. */
 export type Held = { wait: boolean; text: string };
 
 /**

@@ -63,7 +63,7 @@ interface Heard {
   asks: boolean;
 }
 const nobody: Heard = { owner: false, agents: new Set(), begins: false, asks: false };
-/** What was heard last, by the names known then. A topic is read anew each time somebody writes. */
+/** What was heard last, by the names known then. A topic is read anew each time someone writes. */
 const heardBy = new Map<string, Map<string, Heard>>();
 let kept = 0;
 /**

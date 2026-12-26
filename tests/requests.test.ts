@@ -3032,7 +3032,7 @@ test("a request and its entries read in the owner's words (B60)", () => {
   act({ type: "ownerCheck", id, on: true });
   expect(entry()).toBe("You want to review this yourself");
   act({ type: "ownerCheck", id, on: false });
-  expect(entry()).toBe("You don't need to review this yourself any more");
+  expect(entry()).toBe("You no longer need to review this yourself");
   act({ type: "comment", id, note: "Hello" });
   expect(entry()).toBe("You commented on this");
 

@@ -114,7 +114,7 @@ function inside(p: Project, item: Item, epic: string) {
   return false;
 }
 
-/** Nobody works on it any more. A step stays with whoever has the work above it. */
+/** Nobody works on it now. A step stays with whoever has the work above it. */
 const isFree = (p: Project, item: Item, now: Date) =>
   letGo(p, item, now.getTime()) &&
   !(agentTasks(p).has(item.id) && claimsAbove(item, workspace(p).items, now).length);

@@ -126,7 +126,7 @@ export function issueBoard(input: BoardInput): Board {
 /**
  * The status a board with room for only one opens on: the first where something waits for the
  * owner, or else the first with anything in it. The ideas come after the statuses in both, since
- * work that waits holds somebody up. Undefined on an empty board. `asks` is what the sessions of
+ * work that waits holds someone up. Undefined on an empty board. `asks` is what the sessions of
  * agents ask, by row.
  */
 export const opensOn = (
@@ -176,7 +176,7 @@ export function reopenAsks(p: Project, id: string) {
     ({ on, resolution: r }) =>
       on === id && r?.revision === close.revision && r.outcome !== "ended" && !r.by.agent,
   );
-  const gone = "and that won't count any more";
+  const gone = "and that will no longer count";
   const lost = names.length
     ? `You reviewed ${names.length > 2 ? `${names.length} requirements` : listed(names)} with this done, ${gone}`
     : close.checked
@@ -290,7 +290,7 @@ export async function moveIssue(
       };
     }
     if (item && statusOf(item) !== from)
-      return no(`Somebody has moved ${name} to ${nameAt(item)} since, so it stays there.`);
+      return no(`Someone has moved ${name} to ${nameAt(item)} since, so it stays there.`);
     const under = item && step(p, item);
     if (under) {
       const why = stepWhy(p, under);

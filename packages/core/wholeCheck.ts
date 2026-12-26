@@ -243,7 +243,7 @@ export function changesSince(p: Project, read: Read): Change[] {
     const { id, wording, record, work } = one;
     const view = views.get(id);
     if (!view) {
-      say("This requirement isn't in Hub any more.", "any");
+      say("This requirement is no longer in Hub.", "any");
       continue;
     }
     const key = needName(p, view);
@@ -277,7 +277,7 @@ export function changesSince(p: Project, read: Read): Change[] {
   for (const id of read.requests) {
     const r = known.get(id);
     if (!r) {
-      say("One of its issues isn't in Hub any more.", "any");
+      say("One of its issues is no longer in Hub.", "any");
       continue;
     }
     mine.add(r.on);
@@ -308,9 +308,7 @@ export function changesSince(p: Project, read: Read): Change[] {
     const has = concernsIn(p, [r]).length;
     if (reportedSince(p, r, read.concerns).length) say(`${key}: ${concernSentence(p, r)}`, "pass");
     else if (has < had)
-      say(
-        `${has ? "Fewer problems are" : "No problem is"} reported with ${key} ${has ? "now" : "any more"}.`,
-      );
+      say(`${has ? "Fewer problems are" : "No problem is"} reported with ${key} now.`);
   }
   for (const { view, work } of going) {
     const { id: need } = view.record;
@@ -319,7 +317,7 @@ export function changesSince(p: Project, read: Read): Change[] {
       : adrift.filter((id) => lastFor(p, id, ids).includes(need));
     for (const id of gone)
       say(
-        `${nameOf(p, id)} isn't part of ${needName(p, view)} any more.`,
+        `${nameOf(p, id)} is no longer part of ${needName(p, view)}.`,
         adrift.includes(id) ? "any" : undefined,
       );
   }

@@ -206,7 +206,7 @@ test("a suggestion with hidden characters shows them by name and saves without t
   expect(now()).toMatchObject({ n: 1, text: boatyard });
   await expect(row(page, /^Builder suggests/)).toHaveAttribute("aria-current", "true");
   await expect(row(page, /^Builder suggests/)).toBeFocused();
-  // Once somebody has gone on from it, it stays, and the line says who.
+  // Once someone has gone on from it, it stays, and the line says who.
   await press(page, "Approve the change");
   d.suggests({ of: "shared", version: 3, why: "Shorter.", also: "Be brief." }, "Scout");
   await bar(page).getByRole("button", { name: "Undo" }).click();
@@ -464,7 +464,7 @@ test("rules that are missing after a restore are named (B156)", async ({ page })
   await openRules(page, d);
   await expect(title(page)).toHaveText("Some of your rules are missing");
   await expect(toConfirm(page)).toHaveText([
-    /^Rules for every project ?You had this on this computer, and it isn't in Hub any more\.$/,
+    /^Rules for every project ?You had this on this computer, and it is no longer in Hub\.$/,
     /^Rules for Synth ?You had this/,
   ]);
   await shot(page, "missing");

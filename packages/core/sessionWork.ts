@@ -102,7 +102,7 @@ export function sessionResult(
   };
 }
 
-/** One row of what came of it. What isn't in its list any more says how it stands by now. */
+/** One row of what came of it. What is no longer in its list says how it stands by now. */
 export type CameRow = { id: string; key?: string | undefined; title: string; says: string } & (
   | { need: string }
   | { item: string }
@@ -119,7 +119,7 @@ export function cameRows(had: SessionResult, now: SessionResult) {
   const waits = had.waits.map((was): CameRow => {
     const { id, key, title, kind, itemId } = newest.get(was.id) ?? was;
     if (newest.has(id) || !itemId) return { id, key, title, need: id, says: waitsAs[kind] };
-    return { id, key, title, item: itemId, says: "Doesn't wait for you any more" };
+    return { id, key, title, item: itemId, says: "No longer waits for you" };
   });
   const rows = (all: readonly Item[], says: (item: Item) => string) =>
     all.map((was): CameRow => {
@@ -134,7 +134,7 @@ export function cameRows(had: SessionResult, now: SessionResult) {
     });
   return {
     waits,
-    held: rows(had.held, (item) => item.hold || "Not on hold any more"),
+    held: rows(had.held, (item) => item.hold || "No longer on hold"),
     finished: rows(had.finished, (item) => (item.stage === "Done" ? "" : "Reopened")),
   };
 }

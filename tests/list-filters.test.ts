@@ -308,7 +308,7 @@ test("where the owner's own stages are alike, no work in them is left out unseen
   }
 });
 
-test("a short row says when nobody has the work any more, and nobody finds it", async () => {
+test("a short row says when nobody has the work now, and nobody finds it", async () => {
   const c = await catalog(":memory:", () => true);
   const builder = { client: "Builder/one", agent: "Builder" };
   const claim = (id: string) => c.act({ type: "claim", id, worker: agent("Builder") }, builder);
@@ -323,7 +323,7 @@ test("a short row says when nobody has the work any more, and nobody finds it", 
     const lapsed = add("Ran out");
     const passed = add("Passed on");
     c.act({ type: "handoff", id: passed, worker: agent("Scout"), note: "Yours" }, builder);
-    // What the owner gave somebody is theirs, claimed or not.
+    // What the owner gave someone is theirs, claimed or not.
     const given = add("Given", { assignee: agent("Builder") });
     c.act({ type: "release", id: given, note: "Later" }, builder);
     const sent = add("Sent in");

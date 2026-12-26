@@ -167,7 +167,7 @@ const told: [string, string, string, string | RegExp][] = [
     "Sweep agent",
     "Session",
     "A session in Claude Code is waiting for you.",
-    "Answer in Claude Code, in VS Code. Once it continues, you won't see it here any more.",
+    "Answer in Claude Code, in VS Code. Once it continues, you will no longer see it here.",
   ],
   [
     "from-the-train.txt",
@@ -221,7 +221,7 @@ const told: [string, string, string, string | RegExp][] = [
     "Cut the legs",
     "Handoff",
     "Builder handed this to Sam, who hears of it only from you.",
-    "MS-1 leaves the Inbox once somebody works on it or changes it.",
+    "MS-1 leaves the Inbox once someone works on it or changes it.",
   ],
   [
     "The case colour",
@@ -699,7 +699,7 @@ test("an agent's write changes nothing the owner reads or types (W22)", async ({
   await expect(row(page, "Which filter")).toHaveCount(0, soon);
   await expect(title(page)).toHaveText("Choose the filter");
   await expect(pane(page)).toContainText("It covers more");
-  await expect(pane(page)).toContainText("This question isn't open any more.");
+  await expect(pane(page)).toContainText("This question is no longer open.");
   await press(page, "Next");
   await expect(title(page)).toHaveText("Sweep agent");
 });
@@ -944,7 +944,7 @@ test("what the owner was writing is there to copy when what it was for ends (W22
     1,
   );
   hub.changed();
-  await expect(pane(page)).toContainText("This question isn't open any more.", soon);
+  await expect(pane(page)).toContainText("This question is no longer open.", soon);
   await expect(pane(page)).toContainText("What you wanted to ask");
   await expect(pane(page)).toContainText("Can both fit later?");
   await shot(page, "ended-asking");
@@ -966,7 +966,7 @@ test("what the owner was writing is there to copy when what it was for ends (W22
   gone = true;
   hub.changed();
   await expect(row(page, "The case colour")).toHaveCount(0, soon);
-  await expect(pane(page)).toContainText("This isn't waiting for you any more.");
+  await expect(pane(page)).toContainText("This is no longer waiting for you.");
   await expect(pane(page).getByRole("textbox")).toHaveValue("Dark green, but matt.");
   await expect(pane(page).getByRole("button", { name: "Answer" })).toBeDisabled();
 });

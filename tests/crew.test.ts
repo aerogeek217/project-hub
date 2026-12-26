@@ -529,7 +529,7 @@ test("a run that went silent is no news once its work is over or its agent has w
     run({ run: `r-${by}`, by, started, seen, ...(item ? { item } : {}), ...more });
   const runs = [
     ...[quiet("Ann", done), quiet("Bea", taken), quiet("Cay", away), quiet("Dee", held)],
-    // Nobody has this one, and a check is of somebody else's work.
+    // Nobody has this one, and a check is of someone else's work.
     ...[quiet("Eve", open), quiet("Fay", held, { role: "reviewer" }), quiet("Gus")],
   ];
   const silent = () =>

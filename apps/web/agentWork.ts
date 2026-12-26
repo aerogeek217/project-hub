@@ -25,7 +25,7 @@ const reasonOf = ({ reason, why }: Extract<WorkResult, { ok: false }>) =>
 /** The same as anywhere, where the next press already goes by what this page has read since. */
 const words: Partial<Record<string, string>> = {
   ...messages,
-  conflict: "Somebody changed this project just now, so nothing was saved. Try again.",
+  conflict: "Someone changed this project just now, so nothing was saved. Try again.",
 };
 
 /**
@@ -37,9 +37,9 @@ export function movedOn(p: Project, seen: Item, agent: string, names: Names, now
   const item = workspace(p).items.get(seen.id);
   const name = itemKeys(p).get(seen.id) ?? quoted(seen.title);
   const nothing = "Nothing was saved.";
-  if (!item) return `${name} isn't in this project any more. ${nothing}`;
+  if (!item) return `${name} is no longer in this project. ${nothing}`;
   if (item.stage === "Done") return `${name} is done already, so there's nothing to take over.`;
-  if (setAside(item)) return `${name} isn't planned any more, so there's nothing to take over.`;
+  if (setAside(item)) return `${name} is no longer planned, so there's nothing to take over.`;
   const { worker } = item;
   const who = worker && workerName(worker);
   const holds = [item, ...tasksOf(p, item)].find(
@@ -53,7 +53,7 @@ export function movedOn(p: Project, seen: Item, agent: string, names: Names, now
       : `${has} is working on ${name} now. ${nothing}`;
   }
   if (item.stage === "Review" && seen.stage !== "Review")
-    return `${who ?? "Somebody"} has finished ${name} in the meantime, and it's waiting for a review. ${nothing}`;
+    return `${who ?? "Someone"} has finished ${name} in the meantime, and it's waiting for a review. ${nothing}`;
   if (item.stage !== seen.stage) return `${name} is in ${names[item.stage]} now. ${nothing}`;
   if (worker?.kind !== seen.worker?.kind || worker?.name !== seen.worker?.name)
     return who ? `${name} is with ${who} now. ${nothing}` : `Nobody has ${name} now. ${nothing}`;
@@ -97,7 +97,7 @@ export function useAgentWork(
           taken = !row;
           return row && { action: dispatchAction(row.item, agent) };
         });
-        if (taken) say(`${name} isn't free any more, so nothing was saved.`);
+        if (taken) say(`${name} is no longer free, so nothing was saved.`);
         else if (sent.ok)
           say(
             `You assigned ${name} to ${agentName(agent)}. ${agentName(agent)} gets it the next time it asks Hub for work.`,
@@ -119,15 +119,15 @@ export function useAgentWork(
           since = movedOn(p, item, agent, names);
           return since ? undefined : { action: { type: "claim", id, worker: owner } };
         });
-        // Somebody can have claimed it at the same moment, and the project says who.
+        // Someone can have claimed it at the same moment, and the project says who.
         since ??= sent.ok ? undefined : movedOn(sent.project, item, agent, names);
         if (since) say(since);
         else if (!sent.ok) refused(sent, id);
         else
           say(
             tasks
-              ? `${name} is yours now. ${who} can still finish the subtasks that it has started under it, but can't add any more.`
-              : `${name} is yours now, and ${who} can't change it any more.`,
+              ? `${name} is yours now. ${who} can still finish the subtasks that it has started under it, but can't start new ones.`
+              : `${name} is yours now, and ${who} can no longer change it.`,
           );
       }),
   };

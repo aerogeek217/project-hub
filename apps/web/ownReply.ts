@@ -115,7 +115,7 @@ export function useOwnReply(
     setBegun,
     /**
      * What it is for, for whoever writes it to see. The opening message is the topic as a whole, and
-     * so it is only named where that was chosen and somebody else wrote there too.
+     * so it is only named where that was chosen and someone else wrote there too.
      */
     to: aim !== id || (toId === id && others) ? to : undefined,
     /** The same, also where it's plain. With nothing it was never for one of them. */
@@ -135,7 +135,7 @@ export function useOwnReply(
       const more = here.filter((one) => !places?.includes(one));
       if (more.length) setPlaces([...(places ?? []), ...more]);
     },
-    /** Why it can't go out yet, since there is something they haven't read or somebody new reads it. */
+    /** Why it can't go out yet, since there is something they haven't read or someone new reads it. */
     waits(
       requestId: string,
       button: string,

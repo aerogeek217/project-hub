@@ -136,7 +136,7 @@ test("a row stays in the part it stood in while the owner reads, and says where 
     doing: [],
     next: [
       "Smooth the knob · In progress now",
-      "Wire the jack · Not in this epic any more",
+      "Wire the jack · No longer in this epic",
       "Trim it",
     ],
   });

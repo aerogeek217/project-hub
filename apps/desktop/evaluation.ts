@@ -100,7 +100,7 @@ const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
  * catalog naming it. Only an agent's own reply holds a path.
  *
  * A disk can hang and never answer. An agent's turn ends when it is answered or
- * given up on, whichever is first, and one given up on writes nothing any more,
+ * given up on, whichever is first, and one given up on writes nothing now,
  * so it can't hold up the others. A cleanup's turn ends only when the cleanup
  * does: it may still be deleting, so whoever waits behind it is told so instead.
  */

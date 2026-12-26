@@ -148,7 +148,7 @@ function inTurn<T>(run: () => Promise<T>) {
   return mine;
 }
 /**
- * The requests that can wait for the owner, from when they came until somebody heard what came of
+ * The requests that can wait for the owner, from when they came until someone heard what came of
  * them. The same request that comes meanwhile isn't made again.
  */
 type Request = { came: number; reply: Promise<Reply> };

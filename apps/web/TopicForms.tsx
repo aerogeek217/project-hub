@@ -120,7 +120,7 @@ function ChoiceField({
 const projectOptions = (projects: readonly Project[]) =>
   projects.map(({ id, title }) => ({ id, name: title }));
 const goneProject = (gone: Option | undefined) =>
-  gone ? `${gone.name} can't be chosen any more. Choose another project, so this can be sent.` : "";
+  gone ? `${gone.name} can no longer be chosen. Choose another project, so this can be sent.` : "";
 
 /** What closes a topic is called by what it asked for. */
 export const outcomeName = (d: Discussion) => (d.kind === "decision" ? "Decision" : "Answer");
@@ -223,7 +223,7 @@ function useFrom(d: Discussion, home: Project, projects: readonly Project[], dra
   );
   const of = useChoice(`${draft}:from`, projectOptions(there), home.id);
   const gone = of.gone
-    ? `${of.gone.name} doesn't take part in this topic any more. Choose another project.`
+    ? `${of.gone.name} no longer takes part in this topic. Choose another project.`
     : "";
   return {
     project: there.find((p) => p.id === of.id),
@@ -305,7 +305,7 @@ export function MoveForm({
     suggested,
   );
   const why = of.gone
-    ? `${of.gone.name.split(" ")[0]} can't be chosen any more. Choose another issue.`
+    ? `${of.gone.name.split(" ")[0]} can no longer be chosen. Choose another issue.`
     : "";
   return (
     <WriteForm
@@ -585,7 +585,7 @@ export function NewTopic({
   );
   const gone = goneProject(of.gone);
   const project = of.id;
-  /** Nobody, somebody who is named below, or `@` with an agent of the project. */
+  /** Nobody, someone who is named below, or `@` with an agent of the project. */
   const [to, setTo] = useKept(`${draft}:to`, "");
   const known = project ? agents(project) : [];
   // Who was chosen stays, whoever has access by now.

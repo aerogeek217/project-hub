@@ -21,7 +21,7 @@ export const newsKinds = [
   "answers",
   /** What is for it in discussions. */
   "messages",
-  /** What finished, stopped, is late or needs somebody, in the work that it coordinates. */
+  /** What finished, stopped, is late or needs someone, in the work that it coordinates. */
   "work",
   /** Each progress note there. */
   "notes",

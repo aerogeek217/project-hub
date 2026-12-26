@@ -26,7 +26,7 @@ import { awayWords } from "../../packages/core/triagePage";
 import { Config } from "./Settings";
 import { usePopup } from "./usePopup";
 
-/** What a new bug or idea is called until somebody has decided on it. */
+/** What a new bug or idea is called until someone has decided on it. */
 const fresh = awayWords({ suggestion: "open" } as Item);
 const sorts: { id: `${Sort["by"]}:${boolean}`; name: string }[] = [
   { id: "changed:true", name: "Last changed first" },
@@ -64,7 +64,7 @@ export function IssueFilters({
   const prefs = useContext(Config);
   const words = useRef<HTMLInputElement>(null);
   const people = useMemo(() => whoIn(projects), [projects]);
-  // Whoever is chosen stays there to be seen, also once they have nothing any more.
+  // Whoever is chosen stays there to be seen, also once they have nothing now.
   const gone =
     ![...people.map(({ id }) => id), "anyone", "nobody", ownerId].includes(filters.who) &&
     filters.who;

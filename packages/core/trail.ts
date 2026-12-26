@@ -381,7 +381,7 @@ export function withAsker(
   return full ? [...(there ?? []), { name: agent, sessions: session ? [session] : [] }] : there;
 }
 /**
- * Whether anyone who is there could sort what somebody reported or suggested: under another name,
+ * Whether anyone who is there could sort what someone reported or suggested: under another name,
  * or under the same one from another session. Without a known session the name decides (B129).
  */
 export const someoneSorts = (by: Party | undefined, there: There | undefined) =>

@@ -47,7 +47,7 @@ const all = (d: IdeaDesk) => JSON.stringify([...workspace(d.p).items.values()].m
 /** An item without what every write changes. */
 const plain = ({ revision: _r, ...item }: ReturnType<IdeaDesk["item"]>) => item;
 
-/** An issue with a step under it that somebody has to settle first, and how that reads. */
+/** An issue with a step under it that someone has to settle first, and how that reads. */
 const steps: Record<string, { make: (d: IdeaDesk, step: string) => void; why: string }> = {
   "an agent holds": { make: (d, step) => d.claim(step, -10), why: "is with Builder" },
   "waits for a review": { make: (d, step) => d.deliver(step, -10), why: "waits for your review" },
@@ -318,7 +318,7 @@ test("a question in the messages keeps an issue from Done, and from nothing else
   expect((await move(panel, "Done", "To do", under)).text).toBe(
     "SY-2 has SY-3 in it, which waits for your answer, so SY-2 stays in To do.",
   );
-  // It finishes nothing to start on it, to give it to somebody or to hold it.
+  // It finishes nothing to start on it, to give it to someone or to hold it.
   expect((await move(knob, "Doing", "To do", talk)).ok).toBe(true);
   expect((await move(knob, "Review", "Doing", talk)).ok).toBe(true);
   expect((await move(knob, "To do", "Review", talk)).ok).toBe(true);
@@ -453,7 +453,7 @@ test("nothing goes to Done when nobody can say whether a question waits (B150, W
       "unreadable",
       never,
       (name: string) =>
-        `Hub can't read the messages of “${d.p.title}”, so it can't tell whether somebody asked you something about ${name} first. Nothing was changed.`,
+        `Hub can't read the messages of “${d.p.title}”, so it can't tell whether someone asked you something about ${name} first. Nothing was changed.`,
     ],
   ] as const) {
     expect(await move(look, "Done")).toMatchObject({ ok: false, held, text: says("SY-2") });
@@ -482,7 +482,7 @@ test("nothing goes to Done when nobody can say whether a question waits (B150, W
   );
 });
 
-test("it says how far several got when Hub couldn't look any more (B150, W26)", async () => {
+test("it says how far several got when Hub could no longer look (B150, W26)", async () => {
   const d = new IdeaDesk(now);
   const ids = ["Smooth the knob", "Draw the panel", "Fit the feet"].map((one) => d.issue(one));
   let left = 1;

@@ -122,7 +122,7 @@ test("a choice for what is no area any more is told, and never sent (B63)", () =
   b.act({ type: "dismiss", id: audio });
   expect(settable(b.state.p, was, next)).toEqual({ own: null, areas: { [power]: "delegated" } });
   expect(lostWords(b.state.p, was, next)).toBe(
-    `${apart("Audio")} isn't an epic of this project any more, so it can't have its own setting.`,
+    `${apart("Audio")} is no longer an epic of this project, so it can't have its own setting.`,
   );
 });
 
@@ -200,7 +200,7 @@ test("leaving Delegated says what becomes of work that waits for a coordinator (
   expect(line("delegated")).toBeUndefined();
   expect(line(null, {}, "delegated")).toBeUndefined();
   const small = "can still close it if it's small, or leave it to you";
-  const never = "can't close it any more, only send it back or leave it to you";
+  const never = "can no longer close it, only send it back or leave it to you";
   const one = (which: string) =>
     `1 finished issue is waiting for a coordinator, who ${which}. Until then you can see it in the Inbox.`;
   expect(line("checkpoints")).toBe(one(small));
@@ -219,7 +219,7 @@ test("leaving Delegated says what becomes of work that waits for a coordinator (
     `2 finished issues are waiting for a coordinator, who ${which}. Until then you can see them in the Inbox.`;
   expect(line("checkpoints")).toBe(many("can still close small ones and leave the rest to you"));
   expect(line("hands-on")).toBe(
-    `${many("can't close them any more, only send them back or leave them to you")} ${goesOn}`,
+    `${many("can no longer close them, only send them back or leave them to you")} ${goesOn}`,
   );
   b.act({ type: "ownerCheck", id: second, on: true });
   expect(line("checkpoints")).toBe(many("can still close some of them and leave the rest to you"));
@@ -250,7 +250,7 @@ test("leaving Delegated counts only the work whose level changes, area by area (
 test("work that names a person can't be closed by an agent, whether another part stays with agents or none does (B63, B155)", () => {
   const small = /^1 finished issue .* can still close it if it's small, or leave it to you\./;
   const never =
-    /^1 finished issue .* can't close it any more, only send it back or leave it to you\./;
+    /^1 finished issue .* can no longer close it, only send it back or leave it to you\./;
   /** One piece in an area, which waits for a coordinator and names a person since. */
   const named = (own: ReviewLevel | null) => {
     const { b } = delegated([], own);
@@ -319,7 +319,7 @@ test("in Settings the same is said across the projects that go by the default (B
   expect(line("checkpoints")).toBe(
     "1 finished issue is waiting for a coordinator, who can still close it if it's small, or leave it to you. Until then you can see it in the Inbox.",
   );
-  expect(line("hands-on")).toMatch(/^1 finished issue .* can't close it any more/);
+  expect(line("hands-on")).toMatch(/^1 finished issue .* can no longer close it/);
   expect(defaultLine([own.b.state.p], standard("delegated"), "hands-on", 0)).toBeUndefined();
 });
 
@@ -351,7 +351,7 @@ test("work that waits for a coordinator says why it shows (B63)", () => {
     "Waiting for a coordinator",
     `Your coordinator will review this. ${also}`,
   ]);
-  // Before Hub knows who is connected, that nobody is isn't said, and that somebody will isn't either.
+  // Before Hub knows who is connected, that nobody is isn't said, and that someone will isn't either.
   expect(says()).toEqual([
     "Waiting for a coordinator",
     `This is waiting for a coordinator to review it. ${also}`,
@@ -417,7 +417,7 @@ test("work on hold is said to be on hold, by whoever put it there, and never as 
   expect(why()).toEqual(["held", "late"]);
   b.act({ type: "close", id: other });
   expect([why(), why(false, 0)]).toEqual([["held"], ["held"]]);
-  // As without the hold, nothing is said within a day while somebody could come.
+  // As without the hold, nothing is said within a day while someone could come.
   expect([why(true, 0), why(undefined, 0)]).toEqual([[], []]);
   // What is the owner's to check is that first.
   b.act({ type: "ownerCheck", id, on: true });
@@ -1187,7 +1187,7 @@ test("an area that is gone when its turn comes is named, and the rest is told tr
     ok: false,
     base: { own: "hands-on", areas: {} },
     partly: `Saved for the project, but not for ${apart("Audio")} and ${apart("Power")}.`,
-    text: `Saved for the project, but not for ${apart("Audio")} and ${apart("Power")}. ${apart("Audio")} isn't an epic of this project any more. Try again.`,
+    text: `Saved for the project, but not for ${apart("Audio")} and ${apart("Power")}. ${apart("Audio")} is no longer an epic of this project. Try again.`,
   });
 });
 
@@ -1198,7 +1198,7 @@ test("levels that changed while the dialog was open are named, and the owner's o
   const was: Chosen = { own: null, areas: { [power]: "delegated" } };
   const now: Chosen = { own: "hands-on", areas: { [audio]: "checkpoints" } };
   expect(movedWords(b.state.p, was, now)).toBe(
-    `These settings changed while you had this open. The project is set to Hands-on now, ${apart("Power")} doesn't have its own setting any more and ${apart("Audio")} is set to Checkpoints now.`,
+    `These settings changed while you had this open. The project is set to Hands-on now, ${apart("Power")} no longer has its own setting and ${apart("Audio")} is set to Checkpoints now.`,
   );
   expect(movedWords(b.state.p, { own: "hands-on", areas: {} }, none)).toBe(
     "These settings changed while you had this open. The project is the same as your other projects now.",

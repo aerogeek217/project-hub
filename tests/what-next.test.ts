@@ -799,14 +799,14 @@ test("a note becomes a comment, or an issue of its own (B139)", () => {
   expect(itemOf(d, made).suggestion).toBeUndefined();
 });
 
-test("work that was handed over leaves the Inbox once somebody works on it or changes it (B139)", () => {
+test("work that was handed over leaves the Inbox once someone works on it or changes it (B139)", () => {
   const d = new TriageDesk(at);
   const glass = d.issue("Order the glass");
   d.claim(glass, -48);
   d.act({ type: "handoff", id: glass, worker: alex, note: "Needs a card" }, -47, "Builder");
   const asks = () => read(d).filter(({ opens }) => opens.pane === "handoff").length;
   expect(handoffNext(d.p, glass).text).toBe(
-    "SY-1 leaves the Inbox once somebody works on it or changes it.",
+    "SY-1 leaves the Inbox once someone works on it or changes it.",
   );
   const { p } = d;
   expect(asks()).toBe(1);
@@ -838,8 +838,8 @@ test("what Hub can't do itself says who does, at awkward values too (B139)", () 
   ]);
   const places = [session(), session({ surface: "vscode", machine: "Studio" })];
   expect(places.map((one) => sessionNext(one).text)).toEqual([
-    "Answer in Claude Code. Once it continues, you won't see it here any more.",
-    "Answer in Claude Code, in VS Code on Studio. Once it continues, you won't see it here any more.",
+    "Answer in Claude Code. Once it continues, you will no longer see it here.",
+    "Answer in Claude Code, in VS Code on Studio. Once it continues, you will no longer see it here.",
   ]);
   expect(replyNext({ who: "Planner" }).text).toBe(
     "Planner gets your reply. A reply doesn't approve any work.",

@@ -297,7 +297,7 @@ export function OpenSession({
                     <span className="key">{keys.get(id)}</span> {(r?.item ?? items.get(id))?.title}
                   </button>
                   {moved && (
-                    <small>{r ? byNow(names)[r.group] : "Not in this session any more"}</small>
+                    <small>{r ? byNow(names)[r.group] : "No longer in this session"}</small>
                   )}
                   {r && (
                     <Lines project={project} row={r} now={now} time={time} at={on} keyOf={key} />

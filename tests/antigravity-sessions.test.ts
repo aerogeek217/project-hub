@@ -105,7 +105,7 @@ test("the hook keeps the folder, the model and the time, and answers with nothin
   expect(kept).not.toContain("SECRET");
   expect(Object.keys(JSON.parse(kept)).sort()).toEqual(["at", "cwd", "id", "model", "since"]);
   if (posix) expect(statSync(join(dir, name)).mode & 0o777).toBe(0o600);
-  // Hooks Hub doesn't ask for change nothing either, should somebody add them.
+  // Hooks Hub doesn't ask for change nothing either, should someone add them.
   for (const other of ["PreToolUse", "PostToolUse", "PostInvocation", "constructor", 7, null])
     expect(
       await hook(["antigravity", dir], JSON.stringify(input("Stop", { hookEventName: other }))),
@@ -278,7 +278,7 @@ test("a session works from its first call of the model, is quiet after its stop,
     status: "working",
     statusSince: at + 20 * minute,
   });
-  // Nothing says that Antigravity was closed, so after an hour Hub claims nothing any more.
+  // Nothing says that Antigravity was closed, so after an hour Hub claims nothing now.
   const later = at + 20 * minute + antigravitySilentMs + 1;
   expect(await seen(later)).toMatchObject({ status: "unknown", statusSince: null });
   await note("PreInvocation", later);
@@ -342,7 +342,7 @@ test("a session that is opened again and does nothing isn't at work (B147, H29)"
   });
 });
 
-test("what somebody else wrote there is shown as text at most (B147, S02)", () => {
+test("what someone else wrote there is shown as text at most (B147, S02)", () => {
   const record = (more: Partial<AntigravityRecord>): AntigravityRecord => ({
     ...{ id, kind: "turn", at },
     ...more,
@@ -411,7 +411,7 @@ test("Hub hears of Antigravity only while the owner wants it, and forgets it aft
   expect(off.links).toEqual({});
   for (const name of readdirSync(profile))
     expect(readFileSync(join(profile, name), "utf8")).not.toContain(id);
-  // The hook that is still in Antigravity's settings writes nothing any more.
+  // The hook that is still in Antigravity's settings writes nothing now.
   expect(await hook(["antigravity", own], JSON.stringify(input("Stop")))).toEqual(nothing);
   expect(existsSync(own)).toBe(false);
   expect(make({ readOnly: true }).state().antigravity?.enabled).toBe(false);

@@ -140,7 +140,7 @@ test("the start says what still comes to the owner, and what it changes for work
   const says = (level: "hands-on" | "checkpoints" | "delegated", lead?: string, picked = [area]) =>
     beforeStart(b.state.p, picked, { level, lead }, goesBy());
   const asks = "Questions from agents, and anything that needs your permission";
-  const rest = "Work with a problem somebody reported, new ideas and new requirements";
+  const rest = "Work with a problem someone reported, new ideas and new requirements";
   expect(says("delegated", "Planner")).toEqual({
     yours: [
       asks,

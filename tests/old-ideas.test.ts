@@ -142,7 +142,7 @@ test("for one with no project only this computer knows that it was kept (B153)",
   });
   expect(old(d, at(2))).toEqual([]);
   expect(old(d, at(31))[0]?.touched).toBe(at(31)[id]);
-  // What was kept before somebody wrote doesn't count.
+  // What was kept before someone wrote doesn't count.
   expect(old(d, at(90))[0]?.touched).toBe(d.entries[0]?.at);
 });
 
@@ -180,7 +180,7 @@ test("the column has a line for them, which stays while its cards do (B153, B141
   expect(placesOfIdeas(live, false)).toEqual(placesOfIdeas(had, false));
   expect(placesOfIdeas(look(), false)).not.toEqual(placesOfIdeas(had, false));
   expect([0, 1, 3].map(oldWords)).toEqual([
-    "None untouched for a month any more",
+    "None untouched for a month now",
     "1 untouched for a month",
     "3 untouched for a month",
   ]);

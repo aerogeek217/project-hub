@@ -343,7 +343,7 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
   });
 });
 
-test("Undo keeps what somebody else has gone on with, and says why (B64)", async () => {
+test("Undo keeps what someone else has gone on with, and says why (B64)", async () => {
   const kept = async (
     said: string,
     meanwhile: (d: FormDesk, id: string) => void,
@@ -391,7 +391,7 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
     "Undone. You can still find SY-1 in Issues by its number.",
   );
 
-  // Somebody is quicker while Undo is on its way: it is asked again of what is there now.
+  // Someone is quicker while Undo is on its way: it is asked again of what is there now.
   const late = reporter();
   const last = late.add("Hum");
   late.d.delegate(1);
@@ -470,7 +470,7 @@ test("up to four pictures stand in the order they were added, and the rest are t
     "“2.png” wasn't added. Hub takes PNG, JPEG and WebP pictures that don't move.",
   );
   add(4, 5, 6, 7);
-  // Why an earlier one wasn't added is no news any more. The last two wait for what is being read.
+  // Why an earlier one was no longer added is no news. The last two wait for what is being read.
   expect([widths().length, form.left]).toEqual([4, []]);
   await read(4);
   await read(5, "too-large");

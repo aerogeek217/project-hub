@@ -273,7 +273,7 @@ export function MoveDialog({
   useEffect(() => {
     if (!busy) return;
     // Before the browser hears it: pressed again and again, it would close this while the folder
-    // moves. The button that was pressed is switched off, so the focus isn't in here any more.
+    // moves. The button that was pressed is switched off, so the focus is no longer in here.
     const stay = (e: KeyboardEvent) => e.key === "Escape" && e.preventDefault();
     document.addEventListener("keydown", stay, true);
     return () => document.removeEventListener("keydown", stay, true);

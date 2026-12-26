@@ -562,7 +562,7 @@ test("the dialog waits for its save, and keeps what a part of it did (B63)", asy
     `Saved for the project. Hub couldn't confirm it for ${apart("Sound")}. Try again.`,
   );
   await expect(body).not.toHaveAttribute("inert");
-  // What was saved is no change of somebody else's, and only the rest goes again.
+  // What was saved is no change of someone else's, and only the rest goes again.
   await expect(button(box, "Keep my choices")).toHaveCount(0);
   await expect(area(box, "Sound")).toHaveValue("delegated");
   await button(box, "Save").click();
@@ -610,7 +610,7 @@ test("an area that goes while the dialog is open is named, and focus stays in th
   await meanwhile(page, () => d.act({ type: "dismiss", id: power }, 2));
   await expect(area(box, "Power")).toHaveCount(0);
   await expect(box.getByRole("alert")).toHaveText(
-    `${apart("Power")} isn't an epic of this project any more, so it can't have its own setting.`,
+    `${apart("Power")} is no longer an epic of this project, so it can't have its own setting.`,
   );
   // The notice of a change elsewhere takes the place of Save, and goes once that is what they chose.
   await radio(box, "Hands-on").check();
@@ -1647,7 +1647,7 @@ test("after a day the Inbox says so, quietly (B63)", async ({ page }) => {
   await expect(amber(inbox(page))).toHaveCount(0);
   await shot(page, "coordinator-left");
 
-  // Nobody is connected any more, which is what counts then.
+  // Nobody is connected now, which is what counts then.
   await meanwhile(page, () => d.connect(false));
   await expect(rows(page).first()).toContainText("No coordinator is connected");
   // Where the owner checks more now, it is theirs by the level.
@@ -1914,7 +1914,7 @@ test("a check that goes to a coordinator while its answer waits leads there with
     d.issue(title),
   );
   for (const [i, id] of [trim, knob].entries()) d.send(id, "Builder", -60 + i, sent);
-  // Nobody could check them, so they are the owner's. Now somebody could.
+  // Nobody could check them, so they are the owner's. Now someone could.
   d.connect();
   /** The owner takes it back in another window, and Builder sends it once more. */
   const again = (id: string) => () => {

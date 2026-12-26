@@ -16,7 +16,7 @@ export function useFollow(box: RefObject<HTMLElement | null>) {
     const there = box.current?.querySelector(`[data-row="${CSS.escape(row)}"]`);
     // It has the focus already, and now it stands where it stays, which can be out of sight.
     if (done && at && there?.contains(at)) at.scrollIntoView({ block: "nearest" });
-    // The owner can be somewhere else by now. A button that can't be pressed any more isn't a place.
+    // The owner can be somewhere else by now. A button that can no longer be pressed isn't a place.
     if (at && at !== document.body && !at.matches(":disabled")) return;
     for (const button of to) {
       const found = there?.querySelector<HTMLElement>(`${button}:not(:disabled)`);

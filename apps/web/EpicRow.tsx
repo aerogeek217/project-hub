@@ -287,7 +287,7 @@ export function EpicLine({
               value={holder ? personId(holder) : ""}
               choose={(id) => {
                 if (id === other) {
-                  // The panel has the form for somebody Hub doesn't know yet.
+                  // The panel has the form for someone Hub doesn't know yet.
                   keep(`${item.id}:who`, true);
                   return opens.open(row);
                 }

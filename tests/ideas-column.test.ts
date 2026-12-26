@@ -184,7 +184,7 @@ test("a card says whose idea it is and since when, and the line what agents had 
   expect(words("A second voice")).toMatchObject({ words: "Builder's idea", who: "Builder" });
   expect(words("The knob squeaks").words).toBe("Reported by Builder");
   expect(words("A lighter case").words).toBe("Scout's idea");
-  // It is from when it was had, and not from when somebody passed it on.
+  // It is from when it was had, and not from when someone passed it on.
   expect(words("A second voice").since).toBe(
     d.p.history.find((e) => e.work && "item" in e.work && e.work.item.id === voice)?.at,
   );
@@ -213,7 +213,7 @@ test("while the owner reads each keeps its place and says what became of it (B15
     ["A second voice", "Won't do", undefined],
     ["Keys that glow", "An epic under Now now", undefined],
     ["Clip it to a strap", "An issue now", undefined],
-    ["A box for the stage", "Not waiting here any more", undefined],
+    ["A box for the stage", "No longer waiting here", undefined],
   ]);
   expect(JSON.stringify(placesOfIdeas(live, false))).toBe(
     JSON.stringify(placesOfIdeas(had, false)),
@@ -257,7 +257,7 @@ test("an issue nobody has started goes back to the ideas, and Undo plans it wher
   expect(d.item(id).suggestion).toBe("dismissed");
 });
 
-test("what was an idea is the one it was, and what somebody has begun stays work (B153, B132)", async () => {
+test("what was an idea is the one it was, and what someone has begun stays work (B153, B132)", async () => {
   const d = new IdeaDesk(now);
   const epic = d.issue("Sound", { kind: "Epic" });
   const id = mine(d, "Keys that glow");

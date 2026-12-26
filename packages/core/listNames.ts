@@ -21,7 +21,7 @@ const uses: Partial<Record<Group, Record<string, string>>> = {
   },
   stages: {
     "To do": "Nobody has started on it.",
-    Doing: "Somebody is working on it.",
+    Doing: "Someone is working on it.",
     Review: "The work is finished and has to be reviewed.",
     Done: "It's reviewed and closed.",
   },
@@ -57,12 +57,12 @@ const taken: Partial<Record<Group, Taken[]>> = {
     { names: ["milestone", "milestones"], of: "Milestone", is: "milestones" },
     { names: ["issue", "issues", "task", "tasks"], of: "Issue", is: "single pieces of work" },
     { names: ["subtask", "subtasks"], of: "Subtask", is: "the steps in an issue" },
-    { names: ["bug", "bugs"], is: "problems that somebody reported" },
+    { names: ["bug", "bugs"], is: "problems that someone reported" },
     { names: ["idea", "ideas"], is: "ideas that you haven't decided on" },
   ],
   stages: [
     { names: ["to do", "todo"], of: "To do", is: "issues nobody has started on" },
-    { names: ["in progress", "doing"], of: "Doing", is: "issues somebody is working on" },
+    { names: ["in progress", "doing"], of: "Doing", is: "issues someone is working on" },
     { names: ["review"], of: "Review", is: "finished work that has to be reviewed" },
     { names: ["done"], of: "Done", is: "issues that are closed" },
   ],

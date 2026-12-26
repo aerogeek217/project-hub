@@ -21,7 +21,7 @@ import {
  * order, how each topic stands, and who hears of what the owner writes. Pure.
  */
 
-/** Whether somebody should still answer it. */
+/** Whether someone should still answer it. */
 export const waitsStill = (d: Discussion, spot: Spot | undefined) =>
   d.kind !== "update" && !isOver(d) && !d.answered && !overWith(d, spot);
 const isOwner = (who: { kind: string } | null) => who?.kind === "Owner";
@@ -81,7 +81,7 @@ export const talkRows = (p: Project, talk: Talk | undefined, item: string): Talk
 ];
 /** A topic that left the issue while the owner was writing in it here, and where it is now. */
 export type LeftRow = { is: "left"; id: string; d: Discussion; on: Item | undefined };
-/** Those of `written` that aren't on this issue any more. */
+/** Those of `written` that are no longer on this issue. */
 export const leftHere = (
   p: Project,
   talk: Talk | undefined,
@@ -181,7 +181,7 @@ export function standsHere(d: Discussion, spot: Spot): string {
   if (d.state === "resolved") return "Closed";
   if (d.kind === "update") return "";
   if (d.answered) return "Answered";
-  if (overWith(d, spot)) return "Nobody has to answer this any more";
+  if (overWith(d, spot)) return "Nobody has to answer this now";
   if (!d.to) return "Nobody has answered yet";
   return isOwner(d.to) ? "Waiting for your answer" : `Waiting for ${nameIn(d.to)} to answer`;
 }

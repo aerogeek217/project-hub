@@ -89,7 +89,7 @@ describe("what the owner answers before they approve (B144, W26)", () => {
     expect(askedWords(asked, "open").text).toBe(
       "Builder asked you something about this. Answer that first, and then you can approve it.",
     );
-    // Answered in this window, it holds nothing any more, though it isn't saved yet.
+    // Answered in this window, it holds nothing now, though it isn't saved yet.
     expect(ownerAsks(d.p, [check], (one) => one === question).open).toEqual([]);
     const answer = {
       type: "answer",

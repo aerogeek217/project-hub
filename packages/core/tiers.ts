@@ -55,7 +55,7 @@ export function perObject<P extends object, T>(compute: (p: P) => T): (p: P) => 
  */
 export const takenIn = ({ suggestion }: Item) =>
   suggestion === undefined || suggestion === "accepted";
-/** Whether an item waits in triage for somebody to say what becomes of it. */
+/** Whether an item waits in triage for someone to say what becomes of it. */
 export const waitsInTriage = ({ suggestion }: Item) => suggestion === "open";
 /**
  * Whether Hub wrote an entry to park an idea when it was updated, and not the owner or an agent

@@ -172,7 +172,7 @@ export function worktrees(state: string, make = true) {
       const all = await listed(git, folder);
       if (!existsSync(path)) return true;
       const here = all.find((w) => same(w.path, path));
-      // Not what the runner made any more, so it isn't the runner's to remove.
+      // No longer what the runner made, so it isn't the runner's to remove.
       if (!here) return false;
       const now = await commitOf(path, "HEAD");
       if (!now || !(await clean(git, path))) return false;

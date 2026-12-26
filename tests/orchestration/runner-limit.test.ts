@@ -869,7 +869,7 @@ trial(
   },
 );
 
-trial("words that nobody can read any more hold up no stop (B165)", async (w) => {
+trial("words that nobody can read now hold up no stop (B165)", async (w) => {
   let closed = false;
   const say = () => {
     if (closed) throw Error("EIO");

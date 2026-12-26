@@ -101,7 +101,7 @@ export function restsWith(
 }
 
 /**
- * The epic under Later that keeps agents from starting on some work, or undefined. What somebody
+ * The epic under Later that keeps agents from starting on some work, or undefined. What someone
  * has begun goes on, with all that is under it. And what the owner gave this agent by name, or put
  * in the open work session, they want now. Without `agent` it is whether they gave it to any.
  * `now` is in milliseconds. One of the owner's own lanes keeps nobody from anything.

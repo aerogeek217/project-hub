@@ -851,7 +851,7 @@ test("a requirement made from something in triage is its answer", () => {
     triage(b, id, { outcome: "back" }, owner);
     expect(b.item(id).suggestion).toBe(parked ? "parked" : "open");
   }
-  // One that was begun has its check ended, and somebody at work on it comes first.
+  // One that was begun has its check ended, and someone at work on it comes first.
   const b = at();
   const id = report(b, "Hum");
   b.early(id, () => claim(b, id));
@@ -1252,7 +1252,7 @@ test("full access is what settles, and a call that doesn't say so only advises",
   h.store.close();
 });
 
-test("the feed an agent reads goes by whether somebody with full access is there", async () => {
+test("the feed an agent reads goes by whether someone with full access is there", async () => {
   for (const connected of [true, false]) {
     const h = await hub(connected);
     const id = h.act(issue("Hum", {}, { suggest: true, origin: "report" }), asBuilder);

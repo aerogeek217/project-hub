@@ -586,10 +586,10 @@ test("one change goes to several projects, each saved on its own (B33, B134)", a
   await form.getByRole("combobox", { name: "New value" }).selectOption("Paused");
   await button(form, "Update 3 projects").click();
   await expect(form.getByRole("status")).toHaveText(
-    "Saved 2 of 3. Somebody changed 1 in the meantime.",
+    "Saved 2 of 3. Someone changed 1 in the meantime.",
   );
   await expect(form.getByRole("list", { name: "Not saved" })).toHaveText(
-    "Organ: somebody else changed it. Try again.",
+    "Organ: someone else changed it. Try again.",
   );
   // What the owner changed themselves shows at once.
   await expect(names(page)).toHaveText(["Synth", "Organ"]);

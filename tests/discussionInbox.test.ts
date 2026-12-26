@@ -670,7 +670,7 @@ test("what an agent was never given stays in its feed, and what turns a discussi
   // It says something of its own, which answers neither. The one it never got comes now.
   reply("App/one", id, "I'll look at the panel meanwhile.");
   expect(rows()).toMatchObject([{ event: `reply@${stop}`, count: 1, unread: 0 }]);
-  // How it was settled comes before what somebody said to that.
+  // How it was settled comes before what someone said to that.
   at(2);
   const long = `${"Because of the pins. ".repeat(80)}But never above 40 knots.`;
   resolve("Systems/a", id, { rationale: long });
@@ -688,7 +688,7 @@ test("what an agent was never given stays in its feed, and what turns a discussi
   const [again] = rows();
   expect(again).toMatchObject({ kind: "reopened", count: 3, reopened: { cut: true } });
   expect(again.reopened.reason).toHaveLength(1500);
-  // A coordinator still sees the question nobody answers once somebody chats in it.
+  // A coordinator still sees the question nobody answers once someone chats in it.
   const open = start("App/one", { subject: "Which map?" });
   write("Lead/one", open, { type: "watch", how: "follow" });
   const lead = () => rows("Lead/one", {}).filter((row: Reply) => row.discussion === open);

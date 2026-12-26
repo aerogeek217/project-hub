@@ -557,7 +557,7 @@ function GiveOut({
   // It can go while this is open. The next one isn't picked for the owner then.
   const gone =
     !agent && picked
-      ? `${agentName(picked)} ${grants.some((g) => g.name === picked) ? "can't take work any more" : "has no access any more"}.${takers.length ? " Pick another." : ""}`
+      ? `${agentName(picked)} ${grants.some((g) => g.name === picked) ? "can no longer take work" : "no longer has access"}.${takers.length ? " Pick another." : ""}`
       : undefined;
   const select = "agents-give-to";
   async function giveTo({ project, item }: Ready) {
@@ -663,7 +663,7 @@ function NotFree({ project, id }: { project: Project | undefined; id: string }) 
         Assigned to <bdi>{agentName(assignee.name)}</bdi>
       </>
     );
-  return "Not free any more";
+  return "No longer free";
 }
 
 /** What agents decided on reports and ideas this week, with the way to take each back (B64). */

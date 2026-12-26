@@ -59,7 +59,7 @@ export function toldOf(p: Project, part: string) {
   return event === undefined ? undefined : saidOf(p, event);
 }
 
-/** What still works once an answer can't be taken back any more. */
+/** What still works once an answer can no longer be taken back. */
 export type Offer = { does: "take" | "fix" | "open"; item: string; label: string };
 export type Now = {
   /** What agents wrote on issues, as far as the window has it. */
@@ -109,7 +109,7 @@ function offersFor(p: Project, on: string | undefined, ended: Ended, { talk, now
   return out;
 }
 /**
- * How things stand once an answer can't go back any more. What ended that is old news as soon as
+ * How things stand once an answer can no longer go back. What ended that is old news as soon as
  * the work is with the owner again, so then this says that, with the way there.
  */
 function sinceThen(p: Project, answer: Answer, on: string | undefined, ended: Ended) {
@@ -200,7 +200,7 @@ export function sinceThat(
   };
 }
 
-/** How long the page of something says why the last answer on it can't be taken back any more. */
+/** How long the page of something says why the last answer on it can no longer be taken back. */
 const endedMs = 24 * 60 * 60_000;
 /** The owner's last answer on something, for the page of that. `words` follow "You". */
 export type AnswerLine = { event: number; words: string; at: string; way: Way };
@@ -270,7 +270,7 @@ function undoOf(p: Project, event: number) {
 
 /**
  * Takes work back from the agent that has it, once an answer about it can't be (B151). Nothing is
- * written when nobody has it any more.
+ * written when nobody has it now.
  */
 export async function takeWork(sends: Sends, project: Project, id: string, now = Date.now()) {
   const name = nameOf(project, id);
@@ -282,7 +282,7 @@ export async function takeWork(sends: Sends, project: Project, id: string, now =
   });
   const text =
     who === undefined
-      ? `Nobody is working on ${name} any more.`
+      ? `Nobody is working on ${name} now.`
       : sent.ok
         ? `You took over ${name} from ${agentName(who)}. Nobody is working on it now.`
         : sent.text;

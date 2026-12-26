@@ -642,7 +642,7 @@ describe("what is named by its key stays planned, wherever in the catalog that i
       store.discuss(cmd, "desktop-owner", { kind: "Owner" });
     },
     "a free idea": ({ plan }, key) => plan({ ...opening, text: `More of ${key}` }),
-    "what somebody adds to one": async ({ plan }, key) =>
+    "what someone adds to one": async ({ plan }, key) =>
       plan(turn(await plan(opening), `First ${key}`), "Builder"),
     "nothing at all": () => {},
   };
@@ -846,7 +846,7 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
   }
 });
 
-test("the update itself doesn't count as somebody touching a project", () => {
+test("the update itself doesn't count as someone touching a project", () => {
   const b = bench();
   b.act(later("A second voice"));
   const { p } = b.state;

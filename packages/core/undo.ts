@@ -187,7 +187,7 @@ function together(p: Project, parts: ReadonlyMap<string, Entry[]>, event: number
   return p.history.slice(from, to + 1);
 }
 /**
- * What answers that were taken back had made, until somebody brings it back. It keeps its number and
+ * What answers that were taken back had made, until someone brings it back. It keeps its number and
  * its page, but nobody decided against it, so no list and no count has it among what won't be done.
  * A comment on it, or a hold, doesn't change that, and nor does bringing it back when that was
  * taken back too.
@@ -227,7 +227,7 @@ export type Wrote = { on: string; agent: string; at: string; closed?: true };
 
 /**
  * The first thing since an answer that builds on it, or undefined while it can be taken back.
- * Somebody took up what it is about, or what only the answer let begin, or changed what it changed.
+ * Someone took up what it is about, or what only the answer let begin, or changed what it changed.
  * Nothing else in the project counts, and nor does reading it. `on` is what the reader looks at.
  */
 export function endedBy(
@@ -323,7 +323,7 @@ export function endedBy(
     if (holds && ((over(item) && !over(had)) || work.type === "review"))
       return `which ${it} is part of`;
     const starts = work.type === "claim" || (begun(item) && !begun(had));
-    // Somebody at work already can take more files, also those that the answer let go of.
+    // Someone at work already can take more files, also those that the answer let go of.
     const wider = begun(item) && !!item.resources?.some((one) => !had?.resources?.includes(one));
     if (!starts && !wider) return undefined;
     const open = new Set(blockedBy(item, now));
@@ -416,7 +416,7 @@ function takenWords(item: Item | undefined, who: string, it: string) {
   if (item?.stage === "To do") return `${who} started on ${it} and gave it back since`;
   return `${who} has already started on ${it}`;
 }
-/** Who that is by now: somebody else can have it, after the one who took it first gave it back. */
+/** Who that is by now: someone else can have it, after the one who took it first gave it back. */
 const tookIt = (item: Item | undefined, e: Pick<Entry, "actor" | "agent">) =>
   item?.stage === "Doing" && item.worker?.kind === "Agent"
     ? whoDid({ actor: "Agent", agent: item.worker.name })
@@ -718,7 +718,7 @@ function stood(p: Project, entries: readonly Entry[], revision: number): Project
   // What is kept for each project goes by its ID and revision.
   return { ...p, id: "", revision: --small, history };
 }
-/** A whole project as somebody read it at a revision, with the key it had then (B171). */
+/** A whole project as someone read it at a revision, with the key it had then (B171). */
 export function asRead(p: Project, revision: number): Project {
   if (revision === p.revision) return p;
   const { key } = p.history[revision - 1]?.after ?? p;

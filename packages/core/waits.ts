@@ -57,7 +57,7 @@ export const onOwner = ({ kind }: WaitsOn) =>
   kind !== "coordinator" && kind !== "reviewer" && kind !== "work";
 
 /**
- * The agent that work in Review names to check it while no check was asked for, because somebody
+ * The agent that work in Review names to check it while no check was asked for, because someone
  * moved it there by hand or it is older than requests. That agent isn't told, so it can't be the
  * only one the work waits for. Undefined for any other work.
  */
@@ -120,7 +120,7 @@ export function waitsWhere(
   if (item.stage === "Done" || agentTasks(p).has(item.id)) return undefined;
   const open = openOn(p, item).filter(isCheck);
   if (open.some(({ kind }) => kind === "verify")) return undefined;
-  // One that did some of it itself since can't settle its review any more.
+  // One that did some of it itself since can no longer settle its review.
   const names = reviewersIn(open).filter((one) => one !== name && !ledItself(p, item, one));
   const first = names.find((one) => !silent(one));
   if (first) return { kind: "reviewer", name: first };

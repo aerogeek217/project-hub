@@ -891,7 +891,7 @@ test("inspect gives what was merged in, the owner's pictures, the advice and the
     { type: "triage", triage: { outcome: "drop", advice: true } },
     { type: "triage", triage: { outcome: "merge", into: "PS-1", advice: true } },
   ]);
-  // Advice that can't be followed any more says so.
+  // Advice that can no longer be followed says so.
   h.move(h.target, { stage: "Done" });
   expect(look(lead).advice).toMatchObject({
     gone: "PS-1 is done. Name another issue, or accept this.",
@@ -1098,7 +1098,7 @@ test("the reply says what an answer came to and why, and the same when it is sen
   });
   const finished = { ...h.item(plain), stage: "Done", suggestion: "dismissed" } as const;
   expect(stageSaid(finished)).toEqual({ stage: "Done" });
-  // Somebody who follows the work sees what was decided.
+  // Someone who follows the work sees what was decided.
   const events = h.send(lead, "feed", { progress: true }).events as Reply[];
   expect(events.filter((e) => e.type === "triage").map((e) => e.triage)).toEqual([
     { outcome: "accept", advice: true, left: true },
@@ -1268,7 +1268,7 @@ test("paused, nobody decides, and everyone can still read what waits", async () 
     expect(await over(secret, "triage", call)).toMatchObject({ ok: false, reason: "paused" });
     expect((await over(secret, "queue", {})).items).toHaveLength(1);
     sessions.pause(false);
-    // With full access a key alone says which project it is, and nobody is outdated any more.
+    // With full access a key alone says which project it is, and nobody is outdated now.
     const { projectId: _p, ...rest } = call;
     const reply = await over(secret, "triage", { ...rest, id: "PS-2", under: "PS-1" });
     expect(reply).toMatchObject({ ...settled, key: "PS-2", under: "PS-1" });

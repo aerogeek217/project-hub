@@ -24,7 +24,7 @@ export const addMoreWords = (n: number, { spot = false }: Finished = {}) =>
 export const fixWords = "Send back to fix…";
 
 /**
- * Going on where Hub can never read the messages of a project, and so can't tell whether somebody
+ * Going on where Hub can never read the messages of a project, and so can't tell whether someone
  * asked something first (B150). Each says what it does, like the button it follows.
  */
 export const anywayWords = {

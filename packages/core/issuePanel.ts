@@ -8,7 +8,7 @@ import { workspace } from "./work";
 
 /** What the issue panel shows of an item beside its own fields (B127, W21). Pure. */
 
-/** A bug somebody reported or a check found, in triage as well. */
+/** A bug someone reported or a check found, in triage as well. */
 export const isBug = (item: Item) => item.origin === "report" || item.found !== undefined;
 /** What an issue's type is called. A bug is one whatever type it is stored as. */
 export const typeName = (item: Item, kinds: Definition[]) =>
@@ -58,11 +58,11 @@ export const people = perProject((p): Participant[] => {
       if (who && personId(who) !== personId(owner)) named.set(personId(who), who);
   return [...named.values()].sort((a, b) => a.name.localeCompare(b.name));
 });
-/** Whether somebody has it now. A claim runs out by itself. */
+/** Whether someone has it now. A claim runs out by itself. */
 export const claimed = ({ lease }: Item, now: number) => !!lease && Date.parse(lease.until) > now;
 /** Whose work it is: whoever works on it, or else whom it is for. */
 export const holderOf = (item: Item) => item.worker ?? item.assignee;
-/** The fields that give it to somebody. A claim keeps its worker, so only the rest changes under one. */
+/** The fields that give it to someone. A claim keeps its worker, so only the rest changes under one. */
 export const givenTo = (item: Item, who: Participant | null, now: number) => ({
   assignee: who,
   ...(item.worker && !claimed(item, now) ? { worker: who } : {}),

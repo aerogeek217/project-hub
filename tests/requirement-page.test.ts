@@ -955,7 +955,7 @@ describe("the form", () => {
     }
     expect(why).toMatch(/capability/);
     expect(refusedWords(why)).toBe(
-      "That epic isn't at the top level of this project any more. Choose another one.",
+      "That epic is no longer at the top level of this project. Choose another one.",
     );
     expect(refusedWords("H33 is already the ID of another requirement here.")).toMatch(/^H33 is/);
   });

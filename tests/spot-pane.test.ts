@@ -64,8 +64,8 @@ test("a spot check is said to have left its list only once it has", () => {
   const at = now.getTime();
   const said = (ms?: number) => wentWords(b.state.p, b.request(spot), false, ms).text;
   const rest = "You can still review it on its own page.";
-  expect(said(at + 60_000)).toBe(`PS-1 isn't in this list any more. ${rest}`);
-  expect(said(at + 14 * day - 1)).toBe(`PS-1 isn't in this list any more. ${rest}`);
+  expect(said(at + 60_000)).toBe(`PS-1 is no longer in this list. ${rest}`);
+  expect(said(at + 14 * day - 1)).toBe(`PS-1 is no longer in this list. ${rest}`);
   expect(said(at + 14 * day)).toBe(`PS-1 left this list after 14 days. ${rest}`);
 });
 
@@ -309,7 +309,7 @@ test("a spot check shows what its worker said of the criteria, and nobody else's
       ],
     },
   ]);
-  // Nor of a requirement it isn't for any more, or one the owner has dropped.
+  // Nor of a requirement it is no longer for, or one the owner has dropped.
   const was = b.state.p;
   b.act({ type: "cite", id, remove: [tune] });
   expect(reportedIn(b.state.p, b.request(spot))).toEqual([]);

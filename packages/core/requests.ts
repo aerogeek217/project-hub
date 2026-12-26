@@ -283,7 +283,7 @@ const party = ({ agent, client }: Pick<Who, "agent" | "client">): Party => ({
 });
 
 /**
- * Whether somebody named in the history of an item is the agent that asks, for what it reported
+ * Whether someone named in the history of an item is the agent that asks, for what it reported
  * and not only for what it did (B64). A `create` entry has no grant, so there it goes by name.
  * Who closes work has no part in triage, so it isn't asked for (B138).
  */
@@ -291,7 +291,7 @@ export const isAgent = (item: Item, one: Party, who: Omit<Who, "closer" | "kept"
   sameAgent(one, party(who), apart(item, { ...who, closer: undefined }));
 
 /**
- * Whether somebody in the history of some work is the agent that asks, told apart there as whoever
+ * Whether someone in the history of some work is the agent that asks, told apart there as whoever
  * did it is, for who named the agent that checks it (B155).
  */
 export const isItself = (item: Item, one: Party, who: Who) =>
@@ -312,7 +312,7 @@ export function othersPart(p: Project, item: Item, who: Pick<Who, "agent" | "cli
  * that agent files the work, gives it out and writes notes on it all day, and none of that is doing
  * it. It `sent` the work to review in this round, or did a `step` of it. Short of that it has only
  * `begun`, which counts until another agent has delivered the work, or for an epic a piece of it.
- * With `passed`, somebody else delivers it right now.
+ * With `passed`, someone else delivers it right now.
  */
 function didHere(
   p: Project,
@@ -335,7 +335,7 @@ const saysDone = new Set(["review", "progress", "handoff"]);
 /**
  * Who did an item's work: whoever sent it to review last, holds its claim or held it
  * last, and its worker. The worker never grades its own work. With `all` so does everyone else
- * who sent it to review, reported on it or handed it over in this round: somebody else's
+ * who sent it to review, reported on it or handed it over in this round: someone else's
  * delivery on top doesn't make it another's work. An agent that moves it to Review by hand
  * delivers it just the same, whoever claimed it before. A round ends once the work is Done or
  * the owner moves it back to To do. An agent that does that ends nothing, or it could clear
@@ -472,7 +472,7 @@ function aloneOn(p: Project, item: Item, who: Who) {
 export function ownWork(p: Project, item: Item, who: Who) {
   return didWork(p, item, who) || filedAlone(p, item, who) !== undefined;
 }
-/** The same as `aloneOn`, but for work somebody has delivered where the owner chose who closes it. */
+/** The same as `aloneOn`, but for work someone has delivered where the owner chose who closes it. */
 export const filedAlone = (p: Project, item: Item, who: Who) =>
   led(who) && (roundOf(p, item.id).last || othersPart(p, item, who))
     ? undefined
@@ -509,7 +509,7 @@ export function deliveredNow(p: Project, id: string, until = Number.POSITIVE_INF
 
 /**
  * Whether an agent sent what is in Review itself, for its own work or a helper's. Not when it
- * worked on it earlier and somebody else sent it since (B63).
+ * worked on it earlier and someone else sent it since (B63).
  */
 export function sentIt(p: Project, item: Item, who: Who) {
   const delivered = deliveredNow(p, item.id);
@@ -520,7 +520,7 @@ export function sentIt(p: Project, item: Item, who: Who) {
 
 /**
  * The owner's checks on some work that they haven't answered, in the order asked: the one that
- * is open, and those that ended without them, as when somebody claims the work or sends it
+ * is open, and those that ended without them, as when someone claims the work or sends it
  * again. Only since they last answered a check on it, or moved it themselves. What is with the
  * owner stays with them until then (B63).
  */
@@ -567,7 +567,7 @@ const handedOver = (r: Request, closer: string | undefined) =>
   (r.via === "answer" && (closer === undefined || r.raise.handed === undefined));
 /**
  * Why a problem that an agent reported with an earlier review still leaves the work to the owner.
- * In Delegated, where they chose who closes it, not once somebody else than that agent has sent the
+ * In Delegated, where they chose who closes it, not once someone else than that agent has sent the
  * work back: what comes after that is checked like any other, and the close says what was reported
  * (B138). At Checkpoints it stays with the owner until they answer, whoever sent it back (B155).
  */
@@ -594,7 +594,7 @@ function reportedWhy(
 export const problemOpen = (p: Project, item: Item, where: Pick<Who, "level" | "closer">) =>
   reportedWhy(p, unanswered(p, item.id), where) !== undefined;
 /**
- * Whether what an agent sends now is still the owner's, for what became of it before: somebody left
+ * Whether what an agent sends now is still the owner's, for what became of it before: someone left
  * it to them, it waited for them when a session ended (`kept`), or a problem was reported that
  * nobody has sent back to be fixed (B138). `closer` is the agent the owner chose there.
  */
@@ -832,7 +832,7 @@ function concernsWhy({ review, tasks }: Reported, lead: boolean) {
   return `${parts.charAt(0).toUpperCase()}${parts.slice(1)}, so the owner reviews it.${back}`;
 }
 
-/** What an agent does with work somebody else closes, once it is in review: nothing more, or a return. */
+/** What an agent does with work someone else closes, once it is in review: nothing more, or a return. */
 const goOn = "It's in review already, so go on with something else. If it isn't right, return it.";
 /** The same for the agent that was asked to look at it first. */
 const passOn =
@@ -1006,7 +1006,7 @@ const notHelpers = new Set(["i", "self"]);
 const notInNames = new Set(["hub", "owner", "coordinator", "you", "me", "myself"]);
 /**
  * What is wrong with the name an agent gives a helper of its own in `doneBy`: it is the agent's
- * own, or one that somebody else goes by. The same for work it did and for what it reported.
+ * own, or one that someone else goes by. The same for work it did and for what it reported.
  */
 export function helperNameWrong(helper: string, agent: string): "self" | "taken" | undefined {
   const name = spelled(helper);

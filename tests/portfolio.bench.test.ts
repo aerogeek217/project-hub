@@ -227,7 +227,7 @@ test("2,000 issues in 50 projects draw and filter within 100 ms (B133)", () => {
     ...{ doing: new Map(), placing: new Map(), asks: new Map() },
     prefs: { stages, priorities, statuses },
   };
-  // What each project has is worked out once and kept until somebody writes there.
+  // What each project has is worked out once and kept until someone writes there.
   const t = performance.now();
   issuesView(from);
   const coldMs = performance.now() - t;

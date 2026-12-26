@@ -250,7 +250,7 @@ test("whatever the page of a whole check offers, core accepts (B62)", async () =
     for (const { check, draft } of taken) {
       const here = ticks(check).filter((tick) => unmet.includes(tick));
       expect(here, told).toEqual(expect.arrayContaining(draft.unmet ?? []));
-      // One that isn't ticked on its page any more is said there.
+      // One that is no longer ticked on its page is said there.
       if (here.length > (draft.unmet?.length ?? 0)) expect(draft.cleared, told).toBeDefined();
       const now = changesSince(p, readOf(p, check));
       if (!now.some((one) => one.stops === "any")) fails(check, draft);

@@ -136,7 +136,7 @@ test("the owner marks a document as a message, and one takes the place of anothe
     "A worker (now Knots we tie)",
   );
   await choice.selectOption("worker");
-  await expect(said(page)).toContainText("“Knots we tie” isn't any more.");
+  await expect(said(page)).toContainText("“Knots we tie” no longer is.");
   await shot(page, "marked");
   await row(page, /^Knots we tie/).click();
   await expect(choice).toHaveValue("");

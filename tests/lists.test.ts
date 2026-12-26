@@ -341,7 +341,7 @@ test("a name that Hub uses for something else is refused, and any other is fine 
     write(store, (p) => ({ ...p, [group]: [...p[group], row] }));
   const like = (semantic: string) => ({ semantic });
   expect(add("kinds", own("Bug", like("Issue")))).toBe(
-    "Hub uses the name “Bug” for problems that somebody reported. Choose another name.",
+    "Hub uses the name “Bug” for problems that someone reported. Choose another name.",
   );
   for (const [group, row] of [
     ["kinds", own("ideas", like("Issue"))],
@@ -577,7 +577,7 @@ test("a new Hub starts with In progress, and only that status can have either na
   const { store } = await bench();
   expect(doing(store.preferences())).toBe("In progress");
   expect(defaults().stages.map(({ id }) => id)).toEqual(["To do", "Doing", "Review", "Done"]);
-  // A tag or a category is called what somebody called it.
+  // A tag or a category is called what someone called it.
   expect(definitions(["Doing"])[0]?.name).toBe("Doing");
   expect([namesOf().Doing, hubNames.Doing, toolNames().Doing]).toEqual([
     ...["In progress", "In progress"],
@@ -588,7 +588,7 @@ test("a new Hub starts with In progress, and only that status can have either na
     stages: [...p.stages, own(name, { semantic: "Review" })],
   });
   const taken = (name: string) =>
-    `Hub uses the name “${name}” for issues somebody is working on. Choose another name.`;
+    `Hub uses the name “${name}” for issues someone is working on. Choose another name.`;
   expect(write(store, add("Doing"))).toBe(taken("Doing"));
   // Another one that works like it can have the new name once it's free, and no other can.
   expect(write(store, (p) => named(p, "stages", "Doing", "Doing"))).toBe("saved");

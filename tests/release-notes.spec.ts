@@ -216,14 +216,12 @@ test("what the owner typed is still there after another page, and a new day does
   await expect(text(page)).toHaveValue(mine);
   await expect(range(page)).toContainText("A new draft would have 1 requirement");
   await expect(notes(page)).toContainText(
-    "SY-R2 doesn't count as met any more, so a new draft would leave it out. Your text may still have it.",
+    "SY-R2 no longer counts as met, so a new draft would leave it out. Your text may still have it.",
   );
 
   await button(page, "Replace draft").click();
   // The text is theirs no more, so it says what became of this one.
-  await expect(notes(page)).toContainText(
-    "SY-R2 is left out, because it doesn't count as met any more.",
-  );
+  await expect(notes(page)).toContainText("SY-R2 is left out, because it no longer counts as met.");
   await expect(text(page)).toHaveValue("## Sound\n\n- Stay in tune for an hour");
   await expect(text(page)).toBeFocused();
   await expect(range(page)).toContainText("This draft was made from 1 requirement");
@@ -399,7 +397,7 @@ test("the page says why a range has no draft (B68)", async ({ page }) => {
     "Nothing you've reviewed since December 4, 2026 counts as met now. The last review that still counts was on December 3, 2026.",
   );
   await expect(notes(page)).toContainText(
-    "SY-R2 and SY-R3 are left out, because they don't count as met any more.",
+    "SY-R2 and SY-R3 are left out, because they no longer count as met.",
   );
   await shot(page, "left-out");
 });

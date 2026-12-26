@@ -7,7 +7,7 @@ import { forCoordinator, isCheck, isSpot, openOn, type Request, requests } from 
 import { endedCheck } from "./wholeCheck";
 
 /**
- * Why what the owner reads can't be answered any more, and the request that asks now, if there is
+ * Why what the owner reads can no longer be answered, and the request that asks now, if there is
  * one (B141, W21). An answer is for what was on the screen: what came after it is shown first.
  */
 export type Stopped = { text: string; next?: string };
@@ -60,5 +60,5 @@ export function stoppedWork(p: Project, item: Item, read: number) {
     return { text: `${by ?? "An agent"} finished this again.`, by, next: requestRowId(p, next.id) };
   }
   const { text, by } = changedBy(p, item.id, read);
-  return { text: by ? text : "This isn't waiting for you any more.", by };
+  return { text: by ? text : "This is no longer waiting for you.", by };
 }

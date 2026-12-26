@@ -31,7 +31,7 @@ const errors = {
   taken: "Another project has this issue prefix, or had it before. Choose a different one.",
   storage:
     "Nothing was saved. Check what you typed and that there's enough free disk space, then try again.",
-  gone: "This project isn't in Hub any more, so nothing was saved. What you typed is still here to copy.",
+  gone: "This project is no longer in Hub, so nothing was saved. What you typed is still here to copy.",
 };
 const takenMaybeRemoved =
   "Another project has this issue prefix, or had it before. It may be a project you removed. Choose a different prefix.";
@@ -63,7 +63,7 @@ export function Editor({
   const [p] = useState(current);
   /** The same, or what is there by now where they were asked about it. */
   const [base, setBase] = useState(() => p && details(p));
-  /** What somebody else changed too, to something else. */
+  /** What someone else changed too, to something else. */
   const [clash, setClash] = useState<{ now: Fields; mine: Fields; names: FieldName[] }>();
   /** What the owner wants to go on with, while Hub asks whether what they typed may be lost. */
   const [asks, ask] = useState<{ then: () => void }>();

@@ -435,7 +435,7 @@ export function AgentPane({
     </>
   );
 }
-/** Delivered work still waits for a look, and is only done once somebody closed it. */
+/** Delivered work still waits for a look, and is only done once someone closed it. */
 export const standsWords = (item: Item) => (item.stage === "Review" ? "In review" : "Done");
 
 /** What stopped, in a sentence. */
@@ -622,8 +622,8 @@ export function GonePane({
           <h2 tabIndex={-1}>{name ? <bdi>{name}</bdi> : "No longer available"}</h2>
           <p>
             {session
-              ? "This session isn't in the list any more. Either it ended, or it isn't working or asking anything right now."
-              : "This agent isn't in the list any more."}
+              ? "This session is no longer in the list. Either it ended, or it isn't working or asking anything right now."
+              : "This agent is no longer in the list."}
           </p>
         </div>
       </header>

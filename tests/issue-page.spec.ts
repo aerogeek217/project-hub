@@ -320,7 +320,7 @@ test("what was typed for a check that is over is on the page until it's discarde
   await button(top, "Close").click();
   await expect(says(issue(page))).toContainText("Checker sent this back");
   await expect(issue(page).getByText("One is missing.")).toHaveCount(1);
-  // What they type for a question that somebody else answers comes beside it.
+  // What they type for a question that someone else answers comes beside it.
   const asked = hub.synth.ask(other.id, "Which font?", 0);
   hub.changed();
   await issue(page).getByRole("radio", { name: "Yes" }).check();
@@ -450,7 +450,7 @@ test("work handed to the owner in the Inbox says once that they go on with it (W
   await expect(says(one)).toContainText("You're working on this until", { timeout: 15_000 });
   await expect(one.getByText("Needs a can")).toHaveCount(1);
   await expect(one.getByText("leaves the Inbox once")).toHaveCount(0);
-  await expect(one.getByText("isn't waiting for you any more")).toHaveCount(0);
+  await expect(one.getByText("is no longer waiting for you")).toHaveCount(0);
   await button(strip(one), "Stop work").click();
   await expect(says(one)).toContainText("You stopped working on this", { timeout: 15_000 });
 });
@@ -647,7 +647,7 @@ test("of two questions on one issue the second opens once the first is answered 
   await expect(one.getByText("Millimetres or inches?")).toHaveCount(0);
 });
 
-test("a new bug that somebody else answered says so once (W21, W30)", async ({ page }) => {
+test("a new bug that someone else answered says so once (W21, W30)", async ({ page }) => {
   const { hub, bug } = await open(page);
   // One that the coordinator may decide, and does while the owner reads it.
   hub.shelf.connect();

@@ -146,7 +146,7 @@ export async function closeEpic(
     ...{ ok: false as const, project: p, text: went?.ok ? `${went.text} ${text}` : text },
     ...(at ? { at } : {}),
   });
-  if (!epic) return no(project, "This isn't an epic any more, so nothing was closed.");
+  if (!epic) return no(project, "This is no longer an epic, so nothing was closed.");
   const done = stageOf(prefs.stages, "Done");
   if (epic.stage === "Done" || !done)
     return { ok: true, project, text: `${titled(epic)} is closed already.` };

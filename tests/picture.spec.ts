@@ -609,7 +609,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   // What it asks is right here, so nothing sends the owner to the Inbox for it.
   await expect(panel).not.toContainText("Waiting for your answer");
 
-  // What the coordinator said stays when somebody advises after it.
+  // What the coordinator said stays when someone advises after it.
   d.decide(voice, { outcome: "park", note: "I'd wait a year" }, 1, "Builder");
   await hears(page);
   await expect(what(page)).toContainText("Coordinator left this to you.worth keeping");

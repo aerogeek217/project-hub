@@ -243,7 +243,7 @@ test("Hub's advice on a topic doesn't say whether another project has a prefix (
   for (const key of ["BUY-7", "GON-1", "ZZZ-7"]) expect(advice(`DE-1 and ${key}`), key).toBe(false);
 });
 
-test("inspect says how a topic ended, and from which project somebody writes (B150)", async () => {
+test("inspect says how a topic ended, and from which project someone writes (B150)", async () => {
   const b = await talk();
   const { p, say, mine } = b;
   const other = b.project("Other", "OT");

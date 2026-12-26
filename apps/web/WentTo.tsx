@@ -12,7 +12,7 @@ export const placeOf = (d: Discussion, on: Item | undefined): Target =>
     ? { talk: { topic: d.id, reply: true }, on: on.id, label: "Open" }
     : { topic: d.id, label: "Open" };
 /**
- * Where a topic is that the owner was writing in, once it isn't in the place they wrote in any more
+ * Where a topic is that the owner was writing in, once it is no longer in the place they wrote in
  * (B150). `unsent` is whether they have a reply in it that was never sent, which is there as well.
  * In the Inbox, where it only `waited`, the line is about that reply.
  */
@@ -35,7 +35,7 @@ export function WentTo({
     <p>
       <bdi>{quoted(d.subject, 80)}</bdi>{" "}
       {waited
-        ? `doesn't wait for you any more. What you haven't sent yet is still there, ${on ? "on" : "among"}`
+        ? `no longer waits for you. What you haven't sent yet is still there, ${on ? "on" : "among"}`
         : `is ${on ? "on" : "among"}`}{" "}
       <button
         type="button"

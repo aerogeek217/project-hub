@@ -290,7 +290,7 @@ describe("what the tester found that wasn't so (B181)", () => {
     expect(is.says.text).toBe("Builder is working on this, and you have nothing to do.");
     expect(besides(is).says.text).toBe("Builder is working on this.");
   });
-  it("keeps the note of who gave it on, also once somebody else goes on with it", () => {
+  it("keeps the note of who gave it on, also once someone else goes on with it", () => {
     const b = bench();
     const id = make(b);
     claim(b, id, builder);

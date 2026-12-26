@@ -481,6 +481,6 @@ test("names, labels and the turns a job has (B120)", () => {
 test("a job started with Hub's own runtime doesn't run its Electron apps as Node (B120)", () => {
   const env = { PATH: "/bin", ELECTRON_RUN_AS_NODE: "1" };
   expect(jobEnv(env, true)).toEqual({ PATH: "/bin" });
-  // With a Node of its own the variable is somebody else's, and stays.
+  // With a Node of its own the variable is someone else's, and stays.
   expect(jobEnv(env, false)).toEqual(env);
 });

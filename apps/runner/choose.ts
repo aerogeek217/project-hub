@@ -89,7 +89,7 @@ function rowBarred(row: QueueRow, now: number) {
 }
 /**
  * Whether it was released to wait for something that isn't over (B182). The runner can't look at
- * that, so it starts nothing on it until somebody has said that it can go on.
+ * that, so it starts nothing on it until someone has said that it can go on.
  */
 const waits = ({ wait }: Pick<QueueRow, "wait">) => !!wait?.from && !wait.over;
 
@@ -178,7 +178,7 @@ export function mayStart(role: Candidate["role"], look: Look | undefined, why: W
   if (role === "reviewer") return look.stage !== "Review" ? "drop" : look.hold ? "wait" : "go";
   if (look.stage !== "To do" && look.stage !== "Doing") return "drop";
   if (look.taken) return "drop";
-  // What was handed to somebody isn't ready for anybody else. `next` knows its own name.
+  // What was handed to someone isn't ready for anybody else. `next` knows its own name.
   if (look.handedTo && why !== "next") return "drop";
   if (look.hold || look.blockedBy || look.reservedBy || look.timeGate || look.later) return "wait";
   if (waits(look)) return "wait";

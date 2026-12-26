@@ -48,7 +48,7 @@ test("an assignment waits unclaimed, apart from who claims it (PH-3)", async () 
   expect(ask(p, "Builder/one", "queue").items).toMatchObject([
     { id, assignment: { state: "scheduled" } },
   ]);
-  // Somebody else takes it: the dispatch and the claim are both shown.
+  // Someone else takes it: the dispatch and the claim are both shown.
   at(10);
   expect(ask(p, "Other/two", "claim", { id })).toMatchObject({
     ok: true,
@@ -446,7 +446,7 @@ test("the feed says who an assignment waits for, and an ordinary item has none (
   ]);
   ask(p, "Other/one", "claim", { id });
   expect(feed().events).toEqual([]);
-  // New terms for work somebody already holds are routine.
+  // New terms for work someone already holds are routine.
   assign(id, session, { checkpoint: 20 }, { was: 120, to: "Other" });
   expect(feed().events).toEqual([]);
   const plain = ask(p, "Lead/one", "list").items[1];
@@ -533,7 +533,7 @@ test("work the owner takes back leaves the agent's queue with its steps, and nob
   // A claim sent once more doesn't invite it to claim again either.
   expect(again()).toMatchObject(told);
 
-  // Given to somebody else, it's in their queue, and the steps are theirs to go on with.
+  // Given to someone else, it's in their queue, and the steps are theirs to go on with.
   ask(p, "Builder/a", "claim", { id });
   ask(p, "Builder/a", "claim", { id: held });
   write(p, { type: "handoff", id, worker: tester, note: "Go on here" });

@@ -60,7 +60,7 @@ export async function hub() {
       const there = (one: string) => !gone.has(one);
       return { ...rest, projects: projects.filter((p) => there(p.id)), order: order.filter(there) };
     },
-    /** Projects that aren't in the catalog any more. */
+    /** Projects that are no longer in the catalog. */
     gone,
     discuss: (input: unknown) => run(input),
     /**

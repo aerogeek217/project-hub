@@ -205,7 +205,7 @@ for (const size of sizes)
         synth.takes(wave, "Tester", -140);
         synth.asks(wave, "Tester", -130, "Square or round?");
         synth.act({ type: "hold", id: knob, reason: "The knobs come on Friday." }, -125);
-        // One that nobody has started, and one under Later in which somebody had.
+        // One that nobody has started, and one under Later in which someone had.
         pad.issue("Pick a color", { parent: pad.issue("A new case", { kind: "Epic" }) });
         const later = pad.issue("Lights under the keys", { kind: "Epic", lane: "Later" });
         const lamp = { kind: "Issue" as const, title: "Find a lamp", parent: later };
@@ -237,7 +237,7 @@ for (const size of sizes)
     await expect(view(page).getByRole("heading", { level: 1 })).toContainText("Sounds of its own");
     await press(page, "Back");
     await expect(line).toHaveCount(1);
-    // Somebody goes on. The line keeps its place while the owner is here, and says so.
+    // Someone goes on. The line keeps its place while the owner is here, and says so.
     await title(page).click();
     hub.synth.takes(last, "Tester", 0);
     hub.changed();
@@ -287,7 +287,7 @@ for (const size of sizes)
     const had = await places();
     const text = (await words.innerText()).trim();
     expect(text).toBe(
-      "Pocket Synth: PS-10 waits for somebody to go on with it. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12, PS-13 and PS-14 wait for somebody to take them. 1 more is open.",
+      "Pocket Synth: PS-10 waits for someone to go on with it. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12, PS-13 and PS-14 wait for someone to take them. 1 more is open.",
     );
     // Time passes while they read, and "119 minutes" becomes "2 hours".
     for (const passed of [45_000, 45_000, 35_000]) {
@@ -322,7 +322,7 @@ for (const size of sizes)
     await newer(page).click();
     await expect(line.locator("s")).toHaveCount(0);
     await expect(words).toHaveText(
-      "Pocket Synth: PS-10 waits for somebody to go on with it. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-13 waits for PS-10. 3 more are open.",
+      "Pocket Synth: PS-10 waits for someone to go on with it. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-13 waits for PS-10. 3 more are open.",
     );
   });
 
@@ -353,8 +353,8 @@ test("the owner reads of stopped work only when no agent hears of it (B163)", as
   });
   const lines = part(page, "Stalled work").getByRole("listitem");
   await expect(lines).toHaveText([
-    /^Issues picked for the work sessionfor 70 minutesPocket Synth: PS-9 waits for somebody to go on with it\. Scribe coordinates this, but it isn't connected\.$/,
-    /^MP-\d Parts to printfor 90 minutesMacro Pad: MP-\d waits for somebody to go on with it\. Lead coordinates this, but it isn't connected\.$/,
+    /^Issues picked for the work sessionfor 70 minutesPocket Synth: PS-9 waits for someone to go on with it\. Scribe coordinates this, but it isn't connected\.$/,
+    /^MP-\d Parts to printfor 90 minutesMacro Pad: MP-\d waits for someone to go on with it\. Lead coordinates this, but it isn't connected\.$/,
   ]);
   expect(await fits(page)).toEqual([]);
   // Its coordinator comes back, and hears of it from now on.
@@ -758,7 +758,7 @@ test("a choice of projects says who it leaves out, and who of them waits (W21)",
   await expect(count(page)).toHaveText("6 agents, 3 stuck");
 });
 
-test("an agent that isn't in the list any more says so, and what it did last (H27)", async ({
+test("an agent that is no longer in the list says so, and what it did last (H27)", async ({
   page,
 }) => {
   const day = 24 * 60;
@@ -779,7 +779,7 @@ test("an agent that isn't in the list any more says so, and what it did last (H2
   await expect(part(page, "Latest reports")).toContainText("OS-3 Started on it");
   await expect(part(page, "Up next")).toContainText("Nothing yet.");
   hub.leave("Helper");
-  await expect(pane(page)).toContainText("This agent isn't in the list any more.", soon);
+  await expect(pane(page)).toContainText("This agent is no longer in the list.", soon);
   await expect(title(page)).toHaveText("Helper");
   await expect(part(page, "Latest reports")).toContainText("OS-3 Started on it");
   await leave(page);
@@ -834,7 +834,7 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
   await expect(give).toHaveAttribute("aria-expanded", "false");
   await give.click();
   const box = pane(page).locator(".agents-give");
-  // What waits for other work, or has somebody already, isn't there. Priority says what comes first.
+  // What waits for other work, or has someone already, isn't there. Priority says what comes first.
   // Each says its project.
   const free = [
     /^PS-9 Print the manual\s*Pocket Synth/,
@@ -870,12 +870,12 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
   await expect(part(page, "Up next").locator(".agents-rows").last()).toContainText(
     "Print the manualTester",
   );
-  // One that somebody took meanwhile stays theirs.
+  // One that someone took meanwhile stays theirs.
   hub.synth.takes(hub.ids.noise, "Scout", 1);
   const { revision } = hub.synth.p;
   const noise = box.getByRole("listitem").filter({ hasText: "Measure the noise" });
   await noise.getByRole("button", { name: /^Assign/ }).click();
-  await expect(did(page)).toContainText("PS-2 isn't free any more, so nothing was saved.");
+  await expect(did(page)).toContainText("PS-2 is no longer free, so nothing was saved.");
   await expect(did(page)).not.toContainText("You assigned");
   expect(hub.synth.item(hub.ids.noise).worker?.name).toBe("Scout");
   expect(hub.synth.p.revision).toBe(revision);
@@ -927,7 +927,7 @@ test("a second press gives nothing else, whatever agents took in the meantime (B
     rows.evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)));
   await expect(rows).toHaveText([/Measure the noise/, /Tint the case/, /One/, /Two/, /Three/]);
   const was = await places();
-  // The one above the row they aim at goes to somebody.
+  // The one above the row they aim at goes to someone.
   const aim = row("One").getByRole("button", { name: /^Assign/ });
   await aim.hover();
   hub.synth.takes(hub.ids.noise, "Scout", 0);
@@ -986,7 +986,7 @@ test("when the agent that was picked has gone nobody is picked for the owner (B3
   hub.leave("Tester");
   await expect(to).toHaveValue("", soon);
   await expect(to.locator("option:checked")).toHaveText(
-    "Tester has no access any more. Pick another.",
+    "Tester no longer has access. Pick another.",
   );
   expect(await give.boundingBox()).toEqual(place);
   await expect(give).toBeFocused();
@@ -999,7 +999,7 @@ test("when the agent that was picked has gone nobody is picked for the owner (B3
   await expect(box.getByRole("listitem").first()).toContainText("Assigned to Scout");
   // With every agent gone it says so too, and stays.
   hub.leave("Scout", "Builder", "Fixer", "Planner", "Lead");
-  await expect(to.locator("option:checked")).toHaveText("Scout has no access any more.", soon);
+  await expect(to.locator("option:checked")).toHaveText("Scout no longer has access.", soon);
 });
 
 test("the work of a silent agent is taken over from its page and from the issue (B35, H27)", async ({
@@ -1085,7 +1085,7 @@ test("what a silent agent left is the owner's once they take it over (B35, H27)"
   await expect(issue(page).getByRole("button", { name: "Take over" })).toBeVisible();
   await page.keyboard.press("Escape");
   await pane(page).getByRole("button", { name: "Take over FN-2" }).click();
-  await expect(did(page)).toContainText("FN-2 is yours now, and Scout can't change it any more.");
+  await expect(did(page)).toContainText("FN-2 is yours now, and Scout can no longer change it.");
   expect(hub.notes.sent).toMatchObject([{ type: "claim", id: hub.ids.inbox }]);
   await expect(agent(page, /^Scout/)).not.toContainText("Stopped reporting");
   await expect(title(page)).toHaveText("Scout");

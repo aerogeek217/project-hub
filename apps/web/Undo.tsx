@@ -36,9 +36,9 @@ export function LastAnswer({
   waits?: boolean;
   /** What stands beside it. Where that says the same, only Undo shows (B181). */
   told?: string;
-  /** It isn't in the plan any more, which stands beside it whatever that is called. */
+  /** It is no longer in the plan, which stands beside it whatever that is called. */
   over?: boolean;
-  /** Whoever began since has gone quiet, so that they began isn't the news any more. */
+  /** Whoever began since has gone quiet, so that they began is no longer the news. */
   quiet?: boolean;
 }) {
   const answers = useAnswerDesk();

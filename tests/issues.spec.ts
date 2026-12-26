@@ -694,7 +694,7 @@ test("what can't be put back as it was asks first, and offers no Undo (H33, B133
   expect(d.item(plain).stage).toBe("Done");
 });
 
-test("a card that somebody has dropped meanwhile goes, and the bar says so (B133)", async ({
+test("a card that someone has dropped meanwhile goes, and the bar says so (B133)", async ({
   page,
 }) => {
   const d = await desk();

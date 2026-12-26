@@ -11,7 +11,7 @@ import { savedState } from "./state";
 
 /**
  * What an entry may have. It names what goes and not what stays, so that a new field stays until
- * somebody has thought about it. `location` and `launch` never go: the entry has `computer` there.
+ * someone has thought about it. `location` and `launch` never go: the entry has `computer` there.
  */
 const inEntry = new Set([
   ...["revision", "at", "actor", "agent", "session", "part", "before", "after"],

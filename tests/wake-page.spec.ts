@@ -119,7 +119,7 @@ test("what another agent has to be woken for asks the owner for nothing, and the
   await button(top, "Mark as ready").click();
   await expect(top.locator(".sheet-turn")).toHaveText("Ready to continue");
   await expect(top.getByRole("textbox", { name: "Result" })).toHaveCount(0);
-  // Somebody goes on, and it's work like any other.
+  // Someone goes on, and it's work like any other.
   hub.synth.act(
     { type: "claim", id: work.id, worker: { kind: "Agent", name: "Scout" } } as never,
     0,
@@ -130,7 +130,7 @@ test("what another agent has to be woken for asks the owner for nothing, and the
   await expect(says(issue(page))).toContainText("Scout is working on this");
 });
 
-test("an agent that says it can go on puts it back in front of the owner, who gives it to somebody (W31)", async ({
+test("an agent that says it can go on puts it back in front of the owner, who gives it to someone (W31)", async ({
   page,
 }) => {
   const { hub, work } = await open(page);

@@ -124,7 +124,7 @@ export function Knowledge({
   }, [clash]);
   const editing = mode === "create" ? undefined : mode;
   const before = editing?.doc;
-  /** The document as somebody else saved it while the owner writes in it (B141). */
+  /** The document as someone else saved it while the owner writes in it (B141). */
   const newer = before && workspace(project).documents.get(before.id);
   const changed = before && newer && newer.revision > before.revision ? newer : undefined;
   const now = before && clash ? workspace(clash.project).documents.get(before.id) : undefined;
@@ -144,7 +144,7 @@ export function Knowledge({
     docs[0];
   const history = project.history.slice().reverse();
   const saved = history.find((e) => e.revision === changed?.revision);
-  const by = saved ? whoDid(saved) : "Somebody";
+  const by = saved ? whoDid(saved) : "Someone";
   const docSays = (name: DocField, says: DocumentEntry) => {
     const about = name === "source" && history.find((e) => e.revision === says.source);
     return about ? entryLine(about, items, project) : String(says[name]);

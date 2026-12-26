@@ -58,7 +58,7 @@ export function Groomed({ project, work }: { project: Project; work: Act }) {
                         rowsOf(p).find(
                           ({ revision, says }) => revision === row.revision && says === row.says,
                         )?.back,
-                      "Somebody has changed this since, so it stays as it is.",
+                      "Someone has changed this since, so it stays as it is.",
                     ),
                 )}
               >

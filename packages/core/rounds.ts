@@ -40,7 +40,7 @@ type Kept = {
   /** When it last left Review to be worked on again. */
   back?: string;
 };
-/** A step of an agent's own that somebody finished, and when. */
+/** A step of an agent's own that someone finished, and when. */
 export type Finish = { step: string; by: Party; revision: number };
 
 const begin = (from: number): Round => ({ from, sent: [], since: [] });

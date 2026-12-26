@@ -517,7 +517,7 @@ test("a new round while the owner is on the last one is said, and only their not
   await pane(page).getByLabel(what).fill("Dead in three days");
   await meanwhile(page, () => d.send(sleep, "Builder", 1, { changed: "It sleeps deeper." }));
   await expect(pane(page)).toContainText("Builder finished SY-2 again. Your note is kept.");
-  // What they were writing stays under their hands, and answers nothing any more (B141).
+  // What they were writing stays under their hands, and answers nothing now (B141).
   await expect(pane(page).getByLabel(what)).toBeFocused();
   await expect(button(pane(page), "Send back")).toHaveAttribute("aria-disabled", "true");
   await press(pane(page), "Show it");
@@ -598,7 +598,7 @@ test("a check that splits keeps each half's ticks, and says where the note went 
   const note = pane(page).getByLabel("What went wrong");
   await note.fill("Flat, and it hums");
   await meanwhile(page, () => d.unlink(trim, quiet));
-  await expect(moved(page)).toHaveText("SY-1 isn't part of SY-R2 any more.");
+  await expect(moved(page)).toHaveText("SY-1 is no longer part of SY-R2.");
   await press(pane(page), "Show what changed");
   await expect(changed(page)).toContainText("Some of what you selected is with SY-R2 now.");
   await expect(unmet(page, "All day")).toBeChecked();
@@ -791,7 +791,7 @@ test("work that no longer counts for the requirement is said before the answer (
   await open(page, d);
   await openRow(page, "Stay in tune for an hour");
   await meanwhile(page, () => d.unlink(log, tune));
-  await expect(moved(page)).toHaveText("SY-3 isn't part of SY-R1 any more.");
+  await expect(moved(page)).toHaveText("SY-3 is no longer part of SY-R1.");
   await expect(button(pane(page), approve)).toBeDisabled();
   await expect(button(pane(page), "Send back to fix…")).toBeDisabled();
   await expect(button(pane(page), "Review only SY-3")).toBeVisible();
@@ -1613,7 +1613,7 @@ test("work for no requirement is checked as before (B62)", async ({ page }) => {
   expect(d.sent.map((one) => one.type)).toEqual(["close"]);
 });
 
-/** Work that somebody moved to Review by hand, with an agent's question open on it. */
+/** Work that someone moved to Review by hand, with an agent's question open on it. */
 function byHand(d: WholeCheckDesk) {
   const id = d.issue("Print the case");
   d.claim(id, -60);

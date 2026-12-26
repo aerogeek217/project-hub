@@ -18,7 +18,7 @@ import type { There } from "./trail";
 
 /**
  * Who will check some work once it is finished, and why (B155), in the replies to what files it,
- * claims it and reads it. An agent learns it before the work starts, while somebody can still
+ * claims it and reads it. An agent learns it before the work starts, while someone can still
  * change it, and doesn't have to know the rules for that. Where it goes is `asksFor`, which a
  * review goes by as well, so this never says anything else than what happens. What an agent finds
  * out while it works, such as a failed test, can still take it to the owner. Pure.

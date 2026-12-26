@@ -49,7 +49,7 @@ import { blockedBy, reservedBy, sharing, workspace } from "./work";
  * with the rest of what is said of plans.
  */
 
-/** A line of Hub's, with the names in it that somebody else gave, in their order. */
+/** A line of Hub's, with the names in it that someone else gave, in their order. */
 export type Told = { text: string; names: string[] };
 export const told = (text: string, ...names: (string | undefined)[]): Told => ({
   text,
@@ -334,7 +334,7 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
       const { requester, item } = opens.row;
       const by = requester ? agentName(requester) : undefined;
       const to = item?.worker ? workerName(item.worker) : "you";
-      return told(`Work ${by ?? "somebody"} handed to ${to}.`, by, to === "you" ? undefined : to);
+      return told(`Work ${by ?? "someone"} handed to ${to}.`, by, to === "you" ? undefined : to);
     }
     case "wake": {
       const { from, over } = opens.row.wait;
@@ -499,7 +499,7 @@ export function allowNext(agent: string, deny = false): Told {
 export function sessionNext({ session: s, harness }: SessionRow): Told {
   const place = [s.surface && `in ${surfaceLabel[s.surface]}`, s.machine && `on ${s.machine}`];
   const where = [harness, place.filter(Boolean).join(" ")].filter(Boolean).join(", ");
-  return told(`Answer in ${where}. Once it continues, you won't see it here any more.`, where);
+  return told(`Answer in ${where}. Once it continues, you will no longer see it here.`, where);
 }
 /** A reply in Messages. It is never an approval, whatever it says. */
 /** With nobody named it's for the topic as a whole. */
@@ -516,7 +516,7 @@ export const noteNext = ({ key }: Pick<DroppedNote, "key">): Told =>
   );
 /** Work that was handed to a person. There is nothing to answer. */
 export const handoffNext = (p: Project, on: string): Told =>
-  told(`${nameOf(p, on)} leaves the Inbox once somebody works on it or changes it.`);
+  told(`${nameOf(p, on)} leaves the Inbox once someone works on it or changes it.`);
 export const revisitNext = ({ title }: Pick<Project, "title">): Told =>
   told(`${title} stays in the Inbox until you set another date.`, title);
 /**

@@ -41,7 +41,7 @@ export type WakeRow = {
 const blocked = (p: Project, item: Item) => blockedBy(item, workspace(p).items).length > 0;
 /**
  * The work for which the owner has to wake an agent, for the Inbox: also in the place of an agent
- * that isn't there. Once they said themselves that it can go on, or gave it to somebody, it asks them
+ * that isn't there. Once they said themselves that it can go on, or gave it to someone, it asks them
  * for nothing more, and the list, the board and its page say that nobody is working on it.
  */
 export function wakeRows(projects: readonly Project[], { standard, there }: WaitsNow): WakeRow[] {
@@ -65,7 +65,7 @@ export function wakeRows(projects: readonly Project[], { standard, there }: Wait
   });
 }
 
-/** What some work waits for that somebody has, and until when, in one line. */
+/** What some work waits for that someone has, and until when, in one line. */
 export function keepsNote(item: Item, now: number) {
   const wait = claimWait(item, now);
   return wait && `Waiting until ${lately(wait.until, { now })} for ${quoted(wait.for, 80)}`;
@@ -117,7 +117,7 @@ export function wakeSays(
 ): WakeStands | undefined {
   const { now } = standard;
   const wait = wakeWait(item, now);
-  // Somebody has it by now, so what they have to do is said of them.
+  // Someone has it by now, so what they have to do is said of them.
   if (!wait || (wait.over && (givenSince(p, item) || blocked(p, item)))) return undefined;
   const { agent: name, instead } = wakes(p, item, workspace(p).items, standard, there);
   const agent = name === undefined ? undefined : agentName(name);
@@ -166,7 +166,7 @@ export function wakeSays(
     ),
   };
 }
-/** What somebody that has the work waits for, and until when, for its page. */
+/** What someone that has the work waits for, and until when, for its page. */
 export function keepsSays(who: string, item: Item, now: number) {
   const wait = claimWait(item, now);
   return (

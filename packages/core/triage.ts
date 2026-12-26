@@ -143,7 +143,7 @@ export const triageWords = {
   ownersKind:
     "Only the owner says what an idea becomes, its lane and its priority, so leave out kind, lane and priority. If you'd give it another priority, say so in note.",
   epicIdea: "Only an idea can become an epic, and this is a bug.",
-  epicStarted: "Somebody has started this, so it can't become an epic.",
+  epicStarted: "Someone has started this, so it can't become an epic.",
   epicLinked: "This is linked to a requirement, and an epic can't be. Take that link away first.",
   epicHolds:
     "A bug was merged into this, and nobody would fix it in an epic. Restore that bug first.",
@@ -161,19 +161,19 @@ export const triageWords = {
   parkGone: "This won't be done, so it can't become an idea. Restore it first.",
   parkHolds: "Only an issue can become an idea, not an epic or a milestone.",
   parkStep: "This is an agent subtask, so it can't become an idea.",
-  parkStarted: "Somebody has started this, so it can't become an idea.",
-  parkUnder: "Somebody has started on an issue under this, so it can't become an idea.",
-  started: "Somebody has started this, so it can't go back to the new bugs and ideas.",
+  parkStarted: "Someone has started this, so it can't become an idea.",
+  parkUnder: "Someone has started on an issue under this, so it can't become an idea.",
+  started: "Someone has started this, so it can't go back to the new bugs and ideas.",
   instead:
     "Use triage for this, and say why in note: accept, merge, park or drop. Drop also takes back what you reported.",
   back: "This was decided on in triage, so it only goes back there. Use triage with back.",
   ownersAway: "The owner took this out of the plan, so only they restore it.",
-  limit: `${triageLimit} of your reports already wait here. Withdraw what isn't needed any more before you report another.`,
-  limitIdeas: `${ideasLimit} of your ideas already wait here. Look through those first, and take back with triage and drop what isn't needed any more, before you suggest another.`,
+  limit: `${triageLimit} of your reports already wait here. Withdraw what is no longer needed before you report another.`,
+  limitIdeas: `${ideasLimit} of your ideas already wait here. Look through those first, and take back with triage and drop what is no longer needed, before you suggest another.`,
   own: "This was reported from your session or under your name. If a helper reported it, pass its name as doneBy and say in note what you checked. If you reported it yourself, leave it to another agent, or to the owner with leave: true.",
   ownIdea:
     "This was suggested from your session or under your name, so another agent sorts it before the owner sees it. If a helper suggested it, pass its name as doneBy and say in note what you checked.",
-  /** The same once somebody else has put it to them. */
+  /** The same once someone else has put it to them. */
   ownIdeaThere:
     "This was suggested from your session or under your name, and the owner has it already, so leave out leave. With an outcome and a note Hub keeps what you'd do as advice.",
   helperPlace:
@@ -205,7 +205,7 @@ export const ownersWords = {
   looser: "The owner reviews less there than where this is, so only they put it there.",
   closer: "Who may close work is different there, so only the owner puts this there.",
   place: "The owner decides there, so only they put this there.",
-  begun: "Somebody has begun on this, so only the owner drops, parks or merges it.",
+  begun: "Someone has begun on this, so only the owner drops, parks or merges it.",
   marked: "The owner wants to review this themselves, so only they drop, park or merge it.",
   under: "There is other work under this, so only the owner drops, parks or merges it.",
   reported: "The owner reported this, so only they drop or park it.",
@@ -512,7 +512,7 @@ function ownersAnswer(
   if (item.ownerCheck) return ownersWords.marked;
   if (trailOf(p, item.id)?.begun) return ownersWords.begun;
   if (hasBelow(item, items)) return ownersWords.under;
-  // A merge takes along what is in it. Else somebody else's report would go with this one.
+  // A merge takes along what is in it. Else someone else's report would go with this one.
   if (outcome !== "merge") {
     if (bug) return ownersWords.reported;
     if (mergedInto(item.id, items).length) return ownersWords.holds;
@@ -672,7 +672,7 @@ export function textWrong(p: Project, item: Item, who: Omit<Who, "closer" | "kep
 }
 
 /**
- * The newest advice on an entry, or undefined. `gone` is why it can't be done any more, as when
+ * The newest advice on an entry, or undefined. `gone` is why it can no longer be done, as when
  * the work it would go into is done by now.
  */
 export function adviceOn(

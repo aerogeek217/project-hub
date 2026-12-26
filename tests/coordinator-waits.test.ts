@@ -37,7 +37,7 @@ import {
 import { type As, asBuilder, bench, builder, issue } from "./fixtures/requirements";
 
 /*
- * Finished work is always somebody's, and counted once when it is the owner's (B89, B138, W25): work
+ * Finished work is always someone's, and counted once when it is the owner's (B89, B138, W25): work
  * whose check an agent was asked for or that was moved to Review by hand, and epics that other work
  * comes before. Synthetic projects in memory only.
  */
@@ -164,7 +164,7 @@ test("a finished epic that waits for other work is nobody's until that is done",
   expect(inspected(b, left, planner)).toBe(told);
   expect(says(b, did, planner)).toBeUndefined();
   expect(() => close(b, left, planner)).toThrow();
-  // Nor is it the owner's once somebody has moved it to Review, or while Planner is away.
+  // Nor is it the owner's once someone has moved it to Review, or while Planner is away.
   b.move(first, { stage: "Done" });
   b.move(did, { stage: "Review" });
   expect(inbox(b, did)).toMatchObject({ count: 1, rows: [{ pane: "review" }] });
@@ -591,7 +591,7 @@ test("whoever is there, finished work has one place, and only who has it can fin
             const { count, rows } = inbox(b, id);
             // One row, or one for each agent that was asked and looks at it.
             expect(rows.length, at).toBe(first.length ? asked.length : 1);
-            // It is somebody's: an agent's that is there, or the owner's, and never both.
+            // It is someone's: an agent's that is there, or the owner's, and never both.
             expect(count, at).toBe(has.length ? 0 : 1);
             if (first.length) expect(has, at).toEqual(first);
             seen[!has.length ? "owner" : first.length ? "named" : "others"]++;

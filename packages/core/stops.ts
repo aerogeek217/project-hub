@@ -37,15 +37,15 @@ type Mark = { event: number; at: string };
 type Log = {
   /** The entry with which work on each epic, and in each session's issues, last went on. */
   last: ReadonlyMap<string, Mark>;
-  /** The same for only what somebody did: a session that starts or goes on is no work yet. */
+  /** The same for only what someone did: a session that starts or goes on is no work yet. */
   went: ReadonlyMap<string, number>;
   /** The entry with which each item, or something it is in, last came where it is. */
   placed: ReadonlyMap<string, number>;
-  /** The epics with something in them that somebody has worked on. */
+  /** The epics with something in them that someone has worked on. */
   begun: ReadonlySet<string>;
   /** What is open in each epic, without what is in an epic of its own in there. */
   open: ReadonlyMap<string, ReadonlySet<string>>;
-  /** What somebody has claimed, until when, and the epics that it is in. */
+  /** What someone has claimed, until when, and the epics that it is in. */
   claims: readonly { item: Item; until: number; epics: ReadonlySet<string> }[];
   /** Each time the project got another status. */
   turned: readonly (Mark & { from: string; to: string })[];
@@ -78,7 +78,7 @@ const isWork = ({ kind }: Item) => kind === "Issue" || kind === "Subtask";
  * What the history says of when work went on, with every item where it was at the time. So nothing
  * that is moved, renamed or linked later changes what a stop is called. Besides work itself these
  * count, since the epic hadn't stopped until then: it comes back from Later, from a hold or from
- * being done, the owner starts or resumes a session with it, and work somebody has comes into it.
+ * being done, the owner starts or resumes a session with it, and work someone has comes into it.
  */
 const log = perProject((p): Log => {
   const items = new Map<string, Item>();
@@ -142,7 +142,7 @@ const log = perProject((p): Log => {
       const epic = isWork(item) ? epicOf(p, item, items, asked)?.id : undefined;
       if (epic === within.get(id)) continue;
       put(within, id, epic);
-      // Work that comes into an epic has begun that, and goes on there while somebody has it.
+      // Work that comes into an epic has begun that, and goes on there while someone has it.
       const live = !!item.lease && Date.parse(item.lease.until) > Date.parse(mark.at);
       for (const one of epicsOf(item)) {
         if (live || (worked.has(id) && !last.has(one))) last.set(one, mark);
@@ -270,7 +270,7 @@ export function stopsOf(
   }
   return stops.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
-/** With which entry somebody last worked on an epic, or in the session's issues, and what is open. */
+/** With which entry someone last worked on an epic, or in the session's issues, and what is open. */
 export function standing(p: Project, id: string) {
   const { went, open, session } = log(p);
   const picked = session?.id === id ? (session.package?.items ?? []) : undefined;

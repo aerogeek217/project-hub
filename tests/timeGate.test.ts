@@ -354,7 +354,7 @@ test("an agent's task stops with the owner's work it belongs to (PH-4)", async (
   expect(
     refusal(() => write(p, { type: "edit", id: later, fields: doing() }, "Lead/one")),
   ).toMatchObject({ reason: "over" });
-  // A task whose claim ran out, under work that somebody else has taken since.
+  // A task whose claim ran out, under work that someone else has taken since.
   assign(id, session, { minutes: 200 }, { was: 60 });
   ask(p, "Builder/one", "claim", { id: given });
   ask(p, "Builder/one", "release", { id });

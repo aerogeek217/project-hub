@@ -594,14 +594,14 @@ test("no picture goes into a file that something else has taken hold of (B64)", 
     () => {},
     () => {
       renameSync(path, join(outside, "moved.png"));
-      writeFileSync(path, "somebody's file");
+      writeFileSync(path, "someone's file");
     },
   );
   // Windows lets nobody move a file that is open this way.
   if (process.platform !== "win32") {
     expect(await during(replace, () => h.report(moved))).toEqual(problem);
     expect(statSync(join(outside, "moved.png")).size).toBe(0);
-    expect(readFileSync(path, "utf8")).toBe("somebody's file");
+    expect(readFileSync(path, "utf8")).toBe("someone's file");
   }
   // A folder on another device isn't the one Hub made.
   const { lstat } = fsp;
@@ -653,8 +653,8 @@ test("Hub never writes over a file or through a link that has the name (B64)", a
     return bug;
   };
   const bug = await stands(
-    (path) => writeFileSync(path, "somebody's file"),
-    (path) => expect(readFileSync(path, "utf8")).toBe("somebody's file"),
+    (path) => writeFileSync(path, "someone's file"),
+    (path) => expect(readFileSync(path, "utf8")).toBe("someone's file"),
   );
   await stands(
     (path) => mkdirSync(path),
@@ -773,7 +773,7 @@ test("a write that fails halfway leaves no picture, whole or cut off (B64)", asy
   expect(await during(full, () => h.report(bug))).toEqual(unwritable);
   expect(h.files()).toEqual([]);
   // What is on the disk isn't what Hub wrote: read back, it says so, and the bug isn't saved.
-  // The file somebody changed isn't Hub's to delete now. The cleanup takes it in time.
+  // The file someone changed isn't Hub's to delete now. The cleanup takes it in time.
   const id = crypto.randomUUID();
   const { readFile } = fsp;
   const { lstat } = fsp;

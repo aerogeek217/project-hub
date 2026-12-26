@@ -131,7 +131,7 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
         <>
           <h4>Skipped files</h4>
           <p className="note">
-            Somebody changed these, or they aren't from Hub, so Hub doesn't write over them. Delete
+            Someone changed these, or they aren't from Hub, so Hub doesn't write over them. Delete
             one or undo the change, and Hub writes it again.
           </p>
           <ul className="edited-files" aria-label="Skipped files">

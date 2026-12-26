@@ -153,7 +153,7 @@ export function useDiscussionsWaiting(
 }
 /**
  * Whom an open question on an issue is for can change with who has that issue, and nobody writes a
- * message then (B150). So what waits is read again when that is somebody else.
+ * message then (B150). So what waits is read again when that is someone else.
  */
 export function useAskedOf(rows: readonly Topic[], look: () => void) {
   const now = JSON.stringify(

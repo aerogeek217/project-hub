@@ -111,7 +111,7 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
       }
       mark();
     }
-    /** Room nobody needs any more goes, where that moves nothing in view. */
+    /** Room nobody needs now goes, where that moves nothing in view. */
     function relax(all = false) {
       if (!at || (!room.above && !room.below)) return;
       const cut = all ? room.above : Math.min(room.above, at.scrollTop);

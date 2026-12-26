@@ -221,7 +221,7 @@ test("the agent that does the work can't choose who checks it, on any way there 
         ? closerWords.ask("Planner")
         : "Another agent than the one that did the work must ask for a review of it.",
     );
-    // Nor can it take off a name that somebody else gave it, or one the owner chose.
+    // Nor can it take off a name that someone else gave it, or one the owner chose.
     const named = b.act(issue("Tune the filter", names("Scout")));
     claim(b, named, kim);
     expect(why(() => b.move(named, names(null), kim))).toBe(worker);
@@ -253,7 +253,7 @@ test("a name an agent gave its own work before it began is taken off when it beg
       ...[begin === "claim" ? "owner" : undefined, true, undefined],
     ]);
   }
-  // Somebody else that does it leaves the name there.
+  // Someone else that does it leaves the name there.
   const b = checkpoints(false);
   const id = b.act(issue("Rename the test files", names("Scout")), kim);
   send(b, id);
@@ -374,7 +374,7 @@ test("an agent that did the work names nobody, also when it never claimed it or 
   b.move(moved, { stage: "Doing" }, kim);
   b.move(moved, { stage: "Review" }, kim);
   expect(tries(moved)).toEqual([worker, worker]);
-  // It writes down what it did, lets go of it, and somebody else sends it.
+  // It writes down what it did, lets go of it, and someone else sends it.
   const handed = b.act(issue("Tune the filter"));
   claim(b, handed, kim);
   b.act({ type: "progress", id: handed, note: "Most of it" }, kim);
@@ -412,7 +412,7 @@ test.each([true, false])(
         ).toBeDefined();
       expect(stage(b, id)).toBe("Review");
     }
-    // Naming somebody is no way around it either, and only the owner's answer ends it.
+    // Naming someone is no way around it either, and only the owner's answer ends it.
     if (!chosen) b.act(groomed(id, null, "Scout"), third);
     expect(() => shut(b, id, scout)).toThrow();
     back(b, id, { client: "desktop-owner" });

@@ -78,7 +78,7 @@ export class TriageDesk extends LevelsDesk {
   mine(title: string, text = "", more: Filed = {}) {
     return this.file("report", title, text, { ...more, agent: "" });
   }
-  /** What somebody says should become of one: a coordinator, unless `agent` names another or nobody. */
+  /** What someone says should become of one: a coordinator, unless `agent` names another or nobody. */
   decide(id: string, call: TriageCall, minutes = -10, agent = "Coordinator") {
     this.act({ type: "triage", id, ...call } as WorkInput, minutes, agent || undefined);
   }

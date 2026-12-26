@@ -786,7 +786,7 @@ export async function openCatalog(
       const before = kept.get(id);
       if (before?.length === revision) return before;
       const read = saved?.get(id);
-      // It has fewer entries only when somebody else brought back an older one.
+      // It has fewer entries only when someone else brought back an older one.
       let had = !read && before && before.length < revision ? before : [];
       const known = state.isWrong(id);
       let news = read ?? state.read(id, revision, had);
@@ -1664,7 +1664,7 @@ export async function openCatalog(
       onSaved(run: () => void) {
         told = run;
       },
-      /** Moves with every write that was saved, also one that somebody else made in the file. */
+      /** Moves with every write that was saved, also one that someone else made in the file. */
       saved() {
         const now = elsewhere.get()?.data_version;
         if (now !== others) saves++;

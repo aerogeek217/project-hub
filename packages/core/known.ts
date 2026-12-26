@@ -21,7 +21,7 @@ function freshRows(now: readonly Row[], then: readonly Row[]) {
 }
 /**
  * The parts of a reply that are new since an agent read it, and the names of those it knows, whole
- * or a row of them. A part that is in neither isn't there any more.
+ * or a row of them. A part that is in neither is no longer there.
  */
 export function newIn<T extends object>(now: T, then: { readonly [K in keyof T]?: unknown }) {
   const leftOut: string[] = [];

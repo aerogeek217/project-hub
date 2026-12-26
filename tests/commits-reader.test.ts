@@ -112,7 +112,7 @@ describe("how work goes into the main branch", () => {
     // Later work on the same files changes nothing about that.
     commit("shared", "later");
     expect(await one(path, at)).toMatchObject({ here: "same" });
-    // Somebody else changed one of them before, so what went in isn't what was delivered.
+    // Someone else changed one of them before, so what went in isn't what was delivered.
     git("reset -q --hard HEAD~2");
     commit("shared", "by another");
     expect(await one(path, at)).toMatchObject({ here: "part" });
@@ -222,7 +222,7 @@ describe("how work goes into the main branch", () => {
     commit("changes", "two\n");
     commit("changes", "two and more\n");
     commit("two", "by two, with changes\n");
-    commit("three", "by somebody else\n");
+    commit("three", "by someone else\n");
     const { commits } = await reads(path, all);
     expect(commits.map(({ here }) => here)).toEqual(["changed", "changed", "unseen"]);
   });

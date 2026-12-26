@@ -680,11 +680,11 @@ test("a link that is taken away is said, and stops what can't be answered (B62)"
     wholeFail(b.state.p, only(b), { unmet: [`${tune}:1`] }) as WorkInput,
   ];
   b.act({ type: "cite", id: work[2], remove: [tune] });
-  expect(said()).toEqual([["PS-3 isn't part of PS-R1 any more.", "any"]]);
+  expect(said()).toEqual([["PS-3 is no longer part of PS-R1.", "any"]]);
   for (const one of [pass, fail])
     expect(refusal(() => b.act(one)).why).toBe("PS-3 isn't work on what you reviewed.");
   // A refused answer doesn't know what work it was about, and the history does.
-  expect(said(pass as never)).toEqual([["PS-3 isn't part of PS-R1 any more.", "any"]]);
+  expect(said(pass as never)).toEqual([["PS-3 is no longer part of PS-R1.", "any"]]);
   // Shown as it is, it is a check of the two that are left.
   const next = checkNow(b.state.p, read);
   expect(next.requests.map((r) => r.id)).toEqual(checks.slice(0, 2));
@@ -693,7 +693,7 @@ test("a link that is taken away is said, and stops what can't be answered (B62)"
   b.act({ type: "close", id: work[0], request: checks[0] });
   const later = readOf(b.state.p, only(b));
   b.act({ type: "cite", id: work[0], remove: [tune] });
-  expect(said(later)).toEqual([["PS-1 isn't part of PS-R1 any more.", undefined]]);
+  expect(said(later)).toEqual([["PS-1 is no longer part of PS-R1.", undefined]]);
   expect(sameRead(readOf(b.state.p, only(b)), later)).toBe(false);
   // Work that was Done elsewhere and is linked now is news too, and stops nothing.
   const then = readOf(b.state.p, only(b));
@@ -703,7 +703,7 @@ test("a link that is taken away is said, and stops what can't be answered (B62)"
   const c = shared();
   const both = readOf(c.b.state.p, only(c.b));
   c.b.act({ type: "cite", id: c.trim, remove: [c.quiet] });
-  expect(changesSince(c.b.state.p, both)).toEqual([{ text: "PS-1 isn't part of PS-R1 any more." }]);
+  expect(changesSince(c.b.state.p, both)).toEqual([{ text: "PS-1 is no longer part of PS-R1." }]);
   // One that is in the check already can come to serve another requirement of it.
   c.b.deliver(c.b.act(issue("Shield", {}, { cites: [c.quiet, c.tune] })));
   const one = readOf(c.b.state.p, only(c.b));
@@ -781,7 +781,7 @@ test("a Pass of the whole leaves a bug as it is that was put away or parked (B64
     }
     // On the page that was open it is said, and a Pass that names it closes nothing.
     expect(changesSince(p(), read)).toEqual([
-      { text: "PS-4 isn't part of PS-R1 any more." },
+      { text: "PS-4 is no longer part of PS-R1." },
       { text: `PS-4 ${how}, so your approval can't close it.`, stops: "pass" },
     ]);
     expect(refusal(() => b.act(wholePass(p(), check, {})))).toEqual({
@@ -940,7 +940,7 @@ test("what an agent task under a piece reports while its check waits is said (B6
   again(task);
   expect([said(), same()]).toEqual([[], true]);
   expect([said(next), same(next)]).toEqual([
-    [["No problem is reported with PS-2 any more.", undefined]],
+    [["No problem is reported with PS-2 now.", undefined]],
     false,
   ]);
 });
@@ -972,7 +972,7 @@ test("what a check shows differently is always said: a bug under another piece, 
   const both = readOf(c.b.state.p, only(c.b));
   expect(both.requirements).toHaveLength(2);
   c.b.act({ type: "cite", id: shield, remove: [c.quiet] });
-  expect(changesSince(c.b.state.p, both)).toEqual([{ text: "PS-2 isn't part of PS-R1 any more." }]);
+  expect(changesSince(c.b.state.p, both)).toEqual([{ text: "PS-2 is no longer part of PS-R1." }]);
   c.link(c.tune);
   const left = checkNow(c.b.state.p, both);
   expect(left.requirements.map((view) => view.record.id)).toEqual([c.tune]);
@@ -998,7 +998,7 @@ test("a bug with a check of its own that was closed first is told once (B62)", (
   // It was a piece of the check, so what became of that says it.
   expect(changesSince(b.state.p, read)).toEqual([
     { text: "PS-4 was already reviewed.", stops: "any" },
-    { text: "PS-4 isn't part of PS-R1 any more." },
+    { text: "PS-4 is no longer part of PS-R1." },
   ]);
 });
 
@@ -1598,7 +1598,7 @@ function shared(criteria = true) {
   ];
   const trim = b.act(issue("Trim", {}, { cites: [quiet, tune] }));
   const request = b.deliver(trim);
-  /** An agent links open work to one of them, which then isn't ready any more. */
+  /** An agent links open work to one of them, which then is no longer ready. */
   const link = (to: string) => b.act(issue("Late", {}, { cites: [to] }), asCoordinator);
   return { b, quiet, tune, trim, request, link };
 }
@@ -1804,7 +1804,7 @@ test("a draft that split goes with what is ticked in it (B62)", () => {
   busy.keep(quiet, { form: "fail", unmet: ticks.slice(1), wrong: "Flat", about: both });
   expect(busy.of(b.state.p, about(quiet))).toMatchObject({ wrong: "Flat", cleared: "all" });
   expect(busy.peek(tune)).toBeUndefined();
-  // The pane that goes on with one half says which ticks aren't in it any more.
+  // The pane that goes on with one half says which ticks are no longer in it.
   const kept = new Drafts();
   const now = { request: quiet, draft: { form: "fail" as const, unmet: ticks, about: both } };
   const here = kept.of(b.state.p, about(quiet), now);
@@ -1926,7 +1926,7 @@ test("a tick stays while it says what it said, and what was written always does 
   expect(kept.of(other.b.state.p, only(other.b))).toMatchObject({ wrong: "Hum", cleared: "all" });
 });
 
-test("a whole that can't be answered any more leaves each piece its own check (B62)", () => {
+test("a whole that can no longer be answered leaves each piece its own check (B62)", () => {
   const { b, tune, checks, work } = three();
   const read = only(b);
   expect(askedApart(b.state.p, read)).toEqual([]);

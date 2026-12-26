@@ -114,7 +114,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
   type Seen = {
     item: Item;
     assignment: Assignment | null;
-    /** Somebody held it when the session began, or worked on it since. */
+    /** Someone held it when the session began, or worked on it since. */
     worked: boolean;
     delivered: Closing["delivered"];
     accepted: Entry | null;
@@ -296,7 +296,7 @@ function outcomeOf(item: Item, worker: Stint | null, unchecked: boolean): Outcom
       return "handedOff";
     case "ended":
       return "stopped";
-    // Delivered, and not in Review any more.
+    // Delivered, and no longer in Review.
     default:
       return "returned";
   }

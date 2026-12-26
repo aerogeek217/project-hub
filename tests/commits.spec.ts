@@ -73,7 +73,7 @@ const say = (page: Page, said: CommitsResult | "fails") =>
   page.evaluate((said) => {
     (window as unknown as { stub: Stub }).stub.said = said;
   }, said);
-/** Somebody changed the project, and the window hears it. */
+/** Someone changed the project, and the window hears it. */
 const change = (page: Page, project: Project) =>
   page.evaluate((project) => {
     (window as unknown as { stub: Stub }).stub.project = project;
@@ -154,7 +154,7 @@ test("an issue in review says in one line what Git has of it, with more behind a
   await expect(line(page)).toContainText(
     "went into “main” on GitHub on Nov 21, 2026 just as it had them",
   );
-  await expect(line(page)).toContainText("Hub can't tell whether somebody took them out later.");
+  await expect(line(page)).toContainText("Hub can't tell whether someone took them out later.");
   await expect(line(page)).not.toContainText("othing is left");
   expect(await top.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
   await say(page, list([row(id, { main: "in", waits: true })]));

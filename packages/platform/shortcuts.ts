@@ -141,7 +141,7 @@ export function shortcutSession(
         if (items.some((i) => same(i.path)) || items.length >= 64) throw Error();
         if (
           !(await p.confirm(
-            `Keep this program as a shortcut?\n${path}\n\nHub asks you again each time before it opens the program, and won't open it any more once the program has changed.\n\nSHA-256: ${key}`,
+            `Keep this program as a shortcut?\n${path}\n\nHub asks you again each time before it opens the program, and will no longer open it once the program has changed.\n\nSHA-256: ${key}`,
           ))
         )
           return cancelled;

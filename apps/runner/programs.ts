@@ -22,7 +22,7 @@ const alone =
 
 /**
  * What a run is told. Fixed text for each role, with only the item's key and the project's ID
- * filled in, so nothing that somebody wrote in Hub can reach a command line (rule 9).
+ * filled in, so nothing that someone wrote in Hub can reach a command line (rule 9).
  */
 export function instruction(task: Task, turn?: string): string {
   const ids = task.role === "coordinator" ? task.projectIds : [task.projectId];

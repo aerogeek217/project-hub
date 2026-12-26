@@ -379,7 +379,7 @@ test("the page says what is in the range, and why nothing is (B68)", () => {
   d.set(tests, "dropped", on(12, 14));
   expect(page(d, 10)).toMatchObject({ says: expect.stringMatching(/^Nothing you've/), beside: [] });
   expect(page(d, 10, true).beside).toEqual([
-    "SY-R4 and SY-R5 are left out, because they don't count as met any more.",
+    "SY-R4 and SY-R5 are left out, because they no longer count as met.",
   ]);
 });
 
@@ -399,14 +399,14 @@ test("the lines beside the draft name what isn't in it, five at most (B68)", () 
   const again =
     "SY-R1 and SY-R2 were also reviewed before day 1, so your last notes may have them.";
   expect(page(d, 1).beside).toEqual([
-    "SY-R3 is left out, because it doesn't count as met any more.",
+    "SY-R3 is left out, because it no longer counts as met.",
     again,
   ]);
   for (const id of rest.slice(1)) d.set(id, "deferred");
   const done = need("Glow in the dark");
   d.piece("Paint the case", [done], { stage: "Done" });
   expect(page(d, 1).beside).toEqual([
-    "SY-R3, SY-R4, SY-R5, SY-R6, SY-R7 and 2 more are left out, because they don't count as met any more.",
+    "SY-R3, SY-R4, SY-R5, SY-R6, SY-R7 and 2 more are left out, because they no longer count as met.",
     "Everything for SY-R10 is built, but you haven't reviewed it as it is now, so it's left out.",
     again,
   ]);
@@ -475,7 +475,7 @@ test("the lines beside a text of the owner's own say what a new draft would do (
     "The first requirement in this project was written on day 2. What was finished before that is only in a draft if it has a requirement.";
   expect(beside()).toEqual([first]);
   d.set(fold, "dropped");
-  const gone = "SY-R2 doesn't count as met any more, so a new draft would leave it out.";
+  const gone = "SY-R2 no longer counts as met, so a new draft would leave it out.";
   expect(beside()).toEqual([`${gone} Your text may still have it.`, first]);
   // An emptied box has none of it, and neither has a text begun from a draft without it.
   expect(beside(typedOver("", " ", mine))).toEqual([gone, first]);
@@ -483,7 +483,7 @@ test("the lines beside a text of the owner's own say what a new draft would do (
   d.set(rain, "dropped");
   d.piece("Paint the case", [glow], { stage: "Done" });
   expect(beside()).toEqual([
-    "SY-R2 and SY-R3 don't count as met any more, so a new draft would leave them out. Your text may still have them.",
+    "SY-R2 and SY-R3 no longer count as met, so a new draft would leave them out. Your text may still have them.",
     "Everything for SY-R4 is built, but you haven't reviewed it as it is now, so a new draft would leave it out.",
     first,
   ]);

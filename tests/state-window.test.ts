@@ -38,7 +38,7 @@ beforeEach(async () => {
   sent.length = 0;
 });
 afterEach(() => store.close());
-/** Somebody else's write. */
+/** Someone else's write. */
 function work(action: object) {
   const [requestId, expectedRevision] = [uuid(), store.get(id)?.revision ?? 0];
   store.work({ projectId: id, requestId, expectedRevision, action }, "desktop-owner");

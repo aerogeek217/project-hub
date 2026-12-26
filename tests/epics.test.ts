@@ -115,7 +115,7 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
     left: [{ id: held, why: "is with Builder" }],
   });
   expect(titles(d, box)).toEqual(["Smooth the knob", "Sand the knob"]);
-  // The one that somebody has moved on since stays where that put it.
+  // The one that someone has moved on since stays where that put it.
   d.change(started, { parent: null }, 2);
   expect(await taken(moved)).toMatchObject({
     text: "Undone. 1 of 2 is as it was before. SY-7 has changed since, so it stays as it is.",
@@ -165,7 +165,7 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   expect(d.item(knob).stage).toBe("To do");
 });
 
-test("when Hub can't save any more it stops and says where (B152)", async () => {
+test("when Hub can no longer save it stops and says where (B152)", async () => {
   const { d, tune, knob, started } = some();
   const [paint, glue] = [
     d.issue("Paint it", { parent: tune }),

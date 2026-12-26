@@ -255,7 +255,7 @@ test("what is on hold is told of, and what is left is counted besides all that",
   );
   hold(whole, owner);
   expect(both()).toContain(", 1 thing waits for you, and 1 issue and 1 epic are on hold.");
-  // Once it isn't on hold any more, it waits for the owner again.
+  // Once it is no longer on hold, it waits for the owner again.
   for (const id of [own, whole]) b.act({ type: "unhold", id } as WorkInput);
   expect(both()).toBe(
     "Planner finished 1 issue, and 2 things wait for you. 2 open issues are left besides those.",

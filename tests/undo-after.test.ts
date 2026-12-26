@@ -70,7 +70,7 @@ test("a bug that an undone answer had filed doesn't end the Undo of an earlier o
   expect(wayBack(b.state.p, approval)).toMatchObject({ ended: { owner: true } });
   b.act({ type: "undo", event: b.state.p.revision } as never);
   expect(wayBack(b.state.p, approval)).toEqual({ undo: true });
-  // Nothing lists it as something that somebody decided against.
+  // Nothing lists it as something that someone decided against.
   const [again] = openOn(b.state.p, id) as [Request];
   expect(foundBugs(b.state.p, again)).toMatchObject({ open: [], stays: [] });
   const here = {
@@ -148,7 +148,7 @@ test("a search finds nothing of an undone answer, and nothing that it had made",
   expect(find("seal").results).toContainEqual(
     expect.objectContaining({ request, kind: "Question", status: "open" }),
   );
-  // What somebody else wrote about the bug is theirs, and found by itself.
+  // What someone else wrote about the bug is theirs, and found by itself.
   const body = "A burp like that comes from the valve";
   const action = { type: "start", kind: "question", subject: "The valve", body, item: bug };
   expect(b.ask(b.p, "Builder/one", "discuss", { action }).ok).toBe(true);
@@ -390,7 +390,7 @@ test("the feed says how it was right after the Undo for good, and an agent hears
       `${heard} What they said last counts.`,
     ]);
   }
-  // Somebody else went on, so it says how things are.
+  // Someone else went on, so it says how things are.
   const b = await finished();
   const event = give(b, b.id, "return");
   b.ask(b.p, "Builder/one", "inspect", { id: b.id });

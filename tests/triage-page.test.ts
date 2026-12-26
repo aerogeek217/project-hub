@@ -331,7 +331,7 @@ test("what an agent suggests, and the answer that is", () => {
     // For where that it was left to the owner is told already.
     would: `Coordinator suggests merging it into ${p}.`,
   });
-  // What can't be done any more is still said, but can't be pressed.
+  // What can no longer be done is still said, but can't be pressed.
   const id = d.bug("Hum again");
   d.decide(id, { outcome: "merge", into: power, note: "Same" }, -4, "Scout");
   d.move(power, "Done");
@@ -339,7 +339,7 @@ test("what an agent suggests, and the answer that is", () => {
     by: "Scout",
     words: `Scout suggests merging this into ${p}.`,
     note: "Same",
-    gone: `That can't be done any more. ${p} is done.`,
+    gone: `That can no longer be done. ${p} is done.`,
   });
   // The newest counts, and none once it is answered.
   d.decide(id, { outcome: "drop", note: "It is gone" }, -3, "Tester");
@@ -376,7 +376,7 @@ test("what looks like it, and what it can be merged into", () => {
   const key = nameOf(d.p, area).replace(/\d+$/, (n) => String(Number(n) + 1));
   expect(finds(key.toLowerCase())[0]).toBe(planned);
   expect(finds("")).toHaveLength(6);
-  // Somebody at work on the entry doesn't empty the list.
+  // Someone at work on the entry doesn't empty the list.
   const lease = {
     id: crypto.randomUUID(),
     client: "x/x",
@@ -384,7 +384,7 @@ test("what looks like it, and what it can be merged into", () => {
   };
   const busy = { ...d.item(id), lease } as Item;
   expect(mergeFinds(d.p, busy, "", at)[0]?.id).toBe(planned);
-  // What somebody dropped before says why.
+  // What someone dropped before says why.
   owner(d, twin, { outcome: "drop", note: "It was the lamp" });
   // Among keys that begin alike, the one that was typed whole.
   const many = new TriageDesk(at);
@@ -1019,7 +1019,7 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
   expect((await page(d, hiss)({ outcome: "merge", into: mix })).text).toContain(
     `${nameOf(d.p, last)} and ${nameOf(d.p, mix)} now block each other.`,
   );
-  // By way of something nobody has planned yet, they will once somebody does.
+  // By way of something nobody has planned yet, they will once someone does.
   const buzz = d.bug("Buzz at night");
   const lamp = d.bug("The lamp blinks");
   d.change(lamp, { dependencies: [buzz] });
@@ -1052,7 +1052,7 @@ test("what became of it, by whom, and whether it can go back", () => {
   owner(d, id, { outcome: "accept" });
   expect(words(id)).toBe("You added this to the backlog.");
   expect(canGoBack(d.p, d.item(id), at)).toBe(true);
-  // Not once somebody has begun with it.
+  // Not once someone has begun with it.
   d.claim(id, -1);
   expect(canGoBack(d.p, d.item(id), at)).toBe(false);
   // A helper of the coordinator's reported it, on the coordinator's word.
@@ -1115,9 +1115,9 @@ test("what agents decided this week is told with who and why, and how to take it
   ]);
   // Where it can't go back, it says why.
   expect(rows[1]?.why).toBe(
-    "Somebody has started this, so it can't go back to the new bugs and ideas.",
+    "Someone has started this, so it can't go back to the new bugs and ideas.",
   );
-  // Put back, it isn't decided any more.
+  // Put back, it is no longer decided.
   owner(d, bug, { outcome: "back" });
   expect(titles(decidedRows([d.p], at))).toEqual(["Hiss", "Pop", "It buzzes"]);
 });
@@ -1511,7 +1511,7 @@ test("a requirement isn't made from a report that changed while its form was ope
   const read = { ...opened, read: readOfEntry(d.p, id) };
   expect(await save(sends, read)).toMatchObject({ ok: true });
   expect(d.item(id)).toMatchObject({ into: { type: "requirement" } });
-  // Nor from one somebody answered, or merged something into. A new one from nothing has no such thing.
+  // Nor from one someone answered, or merged something into. A new one from nothing has no such thing.
   expect(entryMoved(d.p, form(), read)).toBe(true);
   expect(entryMoved(d.p, {}, { read: "x" })).toBe(false);
 });

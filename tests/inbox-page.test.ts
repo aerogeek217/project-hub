@@ -341,7 +341,7 @@ test("a check stops an agent when planned work can't start before it", () => {
   expect(stops()).toBe(false);
   d.act({ type: "unhold", id: next }, -6);
   expect(stops()).toBe(true);
-  // Somebody takes it out of the plan again.
+  // Someone takes it out of the plan again.
   d.change(next, { dependencies: [] });
   expect(stops()).toBe(false);
 });

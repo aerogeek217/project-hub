@@ -230,7 +230,7 @@ export const placesOf = (shelf: Shelf) =>
   ]);
 /** A card where it was put, as its project is now. */
 export type CardThere = ProjectCard & {
-  /** Its project isn't in Hub any more, so the card opens nothing. */
+  /** Its project is no longer in Hub, so the card opens nothing. */
   gone?: true;
 };
 /** The cards where they were put, also those of projects that are on the shelf no more. */

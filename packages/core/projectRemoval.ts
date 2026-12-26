@@ -35,7 +35,7 @@ export function removalWords(p: Pick<Project, "title" | "locations">, l: Leaves)
     const many = l.agents.length > 1 ? "are" : "is";
     const on = l.works.length > 3 ? `${l.works.length} issues in it` : listed(l.works);
     agents.push({
-      text: `${listed(l.agents)} ${many} working on ${on || "something in it"}, and can't tell Hub about that any more.`,
+      text: `${listed(l.agents)} ${many} working on ${on || "something in it"}, and can no longer tell Hub about that.`,
       names: l.agents,
     });
   }
@@ -46,7 +46,7 @@ export function removalWords(p: Pick<Project, "title" | "locations">, l: Leaves)
     });
   return {
     ask: `Remove ${titled(p)} from Hub?`,
-    what: `You won't see its issues, requirements and messages any more, and neither will agents. ${files}`,
+    what: `You will no longer see its issues, requirements and messages, and neither will agents. ${files}`,
     back: "Nothing is erased. You can restore it any time: open Projects, press the three dots and choose Removed projects.",
     agents,
   };

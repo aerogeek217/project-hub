@@ -149,7 +149,7 @@ test("a state that only the history can prove wrong is found when Hub compares t
   const { id } = made();
   lines(id, 0, said, true);
   const store = await openCatalog(path);
-  // The quick check can't see it: each block is as somebody wrote it.
+  // The quick check can't see it: each block is as someone wrote it.
   expect((store.get(id) as Project).history).not.toEqual(given(id));
   expect(store.differs()).toEqual([]);
   let heard = 0;

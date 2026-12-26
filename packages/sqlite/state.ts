@@ -246,7 +246,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
   }
   /**
    * From which entry on a state doesn't hold together, by what went wrong as it was used. A line that
-   * isn't JSON any more, can't be made an entry, or is on a damaged part of the disk is as wrong as
+   * is no longer JSON, can't be made an entry, or is on a damaged part of the disk is as wrong as
    * any other. Anything else that SQLite says, such as that the file is busy, says nothing of it.
    */
   function unfitFrom(error: unknown): Unfit {
@@ -264,7 +264,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     torn.set(projectId, { revision, at: at() });
     found(projectId);
   }
-  /** Whether a project still is as whoever asks has it, or somebody else wrote in between. */
+  /** Whether a project still is as whoever asks has it, or someone else wrote in between. */
   const stillAt = (projectId: string, revision?: number) =>
     revisionOf.get(projectId)?.revision === revision;
   /** Whether each marker has the details that belong to it, and those a marker (B104). */
@@ -853,7 +853,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
   };
 }
 
-/** What a mark says, or nothing where it can't be read any more. */
+/** What a mark says, or nothing where it can no longer be read. */
 function wrongIn(text: string): Wrong | undefined {
   try {
     const { revision, at, lost, lines } = JSON.parse(text);

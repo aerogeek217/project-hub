@@ -32,7 +32,7 @@ type Why =
   /** Without `by` any agent that coordinates can check it. */
   | { is: "check"; by?: string; owner?: true }
   | { is: "work" | "files"; keys: readonly string[] }
-  /** `handed` is that somebody gave it to them, so that the owner has it in the Inbox. */
+  /** `handed` is that someone gave it to them, so that the owner has it in the Inbox. */
   | { is: "has"; name: string; handed: boolean }
   | { is: "start"; name: string };
 type Now = { standard: Standard; there: There | undefined };
@@ -92,7 +92,7 @@ function wordsOf(why: Why, you: boolean, many: boolean): string {
   switch (why.is) {
     case "sort": {
       const by = { owner: you ? "you" : "the owner", coordinator: "a coordinator", nobody: "" };
-      return `${by[why.by] || "somebody"} to decide on ${it}`;
+      return `${by[why.by] || "someone"} to decide on ${it}`;
     }
     case "answer":
       return you ? "your answer" : "the owner's answer";
@@ -126,11 +126,11 @@ function wordsOf(why: Why, you: boolean, many: boolean): string {
     case "start":
       return `${why.name} to start on ${it}`;
     case "correct":
-      return `somebody to correct ${it}`;
+      return `someone to correct ${it}`;
     case "goOn":
-      return `somebody to go on with ${it}`;
+      return `someone to go on with ${it}`;
     case "take":
-      return `somebody to take ${it}`;
+      return `someone to take ${it}`;
   }
 }
 
@@ -242,7 +242,7 @@ export type StoppedRow = {
   /** The epic. Left out for the issues picked for a work session. */
   item?: Item;
   key?: string;
-  /** When somebody last worked on it, in milliseconds. */
+  /** When someone last worked on it, in milliseconds. */
   since: number;
   /** What a few of the open issues wait for. */
   groups: readonly StopGroup[];

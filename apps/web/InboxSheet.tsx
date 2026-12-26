@@ -35,7 +35,7 @@ export function InboxSheet({
   project: Project;
   item: Item;
   row: InboxRow | undefined;
-  /** It isn't waiting any more, or not as they read it. */
+  /** It is no longer waiting, or not as they read it. */
   ended: boolean;
   /** All rows of the Inbox, for what else of the issue waits. */
   every: readonly InboxRow[];

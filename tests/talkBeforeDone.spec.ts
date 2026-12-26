@@ -143,7 +143,7 @@ const never = (sure?: string) => (sure ? { unreadable: true as const } : []);
 const check = (key: string) =>
   `Hub couldn't check whether an agent asked you something about ${key}, so nothing was changed.`;
 const blind = (key: string) =>
-  `Hub can't read the messages of “Radio”, so it can't tell whether somebody asked you something about ${key} first. Nothing was changed.`;
+  `Hub can't read the messages of “Radio”, so it can't tell whether someone asked you something about ${key} first. Nothing was changed.`;
 /** An issue that waits for the owner without a check: only they put it in Review. */
 const inReview = (hub: Hub) => hub.issue("Rear cover", undefined, { stage: "Review" });
 /** The ways to finish a single issue, and what the button is called that goes on anyway. */
@@ -342,7 +342,7 @@ test("an approval isn't saved when Hub can't look for questions, and goes on wit
   Object.assign(hub, { waiting: never });
   await bar(page).getByRole("button", { name: "Try again" }).click();
   await expect(bar(page)).toContainText(
-    "Your answer wasn't saved. Hub can't read the messages of “Radio”, so it can't tell whether somebody asked you something about RA-1 first.",
+    "Your answer wasn't saved. Hub can't read the messages of “Radio”, so it can't tell whether someone asked you something about RA-1 first.",
     soon,
   );
   await expect(bar(page).getByRole("button", { name: "Approve anyway" })).toBeVisible();
@@ -379,7 +379,7 @@ for (const where of ["closed", "on another issue"])
     await expect(bar(page)).toContainText("Hub couldn't check", soon);
     await issue(page).getByRole("button", { name: "Close", exact: true }).click();
     if (where !== "closed") await issueRow(page, "Front cover").click();
-    // Meanwhile it goes to somewhere else, so it isn't what they pressed for any more.
+    // Meanwhile it goes to somewhere else, so it is no longer what they pressed for.
     act(hub, "Builder", "claim", id);
     await expect(issueRow(page, "Rear cover")).toContainText("Builder", soon);
     hub.waiting = was;

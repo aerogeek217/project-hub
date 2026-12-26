@@ -28,7 +28,7 @@ export function fromLines(p: Project, whole = new Map<number, string>()): Projec
 }
 /**
  * After a test wrote in the history by itself, as nobody else does: works the saved states out again,
- * so that they are what that history gives. One that can't be read any more is said to differ. What
+ * so that they are what that history gives. One that can no longer be read is said to differ. What
  * it wrote of a folder or a launch goes to the computer's table (B104).
  */
 export function resaved(path: string) {

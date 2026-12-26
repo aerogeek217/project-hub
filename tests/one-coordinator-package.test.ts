@@ -171,7 +171,7 @@ test("the owner hands Planner an epic, walks away, and finds only what needs the
       ...{ id: mail, question: "Text or pictures?", default: "Text", blocks: true },
       options: [{ title: "Text" }, { title: "Pictures" }],
     });
-    // What failed is theirs to see until somebody goes on with it, which Planner does at once.
+    // What failed is theirs to see until someone goes on with it, which Planner does at once.
     expect(finds()).toEqual(["decide: Text or pictures?", "verify: Card"]);
     expect(told(lead).map(({ id }) => id)).toEqual([form, card]);
     check();
@@ -366,7 +366,7 @@ test("the coordinator goes on once a checker is silent or has worked on it, and 
     expect(review()).toMatchObject({ wait: true, says: leadSays.wait(["Third", "Scout"]) });
     expect(why(() => close(b, id, planner))).toContain("still open. Wait for them first. Only if");
   }
-  // One that worked on it since can't check it any more, so nobody waits for that.
+  // One that worked on it since can no longer check it, so nobody waits for that.
   const b = led();
   const id = b.act(issue("Trim", reviewer("Third")));
   const step = b.act(issue("Heat the iron", { kind: "Subtask", parent: id }), third);
@@ -926,7 +926,7 @@ test("after a clock that jumped, list and the limit agree on whether the package
   c.store.close();
 });
 
-test("the owner is told in their own words that somebody is working on something, and not in the agents'", () => {
+test("the owner is told in their own words that someone is working on something, and not in the agents'", () => {
   const b = led();
   const id = b.act(issue("Trim the oscillator"));
   claim(b, id, builder);

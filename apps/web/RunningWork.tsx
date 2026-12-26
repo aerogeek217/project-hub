@@ -167,7 +167,7 @@ export function RunningWork({
           <li>
             <b>What an agent may do</b> is set in Claude Code and Codex. The runner refuses to start
             one with its permissions switched off. Allow only what the work needs, because an issue
-            can hold text that somebody else wrote.
+            can hold text that someone else wrote.
           </li>
         </ul>
         <StayOpen state={state} update={update} />

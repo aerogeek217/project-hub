@@ -588,7 +588,7 @@ test("a proposed change shows all it would do, what the owner changed since firs
   expect(d.sent[0]).toMatchObject({ type: "settle", outcome: "accept" });
 });
 
-test("a change that changes nothing any more can only be let go (B62)", async ({ page }) => {
+test("a change that changes nothing now can only be let go (B62)", async ({ page }) => {
   const d = await desk();
   const { sweep } = d.underWay();
   d.propose({ title: "Sweep with no clicks" }, "Clearer.", sweep);

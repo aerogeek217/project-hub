@@ -331,7 +331,7 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
   // One that won't be done says so, with the way to what became of it.
   d.act({ type: "dismiss", id: color }, 1);
   await hears(page);
-  await expect(view(page)).toContainText("This epic isn't planned any more.");
+  await expect(view(page)).toContainText("This epic is no longer planned.");
   await button(view(page), "Open it").click();
   await expect(issue(page).getByRole("heading", { name: "Pick a color" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -400,7 +400,7 @@ test("status, priority and who change right in the row (W21, B152)", async ({ pa
   await pick(page, "Assignee of SY-6", "You");
   await expect(issueRow(page, "Wire the jack").locator(".epic-who")).toContainText("You");
   await expect(who).toBeFocused();
-  // Somebody Hub doesn't know yet has a form in the panel.
+  // Someone Hub doesn't know yet has a form in the panel.
   await who.selectOption("Someone else…");
   await issue(page).getByLabel("Name", { exact: true }).fill("Sam");
   await button(issue(page), "Assign").click();

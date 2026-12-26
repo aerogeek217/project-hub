@@ -197,7 +197,7 @@ function waitsIn({ p, now, review, there }: Then, me: Asker, kinds: ReadonlySet<
     // What it was given before its last worker put it back is no news to it.
     const again = item && wake && !givenSince(p, item);
     const only = !check && !triage && !back && !answered && !again;
-    // Somebody has it already: this agent, or another session of its name.
+    // Someone has it already: this agent, or another session of its name.
     const taken = !!item?.lease && Date.parse(item.lease.until) > now;
     if (only && !taken && item?.stage !== "Review") {
       const cause = at(dispatched, id);
@@ -267,7 +267,7 @@ function workNews(
         if ((then || waits) && !others(request?.by.session, me, there))
           tell("answers", e.about, answerWords(request), entry);
       }
-      // What it had been told doesn't hold any more. Whoever asked, or has the work, goes by that.
+      // What it had been told no longer holds. Whoever asked, or has the work, goes by that.
       if (kinds.has("answers") && then && e.type === "undo") {
         const item = items.get(e.about);
         const has = item?.lease && (me.session ? item.lease.client === me.client : true);
@@ -283,7 +283,7 @@ function workNews(
       }
       // What happened to work that it coordinates. Without a place there is no saying what is new.
       const waited = saysWake(e);
-      // The one that has to wake somebody hears it as that, and what is over by now isn't news.
+      // The one that has to wake someone hears it as that, and what is over by now isn't news.
       const known = waited && (e.state !== "waiting" || (mine && kinds.has("returned")));
       if (me.full && then && !known && leads(now, items.get(e.about), me)) {
         if (kinds.has("notes") && e.type === "progress")

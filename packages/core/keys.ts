@@ -80,7 +80,7 @@ const named =
  */
 const more =
   /[ \t]{0,2}(?:(to|through|\.{2,3}|[-\u2010-\u2014](?=[ \t]{0,2}[a-z])|(?<![ \t])[-\u2010-\u2014](?=[0-9]{1,6}(?![\w\u2010-\u2014-]|\.\w)))|,? ?(?:and|or)|[,/&+])[ \t]{0,2}([a-z][a-z0-9]{1,5}[-\u2010-\u2013])?([1-9][0-9]{0,5})(?![a-z0-9]|\.\d)/iy;
-/** A longer range than this is no list of work somebody has in mind. */
+/** A longer range than this is no list of work someone has in mind. */
 const longest = 100;
 export function* namesIn(text: string): Generator<string | { prefix: string; number: number }> {
   for (const match of text.matchAll(named)) {

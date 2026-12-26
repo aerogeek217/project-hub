@@ -65,7 +65,7 @@ function made() {
     claim: long("I hang the door", "kingfisher"),
     first: long("The hinges are on", "sandpiper"),
     second: long("The door is in", "woodpecker", 2_500),
-    release: long("Somebody else has to go on", "nuthatch"),
+    release: long("Someone else has to go on", "nuthatch"),
   };
   const by = ["Builder", as("one")] as const;
   const at = {

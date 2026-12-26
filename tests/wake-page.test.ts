@@ -139,7 +139,7 @@ test("once it's over it stands out, and says that nobody is working on it (B182)
   d.store.close();
 });
 
-test("the owner's row stays when an agent says it's over, until somebody goes on (B182)", async () => {
+test("the owner's row stays when an agent says it's over, until someone goes on (B182)", async () => {
   const d = await desk({ lead: false });
   d.letGo();
   at(10);
@@ -156,7 +156,7 @@ test("the owner's row stays when an agent says it's over, until somebody goes on
     tone: "you",
     says: { text: "Nobody is working on this, and you have to start an agent on it." },
   });
-  // They gave it to somebody, who has to go on with it now.
+  // They gave it to someone, who has to go on with it now.
   const nav = { kind: "Agent", name: "Nav" };
   d.edit({ assignee: nav, worker: nav });
   expect(d.inbox()).toEqual([]);

@@ -17,7 +17,7 @@ const states: Record<Availability, string> = {
   changed: "a different one is there now",
   inaccessible: "Hub can't open it",
   unsafe: "Hub can't use this path",
-  "invalid-git": "not a Git repository any more",
+  "invalid-git": "no longer a Git repository",
 };
 export const locationMessages = {
   available: "",

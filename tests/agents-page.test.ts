@@ -360,7 +360,7 @@ test("an agent's reports are its last few, with what others did with its work", 
   expect(on(1)).toEqual(["You answered: “Band-pass”"]);
 });
 
-test("one that isn't listed any more is known by its ID, with what it did last", () => {
+test("one that is no longer listed is known by its ID, with what it did last", () => {
   const hub = agentsHub(at);
   const { id } = row(see(hub), "Scout");
   const who = whoIs(id);
@@ -428,7 +428,7 @@ test("only what an agent closed without the owner's look is closed unchecked (B6
   expect(closedUnchecked(projectsOf(hub), now + 8 * 24 * 60 * minute)).toEqual([]);
 });
 
-/* What the owner did, and what isn't so any more */
+/* What the owner did, and what is no longer so */
 
 test("whoever writes on silent work, it stays silent on every page (H27)", () => {
   const says = (hub: AgentsHub, name = "Scout", item = hub.ids.inbox) => {

@@ -391,7 +391,7 @@ function Content({
           <span />
           <CloseButton close={close} />
         </header>
-        <h2 tabIndex={-1}>This issue isn't in Hub any more.</h2>
+        <h2 tabIndex={-1}>This issue is no longer in Hub.</h2>
       </>
     );
   const p = project;

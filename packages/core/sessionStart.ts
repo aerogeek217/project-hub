@@ -174,7 +174,7 @@ export function beforeStart(
       asks,
       `What ${who} did itself${level === "checkpoints" ? "" : " or leaves to you"}`,
       `${level === "checkpoints" ? "All finished work" : "Finished work"}, if Hub hasn't heard from ${who} for 4 hours`,
-      "Work with a problem somebody reported, new ideas and new requirements",
+      "Work with a problem someone reported, new ideas and new requirements",
       ...(marked.length ? [`${keysOf(marked)}, marked “Require my review”`] : []),
       ...(last.length ? [`${keysOf(last)}, which may be the last for a requirement`] : []),
       ...(theirs ? [`${issues(theirs)} already waiting for your review`] : []),

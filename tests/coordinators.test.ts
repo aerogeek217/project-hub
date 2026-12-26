@@ -162,7 +162,7 @@ test("in Delegated a review waits for any coordinator, and for the owner whereve
   // With nobody connected that could check it, the owner has it at once.
   b.state.coordinator = false;
   expect(goes()).toBe("owner");
-  // What was sent before stays where it is, and what is sent from now on has somebody again.
+  // What was sent before stays where it is, and what is sent from now on has someone again.
   expect(waitsOn(b, plain)).toBe("coordinator");
   b.state.coordinator = true;
   expect(goes()).toBe("coordinator");
@@ -395,7 +395,7 @@ test("everyone who had a hand in it this round did it, at every level", () => {
     expect(b.item(id).stage, name).toBe("Done");
   }
 
-  // A round ends once the work is To do or Done again. Then it is somebody else's from the start.
+  // A round ends once the work is To do or Done again. Then it is someone else's from the start.
   for (const stage of ["To do", "Done"]) {
     const b = delegated();
     const id = b.act(issue("Trim the oscillator"));
@@ -447,7 +447,7 @@ test("a move to Review by hand is a delivery, unless the owner made it", () => {
       expect(refusal(() => close(b, id, lead, more)).why, from).toBe(
         `${did} Send it with review first, which says what was done.`,
       );
-    // Nor when somebody else claims it since and lets go of it again.
+    // Nor when someone else claims it since and lets go of it again.
     b.move(id, { stage: "Doing" }, other);
     claim(b, id, other);
     b.act({ type: "release", id }, other);
@@ -972,7 +972,7 @@ test("a coordinator closes, returns or hands over what waits, and the next one h
     "Coordinator looked at this and left it to you.",
   );
   late(three.id, three.request, "Coordinator has already handed this to the owner");
-  // Handed over by one that couldn't tell, it is in nobody's queue any more.
+  // Handed over by one that could no longer tell, it is in nobody's queue.
   expect(row(b, three.id, mate)).toBeUndefined();
   expect(
     agentSays(b.state.p, b.item(three.id), workspace(b.state.p).items, goesBy(), {
@@ -1014,7 +1014,7 @@ test("a coordinator's close or return ends the claim the worker still has", () =
     return { id, request };
   };
   const one = held();
-  // Without the request it is somebody else's live claim, as everywhere, but it is told what
+  // Without the request it is someone else's live claim, as everywhere, but it is told what
   // to do about that.
   expect(refusal(() => close(b, one.id, lead))).toEqual({
     reason: "claimed",
@@ -1047,7 +1047,7 @@ test("the owner accepts what waits for a coordinator by its request, over the wo
   const request = send();
   expect(waitsOn(b, id)).toBe("coordinator");
   expect(b.item(id).lease?.client).toBe(worker.client);
-  // Without the request it is somebody else's live claim. The old one is about an older delivery.
+  // Without the request it is someone else's live claim. The old one is about an older delivery.
   expect(refusal(() => close(b, id, owner)).reason).toBe("claimed");
   expect(refusal(() => close(b, id, owner, { request: old })).reason).toBe("invalid");
   // Follow-ups and bugs closed with the work come only with a check of the owner's own.
@@ -1117,7 +1117,7 @@ test("a hold keeps everyone from closing what waits, and an agent the work names
   b.act({ type: "unhold", id });
   expect(row(b, id, lead)?.review).toMatchObject({ request, says: saysTo("close", request) });
 
-  // A second look by an agent somebody asks for comes first, and the rest of them wait.
+  // A second look by an agent someone asks for comes first, and the rest of them wait.
   const asked = b.act({ type: "ask", id, kind: "review", for: "Third" } as WorkInput, lead);
   expect(b.item(id).check).toEqual({ kind: "review", for: ["Third"] });
   expect(reviewText(b.item(id))).toBe("In review by Third");
@@ -1590,7 +1590,7 @@ test("the owner is told of finished work nobody came for, and why (B63)", () => 
     return id;
   };
   const first = send();
-  // Within a day nothing is said of it while somebody could still come.
+  // Within a day nothing is said of it while someone could still come.
   expect([why(true), why(true, 1)]).toEqual([[], []]);
   expect(why(true, 1.01)).toEqual(["late"]);
   expect(why(false)).toEqual(["nobody"]);

@@ -144,7 +144,7 @@ test("the history can be read whole beside that lost page", async () => {
 });
 
 for (const [what, sql] of [
-  ["the word that it differs isn't JSON any more", "UPDATE state SET wrong='{\"rev'"],
+  ["the word that it differs is no longer JSON", "UPDATE state SET wrong='{\"rev'"],
   ["the table of the lines is gone", "DROP TABLE state_block"],
   ["both tables are gone", "DROP TABLE state_block; DROP TABLE state"],
 ] as const)
@@ -164,7 +164,7 @@ for (const [what, sql] of [
       store.close();
     }
   });
-test("a backup is made when the word that a state differs isn't JSON any more", async () => {
+test("a backup is made when the word that a state differs is no longer JSON", async () => {
   await made();
   raw((db) => db.exec("UPDATE state SET wrong='{\"rev'"));
   await expect(saveBackup(path)).resolves.toBeTruthy();

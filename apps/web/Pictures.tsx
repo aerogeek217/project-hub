@@ -239,7 +239,7 @@ async function show(place: Place, draw: Draw, live: () => boolean): Promise<View
   }
   if ("problem" in found && found.type === "read")
     return { state: "failed", problem: found.problem };
-  // Nobody is waiting any more, so it is not worth decoding.
+  // Nobody is waiting now, so it is not worth decoding.
   if (!("picture" in found) || !live()) return { state: "failed", problem: "unreadable" };
   const { bytes, type, digest, changed, kept } = found.picture;
   let bitmap: ImageBitmap | undefined;

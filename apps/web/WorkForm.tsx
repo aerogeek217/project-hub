@@ -280,7 +280,7 @@ export function WorkForm({
   const typedKind = draft?.fields.kind;
   const [own, setKind] = useState(typedKind === undefined ? undefined : String(typedKind));
   const kind = own ?? item?.kindId ?? item?.kind ?? "Issue";
-  /** One the owner began before somebody else changed the issue. What comes from now on is said elsewhere. */
+  /** One the owner began before someone else changed the issue. What comes from now on is said elsewhere. */
   const [resumed] = useState(!!draft && !!item && item.revision > draft.from);
   const [clash, setClash] = useState<Asked>();
   const waits = item && partOfIssue(fieldsOf(item), "dependencies");
@@ -353,7 +353,7 @@ export function WorkForm({
       (about === "resources" && had.resources === undefined);
     if (again || !was[about]) was[about] = partOfIssue(fieldsOf(item), about);
     if (id.startsWith(version)) versions[id.slice(version.length)] ??= String(saidIn(item, field));
-    // What says the same as the issue isn't a change any more, and keeps up again.
+    // What says the same as the issue is no longer a change, and keeps up again.
     const together = about === "resources" ? ["resources", noFiles] : [id];
     const same = [...(form.current?.elements ?? [])].every((one) => {
       const other = one as Field;
@@ -470,8 +470,8 @@ export function WorkForm({
           ? "changes no files"
           : writes > 0 && `${writes} affected ${writes === 1 ? "file" : "files"}`,
         has("Assignee") && "assigned",
-        has("Worker") && "somebody works on it",
-        has("Reviewer") && "somebody reviews it",
+        has("Worker") && "someone works on it",
+        has("Reviewer") && "someone reviews it",
       ]
         .filter(Boolean)
         .join(", "),
@@ -607,8 +607,8 @@ export function WorkForm({
       </h2>
       {resumed && (
         <p role="status">
-          Somebody changed this issue after you started. What you typed is still here, and
-          everything else is up to date.
+          Someone changed this issue after you started. What you typed is still here, and everything
+          else is up to date.
         </p>
       )}
       <label>

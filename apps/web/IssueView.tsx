@@ -125,13 +125,13 @@ const isYou = (who: { kind: string; name: string } | null | undefined) =>
 /** "Builder is working on this", or that the owner is. */
 const worksOn = (who: { kind: string; name: string } | null | undefined): [string, string] => {
   if (isYou(who)) return ["You're working on this", ""];
-  const name = who ? workerName(who) : "Somebody";
+  const name = who ? workerName(who) : "Someone";
   return [`${name} is working on this`, name];
 };
 /** Who sent it back, by the entry that says so. */
 function sentBackBy(p: Project, revision: number) {
   const entry = p.history.find((one) => one.revision === revision);
-  return entry ? whoDid(entry) : "Somebody";
+  return entry ? whoDid(entry) : "Someone";
 }
 /** A few things in a sentence: "A", "A and B", "A, B and C". */
 const inWords = (all: ReactNode[]) =>
@@ -450,7 +450,7 @@ export function Troubles({
       </>,
     ]);
   if (stopped && but !== "claim") {
-    const who = item.worker ? workerName(item.worker) : "Somebody";
+    const who = item.worker ? workerName(item.worker) : "Someone";
     const words =
       item.worker?.kind === "Agent"
         ? `${who} hasn't reported for ${lasted(stopped.heard, now)}, so nobody is working on this now.`
@@ -882,7 +882,7 @@ function Files({ item, now, send }: IssueProps) {
         <p>
           {resources.length ? resources.join(", ") : "None."}
           {held && ". No other issue can change them until this is done. "}
-          {/* While somebody works on it, it keeps them: that ends first (B75). */}
+          {/* While someone works on it, it keeps them: that ends first (B75). */}
           {held && !claimed(item, now) && (
             <button
               type="button"
@@ -918,7 +918,7 @@ function WhoWorks({ project, item, now, send, stops }: IssueProps & { stops: boo
   const live = claimed(item, now);
   const [words, worker] = worksOn(item.worker);
   const yours = isYou(item.worker);
-  // An agent takes work up itself. A name the owner wrote there is for somebody Hub doesn't reach.
+  // An agent takes work up itself. A name the owner wrote there is for someone Hub doesn't reach.
   const itself = ownEntries(project, id)
     .filter(({ work }) => work.type === "claim")
     .at(-1);

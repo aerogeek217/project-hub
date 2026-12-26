@@ -613,7 +613,7 @@ export class Outbox {
     );
   }
   private set(id: string, state: Entry["state"], refusal?: Refusal, at = 0, as = id) {
-    // It wasn't saved, and the owner didn't want it any more.
+    // It was no longer saved, and the owner didn't want it.
     if (state === "refused" && this.undoing(id)) return this.unsent(id);
     if (state === "saved") {
       this.outdated(this.entries.find((e) => e.id === id));
@@ -655,7 +655,7 @@ export class Outbox {
     const found = this.entries.find((e) => e.id === id);
     if (!found) return;
     let entry = found;
-    /** Settles an answer whose request is not open any more. False while it is. */
+    /** Settles an answer whose request is no longer open. False while it is. */
     const settled = () => {
       const p = this.effects.project(entry.projectId);
       const now = standing(p, entry);
@@ -995,7 +995,7 @@ function refusedWords(
   if (reason === "ended" && p && r) return endedWords(e, p, r);
   if (reason === "ended" || reason === "gone")
     return {
-      text: "What you answered isn't in Hub any more, so your answer wasn't saved.",
+      text: "What you answered is no longer in Hub, so your answer wasn't saved.",
       retry: false,
     };
   if (reason === "held") {
@@ -1020,7 +1020,7 @@ function refusedWords(
         ...anew,
       };
     return {
-      text: "It isn't on hold any more, and your answer is still here. Send it again.",
+      text: "It is no longer on hold, and your answer is still here. Send it again.",
       ...again,
     };
   }

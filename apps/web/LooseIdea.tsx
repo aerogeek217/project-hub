@@ -139,7 +139,7 @@ export function LooseIdea(props: Props) {
       transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [length, talk]);
 
-  /** It is refused when somebody has written since, which the owner reads before they go on. */
+  /** It is refused when someone has written since, which the owner reads before they go on. */
   function refused(why: string, from: Element | null) {
     setError(why);
     setTalk(true);

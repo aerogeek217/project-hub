@@ -262,7 +262,7 @@ export function matcherOf(words: readonly Word[]): Matcher {
 const [lineMost, lead] = [200, 50];
 /** So far apart words may stand that are near each other, which is what one line has room for. */
 const near = lineMost - lead - 2;
-/** So many places are kept of one text, and more were never needed for one that somebody wrote. */
+/** So many places are kept of one text, and more were never needed for one that someone wrote. */
 const hitsMost = 20_000;
 /** The text that was looked at last, where the words stand in it, and which are there, as bits. */
 let source = "";

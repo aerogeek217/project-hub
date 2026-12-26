@@ -111,7 +111,7 @@ export async function afterLook(
 }
 /** What is in the way where Hub can never read the messages of a project. */
 export const blindWords = (p: Project, name: string) =>
-  `Hub can't read the messages of ${quoted(p.title)}, so it can't tell whether somebody asked you something about ${name} first.`;
+  `Hub can't read the messages of ${quoted(p.title)}, so it can't tell whether someone asked you something about ${name} first.`;
 /** Why nothing was changed when nobody could say whether a question waits. `more` is whether some was. */
 export function unseenWords(p: Project, unseen: Unseen, name: string, more = false) {
   if (unseen === "unread")
@@ -129,7 +129,7 @@ export function heldWords(p: Project, action: WorkInput, held: Held) {
 export function heldBy(item: Item, now: number) {
   if (!claimed(item, now)) return undefined;
   const who = holderOf(item);
-  return who && personId(who) === personId(owner) ? undefined : (who?.name ?? "somebody");
+  return who && personId(who) === personId(owner) ? undefined : (who?.name ?? "someone");
 }
 /**
  * Whether an agent's finished work waits for a check: one it asked for, whoever that is up to, or
@@ -140,7 +140,7 @@ export const waitsForCheck = (p: Project, item: Item) =>
   item.stage === "Review" &&
   (openOn(p, item).some(isCheck) || (facts(p).sent.has(item.id) && !isAgentTask(p, item)));
 
-/** What it waits with, for the owner or for a check, and what somebody opens to settle that. */
+/** What it waits with, for the owner or for a check, and what someone opens to settle that. */
 export type Asks = { why: string; is: "plan" | "question" | "check"; talk?: TalkAsk };
 export function asking(p: Project, item: Item, talk: Talk = []): Asks | undefined {
   const answer = { why: "waits for your answer", is: "question" } as const;
@@ -149,7 +149,7 @@ export function asking(p: Project, item: Item, talk: Talk = []): Asks | undefine
   if (open.some(isPlan)) return { why: "has a plan for you to read", is: "plan" };
   if (open.some(({ kind }) => kind === "decide")) return answer;
   // What is asked about a step stands on the issue above it, and is told of there. What is done
-  // isn't finished by anything any more, so a question on it is in the way of nothing.
+  // is no longer finished by anything, so a question on it is in the way of nothing.
   const asked =
     item.stage === "Done"
       ? undefined

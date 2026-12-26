@@ -616,7 +616,7 @@ test("focus that Hub or the window moves is not the owner picking a row (B67)", 
   await page.clock.runFor(10_000);
   await expect(asks.row).toHaveCount(1);
   await expect(details(page)).toContainText(
-    "This request isn't waiting any more. Its time ran out, or you answered it somewhere else.",
+    "This request is no longer waiting. Its time ran out, or you answered it somewhere else.",
   );
   await expect(title(page)).toBeFocused();
   await page.clock.runFor(1000);

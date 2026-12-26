@@ -252,7 +252,7 @@ export const nameOf = (p: Project, id: string) => {
   const title = workspace(p).items.get(id)?.title;
   return key ?? (title === undefined ? "another issue" : quoted(title, titleShown));
 };
-/** Who reported it, for the line below its title. `who` is somebody's own name, so it is told apart. */
+/** Who reported it, for the line below its title. `who` is someone's own name, so it is told apart. */
 export function fromWords({
   mine,
   origin,
@@ -298,9 +298,9 @@ export type Advised = {
   /** What it suggests for an entry it left to the owner, for where that it did so is told already. */
   would?: string;
   note?: string;
-  /** The answer it suggests. None when it named none, or when that can't be given any more. */
+  /** The answer it suggests. None when it named none, or when that can no longer be given. */
   call?: TriageCall;
-  /** Why it can't be done any more. */
+  /** Why it can no longer be done. */
   gone?: string;
 };
 const doing = (p: Project, item: Item, { outcome, into, under }: Advice, what: string) =>
@@ -358,7 +358,7 @@ export function advised(p: Project, item: Item): Advised | undefined {
     ? `${by} suggests ${doing(p, item, advice, "this")}.`
     : `${by} left this to you${it ? ` and suggests ${it}` : ""}.`;
   // Core says why for whoever asks. Its first sentence is what the owner needs of it.
-  const why = gone && `That can't be done any more. ${gone.split(/(?<=\.) /)[0]}`;
+  const why = gone && `That can no longer be done. ${gone.split(/(?<=\.) /)[0]}`;
   const does = outcome && outcome !== "back" && !why;
   return {
     by,
@@ -777,7 +777,7 @@ export class TriageDrafts<Line = unknown> {
     return this.pages.size > 0;
   }
   readonly state = () => this.now;
-  /** What the owner typed. A page hears of it once that isn't for an earlier text any more. */
+  /** What the owner typed. A page hears of it once that is no longer for an earlier text. */
   note(row: string, note: Note | undefined) {
     const had = this.notes.get(row);
     if (note) this.notes.set(row, note);
@@ -893,7 +893,7 @@ export type EntryAnswered =
       /** The answer it was, for taking that back. Not when it stood so already. */
       event?: number;
     }
-  /** `changed` when it isn't what the owner had read any more. */
+  /** `changed` when it is no longer what the owner had read. */
   | { ok: false; project: Project; text: string; changed?: true };
 /** Sends the owner's answer to an entry, or takes one back, and says what came of it. */
 export async function answerEntry(
@@ -950,11 +950,11 @@ export async function answerEntry(
   const why = ownerTriage(now, there, call, workspace(now).items, new Date())?.why;
   return { ok: false, project: now, text: why ?? sent.text };
 }
-/** What is said when what the owner takes back isn't the last answer any more. */
+/** What is said when what the owner takes back is no longer the last answer. */
 const newerWords = (name: string) => `${name} has been decided again since, so it stays as it is.`;
 /**
  * Takes back one answer to an entry, the owner's or an agent's. `answer` says which: when
- * somebody has answered it another way since, that stands.
+ * someone has answered it another way since, that stands.
  */
 export async function backEntry(
   sends: Sends,
@@ -1281,7 +1281,7 @@ export function sortedByAgents(
 }
 /**
  * Puts work back in the plan that was accepted once and put away since. `answer` says when it was
- * put away: what somebody did with it after that stands.
+ * put away: what someone did with it after that stands.
  */
 export async function restoreEntry(
   sends: Sends,

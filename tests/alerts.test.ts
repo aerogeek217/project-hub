@@ -263,7 +263,7 @@ test("work that something held back is alerted when it can start, once for each 
   const third = issue("Third", now);
   ask(p, "Builder/one", "claim", { id: third });
   write(p, { type: "hold", id: third, reason: "Wait" });
-  // Work somebody still holds is theirs to go on with.
+  // Work someone still holds is theirs to go on with.
   write(p, { type: "unhold", id: third });
   expect(names()).toEqual([]);
   write(p, { type: "hold", id: third, reason: "Wait" });

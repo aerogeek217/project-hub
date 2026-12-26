@@ -5,7 +5,7 @@ import { workspace } from "../packages/core/work";
 import { at, bench, iso, type Reply, refusal, setClock } from "./timed";
 
 /*
- * What work waits for, as the agent that had it says (B182, ADR 0089): it lets go of it and somebody
+ * What work waits for, as the agent that had it says (B182, ADR 0089): it lets go of it and someone
  * has to wake an agent, or it keeps it while a long test runs. Synthetic projects in memory only.
  */
 setClock();
@@ -26,7 +26,7 @@ async function desk(o: { lead?: boolean; silent?: string[] } = {}) {
   const queue = (who: string) => call(who, "queue").items as Reply[];
   const inspect = (who = "Nav/n") => call(who, "inspect", { id });
   const held = () => call("Builder/b", "claim", { id });
-  /** Builder lets go of it, and somebody has to wake an agent. */
+  /** Builder lets go of it, and someone has to wake an agent. */
   const let_go = (wait: object = {}, note = "Started the run, 6 hours") => {
     held();
     return call("Builder/b", "release", { id, note, wait: { for: runs, ...wait } });
@@ -60,7 +60,7 @@ test("work that waits for a wake-up stays in Doing and says what, who and since 
   d.store.close();
 });
 
-test("it's at the top of the queue of whoever has to wake somebody, before older work (B182)", async () => {
+test("it's at the top of the queue of whoever has to wake someone, before older work (B182)", async () => {
   const d = await desk();
   d.issue("Old work", { assignee: { kind: "Agent", name: "Lead" } });
   at(60);
@@ -122,7 +122,7 @@ test("anybody who can write says that it's over, and then whoever waits hears it
       over,
       says: expect.stringContaining("The wait is over and nobody is working on this."),
     });
-  // It is in the feed until somebody goes on with it.
+  // It is in the feed until someone goes on with it.
   const feed = () => d.call("Lead/l", "feed", { waiting: true }).events as Reply[];
   expect(feed()).toEqual([
     expect.objectContaining({ kind: "blocker", type: "endWait", to: "Lead", note }),
@@ -149,7 +149,7 @@ test("an access to one project says it as well, and one that only reads doesn't 
   d.store.close();
 });
 
-test("it's gone once somebody claims the issue, or once that leaves Doing (B182)", async () => {
+test("it's gone once someone claims the issue, or once that leaves Doing (B182)", async () => {
   const ways: [string, (d: Awaited<ReturnType<typeof desk>>) => unknown][] = [
     ["claimed", (d) => d.call("Nav/n", "claim", { id: d.id })],
     ["finished", (d) => d.write(d.p, moved(d, "Done"))],
@@ -163,7 +163,7 @@ test("it's gone once somebody claims the issue, or once that leaves Doing (B182)
     expect(d.queue("Lead/l"), how).toEqual([]);
     d.store.close();
   }
-  // A comment, somebody new it is given to or a hold changes nothing about it.
+  // A comment, someone new it is given to or a hold changes nothing about it.
   const d = await desk();
   d.letGo();
   d.write(d.p, { type: "comment", id: d.id, note: "Good luck" });

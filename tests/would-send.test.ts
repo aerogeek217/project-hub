@@ -289,7 +289,7 @@ for (const format of [40, 42, 43, 44])
     expect(foundIn(before, secrets)).toEqual(secrets);
   });
 
-test("a new field of an entry stays on the computer until somebody has thought about it", async () => {
+test("a new field of an entry stays on the computer until someone has thought about it", async () => {
   // Every field that an entry can have is one that goes, or one of these three.
   const stays = ["launch", "location", "undone"];
   const goes = Object.keys(event.shape).filter((key) => !stays.includes(key));

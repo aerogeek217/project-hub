@@ -124,7 +124,7 @@ export function undoneAnswer(
     return {
       text: !approved
         ? `Undone. ${waits}`
-        : `Undone. ${shownAs(reply.state, about) ? "The old text counts again, and" : "Agents don't get it any more, and"} ${waits}`,
+        : `Undone. ${shownAs(reply.state, about) ? "The old text counts again, and" : "Agents no longer get it, and"} ${waits}`,
     };
   if (reply.reason !== "changed") return { text: wentWrong(reply), again: true };
   const now = reply.state && shownAs(reply.state, about);
@@ -196,7 +196,7 @@ export const stopsAll = (state: RulesState) => rulesFrom(state, {}).state === "w
 /** One text or mark that has yet to be confirmed, for a list in which each can be opened. */
 export type ToConfirm = {
   key: string;
-  /** What the owner's yes counts for, or null for one that isn't here any more. */
+  /** What the owner's yes counts for, or null for one that is no longer here. */
   digest: string | null;
   title: string;
   /** Who wrote it last and from when it is, or what is no longer there. */
@@ -239,7 +239,7 @@ export function toConfirmList(
         ? "It's archived here, so agents won't get it."
         : shown
           ? "They're taken back here, so there are none."
-          : "You had this on this computer, and it isn't in Hub any more.",
+          : "You had this on this computer, and it is no longer in Hub.",
     };
   });
 }
@@ -279,7 +279,7 @@ export function confirmWords(state: RulesState, nameOf: (project: string) => str
     : `agents don't get ${listed(some)}, and they ask before every change there`;
   return {
     title: came ? "Confirm your rules" : "Some of your rules are missing",
-    says: `${came ? "What's in Hub now isn't what you last approved on this computer" : "You had rules or documents on this computer that aren't in Hub any more"}, probably because a backup was restored. Until you've confirmed what's here, ${until}.`,
+    says: `${came ? "What's in Hub now isn't what you last approved on this computer" : "You had rules or documents on this computer that are no longer in Hub"}, probably because a backup was restored. Until you've confirmed what's here, ${until}.`,
     ...(came
       ? { button: "Use these rules", done: "Agents get these rules from now on." }
       : { button: "Continue without them", done: "Agents go by what's here now." }),
@@ -323,7 +323,7 @@ export function markedWords(state: RulesState, document: string, role: RuleRole 
   const text = last && last.document !== document ? textOf(state, last.document) : undefined;
   return [
     `This is your message for ${roleNames[role]} now.`,
-    ...(text ? [`${quoted(text)} isn't any more.`] : []),
+    ...(text ? [`${quoted(text)} no longer is.`] : []),
     ...(back ? [back] : []),
   ].join(" ");
 }

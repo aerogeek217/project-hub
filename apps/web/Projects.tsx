@@ -598,7 +598,7 @@ function OneCard({
           data-folders={project.locations.length > 0 || undefined}
         >
           {card.gone ? (
-            "This project isn't in Hub any more."
+            "This project is no longer in Hub."
           ) : goal ? (
             <bdi>{goal}</bdi>
           ) : (

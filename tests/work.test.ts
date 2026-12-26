@@ -241,7 +241,7 @@ test("the owner hears of a project from the day they chose, and seven days later
   const then = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7, 12);
   expect(revisit([later, future], then).map((r) => r.project.id)).toEqual(["future", "due"]);
 });
-test("the owner takes work back from an agent that is on it, or gives it to somebody else, and no other agent can (B151)", async () => {
+test("the owner takes work back from an agent that is on it, or gives it to someone else, and no other agent can (B151)", async () => {
   const store = await openCatalog(":memory:");
   try {
     let p = store.save({
@@ -274,7 +274,7 @@ test("the owner takes work back from an agent that is on it, or gives it to some
       stage: "Doing",
       worker: null,
     });
-    // The agent is told that its claim is over, and somebody else can go on.
+    // The agent is told that its claim is over, and someone else can go on.
     let told: unknown;
     try {
       act({ type: "progress", id, note: "Half" }, "grant/a", "Builder");

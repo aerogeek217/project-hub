@@ -173,7 +173,7 @@ function isNow(p: Project, id: string) {
 }
 /**
  * The same for a session that could have read the answer, and hears of it now. The owner can have
- * answered again since, or somebody went on, and then that is what counts.
+ * answered again since, or someone went on, and then that is what counts.
  */
 export function undoHeard(p: Project, entry: Entry) {
   const said = took(p, entry);

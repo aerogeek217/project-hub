@@ -209,8 +209,8 @@ const issueRows = 3;
 /** So many messages at the most are in one of them, and so long is it, and all of `said`, as text. */
 const [inRow, rowSize, saidSize] = [8, 2000, 4000];
 /**
- * The move that a session hasn't heard of, where it was told of a topic on this issue that isn't
- * there any more, or was told that and it is there again (B150). What it was told last is where the
+ * The move that a session hasn't heard of, where it was told of a topic on this issue that is no longer
+ * there, or was told that and it is there again (B150). What it was told last is where the
  * topic stood as Hub last gave it something of it, or as it wrote there itself.
  */
 function movedFor(

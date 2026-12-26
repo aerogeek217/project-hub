@@ -293,7 +293,7 @@ export function heardOn(p: Project, id: string, agent: string, session: string |
  * When the claim on work in Doing runs out with nobody saying why, or when it did. It goes by how
  * the last hold ends and not by what the work says of its claim, since the next write by anybody
  * takes that off. So a comment of the owner's makes nobody less silent, and work that was put back,
- * handed over or given to somebody else has no claim that ran out.
+ * handed over or given to someone else has no claim that ran out.
  */
 export function runsOut(p: Project, item: Item): RanOut | undefined {
   if (item.stage !== "Doing" || !item.worker) return undefined;
@@ -311,7 +311,7 @@ export function ranOut(p: Project, item: Item, now: number) {
 }
 /**
  * Whether whoever began some work has let go of it, or their claim ran out. What the owner gave them,
- * or they handed on, is still somebody's, claimed or not, as in `next` (B161).
+ * or they handed on, is still someone's, claimed or not, as in `next` (B161).
  */
 export function letGo(p: Project, item: Item, now: number) {
   if (item.stage !== "Doing" || !item.worker || item.assignee) return false;
@@ -324,7 +324,7 @@ function released(p: Project, item: Item) {
   return hold?.ended?.how === "released" && theirs(hold, item) ? hold : undefined;
 }
 /**
- * Whether some work was given to somebody after whoever had it put it back. Whom it was given to
+ * Whether some work was given to someone after whoever had it put it back. Whom it was given to
  * before that hasn't been told anything new, and nobody works on it (B182). To take it away and give
  * it to the same one again is new.
  */
@@ -337,10 +337,10 @@ export function givenSince(p: Project, item: Item) {
 }
 /**
  * Whether whoever began some work put it back, so that nobody works on it, whatever the time is now.
- * What the owner has given to somebody since is theirs (B182).
+ * What the owner has given to someone since is theirs (B182).
  */
 export const putBack = (p: Project, item: Item) => !!released(p, item) && !givenSince(p, item);
-/** What is said of begun work that nobody has. Somebody it is still given to has let go of it. */
+/** What is said of begun work that nobody has. Someone it is still given to has let go of it. */
 export const idleWords = ({ assignee }: Item) => (assignee ? "Not being worked on" : "Unassigned");
 /**
  * Whose some work is now. Whoever put it back has it no more, but whom it is given to still has it
@@ -350,7 +350,7 @@ export const hasNow = (p: Project, item: Item) =>
   released(p, item) ? item.assignee : (item.worker ?? item.assignee);
 /**
  * Whether a step was left by whoever put back the work above it, so that its claim says nothing any
- * more. It does again once they write anything on it, or somebody claims it. Another session of that
+ * more. It does again once they write anything on it, or someone claims it. Another session of that
  * agent has its own steps, and goes on with them.
  */
 export function stepLeft(p: Project, step: Item, above: Item) {
@@ -375,7 +375,7 @@ function assignable(item: Item | undefined, tasks: ReadonlySet<string>) {
 }
 /**
  * The assignment an `assign` leaves on an item, or null when it takes one away.
- * `held` says whether somebody has a live claim on it or on a step of it. Whether
+ * `held` says whether someone has a live claim on it or on a step of it. Whether
  * the caller has worked on it goes by session, as workers share names.
  */
 export function nextAssignment(
@@ -476,7 +476,7 @@ export const stateOf = (item: Item, started: boolean, last: Stint | undefined): 
   if (!started || !last) return "scheduled";
   if (!last.ended) return "working";
   const { how } = last.ended;
-  // A review that is not in Review any more was sent back.
+  // A review that is no longer in Review was sent back.
   if (how === "reviewed") return "returned";
   return how === "ended" ? "stopped" : how;
 };
