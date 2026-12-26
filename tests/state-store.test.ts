@@ -2,11 +2,13 @@ import { hash } from "node:crypto";
 import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { constants, DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { event, type Project } from "../packages/contracts";
+import { listSince } from "../packages/core/since";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup } from "../packages/sqlite/recovery";
+import { longCatalog } from "./fixtures/longCatalog";
 import { fromLines } from "./fixtures/saved";
 
 /* The saved state of each project: its tables, the upgrade and the way back (B160, PH-66). */
@@ -35,7 +37,9 @@ const history = (path: string) =>
   );
 /** The lines of a catalog with one project. */
 const lines = (path: string) =>
-  rows(path, "SELECT lines FROM state_block ORDER BY block").map((row) => String(row.lines));
+  rows(path, "SELECT lines FROM state_block ORDER BY block").flatMap((row): string[] =>
+    JSON.parse(String(row.lines)).map((line: object) => JSON.stringify(line)),
+  );
 
 /** A catalog of an older format, which the build that wrote it left. */
 function old(format: number) {
@@ -64,7 +68,7 @@ for (const format of [40, 42, 43])
     expect(rows(path, "SELECT * FROM state")).toEqual([
       { projectId: project?.id, revision: project?.revision, wrong: null },
     ]);
-    expect(lines(path).join("\n").split("\n")).toHaveLength(Number(project?.revision));
+    expect(lines(path)).toHaveLength(Number(project?.revision));
     expect(fromLines(read)).toEqual(read);
     // A second start has nothing left to do.
     (await openCatalog(path)).close();
@@ -98,4 +102,57 @@ test("what an old entry becomes hasn't changed since the states were saved", asy
     "c55c6e8dc052bbdf7ea0d1e7e16d2286d2e08664841222dc03c0c29ce3abacb0",
     "c7570ef9496b7133c64222181f0a48443cd94a8e4697d271fe88bd5f30e5a8f0",
   ]);
+});
+
+/** Opens a catalog and gives the connection as well, which nothing but a test needs. */
+async function withConnection(path: string) {
+  let db: DatabaseSync | undefined;
+  const { exec } = DatabaseSync.prototype;
+  const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+    this: DatabaseSync,
+    sql: string,
+  ) {
+    db = this;
+    exec.call(this, sql);
+  });
+  const store = await openCatalog(path);
+  spy.mockRestore();
+  if (!db) throw Error("No connection");
+  return { store, db };
+}
+
+/*
+ * This is why a long project opens fast and takes a claim fast. The times themselves are measured
+ * by `pnpm benchmark`, and this holds without a clock: SQLite refuses to read an entry.
+ */
+test("nothing that opens a project or writes in it reads an entry of its history", async () => {
+  const path = join(dir, "catalog.sqlite");
+  const id = await longCatalog(path, 1_000);
+  const { store, db } = await withConnection(path);
+  const { SQLITE_READ, SQLITE_DENY, SQLITE_OK } = constants;
+  db.setAuthorizer((action, table, column) =>
+    action === SQLITE_READ && table === "history" && column === "record" ? SQLITE_DENY : SQLITE_OK,
+  );
+  expect(() => db.prepare("SELECT record FROM history")).toThrow();
+  const first = listSince(store, {});
+  expect(first.projects[0]?.history).toHaveLength(1_000);
+  expect((store.all() as Project[])[0]?.history).toHaveLength(1_000);
+  const p = store.get(id) as Project;
+  const issue = p.history.flatMap(({ work }) => (work && "item" in work ? [work.item] : []))[0];
+  const send = (action: object, requestId: string, expectedRevision: number) =>
+    store.work({ projectId: id, requestId, expectedRevision, action }, "g/s1", "Builder");
+  const claim = { type: "claim", id: issue?.id, worker: { kind: "Agent", name: "Builder" } };
+  const requestId = crypto.randomUUID();
+  const before = db.prepare("SELECT digest FROM state_block ORDER BY block").all();
+  expect(send(claim, requestId, 1_000).revision).toBe(1_001);
+  // Sent again, it gives the same.
+  expect(send(claim, requestId, 1_000).revision).toBe(1_001);
+  send({ type: "progress", id: issue?.id, note: "Halfway" }, crypto.randomUUID(), 1_001);
+  // Only the last block was written anew.
+  const after = db.prepare("SELECT digest FROM state_block ORDER BY block").all();
+  expect(after.slice(0, -1)).toEqual(before.slice(0, -1));
+  store.endWaits(() => true);
+  expect(listSince(store, { [id]: 1_000 }).projects[0]?.history).toHaveLength(2);
+  db.setAuthorizer(null);
+  store.close();
 });

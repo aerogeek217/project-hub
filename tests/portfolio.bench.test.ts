@@ -1,4 +1,9 @@
-import { expect, test } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildSync } from "esbuild";
+import { expect, test, vi } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
@@ -15,6 +20,12 @@ import { facts } from "../packages/core/rollup";
 import { applyWork, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { noDefault } from "./fixtures/levels";
+import { longCatalog } from "./fixtures/longCatalog";
+
+// As the owner's Hub runs, without the closer look that a store takes in the other tests (B160).
+vi.hoisted(() => {
+  process.env.HUB_STRICT_STATE = "";
+});
 
 test("10,000 project search and filter benchmark", async () => {
   const store = await openCatalog(":memory:");
@@ -241,3 +252,24 @@ test("2,000 issues in 50 projects draw and filter within 100 ms (B133)", () => {
   expect(firstFindMs).toBeLessThan(100);
   for (const ms of Object.values(took)) expect(ms).toBeLessThan(100);
 }, 120000);
+
+/** What ADR 0091 allows a project of 50,000 entries, in a process of its own that has just started. */
+const allowed = { openAndLoadMs: 1000, claimMs: 500, peakMB: 400 };
+test("a project of 50,000 entries opens and takes a claim within the limits (B160, PH-66)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-long-"));
+  try {
+    const path = join(dir, "catalog.sqlite");
+    const start = performance.now();
+    const id = await longCatalog(path, 50_000);
+    console.log({ madeMs: performance.now() - start, fileMB: statSync(path).size / 1e6 });
+    const script = join(dir, "open.mjs");
+    const bundled = { bundle: true, platform: "node", format: "esm" } as const;
+    buildSync({ ...bundled, entryPoints: ["tests/fixtures/openLong.ts"], outfile: script });
+    const took = JSON.parse(execFileSync(process.execPath, [script, path, id]).toString());
+    console.log(took);
+    expect(took).toMatchObject({ entries: 50_000, ok: [true, true, true] });
+    for (const [what, most] of Object.entries(allowed)) expect(took[what], what).toBeLessThan(most);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 120_000);
