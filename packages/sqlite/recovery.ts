@@ -1,17 +1,23 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
+import { setImmediate } from "node:timers/promises";
 import { z } from "zod";
 import { computerColumns } from "./computer";
 import { rulesColumns } from "./rules";
@@ -72,13 +78,34 @@ const manifest = z.strictObject({
   database: digest,
   artifacts: digest.array().max(10000),
 });
-function hash(bytes: Buffer) {
-  return createHash("sha256").update(bytes).digest("hex");
+/** How much of a file is in memory at a time. */
+const partBytes = 4 * 1024 * 1024;
+/** A file in parts, so that its size doesn't matter (B185). It has to be a file, and no link to one. */
+function* partsOf(file: string) {
+  if (!lstatSync(file).isFile()) throw Error("Invalid backup file");
+  const from = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    if (!fstatSync(from).isFile()) throw Error("Invalid backup file");
+    const bytes = Buffer.allocUnsafe(partBytes);
+    for (let n = readSync(from, bytes); n > 0; n = readSync(from, bytes))
+      yield bytes.subarray(0, n);
+  } finally {
+    closeSync(from);
+  }
 }
-function read(file: string, limit = 512 * 1024 * 1024) {
-  const stat = lstatSync(file);
-  if (!stat.isFile() || stat.size > limit) throw Error("Invalid backup file");
-  return readFileSync(file);
+/** Copies a file, and says what the digest of what it copied is. */
+function copyHashed(source: string, target: string) {
+  const hash = createHash("sha256");
+  const to = openSync(target, "wx");
+  try {
+    for (const bytes of partsOf(source)) {
+      hash.update(bytes);
+      writeFileSync(to, bytes);
+    }
+  } finally {
+    closeSync(to);
+  }
+  return hash.digest("hex");
 }
 function directory(path: string) {
   if (!lstatSync(path).isDirectory()) throw Error("Expected a local directory");
@@ -210,9 +237,8 @@ export function stage(destination: string, fill: (dir: string) => void) {
 function copyBlob(source: string, target: string, key: string) {
   digest.parse(key);
   directory(source);
-  const bytes = read(join(source, key));
-  if (hash(bytes) !== key) throw Error("Artifact checksum mismatch");
-  writeFileSync(join(target, key), bytes, { flag: "wx" });
+  if (copyHashed(join(source, key), join(target, key)) !== key)
+    throw Error("Artifact checksum mismatch");
 }
 /**
  * `differs` hears of each project whose saved state isn't what its history gives (B160), or whose
@@ -248,10 +274,16 @@ export async function saveBackup(
     if (existsSync(source)) directory(source);
     const artifacts = existsSync(source) ? readdirSync(source).sort() : [];
     for (const key of artifacts) copyBlob(source, dest, key);
+    const hash = createHash("sha256");
+    for (const bytes of partsOf(dbPath)) {
+      hash.update(bytes);
+      // Hub's window goes on meanwhile.
+      await setImmediate();
+    }
     const record = manifest.parse({
       format: 1,
       schema: inspect(dbPath, artifacts),
-      database: hash(read(dbPath)),
+      database: hash.digest("hex"),
       artifacts,
     });
     writeFileSync(join(dir, "manifest.json"), JSON.stringify(record));
@@ -264,14 +296,14 @@ export async function saveBackup(
 }
 export function restoreBackup(source: string, destination: string) {
   directory(source);
-  const record = manifest.parse(
-    JSON.parse(read(join(source, "manifest.json"), 1024 * 1024).toString()),
-  );
+  const list = join(source, "manifest.json");
+  const stat = lstatSync(list);
+  if (!stat.isFile() || stat.size > 1024 * 1024) throw Error("Invalid backup file");
+  const record = manifest.parse(JSON.parse(readFileSync(list, "utf8")));
   stage(destination, (dir) => {
-    const bytes = read(join(source, "catalog.sqlite"));
-    if (hash(bytes) !== record.database) throw Error("Database checksum mismatch");
     const file = join(dir, "catalog.sqlite");
-    writeFileSync(file, bytes);
+    if (copyHashed(join(source, "catalog.sqlite"), file) !== record.database)
+      throw Error("Database checksum mismatch");
     if (inspect(file, record.artifacts) !== record.schema) throw Error("Schema mismatch");
     const sourceArtifacts = join(source, "artifacts");
     directory(sourceArtifacts);
