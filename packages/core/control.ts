@@ -165,7 +165,7 @@ export function refusalText(
     if (gate.reason === "sessionPaused")
       return `Nothing was saved, because ${name(item)} belongs to a work session you paused. Resume the session first.`;
     const timeZone = zoneOf(session.timeZone);
-    return `Nothing was saved. The time for ${name(item)} ran out on ${moment(gate.cutoff, { now, timeZone })} (${timeZone}). It needs more time before anybody can work on it again.`;
+    return `Nothing was saved. The time for ${name(item)} ran out on ${moment(gate.cutoff, { now, timeZone })} (${timeZone}). It needs more time before anyone can work on it again.`;
   }
   return undefined;
 }

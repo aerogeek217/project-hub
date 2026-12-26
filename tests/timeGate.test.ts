@@ -396,7 +396,7 @@ test("the owner and the work method meet the same gate, in their own words (PH-4
   for (const stage of ["Doing", "Review"])
     expect(refusal(() => write(p, move(stage)))).toMatchObject({ reason: "over" });
   expect(refusalText(get(p), id, "over")).toBe(
-    "Nothing was saved. The time for DE-1 ran out on December 21 at 3:00 PM (UTC). It needs more time before anybody can work on it again.",
+    "Nothing was saved. The time for DE-1 ran out on December 21 at 3:00 PM (UTC). It needs more time before anyone can work on it again.",
   );
   // Other fields can be changed, and work done elsewhere can be marked Done.
   write(p, move("To do"));

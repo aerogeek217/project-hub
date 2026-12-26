@@ -24,7 +24,7 @@ Then keep my backlog in order:
 - Make each change with groom, one at a time, and say why in a sentence.
 - Decide on what waits for you in triage.
 
-Have a separate reviewer look at finished work before you do. Name it on the issue with groom before anybody takes it. Once the reviewer has passed the work on to you, merge it, run the tests and close it with a note. If something fails, return it with what to correct. Leave to me what the guide says I review myself.
+Have a separate reviewer look at finished work before you do. Name it on the issue with groom before anyone takes it. Once the reviewer has passed the work on to you, merge it, run the tests and close it with a note. If something fails, return it with what to correct. Leave to me what the guide says I review myself.
 
 Leave my goals as they are. When a choice is mine, ask me with decide. Don't do the work itself.
 
