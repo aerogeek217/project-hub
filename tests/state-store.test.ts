@@ -45,9 +45,7 @@ const lines = (path: string) =>
 /** A catalog of an older format, which the build that wrote it left. */
 function old(format: number) {
   const path = join(dir, "catalog.sqlite");
-  copyFileSync(join(__dirname, `fixtures/format-${format === 40 ? 40 : 42}.sqlite`), path);
-  // 43 is 42 with entries that this catalog doesn't have.
-  if (format === 43) raw(path, (db) => db.exec("PRAGMA user_version=43"));
+  copyFileSync(join(__dirname, `fixtures/format-${format}.sqlite`), path);
   return path;
 }
 
@@ -59,6 +57,10 @@ for (const format of [40, 42, 43])
     const entries = rows(path, "SELECT record FROM history ORDER BY revision").map((row) =>
       event.parse(JSON.parse(String(row.record))),
     );
+    // What work waits for came with 43, and an old catalog has it in both ways (B182).
+    const waits = entries.flatMap(({ work }) => (work && "item" in work ? [work.item.wait] : []));
+    const kinds = new Set(waits.flatMap((wait) => (wait ? [wait.kind] : [])));
+    expect([...kinds]).toEqual(format === 43 ? ["claim", "wake"] : []);
     const store = await openCatalog(path);
     const read = store.get(String(project?.id)) as Project;
     expect(withNotes(read, store.notes).history).toEqual(entries);
@@ -93,7 +95,7 @@ for (const format of [40, 42, 43])
  * and only then new digests here.
  */
 test("what an old entry becomes hasn't changed since the states were saved", async () => {
-  const saved = [40, 42].map(async (format) => {
+  const saved = [40, 42, 43].map(async (format) => {
     const path = join(dir, `${format}.sqlite`);
     copyFileSync(join(__dirname, `fixtures/format-${format}.sqlite`), path);
     (await openCatalog(path)).close();
@@ -102,6 +104,7 @@ test("what an old entry becomes hasn't changed since the states were saved", asy
   expect(await Promise.all(saved)).toEqual([
     "c5f2440c8be56f005688fd49e08b7fe8b9c20a810bedcff1d74cfa2b1850c26b",
     "c925fcb6bf7b074950be5f374495ccd33682320329247750103b904f9a64390f",
+    "d415d90441ca4822d59df845d34d6f7e6b5ae45a5609d26d3dee2874a0de79b9",
   ]);
 });
 

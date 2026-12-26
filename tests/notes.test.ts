@@ -38,7 +38,7 @@ test("a long note is marked cut and reads back whole by its revision (B71)", asy
       operation,
       payload,
     }) as Record<string, unknown> & { activity: Record<string, unknown>[] };
-  // The size of the comment that AircraftMX AI-14 lost at revision 246.
+  // As long as a comment that an agent once read only the start of.
   const long = `${"Requirement. ".repeat(228)}END`;
   expect(long).toHaveLength(2967);
   owner({ type: "comment", id, note: "Short" });

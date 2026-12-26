@@ -5,12 +5,14 @@ import { openCatalog } from "../../packages/sqlite";
 import { launches } from "./taken-out.json";
 
 /*
- * Made `format-40.sqlite` with the build of 5d39281a and `format-42.sqlite` with that of cf80382c,
- * the last ones that wrote those formats, for the tests of an upgrade. This file was put there in
- * the same place, bundled with esbuild and run with Node and the name of the file to write. A later
- * format can be kept in the same way before it is left behind. Everything in it is made up.
+ * Made `format-40.sqlite` with the build of 5d39281a, `format-42.sqlite` with that of cf80382c and
+ * `format-43.sqlite` with that of 1afb3f66, the last ones that wrote those formats, for the tests of
+ * an upgrade. This file was put there in the same place, bundled with esbuild and run with Node and
+ * the name of the file to write, and from 43 on with the word `waits`, which older builds don't
+ * know. A later format can be kept in the same way before it is left behind. Everything in it is
+ * made up.
  */
-const file = process.argv[2] ?? "";
+const [, , file = "", waits] = process.argv;
 const uuid = () => crypto.randomUUID();
 const place = (path: string, fileId: string, kind: Location["kind"] = "folder"): Location => ({
   ...{ id: uuid(), kind, path, platform: "win32", fileId },
@@ -59,6 +61,17 @@ async function make() {
     const request = works.at(-1)?.raise?.id;
     if (i === 2) work({ type: "close", id: one, ...(request ? { request } : {}) });
     work({ type: "comment", id: one, note: `Thanks. ${long}` });
+  }
+  // Of three issues that wait, the agent keeps one and lets go of two. One of those is ready.
+  for (const how of waits ? ["kept", "let go", "ready"] : []) {
+    const about = { title: `Oil the hinge, ${how}`, description: "Overnight" };
+    const one = work({ type: "create", fields: { kind: "Issue", parent: epic, ...about } });
+    const wait = { for: "The oil soaks in", minutes: 200 };
+    work({ type: "claim", id: one, note: "On it", worker }, "Builder");
+    if (how === "kept") work({ type: "progress", id: one, note: long, wait }, "Builder");
+    else
+      work({ type: "release", id: one, note: long, wait: { ...wait, wake: "owner" } }, "Builder");
+    if (how === "ready") work({ type: "endWait", id: one, note: "It is dry" });
   }
   const decision = { kind: "Decision", title: "Two hinges", body: long, source: now().revision };
   work({ type: "document", fields: decision });
