@@ -160,6 +160,8 @@ CREATE TABLE IF NOT EXISTS discussion_watch(
  how TEXT NOT NULL CHECK(how IN ('follow','mute')),revision INTEGER NOT NULL CHECK(revision>0),at TEXT NOT NULL,
  PRIMARY KEY(projectId,discussionId,reader)
 ) STRICT,WITHOUT ROWID;`;
+/** How many of the owner's last levels for all projects Hub remembers, for whoever waits. */
+const levelsKept = 10;
 /** How long Hub keeps what one session was given, beside its name (B150, ADR 0079). */
 const sessionsKept = 30 * 24 * 60 * 60 * 1000;
 /**
@@ -667,7 +669,8 @@ export async function openCatalog(
         JSON.parse(String(db.prepare("SELECT record FROM definitions WHERE id=1").get()?.record)),
       );
     }
-    readPreferences();
+    /** The owner's last levels for all projects, and since when, as far as Hub saw since it started. */
+    let levels = [{ at: Number.NEGATIVE_INFINITY, review: readPreferences().review }];
     const linkId = db.prepare("SELECT 1 FROM project_location WHERE id=?");
     /** The folder with an ID that no project's link has. One the owner removed keeps its own (B145). */
     const freshLink = (r: Location) => (linkId.get(r.id) ? { ...r, id: randomUUID() } : r);
@@ -979,9 +982,15 @@ export async function openCatalog(
             agent,
           );
           db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(next));
+          const { review } = next;
+          const was = levels.at(-1)?.review;
+          if (was?.level !== review?.level || was?.coordinator !== review?.coordinator)
+            levels = [...levels.slice(1 - levelsKept), { at: Date.now(), review }];
           return next;
         });
       },
+      /** The level for all projects as it was at a time, which no project's history says (B180). */
+      reviewAt: (at: number) => (levels.filter((one) => one.at <= at).at(-1) ?? levels[0])?.review,
       planning,
       /**
        * `agent` names who writes, or is undefined for the owner, as in `work` (B63). `session` is
@@ -1267,6 +1276,18 @@ export async function openCatalog(
             entry: discussionEntry.parse(JSON.parse(String(row.record))),
           }));
       },
+      /** The same the other way round: those stored before one of them, or the last ones for null. */
+      discussedBefore(projectId: string, before: string | null, limit: number) {
+        return db
+          .prepare(
+            `SELECT discussionId,record FROM discussion WHERE ${inHub("projectId")} AND ${inHub("?1")} AND (projectId=?1 OR discussionId IN (${sharedIds})) AND (?2 IS NULL OR place<(SELECT place FROM discussion WHERE requestId=?2)) ORDER BY place DESC LIMIT ?3`,
+          )
+          .all(projectId, before, limit)
+          .map((row) => ({
+            discussion: String(row.discussionId),
+            entry: discussionEntry.parse(JSON.parse(String(row.record))),
+          }));
+      },
       /**
        * Writes one entry, with a follow-up's item in the same transaction. A
        * request sent again gives its first entry and writes nothing (PH-12). `full` is an
@@ -1508,7 +1529,7 @@ export async function openCatalog(
       alertAcknowledgements(projectId: string) {
         return db
           .prepare(
-            `SELECT item,event,agent,at FROM alert_acknowledgement WHERE projectId=? AND ${inHub("projectId")} ORDER BY at,item,event,agent`,
+            `SELECT item,event,agent,at FROM alert_acknowledgement WHERE projectId=? AND event NOT LIKE 'mentions@%' AND ${inHub("projectId")} ORDER BY at,item,event,agent`,
           )
           .all(projectId)
           .map((row) => ({
@@ -1581,41 +1602,43 @@ export async function openCatalog(
         });
       },
       /**
-       * The same for several at once, all or none (B188). The first has the ID of the request, by
-       * which a retry finds them: they are what this agent marked at that very moment.
+       * The same for several at once, all or none (B188). The request has a row too, which is about
+       * no message. It says until when it was and what came of it, so that a retry gets that answer.
        */
       acknowledgeMentions(
         input: {
           requestId: string;
           projectId: string;
+          until: string;
           all: readonly { id: string; event: string }[];
+          left: number;
         },
         client: string,
         agent: string,
-      ) {
-        const { requestId, projectId, all } = input;
+      ): { marked: number; left: number } {
+        const { requestId, projectId, until, all, left } = input;
+        const asked = `mentions@${new Date(until).toISOString()}@`;
         return transaction(db, () => {
           const sent = db
-            .prepare("SELECT projectId,event,agent,at FROM alert_acknowledgement WHERE requestId=?")
+            .prepare("SELECT projectId,event,agent FROM alert_acknowledgement WHERE requestId=?")
             .get(requestId);
           if (sent) {
-            const same = sent.projectId === projectId && sent.agent === agent;
-            if (!same || !String(sent.event).startsWith("mention@")) throw new Conflict("replayed");
-            const { n } = db
-              .prepare(
-                "SELECT count(*) n FROM alert_acknowledgement WHERE projectId=? AND agent=? AND at=? AND event LIKE 'mention@%'",
-              )
-              .get(projectId, agent, String(sent.at)) as { n: number };
-            return n;
+            const event = String(sent.event);
+            if (sent.projectId !== projectId || sent.agent !== agent || !event.startsWith(asked))
+              throw new Conflict("replayed");
+            const [marked = 0, left = 0] = event.slice(asked.length).split("/").map(Number);
+            return { marked, left };
           }
           if (removedAt(projectId) !== undefined) throw new Conflict("unknown");
           refuseUsed(requestId, "history", "discussion", "acknowledgement");
           const at = new Date().toISOString();
           const write = db.prepare("INSERT INTO alert_acknowledgement VALUES(?,?,?,?,?,?,?)");
-          for (const [i, { id, event }] of all.entries())
-            write.run(i ? randomUUID() : requestId, projectId, id, event, agent, client, at);
+          for (const { id, event } of all)
+            write.run(randomUUID(), projectId, id, event, agent, client, at);
+          const came = `${asked}${all.length}/${left}`;
+          write.run(requestId, projectId, requestId, came, agent, client, at);
           if (all.length) talks.changed(projectId);
-          return all.length;
+          return { marked: all.length, left };
         });
       },
       /**

@@ -203,6 +203,12 @@ export async function waiting(o: Options, w: World): Promise<Ending | undefined>
       lost = undefined;
       if (!reply.ok) {
         const { reason, why = "" } = reply;
+        // It may know the command from before that, and refuse the moment it doesn't know (B188).
+        if (reason === "invalid" && since().since !== undefined)
+          return {
+            code: 2,
+            text: "This Hub is another version, and can't begin with this moment. Start it again without `--after now`. It then first tells you what waits.",
+          };
         if (reason === "invalid")
           return end(2, "This Hub is another version, and can't wait for news. Look yourself.");
         if (reason === "forbidden") return { code: 3, text: why };
@@ -211,7 +217,7 @@ export async function waiting(o: Options, w: World): Promise<Ending | undefined>
       } else if ("title" in reply) {
         const { news } = reply;
         // It was there before the wait began, so there is nothing to collect.
-        const before = !answered && o.since === undefined;
+        const before = !answered && !reply.began;
         if (news.length && (before || (found && w.now() >= found.until)))
           return { code: 0, text: summary(reply) };
         if (news.length) found = { news: reply, until: found?.until ?? w.now() + pace.collect };

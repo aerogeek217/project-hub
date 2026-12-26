@@ -66,6 +66,12 @@ export interface DiscussionShelf {
     limit: number,
     only?: string,
   ): { discussion: string; entry: DiscussionEntry }[] | undefined;
+  /** The same the other way round, from the last one for null, newest first (B188). */
+  discussedBefore?(
+    projectId: string,
+    before: string | null,
+    limit: number,
+  ): { discussion: string; entry: DiscussionEntry }[];
   /** Entries in the order in which Hub stored them, in any project (B171). */
   stored?(entries: readonly string[]): string[];
   /** What Hub gave out of a project's own, and to whom (PH-15). */
@@ -668,3 +674,32 @@ export function entriesSince(
     from = last.entry.id;
   }
 }
+/**
+ * The entries that a reader can read since a moment, and the place right before them (B188). It
+ * looks back from the last one, since hardly any is that new. One from after `now` was written
+ * while the clock was ahead, so it is older than all of them.
+ */
+export function entriesFrom(
+  db: DiscussionShelf,
+  projectId: string,
+  { since, now }: { since: number; now: number },
+  thread: (id: string) => Thread | undefined,
+) {
+  const written: string[] = [];
+  for (let before: string | null = null; ; ) {
+    const page: { discussion: string; entry: DiscussionEntry }[] =
+      db.discussedBefore?.(projectId, before, changePage) ?? [];
+    for (const { discussion, entry } of page) {
+      const t = thread(discussion);
+      if (!t || !entryShown(t.d, entry)) continue;
+      if (!isSince(entry.at, since, now)) return { place: entry.id, written };
+      written.push(entry.id);
+    }
+    const last = page.at(-1);
+    if (!last || page.length < changePage) return { place: "start", written };
+    before = last.entry.id;
+  }
+}
+/** Whether something was written after a moment, and not while the clock was ahead of now. */
+export const isSince = (at: string, since: number, now: number) =>
+  Date.parse(at) > since && Date.parse(at) <= now;

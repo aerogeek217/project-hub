@@ -10,7 +10,14 @@ import { givenSince } from "./assignments";
 import { type Owner, type Reach, refusalWords } from "./clients";
 import { queueFor } from "./control";
 import type { Notice } from "./discussionInbox";
-import { type Agent, cursorOf, entriesSince, talk } from "./discussionReading";
+import {
+  type Agent,
+  cursorOf,
+  entriesFrom,
+  entriesSince,
+  isSince,
+  talk,
+} from "./discussionReading";
 import { movedBy, sharedWith } from "./discussions";
 import { cursorAt, type FeedEvent, feedNow, placeOf } from "./feed";
 import { mayRead } from "./grantReads";
@@ -97,11 +104,13 @@ function workWords(e: FeedEvent): string | undefined {
   return asks ? "a question for the owner" : undefined;
 }
 
+const lookWords = (wake: WakeWait | undefined) =>
+  `time to look whether it can continue${wake ? `. ${letGoBy(wake)} let go of it` : ""}`;
 /** What an alert says, which no entry does. */
-function alertWords(a: Alert): string {
+function alertWords(a: Alert, wake: WakeWait | undefined): string {
   if (a.kind === "stopped") return "nobody has worked on it for 30 minutes";
   if (a.kind === "ready") return "can be started now";
-  if (a.kind === "look") return "time to look whether it can continue";
+  if (a.kind === "look") return lookWords(wake);
   if (a.kind === "late") return "a report on it is late";
   if (a.kind === "reassess") return "time to look at its plan again";
   if (a.kind === "deadline") return "ends soon";
@@ -215,7 +224,7 @@ function waitsIn({ p, now, review, there }: Then, me: Asker, kinds: ReadonlySet<
           cause: at(wake.over.at, id),
         });
     } else if (item && wake && sameName(wakerOf(p, item, items, { review, now }), me.name)) {
-      const look = `time to look whether it can continue. ${letGoBy(wake)} let go of it`;
+      const look = lookWords(wake);
       if (lookDue(wake, now))
         add(`look@${wake.look}/${id}`, { kind: "returned", id, what: look, cause: undefined });
       const what = "released to wait for something, after which you have to wake an agent";
@@ -346,7 +355,8 @@ function workNews(
       if (a.kind === "look" && kinds.has("returned")) continue;
       if (a.kind !== "stopped" && a.kind !== "look" && !mine) continue;
       const about = item ? keyed(a.id) : "Your work session";
-      found.push({ kind: "work", about, what: alertWords(a), by: null, order: p.revision });
+      const what = alertWords(a, item && wakeWait(item, now.now));
+      found.push({ kind: "work", about, what, by: null, order: p.revision });
     }
   }
   return found;
@@ -366,24 +376,22 @@ function talkNews(
   from: string | undefined,
   reach: Reach,
   there: There,
-  since?: number,
+  since?: { since: number; now: number },
 ): { found: Found[]; from: string | undefined } | undefined {
   const [grant = me.client] = me.client.split("/");
   const { name, client, session } = me;
   const reader: Agent = { kind: "Agent", name, grant, client, session };
   const open = (who: string, project: string) => reach(who, project, true);
   const about = talk(db, p, reader, open, () => ({ key: null, title: "" }));
-  const written = new Set<string>();
   /** The last one before the moment it begins at, which it is told nothing of. */
-  let before = from ?? (since === undefined ? undefined : "start");
-  if (before !== undefined)
-    for (let after = before === "start" ? null : before; ; ) {
+  const begins = since && entriesFrom(db, p.id, since, about.thread);
+  const before = from ?? begins?.place;
+  const written = new Set(begins?.written);
+  if (from !== undefined)
+    for (let after = from === "start" ? null : from; ; ) {
       const page = entriesSince(db, p.id, name, after, undefined, about.thread);
       if (!page) return undefined;
-      for (const { entry } of page)
-        if (from === undefined && since !== undefined && Date.parse(entry.at) <= since)
-          before = entry.id;
-        else written.add(entry.id);
+      for (const { entry } of page) written.add(entry.id);
       const next = page.at(-1)?.entry.id;
       if (!next || next === after) break;
       after = next;
@@ -434,9 +442,9 @@ function talkNews(
   return { found, from: before };
 }
 /** The revision that a project was at then. */
-function revisionAt(p: Project, at: number) {
+function revisionAt(p: Project, since: number, now: number) {
   let i = p.history.length;
-  while (i > 1 && Date.parse(p.history[i - 1]?.at ?? "") > at) i--;
+  while (i > 1 && isSince(p.history[i - 1]?.at ?? "", since, now)) i--;
   return i;
 }
 
@@ -460,13 +468,16 @@ export function waitReply(db: Owner, grant: Grant, call: WaitCall, reach: Reach)
   if (!mayRead(grant).texts) return fail("forbidden", refusalWords.readNeedsWrite);
   const p = db.get(grant.projectId);
   if (!p) return fail("gone", refusalWords.unavailable);
-  // Whoever begins at a moment knows no place there, so Hub finds it (B188).
-  const since = payload.after === undefined ? payload.since : undefined;
+  const now = Date.now();
+  // Whoever begins at a moment knows no place there, so Hub finds it (B188). If the clock was set
+  // back since then nobody can tell what is newer, and it gets what waits.
+  const begins = payload.after === undefined && (payload.since ?? now + 1) <= now;
+  const since = begins ? payload.since : undefined;
   const from =
     payload.after !== undefined
       ? placeOf(p, payload.after)
       : since !== undefined
-        ? revisionAt(p, since)
+        ? revisionAt(p, since, now)
         : undefined;
   if (payload.after !== undefined && from === undefined)
     return fail("rewound", refusalWords.rewound);
@@ -475,7 +486,6 @@ export function waitReply(db: Owner, grant: Grant, call: WaitCall, reach: Reach)
   const kinds = new Set(payload.kinds);
   if (!full && !payload.kinds.some((kind) => !forFull.has(kind)))
     return fail("forbidden", onlyFull);
-  const now = Date.now();
   const read = from === undefined ? undefined : p.history[from - 1];
   const looked = Math.min(now, payload.looked ?? since ?? Date.parse(read?.at ?? "1970-01-01"));
   const { statuses = defaults().statuses } = db.preferences();
@@ -492,18 +502,20 @@ export function waitReply(db: Owner, grant: Grant, call: WaitCall, reach: Reach)
         };
   const last = cursorOf(db, p.id, name);
   const talks = kinds.has("messages") && last !== (payload.message ?? null);
-  const talked = talks
-    ? talkNews(db, p, me, payload.message, reach, there, since)
-    : { found: [], from: payload.message };
+  const moment = since === undefined || payload.message ? undefined : { since, now };
+  const talked =
+    talks || moment
+      ? talkNews(db, p, me, payload.message, reach, there, moment)
+      : { found: [], from: payload.message };
   if (!talked) return fail("rewound", refusalWords.rewoundTalk);
   const o = {
     inactive: inactiveStatuses(statuses),
     up: db.upSince?.() ?? 0,
     dealt: (db.alertAcknowledgements?.(p.id) ?? []).filter((k) => k.agent === name),
   };
-  const all = lines([...workNews(state, then, me, kinds, o), ...talked.found]);
+  const all = lines([...workNews(state, then, me, kinds, o), ...(talks ? talked.found : [])]);
   // Messages that it didn't ask for weren't looked at, so they are news the next time.
-  const message = kinds.has("messages") ? last : payload.message;
+  const message = kinds.has("messages") ? last : talked.from;
   return {
     ok: true,
     requestId,

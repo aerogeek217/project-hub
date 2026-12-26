@@ -94,8 +94,12 @@ export function by(agent?: string, session?: string) {
     ? { actor: "Agent" as const, agent, ...(session ? { session } : {}) }
     : { actor: "Owner" as const };
 }
-/** The first characters of a session, which tell two of one name apart (B55). */
-export const sessionMark = (session: string) => session.slice(0, 8);
+/**
+ * The start of a session, which tells two of one name apart (B55): the first characters of an ID,
+ * and more of a name that somebody gave it, since those often begin alike (B187).
+ */
+export const sessionMark = (session: string) =>
+  session.slice(0, /^[0-9a-f]{8}-?[0-9a-f]{4}/i.test(session) ? 8 : 24);
 /**
  * How the app shows who made a history entry. Sessions sharing a grant share
  * its name, so an entry that recorded a session shows its first characters (B55).

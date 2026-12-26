@@ -98,7 +98,7 @@ test("a level for all projects that was set before the start brings no old news 
   expect(hub.newsIn(out.lines)).toEqual([]);
 });
 
-test("work that had stopped before the start is no news once Hub is open again (B188)", async () => {
+test("work that has stopped is told once more when Hub was opened after the start (B163, B188)", async () => {
   const b = await bench();
   coordinated(b);
   const parent = b.write(b.p, { type: "create", fields: { kind: "Epic", title: "Area" } });
@@ -114,8 +114,12 @@ test("work that had stopped before the start is no news once Hub is open again (
   at(601);
   up = Date.now();
   expect(said(ask({ ...b, store }, { since }))).toEqual([]);
+  // Half an hour without work counts from when Hub is open. Hub can't tell whether anyone heard of it.
   at(640);
-  expect(said(ask({ ...b, store }, { since }))).toEqual([]);
+  const { news, place } = ask({ ...b, store }, { since });
+  expect(said({ news })).toEqual(["DE-1: nobody has worked on it for 30 minutes"]);
+  at(700);
+  expect(said(ask({ ...b, store }, place))).toEqual([]);
   b.store.close();
 });
 
@@ -132,7 +136,7 @@ test("what was written while the clock was ahead isn't told as new (B188)", asyn
   b.store.close();
 });
 
-test("what comes after the clock was set back isn't lost before Hub's first answer (B188)", async () => {
+test("whoever begins before the clock was set back gets what waits, so nothing is lost (B188)", async () => {
   const b = await bench();
   coordinated(b);
   const id = b.issue("One");
@@ -145,12 +149,25 @@ test("what comes after the clock was set back isn't lost before Hub's first answ
   deliver(b, id);
   talk(b).start("App/one", "@Claude, and this as well");
   const first = ask(b, { since });
-  const all = [
-    ...["DE-1: handed in for review", "DE-1: finished work for you to review"],
-    ...["Discussion: a message that names you", "Discussion: a message that names you"],
-  ];
-  // It collects for a minute, so what it was told must still be news when it asks from there.
-  expect([said(first).sort(), said(ask(b, first.began)).sort()]).toEqual([all.sort(), all]);
+  const names = "Discussion: a message that names you";
+  expect(said(first).sort()).toEqual(["DE-1: finished work for you to review", names, names]);
+  // The command says that at once, as without a moment, and goes on from here the next time.
+  expect(first.began).toBeUndefined();
+  let now = since;
+  const out = await waiting(
+    { project: "p", kinds: ["work"], minutes: 1, since },
+    {
+      grant: () => "secret",
+      ask: async () => first,
+      now: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+      wanted: () => true,
+    },
+  );
+  expect([out?.code, now]).toEqual([0, since]);
+  expect(out?.text).toContain(`--after ${first.place.after}`);
   b.store.close();
 });
 
