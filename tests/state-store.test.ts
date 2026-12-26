@@ -36,6 +36,16 @@ const history = (path: string) =>
   rows(path, "SELECT * FROM history ORDER BY projectId,revision").concat(
     rows(path, "SELECT * FROM project ORDER BY id"),
   );
+/** An old history as the upgrade leaves it: a marker in place of a folder or a launch (B104). */
+const marked = (all: Row[]) =>
+  all.map((row) => {
+    const { location, launch } = JSON.parse(String(row.record ?? "{}"));
+    const [kind, detail] = location ? ["location", location] : ["launch", launch];
+    if (!detail) return row;
+    const was = `"${kind}":${JSON.stringify(detail)}`;
+    expect(row.record).toContain(was);
+    return { ...row, record: String(row.record).replace(was, () => `"computer":"${kind}"`) };
+  });
 /** The lines of a catalog with one project. */
 const lines = (path: string) =>
   rows(path, "SELECT lines FROM state_block ORDER BY block").flatMap((row): string[] =>
@@ -49,7 +59,7 @@ function old(format: number) {
   return path;
 }
 
-for (const format of [40, 42, 43])
+for (const format of [40, 42, 43, 44])
   test(`format ${format} gets the saved states after a checked backup, and goes back to it`, async () => {
     const path = old(format);
     const before = history(path);
@@ -60,14 +70,14 @@ for (const format of [40, 42, 43])
     // What work waits for came with 43, and an old catalog has it in both ways (B182).
     const waits = entries.flatMap(({ work }) => (work && "item" in work ? [work.item.wait] : []));
     const kinds = new Set(waits.flatMap((wait) => (wait ? [wait.kind] : [])));
-    expect([...kinds]).toEqual(format === 43 ? ["claim", "wake"] : []);
+    expect([...kinds]).toEqual(format > 42 ? ["claim", "wake"] : []);
     const store = await openCatalog(path);
     const read = store.get(String(project?.id)) as Project;
     expect(withNotes(read, store.notes).history).toEqual(entries);
     store.close();
-    expect(version(path)).toBe(44);
-    // What was there stays, letter for letter, and the lines give it.
-    expect(history(path)).toEqual(before);
+    expect(version(path)).toBe(45);
+    // What was there stays, letter for letter, but for the folders and launches, and the lines give it.
+    expect(history(path)).toEqual(marked(before));
     expect(rows(path, "SELECT * FROM state")).toEqual([
       { projectId: project?.id, revision: project?.revision, wrong: null },
     ]);
@@ -82,7 +92,8 @@ for (const format of [40, 42, 43])
     const restored = join(back, "catalog.sqlite");
     expect(version(restored)).toBe(format);
     expect(history(restored)).toEqual(before);
-    expect(rows(restored, "SELECT name FROM sqlite_master WHERE name LIKE 'state%'")).toEqual([]);
+    const newer = "SELECT name FROM sqlite_master WHERE name IN ('state','computer_entry')";
+    expect(rows(restored, newer)).toEqual(format === 44 ? [{ name: "state" }] : []);
     // From there the upgrade gives the same once more.
     (await openCatalog(restored)).close();
     expect(lines(restored)).toEqual(lines(path));
@@ -95,16 +106,17 @@ for (const format of [40, 42, 43])
  * and only then new digests here.
  */
 test("what an old entry becomes hasn't changed since the states were saved", async () => {
-  const saved = [40, 42, 43].map(async (format) => {
+  const saved = [40, 42, 43, 44].map(async (format) => {
     const path = join(dir, `${format}.sqlite`);
     copyFileSync(join(__dirname, `fixtures/format-${format}.sqlite`), path);
     (await openCatalog(path)).close();
     return hash("sha256", lines(path).join("\n"), "hex");
   });
   expect(await Promise.all(saved)).toEqual([
-    "c5f2440c8be56f005688fd49e08b7fe8b9c20a810bedcff1d74cfa2b1850c26b",
-    "c925fcb6bf7b074950be5f374495ccd33682320329247750103b904f9a64390f",
-    "d415d90441ca4822d59df845d34d6f7e6b5ae45a5609d26d3dee2874a0de79b9",
+    "77f5f645f2dce5f4e33a297546559926add4c512e834dd13913569715cf31784",
+    "2aed7031f4257a9ba639f00439b2e71727f7ad83951467be4e0c519745f3133c",
+    "1f27005f33d19f718dba7bc213d77dde74175cfd0524388477c3fec6a02622a7",
+    "9125ff82f26528f8cff58143bb906790bdbbba158b8606a16a41e5ea76c0699f",
   ]);
 });
 

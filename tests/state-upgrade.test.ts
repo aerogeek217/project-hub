@@ -58,7 +58,8 @@ async function old(path: string, projects: number, broken: (n: number) => boolea
   }
   store.close();
   raw(path, (db) => {
-    db.exec("DROP TABLE state_block; DROP TABLE state; PRAGMA user_version=43");
+    db.exec("DROP TABLE state_block; DROP TABLE state; DROP TABLE computer_entry");
+    db.exec("PRAGMA user_version=43");
     const hurt = db.prepare("UPDATE history SET record='{\"broken\":1}' WHERE projectId=?");
     for (const [n, id] of ids.entries()) if (broken(n)) hurt.run(id);
     db.exec("VACUUM");
@@ -206,16 +207,28 @@ test("a write that finds damage as the disk fills up is saved whole or not at al
   expect(failed).toBeGreaterThan(0);
 }, 60_000);
 
-for (const format of [40, 42, 43])
+/** The histories. From 45 on each entry has what the computer keeps of it in its place again (B104). */
+const historyOf = (db: DatabaseSync, format: number) =>
+  db
+    .prepare(
+      format < 45
+        ? "SELECT * FROM history ORDER BY projectId,revision"
+        : `SELECT h.projectId,h.revision,h.requestId,h.command,
+            CASE WHEN c.kind IS NULL THEN h.record ELSE replace(h.record,
+              '"computer":"'||c.kind||'"','"'||c.kind||'":'||c.record) END record
+            FROM history h LEFT JOIN computer_entry c
+              ON c.projectId=h.projectId AND c.revision=h.revision
+            ORDER BY h.projectId,h.revision`,
+    )
+    .all();
+for (const format of [40, 42, 43, 44])
   test(`format ${format}: no room at any point, two starts at once, and the history letter for letter`, async () => {
     const first = join(dir, "first.sqlite");
-    copyFileSync(join(__dirname, `fixtures/format-${format === 40 ? 40 : 42}.sqlite`), first);
-    if (format === 43) raw(first, (db) => db.exec("PRAGMA user_version=43"));
-    const all = (path: string) =>
-      raw(path, (db) => [
-        db.prepare("SELECT * FROM history ORDER BY projectId,revision").all(),
-        db.prepare("SELECT * FROM project").all(),
-      ]);
+    copyFileSync(join(__dirname, `fixtures/format-${format}.sqlite`), first);
+    const all = (path: string) => {
+      const now = version(path);
+      return raw(path, (db) => [historyOf(db, now), db.prepare("SELECT * FROM project").all()]);
+    };
     const before = all(first);
     const pages = raw(first, (db) => Number(db.prepare("PRAGMA page_count").get()?.page_count));
     let failed = 0;

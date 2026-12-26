@@ -1,4 +1,10 @@
-import { type CatalogNews, type Had, had as hadSchema, type Project } from "../contracts";
+import {
+  type CatalogNews,
+  type Differing,
+  type Had,
+  had as hadSchema,
+  type Project,
+} from "../contracts";
 import { standing } from "../contracts/takenBack";
 
 /**
@@ -17,8 +23,8 @@ export interface Since {
     order: string[];
     more?: boolean;
   };
-  /** Those whose saved state isn't what their history gives (B160). */
-  differs(): { id: string; title: string }[];
+  /** Those whose saved state isn't what their history gives (B160), or that lost details (B104). */
+  differs(): Differing[];
 }
 /** The revisions that couldn't be read, so that a big project isn't worked through again for each write. */
 const known = new WeakMap<Since, Map<string, number>>();
@@ -46,7 +52,7 @@ export function listSince(catalog: Since, input: unknown, room?: number): Catalo
     ...{ version: 2, projects: rows, order },
     ...(more ? { more } : {}),
     ...(all.length ? { unread: all } : {}),
-    ...(differs.length ? { differs: differs.map(({ id, title }) => ({ id, title })) } : {}),
+    ...(differs.length ? { differs } : {}),
   };
 }
 

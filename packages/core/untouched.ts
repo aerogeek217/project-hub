@@ -13,7 +13,9 @@ export function untouched(
 ): Project | undefined {
   if (!now || now.revision < revision) return undefined;
   const later = now.history.filter((e) => e.revision > revision);
-  return later.some((e) => e[what] !== undefined || e.before?.title !== e.after.title)
+  return later.some(
+    (e) => e[what] !== undefined || e.computer === what || e.before?.title !== e.after.title,
+  )
     ? undefined
     : now;
 }

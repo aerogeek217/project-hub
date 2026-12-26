@@ -1,6 +1,7 @@
 import { hash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { event } from "../contracts";
+import { apart, together } from "../core/computer";
 import {
   type Entry,
   entryOf,
@@ -13,6 +14,8 @@ import {
   seenNothing,
 } from "../core/light";
 import { noteOn, uncut } from "../core/notes";
+import { type Details, detailIn, details as detailsIn, maybeKept } from "./computer";
+import { ofSqlite, oneByOne, unreadable } from "./damage";
 
 /**
  * The saved state of each project (B160, PH-66, ADR 0091): a slim line for each entry of its
@@ -36,8 +39,12 @@ export const stateColumns = [
 ];
 /** How many lines a block has. A write writes the last one anew, and only that. */
 export const perBlock = 256;
-/** A saved state that isn't what the history says: from which entry on, and when that was found. */
-export type Wrong = { revision: number; at: string };
+/**
+ * A saved state that isn't what the history says: from which entry on, and when that was found. With
+ * `lost` it is what belongs to the computer that doesn't fit the history (B104), and the state can
+ * be as it should.
+ */
+export type Wrong = { revision: number; at: string; lost?: true };
 export type Differs = Wrong & { projectId: string };
 
 /** Of the lines and of where they belong, so that a row of another project or place is seen too. */
@@ -45,21 +52,16 @@ export const digestOf = (projectId: string, block: number, lines: string) =>
   hash("sha256", `${projectId} ${block} ${lines}`, "base64");
 type Row = Record<string, unknown>;
 const idOf = ({ id }: Row) => String(id);
-const ofSqlite = (error: unknown) =>
-  (error as { code?: unknown } | undefined)?.code === "ERR_SQLITE_ERROR";
-/**
- * SQLite can't read this part of the file: it is damaged (11), or the disk doesn't give it or gives
- * less than there should be (266 and 522). The rest of the file can be whole.
- */
-export function unreadable(error: unknown) {
-  const code = Number((error as { errcode?: unknown } | undefined)?.errcode);
-  return ofSqlite(error) && ((code & 255) === 11 || code === 266 || code === 522);
-}
 /** The lines don't fit the history from this entry on. */
 class Unfit extends Error {
+  readonly lost: boolean = false;
   constructor(readonly revision: number) {
     super(`The saved state differs from entry ${revision} on`);
   }
+}
+/** An entry has the marker and the computer has nothing that fits it, or the other way round. */
+class Lost extends Unfit {
+  override readonly lost = true;
 }
 /** The text of a block, which has to be whole and the one that belongs there. */
 function textIn({ lines, digest }: Row, projectId: string, block: number) {
@@ -84,27 +86,45 @@ function entryIn({ record }: Row) {
   uncut(noteOn(entry));
   return entry;
 }
-const laterOnes = "SELECT record FROM history WHERE projectId=? AND revision>? ORDER BY revision";
-/** The entries after so many of a project as its history has them, one row at a time. */
-export function wholeHistory(db: DatabaseSync, projectId: string, after = 0): Entry[] {
-  const out: Entry[] = [];
-  for (const row of db.prepare(laterOnes).iterate(projectId, after)) out.push(entryIn(row));
-  return out;
+/** An entry with what the computer keeps of it, which is then taken from there (B104). */
+function withDetails(entry: Entry, kept: Details): Entry {
+  const row = kept.get(entry.revision);
+  if (!row && !entry.computer) return entry;
+  kept.delete(entry.revision);
+  if (!row) throw new Lost(entry.revision);
+  try {
+    return together(entry, detailIn(row, entry.computer));
+  } catch {
+    throw new Lost(entry.revision);
+  }
 }
+const laterOnes = "SELECT record FROM history WHERE projectId=? AND revision>? ORDER BY revision";
 /**
- * A statement that gives its rows one at a time. After an error SQLite says the same once more to
- * whoever uses the statement next, for whatever project that is, so then it is made anew.
+ * The entries after so many of a project as its history has them, one row at a time. One whose
+ * details the computer lost has the marker alone, and `lost` hears of the first.
  */
-function oneByOne(db: DatabaseSync, sql: string) {
-  let statement = db.prepare(sql);
-  return function* (...of: [projectId: string, from: number]) {
+export function wholeHistory(
+  db: DatabaseSync,
+  projectId: string,
+  after = 0,
+  lost: (first: Unfit) => void = () => {},
+): Entry[] {
+  const kept = detailsIn(db).of(projectId, after);
+  const out: Entry[] = [];
+  let first: Unfit | undefined;
+  for (const row of db.prepare(laterOnes).iterate(projectId, after)) {
+    const entry = entryIn(row);
     try {
-      yield* statement.iterate(...of);
+      out.push(withDetails(entry, kept));
     } catch (error) {
-      statement = db.prepare(sql);
-      throw error;
+      if (!(error instanceof Lost)) throw error;
+      first ??= error;
+      out.push(entry);
     }
-  };
+  }
+  if (kept.size) first ??= new Lost(Math.min(...kept.keys()));
+  if (first) lost(first);
+  return out;
 }
 /** Test runs look closer: nobody may change an entry, and a store that closes is checked as a whole. */
 const strict = process.env.HUB_STRICT_STATE === "1";
@@ -126,7 +146,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     "INSERT INTO state VALUES(?,?,NULL) ON CONFLICT DO UPDATE SET revision=excluded.revision",
   );
   const say = db.prepare(
-    "INSERT INTO state VALUES(?,0,?) ON CONFLICT DO UPDATE SET wrong=coalesce(state.wrong,excluded.wrong)",
+    "INSERT INTO state VALUES(?,0,?) ON CONFLICT DO UPDATE SET wrong=excluded.wrong",
   );
   const blocks = oneByOne(
     db,
@@ -141,6 +161,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
   );
   const later = oneByOne(db, laterOnes);
   const said = db.prepare("SELECT wrong FROM state WHERE projectId=? AND wrong IS NOT NULL");
+  const details = detailsIn(db);
   const revisionOf = db.prepare("SELECT revision FROM project WHERE id=?");
   const inHistory = db.prepare("SELECT 1 FROM history WHERE projectId=? AND instr(record,?)>0");
   const everyId = () => db.prepare("SELECT id FROM project ORDER BY key").all().map(idOf);
@@ -160,11 +181,13 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
 
   /**
    * Says that a state differs from an entry on. It is kept with the project, for the next time Hub
-   * starts. Where that can't be written it is said all the same, and found again after a start.
+   * starts. Where that can't be written it is said all the same, and found again after a start. What
+   * was said first stays, unless something turns out to be lost, which no rebuild brings back.
    */
-  function differ(projectId: string, revision: number) {
-    if (wrong.has(projectId)) return;
-    wrong.set(projectId, { revision, at: at() });
+  function differ(projectId: string, revision: number, lost = false) {
+    const had = wrong.get(projectId);
+    if (had && (had.lost || !lost)) return;
+    wrong.set(projectId, { revision, at: at(), ...(lost ? { lost } : {}) });
     if (db.isTransaction) loose.add(projectId);
     mark(projectId);
     found(projectId);
@@ -184,20 +207,25 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
    * isn't JSON any more, can't be made an entry, or is on a damaged part of the disk is as wrong as
    * any other. Anything else that SQLite says, such as that the file is busy, says nothing of it.
    */
-  function unfitFrom(error: unknown) {
+  function unfitFrom(error: unknown): Unfit {
     if (ofSqlite(error) && !unreadable(error)) throw error;
-    return error instanceof Unfit ? error.revision : 1;
+    return error instanceof Unfit ? error : new Unfit(1);
   }
+  const differFrom = (projectId: string, { revision, lost }: Unfit) =>
+    differ(projectId, revision, lost);
   function fitting<T>(projectId: string, use: () => T): T | undefined {
     try {
       return use();
     } catch (error) {
-      differ(projectId, unfitFrom(error));
+      differFrom(projectId, unfitFrom(error));
       return undefined;
     }
   }
-  /** Takes the blocks of a project one after the other, and gives the entries that come after `had`. */
-  function reader(projectId: string, had: readonly Entry[] = []) {
+  /**
+   * Takes the blocks of a project one after the other, and gives the entries that come after `had`,
+   * each with what the computer keeps of it, which is what `kept` has.
+   */
+  function reader(projectId: string, kept: Details, had: readonly Entry[] = []) {
     const out: Entry[] = [];
     const seen = seenAfter(had);
     let block = Math.floor(had.length / perBlock);
@@ -207,13 +235,14 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         if (row.block !== block) throw new Unfit(first);
         for (const [i, line] of linesIn(row, projectId, block++).entries()) {
           if (first + i <= had.length) continue;
-          const entry = entryOf(line, first + i, seen);
+          const entry = withDetails(entryOf(line, first + i, seen), kept);
           out.push(strict ? frozen(entry) : entry);
         }
       },
       /** `revision` is how many there have to be in all. */
       done(revision: number) {
         if (had.length + out.length !== revision) throw new Unfit(had.length + out.length + 1);
+        if (kept.size) throw new Lost(Math.min(...kept.keys()));
         const [was, last] = [had.at(-1), out.at(-1)];
         if (was && last) seenAt.delete(was);
         if (last) seenAt.set(last, seen);
@@ -249,9 +278,10 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     takenBack() {
       for (const projectId of loose) {
         loose.delete(projectId);
-        let stands = !wrong.has(projectId);
+        const now = wrong.get(projectId);
+        let stands = !now;
         try {
-          stands ||= !!said.get(projectId);
+          stands ||= said.get(projectId)?.wrong === JSON.stringify(now);
         } catch {
           // Whoever made the write hears why that was taken back, and not of this.
         }
@@ -273,7 +303,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         const has = Number(standing.get(projectId)?.revision ?? 0);
         if (has !== revision) throw new Unfit(Math.min(has, revision) + 1);
         if (had.length === revision) return [];
-        const reading = reader(projectId, had);
+        const reading = reader(projectId, details.of(projectId, had.length), had);
         for (const row of blocks(projectId, Math.floor(had.length / perBlock))) reading.take(row);
         return reading.done(revision);
       });
@@ -286,7 +316,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     readAll(revisions: ReadonlyMap<string, number>): Map<string, Entry[]> {
       const all = new Map<string, Entry[]>();
       /** Said at the end, since that is a write to the table that is being read. */
-      const unfit = new Map<string, number>();
+      const unfit = new Map<string, Unfit>();
       let [id, reading]: [string, ReturnType<typeof reader> | undefined] = ["", undefined];
       const trying = (run: () => void) => {
         try {
@@ -300,7 +330,8 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         const revision = revisions.get(id) ?? 0;
         trying(() => reading && all.set(id, reading.done(revision)));
       };
-      const asked = JSON.stringify([...revisions.keys()].filter((one) => !wrong.has(one)));
+      const asked = [...revisions.keys()].filter((one) => !wrong.has(one));
+      const kept = details.ofAll(asked);
       try {
         for (const row of db
           .prepare(
@@ -308,11 +339,11 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
               FROM state s JOIN state_block b ON b.projectId=s.projectId
               WHERE s.projectId IN (SELECT value FROM json_each(?)) ORDER BY b.projectId,b.block`,
           )
-          .iterate(asked)) {
+          .iterate(JSON.stringify(asked))) {
           if (row.projectId !== id) {
             done();
             id = String(row.projectId);
-            reading = reader(id);
+            reading = reader(id, kept(id));
             trying(() => {
               const [has, revision] = [Number(row.has), revisions.get(id) ?? 0];
               if (has !== revision) throw new Unfit(Math.min(has, revision) + 1);
@@ -329,10 +360,12 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         }
       }
       for (const one of revisions.keys())
-        if (!all.has(one) && !wrong.has(one)) differ(one, unfit.get(one) ?? 1);
+        if (!all.has(one) && !wrong.has(one)) differFrom(one, unfit.get(one) ?? new Unfit(1));
       return all;
     },
-    whole: (projectId: string, after = 0) => wholeHistory(db, projectId, after),
+    /** Those after so many as the history has them. What the computer lost of them is said (B104). */
+    whole: (projectId: string, after = 0) =>
+      wholeHistory(db, projectId, after, (first) => differFrom(projectId, first)),
     /**
      * The projects with this in an entry, by their lines, or by the history of one that differs. The
      * lines are looked at as closely as if they were read, but not made entries, which takes longer.
@@ -409,11 +442,12 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     },
     /**
      * Compares a state with the history, both ways: each line is worked out again, and each has to
-     * give the entry. It goes on a block at a time, so that whoever has other things to do can do
-     * them in between, and gives the first entry that differs, or nothing. What a project gets
-     * meanwhile is looked at as well. A part of the file that can't be read counts as differing.
+     * give the entry. Each marker has to have its details as well, and those a marker. It goes on a
+     * block at a time, so that whoever has other things to do can do them in between, and gives the
+     * first entry that differs, or nothing. What a project gets meanwhile is looked at as well. A
+     * part of the file that can't be read counts as differing.
      */
-    *compare(projectId: string): Generator<undefined, number | undefined> {
+    *compare(projectId: string): Generator<undefined, Unfit | undefined> {
       const [writes, lineReads] = [seenNothing(), seenNothing()];
       for (let from = 0; ; from += perBlock) {
         const block = from / perBlock;
@@ -421,23 +455,30 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         try {
           const rows = records.all(projectId, from, from + perBlock);
           const stored = blockOf.get(projectId, block);
+          // Enough for a block, and to find one that comes after the last entry.
+          const kept = details.of(projectId, from, perBlock);
           const lines = stored ? linesIn(stored, projectId, block) : [];
           for (const row of rows) {
             const entry = entryIn(row);
+            // The history keeps the marker alone. What it stands for is the computer's.
+            if (apart(entry).kind) return new Unfit(at);
             const line = lines[at - from - 1];
-            if (!line || entry.revision !== at || !same(line, lineOf(entry, writes))) return at;
-            if (!same(entryOf(line, at, lineReads), inLine(entry))) return at;
+            if (!line || entry.revision !== at || !same(line, lineOf(entry, writes)))
+              return new Unfit(at);
+            if (!same(entryOf(line, at, lineReads), inLine(entry))) return new Unfit(at);
+            withDetails(entry, kept);
             at++;
           }
-          if (lines.length > rows.length) return at;
+          if (lines.length > rows.length) return new Unfit(at);
           if (rows.length < perBlock) {
             const ends = [standing.get(projectId)?.revision, revisionOf.get(projectId)?.revision];
             const more = !blocks(projectId, block + 1).next().done;
-            return ends.every((one) => one === at - 1) && !more ? undefined : at;
+            if (more || ends.some((one) => one !== at - 1)) return new Unfit(at);
+            return kept.size ? new Lost(Math.min(...kept.keys())) : undefined;
           }
         } catch (error) {
           if (ofSqlite(error) && !unreadable(error)) throw error;
-          return at;
+          return error instanceof Lost ? error : new Unfit(at);
         }
         yield;
       }
@@ -452,11 +493,18 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
   }
   return {
     ...state,
+    compared,
+    differFrom,
+    /** When a state can't be worked out again because of what the computer lost, that is what is said. */
+    foundLost(projectId: string, error: unknown) {
+      if (error instanceof Lost) differFrom(projectId, error);
+      return error instanceof Lost;
+    },
     /** In place of what was there, and compared before it counts. */
     rebuild(projectId: string) {
       state.build(projectId);
-      const at = compared(projectId);
-      if (at) throw new Unfit(at);
+      const unfit = compared(projectId);
+      if (unfit) throw unfit;
     },
     /**
      * Compares all of them that count as right, or those of `which`. In between it waits for `pause`,
@@ -467,7 +515,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         const steps = state.compare(projectId);
         for (let step = steps.next(); !wrong.has(projectId); step = steps.next()) {
           if (step.done) {
-            if (step.value) differ(projectId, step.value);
+            if (step.value) differFrom(projectId, step.value);
             break;
           }
           if (!(await pause())) return;
@@ -478,8 +526,8 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     settle() {
       if (!strict) return;
       for (const projectId of everyId()) {
-        const at = wrong.has(projectId) ? undefined : compared(projectId);
-        if (at) throw Error(`The saved state of ${projectId} differs from entry ${at} on`);
+        const unfit = wrong.has(projectId) ? undefined : compared(projectId);
+        if (unfit) throw Error(`${projectId}: ${unfit.message}`);
       }
     },
   };
@@ -488,8 +536,9 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
 /** What a mark says, or nothing where it can't be read any more. */
 function wrongIn(text: string): Wrong | undefined {
   try {
-    const { revision, at } = JSON.parse(text);
-    return Number.isSafeInteger(revision) && typeof at === "string" ? { revision, at } : undefined;
+    const { revision, at, lost } = JSON.parse(text);
+    if (!Number.isSafeInteger(revision) || typeof at !== "string") return undefined;
+    return { revision, at, ...(lost === true ? { lost } : {}) };
   } catch {
     return undefined;
   }
@@ -527,13 +576,40 @@ export function mendStates(db: DatabaseSync) {
   for (const { id } of db.prepare("SELECT id FROM project").all()) state.differ(String(id), 1);
 }
 /**
+ * Schema 45 for a catalog that has saved states already: what belongs to the computer leaves its
+ * lines as it left the history (B104). They are compared then, and one that differs is reported and
+ * isn't rebuilt, as at any other time. So is one that was found to differ before.
+ */
+export function markStates(db: DatabaseSync) {
+  const put = db.prepare("UPDATE state_block SET lines=?,digest=? WHERE projectId=? AND block=?");
+  for (const row of db
+    .prepare(
+      `SELECT projectId,block,lines,digest FROM state_block WHERE ${maybeKept("lines")} ORDER BY projectId,block`,
+    )
+    .all()) {
+    // What is damaged stays that way, or a new digest would make it look right.
+    const [id, block] = [String(row.projectId), Number(row.block)];
+    if (digestOf(id, block, String(row.lines)) !== row.digest) continue;
+    const now = JSON.parse(String(row.lines)).map((one: Line) => JSON.stringify(apart(one).entry));
+    const text = `[${now.join(",\n")}]`;
+    put.run(text, digestOf(id, block, text), id, block);
+  }
+  const state = savedState(db);
+  const known = new Set(state.differs().map(({ projectId }) => projectId));
+  for (const id of db.prepare("SELECT id FROM project ORDER BY key").all().map(idOf)) {
+    const unfit = known.has(id) ? undefined : state.compared(id);
+    if (unfit) state.differFrom(id, unfit);
+  }
+}
+/**
  * Compares the states in a copy of a catalog, which is said in it of those that differ, and gives
- * them. In between it lets everything else go on.
+ * them. In between it lets everything else go on. A copy of an older format is left alone, since the
+ * upgrade that it was made for looks at all of it.
  */
 export async function compareIn(file: string): Promise<Differs[]> {
   const db = new DatabaseSync(file);
   try {
-    if (Number(db.prepare("PRAGMA user_version").get()?.user_version) < 44) return [];
+    if (Number(db.prepare("PRAGMA user_version").get()?.user_version) < 45) return [];
     const state = savedState(db);
     await state.compareAll(() => new Promise((done) => setImmediate(done, true)));
     return state.differs();

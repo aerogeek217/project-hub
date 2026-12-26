@@ -94,7 +94,10 @@ function stored(file: string) {
       operations: raw.prepare("SELECT * FROM operations ORDER BY projectId").all(),
       spent: raw.prepare("SELECT * FROM inference_usage ORDER BY id").all(),
       launches: raw
-        .prepare("SELECT * FROM history WHERE json_extract(record,'$.launch') IS NOT NULL")
+        .prepare(
+          `SELECT h.*,c.record kept FROM computer_entry c JOIN history h
+            ON h.projectId=c.projectId AND h.revision=c.revision WHERE c.kind='launch'`,
+        )
         .all(),
     };
   } finally {

@@ -78,6 +78,12 @@ export const event = z
     launch: launchEvent.optional(),
     work: workEvent.optional(),
     location: locationDelta.optional(),
+    /**
+     * That a folder was linked or a named launch did something, on a computer that has the rest
+     * (B104). The catalog stores this in place of `location` and `launch`, and gives those back as
+     * it reads an entry, so whoever finds this one finds that the rest isn't there.
+     */
+    computer: z.enum(["location", "launch"]).optional(),
     actor: z.enum(["Owner", "Migration", "Agent"]),
     agent: agentName.optional(),
     /** The session of the agent that wrote a work entry, when it had one (ADR 0043, B55). */
@@ -95,6 +101,10 @@ export const event = z
   .refine((e) => (e.actor === "Agent") === (e.agent !== undefined), {
     message: "Only agent entries name an agent",
     path: ["agent"],
+  })
+  .refine((e) => !e.computer || (!e.location && !e.launch), {
+    message: "An entry has the marker or what it stands for",
+    path: ["computer"],
   })
   .refine((e) => e.session === undefined || e.actor === "Agent", {
     message: "Only agent entries name a session",
@@ -125,6 +135,16 @@ export type Snapshot = z.infer<typeof snapshot>;
 export const had = z.record(z.string().min(1).max(200), z.int().positive());
 export type Had = z.infer<typeof had>;
 /**
+ * A project whose saved state isn't what its history gives (B160). With `lost` it is the details of
+ * a folder or a launch that don't fit the history (B104), and nothing can work those out again.
+ */
+const differing = z.strictObject({
+  id: z.string(),
+  title: z.string(),
+  lost: z.literal(true).optional(),
+});
+export type Differing = z.infer<typeof differing>;
+/**
  * The catalog for a window that has some of it already: only the projects that changed, each with
  * the entries it doesn't have yet. `order` names all there are, in their order. Without it, these
  * are all of them and whole. `more` says that others changed as well and didn't fit in one answer,
@@ -136,7 +156,7 @@ export const catalogNews = snapshot.extend({
   order: z.string().array().optional(),
   more: z.literal(true).optional(),
   unread: z.strictObject({ id: z.string(), title: z.string() }).array().optional(),
-  differs: z.strictObject({ id: z.string(), title: z.string() }).array().optional(),
+  differs: differing.array().optional(),
   checked: z.literal(true).optional(),
 });
 export type CatalogNews = z.infer<typeof catalogNews>;
@@ -151,7 +171,7 @@ export const stateRequest = z.discriminatedUnion("type", [
 ]);
 export type StateRequest = z.infer<typeof stateRequest>;
 export const stateResult = z.strictObject({
-  differs: z.strictObject({ id: z.string(), title: z.string() }).array(),
+  differs: differing.array(),
   /** Why one couldn't be worked out again: no room, a damaged part of the file, or anything else. */
   why: z.enum(["full", "damaged", "failed"]).optional(),
 });

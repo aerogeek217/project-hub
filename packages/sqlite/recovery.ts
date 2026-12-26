@@ -13,6 +13,7 @@ import {
 import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { computerColumns } from "./computer";
 import { rulesColumns } from "./rules";
 import { compareIn, stateColumns } from "./state";
 
@@ -64,6 +65,7 @@ const manifest = z.strictObject({
     z.literal(42),
     z.literal(43),
     z.literal(44),
+    z.literal(45),
   ]),
   database: digest,
   artifacts: digest.array().max(10000),
@@ -128,12 +130,14 @@ function inspect(file: string, keys: string[]) {
         version !== 41 &&
         version !== 42 &&
         version !== 43 &&
-        version !== 44) ||
+        version !== 44 &&
+        version !== 45) ||
       db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
       db.prepare("PRAGMA foreign_key_check").get()
     )
       throw Error("Invalid catalog");
     db.prepare("SELECT id,title,status,brief FROM project").get();
+    if (version >= 45) db.prepare(computerColumns).get();
     if (version >= 44) for (const columns of stateColumns) db.prepare(columns).get();
     if (version >= 40) db.prepare(rulesColumns).get();
     if (version >= 38) db.prepare("SELECT projectId,at FROM removed_project").get();
@@ -207,8 +211,9 @@ function copyBlob(source: string, target: string, key: string) {
   writeFileSync(join(target, key), bytes, { flag: "wx" });
 }
 /**
- * `differs` hears of each project whose saved state isn't what its history gives (B160). The backup
- * says so too and is made all the same, since the history is what counts.
+ * `differs` hears of each project whose saved state isn't what its history gives (B160), or whose
+ * folders and launches don't fit it (B104). The backup says so too and is made all the same, since
+ * the history is what counts, and a project that lost something needs its backups most.
  */
 export async function saveBackup(
   path: string,

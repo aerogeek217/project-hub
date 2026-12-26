@@ -1,6 +1,14 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { change, extended, fields, type Had, type Project, project } from "../contracts";
+import {
+  change,
+  type Differing,
+  extended,
+  fields,
+  type Had,
+  type Project,
+  project,
+} from "../contracts";
 import type { Remote, Selection } from "../contracts/discovery";
 import {
   type DiscussionCommand,
@@ -16,6 +24,7 @@ import type { Image } from "../contracts/requests";
 import { standing } from "../contracts/takenBack";
 import { wholeNote, workCommand } from "../contracts/work";
 import { applyChange, by, Conflict, checked, DiskFull } from "../core";
+import { apart } from "../core/computer";
 import { imported, recordRemote } from "../core/discovery";
 import { applyDiscussion, readDiscussion, Unreadable } from "../core/discussions";
 import { sortLater, texts } from "../core/ideas";
@@ -35,11 +44,13 @@ import { Talks } from "../core/talks";
 import type { There } from "../core/trail";
 import { lostPriority, undoable, undoWords } from "../core/undo";
 import { applyWork, endClaimWaits, refused, WorkError } from "../core/work";
+import { computerTable, keeper, moveDetails } from "./computer";
 import { readCover, writeCover } from "./covers";
+import { unreadable } from "./damage";
 import { readKept, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
 import { rulesShelf, rulesTable } from "./rules";
-import { buildStates, mendStates, savedState, unreadable, wholeHistory } from "./state";
+import { buildStates, markStates, mendStates, savedState, wholeHistory } from "./state";
 
 /** The draw for a spot check. It leaves no seed or count in the catalog, which agents can read (B63). */
 export const drawn = () => randomInt(spotEvery) === 0;
@@ -227,19 +238,24 @@ function persist(
   if (previous >= p.revision || added.length !== p.revision - previous)
     throw Error("Missing history");
   const insert = db.prepare("INSERT INTO history VALUES(?,?,?,?,?)");
+  const keep = keeper(db);
   for (const [i, entry] of added.entries()) {
     const revision = previous + 1 + i;
     if (entry.revision !== revision) throw Error("Missing history");
     // The history has every note whole (B160).
     uncut(noteOn(entry));
+    // And nothing of what belongs to the computer (B104).
+    const { entry: sent, kind, detail } = apart(entry);
+    if (entry.computer) throw Error("Only the marker of this entry was read");
     const last = revision === p.revision;
     insert.run(
       p.id,
       revision,
-      JSON.stringify(entry),
+      JSON.stringify(sent),
       last ? requestId : null,
       last ? command : null,
     );
+    if (kind) keep(p.id, revision, kind, detail);
   }
   state?.append(p.id, p.history.slice(0, previous), added);
 }
@@ -476,10 +492,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 44)
+    if (typeof initial === "number" && initial >= 1 && initial < 45)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 44)
+    if (typeof initial !== "number" || initial < 13 || initial > 45)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -487,6 +503,8 @@ export async function openCatalog(
       if (typeof v === "number" && v < 27) db.exec(discussionTable);
       if (typeof v === "number" && v < 28) db.exec(acknowledgementTable);
       if (typeof v === "number" && v < 30) db.exec(alertTable);
+      // Also in a catalog that lost the table, so that it opens and says of which projects that is.
+      if (typeof v === "number" && v <= 45) db.exec(computerTable);
       if (typeof v === "number" && v >= 0 && v < 13 && v === initial) migrate(db, v);
       else if (v === 13 && v === initial) {
         const prefs = upgradePreferences(
@@ -524,7 +542,8 @@ export async function openCatalog(
         v !== 41 &&
         v !== 42 &&
         v !== 43 &&
-        v !== 44
+        v !== 44 &&
+        v !== 45
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -607,9 +626,14 @@ export async function openCatalog(
       // Schema 44 adds the saved state of each project (B160, ADR 0091), worked out from its history
       // and compared with it. The history stays as it is. A v43 build would add to that alone, and
       // the state would be behind.
+      // Schema 45 moves folders and launches from the histories to a table of the computer (B104,
+      // ADR 0092), before the states are worked out from those. No other entry changes. A v44 build
+      // would write folders into the history again, and can't read an entry with the marker.
+      if (typeof v === "number" && v < 45) moveDetails(db);
       if (typeof v === "number" && v < 44) buildStates(db);
-      else if (v === 44) mendStates(db);
-      if (v !== 44) db.exec("PRAGMA user_version=44");
+      else if (v === 44 || v === 45) mendStates(db);
+      if (v === 44) markStates(db);
+      if (v !== 45) db.exec("PRAGMA user_version=45");
     });
     db.exec("PRAGMA foreign_keys=ON");
     // What a session was given matters while it runs. Its name keeps it for good (B150).
@@ -841,10 +865,13 @@ export async function openCatalog(
         const item = p?.history[revision - 1];
         if (!p || !item) throw Error("Missing history");
         const history = p.history.slice(0, revision);
-        const locations = history.reduce<Location[]>(
-          (items, e) => (e.location ? updateList(items, e.location) : items),
-          [],
-        );
+        // Where one of these was lost, the folders as they are now say more than what is left (B104).
+        const locations = history.some(({ computer }) => computer === "location")
+          ? p.locations
+          : history.reduce<Location[]>(
+              (items, e) => (e.location ? updateList(items, e.location) : items),
+              [],
+            );
         const then = { ...item.after, key: item.after.key ?? p.key, id: p.id, revision, locations };
         return extended(history, then, []);
       }
@@ -889,11 +916,14 @@ export async function openCatalog(
         await new Promise((done) => setTimeout(done, rest));
         return db.isOpen;
       }, which);
-    /** Those whose saved state isn't what their history gives, without the ones that are out of Hub. */
-    function differs(): { id: string; title: string }[] {
-      return state.differs().flatMap(({ projectId: id }) => {
+    /**
+     * Those whose saved state isn't what their history gives, without the ones that are out of Hub.
+     * `lost` says that details of a folder or a launch are what is missing (B104).
+     */
+    function differs(): Differing[] {
+      return state.differs().flatMap(({ projectId: id, lost }) => {
         const title = removedAt(id) === undefined && titleOf.get(id)?.title;
-        return typeof title === "string" ? [{ id, title }] : [];
+        return typeof title === "string" ? [{ id, title, ...(lost ? { lost } : {}) }] : [];
       });
     }
     return {
@@ -1592,12 +1622,15 @@ export async function openCatalog(
       doubt: (projectId: string) => compareStates(0, [projectId]).catch(() => {}),
       /**
        * Makes a project's saved state anew, and says why that didn't work: there is no room for it,
-       * or a part of the file is damaged, and then only a backup helps.
+       * or a part of the file is damaged, and then only a backup helps, as it does when the details
+       * of a folder or a launch are what is missing.
        */
-      rebuildState(projectId: string): true | "full" | "damaged" | "failed" {
+      rebuildState(projectId: string): true | "full" | "damaged" | "lost" | "failed" {
         try {
           transaction(db, () => state.rebuild(projectId));
         } catch (error) {
+          // Nothing brings that back, so it is said in place of what the rebuild was for (B104).
+          if (state.foundLost(projectId, error)) return "lost";
           return error instanceof DiskFull ? "full" : unreadable(error) ? "damaged" : "failed";
         }
         state.right(projectId);

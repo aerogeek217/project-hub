@@ -24,6 +24,7 @@ import { asWritten } from "./activity";
 import { type Alert, alertsFor, alertsOf, firstAlerts, isFor } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
+import { apart } from "./computer";
 import { queueFor, returnedBug } from "./control";
 import { coordinatingGuide } from "./coordinating";
 import { agentSays, waitsFor } from "./coordinators";
@@ -1124,7 +1125,7 @@ function changeRow(
     at: e.at,
     by: author(e),
     ...(e.session ? { session: e.session } : {}),
-    type: work?.type ?? (e.location ? "location" : e.launch ? "launch" : "project"),
+    type: work?.type ?? e.computer ?? apart(e).kind ?? "project",
     // The revision at which the owner took this back, and what that changed (B166).
     ...(one.undone ? { undoneBy: one.undone.by } : {}),
     ...(work?.type === "undo" ? { undid: work.answer, says: undoSays(p, e) } : {}),

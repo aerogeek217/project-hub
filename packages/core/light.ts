@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import { apart } from "./computer";
 import { clip } from "./index";
 
 /*
@@ -69,10 +70,10 @@ function slim({ work, actor }: Entry): Entry["work"] {
 }
 /**
  * An entry as its line gives it: as it was written, whatever the owner took back since, which isn't
- * stored (B166), and with a long note cut.
+ * stored (B166), with a long note cut, and with a marker for what belongs to the computer (B104).
  */
 export function inLine({ undone, ...rest }: Entry): Entry {
-  const entry = undone ? { ...rest, work: undone.work } : rest;
+  const { entry } = apart(undone ? { ...rest, work: undone.work } : rest);
   const work = slim(entry);
   return work === entry.work ? entry : { ...entry, work };
 }
