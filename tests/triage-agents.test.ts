@@ -457,7 +457,7 @@ test("something from before that was finished in triage still waits for its answ
   // Its check comes first and says what to do, so the row doesn't say two things.
   const row = h.row(lead, id);
   const { request = "", says } = (row?.review ?? {}) as { request?: string; says?: string };
-  expect(says).toMatch(/^Check this/);
+  expect(says).toMatch(/^Review this/);
   expect(row?.triage).toMatchObject({ state: "waiting", decides: "coordinator" });
   expect(row?.triage).not.toHaveProperty("says");
   expect(h.says(lead, id)).toBe(says);
@@ -737,7 +737,7 @@ test("whoever checks some work is told what was merged into it, and finds the te
   put("It hums on batteries");
   expect(h.row(builder, h.target)).toMatchObject({ alsoReported: ["PS-2", "PS-3", "PS-4"] });
   deliver();
-  expect(says(lead)).toContain("PS-2 and 2 more were merged into this, so check that too:");
+  expect(says(lead)).toContain("PS-2 and 2 more were merged into this, so review that too:");
   // One that delivers it itself may have had a helper do it, so it hears of them too.
   sendBack();
   h.write(lead, "claim", { id: h.target });

@@ -47,7 +47,7 @@ export function writtenOn(
 }
 /** What the way to where the owner answers is called. */
 export const goWords: Partial<Record<NeedKind, string>> = {
-  ...{ decide: "Answer", verify: "Check", review: "Check", plan: "Read the plan" },
+  ...{ decide: "Answer", verify: "Review", review: "Review", plan: "Read the plan" },
 };
 
 /** What an issue or an epic waits for the owner with, in the words of the Inbox (B139). */

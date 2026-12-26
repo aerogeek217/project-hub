@@ -56,8 +56,8 @@ import {
 type Bench = ReturnType<typeof bench>;
 const third: As = { client: "d/one", agent: "Third" };
 const words = {
-  set: "Only the owner sets how much they check.",
-  mark: "The owner wants to check this item themselves.",
+  set: "Only the owner sets the review level.",
+  mark: "The owner wants to review this item themselves.",
   add: "Only the owner adds work here. Send it to their triage with issue.",
   triage: "Only the owner takes in or puts away work here. Leave it in their triage.",
   dismiss: "Only the owner puts away work here. If you think it should go, ask them with decide.",
@@ -77,9 +77,9 @@ const unseen = (key: string, how: string) =>
   `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue, and leave that to the owner with triage and leave: true. Then send this review again without it.`;
 /** An agent's close where the owner checks everything, and what to do instead. */
 const handsOn = (instead = "It is already in review for them.") =>
-  no(`The owner checks everything here themselves, so no agent closes it. ${instead}`);
+  no(`The owner reviews everything here themselves, so no agent closes it. ${instead}`);
 const looser = (key: string) =>
-  no(`This would put ${key} where the owner checks less. Only the owner does that.`);
+  no(`This would put ${key} where the owner reviews less. Only the owner does that.`);
 const epic = (title: string, more: object = {}) =>
   ({ type: "create", fields: { kind: "Epic", title, ...more } }) as WorkInput;
 const step = (title: string, parent: string, more: object = {}) =>
@@ -370,7 +370,7 @@ function closeCases(set: (b: Bench, area: string) => void) {
 
 test("a project without a level behaves as before", () => {
   const none = closeCases(() => {});
-  const piece = "This may be the last piece of PS-R1, so the owner checks it.";
+  const piece = "This may be the last piece of PS-R1, so the owner reviews it.";
   expect(none).toEqual([
     ["another agent closes it, with no note", { reason: "invalid", why: words.note }],
     ["another agent closes it, with a note", "close Done unchecked"],
@@ -391,11 +391,11 @@ test("a project without a level behaves as before", () => {
     ],
     [
       "its review reports a concern",
-      no("This review reported failed tests, so the owner checks it."),
+      no("This review reported failed tests, so the owner reviews it."),
     ],
     [
       "a task under it reports a concern",
-      no("A task under it reported a security-sensitive change, so the owner checks it."),
+      no("A task under it reported a security-sensitive change, so the owner reviews it."),
     ],
     ["another agent's review is open", no("A review by Coordinator is still open.")],
     [
@@ -550,11 +550,11 @@ test("the owner sets a level only on an area, and only when it changes something
   const idea = b.act({ ...epic("Lights"), suggest: true } as WorkInput, asBuilder);
   const area = {
     reason: "invalid",
-    why: "Set how much you check for the project, or for one of its areas: a top-level epic you have taken in.",
+    why: "Set the review level for the project, or for one of its areas: a top-level epic you have taken in.",
   };
   for (const id of [story, nested, idea, crypto.randomUUID()])
     expect(refusal(() => b.act(level("hands-on", id)))).toEqual(area);
-  const same = { reason: "invalid", why: "That changes nothing about how much you check here." };
+  const same = { reason: "invalid", why: "That changes nothing about the review level here." };
   for (const action of [level(null), level(null, audio), level(null, story)])
     expect(refusal(() => b.act(action))).toEqual(same);
   b.act(level("hands-on"));
@@ -973,8 +973,8 @@ test("an agent that can't close work on hold is told what to do once it can", ()
   const plain = b.act(issue("Trim the oscillator"));
   // At every level the last piece of a requirement is the owner's, so the words are too.
   const linked = b.act(issue("Tune it", {}, { cites: [b.need("Stay in tune")] }));
-  const everything = "The owner checks everything here themselves, so no agent closes it.";
-  const piece = "This may be the last piece of PS-R1, so the owner checks it.";
+  const everything = "The owner reviews everything here themselves, so no agent closes it.";
+  const piece = "This may be the last piece of PS-R1, so the owner reviews it.";
   const criteria = ", and say in criteria whether each criterion is met and how you know.";
   for (const [id, reason, rest] of [
     [plain, everything, "."],
@@ -1032,7 +1032,7 @@ test("only the owner takes in, puts away or adds work in Hands-on", () => {
   // Reasons that hold at every level keep their own words.
   b.act({ type: "ownerCheck", id: work, on: true });
   expect(refusal(() => b.act({ type: "dismiss", id: work }, asCoordinator)).why).toBe(
-    "The owner wants to check this item themselves, so only the owner can dismiss it.",
+    "The owner wants to review this item themselves, so only the owner can dismiss it.",
   );
   const linked = b.act(issue("Tune it", {}, { cites: [b.need("Stay in tune")] }));
   expect(refusal(() => b.act({ type: "dismiss", id: linked }, asCoordinator)).why).toBe(
@@ -1056,7 +1056,7 @@ test("only the owner takes in, puts away or adds work in Hands-on", () => {
     expect(refusal(() => b.act(action, asCoordinator))).toEqual(add);
   const marked = issue("Label the pots", {}, { ownerCheck: true });
   expect(refusal(() => b.act(marked, asCoordinator)).why).toBe(
-    "Only the owner marks work to check themselves. File it without ownerCheck.",
+    "Only the owner marks work to review themselves. File it without ownerCheck.",
   );
   // Its own step it adds and dismisses, but doesn't restore as the owner's work or move among it.
   const held = b.act(issue("Write the manual"));
@@ -1244,7 +1244,7 @@ test("a fix never slips past an answer that is on its way", () => {
 });
 
 test("work gets to Review in Hands-on only with a review, and the words say how from anywhere", () => {
-  const by = "Put in review by hand, this would wait for the owner with nothing to check.";
+  const by = "Put in review by hand, this would wait for the owner with nothing to review.";
   const hold = { type: "hold", reason: "Not yet" } as const;
   const doing = (b: Bench, more: object = {}) => {
     const id = b.act(issue("Trim the oscillator", more));
@@ -1446,7 +1446,7 @@ test("the last piece of a user requirement comes to the owner at every level", (
     set(b);
     const piece = (instead: string) => ({
       name,
-      ...no(`This may be the last piece of PS-R1, so the owner checks it. ${instead}`),
+      ...no(`This may be the last piece of PS-R1, so the owner reviews it. ${instead}`),
     });
     const tune = b.need("Stay in tune");
     const id = b.act(issue("Trim the oscillator", {}, { cites: [tune] }));
@@ -1503,7 +1503,7 @@ test("an agent never closes work it did, at any level", () => {
     set(b);
     const id = b.act(issue("Trim the oscillator"));
     b.deliver(ready(b, id));
-    const helped = `${words.did} If a helper of yours did it, check it, then close it with the helper's name in doneBy. If you did it yourself, leave it to the owner or another agent.`;
+    const helped = `${words.did} If a helper of yours did it, review it, then close it with the helper's name in doneBy. If you did it yourself, leave it to the owner or another agent.`;
     const own = name === "hands-on" ? handsOn() : no(name === "delegated" ? helped : words.did);
     // In Delegated each session of a connection is an agent of its own: see coordinators.test.ts.
     const others = [
@@ -2833,7 +2833,7 @@ test("advice on held work says to wait for the hold", () => {
   const send = (one: string, as: As, more: object = {}) =>
     b.act({ type: "review", id: one, note: "Ready", ...more } as WorkInput, as);
   const byHand = () => refusal(() => b.move(bug, { stage: "Review" }, third));
-  const why = "Put in review by hand, this would wait for the owner with nothing to check.";
+  const why = "Put in review by hand, this would wait for the owner with nothing to review.";
   expect(byHand()).toEqual(
     no(`${why} It is on hold. Once the hold is lifted, send it with review.`),
   );

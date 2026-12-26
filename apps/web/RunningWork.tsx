@@ -36,7 +36,7 @@ export type Running = {
  * Running work with agents (B121, ADR 0065), a part of the page "How agents work" (B156): how to let
  * agents go through the owner's list, by hand or with a runner. It is there to read. All it can
  * change are the two settings on it, which are off until the owner turns them on. What to tell a
- * coordinator, a worker and a checker are documents of the owner's, or else Hub's own texts.
+ * coordinator, a worker and a reviewer are documents of the owner's, or else Hub's default texts.
  */
 export function RunningWork({
   projects,
@@ -69,20 +69,20 @@ export function RunningWork({
     <section className="running-work" aria-label="Running work with agents">
       <h2 tabIndex={-1}>Running work with agents</h2>
       <p>
-        This is how to let agents work through your list one issue after another, with one checking
+        This is how to let agents work through your list one issue after another, with one reviewing
         what another did. <b>It's optional.</b> Hub works the same without it, and nothing here
         starts by itself.
       </p>
       <p>
-        Hub keeps the list, the order and the checks. It never starts an agent. You do that, in a
+        Hub keeps the list, the order and the reviews. It never starts an agent. You do that, in a
         chat or with the runner in step 5.
       </p>
 
       <Step n={1} title="Start with a coordinator in a chat">
         <p>
-          A coordinator keeps your backlog in order. When work is finished, a separate checker tries
-          to break it, and passes it on or sends it back. Then the coordinator merges what passed,
-          runs the checks and closes it. Give an agent full access under {access}, name it
+          A coordinator keeps your backlog in order. When work is finished, a separate reviewer
+          tries to break it, and passes it on or sends it back. Then the coordinator merges what
+          passed, runs the tests and closes it. Give an agent full access under {access}, name it
           Coordinator, connect it, and tell it this:
         </p>
         {message("coordinator")}
@@ -90,19 +90,19 @@ export function RunningWork({
         <p>Then open another chat for the work, with a name of its own, and tell that one this:</p>
         {message("worker")}
         <p>
-          And open one for the checks, with full access and a name of its own as well, such as
-          Checker. Tell that one this:
+          And open one for the reviews, with full access and a name of its own as well, such as
+          Reviewer. Tell that one this:
         </p>
         {message("checker")}
       </Step>
 
       <Step n={2} title="Give each role its own name">
         <p>
-          Hub tells agents apart by name, and nobody can check or close their own work. So a worker,
-          a checker and a coordinator each need a name. The runner in step 5 calls the checker a
-          reviewer. Add one for each under {access}, and let it stay connected. In its setup, choose{" "}
-          <b>One folder</b> or <b>One run</b> when the same app has more than one of them. With{" "}
-          <b>This app</b>, every session of the app has that name.
+          Hub tells agents apart by name, and nobody can review or close their own work. So a
+          worker, a reviewer and a coordinator each need a name. Add one for each under {access},
+          and let it stay connected. In its setup, choose <b>One folder</b> or <b>One run</b> when
+          the same app has more than one of them. With <b>This app</b>, every session of the app has
+          that name.
         </p>
         <Now seen={seen.names} />
       </Step>
@@ -122,16 +122,16 @@ export function RunningWork({
         </p>
       </Step>
 
-      <Step n={4} title="Choose how much you check">
+      <Step n={4} title="Set the review level">
         <p>
-          That's <b>Your checks</b> at the top of each project. Choose your coordinator there too,
-          because then only that agent or you can close what others finish. The coordinator names
-          the checker on each issue. The checker looks first, and passes the work on or sends it
-          back.
+          In a project's Details, the button for it shows the level that's set, such as{" "}
+          <b>Checkpoints</b>. Choose your coordinator there too, because then only that agent or you
+          can close what others finish. The coordinator names the reviewer on each issue. The
+          reviewer looks first, and passes the work on or sends it back.
         </p>
         <p>
           On <b>Delegated</b> the coordinator then closes it. On <b>Checkpoints</b> it closes only
-          small things that nobody sees, and the rest comes to you. On <b>Hands-on</b> you check
+          small things that nobody sees, and the rest comes to you. On <b>Hands-on</b> you review
           everything. Questions, concerns, the last issue of a requirement and anything about
           security or your data come to you at every level.
         </p>
@@ -237,6 +237,7 @@ function useChange(update: (next: AccessState) => void) {
   return { change, busy, alert };
 }
 
+const returnsSaid = (n: number) => (n === 1 ? "1 return" : `${n} returns`);
 /** After how many returns a project's work comes to the owner (B117). Off for every project at first. */
 function Returns({
   projects,
@@ -266,7 +267,7 @@ function Returns({
         </select>
       </label>
       <label>
-        Bring an issue to me after agents have sent it back
+        Escalate to me after:
         <select
           value={returns[id] ?? ""}
           disabled={busy}
@@ -277,7 +278,7 @@ function Returns({
           <option value="">Never</option>
           {Array.from({ length: returnsMost }, (_, i) => i + 1).map((n) => (
             <option key={n} value={n}>
-              {n === 1 ? "Once" : `${n} times`}
+              {returnsSaid(n)}
             </option>
           ))}
         </select>
@@ -285,10 +286,7 @@ function Returns({
       {set.length > 0 && (
         <p>
           Switched on for{" "}
-          {set
-            .map((p) => `${p.title} (${returns[p.id] === 1 ? "once" : `${returns[p.id]} times`})`)
-            .join(", ")}
-          .
+          {set.map((p) => `${p.title} (after ${returnsSaid(returns[p.id] ?? 0)})`).join(", ")}.
         </p>
       )}
       {alert}
@@ -309,7 +307,7 @@ function StayOpen({ state, update }: { state: AccessState; update: (next: Access
           disabled={busy}
           onChange={(e) => void change({ stayOpen: e.target.checked })}
         />
-        Keep Hub open when I close its window
+        Keep running in the background
       </label>
       <p>
         Agents lose their connection when Hub closes. With this on, Hub stays in the menu bar, or in
@@ -391,7 +389,7 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
   );
   return (
     <details className="running-runner">
-      <summary>Set up the runner</summary>
+      <summary>Set up runner</summary>
       <div className="running-setting">
         <label>
           Project for the runner
@@ -409,7 +407,7 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
       </div>
       {shared && (
         <p role="alert">
-          The worker has the same name as another role. Give each its own, or nobody can check the
+          The worker has the same name as another role. Give each its own, or nobody can review the
           work.
         </p>
       )}

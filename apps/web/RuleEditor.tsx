@@ -259,7 +259,7 @@ export function RuleEditor({
               change({ ...mine, text: now.text });
             }}
           >
-            Take what's there now
+            Use latest version
           </button>
         </div>
       )}
@@ -269,7 +269,7 @@ export function RuleEditor({
             newer
               ? {
                   text: "This was changed while you were writing. What you typed is still here.",
-                  label: "Compare the two",
+                  label: "Compare",
                   show: () => {
                     if (!now) return;
                     const mine = onNow(draft.base, text, now.text);
@@ -284,7 +284,7 @@ export function RuleEditor({
               : from && yesWaits(state, about)
                 ? {
                     text: "Confirm your rules first. What you typed stays here.",
-                    label: "See what to confirm",
+                    label: "Show changes",
                     show: confirm,
                   }
                 : undefined
@@ -314,7 +314,7 @@ export function RuleEditor({
               aria-disabled={busy}
               onClick={firstClick(() => void save())}
             >
-              {over ? "Save mine" : "Save"}
+              {over ? "Keep my version" : "Save"}
             </button>
             {isNew && more && (
               <button

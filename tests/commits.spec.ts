@@ -218,7 +218,7 @@ test("an issue says when its hand-in doesn't name one commit, and how an agent d
   await expect(line(page).locator("p")).toBeHidden();
   await top.click();
   await expect(line(page).locator("p")).toHaveText(
-    "The hand-in speaks of something that isn't committed, so Hub can't tell which commit has all of the work. Tell the agent to commit it and hand in again with that commit in “candidate”.",
+    "The hand-in speaks of something that isn't committed, so Hub can't tell which commit has all of the work. Tell the agent to commit it and hand it in again.",
   );
   await page.screenshot({ path: "test-results/commits-unclear.png" });
   await settle(page);

@@ -153,7 +153,7 @@ export function RequirementsPart({
         </button>
         {!rows.length && (
           <span className="quiet">
-            Write down what this project has to do. Agents work towards it, and you check it.
+            Write down what this project has to do. Agents work towards it, and you review it.
           </span>
         )}
       </p>

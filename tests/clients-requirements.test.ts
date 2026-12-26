@@ -416,7 +416,7 @@ test("a finding names the requirements it serves, and they count once the owner 
   }
 });
 
-test("a review says of each criterion whether it's met, and the owner's check keeps it by key (B62)", async () => {
+test("a review says of each criterion whether it's met, and the owner's review keeps it by key (B62)", async () => {
   const c = await tools();
   try {
     const need = c.need("Presets", { ref: "H33", criteria: texts("Loads", "No click") });
@@ -1177,7 +1177,7 @@ test("a refused last piece says what to do next (B62)", async () => {
       return reply.why;
     };
     const close = () => refused({ type: "close", id, note: "Small fix" });
-    const piece = "This may be the last piece of PS-R1, so the owner checks it.";
+    const piece = "This may be the last piece of PS-R1, so the owner reviews it.";
     const send = `${piece} Send it to review, and say in criteria whether each criterion is met and how you know.`;
     const done = { ...fieldsOf(c.item(id)), stage: "Done" };
     expect(await refused({ type: "edit", id, fields: done })).toBe(send);

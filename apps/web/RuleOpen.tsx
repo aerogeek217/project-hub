@@ -93,7 +93,7 @@ export function RuleOpen({
     void write(
       { type: "shelve", requestId: crypto.randomUUID(), document: about.document, away },
       away
-        ? `Put away. Agents don't get it any more.${role ? ` What you tell ${roleNames[role]} is Hub's own text until you bring it back.` : ""}`
+        ? `Put away. Agents don't get it any more.${role ? ` What you tell ${roleNames[role]} is Hub's default text until you bring it back.` : ""}`
         : "It's back in the list agents get.",
     );
   const role = about.kind === "document" ? roleIn(state, about.document) : undefined;
@@ -156,7 +156,7 @@ export function RuleOpen({
           )}
           {marks && role && shown?.away && (
             <p>
-              It's still marked as your message for {roleNames[role]}. Hub gives you its own text
+              It's still marked as your message for {roleNames[role]}. You get Hub's default text
               there until you bring it back.
             </p>
           )}
@@ -170,7 +170,7 @@ export function RuleOpen({
         <Nothing about={about} edit={edit} />
       )}
       {shown && shown.versions.length > 1 && (
-        <Fold title={`Earlier versions (${shown.versions.length - 1})`}>
+        <Fold title={`Version history (${shown.versions.length - 1})`}>
           <Earlier
             shown={shown}
             send={send}
@@ -210,7 +210,7 @@ function Nothing({ about, edit }: { about: RuleAbout; edit: () => void }) {
           : "Write once what agents may do, what they ask you first and what they never do. Every agent gets it when it connects, in every project."}
       </p>
       <button type="button" className="primary" onClick={firstClick(edit)}>
-        {about.kind === "project" ? "Add rules for this project" : "Write the rules"}
+        {about.kind === "project" ? "Add project rules" : "Write the rules"}
       </button>
     </div>
   );
@@ -233,7 +233,7 @@ function ForOneProject({
         <div className="rule-none">
           <p>This project has no rules of its own. The ones for every project count here.</p>
           <button type="button" className="primary" onClick={firstClick(edit)}>
-            Add rules for this project
+            Add project rules
           </button>
         </div>
       )}
@@ -325,7 +325,7 @@ function Earlier({
                         className="soft"
                         onClick={firstClick(() => use(open.text, n))}
                       >
-                        Use this version again
+                        Restore this version
                       </button>
                     </div>
                   )}

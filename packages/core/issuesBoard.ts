@@ -178,9 +178,9 @@ export function reopenAsks(p: Project, id: string) {
   );
   const gone = "and that won't count any more";
   const lost = names.length
-    ? `You checked ${names.length > 2 ? `${names.length} requirements` : listed(names)} with this done, ${gone}`
+    ? `You reviewed ${names.length > 2 ? `${names.length} requirements` : listed(names)} with this done, ${gone}`
     : close.checked
-      ? `You checked this after ${agent} closed it, ${gone}`
+      ? `You reviewed this after ${agent} closed it, ${gone}`
       : close.unchecked
         ? `${agent} closed this, and you haven't looked at it yet`
         : answered
@@ -282,7 +282,7 @@ export async function moveIssue(
     if (left) return no(left);
     const first = item && asked(p, item);
     if (first) {
-      const why = first.is === "check" ? "is waiting for a check" : first.why;
+      const why = first.is === "check" ? "is waiting for a review" : first.why;
       return {
         ...no(`${name} ${why}, so it stays in ${nameAt(item)}.`),
         why: first.why,

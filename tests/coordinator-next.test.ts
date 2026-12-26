@@ -45,7 +45,7 @@ function line(b: Bench, id: string, now = +b.state.now) {
 const asks = (name: string) => ({ reviewer: { kind: "Agent", name } });
 const request = (b: Bench, id: string) => openOn(b.state.p, id)[0]?.id ?? "";
 
-test("the line says who checks finished work, or why it comes to the owner", () => {
+test("the line says who reviews finished work, or why it comes to the owner", () => {
   const b = led();
   b.state.there = here("Planner", "Scout");
   const [plain = "", first = "", own = "", mine = "", held = ""] = [
@@ -62,38 +62,38 @@ test("the line says who checks finished work, or why it comes to the owner", () 
   b.act({ type: "hold", id: held, reason: "Wait for the part" } as WorkInput);
   const all = () => [plain, first, own, mine, held].map((id) => line(b, id));
   const itself =
-    "Finished work from Planner to check. It comes to you because Planner did it itself.";
+    "Finished work from Planner to review. It comes to you because Planner did it itself.";
   expect(all()).toEqual([
-    "Finished work from Builder. Planner will check it.",
-    "Finished work from Builder. Scout will check it, and Planner after that.",
+    "Finished work from Builder. Planner will review it.",
+    "Finished work from Builder. Scout will review it, and Planner after that.",
     itself,
-    "Finished work from Builder to check.",
+    "Finished work from Builder to review.",
     "Finished work from Builder, on hold.",
   ]);
   expect(line(b, plain, +later(25))).toBe(
-    "Finished work from Builder. Planner hasn't checked it for over a day.",
+    "Finished work from Builder. Planner hasn't reviewed it for over a day.",
   );
   // Scout's look goes nowhere but to the owner while Planner is away.
   b.state.there = here("Scout");
   expect(all().slice(0, 3)).toEqual([
-    "Finished work from Builder to check. It comes to you because Planner isn't connected.",
-    "Finished work from Builder. Scout will check it, and then it comes to you.",
+    "Finished work from Builder to review. It comes to you because Planner isn't connected.",
+    "Finished work from Builder. Scout will review it, and then it comes to you.",
     itself,
   ]);
   b.state.there = here("Third");
   expect(line(b, first)).toBe(
-    "Finished work from Builder to check. It comes to you because Planner isn't connected.",
+    "Finished work from Builder to review. It comes to you because Planner isn't connected.",
   );
   // Nobody is called away while Hub doesn't know who is there.
   b.state.there = undefined;
   expect(all().slice(0, 2)).toEqual([
-    "Finished work from Builder. Planner will check it.",
-    "Finished work from Builder. Scout will check it.",
+    "Finished work from Builder. Planner will review it.",
+    "Finished work from Builder. Scout will review it.",
   ]);
   // Marked after it was sent, or in a place the owner checks from here on.
   b.act({ type: "ownerCheck", id: plain, on: true });
   expect(line(b, plain)).toBe(
-    "Finished work from Builder to check. You said you'd check this yourself.",
+    "Finished work from Builder to review. You said you'd review this yourself.",
   );
   b.act(choose(undefined, "hands-on"));
   expect(line(b, first)).toMatch(/^Finished work from Builder\. /);
@@ -122,7 +122,7 @@ test("an epic says that everything in it is done, and who left it to the owner",
   // It waits for Planner, and nobody else is told to look.
   expect(line(b, left)).toBeUndefined();
   send(b, left, planner);
-  expect(line(b, left)).toBe("Finished work from Planner to check. Planner left it to you.");
+  expect(line(b, left)).toBe("Finished work from Planner to review. Planner left it to you.");
   b.state.there = here("Third");
   expect(line(b, away)).toBe(
     "Everything in this epic is done. It comes to you because Planner isn't connected.",
@@ -137,10 +137,10 @@ test("after a session the line says that it is over", () => {
   const id = b.act(issue("Cart", { parent: whole }));
   b.act(session([whole], "delegated", "Planner"));
   send(b, id);
-  expect(line(b, id)).toBe("Finished work from Builder. Planner will check it.");
+  expect(line(b, id)).toBe("Finished work from Builder. Planner will review it.");
   b.state.now = later(5);
   expect(line(b, id)).toBe(
-    "Finished work from Builder to check. It comes to you because the work session with Planner has ended.",
+    "Finished work from Builder to review. It comes to you because the work session with Planner has ended.",
   );
 });
 
@@ -154,11 +154,11 @@ test("approving says which agent needn't look any more, only while one would", (
   for (const id of [plain, first]) send(b, id);
   const says = (id: string) => checkNext(b.state.p, id, [], 0, at(b)).text;
   expect([plain, first].map(says)).toEqual([
-    "If you approve, PS-1 is done, and Planner doesn't have to check it.",
-    "If you approve, PS-2 is done, and Scout doesn't have to check it.",
+    "If you approve, PS-1 is done, and Planner doesn't have to review it.",
+    "If you approve, PS-2 is done, and Scout doesn't have to review it.",
   ]);
   expect(checkNext(b.state.p, plain, [], 1, at(b)).text).toBe(
-    "If you approve, PS-1 is done, and Planner doesn't have to check it. Its pull request stays open until someone merges it.",
+    "If you approve, PS-1 is done, and Planner doesn't have to review it. Its pull request stays open until someone merges it.",
   );
   b.state.there = here("Third");
   expect(says(plain)).toBe("If you approve, PS-1 is done.");
@@ -241,17 +241,17 @@ test("sending back says who checks it the next time, which is who then has it", 
     const away = " if it's connected by then. If not, it comes to you.";
     const says =
       got[0] === "owner"
-        ? "You check it again when it's done."
+        ? "You review it again when it's done."
         : got[0] === "coordinator"
-          ? "Planner checks it next time."
+          ? "Planner reviews it next time."
           : got[1] === "coordinator"
-            ? `${got[0]} checks it next time, and Planner after that.`
-            : `${got[0]} checks it next time, and then it comes to you.`;
+            ? `${got[0]} reviews it next time, and Planner after that.`
+            : `${got[0]} reviews it next time, and then it comes to you.`;
     if (!rest.endsWith(away)) expect(rest, JSON.stringify(what)).toBe(says);
     else {
       expect([rest, says]).toEqual([
-        `Planner checks it next time${away}`,
-        "You check it again when it's done.",
+        `Planner reviews it next time${away}`,
+        "You review it again when it's done.",
       ]);
       expect(next([...one.there, "Planner"])[0], JSON.stringify(what)).toBe("coordinator");
     }
@@ -259,11 +259,11 @@ test("sending back says who checks it the next time, which is who then has it", 
   // Each of them came up.
   expect([...said.keys()].sort()).toEqual([
     "",
-    "Planner checks it next time if it's connected by then. If not, it comes to you.",
-    "Planner checks it next time.",
-    "Scout checks it next time, and Planner after that.",
-    "Scout checks it next time, and then it comes to you.",
-    "You check it again when it's done.",
+    "Planner reviews it next time if it's connected by then. If not, it comes to you.",
+    "Planner reviews it next time.",
+    "Scout reviews it next time, and Planner after that.",
+    "Scout reviews it next time, and then it comes to you.",
+    "You review it again when it's done.",
   ]);
 }, 30_000);
 
@@ -280,8 +280,8 @@ test("an epic that goes back says whose it is next, once something in it is done
   send(b, left, planner);
   b.move(moved, { stage: "Review" });
   const says = (id: string) => backNext(b.state.p, b.item(id), false, at(b)).text;
-  expect(says(left)).toBe("PS-1 goes back to Planner. You check it again when it's done.");
-  expect(says(moved)).toBe("PS-2 goes back. Planner checks it next time.");
+  expect(says(left)).toBe("PS-1 goes back to Planner. You review it again when it's done.");
+  expect(says(moved)).toBe("PS-2 goes back. Planner reviews it next time.");
   b.state.now = later(1);
   for (const id of [left, moved]) b.act({ type: "return", id, note: "More" } as WorkInput);
   expect([left, moved].map((id) => waits(b, id))).toEqual([undefined, undefined]);

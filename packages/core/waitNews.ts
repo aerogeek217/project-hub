@@ -63,7 +63,7 @@ function workWords(e: FeedEvent): string | undefined {
   const { kind, type, state, to } = e;
   if (type === "requirement" || type === "undo") return undefined;
   if (kind === "review")
-    return type === "answer" ? "passed by the first checker" : "handed in to be checked";
+    return type === "answer" ? "passed by the first reviewer" : "handed in for review";
   if (kind === "result") return "finished";
   if (kind === "blocker")
     return type === "hold"
@@ -149,8 +149,8 @@ function waitsIn({ p, now, review, there }: Then, me: Asker, kinds: ReadonlySet<
     if (check && !("wait" in check && check.wait)) {
       const whole = item?.stage !== "Review";
       const what = whole
-        ? "everything in it is finished, for you to check"
-        : "finished work for you to check";
+        ? "everything in it is finished, for you to review"
+        : "finished work for you to review";
       // An epic is ready to be closed with the last thing in it, which is another item.
       const cause = at(dispatched, whole ? undefined : id);
       add(`check@${check.request ?? dispatched}/${id}`, { kind: "checks", id, what, cause });

@@ -676,7 +676,7 @@ test("a workflow and a source that are too long say by how much, and nothing is 
 
   await button(what(page), "Make it a project…").click();
   const steps = { "What it's for": 4000, "What to do in step 1": 4000 };
-  for (const [name, most] of Object.entries({ ...steps, "What shows that step 1 is done": 1000 })) {
+  for (const [name, most] of Object.entries({ ...steps, "Done when, step 1": 1000 })) {
     await long(name, most, "save");
     await button(panel, "Create project").click();
     await expect(field(name)).toBeFocused();

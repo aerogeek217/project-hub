@@ -177,7 +177,7 @@ export function PullSettings({
     if (!now) return say(failed);
     if (now.access !== "on") return say(setupWords(now.stopped ?? "cancelled"));
     focus("off");
-    say("This is on now. Open a check or an issue to see its pull requests.");
+    say("This is on now. Open a review or an issue to see its pull requests.");
   }
   async function turnOff() {
     if (busy) return;
@@ -222,7 +222,7 @@ export function PullSettings({
       {result?.access === "on" && (
         <p>
           Hub shows the pull requests of <bdi>{result.repo}</bdi>. It asks GitHub when you open a
-          check or an issue, or press Refresh.
+          review or an issue, or press Refresh.
         </p>
       )}
       {notice ? notice.text && <p className="pulls-notice">{notice.text}</p> : null}

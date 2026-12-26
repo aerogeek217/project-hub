@@ -59,7 +59,7 @@ export function allowPrompt(repo: string, title: string, keyed: boolean): Prompt
   return {
     message: `Show pull requests from ${repo}?`,
     detail: paragraphs(
-      `When you open a check or an issue in ${projectNamed(title)}, or press Refresh, Hub will read this repository's pull requests and their checks from GitHub. It never changes anything there.`,
+      `When you open a review or an issue in ${projectNamed(title)}, or press Refresh, Hub will read this repository's pull requests and their checks from GitHub. It never changes anything there.`,
       keyed
         ? `This repository is private, so Hub sends your saved GitHub key for ${accountOf(repo)} each time. ${learns} Hub sends no files or project details.`
         : `${learns} Hub sends no key, file or project details.`,

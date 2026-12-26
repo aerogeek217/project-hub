@@ -143,13 +143,13 @@ export function worktrees(state: string, make = true) {
       if (existsSync(path)) {
         const at = here && (await commitOf(path, "HEAD"));
         if (at) return { path, at };
-        throw new WorktreeError(`A folder is in the place of the check of ${key}.`);
+        throw new WorktreeError(`There's already a folder where the review of ${key} would go.`);
       }
       const at =
         (await commitOf(folder, head(branchOf(key)))) ?? (await commitOf(folder, head(base)));
       if (!at) throw new WorktreeError(`The project's folder has no branch ${base}.`);
       const { ok } = await git(folder, ["worktree", "add", "--detach", "--", path, at]);
-      if (!ok) throw new WorktreeError(`Git can't make a worktree to check ${key}.`);
+      if (!ok) throw new WorktreeError(`Git can't make a worktree to review ${key}.`);
       return { path, at };
     },
     /**

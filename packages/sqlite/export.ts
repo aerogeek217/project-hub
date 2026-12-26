@@ -19,7 +19,7 @@ import { projectSessions } from "../core/workSession";
 import { openCatalog } from "./index";
 import { stage } from "./recovery";
 
-const kindWords = { decide: "Decide", verify: "Verify", review: "Review" } as const;
+const kindWords = { decide: "Decide", verify: "Owner's review", review: "Review" } as const;
 const outcomeWords: Record<Outcome, string> = {
   answered: "answered",
   dismissed: "dismissed",
@@ -43,7 +43,7 @@ const endingWords = {
 function requestLine(r: Request, key: (id: string) => string) {
   const d = r.raise.decide;
   const parts = [
-    `request · ${isSpot(r) ? "Spot check" : isPlan(r) ? "Plan" : kindWords[r.kind]} on ${key(r.on)}${r.for ? ` for ${r.for.kind === "Agent" ? r.for.name : "a coordinator"}` : ""}`,
+    `request · ${isSpot(r) ? "Worth a look" : isPlan(r) ? "Plan" : kindWords[r.kind]} on ${key(r.on)}${r.for ? ` for ${r.for.kind === "Agent" ? r.for.name : "a coordinator"}` : ""}`,
     `raised by ${author(r.by)} at v${r.revision}${r.from ? " on approving a Review" : ""}`,
   ];
   if (d) parts.push(`${isPlan(r) ? "says" : "asks"} ${JSON.stringify(d.question)}`);
@@ -58,13 +58,13 @@ function requestLine(r: Request, key: (id: string) => string) {
   }
   const chosen = d && s.choice !== undefined ? d.options[s.choice] : undefined;
   const more = [
-    ...(s.unchecked ? ["not checked by the owner"] : []),
+    ...(s.unchecked ? ["not reviewed by the owner"] : []),
     ...(s.doneBy ? [`says ${JSON.stringify(s.doneBy)} did the work`] : []),
     ...(chosen ? [`chose ${JSON.stringify(chosen.title)}`] : []),
     ...(s.bug ? [`filed bug ${key(s.bug)}`] : []),
     ...(s.followUps?.length ? [`added follow-ups ${s.followUps.map(key).join(", ")}`] : []),
     ...(s.closes?.length ? [`closed bugs ${s.closes.map(key).join(", ")}`] : []),
-    ...(s.next ? ["passed on to the owner's Verify"] : []),
+    ...(s.next ? ["passed on to the owner's review"] : []),
   ];
   return [...parts, [settled, ...more].join(", ")].join(" · ");
 }
@@ -127,7 +127,9 @@ function requirementLines(p: Project) {
     const parts = [
       record.ref ? `${record.ref} (${hubKey(p, view)})` : hubKey(p, view),
       status === "proposed" && proposal ? `proposed by ${proposal.by}` : statusWords[status],
-      ...(status === "verified" && checked ? [`checked by the owner at v${checked.revision}`] : []),
+      ...(status === "verified" && checked
+        ? [`reviewed by the owner at v${checked.revision}`]
+        : []),
       ...(record.for === "technical" ? ["technical"] : []),
       ...(work.length
         ? [`work ${work.map((id) => keys.get(id) ?? id.slice(0, 8)).join(", ")}`]

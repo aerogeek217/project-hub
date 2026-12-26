@@ -2,7 +2,8 @@ import type { Project } from "../contracts";
 import type { Item, ReviewLevel, ReviewSetting } from "../contracts/work";
 import { sessionLimits } from "../contracts/workSession";
 import { itemKeys } from "./keys";
-import { heard, levelOf, levelsIn, openWork, type Standard } from "./levels";
+import { levelLine } from "./levelPage";
+import { heard, levelNames, levelOf, levelsIn, openWork, type Standard } from "./levels";
 import { listed, openOn } from "./requests";
 import { lastPieceOf } from "./requirements";
 import { agentTasks, takenIn } from "./tiers";
@@ -81,11 +82,14 @@ export function workName(p: Project, picked: readonly string[]) {
   const [first = "", ...rest] = picked;
   return rest.length ? issues(picked.length) : (workspace(p).items.get(first)?.title ?? "1 issue");
 }
-/** How much the owner checks in the work of a session, under its name. */
+/** How much the owner reviews in the work of a session, under its name. */
 export function checksIn({ level, coordinator }: { level: ReviewLevel; coordinator: string }) {
-  if (level === "hands-on") return "You check everything.";
-  if (level === "delegated") return `${coordinator} checks finished work.`;
-  return `${coordinator} looks at finished work first and closes small things. You check the rest.`;
+  if (level === "hands-on") return `${levelLine(level)}.`;
+  const says =
+    level === "delegated"
+      ? "reviews finished work."
+      : "looks at finished work first and closes small things. You review the rest.";
+  return `${levelNames[level]}: ${coordinator} ${says}`;
 }
 /** The goals of a session whose owner wrote none: the names of the work they picked. */
 export function goalsFrom(p: Project, picked: readonly string[]) {
@@ -158,8 +162,8 @@ export function beforeStart(
   return {
     ...(strict.size
       ? {
-          changes: `You check everything in ${some([...strict])} now. Until this session ends, ${who} ${
-            level === "delegated" ? "checks finished work" : "looks at finished work first"
+          changes: `You review everything in ${some([...strict])} now. Until this session ends, ${who} ${
+            level === "delegated" ? "reviews finished work" : "looks at finished work first"
           }, and agents start without a plan.`,
         }
       : {}),
@@ -171,9 +175,9 @@ export function beforeStart(
       `What ${who} did itself${level === "checkpoints" ? "" : " or leaves to you"}`,
       `${level === "checkpoints" ? "All finished work" : "Finished work"}, if Hub hasn't heard from ${who} for 4 hours`,
       "Work with a problem somebody reported, new ideas and new requirements",
-      ...(marked.length ? [`${keysOf(marked)}, marked “I check this myself”`] : []),
+      ...(marked.length ? [`${keysOf(marked)}, marked “Require my review”`] : []),
       ...(last.length ? [`${keysOf(last)}, which may be the last for a requirement`] : []),
-      ...(theirs ? [`${issues(theirs)} already waiting for your check`] : []),
+      ...(theirs ? [`${issues(theirs)} already waiting for your review`] : []),
     ],
   };
 }

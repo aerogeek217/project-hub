@@ -493,7 +493,7 @@ async function expectAnswers(page: Page, title: string, answer: string) {
   await expect(button(strip(issue(page)), answer)).toBeFocused();
 }
 
-test("what waits for a check opens it, wherever it is dropped and whatever its panel is told (H33, B133)", async ({
+test("what waits for a review opens it, wherever it is dropped and whatever its panel is told (H33, B133)", async ({
   page,
 }) => {
   const d = await desk();
@@ -552,7 +552,7 @@ test("a plan or a question on a card opens instead of the move, and a step an ag
   await page.screenshot({ path: "test-results/board-plan-waits.png" });
   // Neither the board nor the panel ends what waits for the owner.
   for (const [title, asks] of [
-    ["Smooth the knob", "Approve and start work"],
+    ["Smooth the knob", "Approve and start"],
     ["Draw the panel", "Answer"],
   ] as const) {
     await row(page, title).dragTo(column(page, "Done"));

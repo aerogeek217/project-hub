@@ -747,7 +747,7 @@ test("what the owner put in Review goes back, unless somebody sent it since (B13
     await moveIssue(writes(d), d.p, id, stage("Review"), prefs, { from });
     d.deliver(id, -1);
     const late = await back();
-    expect(late.text).toBe("SY-1 is waiting for a check, so it stays in Review.");
+    expect(late.text).toBe("SY-1 is waiting for a review, so it stays in Review.");
     expect(late.check).toBeUndefined();
   }
 });
@@ -776,7 +776,7 @@ const done: Record<string, { make: (d: IdeaDesk) => string; asks: string | undef
       d.act({ type: "close", id, request: spot }, -10);
       return id;
     },
-    asks: "You checked this after Coordinator closed it, and that won't count any more. Open it again?",
+    asks: "You reviewed this after Coordinator closed it, and that won't count any more. Open it again?",
   },
   "what the owner approved": {
     make: (d) => {
@@ -794,7 +794,7 @@ const done: Record<string, { make: (d: IdeaDesk) => string; asks: string | undef
       d.check([need], -10);
       return id;
     },
-    asks: "You checked “Stay in tune” with this done, and that won't count any more. Open it again?",
+    asks: "You reviewed “Stay in tune” with this done, and that won't count any more. Open it again?",
   },
   "what an agent finished for itself": {
     make: (d) => {
@@ -834,9 +834,9 @@ test("the question names up to two requirements, and counts more (B133)", () => 
   const id = d.piece("Tune the filter", needs);
   d.change(id, { stage: "Done" }, -20);
   d.check(needs.slice(0, 2), -15);
-  expect(reopenAsks(d.p, id)).toMatch(/^You checked “Stay in tune” and “Run for a day” with/);
+  expect(reopenAsks(d.p, id)).toMatch(/^You reviewed “Stay in tune” and “Run for a day” with/);
   d.check(needs.slice(2), -10);
-  expect(reopenAsks(d.p, id)).toMatch(/^You checked 3 requirements with/);
+  expect(reopenAsks(d.p, id)).toMatch(/^You reviewed 3 requirements with/);
 });
 
 test("a move says so when somebody dropped the issue meanwhile, or kept it for later (B133)", async () => {

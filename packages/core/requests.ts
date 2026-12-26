@@ -557,7 +557,7 @@ export const openedBy = (p: Project, r: Request) =>
 const handedWhy = ({ by: { agent } }: Request) =>
   agent
     ? `${agent} left this to the owner, and they haven't answered yet, so no agent closes it.`
-    : "The owner has taken this over to check, so no agent closes it.";
+    : "The owner has taken this over to review, so no agent closes it.";
 /**
  * Whether an agent left some work to the owner, rather than passing it on where they chose who
  * closes it: from there that one may still close it (B138).
@@ -616,7 +616,7 @@ export function stillTheirs(
  */
 function leftToOwner(p: Project, item: Item, where: Pick<Who, "level" | "closer">) {
   if (item.reviewer?.kind === "Human")
-    return `This names ${item.reviewer.name} to check it, so no agent closes it.`;
+    return `This names ${item.reviewer.name} to review it, so no agent closes it.`;
   const open = unanswered(p, item.id);
   const handed = [...open].reverse().find((r) => handedOver(r, where.closer));
   if (handed) return handedWhy(handed);
@@ -829,7 +829,7 @@ function concernsWhy({ review, tasks }: Reported, lead: boolean) {
     ...(tasks.length ? [`${under} ${said(tasks.flatMap((t) => t.concerns))}`] : []),
   ].join(", and ");
   const back = lead ? " If it has to be fixed first, return it with what to correct." : "";
-  return `${parts.charAt(0).toUpperCase()}${parts.slice(1)}, so the owner checks it.${back}`;
+  return `${parts.charAt(0).toUpperCase()}${parts.slice(1)}, so the owner reviews it.${back}`;
 }
 
 /** What an agent does with work somebody else closes, once it is in review: nothing more, or a return. */
@@ -849,7 +849,7 @@ export const closerWords = {
         : `${free ? "Send" : "It's on hold. Once the hold is lifted, send"} it to review, then go on with something else.`
     }`,
   ask: (closer: string) =>
-    `Only ${closer} or the owner says who checks work here. If this isn't right, return it.`,
+    `Only ${closer} or the owner says who reviews work here. If this isn't right, return it.`,
   settle: (closer: string) =>
     `This waits for ${closer}, so only ${closer} or the owner settles it. Go on with something else, or return it if it isn't right.`,
 };
@@ -890,7 +890,7 @@ function ownWays(p: Project, item: Item, who: Who): string[] {
   const leave = alone ? "leave it to the owner" : "leave it to the owner or another agent";
   const pass = alone ? over : `leave it to another agent, or ${over}`;
   return [
-    "If a helper of yours did it, check it, then close it with the helper's name in doneBy.",
+    "If a helper of yours did it, review it, then close it with the helper's name in doneBy.",
     `If you did it yourself, ${over ? pass : leave}.`,
   ];
 }
@@ -916,7 +916,7 @@ export function agentMayClose(
   who: Who,
   { claimed, helper = false }: { claimed: boolean; helper?: boolean },
 ): { ok: true } | { ok: false; why: string } {
-  if (item.ownerCheck) return { ok: false, why: "The owner wants to check this item themselves." };
+  if (item.ownerCheck) return { ok: false, why: "The owner wants to review this item themselves." };
   // A hold stops new claims, and leaves a live one to finish (B70).
   const free = !item.hold || claimed;
   // Before the reasons that are about this agent, since no other may close it either. "May
@@ -925,13 +925,13 @@ export function agentMayClose(
   if (last.length)
     return {
       ok: false,
-      why: `This may be the last piece of ${listed(last)}, so the owner checks it. ${toOwner(item, free, who)}`,
+      why: `This may be the last piece of ${listed(last)}, so the owner reviews it. ${toOwner(item, free, who)}`,
     };
   // After those two, which hold at every level and so keep their own words (B63).
   if (who.level === "hands-on")
     return {
       ok: false,
-      why: `The owner checks everything here themselves, so no agent closes it. ${toOwner(item, free, who)}`,
+      why: `The owner reviews everything here themselves, so no agent closes it. ${toOwner(item, free, who)}`,
     };
   if (who.closer !== undefined && !closesHere(who)) {
     const asked = openOn(p, item).some((r) => named(r).includes(who.agent));
@@ -1020,7 +1020,7 @@ export function doneByWords(doneBy: string | undefined, agent = "The agent") {
 }
 /** How a close that `agentMayClose` allowed reads to the owner. `doneBy` is as the close has it. */
 export function uncheckedWords(agent: string | undefined, doneBy?: string) {
-  return `Closed by ${agent ?? "an agent"}, not checked by you${doneByWords(doneBy, agent)}`;
+  return `Closed by ${agent ?? "an agent"}, not reviewed by you${doneByWords(doneBy, agent)}`;
 }
 /** Why an agent can't close work while a Review is open on it (B60). */
 export function reviewsOpenWords(names: string[]) {
@@ -1034,7 +1034,7 @@ export function yourReviewWords(id: string) {
 }
 /** The same where the check waits for any coordinator (B63). */
 export function coordinatorWords(id: string) {
-  return `A check that waits for a coordinator is open on this. Close it with close, passing that check's ID as request: ${id}.`;
+  return `A review that waits for a coordinator is open on this. Close it with close, passing that review's ID as request: ${id}.`;
 }
 /**
  * The same for the agent the owner chose to close work, where others were asked to look at it

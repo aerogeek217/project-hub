@@ -407,7 +407,7 @@ test("a review is returned for corrections or accepted in one step (B73)", async
   await press("Start working on this");
   await report(page);
   await d.getByLabel("Note").fill("Soldered and tested");
-  await press("Ready to check");
+  await press("Ready for review");
   await expect(stage).toHaveValue("Review");
 
   // Sent back with a reason: Doing again, nobody holds it, and it says so.
@@ -423,7 +423,7 @@ test("a review is returned for corrections or accepted in one step (B73)", async
   await press("Start working on this");
   await expect(inspector).not.toContainText("Sent back");
   await d.getByLabel("Note").fill("Fixed the left channel");
-  await press("Ready to check");
+  await press("Ready for review");
   await press("Stop working on this");
 
   // Accepted without opening the edit form. What it writes is kept.
@@ -472,15 +472,15 @@ test("a retest is tied to the candidate its prerequisite's review delivered (B74
   await report(page);
   await d.getByLabel("Note").fill("Ready for the retest");
   await d.getByLabel("Version (optional)").fill("9d2f04a");
-  await press("Ready to check");
+  await press("Ready for review");
   await fold(page, "Version");
-  await expect(inspector).toContainText("Version to check: 9d2f04a");
+  await expect(inspector).toContainText("Version to review: 9d2f04a");
   await press("Stop working on this");
 
   // The retest names another candidate: flagged, and it cannot start.
   await ticket("Retest the pads").click();
   await expect(inspector).toContainText(
-    "PS-1 Shared core has changed since this check was set up. Check again with the new version.",
+    "PS-1 Shared core has changed since this was set up. Review it again with the new version.",
   );
   await expect(says(inspector)).toHaveText(
     "This starts when PS-1 is done, and you have nothing to do.",
@@ -491,10 +491,10 @@ test("a retest is tied to the candidate its prerequisite's review delivered (B74
   await edit(page);
   await expect(issue(page).locator(".work-form summary")).toHaveText("More (waits for 1 issue)");
   await moreFields(page);
-  await d.getByLabel("Version to check of Shared core").fill("9d2f04a");
+  await d.getByLabel("Version to review of Shared core").fill("9d2f04a");
   await press("Save");
   await unfold(page);
-  await expect(inspector).not.toContainText("Check again");
+  await expect(inspector).not.toContainText("Review it again");
   await expect(says(inspector)).not.toContainText("This starts when");
   await press("Start working on this");
   await expect(status(page)).toHaveValue("Doing");
@@ -518,7 +518,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await d.getByLabel("Given to (name)").fill("Sam");
   await d.getByLabel("Worked on by (person or agent)").selectOption("Agent");
   await d.getByLabel("Worked on by (name)").fill("Builder");
-  await d.getByLabel("Checked by (name)").fill("Alex");
+  await d.getByLabel("Reviewer (name)").fill("Alex");
   await d.getByLabel("Due date").fill("2027-02-03");
   await press("Save");
   await unfold(page);
@@ -565,7 +565,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await d.getByLabel("Search docs").fill("depth");
   await d.getByText("Test plan", { exact: true }).first().click();
   await expect(d.locator(".inspector")).toContainText("Measure depth");
-  await d.getByText("Earlier versions").click();
+  await d.getByText("Version history").click();
   await expect(d.locator(".inspector")).toContainText("Measure clearance");
 });
 
@@ -623,7 +623,7 @@ test("dependency controls and inert attachments in a narrow window", async ({ pa
   await expect(d.getByText("Needs a second pass")).toBeVisible();
   await report(page);
   await d.getByLabel("Note").fill("All clear");
-  await press("Ready to check");
+  await press("Ready for review");
   await d.getByLabel("Attach a text file, up to 32 KB").setInputFiles({
     name: "evidence.txt",
     mimeType: "text/plain",
@@ -2998,8 +2998,8 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
     /Allow.*Run this file check once\?.*1 min/s,
     /Decide.*Desk.*Desk/s,
     /Handoff.*Wire switch.*Lamp/s,
-    /Check.*Filter sweep.*Synth/s,
-    /Check.*Bulb socket.*Desk/s,
+    /Review.*Filter sweep.*Synth/s,
+    /Review.*Bulb socket.*Desk/s,
   ]);
   // A row opens beside the list and keeps the focus.
   await openRow(page, "Move this folder to Archive");
@@ -3572,7 +3572,7 @@ test("the Inbox shows what needs you, and Agents who works on what and who is st
   await expect(inboxKind(page).locator("option")).toHaveText([
     "Every kind",
     "Decide",
-    "Check",
+    "Review",
     "New",
     "Allow",
     "Handoff",
@@ -3582,7 +3582,7 @@ test("the Inbox shows what needs you, and Agents who works on what and who is st
     /Decide.*Lamp.*Lamp/s,
     /Handoff.*Order bulbs.*Lamp.*30 min/s,
     /New.*Ladder variant.*Synth.*30 min/s,
-    /Check.*Filter sweep.*Synth.*10 min/s,
+    /Review.*Filter sweep.*Synth.*10 min/s,
   ]);
   await page.screenshot({ path: "test-results/now.png", fullPage: true });
   await expect(title(page)).toHaveText("Move this folder to Archive?");
@@ -3597,7 +3597,7 @@ test("the Inbox shows what needs you, and Agents who works on what and who is st
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await expect(row(page, "Filter sweep")).toBeFocused();
-  await inboxKind(page).selectOption("Check");
+  await inboxKind(page).selectOption("Review");
   await expect(rows(page)).toHaveCount(1);
   await expect(waits(page)).toHaveText("1 of 5 waiting for you");
   await inboxKind(page).selectOption("Every kind");
@@ -4119,7 +4119,7 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
   await expect(rows(page).filter({ visible: true })).toHaveCount(2);
   await expect(row(page, "Pick knobs")).toBeHidden();
   await expect((await worthALook(page)).getByRole("button")).toHaveText([
-    /Check.*Pick knobs.*Synth/s,
+    /Review.*Pick knobs.*Synth/s,
   ]);
   await goTo(page, "Agents");
   await openAgent(page, "Builder");

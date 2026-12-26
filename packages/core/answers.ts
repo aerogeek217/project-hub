@@ -824,7 +824,7 @@ function saidWords(e: Entry, p: Project | undefined, r: Request | undefined, key
   if (a.type === "verify") {
     const one = answeredOn(p, a, e.given === "passed").length < 2;
     const met = { passed: one ? "it's" : "they're", failed: one ? "it isn't" : "they aren't" };
-    return `You checked ${key}, and ${met[e.given === "passed" ? "passed" : "failed"]} met.`;
+    return `You reviewed ${key}, and ${met[e.given === "passed" ? "passed" : "failed"]} met.`;
   }
   if (a.type === "return") return `You sent ${key} back.`;
   return r && isSpot(r) ? `You said ${key} looks good.` : `You approved ${key}.`;
@@ -1083,7 +1083,7 @@ export function answerAbout(e: Entry, p: Project | undefined): { key?: string; s
 }
 
 /** What leads from a check or a plan that has ended to the one that waits now. */
-export const nextLabel = (r: Request) => (isPlan(r) ? "Open the new plan" : "Open the new check");
+export const nextLabel = (r: Request) => (isPlan(r) ? "Open the new plan" : "Open the new review");
 /** Why an answer had nothing left to answer, and where to go from there. */
 function endedWords(e: Entry, p: Project, r: Request): Words {
   const { text, next: newer } = wentWords(p, r, true);

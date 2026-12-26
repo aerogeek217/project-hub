@@ -1078,7 +1078,7 @@ test("a check passed on by a reviewer names the worker and what it delivered (B6
     concerns: [],
     reviewed: { by: "Checker", note: "Fine by me" },
   });
-  expect(said([b.p]).at(-1)).toEqual(["verify", "Wire jack", "Check “Wire jack”", "Checker"]);
+  expect(said([b.p]).at(-1)).toEqual(["verify", "Wire jack", "Review “Wire jack”", "Checker"]);
 });
 
 test("work an agent closed before the owner checked it shows for a week, subtasks included (B60)", () => {

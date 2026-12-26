@@ -50,7 +50,7 @@ const groupWords = ({ Done }: Names): Record<BoardGroup, string> => ({
   lapsed: "Stopped reporting",
   working: "Being worked on",
   waiting: "Not started",
-  free: "Nobody has it",
+  free: "Not being worked on",
   review: "In review",
   done: Done,
 });
@@ -59,7 +59,7 @@ const byNow = ({ Done }: Names): Record<BoardGroup, string> => ({
   lapsed: "Has stopped reporting by now",
   working: "Being worked on now",
   waiting: "Given to somebody else now",
-  free: "Nobody has it now",
+  free: "Not being worked on now",
   review: "In review now",
   done: `${Done} now`,
 });
@@ -225,9 +225,9 @@ export function OpenSession({
             <small> It was {time(session.original.end)} at first.</small>
           )}
         </Fact>
-        <Fact name="Time worked, all together">{span(board.effort)}</Fact>
+        <Fact name="Total time worked">{span(board.effort)}</Fact>
         {checkpoint && <Fact name="Next report">{about(checkpoint)}</Fact>}
-        {reassess && <Fact name="Look at the plan again">{about(reassess)}</Fact>}
+        {reassess && <Fact name="Plan review">{about(reassess)}</Fact>}
         {session.coordinator && <Fact name="Coordinator">{session.coordinator.name}</Fact>}
         {session.package && session.coordinator && (
           <LeftTo

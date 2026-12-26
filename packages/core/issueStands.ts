@@ -138,7 +138,7 @@ export function heldRow(p: Project, item: Item): InboxRow | undefined {
   const about = { id, project: p, item, title, requester, since: request?.at ?? null, line: "" };
   const check = request && { requests: [request], requirements: [], closes: [] };
   return {
-    ...{ id, title, word: "Check", stops: false, who: requester, look: true },
+    ...{ id, title, word: "Review", stops: false, who: requester, look: true },
     since: request ? Date.parse(request.at) : null,
     ...{ projectId: p.id, project: p.title, itemId: item.id },
     opens: agents
@@ -255,9 +255,9 @@ function wakes(p: Project, item: Item, now: StandsNow): Stands | undefined {
 }
 const askerOf = (name: string | undefined) => (name ? agentName(name) : "An agent");
 const finished = (by: string | undefined) =>
-  told(`${by ? `${by} finished this` : "This is finished"}, and you have to check it.`, by);
+  told(`${by ? `${by} finished this` : "This is finished"}, and you have to review it.`, by);
 const everything = ({ kind }: Item) =>
-  told(`Everything in this ${kind.toLowerCase()} is done, and you have to check it.`);
+  told(`Everything in this ${kind.toLowerCase()} is done, and you have to review it.`);
 
 /** Finished work that an agent is to check, unless nobody comes for it or it is the owner's by now. */
 function withAgents(
@@ -285,7 +285,7 @@ function withAgents(
     return {
       ...{ tone: "stuck", turn: "Stuck" },
       says: told(
-        `${next.name} hasn't checked this for over a day, but you can do it instead.`,
+        `${next.name} hasn't reviewed this for over a day, but you can do it instead.`,
         next.name,
       ),
     };
@@ -296,14 +296,14 @@ function withAgents(
     return {
       ...{ tone: "stuck", turn: "Stuck" },
       says: told(
-        `${by ? `${by} finished this` : "This is finished"}, but no agent has come to check it, so you can do it.`,
+        `${by ? `${by} finished this` : "This is finished"}, but no agent has come to review it, so you can do it.`,
         by,
       ),
     };
   const name = next?.name ?? (row.reviewer ? agentName(row.reviewer) : undefined);
   if (!name)
     return {
-      ...agent("agents", told(`An agent checks ${what}, ${nothing}`, by)),
+      ...agent("agents", told(`An agent reviews ${what}, ${nothing}`, by)),
       act: "checkSelf",
     };
   // Nobody was chosen to close it, and the agent it names only looks first.
@@ -313,7 +313,7 @@ function withAgents(
   const starts = (who: string) => `${who.charAt(0).toUpperCase()}${who.slice(1)}`;
   const at = name === "a coordinator" ? starts(name) : name;
   return {
-    ...agent(name, told(`${at} checks ${what}, ${nothing}`, at, by)),
+    ...agent(name, told(`${at} reviews ${what}, ${nothing}`, at, by)),
     ...(after === null
       ? { more: told("After that it comes to you.") }
       : after
@@ -411,7 +411,7 @@ function held(p: Project, item: Item): Stands {
       ? `${done}, but it's on hold until a question about it is answered.`
       : "This is on hold until a question about it is answered."
     : done
-      ? `${done}, but it's on hold, so nobody checks it until you take it off hold.`
+      ? `${done}, but it's on hold, so nobody reviews it until you take it off hold.`
       : "This is on hold, so nobody works on it until you take it off hold.";
   return {
     ...idle(told(says, named), "On hold"),
@@ -622,7 +622,7 @@ export function issueStands(p: Project, item: Item, now: StandsNow, row?: InboxR
     return {
       ...{ tone: "agent", turn: "Waiting", act: "checkSelf" },
       says: told(
-        `${by && by !== "you" ? `${by} finished this` : "This is finished"}, and an agent has to check it.`,
+        `${by && by !== "you" ? `${by} finished this` : "This is finished"}, and an agent has to review it.`,
         by === "you" ? undefined : by,
       ),
     };

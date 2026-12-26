@@ -12,7 +12,7 @@ const on = (month: number, day: number) =>
   (new Date(2026, month - 1, day, 12).getTime() - at.getTime()) / 60_000;
 const notes = (page: Page) =>
   view(page).getByRole("region", { name: "Release notes", exact: true });
-const day = (page: Page) => notes(page).getByLabel("What you've checked since", { exact: true });
+const day = (page: Page) => notes(page).getByLabel("Reviewed since", { exact: true });
 const text = (page: Page) => notes(page).getByRole("textbox", { name: "Draft", exact: true });
 const technical = (page: Page) => notes(page).getByRole("checkbox");
 /** What the page says of the range, and what came of Copy. */
@@ -118,12 +118,12 @@ test("the owner drafts, edits and copies the notes (B68)", async ({ page, contex
   await expect(day(page)).toHaveAccessibleDescription(
     "For notes since your last release, choose the day you released it.",
   );
-  const two = "This draft was made from 2 requirements you've checked since November 22, 2026.";
+  const two = "This draft was made from 2 requirements you've reviewed since November 22, 2026.";
   await expect(range(page)).toHaveText(two);
   await expect(text(page)).toHaveValue(draft);
   await expect(text(page)).toHaveAccessibleDescription(two);
   await expect(notes(page)).toContainText(
-    "Everything for SY-R4 is built, but you haven't checked it as it is now, so it's left out.",
+    "Everything for SY-R4 is built, but you haven't reviewed it as it is now, so it's left out.",
   );
   await shot(page, "draft");
 
@@ -138,7 +138,7 @@ test("the owner drafts, edits and copies the notes (B68)", async ({ page, contex
   await expect(text(page)).toHaveValue(draft);
   await day(page).fill("2026-12-04");
   await expect(range(page)).toHaveText(
-    "This draft was made from 1 requirement you've checked since December 4, 2026.",
+    "This draft was made from 1 requirement you've reviewed since December 4, 2026.",
   );
   await expect(text(page)).toHaveValue("## Power\n\n- Charge over USB-C");
 
@@ -195,7 +195,7 @@ test("what the owner typed is still there after another page, and a new day does
   const kept = "Your text is still from an earlier draft.";
   await day(page).fill("2026-12-04");
   await expect(range(page)).toHaveText(
-    `A new draft would have 1 requirement you've checked since December 4, 2026. ${kept}`,
+    `A new draft would have 1 requirement you've reviewed since December 4, 2026. ${kept}`,
   );
   await expect(text(page)).toHaveValue(mine);
   // It stays from that earlier one while they go on typing.
@@ -207,7 +207,7 @@ test("what the owner typed is still there after another page, and a new day does
   await day(page).fill("2026-12-20");
   await expect(range(page)).toContainText(kept);
   await expect(text(page)).toHaveValue(mine);
-  await expect(button(page, "Replace my text with a new draft")).toHaveCount(0);
+  await expect(button(page, "Replace draft")).toHaveCount(0);
   // The project changes while they are elsewhere in it.
   await day(page).fill("2026-12-01");
   await overview(page);
@@ -219,7 +219,7 @@ test("what the owner typed is still there after another page, and a new day does
     "SY-R2 doesn't count as met any more, so a new draft would leave it out. Your text may still have it.",
   );
 
-  await button(page, "Replace my text with a new draft").click();
+  await button(page, "Replace draft").click();
   // The text is theirs no more, so it says what became of this one.
   await expect(notes(page)).toContainText(
     "SY-R2 is left out, because it doesn't count as met any more.",
@@ -255,7 +255,7 @@ test("a change from elsewhere shows while the notes are open, and typing goes on
   await text(page).evaluate((box) => (box as HTMLTextAreaElement).setSelectionRange(3, 3));
   await meanwhile(page, () => d.set(charge, "dropped"));
   await expect(range(page)).toHaveText(
-    "A new draft would have 2 requirements you've checked since November 22, 2026. Your text is still from an earlier draft.",
+    "A new draft would have 2 requirements you've reviewed since November 22, 2026. Your text is still from an earlier draft.",
   );
   await expect(text(page)).toBeFocused();
   expect(await cursor(page)).toBe(3);
@@ -281,8 +281,8 @@ test("an answer saved while the notes are open changes the draft, never what was
   const map = await openPart(page, "Requirements");
   await map.locator(".req-chip", { hasText: "SY-R4" }).click();
   const panel = map.getByRole("region", { name: /^SY-R4 / });
-  await panel.getByRole("button", { name: "I've checked it", exact: true }).click();
-  await panel.getByRole("button", { name: "Approve and mark as met", exact: true }).click();
+  await panel.getByRole("button", { name: "Mark as met…", exact: true }).click();
+  await panel.getByRole("button", { name: "Mark as met", exact: true }).click();
   const bar = page.getByRole("complementary", { name: "Your answers" });
   await expect(bar).toContainText("Hub saves this in 5 seconds.");
   await openNotes(page);
@@ -291,11 +291,11 @@ test("an answer saved while the notes are open changes the draft, never what was
   await text(page).fill(mine);
   await page.clock.runFor(8000);
   await expect(range(page)).toHaveText(
-    "A new draft would have 3 requirements you've checked since November 22, 2026. Your text is still from an earlier draft.",
+    "A new draft would have 3 requirements you've reviewed since November 22, 2026. Your text is still from an earlier draft.",
   );
   await expect(text(page)).toHaveValue(mine);
   await expect(text(page)).toBeFocused();
-  await button(page, "Replace my text with a new draft").click();
+  await button(page, "Replace draft").click();
   await expect(text(page)).toHaveValue(`${draft}\n\n## Other\n\n- Glow in the dark`);
 });
 
@@ -308,13 +308,13 @@ test("an empty range offers the last day, and half a date changes nothing (B68)"
   await open(page, d);
   await day(page).fill("2026-12-10");
   await expect(range(page)).toHaveText(
-    "You haven't checked any requirements since December 10, 2026. The last check that still counts was on December 5, 2026.",
+    "You haven't reviewed any requirements since December 10, 2026. The last review that still counts was on December 5, 2026.",
   );
   await expect(text(page)).toHaveCount(0);
   await expect(button(page, "Copy")).toHaveCount(0);
   await expect(technical(page)).toHaveCount(0);
   await shot(page, "empty");
-  await button(page, "Start from that day").click();
+  await button(page, "Use this date").click();
   await expect(day(page)).toHaveValue("2026-12-05");
   await expect(text(page)).toHaveValue("## Power\n\n- Charge over USB-C");
   await expect(text(page)).toBeFocused();
@@ -338,7 +338,7 @@ test("an empty range offers the last day, and half a date changes nothing (B68)"
   // One still to come has nothing in it.
   await day(page).fill("2027-01-05");
   await expect(range(page)).toContainText(
-    "You haven't checked any requirements since January 5, 2027.",
+    "You haven't reviewed any requirements since January 5, 2027.",
   );
 });
 
@@ -350,7 +350,7 @@ test.describe("west of Greenwich", () => {
     await open(page, d);
     await day(page).fill("2026-12-01");
     await expect(range(page)).toHaveText(
-      "This draft was made from 2 requirements you've checked since December 1, 2026.",
+      "This draft was made from 2 requirements you've reviewed since December 1, 2026.",
     );
   });
 });
@@ -371,7 +371,7 @@ test("the page says why a range has no draft (B68)", async ({ page }) => {
   await open(page, d);
   await day(page).fill("2026-12-06");
   await expect(range(page)).toHaveText(
-    "The only requirement you've checked and found met since December 6, 2026 is technical. Tick the box above for a draft of it.",
+    "The only requirement you've reviewed and found met since December 6, 2026 is technical. Tick the box above for a draft of it.",
   );
   await expect(text(page)).toHaveCount(0);
   await expect(notes(page).getByRole("button")).toHaveCount(0);
@@ -396,7 +396,7 @@ test("the page says why a range has no draft (B68)", async ({ page }) => {
   await openNotes(page);
   await day(page).fill("2026-12-04");
   await expect(range(page)).toHaveText(
-    "Nothing you've checked since December 4, 2026 counts as met now. The last check that still counts was on December 3, 2026.",
+    "Nothing you've reviewed since December 4, 2026 counts as met now. The last review that still counts was on December 3, 2026.",
   );
   await expect(notes(page)).toContainText(
     "SY-R2 and SY-R3 are left out, because they don't count as met any more.",
@@ -446,14 +446,14 @@ test("release notes work by keyboard at 360 pixels (B68)", async ({ page }) => {
   await shot(page, "narrow");
   await fits(page, 360);
   // The button is gone once it has done its work, and the text has the focus.
-  await button(page, "Replace my text with a new draft").focus();
+  await button(page, "Replace draft").focus();
   await page.keyboard.down("Enter");
   await expect(text(page)).toBeFocused();
   // Held a little long, it doesn't type in the text.
   await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
   await expect(text(page)).toHaveValue(/^## Sound\n\n- Stay in tune for an hour\n\n/);
-  await expect(button(page, "Replace my text with a new draft")).toHaveCount(0);
+  await expect(button(page, "Replace draft")).toHaveCount(0);
 
   // What to do when copying fails.
   await page.evaluate(() => {

@@ -239,7 +239,7 @@ function run(seed: number) {
     } catch (e) {
       expect(b.state.p, where).toBe(before);
       const why = (e as { why?: string }).why ?? "";
-      if (/so there is nothing left to check\.$/.test(why)) seen.late++;
+      if (/so there is nothing left to review\.$/.test(why)) seen.late++;
       continue;
     }
     const entry = b.state.p.history.at(-1)?.work;

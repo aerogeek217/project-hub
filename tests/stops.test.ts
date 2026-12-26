@@ -161,7 +161,7 @@ test("it says what each open issue waits for, in a few words, and the rest in a 
   at(45);
   const [stop] = d.stops();
   expect(stop?.waits).toEqual([
-    { for: "a check by Lead", issues: ["DE-4"] },
+    { for: "a review by Lead", issues: ["DE-4"] },
     { for: "a hold to end: “The motor hasn't come yet”", issues: ["DE-5"] },
     { for: "somebody to take it", issues: ["DE-6"] },
     { for: "Fixer to start on it", issues: ["DE-7"] },
@@ -197,7 +197,7 @@ test("when all that is left waits for the owner it is still a stop, and says so 
     {
       waits: [
         { for: "the owner's answer", issues: ["DE-2"] },
-        { for: "the owner's check", issues: ["DE-3"] },
+        { for: "the owner's review", issues: ["DE-3"] },
       ],
       says: "Nobody has worked on this epic for 30 minutes or more, and 2 issues are still open. All of it waits for the owner, who has it in the Inbox. Go on elsewhere until they answer.",
     },
@@ -217,7 +217,7 @@ test("when all that is left waits for the owner it is still a stop, and says so 
   at(60);
   expect(d.names()).not.toContain(was);
   expect(d.stops()).toMatchObject([
-    { waits: [{ for: "somebody to go on with it" }, { for: "the owner's check" }] },
+    { waits: [{ for: "somebody to go on with it" }, { for: "the owner's review" }] },
   ]);
 });
 

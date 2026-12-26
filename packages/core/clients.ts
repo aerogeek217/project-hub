@@ -279,7 +279,7 @@ class Unresolved extends Error {
  */
 export const refusalWords = {
   forbidden:
-    "Only the owner can do that. Agents never answer questions, check work or settle their own requests, and a Review is settled only by the agent it names.",
+    "Only the owner can do that. Agents never answer questions, review work for the owner or settle their own requests, and a Review is settled only by the agent it names.",
   limited: "There are too many open requests here. Wait for the owner to answer some first.",
   claimed: "Somebody else has this. Leave it to them.",
   paused: "The owner has paused agents. You can still read. Wait, and send this again later.",
@@ -319,15 +319,15 @@ export const refusalWords = {
   imagesElsewhere: "Only review and decide take images.",
   imagesInWork: "Name images with the review or decide tool, which checks them.",
   requirementList:
-    "Give requirements as a list of up to 8, each by its key, such as PS-R3, or the owner's own ID for it.",
+    "Give requirements as a list of up to 8, each by its key, such as PS-R3, or by its external ID.",
   criteria:
-    "Give criteria as a list, each with requirement, by key or own ID, criterion, its number, met, which is yes, no or untested, and evidence if you have it.",
+    "Give criteria as a list, each with requirement, by key or external ID, criterion, its number, met, which is yes, no or untested, and evidence if you have it.",
   ownerAnswers:
     "Only the owner answers this question, so it stays open. What you wrote is there as a reply, for them to read.",
   noTalk:
     "Hub couldn't read what is written on this issue, so none of it is here. The rest of this reply is right. Look later with discussions and item, and tell the owner if it stays like this.",
   criteriaNowhere:
-    "This review closed the work without a check, so nobody reads what it says of criteria and Hub kept none of it. Say it in the review of the work above it.",
+    "This closed the work at once, without a review, so nobody reads what it says of criteria and Hub kept none of it. Say it in the review of the work above it.",
   proposal:
     "Give propose a why, and a title for a new requirement or, with of, what you would change: title, statement, criteria, for or capability. Each of the criteria has text, or only its number n if it stays.",
   triage:

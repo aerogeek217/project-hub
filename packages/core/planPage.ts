@@ -204,11 +204,11 @@ export function planPane(p: Project, r: Request, standard: Standard): PlanPane |
     starts: asks && !later && !stillBars(p, r).length,
     // Where they check less now nobody waits for them, so nothing may say so.
     next: asks
-      ? `If you approve, ${canStart(p, r, r.by.agent ?? "an agent", standard)}${seen ? " You check the result before it's done." : ""}`
-      : "You check less here now, so an agent may start without your answer.",
+      ? `If you approve, ${canStart(p, r, r.by.agent ?? "an agent", standard)}${seen ? " You review the result before it's done." : ""}`
+      : "You review less here now, so an agent may start without your answer.",
     afterNo: asks
       ? `No agent starts on ${work} until you've approved a new plan.`
-      : "You check less here now, so an agent may start all the same.",
+      : "You review less here now, so an agent may start all the same.",
   };
 }
 /** What the owner should know of earlier plans for the same work, to read this one by. */

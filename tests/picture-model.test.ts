@@ -125,7 +125,7 @@ test("an epic in another one has a card of its own, and an issue counts in the n
   expect(inside(d, "Sound").sort()).toEqual(["Measure it", "Move the mixer"]);
 });
 
-test("an epic that serves one requirement is one card, met only by the owner's check (ADR 0066)", () => {
+test("an epic that serves one requirement is one card, met only by the owner's review (ADR 0066)", () => {
   const d = new IdeaDesk(now);
   const sound = epic(d, "Sound", { lane: "Now" });
   const tune = d.need("Stay in tune", { ...met(["Cold", "Warm", "On mains"]), capability: sound });

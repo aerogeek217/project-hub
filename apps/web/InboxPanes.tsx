@@ -952,7 +952,7 @@ export function ProposalOpen({
             checked={same === proposal.revision}
             onChange={(e) => setSame(e.target.checked ? proposal.revision : undefined)}
           />
-          Only the wording changed, so my check still counts
+          Only the wording changed, so my review still counts
         </label>
       )}
       <More>

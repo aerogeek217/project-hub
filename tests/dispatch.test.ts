@@ -410,7 +410,7 @@ test("Agents has one row per agent, from work events and sessions (B35, B131)", 
     expect(rev?.agent && titles(comesNext(rev.agent))).toEqual([]);
     expect(reports(sent, "Reviewer")).toEqual([
       "You asked for changes: “add a test”",
-      "Sent it to you to check: “Done”",
+      "Sent it to you for review: “Done”",
       "Started on it",
       "You gave it to Reviewer",
     ]);

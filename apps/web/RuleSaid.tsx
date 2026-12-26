@@ -40,7 +40,7 @@ export function RuleShownText({ text }: { text: RuleText }) {
             aria-pressed={plain}
             onClick={() => setPlain(!plain)}
           >
-            Show as plain text
+            Show plain text
           </button>
         </p>
       )}

@@ -61,7 +61,7 @@ test("each change says of each issue why it doesn't fit it (B152)", () => {
   expect(why({ to: "status", id: "Done" })).toEqual([
     undefined,
     "is with Builder",
-    "waits for your check",
+    "waits for your review",
     "waits for your answer",
     undefined,
     // It is so already, and there is nothing to save.
@@ -79,7 +79,7 @@ test("each change says of each issue why it doesn't fit it (B152)", () => {
   expect(why({ to: "park" })).toEqual([
     undefined,
     "is with Builder",
-    "waits for your check",
+    "waits for your review",
     "waits for your answer",
     "has been started already",
     "is done",
@@ -87,14 +87,16 @@ test("each change says of each issue why it doesn't fit it (B152)", () => {
   ]);
   expect(why({ to: "drop" })[4]).toBe("has been started already");
   expect(why({ to: "hold", reason: "Parts" }).slice(0, 3)).toEqual([
-    ...[undefined, undefined, "waits for your check"],
+    ...[undefined, undefined, "waits for your review"],
   ]);
   // How many it fits, and the others by name with the reason.
   const { fits, left } = fitsOf(d.p, all, { to: "drop" }, { now: now.getTime() });
   expect(fits).toEqual([knob, loose]);
-  expect(leftWords(d.p, left.slice(0, 2))).toBe("SY-4 is with Builder, SY-5 waits for your check.");
+  expect(leftWords(d.p, left.slice(0, 2))).toBe(
+    "SY-4 is with Builder, SY-5 waits for your review.",
+  );
   expect(leftWords(d.p, left)).toBe(
-    "SY-4 is with Builder, SY-5 waits for your check, SY-6 waits for your answer, and 2 more weren't changed.",
+    "SY-4 is with Builder, SY-5 waits for your review, SY-6 waits for your answer, and 2 more weren't changed.",
   );
   const same = [knob, held, started].map((id) => ({ id, why: "is with Builder" }));
   expect(leftWords(d.p, same)).toBe("SY-3, SY-4 and SY-7 are with Builder.");
@@ -212,14 +214,14 @@ test("an epic is closed once the owner says where its open issues go (B152)", as
   expect(first).toMatchObject({
     first: [
       { id: held, why: "is with Builder" },
-      { id: sent, why: "waits for your check" },
+      { id: sent, why: "waits for your review" },
       { id: asked, why: "waits for your answer" },
     ],
     unplanned: 1,
   });
   expect(await close({ to: "none" })).toMatchObject({
     ok: false,
-    text: "SY-4 is with Builder, SY-5 waits for your check and SY-6 waits for your answer, so “Play a tune” stays open.",
+    text: "SY-4 is with Builder, SY-5 waits for your review and SY-6 waits for your answer, so “Play a tune” stays open.",
   });
   d.act({ type: "release", id: held }, 1);
   for (const id of [sent, asked]) d.change(id, { parent: box }, 1);

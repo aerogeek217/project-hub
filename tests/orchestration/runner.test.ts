@@ -336,7 +336,7 @@ test("finishing comes before starting, and Hub's order is kept (rule 5)", () => 
   expect(why["PS-10"]).toBe("it is assigned to someone else");
   expect(why["PS-4"]).toContain("a grant of its own");
   expect(why["PS-6"]).toBe("it is on hold");
-  expect(why["PS-11"]).toBe("another agent was asked to check it first");
+  expect(why["PS-11"]).toBe("another agent was asked to review it first");
   expect(why["ZZ-1"]).toContain("isn't in your settings");
 });
 

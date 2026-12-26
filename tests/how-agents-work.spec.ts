@@ -61,55 +61,55 @@ test("the messages are Hub's own until the owner writes one, and then follow it 
   await open(page, d);
   await howAgentsWork(page, running);
   await expect(title(page)).toHaveText("Running work with agents");
-  await expect(message(page, "a checker")).toContainText("Check what other agents finished");
+  await expect(message(page, "a reviewer")).toContainText("Review what other agents finished");
   await expect(message(page, "a coordinator")).toContainText(
-    "Have a separate checker look at finished work before you do.",
+    "Have a separate reviewer look at finished work before you do.",
   );
-  await expect(from(page)).toHaveText(Array(3).fill("This is Hub's own text. Write your own"));
+  await expect(from(page)).toHaveText(Array(3).fill("This is Hub's default text. Customize"));
   await expect(pane(page)).toContainText(
     "anything about security or your data come to you at every level.",
   );
   await shot(page, "running");
 
   // Their own begins with Hub's, and nothing is saved until they do.
-  await press(page, "Write your own for a checker");
+  await press(page, "Customize what you tell a reviewer");
   await expect(pane(page).getByLabel("Title")).toBeFocused();
-  await expect(pane(page).getByLabel("Title")).toHaveValue("What I tell a checker");
+  await expect(pane(page).getByLabel("Title")).toHaveValue("What I tell a reviewer");
   await expect(pane(page).getByLabel("Use this as the message for")).toHaveValue("checker");
-  await expect(row(page, /^What I tell a checker/)).toContainText("Not saved yet");
+  await expect(row(page, /^What I tell a reviewer/)).toContainText("Not saved yet");
   expect(d.ruleEntries).toEqual([]);
   await pane(page).getByLabel("Text", { exact: true }).fill("Look at every knot. Then tell me.");
   await shot(page, "own-message");
   await press(page, "Save");
-  await expect(said(page)).toContainText("This is your message for a checker now.");
+  await expect(said(page)).toContainText("This is your message for a reviewer now.");
   await expect(title(page)).toBeFocused();
   await row(page, running).click();
-  await expect(message(page, "a checker")).toHaveText("Look at every knot. Then tell me.");
-  await expect(from(page).last()).toContainText("This is your document What I tell a checker.");
+  await expect(message(page, "a reviewer")).toHaveText("Look at every knot. Then tell me.");
+  await expect(from(page).last()).toContainText("This is your document What I tell a reviewer.");
 
   // Another window changes the document, and so the message on the open page.
   const about = d.ruleEntries.flatMap((one) => (one.type === "version" ? [one.about] : []))[0];
   if (about?.kind !== "document") throw Error("no document");
-  const pressed = pane(page).getByRole("button", { name: "Copy what to tell a checker" });
+  const pressed = pane(page).getByRole("button", { name: "Copy what to tell a reviewer" });
   await pressed.click();
   await expect(pane(page).getByText("Copied")).toBeVisible();
-  const text = { ...knots, title: "What I tell a checker", body: "Pull on every knot." };
+  const text = { ...knots, title: "What I tell a reviewer", body: "Pull on every knot." };
   d.saves({ about, text });
   await hears(page);
-  await expect(message(page, "a checker")).toHaveText("Pull on every knot.");
+  await expect(message(page, "a reviewer")).toHaveText("Pull on every knot.");
   await expect(pressed).toBeFocused();
   await expect(pane(page).getByText("Copied")).toHaveCount(0);
 
   // Put away it isn't used, which the page says.
-  await from(page).last().getByRole("button", { name: "What I tell a checker" }).click();
-  await expect(title(page)).toHaveText("What I tell a checker");
+  await from(page).last().getByRole("button", { name: "What I tell a reviewer" }).click();
+  await expect(title(page)).toHaveText("What I tell a reviewer");
   await press(page, "Put away");
-  await expect(said(page)).toContainText("What you tell a checker is Hub's own text until");
-  await expect(pane(page)).toContainText("It's still marked as your message for a checker.");
+  await expect(said(page)).toContainText("What you tell a reviewer is Hub's default text until");
+  await expect(pane(page)).toContainText("It's still marked as your message for a reviewer.");
   await row(page, running).click();
-  await expect(message(page, "a checker")).toContainText("Check what other agents finished");
+  await expect(message(page, "a reviewer")).toContainText("Review what other agents finished");
   await expect(from(page).last()).toHaveText(
-    "You put What I tell a checker away, so this is Hub's own text.",
+    "You put What I tell a reviewer away, so this is Hub's default text.",
   );
 });
 
@@ -127,7 +127,7 @@ test("the owner marks a document as a message, and one takes the place of anothe
   await expect(choice).toHaveValue("");
   await expect(choice.getByRole("option")).toHaveText([
     "Nobody",
-    ...["coordinator", "worker", "checker"].map((role) => `A ${role} (now Hub's own text)`),
+    ...["coordinator", "worker", "reviewer"].map((role) => `A ${role} (now Hub's default text)`),
   ]);
   await choice.selectOption("worker");
   await expect(said(page)).toContainText("This is your message for a worker now.");
@@ -224,7 +224,7 @@ test("a version of an agent that comes while the owner writes one isn't lost (B1
     "aria-disabled",
     "true",
   );
-  await press(page, "Put mine after it");
+  await press(page, "Keep my version");
   await press(page, "Save version");
   await expect(said(page)).toContainText("Saved as version 4.");
   await expect(pane(page)).toContainText("Mine");
@@ -250,7 +250,7 @@ test("a document made from a workflow saves nothing by itself, and says whose wo
   await d.tell({ type: "publish", kind: "Workflow", previous: second, content });
   await open(page, d);
   await howAgentsWork(page, /^Launch a boat/);
-  await press(page, "Make a document from this");
+  await press(page, "Create document");
   const warns = pane(page).locator(".rule-warns p");
   await expect(warns).toHaveText([
     "The agent Builder wrote or changed step 2.",
@@ -264,11 +264,11 @@ test("a document made from a workflow saves nothing by itself, and says whose wo
   await page.setViewportSize({ width: 1280, height: 900 });
   await press(page, "Cancel");
   await pane(page).getByLabel("Version").selectOption(second);
-  await press(page, "Make a document from this");
+  await press(page, "Create document");
   await expect(pane(page).getByLabel("Title")).toHaveValue("Launch a boat");
   await expect(warns.first()).toHaveText("The agent Builder wrote or changed step 1.");
   const text = pane(page).getByLabel("Text", { exact: true });
-  await expect(text).toHaveValue(/## Step 1\n\nLook her over twice\n\n\*\*What shows that it's/);
+  await expect(text).toHaveValue(/## Step 1\n\nLook her over twice\n\n\*\*Done when:/);
   await expect(text).toHaveValue(/## Look for leaks\n\nFind them\n\n### Step 1\n\nTap along/);
   await shot(page, "from-workflow");
   expect(d.ruleEntries).toEqual([]);
@@ -279,7 +279,7 @@ test("a document made from a workflow saves nothing by itself, and says whose wo
   await press(page, "Cancel");
   await expect(title(page)).toHaveText("Launch a boat");
   expect(d.ruleEntries).toEqual([]);
-  await press(page, "Make a document from this");
+  await press(page, "Create document");
   await pane(page).getByLabel("When to read it").fill("Before a launch");
   await press(page, "Save");
   await expect(title(page)).toHaveText("Launch a boat");

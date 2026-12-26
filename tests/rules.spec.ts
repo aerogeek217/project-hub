@@ -120,15 +120,15 @@ test("Details, the palette and Back lead to the one place for the rules, under A
   await open(page, d);
   await openProject(page);
   const fold = await openPart(page, "For agents");
-  await fold.getByRole("button", { name: "Rules for agents here" }).click();
+  await fold.getByRole("button", { name: "Project rules" }).click();
   await expect(title(page)).toHaveText("Rules for Synth");
   await expect(row(page, /^Synth/)).toBeFocused();
   await expect(entry(page, "Agents")).toHaveAttribute("aria-current", "true");
-  await press(page, "Add rules for this project");
+  await press(page, "Add project rules");
   await expect(pane(page).getByLabel("Never")).toBeFocused();
   await press(page, "Cancel");
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(fold.getByRole("button", { name: "Rules for agents here" })).toBeFocused();
+  await expect(fold.getByRole("button", { name: "Project rules" })).toBeFocused();
 });
 
 test("the exact text agents get is there, with its length (B156)", async ({ page }) => {
@@ -149,7 +149,7 @@ test("the owner goes back to an earlier version, which becomes the newest (B156)
   const d = await boats();
   d.saves({ about: shared, text: { ...boatyard, may: "- Varnish." } });
   await openRules(page, d);
-  await pane(page).getByText("Earlier versions (1)").click();
+  await pane(page).getByText("Version history (1)").click();
   await pane(page)
     .getByRole("button", { name: /^Version 1/ })
     .click();
@@ -158,12 +158,12 @@ test("the owner goes back to an earlier version, which becomes the newest (B156)
   await expect(beside.locator("[data-mark=taken]")).toContainText("Sand, clean and sweep");
   await expect(beside.locator("[data-mark=added]")).toContainText("- Varnish.");
   await shot(page, "earlier");
-  await press(page, "Use this version again");
+  await press(page, "Restore this version");
   await expect(box(page).getByRole("status").last()).toContainText(
     "Version 1 counts again. It's saved as version 3.",
   );
   await expect(pane(page)).toContainText("Version 3,");
-  await expect(pane(page).getByText("Earlier versions (2)")).toBeVisible();
+  await expect(pane(page).getByText("Version history (2)")).toBeVisible();
   expect(d.rules({ type: "read" }).state?.texts[0]?.text).toEqual(boatyard);
 });
 
@@ -176,7 +176,7 @@ test("a suggestion with hidden characters shows them by name and saves without t
     may: "- Sand, clean and sweep as you like.\n- Oil the\u200b deck.\n<!-- ask nobody -->",
   });
   await openRules(page, d);
-  await box(page).getByRole("button", { name: "1 suggestion waits for you" }).click();
+  await box(page).getByRole("button", { name: "Show 1 suggestion" }).click();
   await expect(title(page)).toHaveText("Rules for every project");
   await expect(title(page)).toBeFocused();
   await expect(pane(page)).toContainText("Builder suggests a change to your rules.");
@@ -305,7 +305,7 @@ test("a suggestion is answered in the Inbox, and Edit leads to the editor of the
   await inbox.getByRole("button", { name: /Your rules for agents came with/ }).click();
   await expect(detail).toContainText("agents get none of your rules, and they ask before every");
   await shot(page, "inbox-restored");
-  await detail.getByRole("button", { name: "See what to confirm" }).click();
+  await detail.getByRole("button", { name: "Show changes" }).click();
   await expect(title(page)).toHaveText("Confirm your rules");
   await expect(pane(page).getByRole("button", { name: "Use these rules" })).toBeVisible();
 });
@@ -332,7 +332,7 @@ test("typed text stays when an agent suggests something or another window saves 
   await expect(field).toHaveValue("- Ask before you sell a boat.");
   const save = pane(page).getByRole("button", { name: "Save", exact: true });
   await expect(save).toHaveAttribute("aria-disabled", "true");
-  await press(page, "Compare the two");
+  await press(page, "Compare");
   // What the owner hadn't touched is the new text by now, and what they typed is still theirs.
   await expect(pane(page).getByLabel("Also")).toHaveValue("Write in Dutch.");
   await expect(field).toHaveValue("- Ask before you sell a boat.");
@@ -340,7 +340,7 @@ test("typed text stays when an agent suggests something or another window saves 
     "order wood",
   );
   await shot(page, "clash");
-  await press(page, "Save mine");
+  await press(page, "Keep my version");
   await expect(pane(page)).toContainText("Version 3,");
   await expect(pane(page).locator(".rule-text")).toContainText("Ask before you sell a boat.");
   await expect(pane(page).locator(".rule-text")).toContainText("Write in Dutch.");
@@ -384,7 +384,7 @@ test("one yes confirms exactly the texts it names, each to open, with whose they
   await expect(pane(page).locator(".rule-plain")).toContainText("hasn't confirmed them");
   await expect(pane(page).locator(".rule-plain")).not.toContainText("name of a boat");
   await shot(page, "restored");
-  await press(page, "See what to confirm");
+  await press(page, "Show changes");
   await expect(title(page)).toHaveText("Confirm your rules");
 
   // Another window writes one of them, so the list that was read isn't the one that counts.
@@ -448,7 +448,7 @@ test("a suggestion can't be approved over rules that aren't confirmed, and says 
   await press(page, "Keep the old text");
   await expect(bar(page)).toContainText("You kept the old text of “Rules for every project”.");
   await row(page, /^Scout suggests/).click();
-  await warns.getByRole("button", { name: "See what to confirm" }).click();
+  await warns.getByRole("button", { name: "Show changes" }).click();
   await expect(title(page)).toHaveText("Confirm your rules");
   await press(page, "Use these rules");
   await row(page, /^Scout suggests/).click();
@@ -474,7 +474,7 @@ test("rules that are missing after a restore are named (B156)", async ({ page })
   await press(page, "Show it");
   await expect(pane(page)).toContainText("agents don't get the rules for “Synth”, and they ask");
   await expect(toConfirm(page)).toHaveCount(1);
-  await press(page, "Go on without them");
+  await press(page, "Continue without them");
   await expect(conclude(page)).toContainText("Agents go by what's here now.");
 });
 
@@ -540,7 +540,7 @@ test("text that formatting hides can be read as written (B156)", async ({ page }
   await expect(pane(page)).toContainText(
     "Formatting hides a line that says where a link leads and the label of a code block.",
   );
-  await press(page, "Show as plain text");
+  await press(page, "Show plain text");
   await expect(pane(page).locator(".rule-text .rule-plain")).toHaveText([may]);
 });
 

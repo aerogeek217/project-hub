@@ -177,21 +177,21 @@ test("every kind has a row with its word, what it opens, where it is and who ask
   expect(table).toEqual([
     ["approve", "Allow", "Run the tests", undefined, "Synth", "Builder", false],
     ["session", "Session", "asking", "SY-6", "Synth", "Claude Code", false],
-    ["plan", "Check", "Plan: Swap the tuner", "RA-1", "Radio", "Builder", false],
+    ["plan", "Review", "Plan: Swap the tuner", "RA-1", "Radio", "Builder", false],
     ["decide", "Decide", "Mono or stereo?", "SY-7", "Synth", "Builder", false],
     ["decide", "Decide", "Metal or plastic?", "SY-6", "Synth", "Builder", false],
     ["discuss", "Message", "Which case fits?", undefined, "Synth", "Planner", false],
-    ["verify", "Check", "Quiet when idle", "SY-R1", "Synth", "Builder", false],
-    ["verify", "Check", "Trim the oscillator", "SY-3", "Synth", "Builder", false],
-    ["review", "Check", "Check the dial", "RA-2", "Radio", null, false],
+    ["verify", "Review", "Quiet when idle", "SY-R1", "Synth", "Builder", false],
+    ["verify", "Review", "Trim the oscillator", "SY-3", "Synth", "Builder", false],
+    ["review", "Review", "Check the dial", "RA-2", "Radio", null, false],
     ["proposal", "Decide", "New requirement: Play in the rain", "RA-R1", "Radio", "Builder", false],
     ["entry", "New", "Idea: Tape echo", "RA-5", "Radio", "Builder", false],
     ["handoff", "Handoff", "Order the glass", "RA-3", "Radio", "Builder", false],
     ["wake", "Wake-up", "Leave it on overnight", "RA-6", "Radio", "Builder", false],
     ["note", "New", "Note: solder.md", undefined, "Synth", "unknown sender", false],
     ["revisit", "Decide", "Look at Radio again", undefined, "Radio", null, false],
-    ["agents", "Check", "Warm up in the box", "SY-4", "Synth", "Builder", true],
-    ["spot", "Check", "Label the jack", "SY-1", "Synth", "Coordinator", true],
+    ["agents", "Review", "Warm up in the box", "SY-4", "Synth", "Builder", true],
+    ["spot", "Review", "Label the jack", "SY-1", "Synth", "Coordinator", true],
     ["entry", "New", "Loud hum", "RA-4", "Radio", "Builder", true],
     ["entry", "New", "Idea: Second voice", "SY-5", "Synth", "Builder", true],
   ]);
@@ -572,9 +572,9 @@ test("rows of the same time keep their order, however they come in", () => {
 test("a choice of projects and a kind say how much they leave out", () => {
   const rows = [
     made("a1", 1),
-    made("a2", 2, { word: "Check" }),
+    made("a2", 2, { word: "Review" }),
     made("b1", 3, { projectId: "b" }),
-    made("c1", 4, { projectId: "c", word: "Check" }),
+    made("c1", 4, { projectId: "c", word: "Review" }),
     made("none", 5, { projectId: null }),
     made("a3", 6, { look: true }),
     made("c2", 7, { projectId: "c", look: true }),
@@ -589,8 +589,8 @@ test("a choice of projects and a kind say how much they leave out", () => {
   expect(view({ projects: [] })).toEqual(view({}));
   expect(view({ projects: ["a"] })).toEqual([["a1", "a2", "a3"], 2, 3, 0]);
   expect(view({ projects: ["a", "c"] })).toEqual([["a1", "a2", "c1", "a3", "c2"], 3, 2, 0]);
-  expect(view({ kind: "Check" })).toEqual([["a2", "c1"], 2, 0, 3]);
-  expect(view({ projects: ["a"], kind: "Check" })).toEqual([["a2"], 1, 3, 1]);
+  expect(view({ kind: "Review" })).toEqual([["a2", "c1"], 2, 0, 3]);
+  expect(view({ projects: ["a"], kind: "Review" })).toEqual([["a2"], 1, 3, 1]);
   expect(view({ projects: ["gone"] })).toEqual([[], 0, 5, 0]);
   expect(inboxView([])).toEqual({ groups: [], count: 0, outside: { projects: 0, kind: 0 } });
 });

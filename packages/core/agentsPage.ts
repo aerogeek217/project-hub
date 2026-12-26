@@ -564,18 +564,18 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       const by = raise?.for && raise.for.kind !== "Coordinator" ? raise.for.name : undefined;
       const to =
         raise?.kind === "verify"
-          ? "to you to check"
+          ? "to you for review"
           : by
-            ? `to ${agentName(by)} to check`
+            ? `to ${agentName(by)} for review`
             : raise?.for
-              ? "to a coordinator to check"
-              : "in to be checked";
+              ? "to a coordinator for review"
+              : "in for review";
       return said(`Sent it ${to}`, note, by ? [agentName(by)] : []);
     }
     case "ask":
       if (raise?.decide?.plan) return said("Sent you its plan");
       if (raise?.decide) return said("Asked you", raise.decide.question);
-      return said("Asked for a check", note);
+      return said("Asked for a review", note);
     case "handoff": {
       const to = item.worker ? workerName(item.worker) : "somebody";
       return said(`Handed ${it} to ${to}`, note, [to]);
@@ -590,7 +590,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       return step ? undefined : said("Closed it", note);
     case "answer":
       return resolve?.[0]?.outcome === "approved"
-        ? said(`Checked ${it} and found it right`, note)
+        ? said(`Reviewed ${it} and found it right`, note)
         : said("Answered", note);
     case "create":
       if (step) return undefined;

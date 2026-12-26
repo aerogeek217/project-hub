@@ -53,7 +53,7 @@ ${checks}
 
 ## If you coordinate
 
-If you file work for other agents, hand it out or check it, call \`standard\` with \`topic: "coordinating"\` first. It is one page: what to do each round, who checks what, how to name a reviewer, and what always goes to the owner.
+If you file work for other agents, hand it out or review it, call \`standard\` with \`topic: "coordinating"\` first. It is one page: what to do each round, who reviews what, how to name a reviewer, and what always goes to the owner.
 
 ${ground}
 

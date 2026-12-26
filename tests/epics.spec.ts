@@ -146,7 +146,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await expect(ask).toContainText("These have to be settled first.");
   await expect(ask.getByRole("listitem")).toHaveText([
     /SY-5 Tune the filter.*It's with Builder\./,
-    /SY-7 Trim the oscillator.*It waits for your check\./,
+    /SY-7 Trim the oscillator.*It waits for your review\./,
   ]);
   await expect(button(ask, "Close epic")).toHaveCount(0);
   await page.screenshot({ path: "test-results/epic-close-first-1280.png" });

@@ -482,7 +482,7 @@ export function Troubles({
     lines.push([
       `retest:${r.dependency}`,
       <>
-        {link(r.dependency)} has changed since this check was set up. Check again with{" "}
+        {link(r.dependency)} has changed since this was set up. Review it again with{" "}
         {r.delivered ? "the new version" : "what's there now"}.
       </>,
     ]);
@@ -707,7 +707,7 @@ export function OwnerCheck({ project, item, now, send }: Omit<IssueProps, "selec
           aria-describedby={`${id}-owner-check`}
           onChange={(e) => void send({ type: "ownerCheck", id, on: e.target.checked })}
         />
-        I check this myself
+        Require my review
       </label>
       <small id={`${id}-owner-check`}>{line}</small>
     </div>
@@ -896,7 +896,7 @@ function Files({ item, now, send }: IssueProps) {
       )}
       {item.candidate && (
         <p>
-          Version to check: <bdi>{item.candidate}</bdi>
+          Version to review: <bdi>{item.candidate}</bdi>
         </p>
       )}
     </>
@@ -1103,7 +1103,7 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
       )}
       <div className="actions" ref={row}>
         {live && button("Report progress", () => void record("progress"))}
-        {live && button("Ready to check", () => void record("review"))}
+        {live && button("Ready for review", () => void record("review"))}
         {finished && (
           <span className="finished" data-stops>
             {button("Send back to fix", () => void record("return"))}
@@ -1206,7 +1206,7 @@ const newest = 2;
 const roles = [
   ["assignee", "Given to"],
   ["worker", "Worked on by"],
-  ["reviewer", "Checked by"],
+  ["reviewer", "Reviewer"],
 ] as const;
 /** A person or an agent by name, where nothing else says which it is. */
 const named = (who: Item["worker"] | undefined) =>

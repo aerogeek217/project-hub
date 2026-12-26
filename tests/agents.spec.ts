@@ -168,7 +168,7 @@ test("the Overview says what comes next and what they finished, and the rest is 
   await expect(pane(page).locator(".agents-session")).toHaveCount(0);
   await expect(pane(page).locator(".agents-folds > details > summary")).toHaveText([
     /^Decided by agents this week/,
-    /^Closed without your check/,
+    /^Closed without your review/,
   ]);
   await expect(pane(page).locator(".agents-folds > details[open]")).toHaveCount(0);
   const closed = await unchecked(page);
@@ -1024,7 +1024,7 @@ const meanwhile: [string, (hub: Awaited<ReturnType<typeof openAgents>>) => void,
   [
     "delivered",
     ({ notes, ids }) => notes.send(ids.inbox, "Scout", 0),
-    /^Scout has finished FN-2 in the meantime, and it's waiting for a check\. Nothing was saved\.$/,
+    /^Scout has finished FN-2 in the meantime, and it's waiting for a review\. Nothing was saved\.$/,
   ],
   [
     "done",

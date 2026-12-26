@@ -43,7 +43,7 @@ async function openSession(page: Page) {
 test("a project without a work session only offers to start one (PH-5, PH-9)", async ({ page }) => {
   await open(page, (await fixture()).quiet(), 5);
   await expect(view(page).getByText("work session")).toHaveCount(2);
-  await expect(view(page).getByRole("button", { name: "Start a work session" })).toBeVisible();
+  await expect(view(page).getByRole("button", { name: "Start work session" })).toBeVisible();
   await expect(view(page).getByRole("timer")).toHaveCount(0);
 });
 
@@ -66,9 +66,9 @@ test("an open session shows its time, its workers and what waits, as the items d
     await expect(fact(page, "Started")).toHaveText("9:00 AM");
     await expect(fact(page, "Ends")).toHaveText("11:00 AM, New York time");
     // 42 and a half minutes twice, 30 for the claim that ran out, and 25 and 26 for the two delivered.
-    await expect(fact(page, "Time worked, all together")).toHaveText("2 h 46 min");
+    await expect(fact(page, "Total time worked")).toHaveText("2 h 46 min");
     await expect(fact(page, "Next report")).toHaveText("due since 9:22 AM PS-3");
-    await expect(fact(page, "Look at the plan again")).toHaveText("10:02 AM PS-2");
+    await expect(fact(page, "Plan review")).toHaveText("10:02 AM PS-2");
     await expect(fact(page, "Coordinator")).toHaveText("Lead");
     const heads = panel.getByRole("heading", { level: 3 });
     await expect(heads).toHaveText([
@@ -123,8 +123,8 @@ test("work isn't free to start before its plan is approved, on the panel and the
   await expect(waits).toContainText("Ready to start since 9:40 AM");
   await settingsButton(page).click();
   const box = page.getByRole("dialog", { name: "Settings" });
-  await box.getByRole("button", { name: "How much you check", exact: true }).click();
-  await box.getByRole("radio", { name: "You check everything Hands-on", exact: true }).check();
+  await box.getByRole("button", { name: "Review level", exact: true }).click();
+  await box.getByRole("radio", { name: "Hands-on You review everything", exact: true }).check();
   await box.getByRole("button", { name: "Save settings", exact: true }).click();
   await expect(box).toHaveCount(0);
   await expect(waits).toContainText("Needs a plan that you've approved");
@@ -172,10 +172,10 @@ test("the owner starts, pauses, extends and finishes a session by keyboard (PH-5
   page,
 }) => {
   await open(page, (await fixture()).quiet(), 5);
-  const start = view(page).getByRole("button", { name: "Start a work session" });
+  const start = view(page).getByRole("button", { name: "Start work session" });
   await start.focus();
   await page.keyboard.press("Enter");
-  const form = view(page).getByRole("form", { name: "Start a work session" });
+  const form = view(page).getByRole("form", { name: "Start work session" });
   await form.getByLabel("Goals, one on each line").fill("Tune the filter\n\nTest it");
   // There is no usual length: it has to be said.
   await form.getByRole("button", { name: "Start now" }).press("Enter");
@@ -252,7 +252,7 @@ test("the owner starts, pauses, extends and finishes a session by keyboard (PH-5
   const last = view(page).getByRole("region", { name: "Last work session" });
   await expect(last.getByRole("heading", { name: "Last work session" })).toBeFocused();
   await expect(last).toContainText("The work session is finished.");
-  await expect(last.getByRole("button", { name: "Start a new work session" })).toBeVisible();
+  await expect(last.getByRole("button", { name: "Start work session" })).toBeVisible();
   const acts = (await stored(page)).history.flatMap(({ work }) =>
     work?.type === "session" ? [work.act] : [],
   );
@@ -323,7 +323,7 @@ test("the last session's closing handoff opens on the project page (PH-9)", asyn
   const panel = view(page).getByRole("region", { name: "Last work session" });
   await expect(panel).toContainText("Ended December 21 at 11:00 AM.");
   await expect(panel).toContainText(
-    "1 may still be running, 1 finished but not checked yet, 1 not started. 1 report never came.",
+    "1 may still be running, 1 finished but not reviewed yet, 1 not started. 1 report never came.",
   );
   const button = panel.getByRole("button", { name: "Show summary" });
   await expect(button).toHaveAttribute("aria-expanded", "false");
@@ -340,13 +340,13 @@ test("the last session's closing handoff opens on the project page (PH-9)", asyn
     "Hub last heard from Builder at 9:02 AM, and a report that was due at 9:22 AM never came.",
   );
   await expect(silent).toContainText("It may still be running.");
-  const delivered = panel.getByRole("region", { name: "Finished, not checked yet" });
+  const delivered = panel.getByRole("region", { name: "Finished, not reviewed" });
   for (const text of [
     "abc1234",
     "Scope trace",
     "Windows build",
     "skipped tests",
-    "Waiting for your check",
+    "Waiting for your review",
   ])
     await expect(delivered).toContainText(text);
   await expect(panel.getByRole("region", { name: "Done" })).toHaveCount(0);
@@ -380,7 +380,7 @@ test("an item closes, and Back returns, to the closing handoff as it was (PH-9)"
   const panel = view(page).getByRole("region", { name: "Last work session" });
   await panel.getByRole("button", { name: "Show summary" }).click();
   const item = panel
-    .getByRole("region", { name: "Finished, not checked yet" })
+    .getByRole("region", { name: "Finished, not reviewed" })
     .getByRole("button", { name: /Filter sweep/ });
   await item.click();
   await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeFocused();
@@ -396,14 +396,14 @@ test("a session that is being set up keeps what was typed, and a pause leaves th
   page,
 }) => {
   await open(page, (await fixture()).quiet(), 5);
-  await view(page).getByRole("button", { name: "Start a work session" }).click();
-  const form = view(page).getByRole("form", { name: "Start a work session" });
+  await view(page).getByRole("button", { name: "Start work session" }).click();
+  const form = view(page).getByRole("form", { name: "Start work session" });
   await form.getByLabel(/Goals/).fill("Ship\tthe filter");
   await form.getByLabel("Hours").fill("2");
   // The form is a dialog, which the owner closes to look elsewhere.
   await page.keyboard.press("Escape");
   await openSession(page);
-  await view(page).getByRole("button", { name: "Start a work session" }).click();
+  await view(page).getByRole("button", { name: "Start work session" }).click();
   await expect(form.getByLabel("Hours")).toHaveValue("2");
   // A tab in a pasted line is a space.
   await form.getByRole("button", { name: "Start now" }).click();

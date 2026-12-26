@@ -530,7 +530,7 @@ export function pictureWords(
     case "gone":
       if (spot && goneBefore(spot, now))
         return {
-          text: `This picture is gone. Hub deletes the pictures of a spot check ${spotDays + keepDays} days after the work was closed.`,
+          text: `This picture is gone. Hub keeps these pictures until ${spotDays + keepDays} days after the work was closed.`,
         };
       if (answered)
         return {

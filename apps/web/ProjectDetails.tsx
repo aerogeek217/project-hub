@@ -518,7 +518,7 @@ function ForAgents({
         </button>
         {rules && (
           <button type="button" className="text-link" data-nav="project:rules" onClick={rules}>
-            Rules for agents here
+            Project rules
           </button>
         )}
         {!demo && (

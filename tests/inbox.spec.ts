@@ -57,13 +57,13 @@ const soon = { timeout: 15_000 };
 /** Each kind: a part of its row, its word, its title, and what only its pane says. */
 const each: [string, string, string, string][] = [
   ["Fixer wants to install", "Allow", "Fixer wants to install the test tools", "Command: npm ci"],
-  ["Plan:", "Check", "Add a second key layer", "The knob turns blue."],
+  ["Plan:", "Review", "Add a second key layer", "The knob turns blue."],
   ["Which filter", "Decide", "Choose the filter", "Which filter should the synth start with?"],
   ["Sweep agent", "Session", "Sweep agent", "Run: npm test"],
   ["from-the-train.txt", "New", "from-the-train.txt", "<b>Check</b> the numbers."],
   ["Volume jumps", "New", "Volume jumps", "Turning the knob quickly skips from 20 to 80."],
   ["Shelves open", "Decide", "Shelves open from chat", "One click opens the shelf."],
-  ["Speed control", "Check", "Speed control", "You can now slow time down and stop it."],
+  ["Speed control", "Review", "Speed control", "You can now slow time down and stop it."],
   ["Cut the legs", "Handoff", "Cut the legs", "Needs a saw"],
   ["The case colour", "Message", "The case colour", "Is dark green fine?"],
   ["Look at Modular", "Decide", "Look at Modular Shelving again", "Order the oak"],
@@ -148,9 +148,9 @@ const told: [string, string, string, string | RegExp][] = [
   ],
   [
     "Plan:",
-    "Check",
+    "Review",
     "Builder sent you a plan, and work starts once you approve it.",
-    "If you approve, Builder can start on MP-1. You check the result before it's done.",
+    "If you approve, Builder can start on MP-1. You review the result before it's done.",
   ],
   [
     "Which filter",
@@ -196,20 +196,20 @@ const told: [string, string, string, string | RegExp][] = [
   ],
   [
     "Speed control",
-    "Check",
-    "Builder finished this, and you have to check it.",
+    "Review",
+    "Builder finished this, and you have to review it.",
     "If you approve, OS-5 is done.",
   ],
   [
     "Round the knob",
-    "Check",
-    "Builder finished this, and you have to check it.",
+    "Review",
+    "Builder finished this, and you have to review it.",
     "If you approve, OS-9 is done. Its pull request stays open until someone merges it.",
   ],
   [
     "Stay in tune",
-    "Check",
-    "A finished requirement to check, with 3 issues from Builder and Third.",
+    "Review",
+    "A finished requirement to review, with 3 issues from Builder and Third.",
     "If you approve, OS-R1 is met and these 3 issues are done.",
   ],
   [
@@ -241,7 +241,7 @@ const aside: [string, string, string | RegExp][] = [
   ],
   [
     "Tune the filter",
-    "A coordinator checks what Builder finished, and you have nothing to do.",
+    "A coordinator reviews what Builder finished, and you have nothing to do.",
     "If you approve, PS-4 is done.",
   ],
   [
@@ -304,7 +304,7 @@ test("the issue's panel, a project's Details and Agents say it in the same words
   for (const [part, key, name] of [
     ["Plan:", "MP-1", "Builder sent you a plan, and work starts once you approve it."],
     ["Which filter", "PS-1", "Builder asked you a question, and this waits for your answer."],
-    ["Round the knob", "OS-9", "Builder finished this, and you have to check it."],
+    ["Round the knob", "OS-9", "Builder finished this, and you have to review it."],
     [
       "The top shelf wobbles",
       "MS-2",
@@ -334,7 +334,7 @@ test("the issue's panel, a project's Details and Agents say it in the same words
       "The wording of a new requirement, from Builder. Nobody works on it yet.",
       "If you approve it, OS-R2 counts as agreed. Nobody starts before there's an issue for it.",
     ],
-    ["OS-R1", "A finished requirement to check, with 3 issues from Builder and Third.", undefined],
+    ["OS-R1", "A finished requirement to review, with 3 issues from Builder and Third.", undefined],
   ] as const) {
     await part.getByRole("button", { name: new RegExp(`^${key}`) }).click();
     const panel = part.getByRole("region", { name: new RegExp(`^${key} `) });
@@ -520,7 +520,7 @@ test("what stops an agent comes first, and what is only worth a look is folded a
   const stops = view(page).getByRole("list", { name: /^Holding up work/ });
   await expect(stops.getByRole("button")).toHaveText([
     /Allow.*Fixer wants to install/s,
-    /Check.*Plan: Add a second key layer/s,
+    /Review.*Plan: Add a second key layer/s,
     /Decide.*Which filter should/s,
     /Session.*Sweep agent/s,
   ]);
@@ -730,7 +730,7 @@ test("the keys move, reach the answer and the no, and never answer (W22)", async
   await expect(title(page)).toHaveText("Add a second key layer");
   await expect(row(page, "Plan:")).toBeFocused();
   await page.keyboard.press("a");
-  await expect(bar(page).getByRole("button", { name: "Approve and start work" })).toBeFocused();
+  await expect(bar(page).getByRole("button", { name: "Approve and start" })).toBeFocused();
   // Escape goes back to the button, from where the keys work on.
   await page.keyboard.press("k");
   await page.keyboard.press("d");

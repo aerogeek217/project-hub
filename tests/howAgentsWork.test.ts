@@ -133,7 +133,7 @@ test("a choice of messages to confirm says so by itself, and stops no agent (B15
   expect(row.title).toBe("Your messages for agents came with a restored backup");
   expect(row.stops).toBe(false);
   const stands = { standard: { review: undefined, now: at.getTime() }, there: undefined };
-  expect(whatItIs(row.opens, stands).text).toBe("Hub gives you its own text to tell them for now.");
+  expect(whatItIs(row.opens, stands).text).toBe("You get Hub's default text to tell them for now.");
   expect(messageFor(state(), "coordinator").text).toBe(coordinatorPrompt);
   d.rules({ type: "use", seen: seenIn(state()) });
   expect(rows()).toEqual([]);
@@ -147,20 +147,20 @@ test("the owner is told when what an agent suggests is also what they tell one (
   d.suggests({ of: "document", document: 2, version: 1, why: "Short.", body: "One coat." });
   const says = state().suggestions.map((one) => suggestionWords(one, state(), undefined).next);
   expect(says[0]).toBe(
-    "If you approve it, agents get the new text from then on. It's also what you tell a checker.",
+    "If you approve it, agents get the new text from then on. It's also what you tell a reviewer.",
   );
   expect(says[1]).not.toContain("tell");
 });
 
 test("Hub's own three messages have a separate checker look first, then the coordinator merges, runs the checks and closes (B156, PH-65)", () => {
   expect(coordinatorPrompt).toContain(
-    "Have a separate checker look at finished work before you do.",
+    "Have a separate reviewer look at finished work before you do.",
   );
   expect(coordinatorPrompt).toContain(
-    "Once the checker has passed the work on to you, merge it, run the checks and close it",
+    "Once the reviewer has passed the work on to you, merge it, run the tests and close it",
   );
   expect(workerPrompt).toContain(
-    "A separate checker looks at it next, so don't merge it yourself.",
+    "A separate reviewer looks at it next, so don't merge it yourself.",
   );
   expect(checkerPrompt).toContain("don't close it where there is a coordinator");
   expect(startFor("checker").body).toBe(checkerPrompt);
@@ -225,11 +225,11 @@ test("a document made from a workflow has its steps, its evidence, its approvals
     when: "",
     body: [
       ...["Get her into the water.", "## Step 1", "Look twice"],
-      "**What shows that it's done:** A dry bilge",
+      "**Done when:** A dry bilge",
       "**Stop here until the owner has approved this step.**",
       "**How:** see “Find leaks” below.",
       ...["## Find leaks", "Get her into the water.", "### Step 1", "Tap along the keel"],
-      "**What shows that it's done:** A dry bilge",
+      "**Done when:** A dry bilge",
       "**Stop here until the owner has approved this step.**",
     ].join("\n\n"),
   });

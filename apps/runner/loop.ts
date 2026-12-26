@@ -102,7 +102,7 @@ const notes = {
   gaveUp: (tries: number) =>
     `The runner tried this ${tries} times without finishing it, and leaves it alone until something about it changes. Look at the item's branch and at the runner's logs. Any change here, such as a note, lets it try again.`,
   gaveUpCheck: (tries: number) =>
-    `The runner tried to have this checked ${tries} times and it wasn't settled. It leaves the check alone until something about the item changes, so please look at it yourself.`,
+    `The runner tried to have this reviewed ${tries} times and it wasn't settled. It leaves the review alone until something about the item changes, so please look at it yourself.`,
 };
 /** Why the runner itself stops. The state doesn't say, since the build before couldn't read that. */
 type Why = "owner" | "time" | "file" | "error";
@@ -1323,7 +1323,7 @@ export async function preview(
     const reasons: Record<Candidate["why"], string> = {
       returned: "it was sent back for corrections",
       again: "an earlier run didn't finish it",
-      check: "it is finished and waits for a check",
+      check: "it is finished and waits for a review",
       answered: "you have answered its question",
       assigned: "it is assigned to the runner's agent",
       next: "it is next",

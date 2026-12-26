@@ -13,8 +13,8 @@ export const FoldsOf = createContext("");
 
 /** Where an issue has what is written about it, and the questions with choices (B150). */
 export const talkFold = "Messages";
-/** Where an issue has its plans, and the checks it waits for. */
-export const checksFold = "Questions and checks";
+/** Where an issue has its plans, and the reviews it waits for. */
+export const checksFold = "Questions and reviews";
 
 /** Whether a fold is open, which stays as the owner left it, and the way to open it for them. */
 export function useFold(name: string, start = false) {

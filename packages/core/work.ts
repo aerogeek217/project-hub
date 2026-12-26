@@ -593,7 +593,7 @@ const why = {
   decisionHold: "This work waits for the owner's decision. Only the owner lifts that hold.",
   fileDone:
     "An agent can't file the owner's work already in review or done. File it to do, then claim it and send it to review.",
-  fileMarked: "Only the owner marks work to check themselves. File it without ownerCheck.",
+  fileMarked: "Only the owner marks work to review themselves. File it without ownerCheck.",
   filePictures: "Only the owner adds pictures to a bug. Describe what you saw in words.",
   fileFirst:
     "Only the owner puts a bug first in the backlog. Send it to triage with issue, and say there how urgent it is.",
@@ -602,10 +602,11 @@ const why = {
   fileOrigin:
     "origin goes with suggest. It says whether what waits in triage is a report or an idea.",
   becomesTask:
-    "This move would make the owner's work an agent's task, which closes without the owner's check. Add your own step with task instead.",
+    "This move would make the owner's work an agent's task, which closes without the owner's review. Add your own step with task instead.",
   finishedTask:
-    "This move would make an agent's task the owner's work already in review or done, which skips the owner's check. Move it only before that.",
-  dismissMarked: "The owner wants to check this item themselves, so only the owner can dismiss it.",
+    "This move would make an agent's task the owner's work already in review or done, which skips the owner's review. Move it only before that.",
+  dismissMarked:
+    "The owner wants to review this item themselves, so only the owner can dismiss it.",
   reviewAsker: "Another agent than the one that did the work must ask for a review of it.",
   reviewWorker: "Another agent than the one that did the work must review it.",
   reviewSelf: "Name another agent than yourself to review it.",
@@ -613,7 +614,7 @@ const why = {
     "There are too many open requests here to add a review. Wait until one is settled or ends first.",
   reviewMoved: "This work is no longer in review, so its review can't be approved.",
   imagesNowhere:
-    "This review closes the work without a check, so nobody would see these images. Send it without them, and name them when you send the work above it to review.",
+    "This closes the work at once, without a review, so nobody would see these images. Send it without them, and name them when you send the work above it to review.",
   requirementWrite:
     "Only the owner writes, accepts, defers or drops a requirement. Propose it instead.",
   requirementSettle: "Only the owner settles what is proposed for a requirement.",
@@ -638,7 +639,7 @@ const why = {
   linkedTask:
     "This task is linked to a requirement, so only the owner can move it among their work.",
   requirementCheck: "Only the owner says whether a requirement is met.",
-  noCheck: "One of these isn't a check that waits for you.",
+  noCheck: "One of these isn't a review that waits for you.",
   sameFollowUp: "Two of these follow-ups have the same ID.",
   takenBack:
     "The owner took this work back from you or gave it to somebody else. Leave it, with your steps under it, unless they ask you to go on.",
@@ -657,7 +658,7 @@ const why = {
     "Only work in Doing waits for a wake-up. Release this without wait, and whoever has it next goes on.",
   noWait: "This doesn't wait for a wake-up, so there is nothing to end.",
   claimBug:
-    "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
+    "Claim this bug first. It goes to the owner for review, which needs your claim on the bug itself, not on the work above it.",
 } as const;
 /** Why nobody ends the wait of an agent that keeps the work meanwhile (B182). */
 const whyWaits = ({ worker }: Item) =>
@@ -1185,9 +1186,9 @@ function checkWhole(
     const { state, criteria } = view.record;
     const name = requirementKey(p, view);
     if (state !== "accepted")
-      throw invalid(`${name} is ${state}. Only an accepted one is checked.`);
+      throw invalid(`${name} is ${state}. Only an accepted one is reviewed.`);
     if (answer.wording !== view.wording)
-      throw invalid(`${name} has changed since you read it. Read it again before you check it.`);
+      throw invalid(`${name} has changed since you read it. Read it again before you review it.`);
     const unknown = answer.unmet?.find((n) => !criteria.some((one) => one.n === n));
     if (unknown !== undefined) throw invalid(`${name} has no criterion ${unknown}.`);
     if (!answer.met && criteria.length && !answer.unmet)
@@ -1200,9 +1201,9 @@ function checkWhole(
     // A spot check is on a piece that is done already. It holds up no whole, and counts for none.
     if (r?.kind !== "verify" || isSpot(r) || !work) throw invalid(why.noCheck);
     if (r.resolution || work.stage !== "Review")
-      throw invalid(`The check on ${key(work.id)} was already settled.`);
+      throw invalid(`The review of ${key(work.id)} was already settled.`);
     if (!answers.some(({ view }) => view.work.includes(work.id)))
-      throw invalid(`${key(work.id)} isn't work on what you checked.`);
+      throw invalid(`${key(work.id)} isn't work on what you reviewed.`);
     return { id, work, back: !!a.back?.includes(id) };
   });
   const accepted = pieces.filter((piece) => !piece.back);
@@ -1228,7 +1229,7 @@ function checkWhole(
     const under = bug?.parent ? pieceOn.get(bug.parent) : undefined;
     if (!bug?.found || setAside(bug) || bug.stage === "Done" || !(own ?? under))
       throw invalid(
-        `${bug ? key(id) : "One of these"} isn't an open bug under work you checked here, so it can't be closed with it.`,
+        `${bug ? key(id) : "One of these"} isn't an open bug under work you reviewed here, so it can't be closed with it.`,
       );
     if (own?.back) throw invalid(`${key(id)} goes back, so it can't be closed as well.`);
     if (own) return [];
@@ -1247,7 +1248,7 @@ function checkWhole(
     if (!met || !open.length) continue;
     if (!failed.length)
       throw invalid(
-        `${name} still has open work: ${listed(open.map(key))}. It can't be checked as met yet.`,
+        `${name} still has open work: ${listed(open.map(key))}. It can't be marked as met yet.`,
       );
     waits.add(id);
   }
@@ -1783,7 +1784,7 @@ function update(
       return [{ type: a.type, item: { ...item, wait: { ...wait, over } }, note: a.note }];
     }
     case "ownerCheck": {
-      // "I check this myself": only the owner marks the owner's work (B60).
+      // "Require my review": only the owner marks the owner's work (B60).
       if (!owner) throw new WorkError("forbidden");
       if (own || !!current.ownerCheck === a.on) throw new WorkError("invalid");
       const { ownerCheck: _cleared, ...rest } = item;

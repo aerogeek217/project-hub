@@ -22,8 +22,8 @@ const uses: Partial<Record<Group, Record<string, string>>> = {
   stages: {
     "To do": "Nobody has started on it.",
     Doing: "Somebody is working on it.",
-    Review: "The work is finished and has to be checked.",
-    Done: "It's checked and closed.",
+    Review: "The work is finished and has to be reviewed.",
+    Done: "It's reviewed and closed.",
   },
   lanes: {
     Now: "The epics you want worked on first.",
@@ -63,7 +63,7 @@ const taken: Partial<Record<Group, Taken[]>> = {
   stages: [
     { names: ["to do", "todo"], of: "To do", is: "issues nobody has started on" },
     { names: ["doing"], of: "Doing", is: "issues somebody is working on" },
-    { names: ["review"], of: "Review", is: "finished work that has to be checked" },
+    { names: ["review"], of: "Review", is: "finished work that has to be reviewed" },
     { names: ["done"], of: "Done", is: "issues that are closed" },
   ],
   lanes: [

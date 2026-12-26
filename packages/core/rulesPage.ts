@@ -180,7 +180,7 @@ export function wentWrong({ reason }: Extract<RulesResult, { ok: false }>) {
 export const roleNames: Record<RuleRole, string> = {
   coordinator: "a coordinator",
   worker: "a worker",
-  checker: "a checker",
+  checker: "a reviewer",
 };
 const ofRole = (key: string) => key.startsWith("role:");
 /** Whether agents miss some of the rules or documents until the owner has confirmed what is here. */
@@ -250,19 +250,19 @@ function roleToConfirm(state: RulesState, key: string, digest: string | null) {
   const role = ruleRoles.find((one) => key === `role:${one}`) ?? "worker";
   const title = `Your message for ${roleNames[role]}`;
   const mark = digest ? state.roles.find((one) => one.role === role) : undefined;
-  if (!mark) return { title, says: "It would be Hub's own text." };
+  if (!mark) return { title, says: "It would be Hub's default text." };
   const about = { kind: "document", document: mark.document } as const;
   const shown = shownAs(state, about);
   return shown
     ? { title, says: `It would be ${quoted(titleOf(about, shown.text))}.`, opens: about }
-    : { title, says: "It would be a document that isn't here, so you'd get Hub's own text." };
+    : { title, says: "It would be a document that isn't here, so you'd get Hub's default text." };
 }
 /** What there is to say about that: why it waits, what agents do until then, and the button. */
 export function confirmWords(state: RulesState, nameOf: (project: string) => string | undefined) {
   if (!unconfirmed(state))
     return {
       title: "Confirm your messages",
-      says: "A restored backup has other messages for a coordinator, a worker or a checker than you had chosen on this computer. Until you've confirmed them, Hub gives you its own text there.",
+      says: "A restored backup has other messages for a coordinator, a worker or a reviewer than you had chosen on this computer. Until you've confirmed them, you get Hub's default text there.",
       ...{ button: "Use these messages", done: "These are your messages." },
     };
   const came = state.texts.some(({ waits }) => waits);
@@ -280,7 +280,7 @@ export function confirmWords(state: RulesState, nameOf: (project: string) => str
     says: `${came ? "What's in Hub now isn't what you last approved on this computer" : "You had rules or documents on this computer that aren't in Hub any more"}, probably because a backup was restored. Until you've confirmed what's here, ${until}.`,
     ...(came
       ? { button: "Use these rules", done: "Agents get these rules from now on." }
-      : { button: "Go on without them", done: "Agents go by what's here now." }),
+      : { button: "Continue without them", done: "Agents go by what's here now." }),
   };
 }
 /** What the one yes counts for, beside its button. */
@@ -290,7 +290,7 @@ export function confirmHow(list: readonly ToConfirm[]) {
   if (!n) return "Your yes means that you know. Agents then go by what's here.";
   const all = n === 1 ? "it" : "each of them";
   const what = n === 1 ? "exactly this one" : `exactly these ${n}`;
-  return `Open ${all} and read ${n === 1 ? "it" : "them"} first. Your yes counts for ${what}, word for word as ${n === 1 ? "it is" : "they are"} now${gone?.length ? ", and for going on without the rest" : ""}.`;
+  return `Open ${all} and read ${n === 1 ? "it" : "them"} first. Your yes counts for ${what}, word for word as ${n === 1 ? "it is" : "they are"} now${gone?.length ? ", and for continuing without the rest" : ""}.`;
 }
 /** Beside a text that is open: that agents don't get it, or get none, until the owner confirms. */
 export function notConfirmedSaid(state: RulesState, shown: RuleShown | undefined) {
@@ -304,7 +304,7 @@ export function notConfirmedSaid(state: RulesState, shown: RuleShown | undefined
 /** The same in one line, where a list says what each row is. */
 export const confirmSays = (state: RulesState) =>
   !unconfirmed(state)
-    ? "Hub gives you its own text to tell them for now."
+    ? "You get Hub's default text to tell them for now."
     : stopsAll(state)
       ? "Agents get none of your rules right now."
       : "Agents don't get all of your rules right now.";
@@ -315,7 +315,7 @@ export const yesWaitsSaid =
 /** What came of a choice of whom a document is the message for. `state` is from before it. */
 export function markedWords(state: RulesState, document: string, role: RuleRole | null) {
   const had = state.roles.find((one) => one.document === document)?.role;
-  const back = had ? `What you tell ${roleNames[had]} is Hub's own text again.` : "";
+  const back = had ? `What you tell ${roleNames[had]} is Hub's default text again.` : "";
   if (!role) return back || "Nobody gets this as a message.";
   const last = state.roles.find((one) => one.role === role);
   const text = last && last.document !== document ? textOf(state, last.document) : undefined;

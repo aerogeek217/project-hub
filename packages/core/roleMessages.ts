@@ -10,8 +10,8 @@ import { roleNames, shownAs, titleOf } from "./rulesPage";
 import { checkerPrompt, coordinatorPrompt, workerPrompt } from "./runningWork";
 
 /**
- * What the owner tells an agent in a chat that is to coordinate, to take work or to check it (B156).
- * It is the document they marked for that, whole and as it is now. Without one it is Hub's own text.
+ * What the owner tells an agent in a chat that is to coordinate, take work or review it (B156). It is
+ * the document they marked for that, whole and as it is now. Without one it is Hub's default text.
  * Hub sends it to nobody: the owner copies it. Pure.
  */
 
@@ -27,12 +27,12 @@ const hubs: Record<RuleRole, RuleDocument> = {
     body: workerPrompt,
   },
   checker: {
-    title: "What I tell a checker",
-    when: "When you check what another agent finished",
+    title: "What I tell a reviewer",
+    when: "When you review what another agent finished",
     body: checkerPrompt,
   },
 };
-/** Hub's own text as a document, for an owner who writes theirs from it. */
+/** Hub's default text as a document, for an owner who writes theirs from it. */
 export const startFor = (role: RuleRole): RuleDocument => ({ ...hubs[role] });
 
 export type RoleMessage = {

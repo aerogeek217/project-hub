@@ -33,13 +33,13 @@ test("each kind of issue says in color, by its status and in a sentence who has 
   const kinds = [
     ["todo", "To do", "Not started", "idle", `This starts when ${at.base.key} `],
     ["work", "Doing", "With Builder", "agent", `Builder is working on this, ${nothing}`],
-    ["check", "Review", "Your turn", "you", "Builder finished this, and you have to check it."],
+    ["check", "Review", "Your turn", "you", "Builder finished this, and you have to review it."],
     [
       "other",
       "Review",
       "With a coordinator",
       "agent",
-      `A coordinator checks what Builder finished`,
+      `A coordinator reviews what Builder finished`,
     ],
     [
       "back",
@@ -199,7 +199,7 @@ test("what agents do while the owner types leaves the top and their words (W28, 
   await find(page, rain.key);
   await box(issue(page)).fill("Does it count snow?");
   sends(rain.id);
-  await expect(says(issue(page))).toContainText("A coordinator checks what Builder finished");
+  await expect(says(issue(page))).toContainText("A coordinator reviews what Builder finished");
   await inView(says(issue(page)));
   await expect(box(issue(page))).toHaveValue("Does it count snow?");
   // A newer version of what they are sending back is one thing that waits, and not two.
@@ -233,7 +233,7 @@ test("a reason goes along to a newer version that an agent is to check (B60, W28
   await expect(page.getByText("Oil the hinges").first()).toBeVisible();
   await find(page, "MS-1");
   const top = strip(issue(page));
-  await button(top, "Check it myself").click();
+  await button(top, "Review it myself").click();
   await button(top, "Send back to fix…").click();
   const why = top.getByRole("textbox").first();
   await why.fill("The left one still squeaks.");
@@ -288,7 +288,7 @@ for (const where of ["panel", "Inbox"])
     hub.synth.act(approve as never, 0, "Checker");
     hub.changed();
     await button(top, "Show it").click();
-    await expect(says(one)).toContainText("and you have to check it.");
+    await expect(says(one)).toContainText("and you have to review it.");
     await expect(top.getByRole("textbox").first()).toHaveValue("One is missing.");
     // The owner's becomes an agent's, whose form has no place for the title of a bug.
     await show("MS-1", "Oil the hinges");
@@ -312,7 +312,7 @@ test("what was typed for a check that is over is on the page until it's discarde
   });
   await find(page, other.key);
   const top = strip(issue(page));
-  await button(top, "Check it myself").click();
+  await button(top, "Review it myself").click();
   await button(top, "Send back to fix…").click();
   await top.getByRole("textbox").first().fill("One is missing.");
   hub.synth.act({ type: "return", id: other.id, request, note: "Not yet" } as never, 0, "Checker");
@@ -463,7 +463,7 @@ test("a question beside finished work stands once and is answered on the same pa
   });
   await openRow(page, check.title);
   const one = pane(page);
-  await expect(says(one)).toContainText("and you have to check it.");
+  await expect(says(one)).toContainText("and you have to review it.");
   await expect(one.getByText("Which clock?")).toHaveCount(1);
   await expect(one.locator(".sheet-also")).toHaveCount(0);
   await button(one, "Answer it").click();
@@ -471,7 +471,7 @@ test("a question beside finished work stands once and is answered on the same pa
   await expect(one.getByRole("radio", { name: "Yes" })).toBeVisible();
   // The work is one click away again.
   await one.locator(".sheet-also").getByRole("button", { name: check.title }).click();
-  await expect(says(one)).toContainText("and you have to check it.");
+  await expect(says(one)).toContainText("and you have to review it.");
   // It opens as well while the line about a newer version stops the answers.
   await goTo(page, "Issues");
   await find(page, check.key);
@@ -523,7 +523,7 @@ test("a question written on an issue is answered where it stands (B150)", async 
   hub.changed();
   await find(page, rain.key);
   await expect(says(issue(page))).toHaveText(/Builder asked you something here/);
-  await expect(button(strip(issue(page)), "Check")).toHaveCount(0);
+  await expect(button(strip(issue(page)), "Review")).toHaveCount(0);
   await button(strip(issue(page)), "Answer").click();
   await expect(
     issue(page).locator(".sheet-talk .talk-text", { hasText: "Is blue all right?" }),
@@ -561,7 +561,7 @@ for (const where of ["panel", "Inbox"])
     for (const { id, key, title } of [check, rain]) {
       if (where === "panel") await find(page, key);
       else await openRow(page, title);
-      if (id === rain.id) await button(top, "Check it myself").click();
+      if (id === rain.id) await button(top, "Review it myself").click();
       await button(top, "Send back to fix…").click();
       await top.getByRole("textbox").first().fill("The hour is wrong.");
       hub.synth.act({ type: "hold", id, reason: "Wait for the new display" } as never, 0);
@@ -572,7 +572,7 @@ for (const where of ["panel", "Inbox"])
       if (where === "Inbox") {
         // A filter that it fits leaves it open.
         const kind = page.getByRole("combobox", { name: "Kind" });
-        await kind.selectOption("Check");
+        await kind.selectOption("Review");
         await expect(says(one)).toContainText("it's on hold");
         await kind.selectOption("");
       }
@@ -613,7 +613,7 @@ for (const where of ["panel", "Inbox"])
     await expect(why).toBeFocused();
     await expect(top.locator(".stop-line")).toBeEmpty();
     await button(top, "Take off hold").click();
-    await expect(says(one)).toHaveText("Builder finished this, and you have to check it.");
+    await expect(says(one)).toHaveText("Builder finished this, and you have to review it.");
     await expect(why).toHaveValue("The hour is wrong.");
     // A newer version that is on hold when they ask for it can be read and sent back as well.
     const verify = { changed: "The hour is the one of the station.", test: "Look at the banner." };

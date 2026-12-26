@@ -412,7 +412,7 @@ test("a retest that went with a prerequisite isn't put back by half (B115)", () 
   b.act(groom(id, { change: { field: "dependencies", from: [first], to: [] } }), asCoordinator);
   const [row] = groomedRows(b.get(), now.getTime());
   expect(row).not.toHaveProperty("back");
-  expect(row?.stays).toContain("fill in the version to check again");
+  expect(row?.stays).toContain("fill in the version to review again");
 });
 
 test("next sends nobody to a project the owner has paused or finished (B114)", () => {

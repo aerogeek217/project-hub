@@ -83,7 +83,7 @@ export type InboxKind = Opens["pane"];
 
 export const inboxWords = [
   "Decide",
-  "Check",
+  "Review",
   "New",
   "Allow",
   "Session",
@@ -96,11 +96,11 @@ export type InboxWord = (typeof inboxWords)[number];
 const wordOf = {
   approve: "Allow",
   session: "Session",
-  plan: "Check",
+  plan: "Review",
   decide: "Decide",
   discuss: "Message",
-  verify: "Check",
-  review: "Check",
+  verify: "Review",
+  review: "Review",
   entry: "New",
   group: "New",
   note: "New",
@@ -111,8 +111,8 @@ const wordOf = {
   ideas: "Decide",
   handoff: "Handoff",
   wake: "Wake-up",
-  agents: "Check",
-  spot: "Check",
+  agents: "Review",
+  spot: "Review",
 } as const satisfies Record<InboxKind, InboxWord>;
 
 export type InboxRow = {

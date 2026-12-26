@@ -114,7 +114,7 @@ for (const width of [1280, 390])
     await expect(issue(page)).toHaveCount(0);
     await expect(button(row, "Trim the oscillator")).toBeFocused();
     // What waits has one button, which leads to where it is answered and answers nothing itself.
-    await button(row, `Check: SY-3 Trim the oscillator`).click();
+    await button(row, `Review: SY-3 Trim the oscillator`).click();
     await expect(view(page).getByRole("heading", { name: "Inbox", level: 1 })).toBeVisible();
     expect(d.item(trim).stage).toBe("Review");
   });
@@ -410,7 +410,7 @@ test("status, priority and who change right in the row (W21, B152)", async ({ pa
   // What an agent works on is theirs, and what waits has its one button in place of a status.
   for (const name of ["Status of SY-4", "Priority of SY-4", "Who has SY-4", "Status of SY-3"])
     await expect(choice(page, name)).toHaveCount(0);
-  await expect(button(view(page), "Check: SY-3 Trim the oscillator")).toBeVisible();
+  await expect(button(view(page), "Review: SY-3 Trim the oscillator")).toBeVisible();
   await choice(page, "Priority of SY-3").selectOption("Low");
   await expect(issueRow(page, "Trim the oscillator").locator(".epic-priority")).toContainText(
     "Low",
@@ -598,7 +598,7 @@ test("several issues change at once, and what doesn't fit is named and stays tic
   await page.screenshot({ path: "test-results/epic-ticked-more-1280.png" });
   await more.getByRole("button", { name: /^Won't do/ }).click();
   await expect(titles(page, "next")).toHaveText(["Read the pots"]);
-  await expect(bar(page)).toContainText("SY-3 waits for your check.");
+  await expect(bar(page)).toContainText("SY-3 waits for your review.");
   await expect(ticked(page)).toContainText("1 ticked");
   await expect(boxOf(page, "SY-3 Trim the oscillator")).toBeChecked();
   await page.screenshot({ path: "test-results/epic-ticked-left-1280.png" });
@@ -620,7 +620,7 @@ test("several issues change at once, and what doesn't fit is named and stays tic
   // A check is never answered for several, and a choice that fits none of them says why.
   const status = await forAll(page, "Status");
   await expect(button(status, "Done")).toHaveAttribute("aria-disabled", "true");
-  await expect(status).toContainText("SY-3 waits for your check.");
+  await expect(status).toContainText("SY-3 waits for your review.");
   await button(status, "Done").press("Enter");
   await expect(status).toBeVisible();
   expect(d.item(trim).stage).toBe("Review");
@@ -785,7 +785,7 @@ for (const width of [1280, 390])
     await button(view(page), "Close epic").click();
     await expect(ask).toContainText("These have to be settled first.");
     await expect(ask.getByRole("listitem")).toHaveText([
-      /SY-3 Trim the oscillator.*It waits for your check\./,
+      /SY-3 Trim the oscillator.*It waits for your review\./,
       /SY-4 Tune the filter.*It's with Builder\./,
     ]);
     await page.screenshot({ path: `test-results/epic-page-close-first-${width}.png` });

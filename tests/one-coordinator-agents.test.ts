@@ -254,7 +254,7 @@ test("the guide and the tools say what a coordinator beside the level means", as
   const rule = "only that agent or the owner closes what others finish.";
   expect(agentGuide).toContain(rule);
   expect(agentGuide).toContain(
-    "If it is you, checking all of that is your job. While a question waits for the owner, go on",
+    "If it is you, reviewing that is your job. While a question waits for the owner, go on",
   );
   expect(clients).toContain("Only that agent or the owner closes what others finish there");
   expect(readFileSync("docs/runner.md", "utf8")).toContain("choose the reviewer's name");

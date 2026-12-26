@@ -63,7 +63,7 @@ test("a spot check is said to have left its list only once it has", () => {
   const { b, spot } = picked();
   const at = now.getTime();
   const said = (ms?: number) => wentWords(b.state.p, b.request(spot), false, ms).text;
-  const rest = "You can still check it on its own page.";
+  const rest = "You can still review it on its own page.";
   expect(said(at + 60_000)).toBe(`PS-1 isn't in this list any more. ${rest}`);
   expect(said(at + 14 * day - 1)).toBe(`PS-1 isn't in this list any more. ${rest}`);
   expect(said(at + 14 * day)).toBe(`PS-1 left this list after 14 days. ${rest}`);
@@ -79,7 +79,7 @@ test("what became of a check leads to the spot check that came after it", () => 
   // The owner was on its check when an agent closed the work.
   const first = close(b, id);
   expect(went(check)).toEqual({
-    text: "Closed by Coordinator, not checked by you.",
+    text: "Closed by Coordinator, not reviewed by you.",
     next: first,
   });
   // Another one reopens it, and it goes round again.
@@ -161,7 +161,7 @@ test("the pictures of a spot check that nobody answered say when Hub deleted the
     text: "This picture is gone.",
   });
   expect(pictureWords("gone", false, r, at + 21 * day)).toEqual({
-    text: "This picture is gone. Hub deletes the pictures of a spot check 21 days after the work was closed.",
+    text: "This picture is gone. Hub keeps these pictures until 21 days after the work was closed.",
   });
   expect(pictureWords("unreadable", false, r, at)).toEqual(pictureWords("unreadable", false));
   // Answered in time, they go by the answer, however late it is now.
@@ -190,7 +190,7 @@ test("a spot check that waited for three weeks promises nothing of its pictures 
   const late = answered(21 * day);
   expect(picturesGo(late, at + 22 * day)).toBeUndefined();
   expect(pictureWords("gone", true, late, at + 22 * day).text).toBe(
-    "This picture is gone. Hub deletes the pictures of a spot check 21 days after the work was closed.",
+    "This picture is gone. Hub keeps these pictures until 21 days after the work was closed.",
   );
   expect(picturesGo(answered(21 * day - 1), at + 60 * day)).toBeDefined();
 });
@@ -203,7 +203,7 @@ function half(also: string[] = []) {
   const one = picked([tune, ...also], b);
   return { ...one, tune, rest };
 }
-const since = "Closed by Coordinator. You checked PS-R1 since.";
+const since = "Closed by Coordinator. You reviewed PS-R1 since.";
 
 test("work the owner has checked whole since is over with as a spot check (B63)", () => {
   const { b, id, spot, tune, rest } = half();
@@ -216,7 +216,7 @@ test("work the owner has checked whole since is over with as a spot check (B63)"
   const before = () =>
     whole && doneBefore(b.state.p, whole).find(({ item }) => item.id === id)?.unchecked;
   expect([list(), row()?.spot, said()]).toEqual([[spot], spot, undefined]);
-  expect(before()).toBe("Closed by Coordinator, not checked by you");
+  expect(before()).toBe("Closed by Coordinator, not reviewed by you");
   // Not met, they have found something wrong with it, and it isn't over.
   const bug = { id: crypto.randomUUID(), title: "It drifts" };
   b.verify([{ id: tune, met: false }], [request], { note: "It drifts", back: [request], bug });

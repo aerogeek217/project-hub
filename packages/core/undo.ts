@@ -365,9 +365,9 @@ export function endedBy(
       const view = views.get(r.id);
       const key = r.id === on ? "this" : needName(p, r);
       const checks = act === "verify" || act === "fail";
-      if (by(r.id, e)) found = plain(e, `${checks ? "checked" : "changed"} ${key}`);
+      if (by(r.id, e)) found = plain(e, `${checks ? "reviewed" : "changed"} ${key}`);
       else if (checks && [...before.keys()].some((id) => by(id, e) && view?.work.includes(id)))
-        found = plain(e, `checked ${key}, which ${it} is for,`);
+        found = plain(e, `reviewed ${key}, which ${it} is for,`);
       else if (r.capability && by(r.capability, e) && act !== "propose")
         found = plain(e, `changed ${key}, which belongs to ${it},`);
     } else if (work.type === "document") {
@@ -377,7 +377,7 @@ export function endedBy(
         found = plain(e, `started a work session with ${it}`);
     } else if (work.type === "level") {
       if (work.capability && by(work.capability, e))
-        found = plain(e, `chosen who checks what's in ${it}`);
+        found = plain(e, `chosen who reviews what's in ${it}`);
     }
   }
   /** From its first entry on. What came in the same moment is taken for later. */
@@ -440,7 +440,7 @@ function didWords(p: Project, { work, actor, agent }: Entry, it: string) {
     case "ask":
       if (raise?.decide?.plan)
         return `${has} sent a newer plan${it === "this" ? "" : ` for ${it}`} since`;
-      return `${has} ${raise?.kind === "review" ? "asked for a check of" : "asked about"} ${it} since`;
+      return `${has} ${raise?.kind === "review" ? "asked for a review of" : "asked about"} ${it} since`;
     case "comment":
       return `${has} written about ${it} since`;
     case "close":
@@ -457,7 +457,7 @@ function didWords(p: Project, { work, actor, agent }: Entry, it: string) {
       return `${has} passed ${it} on since`;
     case "answer": {
       const r = requests(p).get(work.resolve?.[0]?.id ?? "");
-      return `${has} ${r?.kind === "decide" ? "answered a question about" : "checked"} ${it} since`;
+      return `${has} ${r?.kind === "decide" ? "answered a question about" : "reviewed"} ${it} since`;
     }
     default:
       return begun(item) && work.type === "edit" && begunBy(p, item, work)
@@ -537,8 +537,8 @@ export const plannedWords = (it: string, { kind, stage }: Item, agent = false) =
   return stage === "To do" ? `added ${it} to the backlog` : `planned ${it}`;
 };
 function needWords({ act, requirement: r }: RequirementWork, it: string) {
-  if (act === "verify") return `checked ${it}, and it's met`;
-  if (act === "fail") return `checked ${it}, and it isn't met`;
+  if (act === "verify") return `reviewed ${it}, and it's met`;
+  if (act === "fail") return `reviewed ${it}, and it isn't met`;
   if (r.state === "dropped") return `dropped ${it}`;
   if (r.state === "deferred") return `kept ${it} for later`;
   return act === "settle" ? `approved ${it}` : undefined;

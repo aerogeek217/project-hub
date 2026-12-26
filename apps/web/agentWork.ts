@@ -53,7 +53,7 @@ export function movedOn(p: Project, seen: Item, agent: string, names: Names, now
       : `${has} is working on ${name} now. ${nothing}`;
   }
   if (item.stage === "Review" && seen.stage !== "Review")
-    return `${who ?? "Somebody"} has finished ${name} in the meantime, and it's waiting for a check. ${nothing}`;
+    return `${who ?? "Somebody"} has finished ${name} in the meantime, and it's waiting for a review. ${nothing}`;
   if (item.stage !== seen.stage) return `${name} is in ${names[item.stage]} now. ${nothing}`;
   if (worker?.kind !== seen.worker?.kind || worker?.name !== seen.worker?.name)
     return who ? `${name} is with ${who} now. ${nothing}` : `Nobody has ${name} now. ${nothing}`;

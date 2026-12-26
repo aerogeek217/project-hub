@@ -60,24 +60,24 @@ export function RoleMessage({
       <Copy text={text} label={`what to tell ${roleNames[role]}`} />
       <p className="running-from">
         {!state ? (
-          "This is Hub's own text. Hub couldn't read your documents."
+          "This is Hub's default text. Hub couldn't read your documents."
         ) : !link ? (
           <>
-            This is Hub's own text.{" "}
+            This is Hub's default text.{" "}
             <button
               type="button"
               className="text-link"
-              aria-label={`Write your own for ${roleNames[role]}`}
+              aria-label={`Customize what you tell ${roleNames[role]}`}
               onClick={() => write(role)}
             >
-              Write your own
+              Customize
             </button>
           </>
         ) : not === "away" ? (
-          <>You put {link} away, so this is Hub's own text.</>
+          <>You put {link} away, so this is Hub's default text.</>
         ) : not ? (
           <>
-            This is Hub's own text, because {link} came with a restored backup and you haven't
+            This is Hub's default text, because {link} came with a restored backup and you haven't
             confirmed it yet.
           </>
         ) : (
@@ -117,7 +117,7 @@ export function RoleChoice({
           {roleChoices(state).map(({ role, name, now, document: has }) => (
             <option key={role} value={role}>
               {capital(name)}
-              {has === document ? "" : now ? ` (now ${now})` : " (now Hub's own text)"}
+              {has === document ? "" : now ? ` (now ${now})` : " (now Hub's default text)"}
             </option>
           ))}
         </select>

@@ -103,7 +103,7 @@ test("a plan's pane says who wants to start on what, and what a go-ahead also co
     under: `Under it: PS-2 ${apart("Cut it")}.`,
     also: "Approving it also lets Builder start on PS-2.",
     starts: true,
-    next: "If you approve, Builder can start on PS-1. You check the result before it's done.",
+    next: "If you approve, Builder can start on PS-1. You review the result before it's done.",
     afterNo: "No agent starts on PS-1 until you've approved a new plan.",
   });
   // What an agent changes since isn't covered, so it isn't said to be. What they add is.
@@ -134,7 +134,7 @@ test("a bug from a failed check needs no plan, so a go-ahead isn't said to cover
   const request = send();
   expect(planCovers(b.state.p, read(request))).toEqual([]);
   expect(pane(request).next).toBe(
-    "If you approve, Builder can start on PS-1. You check the result before it's done.",
+    "If you approve, Builder can start on PS-1. You review the result before it's done.",
   );
 });
 
@@ -143,16 +143,16 @@ test("where the owner checks less by now, a plan says that nobody waits for it (
   const request = send();
   level("checkpoints");
   expect(pane(request)).toMatchObject({
-    next: "You check less here now, so an agent may start without your answer.",
-    afterNo: "You check less here now, so an agent may start all the same.",
+    next: "You review less here now, so an agent may start without your answer.",
+    afterNo: "You review less here now, so an agent may start all the same.",
   });
   expect(starts()).toBe(true);
   // By the owner's default too, once the project has no level of its own.
   level(null);
   expect(pane(request, "hands-on").next).toBe(
-    "If you approve, Builder can start on PS-1. You check the result before it's done.",
+    "If you approve, Builder can start on PS-1. You review the result before it's done.",
   );
-  expect(pane(request, "delegated").next).toMatch(/^You check less here now/);
+  expect(pane(request, "delegated").next).toMatch(/^You review less here now/);
   // Another question is no plan.
   const ask = { question: "Which op-amp?", options: [], fallback: "The 741" };
   const other = b.act({ type: "ask", id, kind: "decide", decide: ask } as WorkInput, asBuilder);
@@ -164,7 +164,7 @@ test("a plan says what else keeps the work from starting, and so does the line o
   const { b, id, read, send, go, trying, starts, pane } = planning();
   const [parts, case_] = ["Order parts", "Print the case"].map((title) => b.act(issue(title)));
   const said = (request: string) => {
-    const until = pane(request).next.match(/start on PS-1 once (.*?)\. You check/)?.[1];
+    const until = pane(request).next.match(/start on PS-1 once (.*?)\. You review/)?.[1];
     const saved = planSaved(b.state.p, read(request), planChoice.go);
     expect(saved).toBe(`Builder can start on PS-1${until ? ` once ${until}` : ""}.`);
     // What it says is what the claim does once they say go ahead.
@@ -174,9 +174,7 @@ test("a plan says what else keeps the work from starting, and so does the line o
     });
     expect(can).toBe(!until);
     // So the button promises that work starts only when it does (B149).
-    expect(planYes(pane(request).starts)).toBe(
-      until ? "Approve the plan" : "Approve and start work",
-    );
+    expect(planYes(pane(request).starts)).toBe(until ? "Approve the plan" : "Approve and start");
     return until;
   };
   const request = send();
@@ -212,10 +210,10 @@ test("a plan says what else keeps the work from starting, and so does the line o
   const below = other.send(sub);
   const above = other.send(piece);
   expect(other.pane(above).next).toBe(
-    "If you approve, Builder can start on PS-1. You check the result before it's done.",
+    "If you approve, Builder can start on PS-1. You review the result before it's done.",
   );
   expect(other.pane(below).next).toBe(
-    "If you approve, Builder can start on PS-2 once you've answered the plan for PS-1. You check the result before it's done.",
+    "If you approve, Builder can start on PS-2 once you've answered the plan for PS-1. You review the result before it's done.",
   );
   other.go(below);
   expect(other.starts(sub)).toBe(false);

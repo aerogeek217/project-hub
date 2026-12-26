@@ -668,7 +668,7 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
       settle: "Only the owner settles what is proposed for a requirement.",
       unlink: "Only the owner removes a link between work and a requirement.",
       verify: "Only the owner says whether a requirement is met.",
-      level: "Only the owner sets how much they check.",
+      level: "Only the owner sets the review level.",
     };
     const refused: [object, string | undefined][] = [
       [{ type: "requirement", fields: { title: "Mine" } }, why.write],

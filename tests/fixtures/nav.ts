@@ -188,7 +188,7 @@ export async function newTask(page: Page, project?: string) {
 }
 type FoldName =
   | "Agents' own issues"
-  | "Questions and checks"
+  | "Questions and reviews"
   | "Merged into this"
   | "What this waits for"
   | "Issues waiting for this"
