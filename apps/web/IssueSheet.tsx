@@ -62,6 +62,7 @@ import {
   Facts,
   Folds,
   type IssueProps,
+  isYou,
   Part,
   Rows,
   Status,
@@ -353,6 +354,7 @@ function Sheet({
     }
   }
   const claims = () => void send({ type: "claim", id, worker: owner });
+  const has = hasNow(project, item);
   /** The strip stands above the title and comes after it, since what it asks is about that. */
   function toStrip(e: KeyboardEvent<HTMLElement>) {
     if (e.key !== "Tab" || e.shiftKey || e.target !== e.currentTarget) return;
@@ -498,10 +500,10 @@ function Sheet({
                     data-answer
                     onClick={give}
                   >
-                    {hasNow(project, item) ? "Reassign…" : "Assign…"}
+                    {has ? "Reassign…" : "Assign…"}
                   </button>
                   <button type="button" className="soft" onClick={claims}>
-                    {hasNow(project, item) ? "Take over" : "Start work"}
+                    {has && !isYou(has) ? "Take over" : "Start work"}
                   </button>
                 </>
               )}

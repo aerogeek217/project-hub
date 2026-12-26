@@ -121,7 +121,7 @@ export type Asks = {
   go: string;
   open: () => void;
 };
-const isYou = (who: { kind: string; name: string } | null | undefined) =>
+export const isYou = (who: { kind: string; name: string } | null | undefined) =>
   !!who && workerName(who) === "you";
 /** "Builder is working on this", or that the owner is. */
 const worksOn = (who: { kind: string; name: string } | null | undefined): [string, string] => {
