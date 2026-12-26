@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { appFiles, bare, documentTexts, type Text, texts } from "./fixtures/app-texts";
+import { appTexts, bare, documentTexts, type Text, texts } from "./fixtures/app-texts";
 import { groups, kept } from "./old-words";
 
 /*
@@ -32,8 +32,10 @@ function oldWords(file: string, code: string, found: Text[] = texts(file, code))
   });
 }
 
+const app = appTexts();
+
 test("no text of the app has a word that was replaced (PH-88, B183)", () => {
-  const found = appFiles().flatMap(({ file, code }) => oldWords(file, code));
+  const found = app.flatMap(({ file, code, found }) => oldWords(file, code, found));
   const left = found.filter((f) => !kept.some((k) => k.file === f.file && k.old === f.old));
   const said = left.map((f) => `${f.file}:${f.line} "${f.old}" is now "${f.now}": ${f.part}`);
   if (said.length) throw new Error(`Old words are back:\n${said.join("\n")}`);

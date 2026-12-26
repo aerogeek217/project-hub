@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { appFiles, bare, bold, texts } from "./fixtures/app-texts";
+import { appTexts, bare, bold, texts } from "./fixtures/app-texts";
 
 /*
  * What the guide has in bold is on the screen just like that (PH-88, B183): it's the text of a
@@ -62,11 +62,11 @@ function unknown(guide: string, isName: (name: string) => boolean) {
   });
 }
 
+const app = appTexts().flatMap(({ found }) => found.map(({ text }) => text));
+
 test("every name in the guide is in a text of the app (PH-88, B183)", () => {
   const guide = readFileSync(new URL("../GUIDE.md", import.meta.url), "utf8");
-  const isName = namesOf(
-    appFiles().flatMap(({ file, code }) => texts(file, code).map(({ text }) => text)),
-  );
+  const isName = namesOf(app);
   expect(unknown(guide, isName)).toEqual([]);
   // Nothing is listed here that the guide doesn't have, or that Hub has too by now.
   const has = bold(guide).map(({ text }) => text);

@@ -3,12 +3,13 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { freemem, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AgentRules } from "../../../apps/desktop/agentRules";
 import { agentName, Sessions, workReply } from "../../../apps/desktop/agents";
@@ -71,7 +72,23 @@ export async function world(
   const [repo, plans, state] = [join(dir, "repo"), join(dir, "plans"), join(dir, "state")];
   mkdirSync(repo);
   mkdirSync(plans);
-  git(repo, "init", "-q", "-b", "main");
+  try {
+    git(repo, "init", "-q", "-b", "main");
+  } catch (error) {
+    // It ended once with 1 and no word on Windows, so it says what there was.
+    const { status, signal, stderr } = error as {
+      status?: number;
+      signal?: string;
+      stderr?: string;
+    };
+    const mb = Math.round(freemem() / 1024 ** 2);
+    const made = existsSync(join(repo, ".git"))
+      ? readdirSync(join(repo, ".git")).join(" ")
+      : "nothing";
+    throw Error(
+      `git init ended with ${status ?? signal}, made ${made}, ${mb} MB free, and said: ${stderr || "nothing"}`,
+    );
+  }
   for (const [name, value] of [
     ["user.name", "Test"],
     ["user.email", "test@example.invalid"],

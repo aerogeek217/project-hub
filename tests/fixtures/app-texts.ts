@@ -39,6 +39,8 @@ export function texts(file: string, code: string): Text[] {
     }
     const node = value as Node;
     const { type } = node;
+    // Half of what is in a file, and never with a text inside.
+    if (type === "Identifier" || type === "TSTypeAnnotation" || type === "TSTypeReference") return;
     if (type === "TSLiteralType" || (/^(Import|Export)/.test(type) && node.source)) return;
     if (type === "JSXAttribute" && (node.name as Node).name === "className") return;
     // What the search also finds a page by can be its old name.
@@ -70,15 +72,19 @@ export function texts(file: string, code: string): Text[] {
 /** A text without an icon in front of it, words only for screen readers after it, or "…". */
 export const bare = (text: string) => text.replace(/^(\{…\}\s*)+|(?<=\S)\{…\}$|[\s….:?]+$/gu, "");
 
-/** Every file of the app that can have texts, with its path from the top of the project. */
-export const appFiles = () =>
+/**
+ * Every file of the app that can have texts, with its path from the top of the project and what it
+ * has. A file of tests reads them once, before its tests, since that takes longer than any of them.
+ */
+export const appTexts = () =>
   places.flatMap((place) =>
     readdirSync(join(root, place), { recursive: true, encoding: "utf8" })
       .filter((name) => /\.tsx?$/.test(name) && !/(^|[\\/])(node_modules|dist)[\\/]/.test(name))
       .map((name) => {
         const path = join(root, place, name);
         const file = relative(root, path).split(sep).join("/");
-        return { file, code: readFileSync(path, "utf8") };
+        const code = readFileSync(path, "utf8");
+        return { file, code, found: texts(file, code) };
       }),
   );
 
