@@ -29,7 +29,7 @@ export function stillUsed(
       const by = kept.has(id) ? [] : removed.filter(({ uses }) => uses[key].includes(id));
       if (!by.length) continue;
       const [still, back] = by.length > 1 ? ["they still use", "them"] : ["it still uses", "it"];
-      return `You removed ${listed(by.map(titled))} from Hub, and ${still} ${quoted(name)}. Put ${back} back first, or keep ${quoted(name)}.`;
+      return `You removed ${listed(by.map(titled))} from Hub, and ${still} ${quoted(name)}. Restore ${back} first, or keep ${quoted(name)}.`;
     }
   }
   for (const { group, id, name } of next.retired.slice(was.retired.length)) {

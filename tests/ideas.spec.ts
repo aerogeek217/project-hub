@@ -93,7 +93,7 @@ test("every idea is beside the epics once, with its project or none yet (B65, B1
   await expect(what(page)).toContainText("You decided not to do this.");
   await fold(page, "Conversation");
   await expect(issue(page).getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
-  await button(what(page), "Put back").click();
+  await button(what(page), "Restore").click();
   await expect(issue(page).getByRole("heading", { name: "Old hook" })).toBeFocused();
   await expect(listed(page)).toHaveCount(6);
   await button(what(page), "Won't do").click();

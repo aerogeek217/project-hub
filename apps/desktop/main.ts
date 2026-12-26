@@ -949,11 +949,11 @@ app
           type: "warning",
           message:
             action.type === "session"
-              ? `Give ${action.name} full access while Hub is open?`
+              ? `Give ${action.name} full access until you quit Hub?`
               : action.type === "remember"
-                ? `Give ${action.name} full access whenever Hub is open?`
+                ? `Give ${action.name} permanent full access?`
                 : action.write
-                  ? `Let ${action.name} work in ${titled(p?.title ?? "")} for one hour?`
+                  ? `Let ${action.name} edit ${titled(p?.title ?? "")} for one hour?`
                   : `Let ${action.name} read ${titled(p?.title ?? "")} for one hour?`,
           detail: [
             ...(action.type === "grant"
@@ -966,14 +966,14 @@ app
                   `${action.name} can read everything in Hub, in the projects you add later too: private notes, plans, where your folders are, history, discussions and settings. It can change nearly all of that, create projects, close issues and share a discussion with another project.`,
                   "Some decisions stay with you. No agent can answer a question for you, approve a plan or change the review level. Hub also still asks you before a folder is moved, a program is started or a paid request is sent.",
                   action.type === "session"
-                    ? "The access ends when you take it away or quit Hub."
-                    : "The access lasts until you take it away. Hub keeps it in a file in its own folder that only your user account can read, and uses that file each time Hub starts. While Hub is open, any program that runs under your account can read the file and use the access. Taking the access away deletes the file.",
+                    ? "The access ends when you revoke it or quit Hub."
+                    : "The access lasts until you revoke it. Hub keeps it in a file in its own folder that only your user account can read, and uses that file each time Hub starts. While Hub is open, any program that runs under your account can read the file and use the access. Revoking the access deletes the file.",
                 ]),
             action.type === "remember"
               ? "Only do this for an app you trust. What it reads may go to its AI model."
               : "Anyone who has the access key can use it, and the clipboard's history or sync may keep a copy. Only give it to an agent you trust on this computer. What it reads may go to its AI model.",
           ].join("\n\n"),
-          buttons: ["Cancel", action.type === "remember" ? "Give access" : "Copy access key"],
+          buttons: ["Cancel", action.type === "remember" ? "Add agent" : "Copy access key"],
           defaultId: 0,
           cancelId: 0,
         });
@@ -2093,7 +2093,7 @@ app
           await new Promise(resolve=>setTimeout(resolve,50))}return null}
           const all=(css)=>[...document.querySelectorAll(css)]
           const asks=(el)=>el.textContent.includes(${JSON.stringify(question)})
-          const row=await find(()=>all('.inbox-row[data-word="Decide"]').find(asks))
+          const row=await find(()=>all('.inbox-row[data-word="Decision"]').find(asks))
           if(!row)return "the Inbox doesn't show the question"
           row.click()
           const blue=await find(()=>all('.inbox-detail :is(h2,.sheet-ask)').some(asks)&&all('.ip-option input')[1])

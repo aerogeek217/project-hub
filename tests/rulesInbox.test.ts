@@ -34,10 +34,10 @@ test("each suggestion has a row of its own, with the project where it is for one
   d.suggests({ of: "document", version: 0, why: "New.", title: "Oars", when: "Rowing", body: "2" });
   const { rows, needs } = read();
   expect(rows.map((r) => [r.word, r.title, r.project, r.who, r.stops])).toEqual([
-    ["Decide", "Builder suggests a change to your rules", "Every project", "Builder", false],
-    ["Decide", "Scout suggests a change to your rules", d.p.title, "Scout", false],
-    ["Decide", "Builder suggests a change to “Knots we tie”", "Every project", "Builder", false],
-    ["Decide", "Builder suggests a new document, “Oars”", "Every project", "Builder", false],
+    ["Decision", "Builder suggests a change to your rules", "Every project", "Builder", false],
+    ["Decision", "Scout suggests a change to your rules", d.p.title, "Scout", false],
+    ["Decision", "Builder suggests a change to “Knots we tie”", "Every project", "Builder", false],
+    ["Decision", "Builder suggests a new document, “Oars”", "Every project", "Builder", false],
   ]);
   // The menu counts what the page has, under the same IDs.
   expect(needs.map((r) => [r.id, r.projectId])).toEqual(rows.map((r) => [r.id, r.projectId]));

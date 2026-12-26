@@ -212,7 +212,7 @@ test.each([
     expect(seen()).toMatchObject({ found: 1, bugs: [1, 0] });
     b.write(b.p, { type: "undo", event: event() });
     expect(b.ask(b.p, "Lead/one", "feed", { after: event() - 1 }).events).toMatchObject([
-      { says: expect.stringMatching(/so it's put away again\.$/) },
+      { says: expect.stringMatching(/so it's dropped again\.$/) },
     ]);
   }
   expect(seen()).toEqual(before);
@@ -243,7 +243,7 @@ test("what went with its answer says so, and not that the owner decided against 
   const need = b.write(b.p, { type: "requirement", fields: { title: "It shimmers" } });
   undoLast();
   const p = b.get(b.p);
-  const why = "This came from an answer that you took back.";
+  const why = "This came from an answer that you undid.";
   expect(decidedWords(p, idea)?.words).toBe(why);
   const view = requirements(p).get(need);
   expect(view && checkWords(p, view, () => "")).toEqual([why]);
@@ -255,7 +255,7 @@ test("what went with its answer says so, and not that the owner decided against 
   const { items } = workspace(p);
   expect(p.history.slice(-3).map((one) => workSaid(one, items, p))).toEqual([
     "You wrote the requirement “It shimmers”",
-    "You put “It shimmers” away with the answer it came from",
+    "You removed “It shimmers” with the answer it came from",
     "You took back that you added “It shimmers”",
   ]);
 });

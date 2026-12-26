@@ -158,7 +158,7 @@ const press = (page: Page, name: string) =>
 
 test("the owner answers a Decide and the work unblocks (B60)", async ({ page }) => {
   await openDemo(page);
-  await openRow(page, new RegExp(`Decide.*${encoder.slice(0, -1)}`, "s"));
+  await openRow(page, new RegExp(`Decision.*${encoder.slice(0, -1)}`, "s"));
   await expect(title(page)).toHaveText("Map the rotary encoder");
   await expect(details(page).getByRole("heading", { name: encoder })).toBeVisible();
   await expect(says(details(page))).toHaveText(
@@ -218,7 +218,7 @@ test("the owner answers a Decide and the work unblocks (B60)", async ({ page }) 
 
 test("Undo writes nothing and gives the answer back (B60)", async ({ page }) => {
   await openDemo(page);
-  await openRow(page, /Decide/);
+  await openRow(page, /Decision/);
   await details(page).getByRole("radio", { name: "Volume", exact: true }).check();
   await details(page).getByLabel("Why (optional)").fill("It works everywhere");
   await button(page, "Answer").click();
@@ -238,12 +238,12 @@ test("Undo writes nothing and gives the answer back (B60)", async ({ page }) => 
   await expect(title(page)).toContainText("Label the function row");
   await goTo(page, "Issues");
   await goTo(page, "Inbox");
-  await openRow(page, /Decide/);
+  await openRow(page, /Decision/);
   await expect(details(page).getByLabel("Why (optional)")).toHaveValue("It works everywhere");
   // Where none of it fits they say so in their own words, and need some (B149).
   const other = details(page).getByRole("radio", { name: "Something else" });
   await other.check();
-  const own = details(page).getByLabel("Your answer (needed)");
+  const own = details(page).getByLabel("Your answer (required)");
   await own.fill("");
   await expect(button(page, "Answer")).toBeDisabled();
   await expect(details(page)).toContainText("Write your answer first.");
@@ -387,7 +387,7 @@ test("a waiting answer follows the owner to another page, and a second answer se
   page,
 }) => {
   await openDemo(page);
-  await openRow(page, /Decide/);
+  await openRow(page, /Decision/);
   await details(page).getByRole("radio", { name: "Volume", exact: true }).check();
   await button(page, "Answer").click();
   await goTo(page, "Issues");
@@ -425,7 +425,7 @@ test("a waiting answer follows the owner to another page, and a second answer se
 
 test("reloading before the five seconds saves the answer once (B60)", async ({ page }) => {
   await openDemo(page);
-  await openRow(page, /Decide/);
+  await openRow(page, /Decision/);
   await details(page).getByRole("radio", { name: "Volume", exact: true }).check();
   await button(page, "Answer").click();
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
@@ -714,7 +714,7 @@ test("a request can be answered by keyboard at 360 pixels, with no sideways scro
   await openDemo(page);
   await page.setViewportSize({ width: 360, height: 740 });
   // Opening a row in one column shows it in the place of the list, from its title on.
-  await row(page, /Decide/).focus();
+  await row(page, /Decision/).focus();
   await page.keyboard.press("Enter");
   await expect(rows(page)).toHaveCount(0);
   await expect(title(page)).toHaveText("Map the rotary encoder");
@@ -1111,7 +1111,7 @@ test("a document's form saves to its document when an answer adds another (B60, 
   await expect(view(page).getByRole("heading", { name: "Key map" })).toBeVisible();
 
   await goTo(page, "Inbox");
-  await openRow(page, /Decide/);
+  await openRow(page, /Decision/);
   await details(page).getByRole("radio", { name: "Volume", exact: true }).check();
   await button(page, "Answer").click();
   await openProject(page, "Macro Pad");
@@ -1206,7 +1206,7 @@ test("a held key can't undo the answer it gave, and the bar is announced (B60)",
   await expect(region).toBeEmpty();
   await expect(bar(page)).toHaveCount(0);
   await region.evaluate((e) => Object.assign(e, { same: true }));
-  await openRow(page, /Decide/);
+  await openRow(page, /Decision/);
   await details(page).getByRole("radio", { name: "Volume", exact: true }).check();
   await button(page, "Answer").focus();
   await page.keyboard.down("Enter");

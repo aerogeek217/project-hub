@@ -162,7 +162,7 @@ export function moveSession(store: Awaited<ReturnType<typeof openCatalog>>, prof
               .removed()
               .filter(({ locations }) => locations.some((r) => overlap(r.path, source.path)))
               .flatMap(({ title }) => [
-                `${titled(title)}, which you removed from Hub, has a folder there too. If you put it back, show Hub where that folder is by then.`,
+                `${titled(title)}, which you removed from Hub, has a folder there too. If you restore it, show Hub where that folder is by then.`,
                 "",
               ]),
             "Close your editors and stop any sync first, and make a backup of your own. The project's other links and its status stay as they are.",

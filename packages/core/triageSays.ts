@@ -95,9 +95,9 @@ export const triageSays = {
   first: (key: string) =>
     `${key} above this is in triage too. Accept that first, or accept this under other work.`,
   elsewhere: (key: string) =>
-    `${key} above this was put away, so accept this only under other work.`,
+    `${key} above this isn't planned, so accept this only under other work.`,
   /** After either, by whether this agent can put it back. */
-  back: "If something has changed, put it back with triage and back, and say in note what.",
+  back: "If something has changed, restore it with triage and back, and say in note what.",
   again: "If something has changed, report it again with issue and say what.",
   merged: (key: string) =>
     `This was merged into ${key}, so nobody works on it here. Read ${key} with inspect.`,

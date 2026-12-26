@@ -46,7 +46,7 @@ test("work that the owner gives to it wakes an agent, however they do that (B180
   const { b, place, since } = await desk();
   const at = await place();
   b.issue("One", { assignee: claude });
-  expect(await since(at)).toEqual(["DE-1: given to you, by Owner"]);
+  expect(await since(at)).toEqual(["DE-1: assigned to you, by Owner"]);
   // It was told of that, so it isn't news again.
   expect(await since(await place())).toEqual([]);
   const id = b.issue("Two");
@@ -56,7 +56,7 @@ test("work that the owner gives to it wakes an agent, however they do that (B180
   const { kind, title, description, stage, parent, dependencies } = entry.item;
   const fields = { kind, title, description, stage, parent, dependencies, assignee: claude };
   b.owner({ type: "edit", id, fields });
-  expect(await since(before)).toEqual(["DE-2: given to you, by Owner"]);
+  expect(await since(before)).toEqual(["DE-2: assigned to you, by Owner"]);
   // What it takes itself is no news.
   const third = b.issue("Three");
   const own = await place();

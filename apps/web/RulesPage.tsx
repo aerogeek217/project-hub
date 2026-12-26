@@ -355,7 +355,7 @@ function Page({
         )}
         {shelf.length > 0 && (
           <>
-            <h2 id="rules-away">Put away</h2>
+            <h2 id="rules-away">Archived</h2>
             <ul aria-labelledby="rules-away">{shelf.map(documentRow)}</ul>
           </>
         )}
@@ -503,8 +503,8 @@ function Page({
     )
       return (
         <>
-          <h2 tabIndex={-1}>This isn't here any more</h2>
-          <p>It was answered or put away in the meantime.</p>
+          <h2 tabIndex={-1}>No longer available</h2>
+          <p>It was answered or archived in the meantime.</p>
         </>
       );
     return (

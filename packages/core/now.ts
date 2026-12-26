@@ -52,10 +52,10 @@ export type NeedKind =
   | "rules"
   | "revisit";
 export const needWords: Record<NeedKind, string> = {
-  approve: "Approve",
+  approve: "Permission",
   session: "Session",
   plan: "Plan",
-  decide: "Decide",
+  decide: "Decision",
   discuss: "Discussion",
   verify: "Review",
   review: "Review",

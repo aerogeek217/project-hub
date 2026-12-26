@@ -395,7 +395,7 @@ const MessageRow = memo(function MessageRow({
                       </button>
                     )}
                     <button type="button" onClick={() => pick(() => acts.copy(m))}>
-                      Copy a link to this message
+                      Copy link
                     </button>
                   </>
                 )}
@@ -592,12 +592,12 @@ function Deed({
         const p = projects.find((p) => p.id === ((one.is !== "moved" && one.project) || home.id));
         const { items, keys } = p ? issuesIn(p) : {};
         const item = items?.get(one.item);
-        const did = { made: "made", linked: "linked", moved: "moved this to" }[one.is];
+        const did = { made: "created", linked: "linked", moved: "moved this to" }[one.is];
         // It can be gone, or so new that this window doesn't have it yet.
         if (!p || !item) return `${did} an issue Hub can't show right now`;
         return (
           <>
-            {one.is === "made" ? "made an issue from this topic:" : did}{" "}
+            {one.is === "made" ? "created an issue from this topic:" : did}{" "}
             <button
               type="button"
               className="text-link"

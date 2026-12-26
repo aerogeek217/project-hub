@@ -59,11 +59,11 @@ const words = {
   set: "Only the owner sets the review level.",
   mark: "The owner wants to review this item themselves.",
   add: "Only the owner adds work here. Send it to their triage with issue.",
-  triage: "Only the owner takes in or puts away work here. Leave it in their triage.",
-  dismiss: "Only the owner puts away work here. If you think it should go, ask them with decide.",
+  triage: "Only the owner takes in or drops work here. Leave it in their triage.",
+  dismiss: "Only the owner drops work here. If you think it should go, ask them with decide.",
   restore:
-    "Only the owner brings back work that was put away here. Send it to their triage with issue, and say why.",
-  ownersAway: "The owner put this away, so leave it.",
+    "Only the owner restores work that was dropped or parked here. Send it to their triage with issue, and say why.",
+  ownersAway: "The owner dropped this, so leave it.",
   promote:
     "Only the owner decides what becomes of an idea that belongs to no project. Add what you know to it as a turn.",
   note: "Say in note what you checked and how. It may be all the owner sees.",
@@ -444,13 +444,13 @@ test("a project without a level behaves as before", () => {
     [
       "an agent puts away work that reported a concern itself",
       no(
-        "The last review of PS-2 reported failed tests, so only the owner puts it away. Send it to review, or ask them with decide.",
+        "The last review of PS-2 reported failed tests, so only the owner drops it. Send it to review, or ask them with decide.",
       ),
     ],
     [
       "an agent puts away work with a concern of a task under it",
       no(
-        "A step under PS-2 reported failed tests, so only the owner puts it away. Send it to review, or ask them with decide.",
+        "A step under PS-2 reported failed tests, so only the owner drops it. Send it to review, or ask them with decide.",
       ),
     ],
     ["an agent restores it", no(triageWords.ownersAway)],
@@ -2183,7 +2183,7 @@ test("work the owner hasn't taken in comes to Hands-on only as To do, and the wo
   expect(into(open, { stage: "Doing" })).toEqual(taken);
   expect(into(away, { stage: "Doing" })).toEqual(
     no(
-      `${starts}, and PS-4 was put away. Leave it where it is. If it should be done there, send it to their triage with issue, and say why.`,
+      `${starts}, and PS-4 isn't planned. Leave it where it is. If it should be done there, send it to their triage with issue, and say why.`,
     ),
   );
   // What it says works: moved as To do, the owner can take it in, and then it takes a plan.
@@ -2741,7 +2741,7 @@ test("no agent puts away or hides work a reported problem reaches the owner by, 
     };
     const put = (one: string, as = asCoordinator) =>
       tell(() => b.act({ type: "dismiss", id: one }, as));
-    const kept = no(`A step under PS-1 ${said}, so only the owner puts it away. ${keep}`);
+    const kept = no(`A step under PS-1 ${said}, so only the owner drops it. ${keep}`);
     for (const as of [asBuilder, asCoordinator]) expect(put(id, as), name).toEqual(kept);
     // Nor the step itself, nor is it moved to where the owner has finished.
     const [done, gone, open] = ["Done", "Gone", "Open"].map((title) => b.act(issue(title))) as [
@@ -2770,9 +2770,7 @@ test("no agent puts away or hides work a reported problem reaches the owner by, 
     b.move(task, { parent: open }, asBuilder);
     b.act({ type: "dismiss", id }, asCoordinator);
     expect(b.item(id).suggestion).toBe("dismissed");
-    expect(put(open)).toEqual(
-      no(`A step under PS-6 ${said}, so only the owner puts it away. ${keep}`),
-    );
+    expect(put(open)).toEqual(no(`A step under PS-6 ${said}, so only the owner drops it. ${keep}`));
     // The words hold: asking works, and so does a new review that has nothing to report.
     const ask = { question: "May this go?", options: [], fallback: "It stays" };
     b.act({ type: "ask", id: open, kind: "decide", decide: ask } as WorkInput, asCoordinator);
@@ -2789,7 +2787,7 @@ test("no agent puts away or hides work a reported problem reaches the owner by, 
     back();
     const lost = keyOf(b, own);
     expect(put(own), name).toEqual(
-      no(`The last review of ${lost} ${said}, so only the owner puts it away. ${keep}`),
+      no(`The last review of ${lost} ${said}, so only the owner drops it. ${keep}`),
     );
     // Once they have answered it they know, and the owner puts away what they like.
     claim(b, own);
@@ -3027,12 +3025,12 @@ test("an export says how each plan ended, in words of its own", async () => {
     [
       "Finished",
       (id: string) => c.move(id, { stage: "Done" }),
-      "the work was finished or put away",
+      "the work was finished or taken out of the plan",
     ],
     [
       "Put away",
       (id: string) => c.act({ type: "dismiss", id }),
-      "the work was finished or put away",
+      "the work was finished or taken out of the plan",
     ],
     [
       "Changed",

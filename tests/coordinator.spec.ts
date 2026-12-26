@@ -468,7 +468,7 @@ test("forty reviews by an agent that left wait under Can wait, each with its rea
   // What came today and holds up work is on top, and not under what has waited for so long.
   await expect(rows(page).first()).toContainText("Show the total sooner");
   const list = view(page).locator(".ip-list");
-  await expect(list.getByText("Holding up work (1)")).toBeVisible();
+  await expect(list.getByText("Blocking work (1)")).toBeVisible();
   await expect(list.getByText("Can wait (40)")).toBeVisible();
   await expect(rows(page).filter({ hasText: "Flight isn't connected" })).toHaveCount(40);
   await expect(view(page).getByText(/^Worth a look/)).toHaveCount(0);

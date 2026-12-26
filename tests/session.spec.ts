@@ -351,7 +351,7 @@ test("the last session's closing handoff opens on the project page (PH-9)", asyn
     await expect(delivered).toContainText(text);
   await expect(panel.getByRole("region", { name: "Done" })).toHaveCount(0);
   await expect(panel.getByRole("region", { name: "What's left to do" })).toContainText(
-    "Needs a new work session, and has to be given out again",
+    "Needs a new work session, and has to be assigned again",
   );
   await expect(panel).toContainText("Hub doesn't know whether finished work was merged");
   // It leads to the item.

@@ -75,7 +75,7 @@ test("a topic goes from open to answered to closed, and back (PH-12)", async ({ 
   await expect(replyText(page)).toHaveAccessibleName("Your reply");
   await expect(t).toContainText("Answered, but still open");
 
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   const close = t.getByRole("form", { name: "Close this topic" });
   await expect(close.getByLabel("Which message is it from?")).toHaveValue(/./);
   await close.getByLabel("Answer", { exact: true }).fill("Systems, in knots at 50 Hz");
@@ -112,7 +112,7 @@ test("a topic isn't closed over a message that came while it was written (PH-12)
   const { discussion } = hub.agent("App", "discuss", start(question, "Indicated or calibrated?"));
   await openTopic(page, question);
   const t = topic(page);
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   const form = t.getByRole("form", { name: "Close this topic" });
   await form.getByLabel("Answer", { exact: true }).fill("Indicated");
   await form.getByLabel("Why").fill("Nobody said otherwise");
@@ -140,12 +140,12 @@ test("an issue is made once, another is linked, and both lead back to the topic 
   hub.issue("Draw the needle");
   await openTopic(page, question);
   const t = topic(page);
-  await pick(page, "Make an issue from this…");
-  const make = t.getByRole("form", { name: "Make an issue from this" });
+  await pick(page, "Create issue…");
+  const make = t.getByRole("form", { name: "Create an issue from this" });
   await expect(make.getByLabel("Title")).toHaveValue(question);
   await make.getByLabel("Title").fill("Publish airspeed");
-  await make.getByRole("button", { name: "Make issue" }).dblclick();
-  await expect(t).toContainText("You made an issue from this topic: RA-2 Publish airspeed");
+  await make.getByRole("button", { name: "Create issue" }).dblclick();
+  await expect(t).toContainText("You created an issue from this topic: RA-2 Publish airspeed");
   await expect(make).toHaveCount(0);
   const work = () => JSON.stringify(hub.list().projects[0]);
   expect(work().match(/"title":"Publish airspeed"/g)).toHaveLength(1);
@@ -195,14 +195,14 @@ test("what couldn't be confirmed is sent again without a second copy (PH-12)", a
   await expect(replyText(page)).toHaveValue("");
   await expect(t.getByRole("listitem", { name: /^Message/ })).toHaveCount(2);
 
-  await pick(page, "Make an issue from this…");
-  const form = t.getByRole("form", { name: "Make an issue from this" });
+  await pick(page, "Create issue…");
+  const form = t.getByRole("form", { name: "Create an issue from this" });
   hub.lose = true;
-  await form.getByRole("button", { name: "Make issue" }).click();
+  await form.getByRole("button", { name: "Create issue" }).click();
   await expect(form.getByRole("alert")).toBeVisible();
-  await form.getByRole("button", { name: "Make issue" }).click();
+  await form.getByRole("button", { name: "Create issue" }).click();
   await expect(form).toHaveCount(0);
-  await expect(t.getByText("made an issue from this topic")).toHaveCount(1);
+  await expect(t.getByText("created an issue from this topic")).toHaveCount(1);
   hub.close();
 });
 
@@ -219,11 +219,11 @@ test("an issue is made from a topic whatever agents save in that moment (B141)",
     if ((input as { type: string }).type === "write" && ++writes === 1) hub.report("Hum at 50 Hz");
     return discuss(input);
   };
-  await pick(page, "Make an issue from this…");
-  const form = topic(page).getByRole("form", { name: "Make an issue from this" });
-  await form.getByRole("button", { name: "Make issue" }).click();
+  await pick(page, "Create issue…");
+  const form = topic(page).getByRole("form", { name: "Create an issue from this" });
+  await form.getByRole("button", { name: "Create issue" }).click();
   await expect(form).toHaveCount(0);
-  await expect(topic(page).getByText("made an issue from this topic")).toHaveCount(1);
+  await expect(topic(page).getByText("created an issue from this topic")).toHaveCount(1);
   expect(writes).toBe(2);
   hub.close();
 });
@@ -241,7 +241,7 @@ test("what is typed is there again after a look elsewhere, until it is sent or c
   await expect(replyText(page)).toHaveValue("");
   await topicRow(page, question).click();
   await expect(replyText(page)).toHaveValue("I think it is");
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   const close = t.getByRole("form", { name: "Close this topic" });
   await close.getByLabel("Why").fill("Half a reason");
   await view(page).getByRole("button", { name: "New topic" }).click();
@@ -257,7 +257,7 @@ test("what is typed is there again after a look elsewhere, until it is sent or c
   // Cancel gives the focus back to what opened the form.
   await expect(t.getByRole("button", { name: "More for this topic" })).toBeFocused();
   await expect(replyText(page)).toHaveValue("I think it is");
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   await expect(close.getByLabel("Why")).toHaveValue("");
   await view(page).getByRole("button", { name: "New topic" }).click();
   await expect(fresh.getByLabel("Title")).toHaveValue("Which heading?");
@@ -280,7 +280,7 @@ test("the owner shares a topic from a message on, and stops it again (PH-14)", a
   await expect(said(page, 2)).toContainText("Knots or meters?");
 
   // Where it starts has to be chosen, and the form says what that gives.
-  await pick(page, "Share with another project…");
+  await pick(page, "Share topic…");
   const form = t.getByRole("form", { name: "Share this topic" });
   await form.getByLabel("Project").selectOption("Air data");
   await form.getByRole("button", { name: "Share", exact: true }).click();
@@ -300,7 +300,7 @@ test("the owner shares a topic from a message on, and stops it again (PH-14)", a
 
   const got = hub.agent("Nav", "discussions", {}, air) as unknown as { discussions: unknown[] };
   expect(JSON.stringify(got)).not.toContain("two weeks");
-  await pick(page, "Change who it's shared with…");
+  await pick(page, "Edit sharing…");
   await t.getByRole("button", { name: "Stop sharing with Air data" }).click();
   await expect(note(page)).toContainText("Agents in Air data can't read this any more.");
   await form.getByRole("button", { name: "Cancel" }).click();
@@ -318,7 +318,7 @@ test("a message written meanwhile isn't shared unread, nor a reply sent to more 
   await openTopic(page, question);
   const t = topic(page);
   await replyText(page).fill("Between us: hurry");
-  await pick(page, "Share with another project…");
+  await pick(page, "Share topic…");
   const form = t.getByRole("form", { name: "Share this topic" });
   await form.getByLabel("Project").selectOption("Air data");
   await form.getByLabel("What can they read?").selectOption("Everything so far");
@@ -326,7 +326,7 @@ test("a message written meanwhile isn't shared unread, nor a reply sent to more 
   await expect(said(page, 2)).toContainText("drifts", soon);
   await form.getByRole("button", { name: "Share", exact: true }).click();
   await expect(form.getByRole("alert")).toContainText("Read what's new, then send it again");
-  await form.getByLabel("What can they read?").selectOption("Only what's written from now on");
+  await form.getByLabel("What can they read?").selectOption("New messages only");
   await form.getByRole("button", { name: "Share", exact: true }).click();
   await expect(t.locator("header")).toContainText("shared with Air data");
   // The reply was begun before, so it goes nowhere until the owner was told.
@@ -410,7 +410,7 @@ test("topics work in the demo too, and are there after it is opened again (PH-12
   await view(page).getByRole("button", { name: "New topic" }).click();
   const form = view(page).getByRole("form", { name: "New topic" });
   await form.getByRole("combobox", { name: "Project" }).selectOption("Pocket Synth");
-  await form.getByLabel("What do you need?").selectOption("Nothing, it's just news");
+  await form.getByLabel("What do you need?").selectOption("No reply needed");
   await form.getByLabel("Title").fill("Units settled");
   await form.getByLabel("Message").fill("Knots everywhere.");
   await form.getByRole("button", { name: "Start topic" }).click();

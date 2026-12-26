@@ -386,7 +386,7 @@ export function Settings({
                   className="ticket"
                   onClick={() => leave(() => open("sources"))}
                 >
-                  Where sessions come from
+                  Session sources
                 </button>
               </>
             )}

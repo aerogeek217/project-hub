@@ -302,7 +302,7 @@ function whyAway(row: IssueRow, input: IssuesInput, board: boolean) {
   const leaves = (is: string) => `${name} ${is}, so the filters leave it out.`;
   if (choice.size && !choice.has(project.id))
     return `${name} is in ${project.title}, which you haven't picked at the top.`;
-  if (row.gone) return leaves("went away with an answer that you took back");
+  if (row.gone) return leaves("went away with an answer that you undid");
   if (item.suggestion === "dismissed" && (board || !ofStatus(row, filters.status, input)))
     return leaves(item.into ? "was merged into something else" : "won't be done");
   if (row.under && !steps) return `${name} is one of the agents' own issues, and those are hidden.`;

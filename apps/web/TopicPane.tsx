@@ -100,7 +100,7 @@ const panels: Record<Panel, string> = {
   close: "Close this topic",
   reopen: "Reopen this topic",
   link: "Link an issue to this topic",
-  make: "Make an issue from this topic",
+  make: "Create an issue from this topic",
   share: "Share this topic",
   move: "Move this topic to an issue",
 };
@@ -509,17 +509,15 @@ export function TopicPane({
     ...(asks
       ? [
           {
-            label: standing
-              ? `Change the ${name}…`
-              : `Close with ${name === "answer" ? "an" : "a"} ${name}…`,
+            label: standing ? `Change the ${name}…` : `Close with ${name}…`,
             run: () => openPanel("close"),
           },
         ]
       : []),
     ...(standing ? [{ label: "Reopen…", run: () => openPanel("reopen") }] : []),
     { label: "Link an issue…", run: () => openPanel("link") },
-    { label: "Make an issue from this…", run: () => openPanel("make") },
-    { label: `Move to ${on ? "another" : "an"} issue…`, run: () => openPanel("move") },
+    { label: "Create issue…", run: () => openPanel("make") },
+    { label: "Move to issue…", run: () => openPanel("move") },
     ...(on
       ? [
           {
@@ -535,17 +533,15 @@ export function TopicPane({
     ...(others.length || shares.length
       ? [
           {
-            label: shares.length ? "Change who it's shared with…" : "Share with another project…",
+            label: shares.length ? "Edit sharing…" : "Share topic…",
             run: () => openPanel("share"),
           },
         ]
       : []),
     ...(newIn(topic, seen).length
-      ? [{ label: "Mark everything here as read", run: () => void readAll() }]
+      ? [{ label: "Mark all as read", run: () => void readAll() }]
       : []),
-    ...(talk.kept
-      ? [{ label: muted ? "Stop muting this topic" : "Mute this topic", run: () => void mute() }]
-      : []),
+    ...(talk.kept ? [{ label: muted ? "Unmute" : "Mute", run: () => void mute() }] : []),
   ];
   const from = form ? form.at : begun?.revision;
   const newer = from === undefined ? undefined : wroteSince(d, from);
@@ -651,19 +647,14 @@ export function TopicPane({
             ref={who.toggle}
             type="button"
             className="text-link"
-            title="Who takes part"
+            title="Participants"
             aria-expanded={who.open}
             aria-controls={`${base}-people`}
             onClick={() => who.setOpen(!who.open)}
           >
             <bdi>{peopleWords(topic)}</bdi>
           </button>
-          <ul
-            id={`${base}-people`}
-            className="popup"
-            aria-label="Who takes part"
-            hidden={!who.open}
-          >
+          <ul id={`${base}-people`} className="popup" aria-label="Participants" hidden={!who.open}>
             {people.map(({ name, wrote }) => (
               <li key={name}>
                 <bdi>{name}</bdi>
@@ -845,8 +836,8 @@ export function ToMessage({
       <button
         type="button"
         className="talk-dots"
-        aria-label="Reply to everyone instead"
-        title="Reply to everyone instead"
+        aria-label="Reply to all"
+        title="Reply to all"
         onClick={everyone}
       >
         <X size={14} aria-hidden="true" />

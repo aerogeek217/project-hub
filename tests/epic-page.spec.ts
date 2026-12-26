@@ -745,7 +745,7 @@ test("on a phone the bar has Status and More, and covers nothing (B152)", async 
   await page.keyboard.press("Escape");
   const more = await forAll(page, "More");
   await expect(more.getByRole("button")).toHaveText([
-    ...["Priority…", "Give to…", "Move to epic…", "Put on hold…", "Keep for later", "Won't do"],
+    ...["Priority…", "Assign to…", "Move to epic…", "Put on hold…", "Keep for later", "Won't do"],
   ]);
   // By key as well, there and back.
   await button(more, "Priority…").press("Enter");

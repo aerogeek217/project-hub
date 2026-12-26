@@ -627,7 +627,7 @@ const why = {
   requirementFrom: "What this requirement was made from isn't in this project.",
   unlink: "Only the owner removes a link between work and a requirement.",
   linkOpen:
-    "An agent links only open work to a requirement. Only the owner links work that is done, parked or put away.",
+    "An agent links only open work to a requirement. Only the owner links work that is done, parked or dropped.",
   linkKind: "Link an issue or a subtask to a requirement, not an epic or a milestone.",
   stepFirst:
     "The work above this step has a time limit that starts when that work is claimed. Claim it first, then this step.",
@@ -642,7 +642,7 @@ const why = {
   noCheck: "One of these isn't a review that waits for you.",
   sameFollowUp: "Two of these follow-ups have the same ID.",
   takenBack:
-    "The owner took this work back from you or gave it to somebody else. Leave it, with your steps under it, unless they ask you to go on.",
+    "The owner took this work back from you or assigned it to someone else. Leave it, with your steps under it, unless they ask you to go on.",
   ranOut:
     "Your claim has run out. Inspect the item, and if nobody else has it, claim it again and send this once more.",
   unclaimed:
@@ -698,7 +698,7 @@ function concernKept(p: Project, lost: NonNullable<ReturnType<typeof concernLost
     return `${from} reported ${said}, and the owner sees that on ${key}. Leave it there. Or once it's settled, claim ${key} and send ${again} again without it.`;
   }
   const who = step ? `A step under ${key}` : `The last review of ${key}`;
-  return `${who} reported ${said}, so only the owner puts it away. Send it to review, or ask them with decide.`;
+  return `${who} reported ${said}, so only the owner drops it. Send it to review, or ask them with decide.`;
 }
 /** A refusal that says why. */
 export const refused = (
@@ -973,7 +973,7 @@ function requirementWrite(
       // says they accepted a change would tell of one nobody made.
       if (!isNew && factsOf(taken) === factsOf(record))
         throw invalid(
-          `Approving this changes nothing about ${key} any more. Keep the old text instead.`,
+          `Approving this changes nothing about ${key} any more. Keep the current text instead.`,
         );
       // Nobody has checked a new one, so there is no check for `same` to keep.
       return isNew
@@ -2405,7 +2405,7 @@ function update(
             above.suggestion === "parked"
               ? "was parked"
               : above.suggestion === "dismissed"
-                ? "was put away"
+                ? "was taken out of the plan"
                 : above.stage === "Done"
                   ? "is already done"
                   : undefined;

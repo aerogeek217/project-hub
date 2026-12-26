@@ -82,10 +82,10 @@ export type Opens =
 export type InboxKind = Opens["pane"];
 
 export const inboxWords = [
-  "Decide",
+  "Decision",
   "Review",
   "New",
-  "Allow",
+  "Permission",
   "Session",
   "Message",
   "Handoff",
@@ -94,21 +94,21 @@ export const inboxWords = [
 /** The one word a row goes by, which the owner can filter by. */
 export type InboxWord = (typeof inboxWords)[number];
 const wordOf = {
-  approve: "Allow",
+  approve: "Permission",
   session: "Session",
   plan: "Review",
-  decide: "Decide",
+  decide: "Decision",
   discuss: "Message",
   verify: "Review",
   review: "Review",
   entry: "New",
   group: "New",
   note: "New",
-  rules: "Decide",
+  rules: "Decision",
   // The owner says yes or no to a new wording, and what becomes of a project whose date has come.
-  proposal: "Decide",
-  revisit: "Decide",
-  ideas: "Decide",
+  proposal: "Decision",
+  revisit: "Decision",
+  ideas: "Decision",
   handoff: "Handoff",
   wake: "Wake-up",
   agents: "Review",
@@ -462,7 +462,7 @@ const waits = {
   revisit: (read) =>
     of(read, "revisit").map((r) =>
       ownerRow("revisit", r, false, {
-        title: `Look at ${r.title} again`,
+        title: `Revisit ${r.title}`,
         // A day begins where the owner is.
         since: time(r.since && `${r.since}T00:00:00`),
       }),
@@ -597,7 +597,7 @@ export type InboxGroup = {
   says?: string;
 };
 export const groupWords = {
-  stops: "Holding up work",
+  stops: "Blocking work",
   waits: "Can wait",
   /** Everything that waits, when the newest come first. */
   all: "Waiting for you",

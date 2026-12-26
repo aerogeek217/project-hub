@@ -320,7 +320,7 @@ export function LooseIdea(props: Props) {
             )}
             {can.includes("back") && (
               <button type="button" onClick={() => void end({ type: "back", ideaId: id })}>
-                Put back
+                Restore
               </button>
             )}
           </div>

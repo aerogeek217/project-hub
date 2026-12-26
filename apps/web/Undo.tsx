@@ -49,7 +49,7 @@ export function LastAnswer({
   if (line && line.event > (last.current ?? 0)) last.current = line.event;
   const given = { projectId: project.id, event: last.current ?? 0 };
   const since = last.current && !answers.takes(given) ? answers.since([given]) : undefined;
-  const undone = last.current && (since ? since.back && since.text : "Taking it back…");
+  const undone = last.current && (since ? since.back && since.text : "Undoing…");
   const box = { className: "last-answer", "data-about": `${project.id}:${id}` };
   const words = { className: "last-text", tabIndex: -1, ref: text };
   if (answering(answers.list, project, id)) return null;

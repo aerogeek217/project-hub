@@ -264,12 +264,12 @@ test("a kept idea the owner merged or accepted goes back to being one, long afte
     d.decide(id, { outcome: "park" }, -20, "");
     const had = d.item(id);
     d.decide(id, call, -10, "");
-    expect(backWords(d.p, d.item(id))).toBe("Put back as an idea");
+    expect(backWords(d.p, d.item(id))).toBe("Restore as idea");
     if (call.outcome === "accept") d.change(id, { lane: "Now", parent: null }, -5);
     d.decide(id, back, 0, "");
     expect(stand(d.item(id))).toEqual(stand(had));
     // From there it can go where it came from.
-    expect(backWords(d.p, d.item(id))).toBe("Put back");
+    expect(backWords(d.p, d.item(id))).toBe("Restore");
     d.decide(id, back, 1, "");
     expect(d.item(id).suggestion).toBe("open");
   }
@@ -375,7 +375,7 @@ test("Undo takes back one answer and no later one, and nothing somebody has begu
   await back(sends, d, first);
   await become(sends, d.p, other, { to: "epic", lane: "Now" }, lane);
   const had = d.p.revision;
-  expect((await back(sends, d, first)).text).toBe("You've taken that back already.");
+  expect((await back(sends, d, first)).text).toBe("You've undone that already.");
   expect(d.p.revision).toBe(had);
 });
 

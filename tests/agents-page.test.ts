@@ -350,7 +350,7 @@ test("an agent's reports are its last few, with what others did with its work", 
     "“Measured the noise, see PS-2”",
     "“Read how two other synths do it.”",
     "Started on it",
-    "Planner gave it to Builder",
+    "Planner assigned it to Builder",
   ]);
   expect(on(2)).toHaveLength(2);
   // What the owner answers belongs to it as well.
@@ -535,12 +535,12 @@ test("an agent's words and names never pass for Hub's or the owner's (B130, H27)
   expect(nextUp([you]).map((w) => w.agent)).toEqual(["You (agent)"]);
   const pay = you.agent?.next?.item;
   expect(pay && reportsOn(synth.p, pay, { name: "You" }).map(asRead)).toEqual([
-    "Planner gave it to You (agent)",
+    "Planner assigned it to You (agent)",
   ]);
   synth.takes(ids.noise, "You", -1);
   synth.give(ids.click, "Tester", 0, "You");
   const handed = reportsOn(synth.p, synth.item(ids.click), { name: "Tester" }).map(asRead);
-  expect(handed[0]).toBe("You (agent) gave it to Tester");
+  expect(handed[0]).toBe("You (agent) assigned it to Tester");
 });
 
 test("a card counts the agents that are at work in its project, as the page of agents does (B134)", () => {

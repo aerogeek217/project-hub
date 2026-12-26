@@ -287,7 +287,7 @@ export async function undoReport(sends: Sends, id: string): Promise<Undone> {
   if (gone(project))
     return { ok: true, text: `Undone. You can still find ${name} in Issues by its number.` };
   if (sent.ok || !sent.unsure)
-    return { ...failed, text: `${name} wasn't taken back.${sent.ok ? "" : ` ${sent.text}`}` };
+    return { ...failed, text: `${name} is still there.${sent.ok ? "" : ` ${sent.text}`}` };
   return { ...failed, text: undoUnsure };
 }
 /** The same for an idea that belongs to no project, which stays once it went into one (B65). */
@@ -298,20 +298,20 @@ export async function undoFree(
 ): Promise<Undone> {
   // One the window doesn't know can't be looked at, and then nothing is dropped.
   if (!entries.some(({ requestId }) => requestId === id))
-    return { ...failed, text: "Hub couldn't take that back. Try again." };
+    return { ...failed, text: "Hub couldn't undo that. Try again." };
   const { idea, ended: had } = conversation(entries, id);
   const name = quoted(idea.title, titleShown);
   const sent = stillTo(had).includes("drop") ? await send({ type: "drop", ideaId: id }) : undefined;
   const ended = sent ? conversation(sent.entries, id).ended : had;
   if (ended?.how === "dropped")
-    return { ok: true, text: `Undone. You can still find ${name} under Ideas, and put it back.` };
+    return { ok: true, text: `Undone. You can still find ${name} under Ideas, and restore it.` };
   if (ended)
     return {
       ok: false,
       text: `${name} stays, because it ${ended.how === "moved" ? "is in a project" : "became a project"} already.`,
     };
   if (!sent || sent.ok || sent.unsure) return { ...failed, text: undoUnsure };
-  return { ...failed, text: `${name} wasn't taken back. ${sent.text}` };
+  return { ...failed, text: `${name} is still there. ${sent.text}` };
 }
 
 /** A line in the bar about something that was saved, by what it is about. */

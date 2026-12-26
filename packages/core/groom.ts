@@ -32,7 +32,7 @@ export const groomWords = {
   lane: "Only an epic has a lane. Set the priority of this, or the lane of the epic it's in.",
   itself: "An item can't be placed before or after itself.",
   far: `Only the first ${orderMost} places of the backlog are kept in order. Move it further up, or set its priority.`,
-  back: (agent: string) => `Put back what ${agent} changed.`,
+  back: (agent: string) => `Undid what ${agent} changed.`,
   same: "That is what it already is, so nothing changes.",
   stale: (field: GroomField, now: string) =>
     `Its ${field} isn't what you read: it is ${now} now. Read it again before you change it.`,
@@ -178,7 +178,7 @@ const stays = {
   changed: "Changed since",
   done: "Done since",
   claimed: "An agent is working on this now",
-  retest: "To put this back, edit the issue and fill in the version to review again",
+  retest: "To undo this, edit the issue and fill in the version to review again",
 };
 /** What an agent did to a field, as it follows its name: "changed the priority from Low to High". */
 function changeWords(field: GroomField, from: string, to: string) {

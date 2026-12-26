@@ -308,7 +308,7 @@ test("the owner's history names who an assignment is for and its minutes (PH-3)"
     const now = get(p);
     return workSaid(now.history.at(-1) as Project["history"][number], workspace(now).items);
   };
-  expect(line()).toBe("Lead gave “Check” out in a work session, to Builder for 120 minutes");
+  expect(line()).toBe("Lead assigned “Check” in a work session, to Builder for 120 minutes");
   write(p, { type: "assign", id, to: null, was: 120, terms: null });
   expect(line()).toBe("You took “Check” out of the work session");
   store.close();

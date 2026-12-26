@@ -210,7 +210,7 @@ test("every kind says in one line what it is and who it is from (B139)", () => {
     "Dead key": "A new bug you reported, not planned yet.",
     "Order the glass": "Work Builder handed to Alex.",
     "Note: solder.md": "A note someone left for you. Hub doesn't know who wrote it.",
-    "Look at Radio again": "A reminder you set for December 20.",
+    "Revisit Radio": "A reminder you set for December 20.",
     "Warm up in the box": "Finished work from Builder. You can look, but you don't have to.",
     "Label the jack": "Already closed by Coordinator. You can look, but you don't have to.",
     "Loud hum": "A new bug from Builder, not planned yet.",
@@ -613,7 +613,7 @@ test("accepting a requirement or a change to one does what is said, and makes no
   settle(tune, { same: true });
   expect(view(tune).status).toBe("verified");
   expect(proposalNext(p, view(tune), { nothing: true }).text).toBe(
-    "If you keep the old text, nothing about SY-R3 changes.",
+    "If you keep the current text, nothing about SY-R3 changes.",
   );
 });
 
@@ -788,7 +788,7 @@ test("a note becomes a comment, or an issue of its own (B139)", () => {
   const note = { file: "solder.md", text: "The joint is cold" };
   expect([noteNext({ key: "SY-1" }).text, noteNext({ key: undefined }).text]).toEqual([
     "If you add it, the note becomes a comment on SY-1.",
-    "If you make it an issue, its title comes from the first line of the note.",
+    "If you create an issue, its title comes from the first line of the note.",
   ]);
   does(d, noteWork(note, jack));
   const { work: last } = d.p.history.at(-1) ?? {};

@@ -476,7 +476,7 @@ test("taken back at once, everything is as it was before the answer (B166)", () 
     // Nothing is deleted, and it can't be taken back twice.
     expect(b.state.p.history.slice(0, answer.event)).toHaveLength(answer.event);
     expect(undoable(b.state.p, answer.event), what).toEqual({
-      why: "You've taken that back already.",
+      why: "You've undone that already.",
     });
     for (const id of answer.items.keys())
       expect(lastAnswerOn(b.state.p, id)?.answer.event, what).not.toBe(answer.event);

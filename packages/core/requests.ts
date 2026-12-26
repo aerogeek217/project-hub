@@ -973,7 +973,7 @@ export const wholeWords = {
     const keys = open.map(({ id }) => itemKeys(p).get(id) ?? id.slice(0, 8));
     const [first] = keys.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const more = open.length > 1 ? ` and ${open.length - 1} more are` : " is";
-    return `${first}${more} still open under this. Close it once everything there is done or put away.`;
+    return `${first}${more} still open under this. Close it once everything there is done or dropped.`;
   },
   own: "No other agent finished anything under this, so only the owner closes it. Leave it to them.",
 };

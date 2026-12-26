@@ -75,7 +75,7 @@ const no = (why: string) => ({ reason: "forbidden", why });
 const words = {
   note: "Say in note what you checked and how. It may be all the owner sees.",
   spot: "Only the owner answers a spot check.",
-  putAway: "Hub picked this work for the owner to look at, so only they put it away.",
+  putAway: "Hub picked this work for the owner to look at, so only they drop it.",
 };
 const level = (level: ReviewLevel | null, capability?: string): WorkInput => ({
   type: "level",

@@ -1273,7 +1273,7 @@ test("a question shows its pictures after the reason and before the choices (B61
   };
   one.act({ type: "ask", id, kind: "decide", decide, images } as WorkInput, -20, "Builder");
   await openDesktop(page, [one.p], [...twoPages, { text: "Settings, in tabs" }]);
-  await openRow(page, /^Decide/);
+  await openRow(page, /^Decision/);
   const choices = ["One column", "Two columns", "Tabs"].map((label) =>
     small(page, `Open “${label}”, ${size}`),
   );

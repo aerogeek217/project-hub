@@ -100,7 +100,7 @@ export function useAgentWork(
         if (taken) say(`${name} isn't free any more, so nothing was saved.`);
         else if (sent.ok)
           say(
-            `You gave ${name} to ${agentName(agent)}. ${agentName(agent)} gets it the next time it asks Hub for work.`,
+            `You assigned ${name} to ${agentName(agent)}. ${agentName(agent)} gets it the next time it asks Hub for work.`,
           );
         else refused(sent, id);
         return sent.ok && !taken;

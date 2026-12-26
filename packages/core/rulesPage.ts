@@ -85,7 +85,7 @@ export function suggestionWords(
       ? `${by} suggests a change to ${quoted(what)}`
       : `${by} suggests a change to your rules`,
     says: `${by} suggests a change to ${document ? "this document" : "your rules"}.`,
-    ...{ title: what, isNew: false, yes: "Approve the change", no: "Keep the old text" },
+    ...{ title: what, isNew: false, yes: "Approve the change", no: "Keep current text" },
     next: `If you approve it, agents get the new text from then on.${role ? ` It's also what you tell ${roleNames[role]}.` : ""}`,
     access,
   };
@@ -102,7 +102,9 @@ export function howLong(fields: readonly RuleField[]) {
 export function answeredWords(approve: boolean, { isNew, title }: SuggestionWords, hidden = 0) {
   const what = quoted(title);
   if (!approve)
-    return isNew ? `You dropped ${what}. Nothing was added.` : `You kept the old text of ${what}.`;
+    return isNew
+      ? `You dropped ${what}. Nothing was added.`
+      : `You kept the current text of ${what}.`;
   const said = isNew
     ? `You added ${what}. Agents find it in their list.`
     : `You approved the change to ${what}. Agents get it from now on.`;
@@ -169,7 +171,7 @@ export function wentWrong({ reason }: Extract<RulesResult, { ok: false }>) {
     return "This has changed in the meantime, so nothing is saved yet. Read what it says now.";
   if (reason === "answered") return "You've answered this already.";
   if (reason === "limited")
-    return "Agents can have 50 documents at most. Put one away first, and then try again.";
+    return "Agents can have 50 documents at most. Archive one first, and then try again.";
   if (reason === "unconfirmed") return yesWaitsSaid;
   if (reason === "invalid")
     return "This is too long or something is missing, so Hub can't save it as it is.";
@@ -234,7 +236,7 @@ export function toConfirmList(
     return {
       ...more,
       says: shown?.away
-        ? "It's put away here, so agents won't get it."
+        ? "It's archived here, so agents won't get it."
         : shown
           ? "They're taken back here, so there are none."
           : "You had this on this computer, and it isn't in Hub any more.",

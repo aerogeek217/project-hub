@@ -159,7 +159,7 @@ for (const size of sizes)
     expect(await sideways(page)).toBe(0);
     await shot(page, "removed-list");
     await expect(removed(page)).not.toContainText(/delete|erase/i);
-    await rows.first().getByRole("button", { name: "Put back Macro Pad" }).click();
+    await rows.first().getByRole("button", { name: "Restore Macro Pad" }).click();
     await expect(rows).toHaveCount(1);
     await expect(removed(page).getByRole("status")).toHaveText("“Macro Pad” is back in Hub.");
     await expect(rows.first().getByRole("button")).toBeFocused();
@@ -205,7 +205,7 @@ for (const size of sizes)
       "You removed “Desk Lamp” from Hub, and it has this folder.",
     );
     expect(await folder(page).getByRole("button").allInnerTexts()).toEqual([
-      "Put “Desk Lamp” back",
+      "Restore “Desk Lamp”",
       "Create new project",
       "Choose another folder",
       "Don't use it",
@@ -215,7 +215,7 @@ for (const size of sizes)
     await expect(create(page)).toHaveAttribute("aria-disabled", "true");
     await create(page).focus();
     await page.keyboard.press("Enter");
-    await expect(press(page, "Put “Desk Lamp” back")).toBeFocused();
+    await expect(press(page, "Restore “Desk Lamp”")).toBeFocused();
     await press(page, "Create new project").click();
     await expect(field(page, "Title")).toHaveValue("Desk Lamp");
     await field(page, "Title").fill("Desk Lamp two");
@@ -232,7 +232,7 @@ for (const size of sizes)
     await expect(folder(page).getByRole("alert")).toHaveText(
       "You removed “Desk Lamp two” and “Desk Lamp” from Hub, and they have this folder.",
     );
-    await press(page, "Put “Desk Lamp” back").click();
+    await press(page, "Restore “Desk Lamp”").click();
     await expect(sure(page)).toContainText("Discard unsaved changes?");
     await sure(page).getByRole("button", { name: "Discard changes" }).click();
     await expect(form(page)).toHaveCount(0);
@@ -619,7 +619,7 @@ for (const size of sizes)
     const says = box.getByRole("alert");
     await box.getByRole("button", { name: "Remove Lighting" }).click();
     await expect(says).toHaveText(
-      "You removed “Lamp” from Hub, and it still uses “Lighting”. Put it back first, or keep “Lighting”.",
+      "You removed “Lamp” from Hub, and it still uses “Lighting”. Restore it first, or keep “Lighting”.",
     );
     await expect(says).toBeInViewport({ ratio: 1 });
     // The two buttons keep their words, however long the sentence beside them is.
@@ -714,7 +714,7 @@ test("with every project removed, the pages say where they are, and whose letter
   await openProject(page, "Radio");
   await (await leaves(page)).getByRole("button", { name: "Remove from Hub" }).click();
   await expect(projects(page).locator(".empty")).toHaveText(
-    "You have no projects in HubStart one, or put a removed one back from the three dots.",
+    "You have no projects in HubStart one, or restore a removed one from the three dots.",
   );
   await shot(page, "removed-every-one");
   await goTo(page, "Inbox");
@@ -726,7 +726,7 @@ test("with every project removed, the pages say where they are, and whose letter
     await shot(page, "removed-every-one-inbox");
   }
   await inbox.getByRole("button", { name: "Removed projects" }).click();
-  await expect(removed(page).getByRole("button", { name: "Put back Radio" })).toBeVisible();
+  await expect(removed(page).getByRole("button", { name: "Restore Radio" })).toBeVisible();
   await removed(page).getByRole("button", { name: "Close" }).click();
   await newProject(page);
   await field(page, "Title").fill("Radio two");
@@ -755,9 +755,9 @@ test("with every project removed, the pages say where they are, and whose letter
   await expect(form(page)).toHaveCount(0);
   await (await moreFor(page)).getByRole("button", { name: "Removed projects" }).click();
   await expect(removed(page)).toContainText(
-    "Put one back and it's here again as you left it. Agents need new access to it.",
+    "Restore one and it's here again as you left it. Agents need new access to it.",
   );
-  await removed(page).getByRole("button", { name: "Put back Radio" }).first().click();
+  await removed(page).getByRole("button", { name: "Restore Radio" }).first().click();
   await expect(removed(page).getByRole("status")).toContainText(
     "“Radio” is back in Hub. “Radio three” has this folder too.",
   );

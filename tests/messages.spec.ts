@@ -231,7 +231,7 @@ test("a topic with nothing new opens at its end, and a link to a message opens t
   await expect(said(page, 4)).toBeInViewport();
   await expect(said(page, 1)).not.toBeInViewport();
   await flow(page).evaluate((el) => el.scrollTo(0, 0));
-  await pickFor(page, 1, "Copy a link to this message");
+  await pickFor(page, 1, "Copy link");
   await expect(note(page)).toContainText("Link copied.");
   const first = await said(page, 1).getAttribute("data-entry");
   const second = await said(page, 2).getAttribute("data-entry");
@@ -376,7 +376,7 @@ test("on a phone a topic opens in the place of the list (W21)", async ({ page })
   await expect(reply(page).getByRole("button", { name: "Reply" })).toBeInViewport({ ratio: 1 });
   hub.agent("Systems", "discuss", says(discussion, "CAN"));
   await expect(below(page)).toHaveText("1 new below", soon);
-  for (const name of ["Close with an answer…", "Share with another project…"]) {
+  for (const name of ["Close with answer…", "Share topic…"]) {
     await pick(page, name);
     expect(await tooWide(page)).toBeLessThanOrEqual(0);
     await topic(page).getByRole("button", { name: "Cancel" }).click();
@@ -410,7 +410,7 @@ test("how far a message got shows where it matters, and a muted topic is quiet (
     useInnerText: true,
   });
 
-  await pick(page, "Mute this topic");
+  await pick(page, "Mute");
   await expect(note(page)).toContainText("Muted. Hub still tells you when someone asks you");
   await topicRow(page, /Hi/).click();
   await unread(page, false);
@@ -419,7 +419,7 @@ test("how far a message got shows where it matters, and a muted topic is quiet (
   await expect(topicRow(page, /Bus moved/)).not.toContainText("new between");
   await unread(page, false);
   await topicRow(page, /Bus moved/).click();
-  await pick(page, "Stop muting this topic");
+  await pick(page, "Unmute");
   await expect(note(page)).toContainText("No longer muted.");
   hub.close();
 });

@@ -168,7 +168,7 @@ export function RequirementsPart({
             data-nav="req-waiting"
             onClick={() => waiting[0] && toProposal(waiting[0])}
           >
-            Go to your Inbox
+            Open Inbox
           </button>
         </p>
       )}

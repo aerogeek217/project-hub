@@ -603,7 +603,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       if (advice || !outcome) return said("Said what it would do", note);
       const did = {
         ...{ accept: "Added it to the plan", merge: "Merged it", drop: "Decided not to do it" },
-        ...{ park: "Kept it for later", back: "Put it back with the new ones" },
+        ...{ park: "Kept it for later", back: "Restored it to New" },
       };
       return said(did[outcome], note);
     }
@@ -637,7 +637,7 @@ function othersWords(p: Project, entry: Entry, before: Item | undefined, who: Wh
     one?.assignee?.kind === "Agent" ? one.assignee.name : undefined;
   const name = agentName(who.name);
   return to(item) === who.name && to(before) !== who.name
-    ? said(`${by} gave it to ${name}`, undefined, [by, name])
+    ? said(`${by} assigned it to ${name}`, undefined, [by, name])
     : undefined;
 }
 /** An agent's last few reports on some work, the newest first, those on its own steps with them. */

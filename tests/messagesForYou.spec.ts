@@ -335,7 +335,7 @@ test("what is new out of sight is said above and below, the owner's first (B148)
   // Nothing moved for it.
   expect(await topic(page).locator("header").boundingBox()).toEqual(head);
   // All at once, when they don't care for the rest.
-  await pick(page, "Mark everything here as read");
+  await pick(page, "Mark all as read");
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages", soon);
   await expect(hint(page, "above")).toHaveCount(0);
   hub.close();

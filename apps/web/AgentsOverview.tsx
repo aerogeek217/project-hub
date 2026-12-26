@@ -97,7 +97,7 @@ export function Overview({
           <OpenSession key={project.id} project={project} {...props} />
         ))}
       {stopped.length > 0 && (
-        <Part title="Work that has stopped">
+        <Part title="Stalled work">
           <Rows name="stopped" rows={stopped}>
             {(row) => <Stopped key={row.id} {...{ row, now, open }} many={projects.length > 1} />}
           </Rows>
@@ -171,7 +171,7 @@ export function Overview({
           ? ([
               ["access", "Agent access"],
               ["sessions", "Agent sessions"],
-              ["sources", "Where sessions come from"],
+              ["sources", "Session sources"],
             ] as const)
           : []
         ).map(([view, words]) => (
@@ -480,7 +480,7 @@ function ComesNext({
     );
   return (
     <Part
-      title="Comes next"
+      title="Up next"
       beside={
         (giving || (connected && free.length > 0)) && (
           <button
@@ -490,7 +490,7 @@ function ComesNext({
             data-give
             onClick={() => give(!giving)}
           >
-            Give out work…
+            Assign work…
           </button>
         )
       }
@@ -571,7 +571,7 @@ function GiveOut({
   return (
     <div className="agents-give" ref={box}>
       <label htmlFor={select}>
-        Give to
+        Assign to
         <select id={select} value={agent?.name ?? ""} onChange={(e) => pick(e.target.value)}>
           {!agent && <option value="">{gone ?? "Pick an agent"}</option>}
           {takers.map((g) => (
@@ -607,7 +607,7 @@ function GiveOut({
                 <span className="agents-by" data-given={item.id} tabIndex={-1}>
                   {to ? (
                     <>
-                      Given to <bdi>{agentName(to)}</bdi>
+                      Assigned to <bdi>{agentName(to)}</bdi>
                     </>
                   ) : (
                     <NotFree project={projects.find((p) => p.id === project.id)} id={item.id} />
@@ -632,7 +632,7 @@ function GiveOut({
                   }}
                   onClick={() => void giveTo({ ...row, project, item })}
                 >
-                  Give<span className="sr-only"> {key(project, item)}</span>
+                  Assign<span className="sr-only"> {key(project, item)}</span>
                 </button>
               )}
             </li>
@@ -660,7 +660,7 @@ function NotFree({ project, id }: { project: Project | undefined; id: string }) 
   if (assignee?.kind === "Agent" && item?.stage === "To do")
     return (
       <>
-        Given to <bdi>{agentName(assignee.name)}</bdi>
+        Assigned to <bdi>{agentName(assignee.name)}</bdi>
       </>
     );
   return "Not free any more";

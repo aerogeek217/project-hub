@@ -523,7 +523,7 @@ test("Settings hears what a removed project still uses, and why that can't go (B
     const without = { ...was, categories: was.categories.filter(({ id }) => id !== "Lighting") };
     expect(() => b.store.configure(without, undefined)).toThrow("Protected definition");
     expect(stillUsed(was, without, await uses())).toBe(
-      "You removed “Lamp” from Hub, and it still uses “Lighting”. Put it back first, or keep “Lighting”.",
+      "You removed “Lamp” from Hub, and it still uses “Lighting”. Restore it first, or keep “Lighting”.",
     );
     // What nothing uses can go, and nothing is said of it.
     const spare = { ...was, categories: was.categories.filter(({ id }) => id !== "Electronics") };

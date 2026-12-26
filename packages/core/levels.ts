@@ -157,11 +157,11 @@ export const levelWords = {
   package: "Pick one epic or up to 20 issues that are still in this project.",
   packageDone: "There's no open issue in there. Pick work that still has something to do.",
   add: "Only the owner adds work here. Send it to their triage with issue.",
-  triage: "Only the owner takes in or puts away work here. Leave it in their triage.",
-  dismiss: "Only the owner puts away work here. If you think it should go, ask them with decide.",
+  triage: "Only the owner takes in or drops work here. Leave it in their triage.",
+  dismiss: "Only the owner drops work here. If you think it should go, ask them with decide.",
   restore:
-    "Only the owner brings back work that was put away here. Send it to their triage with issue, and say why.",
-  ownersAway: "The owner put this away, so leave it.",
+    "Only the owner restores work that was dropped or parked here. Send it to their triage with issue, and say why.",
+  ownersAway: "The owner dropped this, so leave it.",
   freeIdea:
     "Only the owner decides what becomes of an idea that belongs to no project. Add what you know to it as a turn.",
   byHand: "Put in review by hand, this would wait for the owner with nothing to review.",
@@ -172,8 +172,8 @@ export const levelWords = {
   heldNote:
     "It is on hold. Once the hold is lifted, close it with a note that says what you checked and how. It may be all the owner sees.",
   spot: "Only the owner answers a spot check.",
-  putAway: "Hub picked this work for the owner to look at, so only they put it away.",
-  putAwayOwed: "This is with the owner, who hasn't answered yet, so only they put it away.",
+  putAway: "Hub picked this work for the owner to look at, so only they drop it.",
+  putAwayOwed: "This is with the owner, who hasn't answered yet, so only they drop it.",
 } as const;
 
 /** A level alone, as a project and an area have it: who coordinates is apart from it (B138). */
@@ -873,7 +873,7 @@ export const ledWords = {
     "Once another agent sends this to review, you review it and close it. What you send in yourself, only the owner closes, unless a helper of yours did it.",
   /** For an epic or a milestone that isn't ready to be looked at as a whole. */
   whole:
-    "Once everything under this is done or put away, you review it as a whole and close it, if another agent did any of it. Otherwise only the owner does.",
+    "Once everything under this is done or dropped, you review it as a whole and close it, if another agent did any of it. Otherwise only the owner does.",
   /** Goes before any of these where an agent is asked to look first. */
   first: (name: string) => `This names ${name} to look at it first.`,
 } as const;

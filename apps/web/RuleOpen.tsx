@@ -93,7 +93,7 @@ export function RuleOpen({
     void write(
       { type: "shelve", requestId: crypto.randomUUID(), document: about.document, away },
       away
-        ? `Put away. Agents don't get it any more.${role ? ` What you tell ${roleNames[role]} is Hub's default text until you bring it back.` : ""}`
+        ? `Archived. Agents no longer get it.${role ? ` What you tell ${roleNames[role]} is Hub's default text until you restore it.` : ""}`
         : "It's back in the list agents get.",
     );
   const role = about.kind === "document" ? roleIn(state, about.document) : undefined;
@@ -112,7 +112,7 @@ export function RuleOpen({
         <div className="actions">
           {shown?.away ? (
             <button type="button" className="soft" onClick={firstClick(() => shelve(false))}>
-              Bring it back
+              Restore
             </button>
           ) : (
             <>
@@ -123,7 +123,7 @@ export function RuleOpen({
               )}
               {document && (
                 <button type="button" className="soft" onClick={firstClick(() => shelve(true))}>
-                  Put away
+                  Archive
                 </button>
               )}
             </>
@@ -133,7 +133,7 @@ export function RuleOpen({
       {shown && (
         <p className="ip-dim rule-under">
           Version {shown.n}, {moment(shown.at)}
-          {shown.away && `. Put away on ${dayOf(shown.away)}, so agents don't get it.`}
+          {shown.away && `. Archived on ${dayOf(shown.away)}, so agents don't get it.`}
         </p>
       )}
       <p className="rule-tells">
@@ -157,7 +157,7 @@ export function RuleOpen({
           {marks && role && shown?.away && (
             <p>
               It's still marked as your message for {roleNames[role]}. You get Hub's default text
-              there until you bring it back.
+              there until you restore it.
             </p>
           )}
           <RuleShownText text={document} />

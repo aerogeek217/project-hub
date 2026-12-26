@@ -8,7 +8,7 @@ import { shellWord } from "./approvals";
 
 const kindSays: Record<(typeof newsKinds)[number], string> = {
   checks: "finished work for you to review",
-  returned: "work sent back or given to you",
+  returned: "work sent back or assigned to you",
   reports: "reports and ideas for you to sort",
   answers: "the owner's answers to what you asked",
   messages: "messages for you, and all of a discussion you follow",

@@ -159,8 +159,8 @@ test("an issue in another project gets only what that project may read (PH-14)",
   write({ type: "resolve", text: "CAN", rationale: "We have two weeks", seen: 2 });
   write({ type: "share", guest: { project: air, name: null }, from: null, seen: 3 });
   await openTopic(page, /Which bus/);
-  await pick(page, "Make an issue from this…");
-  const make = topic(page).getByRole("form", { name: "Make an issue from this" });
+  await pick(page, "Create issue…");
+  const make = topic(page).getByRole("form", { name: "Create an issue from this" });
   const description = make.getByLabel("Description");
   await expect(description).toHaveValue("CAN\n\nWhy: We have two weeks");
   await description.fill("CAN, since the client leaves");
@@ -172,7 +172,7 @@ test("an issue in another project gets only what that project may read (PH-14)",
   await expect(description).toHaveValue("CAN, since the client leaves");
   await make.getByRole("combobox", { name: "Project" }).selectOption("Air data");
   await description.fill("Use CAN");
-  await make.getByRole("button", { name: "Make issue" }).click();
+  await make.getByRole("button", { name: "Create issue" }).click();
   await expect(make).toHaveCount(0);
   const made = JSON.stringify(hub.list().projects.find((p) => p.id === air));
   expect(made).toContain("Use CAN");
@@ -299,10 +299,10 @@ test("a form opens with the focus in it, and gives it back (W21)", async ({ page
   await openTopic(page, /Which bus/);
   const more = topic(page).getByRole("button", { name: "More for this topic" });
   for (const [name, role, field] of [
-    ["Close with an answer…", "textbox", "Answer"],
+    ["Close with answer…", "textbox", "Answer"],
     ["Link an issue…", "combobox", "Issue"],
-    ["Make an issue from this…", "textbox", "Title"],
-    ["Share with another project…", "combobox", "Project"],
+    ["Create issue…", "textbox", "Title"],
+    ["Share topic…", "combobox", "Project"],
   ] as const) {
     await pick(page, name);
     const form = topic(page).locator(".talk-form");
@@ -317,7 +317,7 @@ test("a form opens with the focus in it, and gives it back (W21)", async ({ page
   });
   await said(page, 12).getByRole("button", { name: "Reply to Nav" }).click();
   await expect(replyText(page)).toBeFocused();
-  await topic(page).getByRole("button", { name: "Reply to everyone instead" }).press("Enter");
+  await topic(page).getByRole("button", { name: "Reply to all" }).press("Enter");
   await expect(replyText(page)).toBeFocused();
   await expect(replyText(page)).toHaveAccessibleName("Your reply");
   hub.close();
@@ -400,7 +400,7 @@ test("what can't be done is said in the owner's words (PH-12)", async ({ page })
   const asked = hub.agent("App", "discuss", start("Which map?", "Hm?")).discussion;
   await view(page).getByRole("button", { name: "Show new changes" }).click(soon);
   await topicRow(page, /Which map/).click();
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   const close = topic(page).getByRole("form", { name: "Close this topic" });
   await close.getByLabel("Answer", { exact: true }).fill("Paper");
   await close.getByLabel("Why").fill("It has no battery");

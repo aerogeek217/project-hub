@@ -83,7 +83,7 @@ test("Enter answers from the Inbox, and is a new line in a reason (B169)", async
   await expect(view(page).getByRole("status").getByText("You replied to App.")).toBeVisible();
   await openTopic(page, /Which bus/);
   await expect(said(page, 2)).toContainText("Yes.");
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   const why = topic(page).getByRole("textbox").first();
   await why.click();
   await write(page, "One", "two");

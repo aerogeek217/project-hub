@@ -33,6 +33,6 @@ test("each answer is called by what happens next, and nothing is called Accept (
     "Approve the requirement",
     "Drop",
     "Approve the change",
-    "Keep the old text",
+    "Keep current text",
   ]);
 });

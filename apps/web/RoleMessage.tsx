@@ -74,7 +74,7 @@ export function RoleMessage({
             </button>
           </>
         ) : not === "away" ? (
-          <>You put {link} away, so this is Hub's default text.</>
+          <>You archived {link}, so this is Hub's default text.</>
         ) : not ? (
           <>
             This is Hub's default text, because {link} came with a restored backup and you haven't

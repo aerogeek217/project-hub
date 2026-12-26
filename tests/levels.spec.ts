@@ -1183,7 +1183,7 @@ test("a plan waits for what the owner is asked, in it or beside it (B144)", asyn
   await expect(title(page)).toHaveText("Trim the oscillator");
   await expect(beside).toHaveCount(0);
   await expect(go).toHaveAttribute("aria-disabled", "true");
-  await inside.getByRole("textbox", { name: "Your answer (needed)" }).fill("Yes, keep it");
+  await inside.getByRole("textbox", { name: "Your answer (required)" }).fill("Yes, keep it");
   await expect(go).toHaveAttribute("aria-disabled", "false");
   await go.click();
   await page.clock.runFor(5200);
@@ -1207,7 +1207,7 @@ test("a whole requirement and the issue itself wait for an answer too (B144)", a
   const asks = (scope: Locator) =>
     scope.getByRole("region", { name: "Builder asks you something here" });
   const answer = (scope: Locator) =>
-    asks(scope).getByRole("textbox", { name: "Your answer (needed)" });
+    asks(scope).getByRole("textbox", { name: "Your answer (required)" });
   const yes = button(pane(page), "Approve and close");
   await expect(asks(pane(page)).locator("blockquote")).toHaveText(["Does the hum bother you?"]);
   await expect(yes).toHaveAttribute("aria-disabled", "true");

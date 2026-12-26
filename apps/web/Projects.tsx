@@ -433,7 +433,7 @@ export function Projects(props: Props) {
           <h2>{props.removed ? "You have no projects in Hub" : "No projects yet"}</h2>
           <p>
             {props.removed
-              ? "Start one, or put a removed one back from the three dots."
+              ? "Start one, or restore a removed one from the three dots."
               : "Start one with just a name, or import those you have on this computer."}
           </p>
         </div>

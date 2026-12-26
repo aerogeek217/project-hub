@@ -173,7 +173,7 @@ export function sinceThat(
 ): Since {
   const ways = all.map(({ p, event }) => p && wayBack(p, event, undefined, stateOf(p)));
   if (ways.some((way) => way?.undo)) return { undo: true };
-  if (all.length > 1) return { more: "They can't be taken back any more." };
+  if (all.length > 1) return { more: "They can no longer be undone." };
   const [{ p, event } = { p: undefined, event: 0 }] = all;
   const [way] = ways;
   if (!p) return { over: true };
@@ -301,7 +301,7 @@ export type TakenBack = {
 /** The answer to a note goes back with the file it came in, or without that. */
 const noteWords = {
   back: "Undone. The note is waiting for you again.",
-  left: "Undone. Hub couldn't put the note's file back, so the note doesn't come up in the Inbox again.",
+  left: "Undone. Hub couldn't restore the note's file, so the note doesn't come up in the Inbox again.",
 };
 /**
  * Takes an answer back, on the newest state of its project. An agent that wrote something else

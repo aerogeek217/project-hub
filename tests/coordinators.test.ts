@@ -1540,7 +1540,7 @@ test("what is with the owner isn't put away by an agent, and what nobody started
   const b = delegated();
   const away = (id: string, as: As = other) => b.act({ type: "dismiss", id }, as);
   const start = (id: string, as?: As) => b.move(id, { stage: "To do" }, as);
-  const said = "This is with the owner, who hasn't answered yet, so only they put it away.";
+  const said = "This is with the owner, who hasn't answered yet, so only they drop it.";
   const refuse = (id: string) =>
     expect(refusal(() => away(id))).toEqual({ reason: "forbidden", why: said });
 

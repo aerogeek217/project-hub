@@ -405,14 +405,14 @@ test("Agents has one row per agent, from work events and sessions (B35, B131)", 
     expect(reports(running, "Builder")).toEqual([
       "“Halfway”",
       "Started on it",
-      "You gave it to Builder",
+      "You assigned it to Builder",
     ]);
     expect(rev?.agent && titles(comesNext(rev.agent))).toEqual([]);
     expect(reports(sent, "Reviewer")).toEqual([
       "You asked for changes: “add a test”",
       "Sent it to you for review: “Done”",
       "Started on it",
-      "You gave it to Reviewer",
+      "You assigned it to Reviewer",
     ]);
     // Long after, what it has to do is still there, and what it let go of says so.
     const later = crewRow([fresh(p)], "Builder", now + 7_200_000);

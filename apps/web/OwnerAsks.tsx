@@ -75,7 +75,7 @@ export function AnswerFirst({
 }
 
 /** The word on a field that has to be filled in before its button does anything. */
-export const Needed = () => <span className="needed">(needed)</span>;
+export const Needed = () => <span className="needed">(required)</span>;
 
 /** Opens a question on the same page, by its request or its topic, and says whether it could (B181). */
 export const AnswersHere = createContext<(ask: string) => boolean>(() => false);

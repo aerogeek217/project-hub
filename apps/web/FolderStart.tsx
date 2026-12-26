@@ -120,7 +120,7 @@ export function FolderStart({
               onClick={() => (state === "held" ? open(id) : putBack(id, title))}
             >
               <span>
-                <Said text={state === "held" ? `Open ${name}` : `Put ${name} back`} />
+                <Said text={state === "held" ? `Open ${name}` : `Restore ${name}`} />
               </span>
             </button>
           );

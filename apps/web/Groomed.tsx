@@ -50,7 +50,7 @@ export function Groomed({ project, work }: { project: Project; work: Act }) {
                 type="button"
                 className="text-link"
                 disabled={work.busy}
-                aria-label={`Put back ${row.key}: ${row.says}`}
+                aria-label={`Undo ${row.key}: ${row.says}`}
                 onClick={firstClick(
                   () =>
                     void work.act(
@@ -62,7 +62,7 @@ export function Groomed({ project, work }: { project: Project; work: Act }) {
                     ),
                 )}
               >
-                Put back
+                Undo
               </button>
             )}
             {row.stays && <small className="groomed-stays">{row.stays}</small>}

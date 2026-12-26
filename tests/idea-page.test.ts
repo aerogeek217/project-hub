@@ -442,7 +442,7 @@ test("Undo drops an idea without a project, unless it went on meanwhile (B65)", 
   const lamp = await j.write(opening);
   expect(await undoFree(send, j.entries, lamp)).toEqual({
     ok: true,
-    text: "Undone. You can still find “Lamp” under Ideas, and put it back.",
+    text: "Undone. You can still find “Lamp” under Ideas, and restore it.",
   });
   await j.write({ type: "back", ideaId: lamp });
   await j.write({ type: "move", ideaId: lamp, projectId: j.d.p.id });
@@ -453,7 +453,7 @@ test("Undo drops an idea without a project, unless it went on meanwhile (B65)", 
   // One the window lost sight of: the owner hears that, and can press again.
   expect(await undoFree(send, [], lamp)).toEqual({
     ok: false,
-    text: "Hub couldn't take that back. Try again.",
+    text: "Hub couldn't undo that. Try again.",
     again: true,
   });
 });

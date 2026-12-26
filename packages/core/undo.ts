@@ -205,7 +205,7 @@ export function putsAway(p: Project, { work, revision }: Entry) {
   return !!thing && trails(p).put.get(thing.id)?.revision === revision;
 }
 /** What the page of such a thing says of itself. */
-export const awayWhy = "This came from an answer that you took back.";
+export const awayWhy = "This came from an answer that you undid.";
 
 /** What ends the time in which an answer can be taken back: the entry, and what it says. */
 export type Ended = {
@@ -482,7 +482,7 @@ function begunBy(p: Project, item: Item, work: ItemWork) {
  */
 function gaveWords(p: Project, work: WorkEvent, it: string, agent = false): string | undefined {
   if (work.type === "requirement") return needWords(work, it);
-  if (work.type === "snooze") return `put ${it} off`;
+  if (work.type === "snooze") return `snoozed ${it}`;
   if (!onItem(work)) return undefined;
   const { item, triage } = work;
   const [said] = work.resolve ?? [];
@@ -517,7 +517,7 @@ function gaveWords(p: Project, work: WorkEvent, it: string, agent = false): stri
       if (outcome === "park") return `kept ${it} for later`;
       if (outcome === "drop") return `decided not to do ${it}`;
       if (outcome === "back")
-        return item.suggestion === "parked" ? `made ${it} an idea again` : `put ${it} back`;
+        return item.suggestion === "parked" ? `made ${it} an idea again` : `restored ${it}`;
       return under ? `added ${it} to ${key(under)}` : plannedWords(it, item, agent);
     }
     case "edit":
@@ -562,11 +562,9 @@ function answered(
   const { requirement: r, act } = work;
   const was = had && "state" in had ? had : undefined;
   if (act === "write")
-    return was && was.state !== r.state
-      ? (gaveWords(p, work, it) ?? `brought ${it} back`)
-      : undefined;
+    return was && was.state !== r.state ? (gaveWords(p, work, it) ?? `restored ${it}`) : undefined;
   if (act === "settle" && r.state === "accepted" && was?.state === "accepted")
-    return sameAs(was, r) ? `kept the old text of ${it}` : `approved the change to ${it}`;
+    return sameAs(was, r) ? `kept the current text of ${it}` : `approved the change to ${it}`;
   return gaveWords(p, work, it);
 }
 /** The owner's last answer about each thing, by the ID of that and the revision of the entry on it. */
@@ -701,7 +699,7 @@ export function tookBack(p: Project, { work: by, revision: at }: Entry): TookBac
   const main = things.filter(({ work, had }) => answered(p, work, had)).at(-1) ?? things.at(-1);
   if (!main) {
     const off = ours.some((e) => e.undone?.work.type === "snooze");
-    return { ids: [], words: () => (off ? "put this project off" : "changed this project") };
+    return { ids: [], words: () => (off ? "snoozed this project" : "changed this project") };
   }
   return {
     ids: [...new Set([main.id, ...things.map(({ id }) => id)])],
@@ -758,11 +756,11 @@ export function takenBack(p: Project, event: number) {
 }
 /** Why an answer isn't taken back, for whoever pressed Undo. */
 export const undoWords = {
-  owner: "Only the owner takes back what they decided.",
+  owner: "Only the owner undoes what they decided.",
   part: "Only the owner's writes are part of an answer.",
-  already: "You've taken that back already.",
-  none: "There's no answer of yours here to take back.",
-  changed: "Something else has changed since, so this can't be taken back any more.",
+  already: "You've undone that already.",
+  none: "There's no answer of yours here to undo.",
+  changed: "Something else has changed since, so this can no longer be undone.",
   priority: "It had a priority that you've removed in Settings since, so it stays as it is.",
 } as const;
 /** The answer that an entry is part of, or why it can't be taken back. */

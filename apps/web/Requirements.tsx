@@ -512,7 +512,7 @@ export function RequirementPanel({
     edit: () => button("Edit", edit, { "data-nav": spot.edit(id) }),
     defer: () => button("Keep for later", () => state("deferred")),
     drop: () => button("Drop", () => (proposed ? settle("drop") : state("dropped"))),
-    restore: () => button("Bring back", () => state("accepted")),
+    restore: () => button("Restore", () => state("accepted")),
   };
   // In the words of the Inbox (B139). A change to one is read there.
   const whole = request ? s.check : undefined;

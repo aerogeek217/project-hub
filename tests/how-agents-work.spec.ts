@@ -100,16 +100,16 @@ test("the messages are Hub's own until the owner writes one, and then follow it 
   await expect(pressed).toBeFocused();
   await expect(pane(page).getByText("Copied")).toHaveCount(0);
 
-  // Put away it isn't used, which the page says.
+  // Archived it isn't used, which the page says.
   await from(page).last().getByRole("button", { name: "What I tell a reviewer" }).click();
   await expect(title(page)).toHaveText("What I tell a reviewer");
-  await press(page, "Put away");
+  await press(page, "Archive");
   await expect(said(page)).toContainText("What you tell a reviewer is Hub's default text until");
   await expect(pane(page)).toContainText("It's still marked as your message for a reviewer.");
   await row(page, running).click();
   await expect(message(page, "a reviewer")).toContainText("Review what other agents finished");
   await expect(from(page).last()).toHaveText(
-    "You put What I tell a reviewer away, so this is Hub's default text.",
+    "You archived What I tell a reviewer, so this is Hub's default text.",
   );
 });
 

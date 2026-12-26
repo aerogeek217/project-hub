@@ -386,7 +386,7 @@ export function changesSince(p: Project, read: Read): Change[] {
         linked: `linked ${key} to ${need}`,
         accepted: `added ${key} for ${need}`,
         reopened: `reopened ${key}`,
-        restored: `brought ${key} back`,
+        restored: `restored ${key}`,
       };
       const how = item.hold ? "is on hold" : "isn't done yet";
       if (asked)

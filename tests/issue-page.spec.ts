@@ -636,7 +636,7 @@ test("of two questions on one issue the second opens once the first is answered 
   hub.synth.ask(rain.id, "A total for the week too?", -1, true);
   hub.changed();
   await goTo(page, "Inbox");
-  await page.getByRole("combobox", { name: "Kind" }).selectOption("Decide");
+  await page.getByRole("combobox", { name: "Kind" }).selectOption("Decision");
   await openRow(page, "Millimetres or inches?");
   const one = pane(page);
   await expect(one.getByText("Also waits for you:")).toBeVisible();

@@ -289,7 +289,7 @@ const longModel = 12;
  */
 function Agent({ row, now }: { row: AgentRow; now: number }) {
   const { name, mark, state, since, works, away, model, about, noAccess, gone } = row;
-  const says = gone ? "Not here any more" : row.says;
+  const says = gone ? "No longer available" : row.says;
   const [work] = works;
   return (
     <>

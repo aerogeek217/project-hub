@@ -310,7 +310,7 @@ const played = {
   linked: "Linked",
   accepted: "Added to the plan",
   reopened: "Reopened",
-  restored: "Brought back",
+  restored: "Restored",
 };
 /** The work linked to a requirement with its stage: what counts first, then what doesn't, which says so. */
 export function linkedRows(
@@ -557,7 +557,7 @@ export const proposedDifferences = (p: Project, view: RequirementView) =>
 export function stateMoved(key: string, was: Reading, now: Reading): string | undefined {
   const did = {
     proposed: "proposed",
-    accepted: was.state === "proposed" ? "accepted" : "brought back",
+    accepted: was.state === "proposed" ? "accepted" : "restored",
     deferred: "kept for later",
     dropped: "dropped",
   }[now.state];

@@ -229,7 +229,7 @@ for (const [width, height] of sizes)
     expect((await topic(page).locator("header").boundingBox())?.height).toBe(header?.height);
     // All of them are behind it, and Escape goes back.
     await people(page).press("Enter");
-    const list = topic(page).getByRole("list", { name: "Who takes part" });
+    const list = topic(page).getByRole("list", { name: "Participants" });
     await expect(list.getByRole("listitem")).toHaveCount(30);
     await expect(list).toBeInViewport({ ratio: 1 });
     expect(await tooWide(page)).toBe(0);
@@ -580,7 +580,7 @@ test("the menu of a message is in sight in a low window, and a long answer leave
     await said(page, n).evaluate((el) => el.scrollIntoView({ block: "center" }));
     await said(page, n).hover();
     await said(page, n).getByRole("button", { name: "More for this message" }).click();
-    const copy = said(page, n).getByRole("button", { name: "Copy a link to this message" });
+    const copy = said(page, n).getByRole("button", { name: "Copy link" });
     await expect(copy).toBeInViewport({ ratio: 1 });
     const [box, at] = [await flow(page).boundingBox(), await copy.boundingBox()];
     if (!box || !at) throw Error("nothing there");

@@ -562,7 +562,7 @@ export function Messages(props: MessagesProps) {
           openRow(note.id, true);
         }}
       >
-        {note.id === newTopic ? "Go back to it" : openIt}
+        {note.id === newTopic ? "Open draft" : openIt}
       </button>
       <button
         type="button"

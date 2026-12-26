@@ -203,7 +203,7 @@ export type HarnessState = z.infer<typeof harnessState>;
 
 export const harnessRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("status") }),
-  /** Read now: one poll while enabled, then the state (ADR 0030). */
+  /** Refresh: one poll while enabled, then the state (ADR 0030). */
   z.strictObject({ type: z.literal("refresh") }),
   z.strictObject({ type: z.literal("configure"), enabled: z.boolean(), port: harnessPort }),
   /** Read Claude Code and Codex on this computer, or stop; also answers the notice (ADR 0035). */

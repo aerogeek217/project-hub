@@ -222,7 +222,7 @@ function LinkPicker({
         if (projectId) link(itemId ? { projectId, itemId } : { projectId });
       }}
     >
-      <option value="">Link to a project or an issue…</option>
+      <option value="">Link to…</option>
       {choices.map(({ project: p, items, keys }) => (
         <optgroup key={p.id} label={p.title}>
           <option value={p.id}>{p.title}</option>
@@ -295,11 +295,11 @@ export function SessionsView({
         )}
         {state.antigravity && (
           <p className="note">
-            To see sessions in Antigravity too, turn them on where sessions come from.
+            To see sessions in Antigravity too, turn them on under Session sources.
           </p>
         )}
         <button type="button" className="soft" onClick={openSources}>
-          Choose where sessions come from
+          Session sources
         </button>
       </section>
     );
@@ -343,7 +343,7 @@ export function SessionsView({
         )}
         {board.quiet.length > 0 && (
           <section aria-labelledby="quiet-heading">
-            <h3 id="quiet-heading">Quiet for 10 minutes or more</h3>
+            <h3 id="quiet-heading">Inactive for 10+ minutes</h3>
             <p className="note">
               Hub can't see whether one of these is busy, stuck or waiting for you.
             </p>
@@ -433,15 +433,15 @@ export function SessionsView({
                   type="button"
                   className="soft"
                   disabled={busy}
-                  aria-label={`Remove the link of ${current.session.name}`}
+                  aria-label={`Unlink ${current.session.name}`}
                   onClick={() =>
                     void send(
                       { type: "link", sessionId: current.session.id, link: null },
-                      "The link is removed.",
+                      "The session is no longer linked.",
                     )
                   }
                 >
-                  Remove link
+                  Unlink
                 </button>
               )}
               {!current.link && (
@@ -594,21 +594,18 @@ function Antigravity({
               onClick={() =>
                 setCopied(
                   copyText(hooks)
-                    ? "The lines are copied. There's nothing secret in them."
-                    : "Hub couldn't copy the lines. Select them and copy them yourself.",
+                    ? "The setup is copied. There's nothing secret in it."
+                    : "Hub couldn't copy the setup. Select the lines and copy them yourself.",
                 )
               }
             >
-              Copy the lines
+              Copy setup
             </button>
           </div>
           <p className="note">
             Hub can't see a session's title in Antigravity, or when it waits for you.
           </p>
-          <p className="note">
-            These steps follow Google's documentation. Nobody has tried them in Antigravity itself
-            yet.
-          </p>
+          <p className="note">These steps follow Google's documentation.</p>
           <details>
             <summary>Remove from Antigravity</summary>
             <p className="note">
@@ -684,7 +681,7 @@ export function SourcesView({ projects }: { projects: Project[] }) {
   const names = new Map(state.sessions.map((s) => [s.id, s.name]));
   const manual = Object.entries(state.links);
   return (
-    <section className="sources-view" aria-label="Sources">
+    <section className="sources-view" aria-label="Session sources">
       <h3>
         This computer{" "}
         <Help label="About this computer">
@@ -795,7 +792,7 @@ export function SourcesView({ projects }: { projects: Project[] }) {
           disabled={busy || !harnessOn(state)}
           onClick={() => void send({ type: "refresh" }, "This is up to date.")}
         >
-          Read now
+          Refresh
         </button>
       </form>
       <p className={`harness-state ${state.state}`}>
@@ -827,8 +824,8 @@ export function SourcesView({ projects }: { projects: Project[] }) {
       )}
       {state.sources.length > 0 && (
         <>
-          <h3>What Hub can see of each program</h3>
-          <table className="capabilities" aria-label="What Hub can see of each program">
+          <h3>What each program reports</h3>
+          <table className="capabilities" aria-label="What each program reports">
             <thead>
               <tr>
                 <th>Program</th>
@@ -868,18 +865,18 @@ export function SourcesView({ projects }: { projects: Project[] }) {
           </div>
         ))}
       </dl>
-      <h3>Sessions you linked</h3>
+      <h3>Linked sessions</h3>
       {!manual.length ? (
         <p className="note">
           You haven't linked any yourself. Choose a session on the page with all of them, and you
           can link it there.
         </p>
       ) : (
-        <ul className="manual-links" aria-label="Sessions you linked">
+        <ul className="manual-links" aria-label="Linked sessions">
           {manual.map(([id, l]) => {
             const project = titles.get(l.projectId);
             const key = l.itemId && project ? itemKeys(project).get(l.itemId) : undefined;
-            const name = names.get(id) ?? "A session that isn't there any more";
+            const name = names.get(id) ?? "A session that's no longer available";
             return (
               <li key={id}>
                 <span>
@@ -890,12 +887,15 @@ export function SourcesView({ projects }: { projects: Project[] }) {
                   type="button"
                   className="text-link"
                   disabled={busy || !names.has(id)}
-                  aria-label={`Remove link for ${name}`}
+                  aria-label={`Unlink ${name}`}
                   onClick={() =>
-                    void send({ type: "link", sessionId: id, link: null }, "The link is removed.")
+                    void send(
+                      { type: "link", sessionId: id, link: null },
+                      "The session is no longer linked.",
+                    )
                   }
                 >
-                  Remove
+                  Unlink
                 </button>
               </li>
             );
@@ -1013,7 +1013,7 @@ export function SessionDetails({
         <dd>{clockOrDash(s.startedAt)}</dd>
         {s.statusSince && (
           <>
-            <dt>Like this since</dt>
+            <dt>In this status since</dt>
             <dd>
               {clock(s.statusSince)}
               {s.lastWriteAt && now - s.lastWriteAt > 60_000
@@ -1025,7 +1025,7 @@ export function SessionDetails({
       </dl>
       {s.waitingText && (
         <>
-          <small>What it asks, in the words of {harness}</small>
+          <small>Message from {harness}</small>
           <pre className="waiting-text">{s.waitingText}</pre>
         </>
       )}

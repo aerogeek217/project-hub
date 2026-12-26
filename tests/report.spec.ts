@@ -968,7 +968,7 @@ test("Undo of a bug gives way to the next one, and never drops what others went 
     answer = done;
   });
   await button(bar(page), "Try again").click();
-  await expect(lines).toContainText(["Taking it back…"]);
+  await expect(lines).toContainText(["Undoing…"]);
   await start(page);
   await what(page).fill("The dial sticks");
   await choose(page, await drawn(page, "one.png", "png"));

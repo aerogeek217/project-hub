@@ -146,9 +146,10 @@ export function alongWords(
   const given = goesOn.some((i) => ![...upFrom(i, items)].some(begun));
   const still = `while the epic is under ${names.Later}.`;
   if (started && given)
-    return `Agents finish what has been started here and work on what you've given them. They start nothing else ${still}`;
+    return `Agents finish what has been started here and work on what you've assigned to them. They start nothing else ${still}`;
   if (started) return `Agents finish what has been started here, and start nothing else ${still}`;
-  if (given) return `Agents work on what you've given them here, and on nothing else ${still}`;
+  if (given)
+    return `Agents work on what you've assigned to them here, and on nothing else ${still}`;
   return `Agents leave these issues alone ${still}`;
 }
 

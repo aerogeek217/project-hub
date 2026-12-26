@@ -241,7 +241,7 @@ export function startWords(
   }
   const gate = gateOf(p, item, items, now);
   if (gate?.reason === "sessionPaused") return "The work session is paused";
-  if (gate) return "Needs a new work session, and has to be given out again";
+  if (gate) return "Needs a new work session, and has to be assigned again";
   if (plan && plan !== "approved") return planLines[plan];
   return "Ready to start";
 }
@@ -269,7 +269,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
     const since = item.assignment ? ` ${on(item.assignment.assigned)}` : "";
     out.push({
       text: to
-        ? `Given to ${to}${since}${allowed && `, with ${allowed} to do it`}, but not started yet`
+        ? `Assigned to ${to}${since}${allowed && `, with ${allowed} to do it`}, but not started yet`
         : `Any agent can take this${allowed && `, with ${allowed} to do it`}`,
     });
   } else if (last && group === "free") {

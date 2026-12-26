@@ -762,7 +762,7 @@ export function answerWords(e: Entry, p: Project | undefined, names?: Names): Wo
   const key = p ? answered(p, e) : "This issue";
   const r = p && requests(p).get(e.request);
   const a = e.action;
-  if (e.undoing) return { text: "Taking it back…", retry: false };
+  if (e.undoing) return { text: "Undoing…", retry: false };
   // A dismissed one is told as any question is.
   const spot = !!r && isSpot(r);
   const plan = p && r && isPlan(r) && a.type === "answer" && e.given === "answered" && { p, r };

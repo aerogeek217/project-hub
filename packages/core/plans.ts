@@ -155,7 +155,7 @@ export function planOver(
 /** The same in the plain words of an export. */
 export const planEndings: Record<NonNullable<Resolution["why"]>, string> = {
   superseded: "an agent changed the work",
-  closed: "the work was finished or put away",
+  closed: "the work was finished or taken out of the plan",
   moved: "the work was started",
   returned: "the work was sent back",
 };
@@ -232,7 +232,7 @@ export const planWords = {
   findingIn: (key: string, names: Names = hubNames) =>
     `The owner approves plans there before work starts, and they haven't taken in ${key} yet. Leave it where it is, or move it there as ${names["To do"]} for them to take in.`,
   putAwayIn: (key: string) =>
-    `The owner approves plans there before work starts, and ${key} was put away. Leave it where it is. If it should be done there, send it to their triage with issue, and say why.`,
+    `The owner approves plans there before work starts, and ${key} isn't planned. Leave it where it is. If it should be done there, send it to their triage with issue, and say why.`,
   apart: (key: string) =>
     `The owner said go ahead for ${key} as it is. Claim it without changing its title, its description, where it is or what it waits for.`,
   /** An agent's own step, which goes by the work it is for. */

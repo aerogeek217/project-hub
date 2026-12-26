@@ -126,7 +126,7 @@ for (const waits of [false, true])
     d.b.owner({ type: "edit", id: d.id, fields: { ...fieldsOf(d.item()), assignee } });
     const { items } = (await d.b.call("Codex", "c1", "queue")) as unknown as { items: object[] };
     expect(items).toHaveLength(1);
-    expect(await d.since(at, d.codex, "c1")).toEqual(["DE-1: given to you, by Owner"]);
+    expect(await d.since(at, d.codex, "c1")).toEqual(["DE-1: assigned to you, by Owner"]);
   });
 test("the coordinator isn't woken to look at work that the owner put on hold (B182)", async () => {
   const d = await desk();
@@ -202,7 +202,7 @@ for (const again of [false, true])
     give(null);
     give("Codex");
     d.goBy(minute);
-    expect(await d.since(at, d.codex, "c1")).toEqual(["DE-1: given to you, by Owner"]);
+    expect(await d.since(at, d.codex, "c1")).toEqual(["DE-1: assigned to you, by Owner"]);
   });
 test("taking back something else leaves a wait alone (B182)", async () => {
   const d = await desk();

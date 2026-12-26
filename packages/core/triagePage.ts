@@ -281,7 +281,7 @@ export function waitsWords(
     return { words: "Nobody has sorted this yet. You can also decide yourself." };
   const kept = withOwner(p, item);
   if (!kept) return undefined;
-  if (kept.why === "back") return { words: "You put this back, so agents leave it to you." };
+  if (kept.why === "back") return { words: "You restored this, so agents leave it to you." };
   const by = kept.by.agent ?? "An agent";
   if (kept.why === "asked")
     return { words: `${by} asked you a question about this, so agents leave it to you.`, by };
@@ -338,7 +338,7 @@ export const callWords = (p: Project, item: Item, call: TriageCall, now: number)
     merge: into ? `Merge into ${nameOf(p, into)}` : "Merge",
     park: "Keep for later",
     drop: wontDo,
-    back: "Put back",
+    back: "Restore",
   }[outcome ?? "back"];
 };
 /** Where an entry goes once the owner takes it: under an epic, to the backlog or somewhere else in the plan. */
@@ -489,7 +489,7 @@ function underWords(
   name: string,
   way: "accept" | "restore",
 ): string[] {
-  const does = way === "accept" ? `plan ${name}` : `bring ${name} back`;
+  const does = way === "accept" ? `plan ${name}` : `restore ${name}`;
   const words = (under: readonly Item[], cant: string) => {
     if (!under.length) return [];
     const [are, them] = under.length === 1 ? ["is", "it"] : ["are", "them"];
@@ -526,12 +526,12 @@ export function backLeaves(p: Project, item: Item) {
   const below = (some: readonly Item[], cant: string) => {
     if (!some.length) return [];
     const [is, them] = some.length === 1 ? ["is", nameOf(p, some[0]?.id ?? "")] : ["are", "them"];
-    return `If you put this back, ${cant} ${several(p, some)}, which ${is} under it, until you plan this again or move ${them} somewhere else.`;
+    return `If you restore this, ${cant} ${several(p, some)}, which ${is} under it, until you plan this again or move ${them} somewhere else.`;
   };
   const [wait, link] = waiting.length === 1 ? ["waits", "that link"] : ["wait", "those links"];
   const told = [
     waiting.length
-      ? `If you put this back, nobody can work on ${several(p, waiting)}, which ${wait} for it, until you plan or merge this again, or take ${link} away.`
+      ? `If you restore this, nobody can work on ${several(p, waiting)}, which ${wait} for it, until you plan or merge this again, or take ${link} away.`
       : [],
     below(under.planned, "nobody can work on"),
     below(under.waiting, "you can't plan"),
@@ -560,7 +560,7 @@ export function linksStop(p: Project, item: Item): Stopped[] {
         ? ["is kept for later", `plan ${name} or `]
         : at.into
           ? ["is a requirement now", ""]
-          : ["won't be done", `bring ${name} back or `];
+          : ["won't be done", `restore ${name} or `];
     return {
       on: id,
       why: `This waits for ${name}, which ${is}.`,
@@ -587,7 +587,7 @@ export function placeStops(
     ? ["isn't planned yet", `plan ${name}`]
     : at.suggestion === "parked"
       ? ["is kept for later", `plan ${name}`]
-      : ["won't be done", `bring ${name} back`];
+      : ["won't be done", `restore ${name}`];
   return {
     on: at.id,
     why: `${name}, which ${it} is under, ${is}.`,
@@ -999,8 +999,8 @@ function answeredText(p: Project, id: string, { outcome, into, under, kind }: Tr
   const item = workspace(p).items.get(id);
   if (outcome === "back")
     return item?.suggestion === "parked"
-      ? `You put ${name} back. It's an idea again. ${keptAt}`
-      : `You put ${name} back. It's waiting for you again.`;
+      ? `You restored ${name}. It's an idea again. ${keptAt}`
+      : `You restored ${name}. It's waiting for you again.`;
   if (outcome === "merge" && into) return `You merged ${name} into ${nameOf(p, into)}.`;
   if (outcome === "park") return `You kept ${name} for later. ${keptAt}`;
   if (outcome === "drop") return droppedWords(name);
@@ -1133,7 +1133,7 @@ const backWhy = (p: Project, item: Item, now: Date) =>
 export const canGoBack = (p: Project, item: Item, now: Date) => !backWhy(p, item, now);
 /** What the button says that takes an answer back: some were ideas and not in triage (B65). */
 export const backWords = (p: Project, item: Item) =>
-  backAsIdea(p, item) ? "Put back as an idea" : "Put back";
+  backAsIdea(p, item) ? "Restore as idea" : "Restore";
 
 /** What an agent decided in triage, for the owner to look over. */
 export type DecidedRow = {
@@ -1300,7 +1300,7 @@ export async function restoreEntry(
   );
   const { project } = sent;
   if (moved || newer(project)) {
-    const text = `${nameOf(project, id)} was put away again since, so it stays as it is.`;
+    const text = `${nameOf(project, id)} was dropped again since, so it stays as it is.`;
     return { ok: false, project, text, changed: true };
   }
   if (!sent.ok) return { ok: false, project, text: sent.text };
@@ -1324,7 +1324,7 @@ export function manyCalls(
   });
 }
 export const manyWords = {
-  advised: { button: "Do what's suggested", did: (what) => `answered ${what} as agents suggested` },
+  advised: { button: "Apply suggestions", did: (what) => `answered ${what} as agents suggested` },
   park: { button: "Keep for later", did: (what) => `kept ${what} for later` },
   drop: { button: wontDo, did: (what) => `marked ${what} as won't do` },
 } as const satisfies Record<Many, { button: string; did: (what: string) => string }>;
@@ -1401,7 +1401,7 @@ const did = {
   merge: "Merged",
   park: "Kept for later",
   drop: wontDo,
-  back: "Put back with the new ones",
+  back: "Restored to New",
 } as const;
 /** What an item outside the plan is called in a list. Undefined for planned work. */
 export function awayWords({ suggestion, into }: Item) {

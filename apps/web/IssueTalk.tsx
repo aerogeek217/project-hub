@@ -292,7 +292,7 @@ export function IssueTalk({
         const { revision } = "back" in entry ? entry.back : entry;
         const { text, names } =
           "back" in entry
-            ? { text: "You took that back", names: [] }
+            ? { text: "You undid this", names: [] }
             : entrySaid(entry, (one) => nameOf(project, one));
         const is = (
           <li key={`step:${revision}`} className="here-step">

@@ -393,7 +393,7 @@ test("in the row of another agent a reply says whom it was begun for, and change
   await openNth(page, cam);
   await pane(page).getByRole("textbox").fill("Yes, both");
   await openNth(page, nav);
-  await pane(page).getByRole("button", { name: "Make it a reply to Nav" }).click();
+  await pane(page).getByRole("button", { name: "Reply to Nav" }).click();
   await expect(begun).toHaveCount(0);
   const field = pane(page).getByRole("textbox", { name: "Reply to Nav" });
   await expect(field).toBeFocused();
