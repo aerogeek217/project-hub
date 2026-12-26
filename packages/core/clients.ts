@@ -117,7 +117,7 @@ import {
 import { asRead } from "./undo";
 import { undoSays } from "./undoNews";
 import { waitingGuide } from "./waiting";
-import { waitRow, wakeReply } from "./waitSays";
+import { letGoBy, waitRow, wakeReply } from "./waitSays";
 import { claimWait, sameName, wakeWait } from "./wakeUps";
 import { whoChecks } from "./whoChecks";
 import {
@@ -986,6 +986,8 @@ function itemRow(
       ? {
           wait: {
             for: waited.for,
+            // Whoever ends a wait is in `by`, and is seldom the one that let go (B187).
+            ...(waited.over ? { from: letGoBy(waited) } : {}),
             ...(waited.look ? { look: waited.look } : {}),
             ...(waited.over ? { over: true } : {}),
             ...(waited.over?.outcome ? { outcome: waited.over.outcome } : {}),

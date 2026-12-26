@@ -94,6 +94,8 @@ export function by(agent?: string, session?: string) {
     ? { actor: "Agent" as const, agent, ...(session ? { session } : {}) }
     : { actor: "Owner" as const };
 }
+/** The first characters of a session, which tell two of one name apart (B55). */
+export const sessionMark = (session: string) => session.slice(0, 8);
 /**
  * How the app shows who made a history entry. Sessions sharing a grant share
  * its name, so an entry that recorded a session shows its first characters (B55).
@@ -102,7 +104,7 @@ export function author(entry: { actor: string; agent?: string; session?: string 
   // What Hub writes itself when it is updated is stored as a migration's (B65).
   if (!entry.agent) return entry.actor === "Migration" ? "Hub" : entry.actor;
   return entry.session
-    ? `${entry.agent} (agent, ${entry.session.slice(0, 8)})`
+    ? `${entry.agent} (agent, ${sessionMark(entry.session)})`
     : `${entry.agent} (agent)`;
 }
 /** The start of a text, at most `max` characters and never half of a surrogate pair. */

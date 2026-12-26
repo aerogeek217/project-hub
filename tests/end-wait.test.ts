@@ -84,7 +84,7 @@ test("the command says that a wait is over and how it came out, in one line (B18
   const out = await end(b, other, { since, outcome: "no-result", session: "a1" });
   expect(out).toMatchObject({
     code: 0,
-    text: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity.",
+    text: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).",
     ...{ asked: 1, waited: 0 },
   });
   expect(over()).toMatchObject({
@@ -96,7 +96,7 @@ test("the command says that a wait is over and how it came out, in one line (B18
   await letGo();
   expect(await end(b, file)).toMatchObject({
     code: 0,
-    text: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity.",
+    text: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).",
   });
   expect(over()).not.toHaveProperty("outcome");
 });
@@ -144,7 +144,7 @@ test("when someone works on it again, or has said it already, nothing changes (B
   const both = await Promise.all([end(b, file, { since }), end(b, other, { since })]);
   expect(both.map(({ code }) => code)).toEqual([0, 0]);
   expect(both.map(({ text }) => text.replace("Claude has", "Antigravity has")).sort()).toEqual([
-    "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity.",
+    "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).",
     "Nothing changed on DE-1. Antigravity has said already that this wait is over.",
   ]);
   expect(project().history.filter(({ work }) => work?.type === "endWait")).toHaveLength(1);
@@ -351,7 +351,7 @@ test("what the command says is news for the agent whose access it has, and uses 
   await end(b, other, { outcome: "no-result", session: "a1" });
   expect(heard()).toEqual(was);
   const line = (session: string) =>
-    `- DE-1: the wait ended without a result, and nobody is working on it, by ${session}`;
+    `- DE-1: the wait ended without a result, and nobody has worked on it since Antigravity (agent, a1) let go, by ${session}`;
   const by = line("Antigravity (agent, a1)");
   expect(await since(mine, other, "a1")).toEqual([by]);
   expect(await since(lead, file, "waits")).toEqual([by]);
@@ -362,7 +362,7 @@ test("what the command says is news for the agent whose access it has, and uses 
     await end(b, file, { session });
     const who = session ? "Claude (agent, waits)" : "Claude (agent)";
     expect(await since(told, file, "waits")).toEqual([
-      `- DE-1: it can continue, and nobody is working on it, by ${who}`,
+      `- DE-1: it can continue, and nobody has worked on it since Antigravity (agent, a1) let go, by ${who}`,
     ]);
   }
   // The same with the tool is what the agent did itself.
@@ -458,7 +458,7 @@ test("the built client ends a wait and shows no grant (B186)", async () => {
   const first = await run(["--grant-file", file, ...what, "--outcome", "result"]);
   expect(first).toEqual({
     code: 0,
-    out: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity.\n",
+    out: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).\n",
   });
   expect(over()).toMatchObject({ outcome: "result", command: true });
   // The access can come with the environment as well.

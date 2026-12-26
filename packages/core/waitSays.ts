@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { WaitOutcome } from "../contracts/news";
 import type { Item, WakeWait } from "../contracts/work";
 import { timeGate } from "./assignments";
+import { author } from "./index";
 import type { Standard } from "./levels";
 import type { There } from "./trail";
 import {
@@ -28,7 +29,7 @@ export type WaitRow = {
   since: string;
   /** Until when whoever has the work keeps it without a word. */
   until?: string;
-  /** Who let go of it. */
+  /** Who let go of it, with its session, since many can have one name (B187). */
   from?: string;
   /** Who has to wake an agent, by name or "owner". */
   by?: string;
@@ -37,6 +38,9 @@ export type WaitRow = {
   over?: { by: string; at: string; note?: string; outcome?: WaitOutcome };
   says: string;
 };
+/** Who let go of some work, as replies name whoever wrote something. */
+export const letGoBy = ({ from }: WakeWait) =>
+  author({ actor: "Agent", agent: from.name, ...(from.session ? { session: from.session } : {}) });
 const overBy = ({ over }: WakeWait) =>
   over && {
     // An agent can have that name too, and its word isn't the owner's.
@@ -92,7 +96,7 @@ export function waitRow(
           : "You have to wake an agent for this when that is over. Say so with endWait, and start an agent on this or claim it yourself."
         : "Don't start on this before that is over. If you know that it is, say so with endWait.";
   return {
-    ...{ for: wait.for, since: wait.at, from: wait.from.name, by: agent ?? ownerName },
+    ...{ for: wait.for, since: wait.at, from: letGoBy(wait), by: agent ?? ownerName },
     ...(wait.look && !over ? { look: wait.look } : {}),
     ...(over ? { over } : {}),
     says,
@@ -121,7 +125,7 @@ export function wakeReply(
   if (!wait) return undefined;
   const { agent, instead } = wakes(p, item, items, standard, there);
   const mine = sameName(agent, me);
-  const from = sameName(agent, wait.from.name) ? "" : `, and so does ${wait.from.name}`;
+  const from = sameName(agent, wait.from.name) ? "" : `, and so does ${letGoBy(wait)}`;
   const stops = stopsIt(p, item, items, standard.now);
   if (wait.over && stops)
     return { says: `Nobody is working on this now, and nobody can yet, because ${stops}.` };

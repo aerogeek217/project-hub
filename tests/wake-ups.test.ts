@@ -34,6 +34,35 @@ async function desk(o: { lead?: boolean; silent?: string[] } = {}) {
   return { ...b, id, call, queue, inspect, held, letGo: let_go };
 }
 
+test("a wait says which session let go, since many can have one name (B187)", async () => {
+  const d = await desk();
+  const sessions = ["0b7c1e52-4d1f-4a57-9a30-6f1f0f7a2c11", "5e91ad03-77b2-4c0e-8f6d-0d2f4be1a9c4"];
+  for (const [i, session] of sessions.entries()) {
+    const who = `Builder/${session}`;
+    const from = `Builder (agent, ${session.slice(0, 8)})`;
+    at(i * 10 + 1);
+    d.call(who, "claim", { id: d.id });
+    d.call(who, "release", { id: d.id, wait: { for: runs } });
+    expect(d.inspect().wait).toMatchObject({ from });
+    expect(d.queue("Lead/l")[0]?.wait).toMatchObject({ from });
+    expect(d.call("Nav/n", "list").items[0].wait).toMatchObject({ from });
+    // The one that ends it isn't the one that let go, so the event names both.
+    at(i * 10 + 2);
+    expect(d.call("Nav/n", "endWait", { id: d.id, note: "Passed" }).says).toContain(
+      `and so does ${from}.`,
+    );
+    const last = d.call("Nav/n", "feed").events.at(-1);
+    expect(last).toMatchObject({ type: "endWait", by: "Nav (agent, n)", wait: { from } });
+    expect(d.queue("Lead/l")[0]?.wait).toMatchObject({ from, over: { by: "Nav" } });
+  }
+  // Access without a session, such as a script's, has only its name.
+  at(30);
+  d.call("Builder", "claim", { id: d.id });
+  d.call("Builder", "release", { id: d.id, wait: { for: runs } });
+  expect(d.inspect().wait).toMatchObject({ from: "Builder (agent)" });
+  d.store.close();
+});
+
 test("work that waits for a wake-up stays in Doing and says what, who and since when (B182)", async () => {
   const d = await desk();
   at(5);
@@ -45,7 +74,7 @@ test("work that waits for a wake-up stays in Doing and says what, who and since 
     ...{ stage: "Doing", lease: null },
     wait: { kind: "wake", for: runs, at: iso(5), from: { name: "Builder" }, look: iso(365) },
   });
-  const wait = { for: runs, since: iso(5), from: "Builder", by: "Lead", look: iso(365) };
+  const wait = { for: runs, since: iso(5), from: "Builder (agent, b)", by: "Lead", look: iso(365) };
   expect(d.inspect().wait).toMatchObject(wait);
   expect(d.call("Nav/n", "list").items[0].wait).toMatchObject(wait);
   expect(d.call("Nav/n", "list", { short: true }).items).toEqual([
@@ -112,7 +141,7 @@ test("anybody who can write says that it's over, and then whoever waits hears it
   const note = "All 6 hours passed, the log is in results/run-7";
   expect(d.call("Nav/n", "endWait", { id: d.id, note })).toMatchObject({
     ok: true,
-    says: "Nobody is working on this now. Lead sees that it can continue, and so does Builder. You can also claim it yourself.",
+    says: "Nobody is working on this now. Lead sees that it can continue, and so does Builder (agent, b). You can also claim it yourself.",
   });
   const over = { by: "Nav", at: iso(30), note };
   expect(d.inspect().wait).toMatchObject({ for: runs, over });

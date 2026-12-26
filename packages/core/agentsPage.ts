@@ -18,6 +18,7 @@ import {
 } from "./crew";
 import { holdText, reviewText, waiting } from "./focus";
 import type { SessionRow } from "./harness";
+import { sessionMark } from "./index";
 import { itemKeys } from "./keys";
 import { agentsWorking, sessionWork } from "./now";
 import { agentName, listed, optionTitle, requests, spelled } from "./requests";
@@ -112,7 +113,6 @@ const some = (names: string[], most = 3) =>
   listed(
     names.length > most ? [...names.slice(0, most - 1), `${names.length - most + 1} more`] : names,
   );
-const short = (session: string) => session.slice(0, 8);
 
 /** The work a session of a program is linked to, as the owner's work it is for. */
 function workIn(s: SessionRow, projects: readonly Project[]): CrewWork | undefined {
@@ -215,7 +215,8 @@ export function agentsView(
           ? "coordinated by you"
           : "no coordinator"
       : `coordinated by ${leadWords(row.coordinator)}`;
-    const mark = (names.get(row.name) ?? 0) > 1 && row.session ? short(row.session) : undefined;
+    const mark =
+      (names.get(row.name) ?? 0) > 1 && row.session ? sessionMark(row.session) : undefined;
     const works = only(row.works);
     const elsewhere = own.size - here.size;
     const asked = asks.get(row.id);

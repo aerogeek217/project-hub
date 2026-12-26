@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import { type Item, type WakeWait, waitLimits } from "../contracts/work";
 import { givenSince, idleWords } from "./assignments";
 import { atTime, lately } from "./dates";
+import { sessionMark } from "./index";
 import type { Standard } from "./levels";
 import { agentName, quoted } from "./requests";
 import { facts } from "./rollup";
@@ -122,6 +123,8 @@ export function wakeSays(
   const { agent: name, instead } = wakes(p, item, workspace(p).items, standard, there);
   const agent = name === undefined ? undefined : agentName(name);
   const from = agentName(wait.from.name);
+  // Many sessions can have one name, and it is one of them that has to be woken (B187).
+  const which = `${from}${wait.from.session ? ` (session ${sessionMark(wait.from.session)})` : ""}`;
   const { over } = wait;
   const whose = agent ? { agent } : {};
   if (over) {
@@ -133,7 +136,8 @@ export function wakeSays(
         ? told(`Nobody is working on this, and ${agent} has to start an agent on it.`, agent)
         : told("Nobody is working on this, and you have to start an agent on it."),
       more: told(
-        `${by ?? "You"} said ${atTime(over.at, { now })} that ${ended ? `the wait ${ended}` : "it can continue"}${over.note ? `: ${over.note}` : "."}`,
+        `${which} let go of it ${atTime(wait.at, { now })}. ${by ?? "You"} said ${atTime(over.at, { now })} that ${ended ? `the wait ${ended}` : "it can continue"}${over.note ? `: ${over.note}` : "."}`,
+        from,
         by,
       ),
     };
@@ -162,7 +166,7 @@ export function wakeSays(
   return {
     ...{ ...whose, over: false, says },
     more: told(
-      `${from} stopped ${atTime(wait.at, { now })} to wait for ${whole(wait.for)}.${look}`,
+      `${which} stopped ${atTime(wait.at, { now })} to wait for ${whole(wait.for)}.${look}`,
       from,
     ),
   };

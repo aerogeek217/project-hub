@@ -76,12 +76,36 @@ test("what an agent has to wake for says so in the list, on the board and on its
     "Lead has to wake an agent once this can continue, and you have nothing to do.",
   );
   expect(is.more?.text).toMatch(
-    new RegExp(`^Builder stopped at (${time}) to wait for “${runs}”. Look at .+ at the latest.$`),
+    new RegExp(
+      `^Builder \\(session b\\) stopped at (${time}) to wait for “${runs}”. Look at .+ at the latest.$`,
+    ),
   );
   at(301);
   expect(d.page().says.text).toBe(
     "It's time for Lead to look whether this can continue, and you have nothing to do.",
   );
+  d.store.close();
+});
+
+test("the page says which session let go, before the wait is over and after it (B187)", async () => {
+  const d = await desk();
+  const who = "Builder/0b7c1e52-4d1f-4a57-9a30-6f1f0f7a2c11";
+  d.call(who, "claim", { id: d.id });
+  d.call(who, "release", { id: d.id, wait: { for: runs } });
+  expect(d.page().more).toMatchObject({
+    text: expect.stringMatching(/^Builder \(session 0b7c1e52\) stopped at .+ to wait for /),
+    names: ["Builder"],
+  });
+  at(5);
+  d.call("Nav/n", "endWait", { id: d.id, note: "All passed" });
+  expect(d.page().more).toMatchObject({
+    text: expect.stringMatching(/^Builder \(session 0b7c1e52\) let go of it at .+\. Nav said at /),
+    names: ["Builder", "Nav"],
+  });
+  at(10);
+  d.call("Builder", "claim", { id: d.id });
+  d.call("Builder", "release", { id: d.id, wait: { for: runs } });
+  expect(d.page().more?.text).toMatch(/^Builder stopped at /);
   d.store.close();
 });
 
@@ -132,7 +156,9 @@ test("once it's over it stands out, and says that nobody is working on it (B182)
     ...{ tone: "agent", turn: "Ready to continue", act: "takeOver" },
     says: { text: "Nobody is working on this, and Lead has to start an agent on it." },
   });
-  expect(d.page().more?.text).toMatch(/^Nav said at .+ that it can continue: All 6 hours passed$/);
+  expect(d.page().more?.text).toMatch(
+    /^Builder \(session b\) let go of it at .+\. Nav said at .+ that it can continue: All 6 hours passed$/,
+  );
   d.call("Nav/n", "claim", { id: d.id });
   expect(d.note()).toBeUndefined();
   expect(d.page().says.text).toBe("Nav is working on this, and you have nothing to do.");
@@ -175,7 +201,9 @@ test("what the owner says is over asks them for nothing more, and still stands o
   expect(d.inbox()).toEqual([]);
   expect(d.needs()).toEqual([]);
   expect(d.note()).toEqual({ text: "Ready to continue, unassigned", ready: true });
-  expect(d.page().more?.text).toMatch(/^You said at .+ that it can continue\.$/);
+  expect(d.page().more?.text).toMatch(
+    /^Builder \(session b\) let go of it at .+\. You said at .+ that it can continue\.$/,
+  );
   d.store.close();
 });
 

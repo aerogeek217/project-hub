@@ -384,7 +384,7 @@ ELECTRON_RUN_AS_NODE=1 '/Applications/Project Hub.app/Contents/MacOS/Project Hub
 - While Hub is closed or the owner has paused all agents it asks again for two minutes. Then it ends with 4, and the queue can run it again later. With `--since` that does no harm.
 - What it says is news for you, though it has your access, and you don't count as there because of it.
 
-`wait` in `queue`, `list` and `inspect` has `for`, `since` and `says`, and for work you keep `until`. For released work it has `from`, `by`, `look` and, once it is over, `over` with `by`, `at`, `note` and `outcome`. With `short`, `list` gives `waits`: `wake-up`, or `over` once someone can continue. Whoever has to wake an agent finds the item at the top of `queue`, and an alert `look` once it is time. If an answer would let you continue, ask with `decide`. For other work in Hub use `dependencies`.
+`wait` in `queue`, `list` and `inspect` has `for`, `since` and `says`, and for work you keep `until`. For released work it has `from`, which is who let go of it with the start of its session, such as `Codex (agent, 0b7c1e52)`, and `by`, `look` and, once it is over, `over` with `by`, `at`, `note` and `outcome`. With `short`, `list` gives `waits`: `wake-up`, or `over` once someone can continue. Whoever has to wake an agent finds the item at the top of `queue`, and an alert `look` once it is time. If an answer would let you continue, ask with `decide`. For other work in Hub use `dependencies`.
 
 ## Delivering work
 

@@ -67,7 +67,11 @@ test("whoever reads the issue hears how its wait came out (B186)", async () => {
     expect(d.call("Lead/l", "feed", { waiting: true }).events).toMatchObject([
       { type: "endWait", note: said, wait: { over: true, outcome } },
     ]);
-    expect(d.page().more?.text).toMatch(new RegExp(`^Nav said at .+ that the wait ${words}: `));
+    expect(d.page().more?.text).toMatch(
+      new RegExp(
+        `^Builder \\(session b\\) let go of it at .+\\. Nav said at .+ that the wait ${words}: `,
+      ),
+    );
     // It is still there to read once someone goes on.
     d.call("Nav/n", "claim", { id: d.id });
     expect(d.call("Lead/l", "inspect", { id: d.id }).activity[1]).toMatchObject({ outcome });
@@ -107,9 +111,11 @@ test("without an outcome every word is what it was (B186)", async () => {
   expect(wait.says).toMatch(/^The wait is over and nobody is working on this\./);
   expect(activity.at(-1)).not.toHaveProperty("outcome");
   expect(d.call("Lead/l", "feed", { waiting: true }).events[0]?.wait).toEqual({
-    ...{ for: "The run", over: true },
+    ...{ for: "The run", from: "Builder (agent, b)", over: true },
   });
-  expect(d.page().more?.text).toMatch(/^Nav said at .+ that it can continue: It ran/);
+  expect(d.page().more?.text).toMatch(
+    /^Builder \(session b\) let go of it at .+\. Nav said at .+ that it can continue: It ran/,
+  );
   expect(d.inbox().map(({ opens }) => whatItIs(opens, d.goes()).text)).toEqual([
     "Work Builder stopped, ready to continue.",
   ]);
