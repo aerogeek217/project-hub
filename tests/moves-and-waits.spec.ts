@@ -456,7 +456,7 @@ test("work that an agent let go of isn't called finished once the owner put it i
   await expect(strip(issue(page)).locator(".sheet-status")).toHaveText("Status: Review", soon);
   await expect.poll(() => hub.item(id)?.stage, soon).toBe("Review");
   await expect(strip(issue(page))).toContainText(
-    "You put this in Review, and you have to review it.",
+    "You put this up for review, and you have to review it.",
   );
   hub.close();
 });

@@ -270,7 +270,11 @@ const askerOf = (name: string | undefined) => (name ? agentName(name) : "An agen
 function finished(p: Project, item: Item | undefined, by: string | undefined, and: string) {
   const mine = item?.stage === "Review" && ownersReview(p, item);
   const name = mine || by === "you" ? undefined : by;
-  const how = mine ? "You put this in Review" : name ? `${name} finished this` : "This is finished";
+  const how = mine
+    ? "You put this up for review"
+    : name
+      ? `${name} finished this`
+      : "This is finished";
   return told(`${how}, ${and}`, name);
 }
 const forYou = "and you have to review it.";

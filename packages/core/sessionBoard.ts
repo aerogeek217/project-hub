@@ -312,7 +312,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
     );
   } else if (last && group === "review")
     out.push({
-      text: `${ownersReview(p, item) ? "You put this in Review" : `${who} finished this`} ${on(changed("Review") ?? last.last.at)}`,
+      text: `${ownersReview(p, item) ? "You put this up for review" : `${who} finished this`} ${on(changed("Review") ?? last.last.at)}`,
     });
   if (group === "waiting" || group === "free") {
     const start = startWords(p, item, now, key, row.plan);

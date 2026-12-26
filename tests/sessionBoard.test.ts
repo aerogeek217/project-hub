@@ -502,6 +502,6 @@ test("what the owner put in Review themselves isn't called finished (B189)", asy
   const item = workspace(get(p)).items.get(id);
   if (!item) throw Error("Not there");
   write(p, { type: "edit", id, fields: { ...fieldsOf(item), stage: "Review" } });
-  expect(words(id)?.join()).toContain("You put this in Review at 14:15");
+  expect(words(id)?.join()).toContain("You put this up for review at 14:15");
   expect(words(id)?.join()).not.toContain("finished");
 });

@@ -36,7 +36,7 @@
 .sheet .sheet-alert{position:static;grid-area:alert}
 
 /* Where it stands and who has to act now, with what the owner can do about it. */
-.sheet .sheet-strip{grid-area:strip;position:relative;z-index:2;display:grid;grid-template:minmax(38px,auto)/auto minmax(0,1fr) auto auto;gap:10px;padding:12px 22px 13px;border-top:1px solid #dde3de;border-bottom:3px solid var(--line);background:var(--tint)}
+.sheet .sheet-strip{grid-area:strip;position:relative;z-index:2;display:grid;grid-template:minmax(var(--first,38px),auto)/auto minmax(0,1fr) auto auto;gap:10px;padding:12px 22px 13px;border-top:1px solid #dde3de;border-bottom:3px solid var(--line);background:var(--tint)}
 .sheet-state,.sheet-labels{display:flex;flex-wrap:wrap;place-content:center start;align-items:center;gap:8px 10px;min-width:0}
 /* The words are on the left and the buttons together on the right (B184). Move is always in the
    corner, and what comes next is beside it, or below it, beside the sentence, where that leaves the
@@ -54,6 +54,7 @@
 .sheet[data-room=pairs] .sheet-strip:has(>.sheet-acts>:only-child):not(:has(>.sheet-acts>:is(.wake-over,.last-answer:not([data-button])))),
 .sheet[data-room=pairs] .sheet-strip:not(:has(>.more-menu)):has(>.sheet-acts>*):not(:has(>.sheet-acts>:is(.wake-over,.last-answer:not([data-button])))){--labels:3;--acts:1/3/2/var(--corner,4)}
 .sheet-strip:not(:has(>.more-menu)){--corner:5}
+.sheet-strip:not(:has(>.more-menu,>.sheet-acts>*)){--first:0px}
 /* Beside the sentence. */
 .sheet[data-room=pairs] .sheet-strip:has(>.more-menu):has(>.sheet-acts>:nth-child(2)):not(:has(>.sheet-acts>:is(.wake-over,.last-answer:not([data-button])))),
 .sheet[data-room=small] .sheet-strip:has(>.more-menu):has(>.sheet-acts>:only-child):not(:has(>.sheet-acts>:is(.wake-over,.last-answer:not([data-button])))),

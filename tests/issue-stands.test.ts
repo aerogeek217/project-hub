@@ -79,13 +79,13 @@ describe("what waits for the owner", () => {
     claim(b, id, builder);
     b.act({ type: "release", id, note: "Half of it" } as WorkInput, builder);
     edit(b, id, { stage: "Review" });
-    const mine = "You put this in Review, and you have to review it.";
+    const mine = "You put this up for review, and you have to review it.";
     expect(stands(b, id).says).toBe(mine);
     edit(b, id, { title: "Warn before the frost" });
     expect(stands(b, id).says).toBe(mine);
     b.act(hold(id, "Rain"));
     expect(stands(b, id).says).toBe(
-      "You put this in Review, but it's on hold, so nobody reviews it until you take it off hold.",
+      "You put this up for review, but it's on hold, so nobody reviews it until you take it off hold.",
     );
   });
   it("doesn't call it finished either when an agent is to review what they put there (B189)", () => {
