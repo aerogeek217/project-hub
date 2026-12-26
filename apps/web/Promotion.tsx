@@ -55,7 +55,7 @@ export function Promotion({
       }}
     >
       <h2 ref={heading} tabIndex={-1}>
-        Make it a project
+        Convert to project
       </h2>
       <p>
         This is what the new project in {category} starts with. Change what you like. Hub took up to

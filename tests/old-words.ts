@@ -422,4 +422,30 @@ export const groups: Record<string, { words?: Words; alone?: Words }> = {
 };
 
 /** Old words that stay in one file, because Hub has to know them to read old data. */
-export const kept: { file: string; old: string; why: string }[] = [];
+export const kept: { file: string; old: string; why: string }[] = [
+  {
+    file: "packages/core/requests.ts",
+    old: "For",
+    why: "It's in the document that a decision leaves, and older ones have it too.",
+  },
+  {
+    file: "packages/core/requests.ts",
+    old: "Against",
+    why: "It's in the document that a decision leaves, and older ones have it too.",
+  },
+  {
+    file: "apps/web/Epics.tsx",
+    old: "Move to another epic",
+    why: "It answers what should happen to the open issues of an epic. Only the menu of an issue has “Change epic…”.",
+  },
+  {
+    file: "apps/web/IssueView.tsx",
+    old: "Worked on by",
+    why: "It names who worked on the issue once nobody does any more, where “Working on it” would be wrong.",
+  },
+  {
+    file: "packages/core/undoDesk.ts",
+    old: "Nobody is working on it",
+    why: "It's a sentence about what taking the work over did, and no label.",
+  },
+];

@@ -274,8 +274,8 @@ const StepBack = ({ nav }: { nav: Navigation }) =>
     <button
       type="button"
       className="back"
-      aria-label="Back to the issue before"
-      title="Back to the issue before"
+      aria-label="Back to the previous issue"
+      title="Back to the previous issue"
       onClick={nav.stepBack}
     >
       <ArrowLeft size={17} />

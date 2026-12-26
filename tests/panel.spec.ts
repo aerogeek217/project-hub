@@ -34,7 +34,7 @@ import {
 const heading = (page: Page) => issue(page).getByRole("heading", { level: 2 });
 const close = (page: Page) => issue(page).getByRole("button", { name: "Close", exact: true });
 const back = (page: Page) =>
-  issue(page).getByRole("button", { name: "Back to the issue before", exact: true });
+  issue(page).getByRole("button", { name: "Back to the previous issue", exact: true });
 const button = (scope: Locator, name: string | RegExp) =>
   scope.getByRole("button", { name, exact: true });
 const field = (page: Page, name: string) => issue(page).getByLabel(name, { exact: true });

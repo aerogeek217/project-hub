@@ -413,7 +413,7 @@ function Sheet({
           aria-expanded={details}
           aria-controls={`${whatId}-details`}
           // The head of the page has a Back of its own.
-          aria-label={details ? "Back to the issue" : undefined}
+          aria-label={details ? "Back to issue" : undefined}
           onClick={() => setDetails(!details)}
         >
           <Info size={15} aria-hidden="true" /> {details ? "Back" : "Details"}

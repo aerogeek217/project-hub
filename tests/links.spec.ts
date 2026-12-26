@@ -141,7 +141,7 @@ test("a link never takes what the owner is writing (W24)", async ({ page }) => {
   await expect(item(page, "Tune the filter")).toBeVisible();
   await expect(line(page)).toHaveCount(0);
   // Saved, and the page still has what was typed there.
-  await issue(page).getByRole("button", { name: "Back to the issue before" }).click();
+  await issue(page).getByRole("button", { name: "Back to the previous issue" }).click();
   await expect(item(page, "Draw the front panel")).toBeVisible();
   await expect(subject).toHaveValue("Which capacitor?");
 

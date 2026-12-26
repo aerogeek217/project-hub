@@ -31,8 +31,12 @@ const hubs = (page: Page) =>
         if (el.matches('[data-part="doing"], [data-part="doing"] > h3')) continue;
         for (const name of ["aria-label", "title", "placeholder", "data-drop"])
           said.push(el.getAttribute(name) ?? "");
+        // "Review" is also what the owner is asked to do, in the Inbox and on a button. Any other
+        // name of Hub's still counts there.
+        const asks = el.matches('.ip-word, select[aria-label="Kind"] option, .epic-go');
         for (const node of el.childNodes)
-          if (node.nodeType === Node.TEXT_NODE) said.push(node.textContent ?? "");
+          if (node.nodeType === Node.TEXT_NODE && !(asks && node.textContent === "Review"))
+            said.push(node.textContent ?? "");
       }
       return [...new Set(said.filter((one) => theirs.test(one)))];
     },

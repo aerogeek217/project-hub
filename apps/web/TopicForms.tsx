@@ -309,7 +309,7 @@ export function MoveForm({
     : "";
   return (
     <WriteForm
-      label={`Move to ${now ? "another" : "an"} issue`}
+      label="Move to issue"
       button="Move"
       {...{ draft, cancel, missed }}
       save={async (_, requestId) => why || send({ type: "move", item: of.id }, requestId)}

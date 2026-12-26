@@ -172,7 +172,7 @@ test("an issue that the sentence names opens from there, and Back returns (W30)"
   await find(page, todo.key);
   await button(strip(issue(page)), base.key).click();
   await expect(issue(page).getByRole("heading", { name: base.title })).toBeVisible();
-  await button(issue(page), "Back to the issue before").click();
+  await button(issue(page), "Back to the previous issue").click();
   await expect(issue(page).getByRole("heading", { name: todo.title })).toBeVisible();
 });
 

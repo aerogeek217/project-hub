@@ -242,7 +242,7 @@ test("the owner moves a topic to the issue it names, and back (B150)", async ({ 
     await topic(page).getByRole("button", { name, exact: true }).click();
   };
   await choose("Move to issue…");
-  const form = topic(page).getByRole("form", { name: "Move to an issue" });
+  const form = topic(page).getByRole("form", { name: "Move to issue" });
   await expect(form.getByRole("combobox")).toHaveValue(/.+/);
   await expect(form.locator("option:checked")).toHaveText("RA-2 Rear cover");
   await form.getByRole("button", { name: "Move", exact: true }).click();
