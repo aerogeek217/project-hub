@@ -75,7 +75,7 @@ test("a topic goes from open to answered to closed, and back (PH-12)", async ({ 
   await expect(replyText(page)).toHaveAccessibleName("Your reply");
   await expect(t).toContainText("Answered, but still open");
 
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   const close = t.getByRole("form", { name: "Close this topic" });
   await expect(close.getByLabel("Which message is it from?")).toHaveValue(/./);
   await close.getByLabel("Answer", { exact: true }).fill("Systems, in knots at 50 Hz");
@@ -112,7 +112,7 @@ test("a topic isn't closed over a message that came while it was written (PH-12)
   const { discussion } = hub.agent("App", "discuss", start(question, "Indicated or calibrated?"));
   await openTopic(page, question);
   const t = topic(page);
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   const form = t.getByRole("form", { name: "Close this topic" });
   await form.getByLabel("Answer", { exact: true }).fill("Indicated");
   await form.getByLabel("Why").fill("Nobody said otherwise");
@@ -241,7 +241,7 @@ test("what is typed is there again after a look elsewhere, until it is sent or c
   await expect(replyText(page)).toHaveValue("");
   await topicRow(page, question).click();
   await expect(replyText(page)).toHaveValue("I think it is");
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   const close = t.getByRole("form", { name: "Close this topic" });
   await close.getByLabel("Why").fill("Half a reason");
   await view(page).getByRole("button", { name: "New topic" }).click();
@@ -257,7 +257,7 @@ test("what is typed is there again after a look elsewhere, until it is sent or c
   // Cancel gives the focus back to what opened the form.
   await expect(t.getByRole("button", { name: "More for this topic" })).toBeFocused();
   await expect(replyText(page)).toHaveValue("I think it is");
-  await pick(page, "Close with an answer…");
+  await pick(page, "Close with answer…");
   await expect(close.getByLabel("Why")).toHaveValue("");
   await view(page).getByRole("button", { name: "New topic" }).click();
   await expect(fresh.getByLabel("Title")).toHaveValue("Which heading?");

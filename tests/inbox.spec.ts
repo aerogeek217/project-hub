@@ -271,7 +271,7 @@ for (const size of [
       await expect.soft(bar(page).locator(".next-step")).toHaveText(next);
       // The title and the button say it too, to whoever only hears them.
       await expect.soft(title(page)).toHaveAccessibleDescription(says);
-      if (!["Handoff", "Session", "Message"].includes(word) && !part.startsWith("Look"))
+      if (!["Handoff", "Session", "Message"].includes(word) && !part.startsWith("Revisit"))
         await expect
           .soft(bar(page).getByRole("button", { description: next }).first())
           .toBeVisible();
