@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { rulesColumns } from "./rules";
-import { stateColumns } from "./state";
+import { compareIn, stateColumns } from "./state";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const manifest = z.strictObject({
@@ -206,7 +206,15 @@ function copyBlob(source: string, target: string, key: string) {
   if (hash(bytes) !== key) throw Error("Artifact checksum mismatch");
   writeFileSync(join(target, key), bytes, { flag: "wx" });
 }
-export async function saveBackup(path: string, kind: "manual" | "migration" | "daily" = "manual") {
+/**
+ * `differs` hears of each project whose saved state isn't what its history gives (B160). The backup
+ * says so too and is made all the same, since the history is what counts.
+ */
+export async function saveBackup(
+  path: string,
+  kind: "manual" | "migration" | "daily" = "manual",
+  differs: (projectId: string, revision: number) => void = () => {},
+) {
   if (!lstatSync(path).isFile()) throw Error("Missing local catalog");
   const root = `${path}.backups`;
   mkdirSync(root, { recursive: true });
@@ -223,6 +231,7 @@ export async function saveBackup(path: string, kind: "manual" | "migration" | "d
     } finally {
       db.close();
     }
+    for (const { projectId, revision } of await compareIn(dbPath)) differs(projectId, revision);
 
     const source = join(dirname(path), "artifacts");
     const dest = join(dir, "artifacts");
@@ -266,7 +275,7 @@ export function restoreBackup(source: string, destination: string) {
   });
 }
 
-export async function dailyBackup(path: string) {
+export async function dailyBackup(path: string, differs?: Parameters<typeof saveBackup>[2]) {
   const root = `${path}.backups`;
   const prefix = `${new Date().toISOString().slice(0, 10)}-daily-`;
   if (existsSync(root)) {
@@ -278,5 +287,5 @@ export async function dailyBackup(path: string) {
     )
       return;
   }
-  await saveBackup(path, "daily");
+  await saveBackup(path, "daily", differs);
 }

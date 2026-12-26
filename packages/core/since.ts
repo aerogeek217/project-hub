@@ -1,10 +1,4 @@
-import {
-  type CatalogNews,
-  type Had,
-  had as hadSchema,
-  type Project,
-  project as projectSchema,
-} from "../contracts";
+import { type CatalogNews, type Had, had as hadSchema, type Project } from "../contracts";
 import { standing } from "../contracts/takenBack";
 
 /**
@@ -18,11 +12,13 @@ export interface Since {
     bad: ReadonlyMap<string, number>,
     room?: number,
   ): {
-    projects: { id: string; title: string; revision: number; read: () => unknown }[];
+    projects: { id: string; title: string; revision: number; read: () => Project }[];
     unread: { id: string; title: string }[];
     order: string[];
     more?: boolean;
   };
+  /** Those whose saved state isn't what their history gives (B160). */
+  differs(): { id: string; title: string }[];
 }
 /** The revisions that couldn't be read, so that a big project isn't worked through again for each write. */
 const known = new WeakMap<Since, Map<string, number>>();
@@ -37,17 +33,20 @@ export function listSince(catalog: Since, input: unknown, room?: number): Catalo
   const all = [...unread];
   const rows = projects.flatMap(({ id, title, revision, read }) => {
     try {
-      return [projectSchema.parse(read())];
+      return [read()];
     } catch {
       bad.set(id, revision);
       all.push({ id, title });
       return [];
     }
   });
+  // One can be found as it is read. Those that can't be read at all have their own word above.
+  const differs = catalog.differs().filter(({ id }) => !all.some((one) => one.id === id));
   return {
     ...{ version: 2, projects: rows, order },
     ...(more ? { more } : {}),
     ...(all.length ? { unread: all } : {}),
+    ...(differs.length ? { differs: differs.map(({ id, title }) => ({ id, title })) } : {}),
   };
 }
 

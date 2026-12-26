@@ -15,7 +15,7 @@ import { defaults, preferences, upgradePreferences } from "../contracts/preferen
 import type { Image } from "../contracts/requests";
 import { standing } from "../contracts/takenBack";
 import { workCommand } from "../contracts/work";
-import { applyChange, by, Conflict, DiskFull } from "../core";
+import { applyChange, by, Conflict, checked, DiskFull } from "../core";
 import { imported, recordRemote } from "../core/discovery";
 import { applyDiscussion, readDiscussion, Unreadable } from "../core/discussions";
 import { sortLater, texts } from "../core/ideas";
@@ -23,6 +23,7 @@ import { keptOf, picturesOn } from "../core/images";
 import { agentsWrote, waitsForOwner } from "../core/issueTalk";
 import { itemNumbers, namesIn, PrefixTaken, suggestPrefix } from "../core/keys";
 import { ideaWrong, spotEvery } from "../core/levels";
+import type { Entry } from "../core/light";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { namesOf, toolNames } from "../core/names";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
@@ -36,7 +37,7 @@ import { readCover, writeCover } from "./covers";
 import { readKept, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
 import { rulesShelf, rulesTable } from "./rules";
-import { buildStates, savedState } from "./state";
+import { buildStates, savedState, wholeHistory } from "./state";
 
 /** The draw for a spot check. It leaves no seed or count in the catalog, which agents can read (B63). */
 export const drawn = () => randomInt(spotEvery) === 0;
@@ -296,9 +297,9 @@ function migrate(db: DatabaseSync, version: number) {
   )
     throw Error("Migration failed");
 }
-// Aggregate ordered children in SQLite so loading the portfolio costs one
+// Aggregate ordered children in SQLite so that reading the rows of the portfolio costs one
 // statement regardless of the number of projects. Validate at the boundary.
-const select = (entries = "") => `
+const select = `
       SELECT p.id, p.revision, p.title, p.status, p.brief, p.priority,
         (SELECT k.key FROM project_key k WHERE k.projectId=p.id AND k.current=1) key,
         p.nextAction, p.resumeConditions, p.revisitDate, p.cover,
@@ -309,20 +310,19 @@ const select = (entries = "") => `
           FROM membership m JOIN label l ON m.labelId=l.id
           WHERE m.projectId=p.id AND l.kind='tags') tags,
         (SELECT json_group_array(json_object('id',id,'path',path,'kind',kind,'platform',platform,'rootDevice',rootDevice,'device',device,'fileId',fileId) ORDER BY position)
-          FROM project_location r WHERE r.projectId=p.id) locations,
-        (SELECT json_group_array(json(record) ORDER BY revision)
-          FROM history h WHERE h.projectId=p.id${entries}) history
+          FROM project_location r WHERE r.projectId=p.id) locations
       FROM project p`;
-function unpack(row: Record<string, unknown>) {
-  return {
+const bare = project.omit({ history: true });
+/** What a row of `select` says of a project, which is all but its history. */
+function rowOf(row: Record<string, unknown>) {
+  return bare.parse({
     ...row,
     cover: row.cover ?? undefined,
     key: row.key ?? undefined,
     categories: JSON.parse(String(row.categories)),
     tags: JSON.parse(String(row.tags)),
     locations: JSON.parse(String(row.locations)),
-    history: JSON.parse(String(row.history)),
-  };
+  });
 }
 /**
  * Schema 36: what never was anything but an idea in Later is parked, and the rest of Later counts
@@ -371,10 +371,11 @@ function sortIdeas(db: DatabaseSync) {
   for (const table of ["discussion", "planning", "operations"])
     read(`SELECT record,NULL home FROM ${table}`);
   const now = new Date();
-  const one = db.prepare(`${select()} WHERE p.key=?`);
+  const one = db.prepare(`${select} WHERE p.key=?`);
   // One at a time, so that no more than one project's history is in memory.
   for (const { key } of db.prepare("SELECT key FROM project ORDER BY key").all()) {
-    const p = project.parse(unpack(one.get(Number(key)) ?? {}));
+    const row = rowOf(one.get(Number(key)) ?? {});
+    const p = { ...row, history: wholeHistory(db, row.id) };
     const named = keyed.get(p.id);
     if (named) for (const [id, n] of itemNumbers(p)) if (named.has(n)) mentioned.add(id);
     const sorted = sortLater(p, linked, now, mentioned);
@@ -627,7 +628,17 @@ export async function openCatalog(
       for (const [i, r] of locations.entries())
         add.run(r.id, id, i, r.kind, r.path, r.platform, r.rootDevice, r.device, r.fileId);
     }
-    const state = savedState(db);
+    /**
+     * What was read of the projects that were used last. An entry never changes once it is saved, so
+     * a write to a project with a long history reads and checks only what is new in it (B141).
+     */
+    const kept = new Map<string, Project["history"]>();
+    // Where nothing else is written with it, those who show the projects hear of it by this.
+    const state = savedState(db, (projectId) => {
+      // It can have come from there.
+      kept.delete(projectId);
+      if (!db.isTransaction) listeners.get(db)?.();
+    });
     /** Saves a project with what a write added to it, and the lines of that in its saved state. */
     const record = (p: Project, requestId: string | null, command: string | null, had?: number) =>
       persist(db, p, requestId, command, had, state);
@@ -686,11 +697,11 @@ export async function openCatalog(
         return false;
       };
     }
-    const byId = db.prepare(`${select()} WHERE p.id=?`);
-    const portfolio = db.prepare(`${select()} WHERE ${inHub("p.id")} ORDER BY p.title,p.id`);
+    const byId = db.prepare(`${select} WHERE p.id=?`);
+    const portfolio = db.prepare(`${select} WHERE ${inHub("p.id")} ORDER BY p.title,p.id`);
     /** Removed ones too: only for the definitions, which go on for them, and for the export. */
-    const everything = db.prepare(`${select()} ORDER BY p.title,p.id`);
-    const away = db.prepare(`${select()} WHERE NOT (${inHub("p.id")}) ORDER BY p.title,p.id`);
+    const everything = db.prepare(`${select} ORDER BY p.title,p.id`);
+    const away = db.prepare(`${select} WHERE NOT (${inHub("p.id")}) ORDER BY p.title,p.id`);
     const out = db.prepare(`SELECT p.id,p.title,x.at,
         (SELECT k.key FROM project_key k WHERE k.projectId=p.id AND k.current=1) key,
         (SELECT COUNT(DISTINCT json_extract(h.record,'$.work.item.id')) FROM history h
@@ -703,7 +714,7 @@ export async function openCatalog(
     /** When the owner took a project out of Hub, if they did. For everyone it isn't there (B145). */
     const removedAt = (id: string) => gone.get(id)?.at;
     const exists = db.prepare("SELECT 1 FROM project WHERE id=?");
-    const newer = db.prepare(`${select(" AND h.revision>?1")} WHERE p.id=?2`);
+    const titleOf = db.prepare("SELECT title FROM project WHERE id=?");
     const revisions = db.prepare(
       `SELECT id,title,revision FROM project WHERE ${inHub("id")} ORDER BY title,id`,
     );
@@ -718,26 +729,35 @@ export async function openCatalog(
     let others = elsewhere.get()?.data_version;
     const talks = new Talks(() => elsewhere.get()?.data_version);
     /**
-     * What was read of the projects that were used last. An entry never changes once it is saved, so
-     * a write to a project with a long history reads and checks only what is new in it (B141).
+     * The whole history of a project that has so many entries: what is kept of it with what came
+     * since, from its saved state, or from the history itself where that says something else.
+     * `saved` has those that were read whole already.
      */
-    const kept = new Map<string, Project["history"]>();
+    function historyOf(id: string, revision: number, saved?: ReadonlyMap<string, Entry[]>) {
+      const before = kept.get(id);
+      if (before?.length === revision) return before;
+      const read = saved?.get(id);
+      // It has fewer entries only when somebody else brought back an older one.
+      const had = !read && before && before.length < revision ? before : [];
+      const news = read ?? state.read(id, revision, had) ?? state.whole(id, had.length);
+      // What is new can take back what was read before (B166).
+      const history = standing([...had, ...news]);
+      // Every write adds one entry, so this has to fit.
+      if (history.length !== revision) throw Error("Missing history");
+      return history;
+    }
     function get(id: string): Project | undefined {
       if (removedAt(id) !== undefined) {
         kept.delete(id);
         return undefined;
       }
-      const had = kept.get(id);
-      const row = had ? newer.get(had.length, id) : byId.get(id);
-      kept.delete(id);
+      const row = byId.get(id);
       if (!row) return undefined;
-      const p = project.parse(unpack(row));
-      // What is new can take back what was read before (B166).
-      const history = had ? standing([...had, ...p.history]) : p.history;
-      // Every write adds one entry, so when these don't fit together it is read whole.
-      if (had && history.length !== p.revision) return get(id);
+      const p = rowOf(row);
+      const history = historyOf(id, p.revision);
       // What a write that is under way has added may still be taken back.
-      const keep = db.isTransaction ? had : history;
+      const keep = db.isTransaction ? kept.get(id) : history;
+      kept.delete(id);
       if (keep) kept.set(id, keep);
       for (const oldest of kept.keys()) if (kept.size > keptMost) kept.delete(oldest);
       return { ...p, history: [...history] };
@@ -749,6 +769,18 @@ export async function openCatalog(
       const next = p && endClaimWaits(p, new Date(), barred);
       if (next) record(next, null, null, p.revision);
       return next;
+    }
+    /** All projects of a statement, whose saved states are read together. */
+    function every(rows: ReturnType<typeof portfolio.all>): Project[] {
+      const all = rows.map(rowOf);
+      const saved = state.readAll(
+        new Map(
+          all.flatMap(({ id, revision }) =>
+            kept.get(id)?.length === revision ? [] : [[id, revision] as const],
+          ),
+        ),
+      );
+      return all.map((p) => checked({ ...p, history: [...historyOf(p.id, p.revision, saved)] }));
     }
     /** `comparable` reduces a stored or new payload to what must match for a replay. */
     function replay(requestId: string, payload: string, comparable = (s: string) => s) {
@@ -808,6 +840,13 @@ export async function openCatalog(
         .all()
         .map((row) => planningEntry.parse(JSON.parse(String(row.record))));
     }
+    /** Those whose saved state isn't what their history gives, without the ones that are out of Hub. */
+    function differs(): { id: string; title: string }[] {
+      return state.differs().flatMap(({ projectId: id }) => {
+        const title = removedAt(id) === undefined && titleOf.get(id)?.title;
+        return typeof title === "string" ? [{ id, title }] : [];
+      });
+    }
     return {
       get,
       ...rulesShelf(db, transaction, (id) => !!exists.get(id) && removedAt(id) === undefined),
@@ -838,7 +877,7 @@ export async function openCatalog(
             readPreferences(),
             input,
             // A removed project's labels go on with the rest, so that it fits when it is put back.
-            everything.all().map((row) => project.parse(unpack(row))),
+            every(everything.all()),
             (p) => record(p, null, null),
             agent,
           );
@@ -1012,13 +1051,8 @@ export async function openCatalog(
       endWaits(whose: (client: string) => boolean) {
         barred = whose;
         transaction(db, () => {
-          const waited = db
-            .prepare(
-              `SELECT DISTINCT projectId FROM history WHERE instr(record,'"wait":{"kind":"claim"')>0 AND ${inHub("projectId")}`,
-            )
-            .all();
-          for (const { projectId } of waited) {
-            cutWaits(get(String(projectId)));
+          for (const projectId of state.having('"wait":{"kind":"claim"')) {
+            cutWaits(get(projectId));
           }
         });
       },
@@ -1480,7 +1514,30 @@ export async function openCatalog(
           return next;
         });
       },
-      all: () => portfolio.all().map(unpack),
+      all: () => every(portfolio.all()),
+      /** The projects whose saved state isn't what their history gives. They are read from that (B160). */
+      differs,
+      /** Somebody else found one that differs from an entry on, such as in a copy of this catalog. */
+      differ: state.differ,
+      /**
+       * Compares every saved state with its history, in pieces with `rest` milliseconds between
+       * them, so that Hub goes on with everything else meanwhile.
+       */
+      compareStates: (rest: number) =>
+        state.compareAll(async () => {
+          await new Promise((done) => setTimeout(done, rest));
+          return db.isOpen;
+        }),
+      /** Whether a project has a saved state again that is what its history gives. */
+      rebuildState(projectId: string) {
+        try {
+          transaction(db, () => state.rebuild(projectId));
+        } catch {
+          return false;
+        }
+        state.right(projectId);
+        return true;
+      },
       /** Calls `run` after each write that was saved here. */
       onSaved(run: () => void) {
         told = run;
@@ -1502,6 +1559,7 @@ export async function openCatalog(
         const rows = revisions.all().map((row) => ({
           ...{ id: String(row.id), title: String(row.title), revision: Number(row.revision) },
         }));
+        const whole = new Map<string, number>();
         const projects = rows.flatMap(({ id, title, revision }) => {
           const from = Object.hasOwn(had, id) ? had[id] : undefined;
           if (from === revision) return [];
@@ -1516,10 +1574,21 @@ export async function openCatalog(
           // Whoever has more than there is, as after a backup was brought back, reads it whole.
           const after = from !== undefined && from < revision ? from : 0;
           room -= revision - after;
-          const row = newer.get(after, id);
-          return row ? [{ id, title, revision, read: () => unpack(row) }] : [];
+          if (!after && kept.get(id)?.length !== revision) whole.set(id, revision);
+          return [{ id, title, revision, after }];
         });
-        return { projects, unread, order: rows.map(({ id }) => id), ...(more ? { more } : {}) };
+        const saved = state.readAll(whole);
+        return {
+          projects: projects.map(({ after, ...one }) => ({
+            ...one,
+            read() {
+              const p = rowOf(byId.get(one.id) ?? {});
+              return { ...p, history: historyOf(p.id, p.revision, saved).slice(after) };
+            },
+          })),
+          ...{ unread, order: rows.map(({ id }) => id) },
+          ...(more ? { more } : {}),
+        };
       },
       cover(id: string, key: string) {
         if (
@@ -1571,7 +1640,7 @@ export async function openCatalog(
           locations: placesOf.all(String(row.id)).map((r) => location.parse(r)),
         })),
       /** What each of them still uses of the definitions, by title. Only for the owner's Settings. */
-      removedUses: () => away.all().map((row) => usesOf(project.parse(unpack(row)))),
+      removedUses: () => every(away.all()).map((p) => usesOf(p)),
       /** The projects that have a folder, by title. `removed` says since when one is out of Hub (B145). */
       holders(folder: Location) {
         const [id, place] = locationKeys(folder);

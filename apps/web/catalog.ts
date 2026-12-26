@@ -9,7 +9,9 @@ import {
   project,
   type Result,
   result,
+  type StateRequest,
   snapshot,
+  stateResult,
   type WorkResult,
   workResult,
 } from "../../packages/contracts";
@@ -321,6 +323,20 @@ let read: Project[] = [];
  * A big catalog comes in parts, and `heard` is called with each that isn't the last.
  */
 let unread: { id: string; title: string }[] = [];
+/** Those whose saved state differs from their history, as Hub said last (B160). */
+let differs: { id: string; title: string }[] = [];
+export const differingProjects = () => differs;
+const askStates = async (input: StateRequest) => {
+  const answer = await window.portfolio?.states?.(input);
+  return answer && stateResult.parse(answer).differs;
+};
+/** Compares every saved state with its history, and gives those that differ. */
+export const checkStates = () => askStates({ type: "check" });
+/** Whether these have a saved state again that is what their history gives. */
+export async function rebuildStates(ids: string[]) {
+  const left = await askStates({ type: "rebuild", ids });
+  return !!left && !left.some(({ id }) => ids.includes(id));
+}
 /** The projects that couldn't be read the last time, and whether they show as they were. */
 export const unreadProjects = () =>
   unread.map(({ id, title }) => ({ title, shows: read.some((p) => p.id === id) }));
@@ -330,6 +346,11 @@ export async function load(heard?: () => void): Promise<Project[]> {
       const news = catalogNews.parse(await window.portfolio?.list(revisionsOf(had)));
       const rows = joined(news, had);
       unread = news.unread ?? [];
+      const known = new Set(differs.map(({ id }) => id));
+      const found = new Set((news.differs ?? []).flatMap(({ id }) => (known.has(id) ? [] : [id])));
+      differs = news.differs ?? [];
+      // What was read of these before can come from the saved state, so they are read again whole.
+      if (had.some(({ id }) => found.has(id))) return from(had.filter(({ id }) => !found.has(id)));
       if (unread.length && unread.length === news.order?.length)
         throw Error("None of the projects can be read");
       if (!rows || !news.more) return rows;

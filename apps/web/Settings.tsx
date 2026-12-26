@@ -21,10 +21,11 @@ import { references } from "../../packages/core/preferences";
 import { stillUsed } from "../../packages/core/removedUses";
 import { typeName } from "../../packages/core/typeName";
 import { ContextSettings } from "./ContextFolder";
-import { askProjects, demo, demoSettings, load, wholeProjects } from "./catalog";
+import { askProjects, checkStates, demo, demoSettings, load, wholeProjects } from "./catalog";
 import { Help } from "./Help";
 import { LevelSettings, unsavedLevels } from "./Levels";
 import { LinkSettings } from "./LinkSettings";
+import { notRebuilt, useRebuild } from "./MayBeOld";
 import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
 import { SureDialog } from "./SureDialog";
@@ -654,6 +655,52 @@ function Backup() {
         </button>
         <small role="status">{state}</small>
       </div>
+      <SavedStates />
     </div>
+  );
+}
+/** Whether what Hub saved of each project is what its history gives (B160). Not in the demo. */
+function SavedStates() {
+  const [state, set] = useState<"" | "busy" | "failed" | { id: string; title: string }[]>("");
+  async function check() {
+    set("busy");
+    set((await checkStates().catch(() => undefined)) ?? "failed");
+  }
+  const { busy, failed, rebuild } = useRebuild(check);
+  if (!window.portfolio?.states) return null;
+  const found = Array.isArray(state) ? state : [];
+  return (
+    <>
+      <h3>Saved state</h3>
+      <p>
+        Hub saves the current state of each project beside its history, so that it opens fast. It
+        compares the two after each start and with each backup. You can also do that here.
+      </p>
+      <div className="actions">
+        <button type="button" disabled={state === "busy" || busy} onClick={() => void check()}>
+          Check now
+        </button>
+        <small role="status">
+          {state === "busy"
+            ? "Checking…"
+            : state === "failed"
+              ? "Hub couldn't check it. Try again."
+              : state && !found.length
+                ? "Every saved state matches its history."
+                : ""}
+        </small>
+      </div>
+      {found.map((one) => (
+        <div className="actions" key={one.id}>
+          <span>
+            The saved state of <bdi>{one.title}</bdi> doesn't match its history.
+          </span>
+          <button type="button" disabled={busy} onClick={() => void rebuild([one])}>
+            Rebuild it
+          </button>
+        </div>
+      ))}
+      {failed && found.length > 0 && <small role="alert">{notRebuilt}</small>}
+    </>
   );
 }

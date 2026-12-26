@@ -5,8 +5,17 @@ import { itemNumbers, prefixesOf } from "./keys";
 export interface Catalog {
   all(): unknown[];
 }
+/** The projects that were checked as they were read, so that a long history isn't checked again (B160). */
+const read = new WeakSet<object>();
+export function checked(p: Project): Project {
+  read.add(p);
+  return p;
+}
 export function list(catalog: Catalog): Snapshot {
-  return snapshot.parse({ version: 2, projects: catalog.all() });
+  const projects = catalog.all();
+  return projects.every((p) => read.has(p as object))
+    ? { version: 2, projects: projects as Project[] }
+    : snapshot.parse({ version: 2, projects });
 }
 export interface Facets {
   category?: string;

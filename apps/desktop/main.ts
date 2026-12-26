@@ -94,6 +94,7 @@ import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
 import { rulesHere } from "./rules";
 import { bringDictionary, checkSpelling } from "./spelling";
+import { savedStates } from "./states";
 import { workflowStore } from "./workflow";
 
 const smoke = process.argv.includes("--smoke");
@@ -154,7 +155,7 @@ app
     );
     if (!smoke) {
       const schedule = () =>
-        dailyBackup(path).catch(() =>
+        dailyBackup(path, store.differ).catch(() =>
           dialog.showErrorBox(
             "Hub couldn't make today's backup",
             "Check that there's enough free disk space and that you may write to Hub's folder. Then open Settings and choose Back up now.",
@@ -743,7 +744,7 @@ app
       event.authorize();
       if (args.length || smoke) throw Error("Invalid request");
       try {
-        await saveBackup(path);
+        await saveBackup(path, "manual", store.differ);
         return true;
       } catch {
         return false;
@@ -789,6 +790,14 @@ app
     });
     let granting = false;
     const rules = rulesHere({ store, profile, readOnly: smoke });
+    // The owner's alone (B160). The first look waits until the page has its projects.
+    const states = savedStates(store);
+    ipcMain.handle("portfolio:states", (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      return states.answer(args[0]);
+    });
+    setTimeout(() => void states.look().catch(() => {}), 10_000).unref();
     const clientScript = join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs");
     const agents = new Sessions(
       store,

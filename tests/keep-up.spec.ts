@@ -847,6 +847,70 @@ test("a project that can't be read is named, and everything else keeps up", asyn
   hub.close();
 });
 
+/** What the owner can ask of the saved states, as the desktop answers it (B160). */
+const states = (hub: () => Hub, full: () => boolean = () => false) => ({
+  states(input: unknown) {
+    const { type, ids = [] } = input as { type: string; ids?: string[] };
+    if (type === "rebuild" && !full()) for (const id of ids) hub().store.rebuildState(id);
+    return { differs: hub().store.differs() };
+  },
+});
+
+test("a project whose saved state differs is named until the owner has it rebuilt (B160)", async ({
+  page,
+}) => {
+  let full = true;
+  const hub: Hub = await openHub(page, {
+    also: states(
+      () => hub,
+      () => full,
+    ),
+    before: (hub) => {
+      hub.grants = [];
+      hub.issue("Filter sweep");
+    },
+  });
+  await ready(page);
+  await goTo(page, "Issues");
+  await expect(issueRow(page, "Filter sweep")).toBeVisible();
+  const box = page.locator(".may-be-old");
+  await expect(box).toBeEmpty();
+  hub.store.differ(hub.id, 1);
+  await expect(box).toHaveText(
+    "The saved state of Radio doesn't match its history. Nothing is lost, because Hub reads the history until you rebuild the saved state.Rebuild it",
+    soon,
+  );
+  // Work goes on meanwhile.
+  hub.issue("Softer attack");
+  await expect(issueRow(page, "Softer attack")).toBeVisible(soon);
+  await box.getByRole("button", { name: "Rebuild it" }).click();
+  await expect(box).toContainText("Hub couldn't rebuild it. Check that there's enough free disk");
+  full = false;
+  await box.getByRole("button", { name: "Try again" }).click();
+  await expect(box).toBeEmpty(soon);
+  await expect(issueRow(page, "Filter sweep")).toBeVisible();
+  hub.close();
+});
+
+test("the owner checks the saved states in Settings, and rebuilds one there (B160)", async ({
+  page,
+}) => {
+  const hub: Hub = await openHub(page, { also: states(() => hub), before: alone });
+  await ready(page);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Backup", exact: true }).click();
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog).toContainText("Every saved state matches its history.");
+  hub.store.differ(hub.id, 1);
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog).toContainText("The saved state of Radio doesn't match its history.");
+  await dialog.getByRole("button", { name: "Rebuild it" }).click();
+  await expect(dialog).toContainText("Every saved state matches its history.");
+  expect(hub.store.differs()).toEqual([]);
+  hub.close();
+});
+
 test("when Hub can't read for ten seconds, a line says that this may be old, with Try again", async ({
   page,
 }) => {

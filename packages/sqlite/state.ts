@@ -1,5 +1,5 @@
 import { hash } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { event } from "../contracts";
 import {
   type Entry,
@@ -15,9 +15,10 @@ import {
 
 /**
  * The saved state of each project (B160, PH-66, ADR 0091): a slim line for each entry of its
- * history, in blocks with a digest each. `revision` is how many entries the lines are of, and
- * `wrong` says where they were found to say something else than the history. Until that is put
- * right they are neither read nor added to, and the project is read from its history.
+ * history, in blocks with a digest each, whose lines are a list in JSON. `revision` is how many
+ * entries the lines are of, and `wrong` says where they were found to say something else than the
+ * history. Until that is put right they are neither read nor added to, and the project is read from
+ * its history.
  */
 export const stateTables = `DROP TABLE IF EXISTS state_block;
 DROP TABLE IF EXISTS state;
@@ -53,7 +54,7 @@ class Unfit extends Error {
 function linesIn({ lines, digest: said }: Row, first: number): Line[] {
   const text = String(lines);
   if (digest(text) !== said) throw new Unfit(first);
-  return JSON.parse(`[${text.replaceAll("\n", ",")}]`);
+  return JSON.parse(text);
 }
 /** What the entries say up to the last one that was read, by that one, for what comes after it. */
 const seenAt = new WeakMap<Entry, Seen>();
@@ -63,6 +64,15 @@ function seenAfter(had: readonly Entry[]): Seen {
   const seen = seenAt.get(last) ?? seenIn(had);
   seenAt.set(last, seen);
   return { fields: seen.fields, items: new Map(seen.items) };
+}
+/** An entry as the history has it. */
+const entryIn = ({ record }: Row) => event.parse(JSON.parse(String(record)));
+const laterOnes = "SELECT record FROM history WHERE projectId=? AND revision>? ORDER BY revision";
+/** The entries after so many of a project as its history has them, one row at a time. */
+export function wholeHistory(db: DatabaseSync, projectId: string, after = 0): Entry[] {
+  const out: Entry[] = [];
+  for (const row of db.prepare(laterOnes).iterate(projectId, after)) out.push(entryIn(row));
+  return out;
 }
 /** Test runs look closer: nobody may change an entry, and a store that closes is checked as a whole. */
 const strict = process.env.HUB_STRICT_STATE === "1";
@@ -96,9 +106,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
   const records = db.prepare(
     "SELECT record FROM history WHERE projectId=? AND revision>? AND revision<=? ORDER BY revision",
   );
-  const later = db.prepare(
-    "SELECT record FROM history WHERE projectId=? AND revision>? ORDER BY revision",
-  );
+  const later = db.prepare(laterOnes);
   const revisionOf = db.prepare("SELECT revision FROM project WHERE id=?");
   /** Those that differ. Only Hub changes them, and it reads what it kept of them once. */
   const wrong = new Map<string, Wrong>();
@@ -135,26 +143,30 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
       return undefined;
     }
   }
-  /** The entries in these blocks that come after `had`. `revision` is how many there are in all. */
-  function entriesIn(rows: Iterable<Row>, had: readonly Entry[], revision: number): Entry[] {
+  /** Takes the blocks of a project one after the other, and gives the entries that come after `had`. */
+  function reader(had: readonly Entry[] = []) {
     const out: Entry[] = [];
     const seen = seenAfter(had);
     let block = Math.floor(had.length / perBlock);
-    for (const row of rows) {
-      const first = block * perBlock + 1;
-      if (row.block !== block++) throw new Unfit(first);
-      for (const [i, line] of linesIn(row, first).entries()) {
-        if (first + i <= had.length) continue;
-        const entry = entryOf(line, first + i, seen);
-        out.push(strict ? frozen(entry) : entry);
-      }
-    }
-    const last = out.at(-1);
-    if (had.length + out.length !== revision) throw new Unfit(had.length + out.length + 1);
-    const was = had.at(-1);
-    if (was && last) seenAt.delete(was);
-    if (last) seenAt.set(last, seen);
-    return out;
+    return {
+      take(row: Row) {
+        const first = block * perBlock + 1;
+        if (row.block !== block++) throw new Unfit(first);
+        for (const [i, line] of linesIn(row, first).entries()) {
+          if (first + i <= had.length) continue;
+          const entry = entryOf(line, first + i, seen);
+          out.push(strict ? frozen(entry) : entry);
+        }
+      },
+      /** `revision` is how many there have to be in all. */
+      done(revision: number) {
+        if (had.length + out.length !== revision) throw new Unfit(had.length + out.length + 1);
+        const [was, last] = [had.at(-1), out.at(-1)];
+        if (was && last) seenAt.delete(was);
+        if (last) seenAt.set(last, seen);
+        return out;
+      },
+    };
   }
   /** Adds these lines after the first `at`, in blocks. */
   function add(projectId: string, at: number, lines: readonly string[]) {
@@ -164,8 +176,10 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
       const block = Math.floor(next / perBlock);
       const inIt = next % perBlock;
       const some = lines.slice(next - at, next - at + perBlock - inIt);
-      const before = inIt ? [String(blockOf.get(projectId, block)?.lines)] : [];
-      const text = [...before, ...some].join("\n");
+      const more = some.join(",\n");
+      // The lines are one list in JSON, which only gets longer.
+      const before = inIt && String(blockOf.get(projectId, block)?.lines).slice(0, -1);
+      const text = before ? `${before},\n${more}]` : `[${more}]`;
       put.run(projectId, block, text, digest(text));
       next += some.length;
     }
@@ -176,9 +190,6 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     if (same(entryOf(JSON.parse(line), entry.revision, reads), written(entry))) return line;
     throw new Unfit(entry.revision);
   }
-  /** An entry as the history has it. */
-  const entryIn = ({ record }: Row) => event.parse(JSON.parse(String(record)));
-
   const state = {
     differ,
     /** Those that differ, each from which entry on and since when. */
@@ -193,51 +204,68 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         const has = Number(standing.get(projectId)?.revision ?? 0);
         if (has !== revision) throw new Unfit(Math.min(has, revision) + 1);
         if (had.length === revision) return [];
-        const from = Math.floor(had.length / perBlock);
-        return entriesIn(blocks.iterate(projectId, from), had, revision);
+        const reading = reader(had);
+        for (const row of blocks.iterate(projectId, Math.floor(had.length / perBlock)))
+          reading.take(row);
+        return reading.done(revision);
       });
     },
     /**
-     * The same of every project, by ID, for whoever reads the whole catalog. All blocks come from
-     * one statement, and the lines of no more than one project are in memory at a time.
+     * The same of all these projects, by ID, for whoever reads the whole catalog. All blocks come
+     * from one statement, and no more than one is in memory as text.
      */
     readAll(revisions: ReadonlyMap<string, number>): Map<string, Entry[]> {
       const all = new Map<string, Entry[]>();
       /** Said at the end, since that is a write to the table that is being read. */
       const unfit = new Map<string, number>();
-      let [id, rows]: [string, Row[]] = ["", []];
-      const done = () => {
-        const revision = revisions.get(id);
-        if (revision === undefined || wrong.has(id)) return;
+      let [id, reading]: [string, ReturnType<typeof reader> | undefined] = ["", undefined];
+      const trying = (run: () => void) => {
         try {
-          const has = Number(rows[0]?.has);
-          if (has !== revision) throw new Unfit(Math.min(has, revision) + 1);
-          all.set(id, entriesIn(rows, [], revision));
+          run();
         } catch (error) {
           unfit.set(id, unfitFrom(error));
+          reading = undefined;
         }
       };
+      const done = () => {
+        const revision = revisions.get(id) ?? 0;
+        trying(() => reading && all.set(id, reading.done(revision)));
+      };
+      const asked = JSON.stringify([...revisions.keys()].filter((one) => !wrong.has(one)));
       for (const row of db
         .prepare(
-          "SELECT b.projectId,s.revision has,b.block,b.lines,b.digest FROM state_block b JOIN state s ON s.projectId=b.projectId ORDER BY b.projectId,b.block",
+          `SELECT b.projectId,s.revision has,b.block,b.lines,b.digest
+            FROM state s JOIN state_block b ON b.projectId=s.projectId
+            WHERE s.projectId IN (SELECT value FROM json_each(?)) ORDER BY b.projectId,b.block`,
         )
-        .iterate()) {
+        .iterate(asked)) {
         if (row.projectId !== id) {
           done();
-          [id, rows] = [String(row.projectId), []];
+          id = String(row.projectId);
+          reading = reader();
+          trying(() => {
+            const [has, revision] = [Number(row.has), revisions.get(id) ?? 0];
+            if (has !== revision) throw new Unfit(Math.min(has, revision) + 1);
+          });
         }
-        rows.push(row);
+        trying(() => reading?.take(row));
       }
       done();
-      for (const id of revisions.keys())
-        if (!all.has(id) && !wrong.has(id)) differ(id, unfit.get(id) ?? 1);
+      for (const one of revisions.keys())
+        if (!all.has(one) && !wrong.has(one)) differ(one, unfit.get(one) ?? 1);
       return all;
     },
-    /** The entries after so many of a project as its history has them, one row at a time. */
-    whole(projectId: string, after = 0): Entry[] {
-      const out: Entry[] = [];
-      for (const row of later.iterate(projectId, after)) out.push(entryIn(row));
-      return out;
+    whole: (projectId: string, after = 0) => wholeHistory(db, projectId, after),
+    /** The projects with this in an entry, by their lines, or by the history of one that differs. */
+    having(text: string): string[] {
+      const saved = db
+        .prepare("SELECT DISTINCT projectId FROM state_block WHERE instr(lines,?)>0")
+        .all(text)
+        .map((row) => String(row.projectId));
+      const others = [...wrong.keys()].filter((id) =>
+        db.prepare("SELECT 1 FROM history WHERE projectId=? AND instr(record,?)>0").get(id, text),
+      );
+      return [...new Set([...saved, ...others])];
     },
     /**
      * Adds the lines of what a write adds, in its transaction. `had` is what the project had. The
@@ -315,7 +343,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         const all = at - 1;
         if (rows.length < perBlock) {
           const ends = [standing.get(projectId)?.revision, revisionOf.get(projectId)?.revision];
-          const more = blockOf.get(projectId, from / perBlock + 1);
+          const more = blocks.all(projectId, from / perBlock + 1).length > 0;
           return ends.every((one) => one === all) && !more ? undefined : all + 1;
         }
         yield;
@@ -382,4 +410,19 @@ export function buildStates(db: DatabaseSync) {
       db.prepare("UPDATE state SET revision=0 WHERE projectId=?").run(id);
       state.differ(id, 1);
     }
+}
+/**
+ * Compares the states in a copy of a catalog, which is said in it of those that differ, and gives
+ * them. In between it lets everything else go on.
+ */
+export async function compareIn(file: string): Promise<Differs[]> {
+  const db = new DatabaseSync(file);
+  try {
+    if (Number(db.prepare("PRAGMA user_version").get()?.user_version) < 44) return [];
+    const state = savedState(db);
+    await state.compareAll(() => new Promise((done) => setImmediate(done, true)));
+    return state.differs();
+  } finally {
+    db.close();
+  }
 }

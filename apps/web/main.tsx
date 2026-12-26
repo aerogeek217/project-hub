@@ -131,6 +131,7 @@ import { workspace } from "../../packages/core/work";
 import {
   askProjects,
   demo,
+  differingProjects,
   load,
   loadPlanning,
   storePlan,
@@ -302,6 +303,7 @@ function App() {
     },
     { ...activity, saved: activity.state.saved ?? changes },
     unreadProjects,
+    differingProjects,
   );
   const input = useRef<HTMLInputElement>(null);
   // The ranking the backlog uses, from the order of the priorities in Settings.

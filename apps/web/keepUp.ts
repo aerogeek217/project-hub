@@ -143,6 +143,11 @@ export class CatchUp {
   }
 }
 
+/** What shows stays the same object while it says the same. */
+const asIs =
+  <T>(now: T) =>
+  (had: T) =>
+    JSON.stringify(had) === JSON.stringify(now) ? had : now;
 /**
  * Keeps what `read` reads up to date. Hub's word that something was saved is what counts. Below it
  * is the question Hub is asked every second: `saved` moves with each write, `at` is when Hub
@@ -152,9 +157,12 @@ export function useKeepUp(
   read: Read,
   { saved, at, asked }: { saved: number; at: number | null; asked: number | null },
   unreadNow: () => Unread[],
+  /** Those whose saved state isn't what their history gives (B160). */
+  differsNow: () => { id: string; title: string }[],
 ) {
   const [kept, tell] = useState<Kept>({ failed: false });
   const [unread, setUnread] = useState<Unread[]>([]);
+  const [differs, setDiffers] = useState<{ id: string; title: string }[]>([]);
   const latest = useRef(read);
   latest.current = read;
   const catchUp = useRef<CatchUp>(undefined);
@@ -163,8 +171,8 @@ export function useKeepUp(
       read: (heard) => latest.current(heard),
       tell: (next) => {
         tell((had) => (had.failed === next.failed && had.old === next.old ? had : next));
-        const now = unreadNow();
-        setUnread((had) => (JSON.stringify(had) === JSON.stringify(now) ? had : now));
+        setUnread(asIs(unreadNow()));
+        setDiffers(asIs(differsNow()));
       },
     });
     catchUp.current = one;
@@ -192,5 +200,5 @@ export function useKeepUp(
     const timer = setInterval(() => catchUp.current?.look(), unreadMs);
     return () => clearInterval(timer);
   }, [some]);
-  return { ...kept, unread, again: useCallback(async () => catchUp.current?.again(), []) };
+  return { ...kept, unread, differs, again: useCallback(async () => catchUp.current?.again(), []) };
 }

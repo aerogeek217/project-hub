@@ -128,14 +128,30 @@ export type Had = z.infer<typeof had>;
  * The catalog for a window that has some of it already: only the projects that changed, each with
  * the entries it doesn't have yet. `order` names all there are, in their order. Without it, these
  * are all of them and whole. `more` says that others changed as well and didn't fit in one answer,
- * and `unread` names those that Hub can't read, which are left out.
+ * and `unread` names those that Hub can't read, which are left out. `differs` names those whose
+ * saved state isn't what their history gives, which come from the history (B160).
  */
 export const catalogNews = snapshot.extend({
   order: z.string().array().optional(),
   more: z.literal(true).optional(),
   unread: z.strictObject({ id: z.string(), title: z.string() }).array().optional(),
+  differs: z.strictObject({ id: z.string(), title: z.string() }).array().optional(),
 });
 export type CatalogNews = z.infer<typeof catalogNews>;
+/**
+ * The owner's question whether every saved state is what its history gives, or to work one out
+ * again (B160). The answer names those that differ, and one that couldn't be worked out again is
+ * among them.
+ */
+export const stateRequest = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("check") }),
+  z.strictObject({ type: z.literal("rebuild"), ids: z.string().min(1).max(200).array().max(500) }),
+]);
+export type StateRequest = z.infer<typeof stateRequest>;
+export const stateResult = z.strictObject({
+  differs: z.strictObject({ id: z.string(), title: z.string() }).array(),
+});
+export type StateResult = z.infer<typeof stateResult>;
 export const result = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), project }),
   z.strictObject({
@@ -298,6 +314,8 @@ export interface Portfolio {
   save(input: Change, jpeg?: string): Promise<Result>;
   cover(id: string, key: string): Promise<string | null>;
   backup(): Promise<boolean>;
+  /** Whether the saved states are what the histories give (B160); desktop only, not a client method. */
+  states?(input: StateRequest): Promise<StateResult>;
   /** Read-only harness sessions; optional so test doubles may leave it out. */
   harness?(input: HarnessRequest): Promise<HarnessState>;
   /** Owner inbox of held agent requests (ADR 0032); desktop only, not a client method. */

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { lately } from "../../packages/core/dates";
 import { nameList } from "../../packages/core/runningWork";
+import { rebuildStates } from "./catalog";
 import type { useKeepUp } from "./keepUp";
 import { useNow } from "./useNow";
 
@@ -8,9 +9,10 @@ import { useNow } from "./useNow";
 const tryingMs = 3000;
 /**
  * In the frame of every page: what shows may be old, since Hub can't read what was saved (B141).
- * When that is so for some projects only, it names them.
+ * When that is so for some projects only, it names them. Below that, those whose saved state isn't
+ * what their history gives, until the owner has it rebuilt (B160).
  */
-export function MayBeOld({ old, unread, again }: ReturnType<typeof useKeepUp>) {
+export function MayBeOld({ old, unread, differs, again }: ReturnType<typeof useKeepUp>) {
   const [trying, set] = useState(false);
   const now = useNow();
   useEffect(() => {
@@ -28,14 +30,7 @@ export function MayBeOld({ old, unread, again }: ReturnType<typeof useKeepUp>) {
               `Hub can't read your projects right now. What you see is from ${lately(old, { now })} and may be old.`
             ) : (
               <>
-                Hub can't read{" "}
-                <bdi>
-                  {nameList(
-                    unread.map((one) => one.title),
-                    2,
-                  )}
-                </bdi>{" "}
-                right now, so{" "}
+                Hub can't read {names(unread)} right now, so{" "}
                 {unread.some((one) => one.shows)
                   ? `what you see of ${them} may be old`
                   : `${them === "it" ? "it" : "they"} ${are} shown`}
@@ -55,6 +50,58 @@ export function MayBeOld({ old, unread, again }: ReturnType<typeof useKeepUp>) {
           </button>
         </>
       )}
+      {differs.length > 0 && <Differs of={differs} again={again} />}
     </div>
+  );
+}
+type Titled = { id: string; title: string };
+const names = (of: readonly { title: string }[]) => (
+  <bdi>
+    {nameList(
+      of.map((one) => one.title),
+      2,
+    )}
+  </bdi>
+);
+/** The button that has the saved states of these projects worked out again, and what came of it. */
+export function useRebuild(again: () => Promise<unknown>) {
+  const [state, set] = useState<"" | "busy" | "failed">("");
+  return {
+    busy: state === "busy",
+    failed: state === "failed",
+    async rebuild(of: readonly Titled[]) {
+      set("busy");
+      const done = await rebuildStates(of.map(({ id }) => id)).catch(() => false);
+      await again();
+      set(done ? "" : "failed");
+    },
+  };
+}
+export const notRebuilt =
+  "Hub couldn't rebuild it. Check that there's enough free disk space, then try again.";
+function Differs({ of, again }: { of: readonly Titled[]; again: () => Promise<unknown> }) {
+  const { busy, failed, rebuild } = useRebuild(again);
+  return (
+    <>
+      <p>
+        {of.length === 1 ? (
+          <>The saved state of {names(of)} doesn't match its history. </>
+        ) : (
+          <>The saved states of {names(of)} don't match their histories. </>
+        )}
+        {failed
+          ? notRebuilt
+          : "Nothing is lost, because Hub reads the history until you rebuild the saved state."}
+      </p>
+      <button type="button" className="primary" disabled={busy} onClick={() => void rebuild(of)}>
+        {busy
+          ? "Rebuilding…"
+          : failed
+            ? "Try again"
+            : of.length === 1
+              ? "Rebuild it"
+              : "Rebuild them"}
+      </button>
+    </>
   );
 }
