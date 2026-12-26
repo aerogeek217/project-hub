@@ -285,6 +285,33 @@ describe("Undo after Start it myself, when an agent acted meanwhile", () => {
     expect(d.item(id)).toMatchObject({ stage: "Doing", worker: { name: "Owner" } });
     expect(d.item(id).lease).toBeTruthy();
   });
+  test("and also once the owner stopped again or their half hour ran out", async () => {
+    for (const ended of ["stopped", "ran out"]) {
+      const d = desk();
+      const id = d.issue("Print the case");
+      const was = d.item(id);
+      d.act({ type: "claim", id, worker: owner }, -90);
+      d.act({ type: "release", id }, -85);
+      d.claim(id, -80);
+      letGo(d, id, -70);
+      d.act({ type: "claim", id, worker: owner }, -60);
+      if (ended === "stopped") d.act({ type: "release", id }, -50);
+      const back = await undoStart(writes(d), id, was, prefs, at);
+      expect(back.ok, ended).toBe(false);
+      expect(d.item(id).stage, ended).toBe("Doing");
+    }
+  });
+  test("an agent that had it before the owner's start is in nobody's way", async () => {
+    const d = desk();
+    const id = d.issue("Print the case");
+    d.claim(id, -60);
+    letGo(d, id, -50);
+    d.change(id, { stage: "To do" }, -40);
+    const { was } = await startIssue(writes(d), id, prefs, at);
+    if (!was) throw Error("Nothing to take back");
+    expect(await undoStart(writes(d), id, was, prefs, at)).toMatchObject({ ok: true });
+    expect(d.item(id).stage).toBe("To do");
+  });
   test("what an agent changed meanwhile in its fields stays", async () => {
     const d = desk();
     const { id, was } = begin(d);

@@ -6,6 +6,7 @@ import {
   type AssignmentClock,
   assignmentClock,
   ownEntries,
+  ownersReview,
   type Stint,
   stateOf,
   stints,
@@ -310,7 +311,9 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
           },
     );
   } else if (last && group === "review")
-    out.push({ text: `${who} finished this ${on(changed("Review") ?? last.last.at)}` });
+    out.push({
+      text: `${ownersReview(p, item) ? "You put this in Review" : `${who} finished this`} ${on(changed("Review") ?? last.last.at)}`,
+    });
   if (group === "waiting" || group === "free") {
     const start = startWords(p, item, now, key, row.plan);
     // It was freed only when nothing at all stands in its way (ADR 0056).

@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { closingHandoff } from "../packages/core/closing";
+import { fieldsOf } from "../packages/core/control";
 import { itemKeys } from "../packages/core/keys";
 import {
   boardLines,
@@ -486,4 +487,21 @@ test("reports on a step count as word from the worker, also once the claim above
   at(45);
   expect(words(id)?.join()).toContain("Builder hasn't reported since 14:40");
   expect(seen(id).checkpoint).toMatchObject({ overdue: false });
+});
+
+test("what the owner put in Review themselves isn't called finished (B189)", async () => {
+  const b = await bench();
+  const { p, get, ask, write, issue, start, assign } = b;
+  const { words } = reader(b);
+  const id = issue("Parser", { resources: [] });
+  assign(id, start(240));
+  ask(p, "Builder/one", "claim", { id });
+  at(10);
+  ask(p, "Builder/one", "release", { id, note: "Half of it" });
+  at(15);
+  const item = workspace(get(p)).items.get(id);
+  if (!item) throw Error("Not there");
+  write(p, { type: "edit", id, fields: { ...fieldsOf(item), stage: "Review" } });
+  expect(words(id)?.join()).toContain("You put this in Review at 14:15");
+  expect(words(id)?.join()).not.toContain("finished");
 });

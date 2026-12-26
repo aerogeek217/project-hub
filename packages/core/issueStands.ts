@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { workerName } from "./agentsPage";
-import { type ItemEntry, idleWords, letGo, ownEntries, putBack, ranOut } from "./assignments";
+import { idleWords, letGo, ownersReview, putBack, ranOut } from "./assignments";
 import { landed } from "./blockers";
 import { agentReviews, nameOf, requestRowId, sentBy } from "./checks";
 import { atTime, lately } from "./dates";
@@ -272,19 +272,6 @@ function finished(p: Project, item: Item | undefined, by: string | undefined, an
   const name = mine || by === "you" ? undefined : by;
   const how = mine ? "You put this in Review" : name ? `${name} finished this` : "This is finished";
   return told(`${how}, ${and}`, name);
-}
-/**
- * Whether the owner's change of the status put it in Review, and nobody handed it in. Back from Done
- * it is as it was before that.
- */
-function ownersReview(p: Project, item: Item) {
-  let came: ItemEntry | undefined;
-  for (const entry of [...ownEntries(p, item.id)].reverse()) {
-    const { stage } = entry.work.item;
-    if (stage === "Review") came = entry;
-    else if (stage !== "Done") break;
-  }
-  return came?.actor === "Owner" && (came.work.type === "edit" || came.work.type === "create");
 }
 const forYou = "and you have to review it.";
 const everything = ({ kind }: Item) =>

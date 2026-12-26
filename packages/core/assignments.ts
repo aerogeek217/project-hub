@@ -158,6 +158,19 @@ export const entriesOf = perProject((p): ReadonlyMap<string, readonly ItemEntry[
 /** The entries of one item, without those of the work under it. */
 export const ownEntries = (p: Project, id: string) =>
   (entriesOf(p).get(id) ?? []).filter(({ work }) => work.item.id === id);
+/**
+ * Whether the owner's change of the status put it in Review, and nobody handed it in. Back from Done
+ * it is as it was before that.
+ */
+export function ownersReview(p: Project, item: Item) {
+  let came: ItemEntry | undefined;
+  for (const entry of [...ownEntries(p, item.id)].reverse()) {
+    const { stage } = entry.work.item;
+    if (stage === "Review") came = entry;
+    else if (stage !== "Done") break;
+  }
+  return came?.actor === "Owner" && (came.work.type === "edit" || came.work.type === "create");
+}
 /** The writes that report on held work, or start or end a claim. */
 const reports = new Set(["claim", "progress", "review", "release", "handoff"]);
 
