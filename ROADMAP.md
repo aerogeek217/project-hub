@@ -16,4 +16,6 @@ S01–S03 apply throughout. Keep specs, ADRs and backlog in Git through Phase 3.
 
 Plan and implement in an external harness. Use Project Hub to own issues, evidence and review. Expose applications as generic approved shortcuts. Restrict live inference to Hub organization and previews. Git monitoring is read-only. Keep paid access optional and preserve offline workflows.
 
+Syncing projects that the owner chooses, through a light server, is decided and not built ([ADR 0090](docs/adr/0090-sync-through-a-light-server.md), B101 to B110). No real project syncs before the security review in B108, and every other project stays local (S01).
+
 [ADR 0044](docs/adr/0044-owner-workflow.md) sets out the owner workflow on top of this: requirements with computed status, agent work kept beneath the owner's, typed requests and review settings. The two tiers, typed requests, pictures, requirements, review settings, docs from linked folders, pull request evidence, release notes and triage are built (B59 to B64, B66 to B68). So is one kind of idea (B65). B69, running this repository's open work in Hub, is its acceptance test.

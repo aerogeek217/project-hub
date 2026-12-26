@@ -44,6 +44,6 @@ Accepted for B156 (PH-67), with P01 and A04. Extends ADR 0043 and 0065.
 - *A question at every restore whether to take the rules:* the owner would say yes before reading them.
 - *A yes for each text that came:* a restore can bring 50 of them, and the owner would press on. The names, dates and writers help them see what to open.
 
-**Later.** Agents that work in the cloud will get the same documents. Hub has to show what goes there before anything is sent (ADR 0064 says what leaves this computer).
+**Later.** Agents that work in the cloud will get the same documents, and nothing that comes from there is ever a rule on a computer ([ADR 0090](0090-sync-through-a-light-server.md)). Hub has to show what goes there before anything is sent (ADR 0064 says what leaves this computer).
 
 **Migration.** Schema 40 adds one table and converts nothing. A snapshot is made first. A build from before refuses the newer data. **Roll back** by restoring the snapshot from before the upgrade with the build from then. The rules aren't in it, so export them first.

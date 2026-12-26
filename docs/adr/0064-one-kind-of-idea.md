@@ -60,7 +60,7 @@ An item in Later is plain when all of this holds:
 
 **Migration.** Hub backs up the catalog first. Then, in one transaction with the new number, it parks what is plain in Later, in every project. If any of it fails, nothing has changed. What stays in Later isn't written to, and the journal isn't touched. To roll back, restore that backup with the older build. What was written since is lost. An older build refuses an updated catalog and leaves it as it is.
 
-**For the hosted Hub (B100 to B112),** whose plan doesn't mention ideas:
+**For the hosted Hub (B100 to B112),** which [ADR 0090](0090-sync-through-a-light-server.md) decides:
 
 - Free ideas, skills and workflows stay on their computer, since no sync switch covers them. The owner's rules and documents for agents (B156, ADR 0080) belong to no project either, and will be the one exception, because cloud agents need them too. Hub has to show what goes along before anything is sent. The server's journal stays empty, and cloud agents have no way to it (B102, B105, B106). The test that nothing private leaves should search for the text of a free idea.
 - Ideas in a project go along with it. The warning before an idea is put in a synced project must then also say that it leaves the computer (B106).

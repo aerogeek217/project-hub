@@ -12,7 +12,7 @@ The workspace has one root dependency graph and build. apps/web owns rendering a
 
 Two more programs come with the desktop app and run only when the owner starts them (ADR 0065). apps/runner starts agent sessions, and talks to Hub over the same channel and with the same kind of grant as any client. apps/turn lets heavy jobs run one at a time, and needs no Hub. Neither is started by Hub, and Hub's core knows neither.
 
-Only composition roots import adapters. Core may depend on contracts, never on Electron, host paths or provider SDKs. The browser reads fixtures only in HTTP development without a bridge. The production file page fails closed if preload fails. No server listens for remote calls. For links from a chat, main starts a small one in packages/platform that only this computer can reach; packages/core says what a request may be, and the page gets a key ([ADR 0066](docs/adr/0066-five-pages.md)). See [API](API_SPEC.md) and [storage](DATA_MODEL.md).
+Only composition roots import adapters. Core may depend on contracts, never on Electron, host paths or provider SDKs. The browser reads fixtures only in HTTP development without a bridge. The production file page fails closed if preload fails. No server listens for remote calls. One for the projects the owner chooses to sync, `apps/server`, is decided and not built ([ADR 0090](docs/adr/0090-sync-through-a-light-server.md)). For links from a chat, main starts a small one in packages/platform that only this computer can reach; packages/core says what a request may be, and the page gets a key ([ADR 0066](docs/adr/0066-five-pages.md)). See [API](API_SPEC.md) and [storage](DATA_MODEL.md).
 
 ## Evolution
 

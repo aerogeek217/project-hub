@@ -21,6 +21,7 @@ Read this first part, then the sections your change concerns:
 | [Harness sessions](#harness-sessions) | Sessions of Claude Code, Codex and Antigravity, answering Claude Code, and the context folder |
 | [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
 | [Project moves](#user-approved-project-moves), [Removed projects](#removed-projects) | Moving folders between disks, and taking a project out of Hub |
+| [Hosted sync](#hosted-sync) | **Decided and not built.** Projects the owner chooses, on a small server: what may leave a computer, keys for agents in the cloud, working offline, and what could go wrong |
 
 | Attack | What holds today | Before going further |
 |---|---|---|
@@ -933,3 +934,110 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 **Staying open** keeps every connected agent's access as it is while the window is closed. The icon in the menu bar or notification area says that Hub is running, and Quit ends all of it.
 
 **What can still go wrong.** Text planted in an item can still mislead the agent that reads it, within the permissions that agent has. A runner can use up a plan's week in the time it was given, and most of all without a limit. An agent that was at work when the computer went to sleep past that time can go on for about a second after it wakes, and then has 20 seconds to end. The limit holds only while the runner runs: if something ends the runner itself, its agents may go on until the next start ends them. The same goes for an agent that the system can't end. The runner names it, with the command for the owner to end it. If it isn't certain that an agent has ended, nothing starts on its item, and the runner says so with a way out. That includes one that gave its process another name before its start was written down. Other items go on, so for that long more agents than the owner set may be at work, and two of Codex may share its sign-in. A command that an agent starts in a process group of its own isn't ended with the agent. It can go on after every stop, and nothing says so. B124 checks whether the real agents do that. A coordinator can order work badly until the owner looks. A reviewer can approve a real bug: B124 measures how often.
+
+## Hosted sync
+
+**This is decided and not built: Hub has no server today, and a project that isn't synced keeps to the rest of this file, now and once there is one.** The owner wants to sync projects they choose through a small server, so that agents in the cloud and Hub on their other computers can work on them ([ADR 0090](docs/adr/0090-sync-through-a-light-server.md), B101 to B110). These are the rules it has to be built by. [The plan](docs/b100-plan-2026-12-22.md) explains them, and where the two differ, this file counts.
+
+**The rules that don't bend**
+
+1. **No computer listens for the server, or for anybody outside it.** For sync Hub opens every connection itself, over HTTPS, and only to the one address it was joined to. The channel for agents and the address for [links from a chat](#links-from-a-chat) stay as they are, and only the same computer reaches those.
+2. **The server can't ask a computer for anything.** It only answers, with the history of projects and with which keys and computers there are. It has no way to send a command, a question or a rule for agents. Hub checks each entry against the same contracts as its other data and refuses the rest. When a past entry has changed, that project stops syncing and Hub asks the owner.
+3. **Folder locations never sync,** in either direction, since each holds a full path. What named launches left in a history (ADR 0067) stays on the computer too.
+4. **No agent key carries the owner's rights,** at any level.
+5. **Agents on a computer don't take work handed out from the cloud** until the owner allows it, for that project on that computer. Handed out means what an agent in the cloud assigned or put in the backlog. The runner keeps to that as well.
+6. **Hub's text is untrusted,** wherever it was written.
+7. **A change is never dropped in silence.** It is applied, or kept as a conflict that the owner sees.
+8. **The server holds no key that reaches past Hub:** no GitHub key, no sign-in of Claude Code, Codex or another program, and no key of an AI provider.
+
+**What the rest of this file means for a synced project**
+
+- **The server decides what this file says Hub decides:** who wrote something, what a level, a claim, a hold or a reservation lets through, and by its clock when a claim or a work session is over. It runs the same rules as the app.
+- **Agents on a computer** go on as described under [External work clients](#external-work-clients). They need no key.
+- **Only the owner, in Hub's window and behind a native prompt,** joins or removes a computer, makes or revokes a key, switches sync, or moves a project to a computer. None of this is a client method, so full access on a computer doesn't bring it either.
+- **Pause all agents** holds in the cloud too, from the moment the server knows. When Hub can't reach the server, it says so.
+
+**What goes, and what stays**
+
+Before anything is sent, Hub shows what will go, and in how many texts something looks like a folder path or an address. People and agents write freely, and Hub takes nothing out of what they wrote. The owner confirms in a native prompt with cancel as the default.
+
+| Goes to the server | Stays on the computer |
+|---|---|
+| The project's fields and all its work: items, notes, requests, requirements and work sessions, with their history and who wrote each entry | Locations, and what named launches left |
+| Discussions | A discussion for as long as it is shared with a project that isn't synced |
+| Attachments, covers and the pictures the owner kept | Pictures in `_hub` (until B112), and every file in a linked folder |
+| Ideas in the project | Ideas that belong to no project, saved workflows and skills |
+| The name of the linked GitHub repository, also of a private one | Permission to read it, and every saved key |
+| The owner's rules and documents for agents | Sessions and runs of agents, grants, the context folder and everything else in the profile |
+
+- **Where a location or a launch stood in the history,** the synced copy says only that something changed on a computer. So revision numbers still match. The details belong in a table of the computer (B104).
+- **The owner's rules for agents only go up,** as the owner last sent them. Nothing from the server is ever a rule on a computer.
+- **Whoever runs the host can read what is synced.** So can the service that runs an agent in the cloud, for whatever that agent reads, and it keeps the agent's key. Agents have to read the text, so it can't be locked with a key that only the owner has. Keep secrets out of it, as everywhere in Hub.
+- **Moving a project to a computer** takes it back out, and has to be done online. The owner chooses what the server keeps: a copy that agents in the cloud can read and not change, or nothing. What was deleted there is gone from the host's backups within 30 days.
+
+**Computers that are joined**
+
+- **The first one** uses a setup code that the owner puts in the host's settings. It works once. **Each other one** shows a code that the owner approves on a computer already joined.
+- **Each makes a key pair,** with the private half in the Keychain or sealed with DPAPI. Every message is signed, with a time and a number used once, so an old or repeated one is refused.
+- **Any of them can be removed** from another. It gets and sends nothing more. It keeps its copy, since nothing can reach in to delete that.
+- **Every joined computer shows each new key and each new computer,** so one the owner didn't make stands out.
+- **If all of them are lost,** the owner signs in to the host and sets a new setup code. Whoever gets into that account can do the same.
+- **There is no web page to sign in to,** so there is no public sign-in and no cookie to attack. Hub in a browser (B111) would bring one, so it isn't in the first version, and rules for it have to be written first.
+
+**Agents in the cloud**
+
+A key is 256 random bits, shown once and stored as a hash, in a store apart from the projects. It has an agent's name, a list of projects, a level and an end, 90 days unless the owner changes it. Revoking counts at the next call.
+
+| Level | What it can do, in its projects only |
+|---|---|
+| Read | List and read |
+| Work | Claim, note, review, file issues |
+| Coordinate | Also hand out, assign and return work, read the feed, settle conflicts, and close work where the project's [review setting](#review-settings) lets an agent |
+
+**What never happens, at any level:** an agent in the cloud makes a key, joins a computer, switches sync, changes a review setting, starts a work session, sets the owner's mark or passes a check that is the owner's, or sees another project. Nothing there is like full access: folders, moves, shortcuts, scans, backups and settings can't be reached from the cloud at all.
+
+- **A key for one project finds nothing of another** by list, search, ID, key or error text, as with a grant for one project.
+- **Keys are compared before sessions.** A session ID is what the agent says of itself (ADR 0043), so with one shared key a worker could name another session and close its work. So no key ever checks work done with that same key, also where Delegated lets a session on a computer close what its helper did. A coordinator and its workers need separate keys.
+- **Every write names its session,** and a claim without one is refused. So two sessions with one key can't use each other's claims by mistake.
+- **A key can be limited to the addresses that Claude's servers publish.** All of its customers share those, so that is a second layer and never the only one.
+- **Rate and size are limited** for each key.
+
+**Working offline** (B110). Until this is built, a synced project can only be read while the computer is offline.
+
+- **Reading always works,** from the computer's copy.
+- **The first change asks.** Hub says when the project was last synced, and that changes stay on this computer until it is back and may conflict. The owner picks **Work offline** or **Read only**. The project shows how many changes aren't sent, and an agent on that computer is told in each reply.
+
+| | While offline |
+|---|---|
+| Allowed | Create, edit, write a note or on an issue, order, attach, claim, and move between stages, but not to Done |
+| Waits | Work sessions, handing work to an agent, requirements, review settings, topics in Messages, answers to questions, checks and plans, and whatever isn't named above |
+
+- **A claim made offline** holds on that computer only, and says so. An agent in the cloud may take the same item.
+- **A new item** gets a temporary key with the computer's letter, such as `PH-M1`. The server gives the number later, and the temporary key keeps working.
+- **Back online, every change is replayed** on the newest copy, oldest first and under the same rules. Each has an ID, so sending it twice counts once. It fits if nobody changed the same field of that item since. Notes and messages on an issue always fit.
+- **What doesn't fit is a conflict.** The server's version counts, the offline one is kept beside it, and later changes to that item wait with it. It is under what needs the owner, with the version that both began from. The owner picks one or writes a third, or asks an agent, which settles it with a note and needs Coordinate in the cloud or full access on a computer.
+- **History keeps both versions and who settled it,** so the owner can put the other one back. What only the owner may do stays theirs: passing their checks, finishing a user requirement, and changing review settings. An agent can suggest an answer for these.
+
+**Recovery and limits**
+
+- **The copies that count are on the computers.** Each has the whole history, and its ordinary backups include it. Losing the server loses nothing that had reached a computer.
+- **One store for each project, and one for access.** So no copy of a project carries access. After a lost server, computers join again and agents get new keys.
+- **A project takes one change at a time,** so claims stay exclusive across computers and the cloud. A restart breaks no change, and a write sent twice counts once.
+- **The server can go back** to a point in the last 30 days, where the host offers that. This restores the same store and is no copy elsewhere. The project then gets a new recovery number, each computer stops and says so, and the owner picks the newest copy to go on from.
+- **The free plan has daily limits.** At one of them the server stops until midnight UTC. Nothing it had accepted is lost, and Hub and the agents' tools say when it is back.
+- **It is deployed by hand, from a tag.** This repository is public, so a merge never reaches the server by itself.
+
+**What could go wrong**
+
+| Attack | Worst result | Control | What remains |
+|---|---|---|---|
+| A worker's key leaks | Reads or writes its projects | Chosen projects, an end, revoking at once, limits on rate and size | Wrong notes until it is revoked |
+| A coordinator's key leaks | Also hands out and closes work | The same, with rules 4 and 5 | Work closed wrongly until it is revoked. The history names the key |
+| The server is taken over | Every synced project is read or changed, and agents in the cloud are told whatever it likes | Few parts, no outside keys, projects chosen one by one | That data. Rules 1 to 3 leave it no way to run anything on a computer |
+| Instructions are planted in an item | An agent on a computer follows them | Rule 5, tools that mark text as data, and the permissions of the agent's program | **The main way left to a computer.** Hub can't close it alone |
+| A computer is stolen or taken over | Its copies are read, and synced projects changed as the owner | Disk encryption, removing that computer, and every joined computer shows new keys and computers | As today for what is on it, now for every project synced there |
+| A stranger floods the address | The free plan's daily requests are used up, and the server stops until midnight UTC | The key is checked before anything else. That saves work, but a refused request may count as well, so B107 tries what the host can block earlier | Agents in the cloud wait, and nothing is lost. Until B110 synced projects can only be read meanwhile. The paid plan has no daily limits |
+| A bad server sends a bad history | A wrong or broken copy | Entries are checked against the contracts, and a changed past stops the sync and asks | Wrong text until somebody notices |
+| The hosting account is taken over | As for the server, and a computer of theirs can be joined | Two-factor sign-in, and deploying by hand from a tag | Depends on the host |
+
+Somebody who didn't build it goes through this table on the running server and a joined computer, and no real project syncs while a serious finding is open (B108).

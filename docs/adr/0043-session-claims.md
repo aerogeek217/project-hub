@@ -69,3 +69,5 @@ The owner runs several agent sessions in parallel, one per git worktree, all thr
 - Stamping builds with a commit. It needs a build step that reads Git, and a build from a dirty tree would compare equal to a different one.
 - Refusing an outdated connector. Its old tools still work, and a refusal would stop work in hand. The flag lets the agent finish a step and restart.
 - Returning every note whole. A review note can be 16,000 characters and `inspect` returns four.
+
+**Status after B100.** By [ADR 0090](0090-sync-through-a-light-server.md), decided and not built, an agent in the cloud has to name its session to claim, and no session checks work that was done with the same key.
