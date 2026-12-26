@@ -157,7 +157,7 @@ test("a question on an issue is in the Inbox once, with its key, and leads to th
   hub.close();
 });
 
-test("a message that only names the owner on an issue goes once they say they've seen it (B150)", async ({
+test("a message that only names the owner on an issue goes with one press at the top (B184, W21)", async ({
   page,
 }) => {
   const hub = await openHub(page, {
@@ -169,17 +169,16 @@ test("a message that only names the owner on an issue goes once they say they've
   });
   await open(page, "Rear cover");
   const above = strip(issue(page));
-  await expect(above).toContainText(
-    "Nav wrote to you about this, and you only have to read it.",
-    soon,
-  );
-  await above.getByRole("button", { name: "Read it" }).click();
-  await expect(thread(page, "squeaks").getByRole("listitem").first()).toBeFocused();
+  await expect(above).toContainText("Nav wrote to you. You don't have to answer.", soon);
+  await expect(above.locator(".sheet-turn")).toHaveText("New message");
+  // The topic has the same button, for an issue with several.
+  await expect(thread(page, "squeaks").getByRole("button", { name: "Mark as read" })).toBeVisible();
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1));
-  await thread(page, "squeaks").getByRole("button", { name: "Mark as seen" }).click();
+  await above.getByRole("button", { name: "Mark as read" }).click();
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);
+  await expect(issue(page).getByRole("heading", { name: "Rear cover" })).toBeFocused();
   await expect(above).not.toContainText("wrote to you");
-  await expect(thread(page, "squeaks").getByRole("button", { name: "Mark as seen" })).toHaveCount(
+  await expect(thread(page, "squeaks").getByRole("button", { name: "Mark as read" })).toHaveCount(
     0,
   );
   hub.close();
@@ -313,7 +312,7 @@ test("Messages says what is true when all there is stands on issues, or was read
   hub.agent("Nav", "discuss", start("How we name files", "By date.", news));
   await open(page, "Rear cover");
   await expect(thread(page, "The paint is here")).toBeVisible(soon);
-  await thread(page, "The paint is here").getByRole("button", { name: "Mark as seen" }).click();
+  await thread(page, "The paint is here").getByRole("button", { name: "Mark as read" }).click();
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);
   // A narrow window opens no topic by itself, so none stands beside the list once it's wide.
   await page.setViewportSize({ width: 390, height: 844 });

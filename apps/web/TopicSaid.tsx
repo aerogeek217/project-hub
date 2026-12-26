@@ -391,7 +391,7 @@ const MessageRow = memo(function MessageRow({
                     </p>
                     {!at.known && (
                       <button type="button" onClick={() => pick(() => acts.seenIt(m))}>
-                        Mark as seen
+                        Mark as read
                       </button>
                     )}
                     <button type="button" onClick={() => pick(() => acts.copy(m))}>

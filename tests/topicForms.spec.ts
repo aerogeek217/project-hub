@@ -56,11 +56,11 @@ test("a topic goes from open to answered to closed, and back (PH-12)", async ({ 
   await expect(said(page, 1)).toContainText("Read by Systems");
 
   // Seen, answered and closed are three things.
-  await pickFor(page, 2, "Mark as seen");
-  await expect(note(page)).toContainText("Marked as seen.");
+  await pickFor(page, 2, "Mark as read");
+  await expect(note(page)).toContainText("Marked as read.");
   await said(page, 2).getByRole("button", { name: "More for this message" }).click();
   await expect(said(page, 2)).toContainText("Read by you");
-  await expect(said(page, 2).getByRole("button", { name: "Mark as seen" })).toHaveCount(0);
+  await expect(said(page, 2).getByRole("button", { name: "Mark as read" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(t).toContainText("Waiting for Systems to answer");
   await said(page, 3).getByRole("button", { name: "Reply to Flight" }).click();
@@ -122,9 +122,9 @@ test("a topic isn't closed over a message that came while it was written (PH-12)
   await form.getByRole("button", { name: "Close topic" }).click();
   await expect(form.getByRole("alert")).toContainText("Read what's new, then send it again");
   await expect(form.getByLabel("Answer", { exact: true })).toHaveValue("Indicated");
-  // What the owner marks as seen here is no news, and leaves the form as it is.
-  await pickFor(page, 2, "Mark as seen");
-  await expect(note(page)).toContainText("Marked as seen.");
+  // What the owner marks as read here is no news, and leaves the form as it is.
+  await pickFor(page, 2, "Mark as read");
+  await expect(note(page)).toContainText("Marked as read.");
   await form.getByLabel("Answer", { exact: true }).fill("Calibrated");
   await form.getByRole("button", { name: "Close topic" }).click();
   await expect(form).toHaveCount(0);

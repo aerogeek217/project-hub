@@ -391,9 +391,9 @@ test("what can't be done is said in the owner's words (PH-12)", async ({ page })
       action: { type: "acknowledge", message: discussion },
     },
   });
-  await said(page, 1).getByRole("button", { name: "Mark as seen" }).click();
+  await said(page, 1).getByRole("button", { name: "Mark as read" }).click();
   read();
-  await expect(note(page)).toContainText("Marked as seen.");
+  await expect(note(page)).toContainText("Marked as read.");
 
   // An agent wrote while the answer was on its way: no word of revisions or of what agents do.
   await showWhose(page, "All topics");
@@ -424,7 +424,7 @@ test("a button that was refused says so when the owner has gone on (PH-15)", asy
   await showWhose(page, "All topics");
   const go = hub.hold("write");
   hub.down = true;
-  await pickFor(page, 1, "Mark as seen");
+  await pickFor(page, 1, "Mark as read");
   await topicRow(page, /Which map/).click();
   go();
   await expect(after(page)).toContainText(

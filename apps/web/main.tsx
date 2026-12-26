@@ -519,6 +519,7 @@ function App() {
       talk: discussions,
       priorities: prefs.priorities,
     }),
+    heard: topics.talks,
     offer: (p, { does, item }) => {
       if (does === "fix") return openAsk(p, item);
       const { kind, stageId, stage } = workspace(p).items.get(item) ?? {};

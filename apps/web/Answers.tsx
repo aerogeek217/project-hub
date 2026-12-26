@@ -64,6 +64,8 @@ export type AnswersApp = {
   sends: (p: Project) => Sends;
   /** What goes into whether an answer can be taken back: what agents wrote, and what waits in messages. */
   now: (p: Project) => Now;
+  /** Another object with each message, since one can end the time for an Undo. */
+  heard: object | undefined;
   /** What still works once it can't. */
   offer: (p: Project, offer: Offer) => void;
   /** Whether something in triage waits for the owner in the Inbox. */
@@ -619,7 +621,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       show: (p) => latest.current.saved(p),
     }),
     [
-      ...[list, asks, notices, told, turn, back, taken, outbox, drafts, triage],
+      ...[list, asks, notices, told, turn, back, taken, outbox, drafts, triage, app.heard],
       ...[answered, say, pass, setLine],
     ],
   );

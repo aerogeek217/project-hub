@@ -219,6 +219,8 @@ export type Ended = {
   at: string;
   /** What it was on, where that is some work. */
   on?: string;
+  /** They only wrote about it in the messages, or closed a topic there. */
+  said?: true;
 };
 /**
  * What an agent said in the messages on some work, or that it closed a topic there. The store and
@@ -396,7 +398,15 @@ export function endedBy(
     const who = whoDid({ actor: "Agent", agent: note.agent });
     const did = note.closed ? "closed a topic" : "written";
     const text = `${who} has ${did} about ${name(note.on)} since${note.how}.`;
-    return { text, revision: p.revision, owner: false, by: who, at: note.at, on: note.on };
+    return {
+      text,
+      revision: p.revision,
+      owner: false,
+      by: who,
+      at: note.at,
+      on: note.on,
+      said: true,
+    };
   }
   return found;
 }

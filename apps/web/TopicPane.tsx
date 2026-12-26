@@ -408,7 +408,7 @@ export function TopicPane({
     else missed("press")(refused);
   };
   const seenIt = (m: Message) =>
-    void act({ type: "acknowledge", message: m.id }, "Marked as seen.", async () => {
+    void act({ type: "acknowledge", message: m.id }, "Marked as read.", async () => {
       // They may have done that in the Inbox, and then it is as they want it.
       const read = await topics.readOne(home.id);
       return !!read?.discussions
@@ -804,7 +804,7 @@ export function TopicPane({
                       className="soft"
                       onClick={firstClick(() => seenIt(toSee))}
                     >
-                      Mark as seen
+                      Mark as read
                     </button>
                   )}
                 </div>
