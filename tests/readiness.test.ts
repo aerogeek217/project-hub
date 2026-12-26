@@ -186,12 +186,12 @@ test("a hold refuses claims and starts until it is lifted (B70)", () => {
   const busy = act(issue("Busy"));
   act({ type: "claim", id: busy, worker }, "b");
 
-  act({ type: "hold", id: held, reason: "Wait for AI-10 to merge" });
+  act({ type: "hold", id: held, reason: "Wait for PS-10 to merge" });
   act({ type: "hold", id: busy, reason: "Owner is deciding" });
-  expect(item(held)?.hold).toBe("Wait for AI-10 to merge");
+  expect(item(held)?.hold).toBe("Wait for PS-10 to merge");
   expect(state.p.history.at(-2)?.work).toMatchObject({
     type: "hold",
-    note: "Wait for AI-10 to merge",
+    note: "Wait for PS-10 to merge",
   });
 
   // Refused for every client, by claim and by an edit that starts the work.
@@ -201,7 +201,7 @@ test("a hold refuses claims and starts until it is lifted (B70)", () => {
       expect.unreachable();
     } catch (error) {
       expect((error as WorkError).reason).toBe("held");
-      expect((error as WorkError).hold).toBe("Wait for AI-10 to merge");
+      expect((error as WorkError).hold).toBe("Wait for PS-10 to merge");
     }
   }
   expect(() =>
@@ -211,7 +211,7 @@ test("a hold refuses claims and starts until it is lifted (B70)", () => {
 
   // An edit that does not start the work keeps the hold.
   act({ type: "edit", id: held, fields: { kind: "Issue", title: "Held, renamed" } });
-  expect(item(held)?.hold).toBe("Wait for AI-10 to merge");
+  expect(item(held)?.hold).toBe("Wait for PS-10 to merge");
 
   // A live claim is not interrupted, but it cannot be taken up again once released.
   act({ type: "progress", id: busy, note: "Still mine" }, "b");
@@ -220,9 +220,9 @@ test("a hold refuses claims and starts until it is lifted (B70)", () => {
   expect(() => act({ type: "claim", id: busy, worker }, "b")).toThrow("held");
 
   // Lifting it allows the claim. Each change is one history entry.
-  act({ type: "unhold", id: held, note: "AI-10 merged" });
+  act({ type: "unhold", id: held, note: "PS-10 merged" });
   expect(item(held)?.hold).toBeUndefined();
-  expect(state.p.history.at(-1)?.work).toMatchObject({ type: "unhold", note: "AI-10 merged" });
+  expect(state.p.history.at(-1)?.work).toMatchObject({ type: "unhold", note: "PS-10 merged" });
   act({ type: "claim", id: held, worker }, "c");
 
   // Nothing to lift, and nothing to hold once it is Done.

@@ -18,11 +18,11 @@ Accepted for B104 (PH-21), with C02, S02, S03 and the part of S04 that needs no 
 **What isn't covered.** A path can also be in what people and agents wrote, and Hub takes nothing out of that. Before the first sync it says in how many texts something looks like one (S04).
 
 - **Free text:** notes, comments, descriptions, documents, requests and requirements.
-- **`build` of a check,** which says where to get what is to be tried. It is a field and no free text, and often holds a whole path on this computer. **The owner has to decide about it before any sync.**
+- **`build` of a check,** which says where to get what is to be tried. It is a field and no free text, and often holds a whole path on this computer. Whole paths in it stay here: Hub leaves them out when it sends, and says so (ADR 0090). `wouldSend` doesn't do that yet, and it's part of B106.
 - **What an agent says that it writes** (`resources` of a claim). Hub asks for paths from the repository on, but an agent can give a whole one, and Hub takes the slash at its start away. The same decision.
 - **The names of picture files** that an agent gave, and the folder under `_hub`.
 - **The title of a project,** which is the folder's name if the project began with one.
-- **The ID of the access** that an agent came with, which a claim and what waits for an answer have. It is no path and opens nothing, but SECURITY says that access stays on the computer. What the server gets in its place is part of B106.
+- **The ID of the access** that an agent came with, which a claim and what waits for an answer have. It is no path and opens nothing, but SECURITY says that access stays on the computer. The server gets a random UUID in its place, which only this computer can match (ADR 0090, B106).
 - **Old backups and exports,** and pages of the database file that SQLite hasn't used again. They stay on this computer, and a sync reads entries and not the file.
 
 **Rejected.**

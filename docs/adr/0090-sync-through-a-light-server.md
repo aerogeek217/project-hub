@@ -16,6 +16,9 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 | 24 December 2026 | Who has the last word on a synced project? | The server. Each computer keeps a full copy |
 | 24 December 2026 | Which host? | Cloudflare's free plan, if B101 shows that it works there. Otherwise Render, their choice of 22 December |
 | 26 December 2026 | Is Hub on a phone in the first version? | No, as the plan recommends. It comes later (B111) |
+| 26 December 2026 | What happens to whole paths that agents type into `build` or `resources`? | Hub keeps them back, and says so where they'd show |
+| 26 December 2026 | Does the ID of an agent's access go to the server? | No. A random UUID goes in its place, and only the computer that made it knows which access it stands for |
+| 26 December 2026 | What if a synced project is removed from Hub? | Hub asks to move it to the computer first |
 
 **Decision.**
 
@@ -36,6 +39,9 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 - **Covers and pictures the owner kept go along.** A backup refuses a catalog that names a picture it doesn't have (ADR 0003), so a copy without them couldn't be backed up.
 - **The server's clock counts** for claims and work sessions on a synced project. Two computers can disagree about the time.
 - **Pause all agents reaches the cloud too.** The owner means all of them. When Hub can't reach the server, it says so.
+- **Whole paths stay on the computer** (B106). `build` of a check often holds one, and an agent can give one in the `resources` of a claim. Hub leaves out what looks like a whole path when it sends either, and says so where it shows.
+- **A UUID stands for an agent's access** (B106). A claim has the ID of the access, and so has what waits for an answer. It opens nothing, but the server doesn't need it. The computer makes a random UUID for each access and keeps which belongs to which.
+- **A synced project moves to the computer before it's removed from Hub** (B106, ADR 0072), so that nothing stays on the server unnoticed.
 - **What an agent in the cloud put in the backlog counts as handed out,** like what it assigned. Otherwise the runner (ADR 0065) would find it in `next`, and the owner's yes for that computer would mean little.
 - **Offline, the owner can write on an issue, and answers wait.** The plan allows comments and holds back discussions. Since ADR 0079 the owner's comment is a message on the issue, so that is allowed, and topics in Messages wait. Answers to questions, checks and plans aren't in the plan's list. They wait, and so does moving work to Done, because Hub approves and closes nothing while it can't look for an open question (W26).
 - **A computer's letter is never R,** since `PH-R1` is the key of a requirement.
@@ -58,12 +64,9 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 
 **Left open,** for the row that needs each. What B101 has to find out about the connector and Cloudflare is in section 15 of the plan.
 
-- **The owner's lists and defaults** (B106). Statuses, stages and types have IDs that belong to one catalog (ADR 0018). The default level with its coordinator and the limit on returns (ADR 0065) aren't in a project either, and the server's rules need all of them. Recommended: they go up as the rules for agents do, and Hub shows what differs before a second computer takes a copy.
-- **Paths in two fields** (B106). `build` of a check often holds a whole path on the owner's computer, and an agent can give one in the `resources` of a claim. Both go along with the work. Recommended: Hub keeps back what looks like a whole path there, and says so where it shows.
-- **The ID of an agent's access** (B106). A claim has it, and so has what waits for an answer. It opens nothing, but the server doesn't need it. Recommended: something in its place that only that computer can match.
+- **The owner's lists and defaults** (B106). Statuses, stages and types have IDs that belong to one catalog (ADR 0018). The default level with its coordinator and the limit on returns (ADR 0065) aren't in a project either, and the server's rules need all of them. Recommended: they go up as the rules for agents do, and Hub shows what differs before a second computer takes a copy. The owner put this on hold on 26 December 2026, to talk about the server first.
 - **Names** (B105). The owner chooses a coordinator by the name of its access (ADR 0068), and two computers and a key can each have the same one. Recommended: a key can't take a name that another access to its projects has.
 - **Versions** (B102). When Hub and the server know different kinds of entries, the older one has to refuse them and say so, as an older build refuses a newer catalog.
-- **Removing a synced project from Hub** (B106, ADR 0072). Recommended: Hub asks to move it to the computer first.
 - **Waiting for news** (B105). The command of ADR 0087 needs Hub on the same computer, so an agent in the cloud has to look by itself.
 - **Going back on Render** (B107). Going back to any of the last 30 days is Cloudflare's. If the host is Render, the server needs backups of another kind.
 
