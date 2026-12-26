@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
 const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -67,4 +67,11 @@ test("Release packages and smoke tests both platforms and publishes only from a 
   expect(release.match(/contents: write/g)).toHaveLength(1);
   expect(release).toContain("if: startsWith(github.ref, 'refs/tags/v')");
   expect(release).toContain("gh release create");
+});
+
+test("every file of unit tests is one that the checks run (S05)", () => {
+  const { test, benchmark } = manifest.scripts;
+  const run = `${test} ${benchmark}`.split(" ");
+  const files = readdirSync("tests").filter((name) => name.endsWith(".test.ts"));
+  expect(files.filter((name) => !run.includes(`tests/${name}`))).toEqual([]);
 });

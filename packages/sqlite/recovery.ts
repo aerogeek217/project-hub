@@ -85,12 +85,76 @@ function* partsOf(file: string) {
   if (!lstatSync(file).isFile()) throw Error("Invalid backup file");
   const from = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
-    if (!fstatSync(from).isFile()) throw Error("Invalid backup file");
-    const bytes = Buffer.allocUnsafe(partBytes);
+    const stat = fstatSync(from);
+    if (!stat.isFile()) throw Error("Invalid backup file");
+    // One byte more, so that a small picture is read in one go and its end is seen.
+    const bytes = Buffer.allocUnsafe(Math.min(partBytes, stat.size + 1));
     for (let n = readSync(from, bytes); n > 0; n = readSync(from, bytes))
       yield bytes.subarray(0, n);
   } finally {
     closeSync(from);
+  }
+}
+/**
+ * SQLite starts a copy anew when somebody writes to the catalog meanwhile. A large one that is
+ * written to often would never be done, so after some starts Hub copies more at a time. Whoever
+ * writes waits for a step, a fraction of a second at the most.
+ */
+const steps = [2_000, 10_000, 50_000];
+const startsMost = 5;
+async function copyCatalog(path: string, copy: string) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    // A commit locks readers out for a moment. SQLite waits it out, as for the catalog itself;
+    // without this `backup` fails at once, with SQLite's "not an error".
+    db.exec("PRAGMA busy_timeout=3000");
+    for (const [i, rate] of steps.entries()) {
+      let left = Number.POSITIVE_INFINITY;
+      let starts = 0;
+      const progress = ({ remainingPages }: { remainingPages: number }) => {
+        if (remainingPages >= left) starts++;
+        left = remainingPages;
+        if (starts > startsMost && i < steps.length - 1) throw new StartsAnew();
+      };
+      try {
+        await backup(db, copy, { rate, progress });
+        return;
+      } catch (e) {
+        if (!(e instanceof StartsAnew)) throw e;
+        rmSync(copy, { force: true });
+      }
+    }
+  } finally {
+    db.close();
+  }
+}
+class StartsAnew extends Error {}
+const partial = ".partial-";
+/** The folders of backups that this process is making. */
+const making = new Set<string>();
+const runs = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // It is there, but someone else's.
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+/** Takes away what a backup left that was never done, because Hub closed or the computer stopped. */
+function clearPartial(root: string) {
+  const day = 24 * 60 * 60 * 1000;
+  for (const name of readdirSync(root)) {
+    if (!name.startsWith(partial) || making.has(join(root, name))) continue;
+    const pid = Number(/^\.partial-(\d+)-/.exec(name)?.[1] ?? 0);
+    try {
+      // Another program may be making one now. An old name doesn't say whose it is.
+      const busy = pid === 0 || (pid !== process.pid && runs(pid));
+      if (busy && Date.now() - lstatSync(join(root, name)).mtimeMs < day) continue;
+      rmSync(join(root, name), { recursive: true, force: true });
+    } catch {
+      // It takes space, but it isn't in the way of a new one.
+    }
   }
 }
 /** Copies a file, and says what the digest of what it copied is. */
@@ -254,18 +318,12 @@ export async function saveBackup(
   const root = `${path}.backups`;
   mkdirSync(root, { recursive: true });
   directory(root);
-  const dir = mkdtempSync(join(root, ".partial-"));
+  clearPartial(root);
+  const dir = mkdtempSync(join(root, `${partial}${process.pid}-`));
+  making.add(dir);
   try {
     const dbPath = join(dir, "catalog.sqlite");
-    const db = new DatabaseSync(path, { readOnly: true });
-    try {
-      // A commit locks readers out for a moment. SQLite waits it out, as for the catalog itself;
-      // without this `backup` fails at once, with SQLite's "not an error".
-      db.exec("PRAGMA busy_timeout=3000");
-      await backup(db, dbPath);
-    } finally {
-      db.close();
-    }
+    await copyCatalog(path, dbPath);
     for (const { projectId } of await compareIn(dbPath)) await differs(projectId);
 
     const source = join(dirname(path), "artifacts");
@@ -292,6 +350,7 @@ export async function saveBackup(
     return final;
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    making.delete(dir);
   }
 }
 export function restoreBackup(source: string, destination: string) {

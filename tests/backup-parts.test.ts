@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, test } from "vitest";
+import { jsonParts } from "../packages/sqlite/export";
 import { openCatalog } from "../packages/sqlite/index";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 
@@ -85,4 +86,14 @@ test("a list of files that is too long is refused before it is read (B185)", asy
   const { dir, backup } = await made();
   writeFileSync(join(backup, "manifest.json"), " ".repeat(1024 * 1024 + 1));
   expect(() => restoreBackup(backup, join(dir, "restored"))).toThrow("Invalid backup file");
+});
+
+test("an export in parts is the text that it was in one (B185)", () => {
+  const entry = { at: "x", work: { item: { title: 'Hinge\n"oak"', tags: [], hold: undefined } } };
+  for (const value of [
+    { version: 1, projects: [{ id: "a", history: [entry, { ...entry, note: null }], notes: {} }] },
+    ...[{}, [], [undefined, null, 0, "", []], "a\nb", 5, null, { a: undefined }, [[[[[[[1]]]]]]]],
+    { "a\nb": { c: { d: { e: { f: { g: ["h\n", { i: 1 }] } } } } } },
+  ])
+    expect([...jsonParts(value)].join("")).toBe(JSON.stringify(value, null, 2));
 });
