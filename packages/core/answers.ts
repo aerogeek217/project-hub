@@ -1112,18 +1112,38 @@ const followUpsOf = (a: AnswerInput) =>
 /**
  * Whether what the owner had typed for a check or a plan goes along to the next one: only when
  * nobody answered it. After an answer, also one from another window, it stays where it is. A
- * coordinator that left the work to them gave none (B63).
+ * coordinator that left the work to them gave none (B63), and an agent that checked it before them
+ * only passed it on (B181).
  */
 export const goesAlong = (r: Request) =>
-  r.resolution?.outcome === "ended" || (took(r) && !!r.resolution?.next);
+  r.resolution?.outcome === "ended" ||
+  (!!r.resolution?.next && (took(r) || (r.kind === "review" && !!r.resolution.by.agent)));
+/**
+ * What of an issue has ended with something the owner typed for it that went along to nothing since,
+ * the latest first. A check or a plan is left out once they answered a later one themselves, and an
+ * answer to a question they were asked besides has nothing to do with it (B181).
+ */
+export function leftBehind(p: Project, item: string, drafted: (request: string) => boolean) {
+  const all = [...requests(p).values()].filter((r) => r.on === item);
+  const after = (left: Request, r: Request) =>
+    isCheck(r) ? isCheck(left) : isPlan(r) && isPlan(left);
+  return all
+    .filter(
+      (left, i) =>
+        left.resolution &&
+        drafted(left.id) &&
+        !all.slice(i + 1).some((r) => after(left, r) && r.resolution?.by.actor === "Owner"),
+    )
+    .reverse();
+}
 /**
  * Whether the owner finds what they had typed again in `next`, the check that waits now. Work
- * that waits for a coordinator has no place for follow-ups, so those stay to be read (B63).
+ * that waits for an agent has no place for follow-ups, so those stay to be read (B63).
  */
 export const showsIn = (p: Project, r: Request, next: string, followUps: boolean) =>
-  goesAlong(r) && !(followUps && took(requests(p).get(next)));
-/** What the owner settles as a check: their own, or what waits for a coordinator (B63). */
-const isCheck = (r: Request) => r.kind === "verify" || took(r);
+  goesAlong(r) && !(followUps && requests(p).get(next)?.kind === "review");
+/** What the owner settles as a check: their own, or what waits for an agent (B63, B138). */
+const isCheck = (r: Request) => r.kind !== "decide";
 /**
  * The earlier check on the same work whose unsent text belongs in this one:
  * the latest that ended with no verdict and has a draft, so what the owner had

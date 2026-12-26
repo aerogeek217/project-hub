@@ -16,14 +16,17 @@ import {
 import type { InboxHub } from "./fixtures/inbox-hub";
 import { openInbox as open } from "./fixtures/inbox-page";
 import {
+  details,
   entry,
   expectNeedYou,
+  find,
   fold,
   goTo,
-  ideaIn,
+  says as is,
   issue,
   openPart,
   openProject,
+  strip,
   topBar,
   view,
 } from "./fixtures/nav";
@@ -55,7 +58,7 @@ const soon = { timeout: 15_000 };
 const each: [string, string, string, string][] = [
   ["Fixer wants to install", "Allow", "Fixer wants to install the test tools", "Command: npm ci"],
   ["Plan:", "Check", "Add a second key layer", "The knob turns blue."],
-  ["Which filter", "Decide", "Which filter should the synth start with?", "Right for bass."],
+  ["Which filter", "Decide", "Choose the filter", "Which filter should the synth start with?"],
   ["Sweep agent", "Session", "Sweep agent", "Run: npm test"],
   ["from-the-train.txt", "New", "from-the-train.txt", "<b>Check</b> the numbers."],
   ["Volume jumps", "New", "Volume jumps", "Turning the knob quickly skips from 20 to 80."],
@@ -146,13 +149,13 @@ const told: [string, string, string, string | RegExp][] = [
   [
     "Plan:",
     "Check",
-    "A plan from Builder to approve. Nothing is built yet.",
+    "Builder sent you a plan, and work starts once you approve it.",
     "If you approve, Builder can start on MP-1. You check the result before it's done.",
   ],
   [
     "Which filter",
     "Decide",
-    "A question from Builder.",
+    "Builder asked you a question, and this waits for your answer.",
     "Builder gets your answer, and Hub keeps it in Docs. If you dismiss the question, the agent hears that instead.",
   ],
   [
@@ -170,19 +173,19 @@ const told: [string, string, string, string | RegExp][] = [
   [
     "Volume jumps",
     "New",
-    "A new bug from Builder, not planned yet.",
+    "Builder found this bug, and you decide whether agents fix it.",
     /^It'll be .* in the backlog\. An agent has to send you a plan first\./,
   ],
   [
     "The top shelf wobbles",
     "New",
-    "A new bug from Builder, not planned yet.",
+    "Builder found this bug, and you decide whether agents fix it.",
     "If you say no to this, nobody works on MS-2. You can still find it in Issues by its number.",
   ],
   [
     "Keys stick",
     "New",
-    "A new bug you reported, not planned yet.",
+    "You reported this bug, and you decide whether agents fix it.",
     "If you merge this, MP-3 becomes part of MP-1. Whoever works on MP-1 sees it too.",
   ],
   [
@@ -194,13 +197,13 @@ const told: [string, string, string, string | RegExp][] = [
   [
     "Speed control",
     "Check",
-    "Finished work from Builder to check.",
+    "Builder finished this, and you have to check it.",
     "If you approve, OS-5 is done.",
   ],
   [
     "Round the knob",
     "Check",
-    "Finished work from Builder to check, with 2 pictures.",
+    "Builder finished this, and you have to check it.",
     "If you approve, OS-9 is done. Its pull request stays open until someone merges it.",
   ],
   [
@@ -212,7 +215,7 @@ const told: [string, string, string, string | RegExp][] = [
   [
     "Cut the legs",
     "Handoff",
-    "Work Builder handed to Sam.",
+    "Builder handed this to Sam, who hears of it only from you.",
     "MS-1 leaves the Inbox once somebody works on it or changes it.",
   ],
   [
@@ -233,15 +236,19 @@ const told: [string, string, string, string | RegExp][] = [
 const aside: [string, string, string | RegExp][] = [
   [
     "Tint the case",
-    "Already closed by Coordinator. You can look, but you don't have to.",
+    "Coordinator closed this already, and you can look but don't have to.",
     "PS-3 stays closed, whether you say it looks good or do nothing.",
   ],
   [
     "Tune the filter",
-    "Finished work from Builder. You can look, but you don't have to.",
+    "A coordinator checks what Builder finished, and you have nothing to do.",
     "If you approve, PS-4 is done.",
   ],
-  ["A second filter", "An idea from Builder, not planned yet.", /^It'll be .* in the backlog\. /],
+  [
+    "A second filter",
+    "Builder had this idea, your coordinator sorts it first, and you have nothing to do.",
+    /^It'll be .* in the backlog\. /,
+  ],
 ];
 
 for (const size of [
@@ -252,19 +259,19 @@ for (const size of [
     page,
   }) => {
     await open(page, { size, before: more });
-    for (const [part, word, is, next] of told) {
+    for (const [part, word, says, next] of told) {
       const one = row(page, part).filter({ hasText: word }).first();
       await one.click();
-      await expect.soft(pane(page).locator(".what-it-is")).toHaveText(is);
+      await expect.soft(is(pane(page))).toHaveText(says);
       await expect.soft(bar(page).locator(".next-step")).toHaveText(next);
       // The title and the button say it too, to whoever only hears them.
-      await expect.soft(title(page)).toHaveAccessibleDescription(is);
+      await expect.soft(title(page)).toHaveAccessibleDescription(says);
       if (!["Handoff", "Session", "Message"].includes(word) && !part.startsWith("Look"))
         await expect
           .soft(bar(page).getByRole("button", { description: next }).first())
           .toBeVisible();
-      for (const says of [pane(page).locator(".what-it-is"), title(page), bar(page)])
-        await expect.soft(says, part).toBeInViewport({ ratio: 1 });
+      for (const one of [is(pane(page)), title(page), bar(page)])
+        await expect.soft(one, part).toBeInViewport({ ratio: 1 });
       expect.soft(await fits(page), part).toEqual([]);
       await expect(pane(page).getByText("Reading…")).toHaveCount(0);
       await shot(page, `next-${part.replace(/\W+/g, "-").toLowerCase()}-${size.width}`);
@@ -274,11 +281,11 @@ for (const size of [
     // What is only worth a look says so, and nothing in it stands out as if it had to be answered.
     await worthALook(page);
     await notSorted(page);
-    for (const [part, is, next] of aside) {
+    for (const [part, says, next] of aside) {
       await row(page, part).first().click();
-      await expect.soft(pane(page).locator(".what-it-is")).toHaveText(is);
+      await expect.soft(is(pane(page))).toHaveText(says);
       await expect.soft(bar(page).locator(".next-step")).toHaveText(next);
-      await expect.soft(pane(page).locator(".primary"), part).toHaveCount(0);
+      await expect.soft(bar(page).locator(".primary"), part).toHaveCount(0);
       expect.soft(await fits(page), part).toEqual([]);
       await shot(page, `next-${part.replace(/\W+/g, "-").toLowerCase()}-${size.width}`);
       if (size.width < 700) await press(page, "Back to the list");
@@ -293,25 +300,30 @@ test("the issue's panel, a project's Details and Agents say it in the same words
     hub.orbit.propose({ title: "Show the time" }, "Nobody can tell how fast it runs.");
   };
   await open(page, { size: { width: 1280, height: 740 }, before });
-  for (const [part, key, is] of [
-    ["Plan:", "MP-1", "A plan from Builder to approve. Nothing is built yet."],
-    ["Which filter", "PS-1", "A question from Builder."],
-    ["Round the knob", "OS-9", "Finished work from Builder to check, with 2 pictures."],
-    // A new one says whose it is below its text, in the same step as in the Inbox (B153).
-    ["The top shelf wobbles", "MS-2", /^Reported by Builder, .+ ago\./],
+  // An issue is the same wherever it is open: where it stands, its title and its answers (B181).
+  for (const [part, key, name] of [
+    ["Plan:", "MP-1", "Builder sent you a plan, and work starts once you approve it."],
+    ["Which filter", "PS-1", "Builder asked you a question, and this waits for your answer."],
+    ["Round the knob", "OS-9", "Builder finished this, and you have to check it."],
+    [
+      "The top shelf wobbles",
+      "MS-2",
+      "Builder found this bug, and you decide whether agents fix it.",
+    ],
+    ["Cut the legs", "MS-1", "Builder handed this to Sam, who hears of it only from you."],
   ] as const) {
     await openRow(page, part);
-    await pane(page).getByRole("button", { name: key, exact: true }).click();
-    if (typeof is === "string") await expect(issue(page).locator(".what-it-is")).toHaveText(is);
-    else await expect(ideaIn(page)).toContainText("Work on this?");
-    await expect(issue(page).locator("h2").first()).toHaveAccessibleDescription(is);
+    await find(page, key);
+    for (const at of [pane(page), issue(page)]) {
+      await expect(is(at)).toHaveText(name);
+      await expect(at.locator("h2").first()).toHaveAccessibleDescription(name);
+    }
+    const strips = [pane(page), issue(page)].map((at) => at.locator(".sheet-strip").innerText());
+    const [here, there] = await Promise.all(strips);
+    expect(there).toBe(here);
     await shot(page, `panel-${key}`);
     await issue(page).getByRole("button", { name: "Close", exact: true }).click();
   }
-  await openRow(page, "Cut the legs");
-  await pane(page).getByRole("button", { name: "MS-1", exact: true }).click();
-  await expect(issue(page).locator(".what-it-is")).toHaveText("Work Builder handed to Sam.");
-  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
 
   // A requirement says it in Details, whether its wording waits or all of its work.
   await openProject(page, "Orbit Simulator");
@@ -373,7 +385,7 @@ for (const size of [
       .getByRole("button", { name: /Pack the first ten/ })
       .click();
     await expect(issue(page)).toContainText("Pack the first ten");
-    await expect(issue(page)).toContainText("This has to wait until");
+    await expect(is(issue(page))).toContainText("This starts when");
     await page.keyboard.press("Escape");
     await expect(issue(page)).toHaveCount(0);
     await expect(bar(page).getByRole("button", { name: /Pack the first ten/ })).toBeFocused();
@@ -407,10 +419,8 @@ for (const size of [
     await expect(list).toBeHidden();
     await expect(issue(page)).toContainText("Print a sky");
     // The other way round, the issue names them as well.
-    await issue(page)
-      .getByRole("button", { name: /Save a sky/ })
-      .first()
-      .click();
+    await is(issue(page)).getByRole("button").click();
+    await expect(issue(page)).toContainText("Save a sky");
     const after = await fold(page, "Issues waiting for this");
     await expect(after.getByRole("button")).toHaveCount(3);
     await shot(page, `after-${size.width}`);
@@ -454,7 +464,7 @@ for (const size of [
     await approve.click({ force: true });
     await expect(asks.getByRole("button", { name: "Answer it" })).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(title(page)).toHaveText("Should the paper be black?");
+    await expect(pane(page)).toContainText("Should the paper be black?");
     await expect(bar(page)).toContainText("You haven't picked anything yet.");
     await expect(bar(page).getByRole("button", { name: "Answer", exact: true })).toBeDisabled();
     const high = async () => (await bar(page).boundingBox())?.height;
@@ -536,9 +546,10 @@ test("what stops an agent comes first, and what is only worth a look is folded a
   await expect(row(page, "A second filter")).toBeHidden();
   await ideas.locator("summary").click();
   await openRow(page, "A second filter");
-  await expect(pane(page)).toContainText(
-    "This is waiting for your coordinator. You can also decide yourself.",
+  await expect(is(pane(page))).toHaveText(
+    "Builder had this idea, your coordinator sorts it first, and you have nothing to do.",
   );
+  await expect(strip(pane(page))).toContainText("You can also decide yourself.");
   await expect(waits(page)).toHaveText(count ?? "");
   await shot(page, "unsorted");
 });
@@ -556,7 +567,7 @@ test("the owner filters by kind and project, and sees what that leaves out (W22)
   await expect(waits(page)).toHaveText("3 of 15 waiting for you");
   await expect(view(page)).toContainText("12 more of another kind");
   // What was open isn't among them, so the first of these is.
-  await expect(title(page)).toHaveText("Which filter should the synth start with?");
+  await expect(title(page)).toHaveText("Choose the filter");
   await topBar(page).getByRole("button", { name: "All projects" }).click();
   const list = topBar(page).getByRole("group", { name: "Projects to show" });
   await list.getByRole("checkbox", { name: "Macro Pad" }).check();
@@ -592,7 +603,7 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await expect(row(page, "Which filter")).toHaveCount(0);
   await expect(waits(page)).toHaveText("14 waiting for you");
   await answers(page).getByRole("button", { name: "Undo" }).click();
-  await expect(title(page)).toHaveText("Which filter should the synth start with?");
+  await expect(title(page)).toHaveText("Choose the filter");
   await expect(pane(page).getByRole("radio", { name: /Low-pass/ })).toBeChecked();
   await expect(waits(page)).toHaveText("15 waiting for you");
   expect(hub.synth.sent).toEqual([]);
@@ -673,7 +684,7 @@ test("an agent's write changes nothing the owner reads or types (W22)", async ({
   hub.changed();
   await expect(row(page, "Which shelf first?")).toBeVisible(soon);
   expect(await title(page).boundingBox()).toEqual(place);
-  await expect(title(page)).toHaveText("Which filter should the synth start with?");
+  await expect(title(page)).toHaveText("Choose the filter");
   await expect(why).toBeFocused();
   await expect(why).toHaveValue("It covers more");
   // Elsewhere and back, it is all still there.
@@ -687,7 +698,7 @@ test("an agent's write changes nothing the owner reads or types (W22)", async ({
   hub.synth.act({ ...elsewhere, note: "Not needed" } as never, 1);
   hub.changed();
   await expect(row(page, "Which filter")).toHaveCount(0, soon);
-  await expect(title(page)).toHaveText("Which filter should the synth start with?");
+  await expect(title(page)).toHaveText("Choose the filter");
   await expect(pane(page)).toContainText("It covers more");
   await expect(pane(page)).toContainText("This question isn't open any more.");
   await press(page, "Next");
@@ -702,9 +713,9 @@ test("the owner can ask something first, and the question stays with the row (W2
   await press(page, "Ask something first");
   await expect(pane(page).getByLabel(/What do you want to ask/)).toBeFocused();
   await page.keyboard.type("Can both fit later?");
-  await press(page, "Send");
+  await strip(page).getByRole("button", { name: "Send", exact: true }).click();
   await expect(row(page, "Which filter")).toContainText("You asked something just now");
-  await expect(title(page)).toHaveText("Which filter should the synth start with?");
+  await expect(title(page)).toHaveText("Choose the filter");
   // It can still be answered.
   await pane(page)
     .getByRole("radio", { name: /Low-pass/ })
@@ -742,7 +753,7 @@ test("the keys move, reach the answer and the no, and never answer (W22)", async
   await expect(title(page)).toHaveText("Sweep agent");
   await expect(row(page, "Sweep agent")).toBeFocused();
   await page.keyboard.press("k");
-  await expect(title(page)).toHaveText("Which filter should the synth start with?");
+  await expect(title(page)).toHaveText("Choose the filter");
   await row(page, "Moon drifts").or(row(page, "4 bugs")).first().click();
   await row(page, "Labels overlap").focus();
   await page.keyboard.press("x");
@@ -825,16 +836,15 @@ test("on a narrow page the list and what is open take turns, and nothing is too 
   await press(page, "Answer");
   await expect(title(page)).toHaveText("Sweep agent");
   await answers(page).getByRole("button", { name: "Undo" }).click();
-  await expect(title(page)).toHaveText("Which filter should the synth start with?");
+  await expect(title(page)).toHaveText("Choose the filter");
   // The focus comes a moment after the words, and Escape is heard only where that is.
   await expect(title(page)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(row(page, "Which filter")).toBeFocused();
   // An issue covers the Inbox here, so the keys leave that alone after an answer in it.
   await openRow(page, "Speed control");
-  await pane(page).locator(".ip-key").click();
-  const checks = await fold(page, "Questions and checks");
-  await checks.getByRole("button", { name: "Approve and close", exact: true }).click();
+  await find(page, "os-5");
+  await issue(page).getByRole("button", { name: "Approve and close", exact: true }).click();
   await expect(answers(page).getByRole("button", { name: "Undo" })).toBeFocused();
   const behind = () => page.locator(".inbox-detail h2").first().textContent();
   const was = await behind();
@@ -848,7 +858,7 @@ test("the last answer leaves it empty, and what comes then takes no focus (W22)"
   page,
 }) => {
   const hub = await open(page, { every: false, questions: 1 });
-  await expect(title(page)).toHaveText("Should part 1 be metal?");
+  await expect(title(page)).toHaveText("Question work 1");
   await pane(page).getByRole("radio", { name: "Yes" }).check();
   await press(page, "Answer");
   await expect(empty(page).getByRole("heading")).toHaveText("You've answered everything");
@@ -862,7 +872,7 @@ test("the last answer leaves it empty, and what comes then takes no focus (W22)"
   hub.synth.claim(next, 1);
   hub.synth.ask(next, "What next?", 2, true);
   hub.changed();
-  await expect(title(page)).toHaveText("What next?", soon);
+  await expect(title(page)).toHaveText("Second", soon);
   expect(await on()).toBe(had);
   // The empty page leads to what agents do.
   await pane(page).getByRole("radio", { name: "No" }).check();
@@ -892,8 +902,7 @@ test("a reply that doesn't answer a question leaves it in the list (W22)", async
 test("the pane and the issue's panel show the same words for one check (W21)", async ({ page }) => {
   await open(page);
   await openRow(page, "Speed control");
-  await pane(page).locator(".ip-key").click();
-  await fold(page, "Questions and checks");
+  await find(page, "os-5");
   const [here, there] = [pane(page), issue(page)].map((one) => one.getByLabel("What went wrong"));
   // The form opens in both, and the focus stays where they pressed.
   const no = issue(page).getByRole("button", { name: "Send back to fix…" });
@@ -970,7 +979,7 @@ test("the keys go on to the next one from Undo, and typing keeps the focus (W22)
   await row(page, "Plan:").focus();
   await page.keyboard.press("a");
   await page.keyboard.press("Enter");
-  await expect(title(page)).toHaveText("Which filter should the synth start with?");
+  await expect(title(page)).toHaveText("Choose the filter");
   const undo = answers(page).getByRole("button", { name: "Undo" });
   await expect(undo).toBeFocused();
   await page.keyboard.press("a");
@@ -985,7 +994,7 @@ test("the keys go on to the next one from Undo, and typing keeps the focus (W22)
   // A link from a chat comes while they type. It opens once they pause.
   await openRow(page, "Which filter");
   await pane(page).getByRole("radio", { name: "Something else" }).check();
-  await pane(page).getByRole("textbox").focus();
+  await pane(page).getByLabel("Your answer").focus();
   await page.keyboard.type("Not now, bec");
   await page.evaluate(
     (name) => window.dispatchEvent(new CustomEvent(name, { detail: "PS-3" })),
@@ -996,7 +1005,7 @@ test("the keys go on to the next one from Undo, and typing keeps the focus (W22)
   await expect(issue(page)).toHaveCount(0);
   await expect(issue(page)).toBeVisible(soon);
   await expect(page.locator(".link-line")).toHaveCount(0);
-  await expect(pane(page).getByRole("textbox")).toHaveValue("Not now, because of the case");
+  await expect(pane(page).getByLabel("Your answer")).toHaveValue("Not now, because of the case");
 });
 
 test("what couldn't be saved says which one it was once the owner has gone on (W22)", async ({
@@ -1046,20 +1055,22 @@ test("the open row stays in sight, and a hand-off keeps what was typed (W21, W22
   await openRow(page, "Should 51 be");
   await goTo(page, "Issues");
   await goTo(page, "Inbox");
-  await expect(title(page)).toHaveText("Should 51 be metal?");
+  await expect(title(page)).toHaveText("Work 51");
   await expect(current).toBeInViewport({ ratio: 1 });
 
-  await pane(page).locator(".ip-key").click();
-  const claim = await fold(page, "Who's working on this");
+  await details(pane(page));
+  const claim = pane(page).locator("details.fold", { hasText: "Who's working on this" });
   await claim.getByRole("button", { name: "Give to somebody else", exact: true }).click();
   await claim.getByLabel("What they need to know").fill("The red wire is loose.");
   await claim.getByLabel("Name").fill("Sam");
-  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
-  await pane(page).locator(".ip-key").click();
+  await openRow(page, "Should 52 be");
+  await openRow(page, "Should 51 be");
+  await details(pane(page));
+  await expect(claim.getByLabel("What they need to know")).toHaveValue("The red wire is loose.");
+  await expect(claim.getByLabel("Name")).toHaveValue("Sam");
+  // What is typed there is the same in the panel.
+  await find(page, (await pane(page).locator(".key").innerText()).toLowerCase());
   await fold(page, "Who's working on this");
-  await expect(issue(page).getByLabel("What they need to know")).toHaveValue(
-    "The red wire is loose.",
-  );
   await expect(issue(page).getByLabel("Name")).toHaveValue("Sam");
   await issue(page).getByRole("button", { name: "Cancel" }).click();
   await issue(page).getByRole("button", { name: "Give to somebody else", exact: true }).click();

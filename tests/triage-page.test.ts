@@ -1554,31 +1554,25 @@ test("lists and activity say triage in words, never as Hub stores it", () => {
   const name = (one: string) => nameOf(d.p, one);
   const away = () => awayWords(d.item(id));
   const last = () => said(d.p, name);
-  expect(away()).toBe("Not sorted yet");
+  expect(away()).toBe("New");
   expect(awayWords(d.item(power))).toBeUndefined();
   const p = name(power);
   const does = (call: TriageCall, agent = "Scout") => {
     d.decide(id, call, -5, agent);
     return [last(), away()];
   };
-  expect(does({ outcome: "drop", note: "Lamp" })).toEqual([
-    "Scout suggests not doing this",
-    "Not sorted yet",
-  ]);
+  expect(does({ outcome: "drop", note: "Lamp" })).toEqual(["Scout suggests not doing this", "New"]);
   expect(does({ leave: true, outcome: "drop", note: "Lamp" })).toEqual([
     "Scout left this to you and suggests not doing it",
-    "Not sorted yet",
+    "New",
   ]);
   expect(does({ outcome: "merge", into: power }, "")).toEqual([
     `You merged this into ${p}`,
     "Merged",
   ]);
-  expect(does({ outcome: "back" }, "")).toEqual([
-    "You put this back with the new ones",
-    "Not sorted yet",
-  ]);
+  expect(does({ outcome: "back" }, "")).toEqual(["You put this back with the new ones", "New"]);
   expect(does({ outcome: "park" }, "")).toEqual(["You kept this for later", "Kept for later"]);
-  expect(does({ outcome: "back" }, "")[1]).toBe("Not sorted yet");
+  expect(does({ outcome: "back" }, "")[1]).toBe("New");
   expect(does({ outcome: "drop" }, "")).toEqual(["You marked this as won't do", "Won't do"]);
 });
 

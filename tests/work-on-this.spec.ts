@@ -2,7 +2,16 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import { desk, hears, open, openPicture, sideways } from "./fixtures/idea-page";
 import { openRow, pane } from "./fixtures/inbox";
-import { chooseMore, goTo, ideaIn, issue, ready, view } from "./fixtures/nav";
+import {
+  chooseMore,
+  find,
+  goTo,
+  ideaIn,
+  issue,
+  ready,
+  says as standing,
+  view,
+} from "./fixtures/nav";
 
 /* The one step for a new bug or an idea (B153, ADR 0077), in the Inbox and in the panel. A stubbed
    desktop answers by the store's rules. Everything in it is made up. */
@@ -13,11 +22,6 @@ const step = (scope: Locator) => scope.getByRole("region", { name: "Work on this
 const says = (scope: Locator) => step(scope).getByRole("status");
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/step-${name}.png` });
-async function find(page: Page, key: string) {
-  await page.keyboard.press("Control+k");
-  await page.getByRole("dialog").getByRole("combobox").fill(key);
-  await page.keyboard.press("Enter");
-}
 /** A project with some work, three epics and an idea a coordinator left to the owner. */
 async function start() {
   const d = await desk();
@@ -69,12 +73,13 @@ for (const width of [1280, 390])
     await open(page, d, { width, height: 844 });
     await goTo(page, "Inbox");
     await openRow(page, "A second voice");
-    const read = async (scope: Locator) => {
+    const read = async (scope: Locator, starts: { priority: string; epic: string }) => {
       const priority = step(scope).getByLabel("Priority");
       const epic = step(scope).getByLabel(/^Epic/);
-      // It starts at the project's own priority, and at the epic that was suggested.
-      await expect(priority).toHaveValue("Normal");
-      await expect(epic).toHaveValue(sound);
+      await expect(priority).toHaveValue(starts.priority);
+      await expect(epic).toHaveValue(starts.epic);
+      await priority.selectOption("Normal");
+      await epic.selectOption(sound);
       await expect(says(scope)).toHaveText(
         "It'll be 2nd in the backlog. Agents can start on it then.",
       );
@@ -94,7 +99,8 @@ for (const width of [1280, 390])
       await expect(says(scope)).toHaveText(/^It'll be 2nd in the backlog\./);
       expect(await sideways(page)).toBe(0);
     };
-    await read(pane(page));
+    // It starts at the project's own priority, and at the epic that was suggested.
+    await read(pane(page), { priority: "Normal", epic: sound });
     await shot(page, `inbox-${width}`);
     // The menu stays in the window, over whatever is around it.
     await button(pane(page), "More to do with this").click();
@@ -108,20 +114,22 @@ for (const width of [1280, 390])
     // On a phone the ideas are one line above the epics.
     if (width < 900) await button(view(page), /^Show the ideas/).click();
     await button(view(page), "A second voice").click();
-    await expect(ideaIn(page)).toContainText(
-      "Builder's idea, 9 days ago. Coordinator left it to you.",
+    await expect(standing(ideaIn(page))).toHaveText(
+      "Builder had this idea, and you decide whether agents build it.",
     );
-    await read(ideaIn(page));
+    await expect(ideaIn(page)).toContainText("Coordinator left this to you");
+    // What they chose in the Inbox is there as well.
+    await read(ideaIn(page), { priority: "High", epic: "" });
     await shot(page, `panel-${width}`);
     await button(ideaIn(page), "Add to backlog").click();
     await expect(bar(page)).toContainText("You added SY-5 to the backlog.");
     expect(d.sent.filter(({ type }) => type === "triage")).toHaveLength(1);
     expect(d.item(voice)).toMatchObject({ priority: "High", parent: null, suggestion: "accepted" });
     // The panel shows the issue it is now, and Undo gives the idea back.
-    await expect(ideaIn(page)).toHaveCount(0);
+    await expect(ideaIn(page).getByRole("region", { name: "Work on this?" })).toHaveCount(0);
     await expect(issue(page).getByRole("heading", { name: "A second voice" })).toBeFocused();
     await button(bar(page), "Undo").last().click();
-    await expect(ideaIn(page)).toContainText("Coordinator left it to you.");
+    await expect(ideaIn(page)).toContainText("Coordinator left this to you");
     expect(d.item(voice).suggestion).toBe("open");
   });
 
@@ -145,9 +153,9 @@ test("a yes with an epic under Later says that it goes there, in the Inbox as in
   await openPicture(page);
   await button(view(page), "A second voice").click();
   await into(ideaIn(page));
-  await expect(bar(page)).toContainText("You added SY-5 to “Print the case”.");
+  await expect(bar(page)).toContainText("You added SY-5 to SY-2.");
   await button(bar(page), "Undo").last().click();
-  await expect(ideaIn(page)).toContainText("Coordinator left it to you.");
+  await expect(ideaIn(page)).toContainText("Coordinator left this to you");
   await expect(bar(page)).not.toContainText("backlog");
   expect(d.item(voice)).toMatchObject({ suggestion: "open", parent: null });
 });
@@ -160,20 +168,20 @@ test("an epic needs a lane and says that it's empty, and a question comes with i
   await openPicture(page);
   await button(view(page), "A second voice").click();
   const idea = ideaIn(page);
-  const top = (await issue(page).locator("h2").first().boundingBox())?.y;
+  const top = (await standing(idea).boundingBox())?.y;
   await chooseMore(idea, "Make it an epic…");
   await expect(button(idea, "Make it an epic under Now")).toBeFocused();
   await expect(idea).toContainText("Nobody works on it until it has issues.");
   // The menu that was pressed is gone, and nothing above it has moved.
   await expect(issue(page).locator("h2").first()).toBeInViewport({ ratio: 1 });
-  expect((await issue(page).locator("h2").first().boundingBox())?.y).toBe(top);
+  expect((await standing(idea).boundingBox())?.y).toBe(top);
   await shot(page, "epic");
   await page.keyboard.press("Escape");
   await expect(button(idea, "Make it an epic under Now")).toHaveCount(0);
   await expect(button(idea, "More to do with this")).toBeFocused();
   await chooseMore(idea, "Make it an epic…");
   await button(idea, "Make it an epic under Next").click();
-  await expect(bar(page)).toContainText("You made SY-5 an epic under Next.");
+  await expect(bar(page)).toContainText("You made SY-5 an epic.");
   await button(bar(page), "Undo").last().click();
   await expect(idea).toBeVisible();
   expect(d.item(voice)).toMatchObject({ kind: "Issue", suggestion: "open" });
@@ -193,7 +201,7 @@ test("a question about an idea goes to whoever had it, with its number, and it s
   await find(page, "ra-1");
   await chooseMore(ideaIn(page), "Ask something first…");
   // It is written on the idea itself, to the agent that had it (B150).
-  const talk = issue(page).locator('details[data-fold="Messages"]');
+  const talk = issue(page).locator(".sheet-talk");
   const form = talk.getByRole("form", { name: "Write about this issue" });
   await expect(form.getByRole("textbox")).toBeFocused();
   await expect(form.getByRole("checkbox", { name: "I need an answer" })).toBeChecked();

@@ -3,12 +3,12 @@ import { openHub } from "./fixtures/hub-page";
 import { openRow, pane } from "./fixtures/inbox";
 import {
   entry,
-  fold,
   goTo,
   issue,
   issueRow,
   issuesView,
   needYou,
+  says,
   status,
   view,
 } from "./fixtures/nav";
@@ -19,8 +19,8 @@ const soon = { timeout: 15_000 };
 type Hub = Awaited<ReturnType<typeof openHub>>;
 const grants = [{ name: "Builder" }, { name: "Nav" }];
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
-const thread = (page: Page, says: string) =>
-  issue(page).locator('details[data-fold="Messages"] .here-list > li').filter({ hasText: says });
+const thread = (page: Page, words: string) =>
+  issue(page).locator(".sheet-talk .here-list > li").filter({ hasText: words });
 const revision = (hub: Hub) => hub.list().projects[0]?.revision;
 const act = (hub: Hub, name: string, operation: string, id: string, more: object = {}) =>
   hub.agent(name, operation, { id, expectedRevision: revision(hub), ...more });
@@ -35,6 +35,7 @@ const stageOf = (hub: Hub, id: string) => hub.item(id)?.stage;
 const kinds = {
   "in the messages": {
     ask: (hub: Hub, _id: string, key: string, says: string) => writes(hub, key, says),
+    asked: "Nav asked you something here",
     opened: async (page: Page, says: string) => {
       const answer = thread(page, says).getByRole("form", { name: "Your answer" });
       await expect(answer.getByRole("textbox")).toBeFocused(soon);
@@ -46,14 +47,15 @@ const kinds = {
         ...{ question: says, why: "Both fit", default: "Brass", recommend: 0 },
         options: [{ title: "Brass" }, { title: "Steel" }],
       }),
+    asked: "Nav asked you a question, and you have to answer it.",
     opened: async (page: Page, says: string) => {
-      await expect(view(page).getByRole("heading", { name: "Inbox", level: 1 })).toBeVisible(soon);
+      await expect(view(page)).toHaveAccessibleName("Inbox", soon);
       await expect(pane(page)).toContainText(says);
     },
   },
 };
 
-for (const [how, { ask, opened }] of Object.entries(kinds)) {
+for (const [how, { ask, asked, opened }] of Object.entries(kinds)) {
   test(`Done in the panel and on the board opens a question ${how} instead (B150, W26)`, async ({
     page,
   }) => {
@@ -69,7 +71,9 @@ for (const [how, { ask, opened }] of Object.entries(kinds)) {
     await goTo(page, "Issues");
     await issueRow(page, "Rear cover").click();
     await status(page).selectOption({ label: "Done" });
-    await opened(page, "Blue or green?");
+    if (how === "in the messages") await opened(page, "Blue or green?");
+    // The question is on the page already, so the choices take the focus.
+    else await expect(issue(page).getByRole("radio", { name: /^Brass/ })).toBeFocused(soon);
     expect(stageOf(hub, id)).toBe("To do");
 
     await goTo(page, "Issues");
@@ -113,7 +117,7 @@ for (const [how, { ask, opened }] of Object.entries(kinds)) {
     expect([rear, front].map((id) => stageOf(hub, id))).toEqual(["To do", "Done"]);
     await bar(page).getByRole("button", { name: "Open RA-2" }).click();
     await expect(issue(page).getByRole("heading", { name: "Rear cover" })).toBeVisible();
-    await expect(issue(page).locator(".panel-asks")).toContainText("A question from Nav");
+    await expect(says(issue(page))).toContainText(asked);
     await page.keyboard.press("Escape");
 
     // The epic says what comes first, for what is in it and for itself.
@@ -177,7 +181,6 @@ const ways = {
     async press(page: Page) {
       await goTo(page, "Issues");
       await issueRow(page, "Rear cover").click();
-      await fold(page, "Activity");
       await issue(page).getByRole("button", { name: "Approve and close" }).click();
     },
     anyway: "Approve anyway",
@@ -403,7 +406,7 @@ const approves = {
     await view(page).getByRole("button", { name: "Cover", exact: true }).click();
     const about = view(page).locator('[data-part="about"]');
     await about.locator("> summary").click();
-    await about.locator('details[data-fold="Activity"] > summary').click();
+    await about.locator('details[data-fold="History"] > summary').click();
     return about;
   },
 };
@@ -440,16 +443,14 @@ test("what the owner adds to a note while an approval waits is still there after
   const hub = await openHub(page, {
     before: (hub) => {
       hub.grants = grants;
-      id = hub.issue("Rear cover", undefined, { stage: "Review" });
+      id = hub.issue("Cover", undefined, { kind: "Epic", stage: "Review" });
     },
   });
-  await goTo(page, "Issues");
-  await issueRow(page, "Rear cover").click();
-  await fold(page, "Activity");
-  const box = issue(page).getByRole("textbox", { name: /^Note/ });
+  const about = await approves["the page of an epic"](page);
+  const box = about.getByRole("textbox", { name: /^Note/ });
   await box.fill("Fine");
   Object.assign(hub, { waiting: never });
-  await issue(page).getByRole("button", { name: "Approve and close" }).click();
+  await about.getByRole("button", { name: "Approve and close" }).click();
   await expect(bar(page)).toContainText("Hub can't read the messages", soon);
   await box.fill("Fine, but file the edge down next time");
   await bar(page).getByRole("button", { name: "Approve anyway" }).click();

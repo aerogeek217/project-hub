@@ -127,7 +127,7 @@ test("tasks and bugs that aren't done show first, the last changed on top (W21, 
     asked: undefined,
   });
   // One nobody has sorted yet has no status to go by.
-  expect(rows[0]?.away).toBe("Not sorted yet");
+  expect(rows[0]?.away).toBe("New");
 });
 
 test("type, status, who and words each narrow it down (B133)", () => {

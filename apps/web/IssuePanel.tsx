@@ -1,4 +1,4 @@
-import { ArrowLeft, Bug, Lightbulb, X } from "lucide-react";
+import { ArrowLeft, Lightbulb, X } from "lucide-react";
 import {
   type ReactNode,
   useContext,
@@ -11,37 +11,31 @@ import {
 import type { Project } from "../../packages/contracts";
 import { fieldsOf } from "../../packages/core/control";
 import { hasPage } from "../../packages/core/epicPage";
-import { isBug, typeName } from "../../packages/core/issuePanel";
-import { itemKeys } from "../../packages/core/keys";
 import type { NeedRow } from "../../packages/core/now";
 import type { IdeaAt } from "../../packages/core/oldIdeas";
-import type { Wrote } from "../../packages/core/onNewest";
-import { drawnAsIdea } from "../../packages/core/picture";
-import { agentMark } from "../../packages/core/project";
-import { toldOf } from "../../packages/core/undoDesk";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
-import { AsksLine, useAsks } from "./Asks";
-import { lastPressed, staysIn } from "./answerFocus";
-import { forget } from "./DiscussionForm";
+import { AsksLine, useAsks, writtenOn } from "./Asks";
+import { lastPressed, titleIn } from "./answerFocus";
+import { forget, useKept } from "./DiscussionForm";
 import { Divider } from "./Divider";
 import { FoldsOf } from "./Fold";
 import { type CameBy, whoseId } from "./IdeaView";
+import { IssueSheet, KindMark, keyOf } from "./IssueSheet";
 import { IssueView } from "./IssueView";
 import { type KeyPlace, Keys } from "./KeyText";
+import { RowOpen, useOpenRow } from "./RowOpen";
 import { Changes } from "./SessionBoard";
-import { Config, Mark } from "./Settings";
+import { Config } from "./Settings";
 import { type Beside, epicPage, type Navigation, type Page, type Shown } from "./Shell";
 import { ProjectDot } from "./TopBar";
-import { useHeldBack } from "./useHeldBack";
+import { useIssueSend } from "./useIssueSend";
 import { useKeepsPlace } from "./useKeepsPlace";
 import { useNow } from "./useNow";
-import { lineOf } from "./useSaving";
 import type { OpenTopic, Topics } from "./useTopics";
-import { useWrite } from "./useWrite";
 import { WhatItIs } from "./WhatNext";
 import { useNews, WhileWriting } from "./WhileWriting";
-import { type Clash, type Send, WorkForm } from "./WorkForm";
+import { type Clash, WorkForm } from "./WorkForm";
 
 /** The line above the title of the issue, which that is described by. */
 const panelId = "what-waits";
@@ -65,14 +59,17 @@ export function Main({
     query.addEventListener("change", heard);
     return () => query.removeEventListener("change", heard);
   }, []);
+  const [wide] = useKept(widePanel, false);
   return (
     <Keys.Provider value={keys}>
-      <main className="wrap paged" inert={covered && small}>
+      <main className="wrap paged" inert={covered && (small || wide)}>
         {children}
       </main>
     </Keys.Provider>
   );
 }
+/** Whether the panel takes the whole width, until it closes (B181). */
+const widePanel = "wide:panel";
 /** The pages that give the panel room beside their list. The epics need all of their own. */
 const hasRoom = (page: Page) => page.kind === "issues" || page.kind === "epic";
 
@@ -149,7 +146,13 @@ export function IssuePanel({
   const work = !!shown?.work;
   /** Its messages show what of them led here, and take the focus (B150). */
   const talk = !!shown?.talk && !left;
-  const answered = useKeepsPlace(panel, turn);
+  const shownItem = project && shown?.item ? workspace(project).items.get(shown.item) : undefined;
+  /** An issue has a sheet of its own (B181), which scrolls by itself. An epic has a page. */
+  const sheet = !!shownItem && !hasPage(shownItem) && !shown?.editing;
+  const [wide, setWide] = useKept(widePanel, false);
+  /** What led on from here, where it isn't drawn yet. */
+  const late = useRef<string>(undefined);
+  const answered = useKeepsPlace(panel, sheet ? undefined : turn);
   const { turn: answer } = useAnswerDesk();
   useLayoutEffect(() => {
     if (answer && lastPressed() === "panel") answered();
@@ -159,10 +162,10 @@ export function IssuePanel({
     if (turn === undefined || talk) return;
     panel.current?.scrollTo(0, 0);
     const part =
-      fold && panel.current?.querySelector<HTMLDetailsElement>(`[data-fold="${CSS.escape(fold)}"]`);
+      fold && panel.current?.querySelector<HTMLElement>(`[data-fold="${CSS.escape(fold)}"]`);
     if (part) {
-      part.open = true;
-      part.querySelector("summary")?.focus();
+      if (part instanceof HTMLDetailsElement) part.open = true;
+      part.querySelector<HTMLElement>("summary, h3")?.focus();
       return;
     }
     const step = work && panel.current?.querySelector<HTMLElement>(".work-on h3");
@@ -174,16 +177,25 @@ export function IssuePanel({
     const link =
       left && panel.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(left)}"]`);
     if (link) link.focus();
+    late.current = left && !link ? left : undefined;
     if (!link || document.activeElement !== link)
       (
         panel.current?.querySelector<HTMLElement>(".work-form [name=title]") ??
-        panel.current?.querySelector<HTMLElement>("h2")
+        titleIn(panel.current)
       )?.focus({ preventScroll: true });
   }, [turn, left, fold, work, talk]);
+  /** The answer to it is there a moment after the rest, and what led on can be in that (B181). */
+  function drawn() {
+    const to = latest.current.lateIn() ?? late.current;
+    late.current = undefined;
+    const link = to && panel.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(to)}"]`);
+    if (link && panel.current?.contains(document.activeElement)) link.focus();
+  }
   const open = turn !== undefined;
   /** What was open in it is closed again the next time. */
   function close() {
     forget("fold:issue");
+    forget(widePanel);
     latest.current.hide();
   }
   // On the body: after a menu, a form or a field in it has heard the key, and before the page does.
@@ -219,11 +231,13 @@ export function IssuePanel({
   );
   return (
     <>
-      <Divider side="panel" label="Width of the panel" />
+      {!wide && <Divider side="panel" label="Width of the panel" />}
       <aside
         className="issue-panel"
         aria-label={shown.idea ? "Idea" : shown.item ? "Issue" : "New issue"}
-        data-beside={(hasRoom(nav.page) && !over) || undefined}
+        data-beside={(hasRoom(nav.page) && !over && !wide) || undefined}
+        data-sheet={sheet || undefined}
+        data-wide={wide || undefined}
         data-about={`${shown.project}:${shown.item}`}
         ref={panel}
       >
@@ -239,6 +253,9 @@ export function IssuePanel({
                 back={back}
                 close={close}
                 done={done}
+                wide={wide}
+                setWide={setWide}
+                drawn={drawn}
               />
             ) : (
               <Loose key={shown.idea} nav={nav} back={back} close={close}>
@@ -315,6 +332,9 @@ function Content({
   topics,
   close,
   done,
+  wide,
+  setWide,
+  drawn,
 }: Omit<Props, "projects" | "keys" | "changes" | "over" | "covers" | "idea" | "nextIdea"> & {
   project: Project | undefined;
   shown: Shown;
@@ -323,33 +343,46 @@ function Content({
   close: () => void;
   /** An idea was answered. */
   done: () => void;
+  wide: boolean;
+  setWide: (wide: boolean) => void;
+  drawn: () => void;
 }) {
-  const prefs = useContext(Config);
+  const _prefs = useContext(Config);
   const now = useNow();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [refused, setRefused] = useState<Parameters<typeof WorkForm>[0]["refused"]>();
   const body = useRef<HTMLFieldSetElement>(null);
-  const had = useRef<Element | null>(null);
   const [, look] = useReducer((n: number) => n + 1, 0);
   // It is always as it is now. What they write about it stays as they typed it (B141).
   const news = useNews(project, shown.item, !!shown.editing || writesInPanel());
-  const write = useWrite(project ? [project] : [], put);
-  const heldBack = useHeldBack();
-  const answers = useAnswerDesk();
   const item =
     project && shown.item !== undefined ? workspace(project).items.get(shown.item) : undefined;
-  const { entry, is, asks } = useAsks({ project, item, needs, openNeed, now });
-  // A field that saves is off for a moment, and a button can be gone after it: the focus stays here.
-  useEffect(() => {
-    const from = had.current;
-    if (busy || !from) return;
-    had.current = null;
-    const at = document.activeElement;
-    if (at && at !== document.body && at !== from) return;
-    if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
-    return staysIn(body.current?.closest("aside"));
-  }, [busy]);
+  const { entry, is, asks, rows } = useAsks({ project, item, needs, openNeed, now });
+  const open = useOpenRow(project, item, rows);
+  const answers = useAnswerDesk();
+  const { busy, error, send } = useIssueSend({
+    ...{ project, item: item?.id, put, within: body },
+    refuse: (action, sent) => {
+      const fields = action.type === "edit" && workspace(sent.project).items.get(action.id);
+      // The form asks about these itself, beside what is typed.
+      const clash =
+        shown.editing && sent.clash && fields
+          ? ({ names: sent.clash, now: fieldsOf(fields) } as Clash)
+          : undefined;
+      setRefused({ reason: sent.reason, ...(clash ? { clash } : {}) });
+      return !!clash;
+    },
+    saved: (action, sent) => {
+      news.close();
+      const made = action.type === "create" ? sent.requestId : shown.editing && shown.item;
+      if (made && hasPage(workspace(sent.project).items.get(made))) toPage(sent.project.id, made);
+      else if (made) nav.turn({ project: sent.project.id, item: made }, shown);
+    },
+  });
+  /** An epic has a page (B152), which is under the form for it where that was opened from there. */
+  function toPage(of: string, id: string) {
+    if (nav.page.kind === "epic" && nav.page.id === id) close();
+    else nav.goOn(epicPage(of, id, nav.page), shown);
+  }
   if (!project || (shown.item !== undefined && !item))
     return (
       <>
@@ -363,84 +396,97 @@ function Content({
     );
   const p = project;
   const at = { project: p.id, ...(item ? { item: item.id } : {}) };
-  const send: Send = async (action, opened) => {
-    const once = (anyway: boolean) => sendOnce(action, opened, anyway);
-    const sent = await once(false);
-    return !sent.ok && sent.held ? heldBack(p, action, sent.held, once) : sent.ok;
-  };
-  async function sendOnce(
-    action: Parameters<Send>[0],
-    opened: Parameters<Send>[1],
-    anyway: boolean,
-  ): Promise<Wrote> {
-    had.current = document.activeElement;
-    setBusy(true);
-    const sent = await write(p, action, opened, anyway);
-    setBusy(false);
-    if (!sent.ok && sent.held) {
-      setError("");
-      return sent;
-    }
-    if (!sent.ok) {
-      const fields = action.type === "edit" && workspace(sent.project).items.get(action.id);
-      // The form asks about these itself, beside what is typed.
-      const clash =
-        shown.editing && sent.clash && fields
-          ? ({ names: sent.clash, now: fieldsOf(fields) } as Clash)
-          : undefined;
-      setRefused({ reason: sent.reason, ...(clash ? { clash } : {}) });
-      setError(clash ? "" : sent.text);
-      return sent;
-    }
-    setError("");
-    news.close();
-    // Some of what the panel writes is an answer, and that says so in the bar, with Undo (B166).
-    const told = toldOf(sent.project, sent.requestId);
-    if (told && item) answers.say({ ...lineOf(sent.project, item.id), ...told });
-    const made = action.type === "create" ? sent.requestId : shown.editing && shown.item;
-    if (made && hasPage(workspace(sent.project).items.get(made))) toPage(made);
-    else if (made) nav.turn({ project: p.id, item: made }, shown);
-    return sent;
-  }
-  /** An epic has a page (B152), which is under the form for it where that was opened from there. */
-  function toPage(id: string) {
-    if (nav.page.kind === "epic" && nav.page.id === id) close();
-    else nav.goOn(epicPage(p.id, id, nav.page), shown);
-  }
   const epic = hasPage(item);
   const { items } = workspace(p);
   const form = !item || shown.editing;
-  const mark = item && agentMark(p, item);
-  const idea = !!item && drawnAsIdea(item);
+  const projectLink = (
+    <button
+      type="button"
+      className="text-link"
+      data-nav={`panel-project:${p.id}`}
+      aria-label={`Open ${p.title}`}
+      onClick={() => openProject(p)}
+    >
+      <ProjectDot id={p.id} /> <bdi>{p.title}</bdi>
+    </button>
+  );
+  const mark = item && (
+    <>
+      <KindMark project={p} item={item} />
+      <b className="key">{keyOf(p, item.id)}</b>
+    </>
+  );
+  if (item && !form && !epic) {
+    const { row, stop, ended, pick } = open;
+    const work = shown.work && { epic: shown.work.epic, left: shown.work.rest?.length, done };
+    const to = (topic: string, message?: string) => openTopic(p.id, topic, message);
+    return (
+      <IssueSheet
+        project={p}
+        item={item}
+        now={now}
+        send={send}
+        select={(id) => openItem(p, id)}
+        row={row}
+        stop={stop}
+        ended={ended}
+        also={open.rows.filter((one) => one.id !== row?.id)}
+        openRow={({ id }) => pick(id)}
+        head={
+          <>
+            {back}
+            <StepBack nav={nav} />
+            <p>
+              {mark} {projectLink}
+            </p>
+          </>
+        }
+        tail={<CloseButton close={close} />}
+        whatId={panelId}
+        where="panel"
+        wide={wide}
+        setWide={setWide}
+        drawn={drawn}
+        busy={busy}
+        error={error}
+        asks={asks}
+        answer={
+          row?.opens.pane === "discuss"
+            ? writtenOn(answers, p.id, item.id, row.opens.waiting)
+            : undefined
+        }
+        work={work}
+        topics={topics}
+        openTopic={to}
+        talk={shown.talk && !shown.left ? { ...shown.talk, turn: shown.turn } : undefined}
+        fold={shown.fold}
+        back={!!shown.left}
+        turn={shown.turn}
+        edit={() => nav.turn({ ...at, editing: true }, shown)}
+        openDetails={() => openDetails(p)}
+        within={body}
+        onInput={news.missed.length ? look : undefined}
+        news={<WhileWriting project={p} news={news} asks={undefined} />}
+      >
+        {row && row.opens.pane !== "discuss" ? (
+          <RowOpen
+            key={row.id}
+            {...{ project: p, item, row, ended, now, send, busy, put, work }}
+            openTopic={to}
+            within={body}
+          />
+        ) : undefined}
+      </IssueSheet>
+    );
+  }
   return (
     <>
       <header className="panel-head" data-frame>
         {back}
         <StepBack nav={nav} />
         <p>
-          {item && (
-            <>
-              {idea ? (
-                <IdeaMark />
-              ) : isBug(item) && !mark ? (
-                <span className="bug-mark">
-                  <Bug size={16} aria-hidden="true" /> {typeName(item, prefs.kinds)}
-                </span>
-              ) : (
-                <span>{mark ?? <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} />}</span>
-              )}
-              <b className="key">{itemKeys(p).get(item.id) ?? item.id.slice(0, 8)}</b>
-            </>
-          )}
-          <button
-            type="button"
-            className="text-link"
-            data-nav={`panel-project:${p.id}`}
-            aria-label={`Open ${p.title}`}
-            onClick={() => openProject(p)}
-          >
-            <ProjectDot id={p.id} /> <bdi>{p.title}</bdi>
-          </button>
+          {mark}
+          {projectLink}
           <button
             type="button"
             className="text-link"
@@ -495,7 +541,7 @@ function Content({
             {asks && <AsksLine asks={asks} item={item.id} id={panelId} />}
             {epic && (
               <p>
-                <button type="button" className="soft" onClick={() => toPage(item.id)}>
+                <button type="button" className="soft" onClick={() => toPage(p.id, item.id)}>
                   Open this epic
                 </button>
               </p>

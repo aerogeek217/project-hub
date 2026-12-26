@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import { openHub } from "./fixtures/hub-page";
-import { goTo, issue, newTask, ready, settingsButton, view } from "./fixtures/nav";
+import { edit, goTo, issue, newTask, ready, settingsButton, view } from "./fixtures/nav";
 
 /* Links from a chat (B128, W24): what the page does with a key, the switch, and what Chromium sends. */
 
@@ -129,7 +129,7 @@ test("a link never takes what the owner is writing (W24)", async ({ page }) => {
   await expect(line(page)).toHaveCount(0);
 
   // In the panel it would take the place of what is typed there.
-  await issue(page).getByRole("button", { name: "Edit", exact: true }).click();
+  await edit(page);
   const title = issue(page).getByLabel("Title", { exact: true });
   await title.fill("Draw the front panel");
   const waits = "RA-1 opens when you've saved or closed what you're writing.";

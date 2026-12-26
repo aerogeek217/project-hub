@@ -1,17 +1,18 @@
 import { useContext, useMemo } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
-import { requestRowId } from "../../packages/core/checks";
+import { requestRowId, spotRowOn } from "../../packages/core/checks";
 import { leftWaiting, ownersNow } from "../../packages/core/coordinatorPage";
-import { inboxRows } from "../../packages/core/inboxPage";
+import { type InboxRow, inboxRows } from "../../packages/core/inboxPage";
+import { rowsOf } from "../../packages/core/issueStands";
 import { heldLine } from "../../packages/core/levelPage";
 import { type NeedKind, type NeedRow, waitingId } from "../../packages/core/now";
 import { startLine } from "../../packages/core/planPage";
 import { quoted } from "../../packages/core/requests";
 import { waitsInTriage } from "../../packages/core/tiers";
-import { waitsFor } from "../../packages/core/topics";
+import { type Waiting, waitsFor } from "../../packages/core/topics";
 import { triageRows } from "../../packages/core/triagePage";
-import { type Told, waitsOn } from "../../packages/core/whatNext";
+import { asksIn, type Told, waitsOn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import type { Asks } from "./IssueView";
@@ -29,6 +30,21 @@ const asksElse = ({ kind }: NeedRow): Told => ({
       : "A session that works on this is waiting for you.",
   names: [],
 });
+const none: InboxRow[] = [];
+/** What was written to the owner on an issue, and the way to it there, with a form to answer (B150). */
+export function writtenOn(
+  answers: ReturnType<typeof useAnswerDesk>,
+  projectId: string,
+  item: string,
+  { discussion: topic, message, event }: Waiting,
+) {
+  const question = asksIn(event);
+  const talk = { topic, message, ...(question ? { reply: true as const } : {}) };
+  return {
+    label: question ? "Answer" : "Read it",
+    go: () => answers.open(projectId, { talk, on: item, label: "Open" }),
+  };
+}
 /** What the way to where the owner answers is called. */
 export const goWords: Partial<Record<NeedKind, string>> = {
   ...{ decide: "Answer", verify: "Check", review: "Check", plan: "Read the plan" },
@@ -75,7 +91,11 @@ export function useAsks({
     waiting.some((one) => waitingId(one) === id && waitsFor(one) === "asks");
   // A check or a question, before something that only names them.
   const need = own.find(({ kind }) => goWords[kind]) ?? own.find(asksIt) ?? own[0];
-  const { is, asked } = useMemo(() => {
+  const {
+    is,
+    asked,
+    all = none,
+  } = useMemo(() => {
     if (!project || !item) return {};
     const projects = [project];
     const review = prefs.review;
@@ -84,15 +104,16 @@ export function useAsks({
     const triage = entry ? [entry] : [];
     const discussions = waiting.filter((one) => one.projectId === project.id && one.item);
     const at = { projects, triage, left, owners, discussions };
-    const rows = inboxRows({ ...at, standard: review, there, now });
+    const open = spotRowOn(project, item.id);
+    const rows = inboxRows({ ...at, standard: review, there, now, open });
     // The one the button leads to, before any other.
     const first = rows.filter(({ id }) => id === need?.id);
     const is = waitsOn([...first, ...rows], item.id, { standard, there });
-    return { is, asked: first.length ? is : undefined };
+    return { is, asked: first.length ? is : undefined, all: rowsOf(rows, item.id) };
   }, [project, item, entry, prefs.review, standard, there, coordinator, now, need?.id, waiting]);
   /** What waits in the messages on it, which they read and answer right there (B150). */
   const written = waiting.find((one) => waitingId(one) === need?.id);
-  const question = !!written && waitsFor(written) === "asks";
+  const talk = project && item && written && writtenOn(answers, project.id, item.id, written);
   const holds = !!project && !!item?.heldFor && need?.id === requestRowId(project, item.heldFor);
   const asks: Asks | undefined = project &&
     item &&
@@ -112,15 +133,10 @@ export function useAsks({
             : need.kind === "decide"
               ? quoted(need.title)
               : written && quoted(written.line),
-      go: written ? (question ? "Answer" : "Read it") : (goWords[need.kind] ?? "Open in the Inbox"),
-      open: () => {
-        if (!written) return openNeed(need);
-        const { discussion: topic, message } = written;
-        const talk = { topic, message, ...(question ? { reply: true as const } : {}) };
-        answers.open(project.id, { talk, on: item.id, label: "Open" });
-      },
+      go: talk ? talk.label : (goWords[need.kind] ?? "Open in the Inbox"),
+      open: talk ? talk.go : () => openNeed(need),
     };
-  return { entry, is, asks };
+  return { entry, is, asks, rows: all };
 }
 
 /** That it waits for the owner, said once: what it is, and the way to where they answer it. */

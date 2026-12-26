@@ -125,8 +125,45 @@ export const issueRow = (page: Page, words: string | RegExp) =>
 
 /** The panel with one issue, or with the form for a new one, beside any page (B127). */
 export const issue = (page: Page) => page.locator(".issue-panel");
-/** What the panel says of an idea or a new bug, with the step that settles it (B153). */
-export const ideaIn = (page: Page) => issue(page).locator(".idea-view");
+/** Opens an issue beside any page, by its key (B181). */
+export async function find(page: Page, key: string) {
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog").getByRole("combobox").fill(key);
+  await page.keyboard.press("Enter");
+  await expect(issue(page)).toBeVisible();
+}
+/** What the panel says of an idea or a new bug, with the step that settles it (B153, B181). */
+export const ideaIn = (page: Page) => issue(page).locator(".sheet, .idea-view").first();
+/** Where the open issue stands and who has to act, with the answers in it (B181). */
+export const strip = (scope: Page | Locator) =>
+  scope.getByRole("region", { name: "Where it stands", exact: true });
+/** In one sentence, where it stands or what is open (B139, B181). */
+export const says = (scope: Page | Locator) => scope.locator(".sheet-says, .what-it-is");
+/** What is rarely needed of an issue. An epic and the forms have no such button (B181). */
+export async function details(scope: Locator) {
+  await expect(scope.locator(".sheet-head, h2").first()).toBeVisible();
+  const button = scope.getByRole("button", { name: /^Details( \d+ new)?$/ });
+  if (await button.isVisible()) await button.click();
+}
+/** Back from that to what there is to read and to answer. */
+export async function work(scope: Locator) {
+  const button = scope.getByRole("button", { name: /^Back to the (check|issue)$/ });
+  if (await button.isVisible()) await button.click();
+}
+/** What names the open issue above everything: its kind, its key and its project. */
+export const head = (page: Page) => issue(page).locator(".panel-head, .sheet-head");
+/** The form for the open issue, from its Details. */
+export async function edit(page: Page) {
+  await details(issue(page));
+  await issue(page).getByRole("button", { name: "Edit", exact: true }).click();
+}
+/** The whole conversation about the open issue, of which the panel shows the last line (B181). */
+export async function allSaid(scope: Locator) {
+  const talk = scope.locator(".sheet-talk");
+  const button = talk.getByRole("button", { name: /^Show (it|all \d+)$/ });
+  if (await button.isVisible()) await button.click();
+  return talk;
+}
 /** Presses something in the menu of that step, in the panel or in the Inbox. */
 export async function chooseMore(scope: Locator, name: string) {
   await scope.getByRole("button", { name: "More to do with this" }).click();
@@ -163,19 +200,30 @@ type FoldName =
   | "Messages"
   | "Who's working on this"
   | "Conversation"
-  | "Activity"
+  | "History"
+  | "About this issue"
   | "Details";
-/** A part of the open issue that starts closed. Opens it. */
+/** A part of the open issue that is behind Details or starts closed. Opens it. */
 export async function fold(page: Page, name: FoldName) {
+  await details(issue(page));
+  if (name === "Messages" && (await issue(page).locator(".sheet").count()))
+    return allSaid(issue(page));
   const summary = page.locator(":scope > summary", { hasText: new RegExp(`^${name}( \\(|$)`) });
   const part = issue(page).locator("details.fold", { has: summary });
   if (!(await part.evaluate((d) => (d as HTMLDetailsElement).open)))
     await part.locator("summary").first().click();
   return part;
 }
-/** Where the owner writes something new about the open issue, in its fold Messages (B150). */
+/** Where the owner writes something new about the open issue (B150). */
 export const writeBox = (page: Page) =>
   issue(page).getByRole("form", { name: "Write about this issue" });
+/** Where the owner reports on the open issue themselves, with a note, which its History keeps folded. */
+export async function report(page: Page) {
+  const own = (await fold(page, "History")).locator("details.sheet-own");
+  if (!(await own.evaluate((d) => (d as HTMLDetailsElement).open)))
+    await own.locator("> summary").click();
+  return own;
+}
 /** The fields of the form for work that stay folded until they are wanted. */
 export async function moreFields(page: Page) {
   const more = issue(page).locator(".work-form details.fold");
@@ -185,6 +233,7 @@ export async function moreFields(page: Page) {
 }
 /** Every part of the open issue, for a test that goes through them. */
 export async function unfold(page: Page) {
+  await details(issue(page));
   await expect(issue(page).locator("details.fold").first()).toBeVisible();
   for (const summary of await issue(page)
     .locator("details.fold:not([open]) > summary")

@@ -3,6 +3,7 @@ import type { WorkInput } from "../../packages/contracts/work";
 import { noteWork } from "../../packages/core/context";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { applyDiscussion } from "../../packages/core/discussions";
+import { fillKinds } from "./issue-kinds";
 import { TriageDesk } from "./triage-desk";
 
 const uuid = () => crypto.randomUUID();
@@ -18,9 +19,10 @@ type Dropped = { id: string; projectId: string; receivedAt: number };
 
 /**
  * Four made-up projects for the Inbox (B126, W22), as a desktop would answer for them. With
- * `every`, one thing of each kind waits. Otherwise so many questions do, and nothing else.
+ * `every`, one thing of each kind waits. Otherwise so many questions do, and nothing else. With `kinds` the
+ * first project has one issue of each kind instead.
  */
-export function inboxHub({ every = true, questions = 0 } = {}) {
+export function inboxHub({ every = true, questions = 0, kinds = false } = {}) {
   const synth = desk("Pocket Synth", "PS");
   const shelf = desk("Modular Shelving", "MS");
   const pad = desk("Macro Pad", "MP");
@@ -176,6 +178,15 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
     },
   };
   const discuss = discussionDesk(store as never);
+  /** An agent writes on an issue, for everybody who is there unless `more` says for whom (B150). */
+  function say(d: TriageDesk, item: string, body: string, name: string, more: object = {}) {
+    const rest = { subject: body.slice(0, 60), body, to: null, audience: "project", item, ...more };
+    const action = { type: "start", kind: "update", ...rest };
+    const cmd = { requestId: uuid(), projectId: d.p.id, discussion: null, action };
+    const grant = name.toLowerCase();
+    store.discuss(cmd, `${grant}/one`, { kind: "Agent", name, grant });
+    changes++;
+  }
   /** Builder starts a discussion with the owner. */
   function talk(d: TriageDesk, subject: string, body: string) {
     const to = { kind: "Owner" };
@@ -184,12 +195,16 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
     store.discuss(cmd, "builder/one", { kind: "Agent", name: "Builder", grant: "builder" });
     changes++;
   }
+  const issues = kinds ? fillKinds(synth, say) : undefined;
   if (every) talk(synth, "The case colour", "The black filament is out. Is dark green fine?");
 
   return {
     ids,
+    /** The issue of each kind, by name. */
+    issues,
     ...desks,
     talk,
+    say,
     /** Has the page read what was written since. */
     changed: () => void changes++,
     /** What the page asks the desktop for. */
@@ -207,7 +222,11 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
       discuss: (cmd: unknown) => discuss(cmd),
       discussionsWaiting: () =>
         waitingForOwner(store as never, [...new Set(threads.map((t) => t.projectId))]),
-      access: () => ({ grants: every ? synth.grants() : [], events: [], changes }),
+      access: () => ({
+        grants: every || synth.connected ? synth.grants() : [],
+        events: [],
+        changes,
+      }),
       inbox: (cmd: { type: string; id?: string }) => {
         if (cmd.type === "list") return { state: { pending } };
         const outcome = cmd.type === "approve" ? "approved" : "denied";

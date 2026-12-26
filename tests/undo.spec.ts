@@ -4,7 +4,7 @@ import { bar, openRow, pane, row, title } from "./fixtures/inbox";
 import type { InboxHub } from "./fixtures/inbox-hub";
 import { openInbox } from "./fixtures/inbox-page";
 import { openTopic, topic } from "./fixtures/messages";
-import { fold, goTo, issue, issuesView, ready, status } from "./fixtures/nav";
+import { fold, goTo, issue, issuesView, ready, status, strip, work } from "./fixtures/nav";
 
 /* Undo after every decision of the owner (B166, W29): in the bar and on the issue, for as long as
    nobody has acted on the answer, and after that what happened and what still works. */
@@ -133,8 +133,7 @@ test("the issue has it as well, and says who has started and what still works (B
   await expect(last(page)).toHaveText("Undone. OS-5 waits for your check again.");
   expect(item().stage).toBe("Review");
   // Approved once more, on the issue this time.
-  const checks = await fold(page, "Questions and checks");
-  await checks.getByRole("button", { name: "Approve and close", exact: true }).click();
+  await strip(issue(page)).getByRole("button", { name: "Approve and close", exact: true }).click();
   await expect.poll(() => types(hub.orbit), soon).toEqual(["close", "undo", "close"]);
   const next = hub.orbit.issue("Show the speed", { dependencies: [id] });
   hub.changed();
@@ -324,8 +323,9 @@ for (const size of sizes)
   }) => {
     const hub = await openInbox(page, { size });
     await openIssue(page, "OS-5");
-    const checks = await fold(page, "Questions and checks");
-    await checks.getByRole("button", { name: "Approve and close", exact: true }).click();
+    await strip(issue(page))
+      .getByRole("button", { name: "Approve and close", exact: true })
+      .click();
     const panel = await box(issue(page));
     const line = answers(page).locator(".answer-one");
     const inside = async () => {
@@ -340,7 +340,7 @@ for (const size of sizes)
     await expect(last(page).locator(":focus")).toHaveCount(1);
     expect(await inside()).toBe(true);
     // Every button of the panel can be scrolled free of the bar.
-    for (const button of await checks.getByRole("button").all()) {
+    for (const button of await issue(page).locator("button:visible").all()) {
       await button.scrollIntoViewIfNeeded();
       expect(await reached(button)).toBe("itself");
     }
@@ -406,15 +406,16 @@ test("the page of what went with its answer says so (B166)", async ({ page }) =>
   await expect.poll(() => types(hub.orbit), soon).toEqual(["close"]);
   await undo(page).click();
   await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
-  const why = "This came from an answer that you took back.";
+  const why = "This came from an answer that you took back, so nobody works on it.";
   await openIssue(page, "OS-7");
   await expect(issue(page)).toContainText("Slow it down more");
-  await expect(issue(page)).toContainText(`${why} No agent works on it any more.`);
+  await expect(issue(page)).toContainText(why);
   await expect(issue(page)).not.toContainText("You decided not to do this.");
-  await fold(page, "Activity");
+  await fold(page, "History");
   await expect(issue(page)).toContainText("You took that back");
   await expect(issue(page)).not.toContainText("won't do");
   // It stays like that when it was brought back and that is undone.
+  await work(issue(page));
   await issue(page).getByRole("button", { name: "Bring back" }).click();
   await expect(issue(page)).not.toContainText(why);
   await last(page).getByRole("button", { name: "Undo" }).click();
@@ -533,11 +534,11 @@ test("the line on an issue says nothing while a new answer is on its way (B166)"
   const hub = await openInbox(page);
   await approve(page, hub);
   await openIssue(page, "OS-5");
-  const checks = await fold(page, "Questions and checks");
+  const answer = strip(issue(page));
   await last(page).getByRole("button", { name: "Undo" }).click();
   const undone = "Undone. OS-5 waits for your check again.";
   await expect(last(page)).toHaveText(undone);
-  const again = checks.getByRole("button", { name: "Approve and close", exact: true });
+  const again = answer.getByRole("button", { name: "Approve and close", exact: true });
   await again.click();
   await expect(answers(page)).toContainText("You approved OS-5. Hub saves this in 5 seconds.");
   await expect(last(page)).toHaveCount(0);

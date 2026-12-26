@@ -5,18 +5,27 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
 import { type DiscussionInput, discussionLimits } from "../../packages/contracts/discussions";
 import type { Item } from "../../packages/contracts/work";
+import { entriesOn, entrySaid } from "../../packages/core/activity";
 import type { TalkAt } from "../../packages/core/answers";
+import { letGo } from "../../packages/core/assignments";
 import { cutText, requestRowId, settledWords } from "../../packages/core/checks";
 import { sharedWith, wroteSince } from "../../packages/core/discussions";
 import { spotOf, standsOn } from "../../packages/core/issueTalk";
 import { waitingId } from "../../packages/core/now";
-import { heldQuestion, optionTitle, quoted, type Request } from "../../packages/core/requests";
+import {
+  agentName,
+  heldQuestion,
+  optionTitle,
+  quoted,
+  type Request,
+} from "../../packages/core/requests";
 import {
   foldedIn,
   type Here,
@@ -28,6 +37,7 @@ import {
   type Place,
   placesOf,
   standsHere,
+  type TalkRow,
   talkElsewhere,
   talkList,
   talkNote,
@@ -41,6 +51,7 @@ import { nameOf } from "../../packages/core/triagePage";
 import { useAnswerDesk } from "./Answers";
 import { demo, discuss } from "./catalog";
 import {
+  keep,
   keptAs,
   type Refused,
   refusals,
@@ -50,10 +61,11 @@ import {
   typedIn,
   useKept,
   useTyped,
+  useTypedNames,
   WriteForm,
 } from "./DiscussionForm";
-import { Fold, talkFold, useFold } from "./Fold";
-import { onIssue, readNow, replyIn, useOwnReply, useTypedAt } from "./ownReply";
+import { Fold, talkFold, useOpens } from "./Fold";
+import { everyone, onIssue, readNow, replyIn, useOwnReply, useTypedAt, writerOf } from "./ownReply";
 import { firstClick } from "./press";
 import { DecisionHold, PlainText } from "./Requests";
 import { Named, Said } from "./Said";
@@ -61,6 +73,7 @@ import { outcomeName } from "./TopicForms";
 import { audienceWords, ToMessage } from "./TopicPane";
 import { type Live, Marks, Text, whomWords } from "./TopicSaid";
 import { agoFrom } from "./time";
+import { useKeepsPlace } from "./useKeepsPlace";
 import { useSight } from "./useSight";
 import type { Topics } from "./useTopics";
 import { InMessages } from "./Waiting";
@@ -80,15 +93,71 @@ type Desk = {
   openTopic: (topic: string, message?: string) => void;
   /** Tells a screen reader what came of a press. */
   tell: (text: string) => void;
+  /** The issue is open in the Inbox, which then says where a reply is that wasn't sent. */
+  inbox?: boolean | undefined;
+  /** Told once the owner has written to a topic here, seen what is in it for them, or closed it. */
+  wrote?: ((topic: string, what: Wrote) => void) | undefined;
 };
+/** What the owner did with a topic. A reply is `about` a message, or the topic's ID for all of it. */
+export type Wrote =
+  { is: "seen" | "closed" } | { is: "reply"; about: string; whom: string; answers: boolean };
 /** Whether the form for a reply to a topic is open on its issue. */
 const openIn = (topic: string) => `${topic}:here`;
 /** Where the text in the box of an issue is kept. */
 const sayIn = (project: string, item: string) => `issue:${project}:${item}:say`;
+/**
+ * The issues whose box has something the owner wrote in the Inbox and never sent. The row of one can
+ * go with their answer, and what they wrote stays with the issue (B181).
+ */
+export function useUnsentIn(): (project: string, item: string) => boolean {
+  const names = useTypedNames(
+    (form) => form.endsWith(":say") && keptAs<boolean>(`${form}:inbox`, false),
+  );
+  return (project, item) => names.includes(sayIn(project, item));
+}
 /** What the box at the end is called among the topics. */
 const box = "box";
 /** The name of a button, with the topic it is for. */
 const forTopic = (does: string, { d }: Pick<Here, "d">) => `${does}: ${quoted(d.subject, 60)}`;
+
+/**
+ * How the sheet of an issue has it (B181): the box is always there. Beside the work every message
+ * shows, with what was done between them. Below the work only the last one does, until they ask.
+ */
+export type TalkIn = {
+  side: boolean;
+  /** The message that they are here for, which shows once the conversation opens. */
+  shows?: string | undefined;
+  /** It is open in the Inbox. */
+  inbox: boolean;
+};
+/** So many of the last things that were done stand between the messages. The rest is in Details. */
+const stepsShown = 6;
+type LastLine = { at: string; by: string; text: string; own: boolean; id: string; fresh: boolean };
+/** What was said last, for the one line that shows of it, but not the question that is `asked` above. */
+function lastSaid(rows: readonly TalkRow[], asked: string | undefined): LastLine | undefined {
+  const said = rows.flatMap((row): LastLine[] => {
+    if (row.is === "question") {
+      if (row.id === asked) return [];
+      const { request: r } = row;
+      const by = r.by.agent ? agentName(r.by.agent) : "An agent";
+      const text = r.raise.decide?.question ?? "";
+      return [{ at: r.at, by, text, own: false, id: r.id, fresh: false }];
+    }
+    const at = linesIn(row.at).at(-1);
+    if (!at) return [];
+    const text =
+      at.is === "message" ? at.message.body : at.is === "reopened" ? at.reason : at.outcome.text;
+    const own = at.by.kind === "Owner";
+    return [
+      {
+        ...{ at: at.at, by: nameIn(at.by), text, own, id: at.id },
+        fresh: row.at.fresh.includes(at.id),
+      },
+    ];
+  });
+  return said.sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+}
 
 /** What led here: a topic, or the box for a question. A new turn shows it once more. */
 export type TalkAim = TalkAt & { turn: number };
@@ -100,6 +169,7 @@ export function IssueTalk({
   told,
   lift,
   select,
+  sheet,
   ...desk
 }: Omit<Desk, "tell"> & {
   item: Item;
@@ -110,6 +180,8 @@ export function IssueTalk({
   lift: () => void;
   /** Opens other work in the panel. */
   select: (id: string) => void;
+  /** Undefined where it is one fold among others, as on the page of an epic. */
+  sheet?: TalkIn | undefined;
 }) {
   const { topics, openTopic, now } = desk;
   const { id } = item;
@@ -150,6 +222,11 @@ export function IssueTalk({
     if (talk || !available) had.current = places;
   });
   const { shown, older, olderNew } = talkList([...rows, ...left], places, all, unsent);
+  /** What was done meanwhile, for the messages beside the work. */
+  const steps = useMemo(
+    () => (sheet?.side ? entriesOn(project, id).slice(-stepsShown) : []),
+    [sheet?.side, project, id],
+  );
   const list = useRef<HTMLUListElement>(null);
   /** The first of the older ones takes the focus as they come in. */
   const goes = useRef(false);
@@ -163,10 +240,10 @@ export function IssueTalk({
   });
   const waiting = useContext(InMessages);
   const toldIn = waiting.find((one) => waitingId(one) === told)?.discussion;
-  const [, setOpen] = useFold(talkFold);
+  const [opens, setOpen] = useOpens(talkFold);
   /** What led here, once the messages are there to show it in. */
   const [goal, setGoal] = useState<TalkAim>();
-  const fold = useRef<HTMLDetailsElement>(null);
+  const fold = useRef<HTMLElement>(null);
   useFocusStays(fold);
   const ready = !!talk;
   useEffect(() => {
@@ -176,28 +253,65 @@ export function IssueTalk({
     if (at && !places.get(at.id)?.shows) setAll(true);
     setGoal(aim);
     // It can have gone to another place since.
-    if ("topic" in aim && !at) fold.current?.querySelector("summary")?.focus();
+    if ("topic" in aim && !at) fold.current?.querySelector<HTMLElement>("summary, h3")?.focus();
   }, [aim?.turn, ready]);
   if (!available && !rows.length && !item.heldFor) return null;
-  const at = { ...desk, project, tell };
+  const at = { ...desk, project, tell, inbox: sheet?.inbox };
   // One from before questions had a record of their own has only what the hold says.
   const held = item.heldFor && !rows.some((row) => row.id === item.heldFor);
   const waits = !!held && heldQuestion(project, item) !== undefined;
-  return (
-    <Fold
-      // Whether it stands open is settled once the messages are there.
-      key={talk || !available ? "there" : "loading"}
-      name={talkFold}
-      at={fold}
-      // Closed by hand it says so too, or they would look for what they wrote.
-      note={[
-        talkNote(rows, linked.length) || (waits && "1 open"),
-        typed.size > 0 && `${typed.size} not sent`,
-      ]
-        .filter(Boolean)
-        .join(", ")}
-      start={waits || talkStands(rows) || typed.size > 0}
-    >
+  const row = (row: (typeof shown)[number]) =>
+    row.is === "topic" ? (
+      <Topic
+        key={row.id}
+        at={row.at}
+        {...at}
+        aim={goal && "topic" in goal && goal.topic === row.id ? goal : undefined}
+        led={goal && "topic" in goal ? goal.message : sheet?.shows}
+        told={row.at.asksYou && row.id === toldIn}
+        unsent={unsent.has(row.id)}
+      />
+    ) : row.is === "left" ? (
+      <li key={row.id} data-topic={row.id}>
+        <WentTo {...{ project, d: row.d, on: row.on }} unsent={typed.has(replyIn(row.id))} />
+      </li>
+    ) : (
+      <Question
+        key={row.id}
+        {...{ project, request: row.request, now }}
+        told={told === requestRowId(project, row.id)}
+        lift={row.id === item.heldFor ? lift : undefined}
+      />
+    );
+  /** In the sheet they stand by the time, as in any chat, with what was done between them. */
+  const byTime = () =>
+    [
+      ...shown.map((one) => ({ when: places.get(one.id)?.when ?? "9", is: row(one) })),
+      ...steps.map((entry) => {
+        const when = "back" in entry ? entry.back.at : entry.at;
+        const { revision } = "back" in entry ? entry.back : entry;
+        const { text, names } =
+          "back" in entry
+            ? { text: "You took that back", names: [] }
+            : entrySaid(entry, (one) => nameOf(project, one));
+        const is = (
+          <li key={`step:${revision}`} className="here-step">
+            <Named text={text} name={names} />, {agoFrom(Date.parse(when), now)}
+          </li>
+        );
+        return { when, is };
+      }),
+    ]
+      .sort((a, b) => a.when.localeCompare(b.when))
+      .map(({ is }) => is);
+  const note = [
+    talkNote(rows, sheet ? undefined : linked.length) || (waits && "1 open"),
+    typed.size > 0 && `${typed.size} not sent`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const messages = (
+    <>
       {waits && <DecisionHold project={project} item={item} lift={lift} />}
       {older > 0 && !all && (
         <button
@@ -211,34 +325,9 @@ export function IssueTalk({
           {`Show ${older} older${olderNew ? `, ${olderNew} new` : ""}`}
         </button>
       )}
-      {shown.length > 0 && (
+      {(shown.length > 0 || steps.length > 0) && (
         <ul className="here-list" aria-label="Messages about this" ref={list}>
-          {shown.map((row) =>
-            row.is === "topic" ? (
-              <Topic
-                key={row.id}
-                at={row.at}
-                {...at}
-                aim={goal && "topic" in goal && goal.topic === row.id ? goal : undefined}
-                told={row.at.asksYou && row.id === toldIn}
-                unsent={unsent.has(row.id)}
-              />
-            ) : row.is === "left" ? (
-              <li key={row.id} data-topic={row.id}>
-                <WentTo
-                  {...{ project, d: row.d, on: row.on }}
-                  unsent={typed.has(replyIn(row.id))}
-                />
-              </li>
-            ) : (
-              <Question
-                key={row.id}
-                {...{ project, request: row.request, now }}
-                told={told === requestRowId(project, row.id)}
-                lift={row.id === item.heldFor ? lift : undefined}
-              />
-            ),
-          )}
+          {sheet ? byTime() : shown.map(row)}
         </ul>
       )}
       {linked.length > 0 && (
@@ -275,6 +364,10 @@ export function IssueTalk({
             : "Loading the messages…"}
         </p>
       )}
+    </>
+  );
+  const writes = (
+    <>
       {elsewhere ? (
         <p data-topic={box}>
           {item.into ? "This was merged, so messages" : "Messages"} about this are on{" "}
@@ -291,12 +384,153 @@ export function IssueTalk({
             ". What you haven't sent yet is in the box there."}
         </p>
       ) : (
-        talk && <Write {...at} item={item} aim={goal && "ask" in goal ? goal : undefined} />
+        talk && (
+          <Write
+            {...at}
+            item={item}
+            aim={goal && "ask" in goal ? goal : undefined}
+            rows={sheet ? 1 : 2}
+            inbox={!!sheet?.inbox}
+          />
+        )
       )}
       <p role="status" className="sr-only">
         {said}
       </p>
+    </>
+  );
+  if (sheet)
+    return (
+      <Talk
+        {...{ rows, note, messages, now }}
+        within={fold}
+        side={sheet.side}
+        shows={sheet.shows}
+        asked={
+          rows.find((one) => one.is === "question" && requestRowId(project, one.id) === told)?.id
+        }
+        open={
+          opens ??
+          (waits || [...rows, ...left].some((one) => typed.has(replyIn(one.id))) || !!sheet.shows)
+        }
+        setOpen={setOpen}
+        loading={available && !talk}
+        linked={linked.length}
+      >
+        {writes}
+      </Talk>
+    );
+  return (
+    <Fold
+      // Whether it stands open is settled once the messages are there.
+      key={talk || !available ? "there" : "loading"}
+      name={talkFold}
+      at={fold as RefObject<HTMLDetailsElement | null>}
+      // Closed by hand it says so too, or they would look for what they wrote.
+      note={note}
+      start={waits || talkStands(rows) || typed.size > 0}
+    >
+      {messages}
+      {writes}
     </Fold>
+  );
+}
+/** The conversation in the sheet of an issue, whose box to write in never goes (B181). */
+function Talk({
+  rows,
+  note,
+  messages,
+  now,
+  within,
+  side,
+  shows: message,
+  asked,
+  open,
+  setOpen,
+  loading,
+  linked,
+  children,
+}: {
+  rows: readonly TalkRow[];
+  note: string;
+  messages: ReactNode;
+  now: number;
+  within: RefObject<HTMLElement | null>;
+  side: boolean;
+  shows: string | undefined;
+  /** The ID of a question that the page asks above, with its answers. */
+  asked: string | undefined;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  loading: boolean;
+  /** How many topics in Messages are linked to it. */
+  linked: number;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const shows = side || open;
+  useKeepsPlace(box, shows ? `${side}` : undefined);
+  const count = rows.reduce(
+    (all, row) => all + (row.is === "topic" ? linesIn(row.at).length : row.id === asked ? 0 : 1),
+    linked,
+  );
+  // As in any chat it opens at its end, or at the first one that is new.
+  useLayoutEffect(() => {
+    const at = box.current;
+    if (!shows || loading || !at) return;
+    const first =
+      message ?? rows.flatMap((row) => (row.is === "topic" ? (row.at.fresh[0] ?? []) : []))[0];
+    const to = first && at.querySelector<HTMLElement>(`[data-entry="${CSS.escape(first)}"]`);
+    at.scrollTop = to
+      ? at.scrollTop + to.getBoundingClientRect().top - at.getBoundingClientRect().top - 12
+      : at.scrollHeight;
+  }, [shows, loading, message]);
+  const last = shows ? undefined : lastSaid(rows, asked);
+  return (
+    <section
+      className="sheet-talk work"
+      aria-labelledby={id}
+      data-fold={talkFold}
+      data-shows={shows || undefined}
+      ref={within}
+    >
+      <header>
+        <h3 id={id} tabIndex={-1}>
+          Conversation
+        </h3>
+        {note && <span className="ip-dim">{note}</span>}
+        {!side && (count > 0 || loading || open) && (
+          <button
+            type="button"
+            className="text-link sheet-all"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? "Show less" : count > 1 ? `Show all ${count}` : "Show it"}
+          </button>
+        )}
+      </header>
+      {shows ? (
+        <div className="sheet-said" ref={box}>
+          {messages}
+        </div>
+      ) : (
+        last && (
+          <button type="button" className="sheet-last" onClick={() => setOpen(true)}>
+            <b>
+              <bdi>{last.own ? "You" : last.by}</bdi>
+            </b>
+            {last.fresh && <em>New</em>}
+            <span>
+              <bdi>{last.text.replace(/\s+/g, " ").trim().slice(0, 300)}</bdi>
+            </span>
+            <small>{agoFrom(Date.parse(last.at), now)}</small>
+          </button>
+        )
+      )}
+      {children}
+    </section>
   );
 }
 
@@ -463,13 +697,18 @@ function Topic({
   now,
   openTopic,
   tell,
+  inbox,
+  wrote,
   aim,
+  led,
   told,
   unsent,
 }: Desk & {
   at: Here;
   /** What led here is this topic. */
   aim: Extract<TalkAt, { topic: string }> | undefined;
+  /** The message that led to the issue, in this topic or in another. What they write next is for it. */
+  led: string | undefined;
   /** That it waits for their answer stands above the title. */
   told: boolean;
   /** They have written a reply to it, here or elsewhere, and not sent it. */
@@ -600,6 +839,7 @@ function Topic({
     marking.current = false;
     if (refused) return missed(refused);
     tell("Marked as seen.");
+    wrote?.(id, { is: "seen" });
     reveal(message);
   };
   const folded = lines.filter((one) => middle.includes(one.id));
@@ -632,13 +872,14 @@ function Topic({
       {!form && readers && <p className="here-stands">{readers}</p>}
       {form === "reply" ? (
         <Reply
-          {...{ at, project, topics, readers, tell }}
+          {...{ at, project, topics, readers, tell, inbox, wrote }}
+          about={lines.some((one) => one.id === led) ? led : undefined}
           show={reveal}
           close={() => turn(false)}
           shut={at.open ? () => turn("shut") : undefined}
         />
       ) : form === "shut" && at.open ? (
-        <Shut {...{ at, project, topics, tell }} close={() => turn(unsent && "reply")} />
+        <Shut {...{ at, project, topics, tell, wrote }} close={() => turn(unsent && "reply")} />
       ) : (
         <div className="actions">
           {d.state !== "resolved" && (
@@ -689,12 +930,17 @@ function Reply({
   topics,
   readers,
   tell,
+  wrote,
+  about,
+  inbox,
   show,
   close,
   shut,
-}: Pick<Desk, "project" | "topics" | "tell"> & {
+}: Pick<Desk, "project" | "topics" | "tell" | "wrote" | "inbox"> & {
   at: Here;
   readers: string | undefined;
+  /** The message in it that they came for, as when the Inbox has a row for each (B150, B181). */
+  about: string | undefined;
   show: (entry: string) => void;
   close: () => void;
   /** Closes the question instead, where it still waits for an answer. */
@@ -702,7 +948,11 @@ function Reply({
 }) {
   const { d, id, spot, open, asksYou } = at;
   const [from, setFrom] = useState(d.revision);
-  const own = useOwnReply(d, id, asksYou, { here: onIssue(spot.item.id), read: from });
+  const own = useOwnReply(d, id, asksYou, {
+    here: [onIssue(spot.item.id), ...(inbox ? (["inbox"] as const) : [])],
+    read: from,
+    ...(about ? { about } : {}),
+  });
   const missed = useMissed(project, spot.item.id);
   const says = open && own.answers ? "Answer" : "Reply";
   return (
@@ -735,6 +985,10 @@ function Reply({
         if (refused) return refused;
         close();
         tell(says === "Answer" ? "Your answer was sent." : "Your reply was sent.");
+        wrote?.(id, {
+          ...{ is: "reply", about: own.aim, answers: says === "Answer" },
+          whom: own.aimed ? writerOf(own.aimed) : everyone,
+        });
         return undefined;
       }}
     >
@@ -782,8 +1036,9 @@ function Shut({
   project,
   topics,
   tell,
+  wrote,
   close,
-}: Pick<Desk, "project" | "topics" | "tell"> & { at: Here; close: () => void }) {
+}: Pick<Desk, "project" | "topics" | "tell" | "wrote"> & { at: Here; close: () => void }) {
   const { d, id, spot } = at;
   const [read, setRead] = useState(d.revision);
   const missed = useMissed(project, spot.item.id);
@@ -807,6 +1062,7 @@ function Shut({
         if (refused) return refused;
         close();
         tell("The topic is closed.");
+        wrote?.(id, { is: "closed" });
         return undefined;
       }}
     >
@@ -826,11 +1082,18 @@ function Shut({
 function Write({
   project,
   topics,
+  now,
   tell,
   item,
   aim,
+  rows,
+  inbox,
 }: Desk & {
   item: Item;
+  /** It is open in the Inbox, which says where an unsent message is once the issue has left it. */
+  inbox: boolean;
+  /** How high the box is while it is empty. */
+  rows: number;
   /** Set when they came to ask something. */
   aim: TalkAt | undefined;
 }) {
@@ -849,14 +1112,18 @@ function Write({
   const line = useId();
   const missed = useMissed(project, item.id);
   const spot = spotOf(project, { about: item.id });
-  const hears = spot && hearsWords(spot, asks, (name) => topics.reaches(name, project.id), to);
+  const reaches = (name: string) => topics.reaches(name, project.id);
+  const hears = spot && hearsWords(spot, asks, reaches, to, letGo(project, item, now));
   return (
     <WriteForm
       label="Write about this issue"
       button="Send"
       draft={draft}
       missed={missed}
-      typed={() => tell("")}
+      typed={() => {
+        tell("");
+        if (inbox) keep(`${draft}:inbox`, true);
+      }}
       save={async (data, requestId) => {
         const refused = await write(topics, project, requestId, null, {
           ...{ type: "start", item: item.id, body: text(data, "body") },
@@ -876,8 +1143,8 @@ function Write({
         name="body"
         aria-label="Your message"
         aria-describedby={line}
-        placeholder="Write something about this"
-        rows={2}
+        placeholder={rows > 1 ? "Write something about this" : "Write a message"}
+        rows={rows}
         required
         maxLength={discussionLimits.body}
       />

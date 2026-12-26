@@ -10,6 +10,7 @@ import {
   issue,
   issueRow,
   menu,
+  details as moreOf,
   openPart,
   openProject,
   projectLink,
@@ -156,7 +157,7 @@ const kinds: Kind[] = [
   },
   {
     ...{ what: "a question", where: "the issue", open: panel, happens: asks },
-    shows: inPanel("A question from Scout"),
+    shows: inPanel("Scout asked you a question"),
   },
   {
     ...{ what: "a permission", where: "Inbox", asks: 1, open: inbox },
@@ -398,7 +399,10 @@ for (const { what, where, asks, open, before, happens, shows, goes } of kinds) {
     await expect(there).toHaveCount(goes ? 1 : 0, { timeout: 6000 });
     await happens(hub, at, beside);
     if (every > 5) await page.clock.runFor(every * 1000);
-    if (asks === "as you open it") await issueRow(page, "Filter sweep").click();
+    if (asks === "as you open it") {
+      await issueRow(page, "Filter sweep").click();
+      await moreOf(issue(page));
+    }
     // About a second, with room for a busy machine, and what is asked for has to come round first.
     const timeout = 1500 + (every <= 5 ? every * 1000 : 0);
     if (goes) await expect(there).toHaveCount(0, { timeout });

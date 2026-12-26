@@ -23,20 +23,28 @@ export function barFollows() {
 
 /**
  * The bar of saved answers stands above the buttons below this box, however high they are. On
- * another page it goes by the buttons of that one.
+ * another page it goes by the buttons of that one. The panel makes room for it, and has no such box.
+ * `other` can stand in the place of the box, as the Details of an issue do (B181).
  */
-export function useFoot(box: RefObject<HTMLElement | null>, page: string) {
+export function useFoot(
+  box: RefObject<HTMLElement | null> | undefined,
+  page: string,
+  other?: RefObject<HTMLElement | null>,
+) {
   useLayoutEffect(() => {
-    const { current } = box;
+    const current = box?.current;
     if (!current) return;
     const watch = new ResizeObserver(() => {
-      const below = window.innerHeight - current.getBoundingClientRect().bottom;
+      const shows = [current, other?.current].find((one) => one?.getClientRects().length);
+      if (!shows) return;
+      const below = window.innerHeight - shows.getBoundingClientRect().bottom;
       if (foot.page !== page) foot.held = 0;
       foot.page = page;
       foot.now = Math.max(0, Math.round(below));
       stand();
     });
     watch.observe(current);
+    if (other?.current) watch.observe(other.current);
     return () => {
       watch.disconnect();
       foot.now = 0;
@@ -45,5 +53,5 @@ export function useFoot(box: RefObject<HTMLElement | null>, page: string) {
         if (!foot.now) barAnew();
       }, 200);
     };
-  }, [box, page]);
+  }, [box, page, other]);
 }

@@ -12,6 +12,7 @@ import {
   issuesView,
   openProject,
   projectIssues,
+  says,
   topBar,
   view,
 } from "./fixtures/nav";
@@ -596,8 +597,11 @@ test("the panel says where an idea came from, and each thing it can become can b
   await expect(idea(page, "A second voice")).toContainText("Waiting for you");
   await button(ideas(page), "A second voice").click();
   const panel = issue(page);
+  await expect(says(what(page))).toHaveText(
+    "Builder had this idea, and you decide whether agents build it.",
+  );
   await expect(what(page)).toContainText(
-    "Builder's idea, 30 min ago. Coordinator left it to you.worth keeping, but see <b>SY-2</b>",
+    "Coordinator left this to you.worth keeping, but see <b>SY-2</b>",
   );
   // An agent's own words are only text, but a key in them leads there.
   await expect(what(page).locator("b", { hasText: "SY-2" })).toHaveCount(0);
@@ -608,7 +612,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   // What the coordinator said stays when somebody advises after it.
   d.decide(voice, { outcome: "park", note: "I'd wait a year" }, 1, "Builder");
   await hears(page);
-  await expect(what(page)).toContainText("Coordinator left it to you.worth keeping");
+  await expect(what(page)).toContainText("Coordinator left this to you.worth keeping");
   await button(what(page), "Show it").click();
   await expect(what(page)).toContainText("Builder suggests this");
   await expect(what(page)).toContainText("I'd wait a year");
@@ -619,15 +623,15 @@ test("the panel says where an idea came from, and each thing it can become can b
     /^You kept this for later at \d+:\d\d [AP]M\.Undo$/,
   );
   await button(bar(page), "Undo").last().click();
-  await expect(what(page)).toContainText("Coordinator left it to you.");
+  await expect(what(page)).toContainText("Coordinator left this to you.");
 
   await chooseMore(what(page), "Make it an epic…");
   await expect(what(page)).toContainText("Nobody works on it until it has issues.");
   await button(what(page), "Make it an epic under Later").click();
   await expect(cards(page, "Later")).toHaveText(["Print the case", "A second voice"]);
-  await expect(what(page)).toHaveCount(0);
+  await expect(what(page).getByRole("region", { name: "Work on this?" })).toHaveCount(0);
   await expect(panel.getByRole("heading", { name: "A second voice" })).toBeFocused();
-  await expect(bar(page)).toContainText("an epic under Later.");
+  await expect(bar(page)).toContainText("an epic.");
   await button(bar(page), "Undo").last().click();
   await expect(what(page)).toBeVisible();
 
@@ -688,9 +692,8 @@ test("what a coordinator still sorts is one line, and what nobody sorted is coun
   await expect(ideas(page).locator(".idea-note")).toHaveCount(3);
   await expect(idea(page, "Third voice")).toContainText("Builder's idea");
   await button(ideas(page), "Third voice").click();
-  await expect(what(page)).toContainText(
-    "This is waiting for your coordinator. You can also decide yourself.",
-  );
+  await expect(what(page)).toContainText("your coordinator sorts it first");
+  await expect(what(page)).toContainText("You can also decide yourself.");
   // It stays open for the next visit.
   await page.keyboard.press("Escape");
   await issuesView(page, "List");

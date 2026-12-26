@@ -433,13 +433,12 @@ test("a check shows before beside after whatever order they came in, and nothing
   expect(await corner(left.locator("canvas"))).toBe(cream);
   expect(await corner(right.locator("canvas"))).toBe(mint);
 
-  // Before how to test it, then the pull request, then what is folded.
+  // Before how to test it, then the pull request.
   const tops = [];
   for (const one of [
     here,
     below,
     details(page).getByRole("region", { name: "Pull requests", exact: true }),
-    details(page).getByText("More about this"),
   ])
     tops.push((await box(one)).y);
   expect(tops).toEqual([...tops].sort((a, b) => a - b));

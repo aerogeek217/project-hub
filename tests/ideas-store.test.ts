@@ -799,6 +799,7 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
     const said = decidedWords(p, first);
     expect(said).toEqual({
       words: "Hub kept this as an idea when it was updated.",
+      said: "Hub kept this as an idea when it was updated",
       ...{ at: entry.at, outcome: "park" },
     });
     const item = u.item(first);

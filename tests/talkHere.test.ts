@@ -130,6 +130,8 @@ test("many new remarks don't fill the panel, and one for the owner always shows 
   expect(talkNote(rows, 0)).toBe("15 new");
   b.seeAll();
   expect(talkNote(b.rows(id), 2)).toBe("17");
+  // Where the page says how many there are by itself, only what is new or open is worth a word.
+  expect(talkNote(b.rows(id))).toBe("");
   expect(talkStands(b.rows(id))).toBe(false);
   expect(talkNote([], 0)).toBe("");
 });
@@ -159,9 +161,9 @@ test("the line below the box says who will see it (B150)", async () => {
   const b = await talk();
   const { p, get, ask, write } = b;
   const id = b.issue("Rear cover");
-  const words = (question = false, reaches = there) => {
+  const words = (question = false, reaches = there, left = false) => {
     const spot = spotOf(get(p), { about: id });
-    return spot && hearsWords(spot, question, reaches);
+    return spot && hearsWords(spot, question, reaches, undefined, left);
   };
   expect(words()?.text).toBe(
     "Nobody has this yet. The agent that takes it will see what you write.",
@@ -171,7 +173,7 @@ test("the line below the box says who will see it (B150)", async () => {
   const step = ask(p, "Builder/x", "task", { parent: id, title: "Measure" }).id;
   expect(words()).toEqual({ text: "Builder will see this.", name: "Builder" });
   expect(words(true, () => false)?.text).toBe(
-    "Builder has this, but isn't connected now. It will see this once it is.",
+    "Builder isn't connected now. It will see this once it is.",
   );
   write(p, { type: "release", id });
   write(p, { type: "claim", id, worker: { kind: "Human", name: "Sam" } });
@@ -179,6 +181,7 @@ test("the line below the box says who will see it (B150)", async () => {
   write(p, { type: "release", id });
   write(p, { type: "claim", id, worker: owner });
   expect(words()?.text).toBe("You have this yourself. Agents can read what you write here.");
+  expect(words(false, there, true)?.text).toMatch(/^Nobody has this yet\./);
   // Whoever works on a step of it hears it too.
   write(p, { type: "release", id });
   expect(ask(p, "Nav/a", "claim", { id: step })).toMatchObject({ ok: true });

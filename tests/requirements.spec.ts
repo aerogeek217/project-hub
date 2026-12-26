@@ -209,7 +209,7 @@ test("the owner reads a requirement and goes into its work and back (B62)", asyn
   const piece = issue(page).getByRole("heading", { level: 2 });
   await expect(piece).toHaveText("Tune the filter");
   await expect(piece).toBeFocused();
-  await expect(issue(page)).toContainText("SY-R1");
+  await expect(await fold(page, "About this issue")).toContainText("SY-R1");
   await issue(page).getByRole("button", { name: "Close", exact: true }).click();
   await expect(tuned.getByRole("button", { name: /Tune the filter/ })).toBeFocused();
   // Escape closes one thing at a time, and only then goes back to Projects.
@@ -535,10 +535,12 @@ test("the owner keeps or removes a link an agent made (B62)", async ({ page }) =
   await expect(tuned.getByRole("button", { name: /Paint the case/ })).toBeFocused();
   // A link of the owner's own comes off from the work itself.
   await page.keyboard.press("Enter");
-  await fold(page, "Details");
+  await fold(page, "About this issue");
   await press(issue(page), "Remove the link to SY-R1");
   await expect(button(issue(page), "Remove the link to SY-R1")).toHaveCount(0);
-  await expect(issue(page).getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(
+    issue(page).getByRole("heading", { level: 2, name: "Paint the case" }),
+  ).toBeFocused();
 });
 
 test("a proposed change shows all it would do, what the owner changed since first (B62)", async ({

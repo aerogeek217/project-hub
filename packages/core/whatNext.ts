@@ -26,7 +26,9 @@ import {
   isSpot,
   ledItself,
   listed,
+  looksFirst,
   othersPart,
+  ownersToClose,
   type Request,
 } from "./requests";
 import { type RequirementView, sameText, withChange } from "./requirements";
@@ -49,7 +51,7 @@ import { blockedBy, reservedBy, sharing, workspace } from "./work";
 
 /** A line of Hub's, with the names in it that somebody else gave, in their order. */
 export type Told = { text: string; names: string[] };
-const told = (text: string, ...names: (string | undefined)[]): Told => ({
+export const told = (text: string, ...names: (string | undefined)[]): Told => ({
   text,
   names: names.flatMap((name) => name || []),
 });
@@ -69,7 +71,7 @@ function several(names: readonly (string | undefined)[]) {
   return all.length > 2 ? `${all.length} agents` : listed(all) || undefined;
 }
 /** Who sent some work, as the owner reads it. Undefined for what they did themselves. */
-function senderOf(p: Project, r: Request) {
+export function senderOf(p: Project, r: Request) {
   const agent = deliveryOf(p, r)?.by.agent;
   if (agent) return agentName(agent);
   const { worker } = workspace(p).items.get(r.on) ?? {};
@@ -112,7 +114,7 @@ function away(name: string, why: Away | undefined, { now }: Standard) {
 }
 const didIt = (name: string) => comes(`${name} did this itself`, `${name} did it itself`, name);
 /** Whether everything in an epic or a milestone is done. */
-const allDone = (p: Project, item: Item) => wholeOf(p, item)?.open.length === 0;
+export const allDone = (p: Project, item: Item) => wholeOf(p, item)?.open.length === 0;
 /**
  * The same for work that was an agent's to check and is the owner's by now, as `ownersNow` gives it
  * (B138), and what an epic with everything done waits for, as `wholesLater` does.
@@ -129,6 +131,8 @@ export function ownersWhy(
     const says = `It can't be finished before ${first} ${all.length === 1 ? "is" : "are"}.`;
     return { note: `Waiting for ${first}`, says: told(says) };
   }
+  // Work they check themselves is theirs whether that agent is there or not (PH-86).
+  if (item.ownerCheck) return { note: "Yours to check", says: told(yoursWords(p, item, standard)) };
   if (kind === "silent") return away(name, why, standard);
   if (kind === "ended")
     return comes("The work session ended", `the work session with ${name} has ended`, name);
@@ -171,15 +175,25 @@ export function cameWhy(p: Project, item: Item, r: Request, { standard, there }:
     : undefined;
 }
 /** Which agent looks at some work by now, and what comes after that. Undefined where that is the owner. */
-function checkerNow(p: Project, item: Item, { standard, there }: Now) {
+export function checkerNow(p: Project, item: Item, { standard, there }: Now) {
   const waits = waitsNow(p, item, workspace(p).items, standard, there);
   if (waits?.kind !== "coordinator" && waits?.kind !== "reviewer") return undefined;
   const { kind, name } = waits;
   if (kind === "coordinator") return { name };
   const who = whoAt(p, item, workspace(p).items, standard, { agent: name, client: "" });
+  if (ownersAfter(p, item, name, { standard, there })) return { name, after: null };
   // Whether it goes on from there isn't known while Hub doesn't know who is there.
   if (there === undefined || who.closer === undefined) return { name };
   return { name, after: passesOn(p, item, who, there) ? who.closer : null };
+}
+/**
+ * Whether work that names an agent to check it comes to the owner after that, where they chose nobody
+ * to close it and that agent may not either.
+ */
+export function ownersAfter(p: Project, item: Item, name: string, { standard }: Now) {
+  const who = whoAt(p, item, workspace(p).items, standard, { agent: name, client: "" });
+  if (who.closer !== undefined || agentMayClose(p, item, who, { claimed: false }).ok) return false;
+  return !looksFirst(item, who) || ownersToClose(p, item);
 }
 /** The line for one request, wherever that shows: a plan, a question, or finished work. */
 export function requestIs(p: Project, r: Request, now: Now): Told {
@@ -615,7 +629,8 @@ export function entryNext(
   if (why) return told(why);
   switch (call.outcome) {
     case "accept": {
-      const then = answered(p, item, call);
+      // The owner answers what they read, and what comes of it goes by how it is now, such as on hold.
+      const then = answered(p, items.get(item.id) ?? item, call);
       if (then.kind === "Epic") return told(noIssuesYet);
       const at = placeThen(p, then, rank, now.getTime());
       const place = at === undefined ? "" : `It'll be ${nth(at)} in the backlog.`;

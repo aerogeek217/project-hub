@@ -1,6 +1,7 @@
 import {
   Fragment,
   type ReactNode,
+  type Ref,
   useContext,
   useEffect,
   useId,
@@ -29,6 +30,7 @@ import {
   people,
   personId,
 } from "../../packages/core/issuePanel";
+import type { About } from "../../packages/core/issueStands";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { heldLine, itemLine } from "../../packages/core/levelPage";
 import { planOn, type Standard } from "../../packages/core/levels";
@@ -95,7 +97,7 @@ import { InMessages } from "./Waiting";
 import { NextStep } from "./WhatNext";
 import { Role, roleValue, type Send } from "./WorkForm";
 
-type Props = {
+export type IssueProps = {
   project: Project;
   item: Item;
   now: number;
@@ -141,7 +143,11 @@ const inWords = (all: ReactNode[]) =>
   ));
 
 /** Other work by its key and title, which opens it here. */
-function ItemLink({ project, id, select }: Pick<Props, "project" | "select"> & { id: string }) {
+export function ItemLink({
+  project,
+  id,
+  select,
+}: Pick<IssueProps, "project" | "select"> & { id: string }) {
   const key = itemKeys(project).get(id);
   return (
     <button
@@ -156,7 +162,11 @@ function ItemLink({ project, id, select }: Pick<Props, "project" | "select"> & {
   );
 }
 /** Work as rows: what it is, and how it stands. */
-function Rows({ project, rows, select }: Pick<Props, "project" | "select"> & { rows: Item[] }) {
+export function Rows({
+  project,
+  rows,
+  select,
+}: Pick<IssueProps, "project" | "select"> & { rows: Item[] }) {
   const names = useNames();
   const { items } = workspace(project);
   return (
@@ -173,7 +183,7 @@ function Rows({ project, rows, select }: Pick<Props, "project" | "select"> & { r
     </ul>
   );
 }
-function Part({ title, children }: { title: string; children: ReactNode }) {
+export function Part({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section className="panel-part" aria-labelledby={id}>
@@ -196,7 +206,7 @@ export function IssueView({
   talk,
   page,
   ...props
-}: Props & {
+}: IssueProps & {
   /**
    * What the page of an epic has in place of its issues, when, and what goes wrong with it, which
    * stand above on that page (B152).
@@ -215,21 +225,11 @@ export function IssueView({
 }) {
   const { project, item, now, send, select } = props;
   const { id } = item;
-  const prefs = useContext(Config);
-  const standard = { review: prefs.review, now };
-  const { items } = workspace(project);
-  const { bugs, issues, steps, done } = useMemo(() => partsOf(project, item), [project, item]);
-  const sessions = useSessionViews(project.id).filter((view) => view.link.itemId === id);
-  const inSession = !!sessionRow(project, id, new Date(now), prefs.review);
-  const also = alsoReported(project, [id]);
-  const after = stranded(item, items);
+  const { bugs, issues } = useMemo(() => partsOf(project, item), [project, item]);
   const claim = useRef<HTMLDetailsElement>(null);
   const answers = useAnswerDesk();
   // Nobody has planned it: what becomes of it comes before its fields.
   const idea = !!entry || item.suggestion === "parked";
-  const asked =
-    [...requests(project).values()].some((r) => r.on === id && !isQuestion(r)) ||
-    !!startLine(project, item, items, standard);
   function openClaim() {
     if (!claim.current) return;
     claim.current.open = true;
@@ -238,7 +238,6 @@ export function IssueView({
   const toCheck = (asks?: TalkAsk) => answers.open(project.id, { check: id, asks, label: "Open" });
   const onPage = page !== undefined;
   const facts = <Facts {...props} openClaim={openClaim} toCheck={toCheck} when={!onPage} />;
-  const files = item.resources || item.candidate;
   return (
     <>
       {!onPage && <Troubles {...props} asks={asks} />}
@@ -273,71 +272,117 @@ export function IssueView({
           told={asks?.id}
           lift={() => void send({ type: "unhold", id })}
         />
-        {!onPage && steps.length > 0 && (
-          <Fold name="Agents' own issues" note={`${done} of ${steps.length} done`}>
-            <Rows project={project} rows={steps} select={select} />
-          </Fold>
-        )}
-        {asked && (
-          <Fold name={checksFold}>
-            {!planWaits(project, item, standard) && (
-              <StartLine project={project} item={item} now={now} />
-            )}
-            <ItemRequests project={project} item={item} now={now} told={!!asks} />
-          </Fold>
-        )}
-        {also.length > 0 && (
-          <Fold name="Merged into this" note={`${also.length}`}>
-            <Also project={project} rows={also} />
-          </Fold>
-        )}
-        {item.dependencies.length > 0 && (
-          <Fold name="What this waits for" note={`${item.dependencies.length}`}>
-            <Rows
-              project={project}
-              rows={item.dependencies.flatMap((one) => items.get(one) ?? [])}
-              select={select}
-            />
-          </Fold>
-        )}
-        {after.length > 0 && (
-          <Fold name="Issues waiting for this" note={`${after.length}`}>
-            <Rows project={project} rows={after} select={select} />
-          </Fold>
-        )}
-        {(sessions.length > 0 || inSession) && (
-          <Fold name="Sessions">
-            <ItemSession project={project} item={item} now={now} keys={itemKeys(project)} />
-            {sessions.map((view) => (
-              <SessionDetails key={view.session.id} view={view} now={now} />
-            ))}
-          </Fold>
-        )}
-        {files && (
-          <Fold
-            name={
-              !item.candidate
-                ? "Files it changes"
-                : item.resources
-                  ? "Files and version"
-                  : "Version"
-            }
-          >
-            <Files {...props} />
-          </Fold>
-        )}
-        <Pulls project={project} items={[id]} now={now} fold />
-        {(item.stage !== "Done" || claimed(item, now)) && (
-          <Fold name="Who's working on this" at={claim}>
-            <WhoWorks {...props} />
-          </Fold>
-        )}
-        <Activity {...props} />
-        <Fold name="Details">
-          {idea && facts}
-          <Details {...props} />
-        </Fold>
+        <Folds {...props} {...{ claim, onPage }} told={!!asks} about={idea ? facts : undefined} />
       </div>
+    </>
+  );
+}
+
+/**
+ * What of an issue is rarely needed (B127): each part in a fold of its own. With `sheet` they are
+ * what its Details show (B181), where all of them stand open and nothing answers a check.
+ */
+export function Folds({
+  claim,
+  onPage = false,
+  sheet = false,
+  stops = false,
+  told,
+  about,
+  ...props
+}: IssueProps & {
+  /** Who works on it, which the line that says so opens. */
+  claim: Ref<HTMLDetailsElement>;
+  /** On the page of an epic, which has what is in it above. */
+  onPage?: boolean;
+  sheet?: boolean;
+  /** The strip at the top has the button to stop working on it (B181). */
+  stops?: boolean;
+  /** That it waits for the owner stands above, with the way to answer. */
+  told: boolean;
+  /** What else says something about it, such as the fields of an idea. */
+  about?: ReactNode;
+}) {
+  const { project, item, now, select } = props;
+  const { id } = item;
+  const prefs = useContext(Config);
+  const standard = { review: prefs.review, now };
+  const { items } = workspace(project);
+  const { steps, done } = useMemo(() => partsOf(project, item), [project, item]);
+  const sessions = useSessionViews(project.id).filter((view) => view.link.itemId === id);
+  const inSession = !!sessionRow(project, id, new Date(now), prefs.review);
+  const also = alsoReported(project, [id]);
+  const after = stranded(item, items);
+  const files = item.resources || item.candidate;
+  const asked =
+    [...requests(project).values()].some((r) => r.on === id && !isQuestion(r)) ||
+    !!startLine(project, item, items, standard);
+  const activity = <Activity {...props} sheet={sheet} />;
+  return (
+    <>
+      {sheet && activity}
+      {!onPage && steps.length > 0 && (
+        <Fold name="Agents' own issues" note={`${done} of ${steps.length} done`} start={sheet}>
+          <Rows project={project} rows={steps} select={select} />
+        </Fold>
+      )}
+      {asked && (
+        <Fold name={checksFold} start={sheet}>
+          {!planWaits(project, item, standard) && (
+            <StartLine project={project} item={item} now={now} />
+          )}
+          <ItemRequests {...{ project, item, now, told, sheet }} />
+        </Fold>
+      )}
+      {also.length > 0 && (
+        <Fold name="Merged into this" note={`${also.length}`} start={sheet}>
+          <Also project={project} rows={also} />
+        </Fold>
+      )}
+      {item.dependencies.length > 0 && (
+        <Fold name="What this waits for" note={`${item.dependencies.length}`} start={sheet}>
+          <Rows
+            project={project}
+            rows={item.dependencies.flatMap((one) => items.get(one) ?? [])}
+            select={select}
+          />
+        </Fold>
+      )}
+      {after.length > 0 && (
+        <Fold name="Issues waiting for this" note={`${after.length}`} start={sheet}>
+          <Rows project={project} rows={after} select={select} />
+        </Fold>
+      )}
+      {(sessions.length > 0 || inSession) && (
+        <Fold name="Sessions" start={sheet}>
+          <ItemSession project={project} item={item} now={now} keys={itemKeys(project)} />
+          {sessions.map((view) => (
+            <SessionDetails key={view.session.id} view={view} now={now} />
+          ))}
+        </Fold>
+      )}
+      {files && (
+        <Fold
+          name={
+            !item.candidate ? "Files it changes" : item.resources ? "Files and version" : "Version"
+          }
+          start={sheet}
+        >
+          <Files {...props} />
+        </Fold>
+      )}
+      <Pulls project={project} items={[id]} now={now} fold />
+      {(item.stage !== "Done" || claimed(item, now)) && (
+        <Fold name="Who's working on this" at={claim} start={sheet}>
+          <WhoWorks {...props} stops={stops} />
+          {sheet && <OwnerCheck {...props} />}
+        </Fold>
+      )}
+      {!sheet && activity}
+      <Fold name={sheet ? "About this issue" : "Details"} start={sheet}>
+        {about}
+        <Details {...props} />
+      </Fold>
     </>
   );
 }
@@ -353,7 +398,15 @@ export function Troubles({
   send,
   select,
   asks,
-}: Props & { asks: Asks | undefined }) {
+  but,
+  told,
+}: IssueProps & {
+  asks: Pick<Asks, "holds" | "plan"> | undefined;
+  /** The answer of the owner that is told beside the buttons, by its entry in the history. */
+  told?: number | undefined;
+  /** What the sentence about where it stands says already (B181). */
+  but?: About | undefined;
+}) {
   const prefs = useContext(Config);
   const { id } = item;
   const { items } = workspace(project);
@@ -368,7 +421,9 @@ export function Troubles({
   const link = (one: string) => <ItemLink key={one} project={project} id={one} select={select} />;
   const stopped = item.hold ? undefined : ranOut(project, item, now);
   const lines: [string, ReactNode][] = [];
-  if (item.hold && awaitingDecision(item)) {
+  if (but === "hold") {
+    // With the way to take it off hold.
+  } else if (item.hold && awaitingDecision(item)) {
     // Said above the title, with the way to answer it.
     if (!asks?.holds)
       lines.push(["hold", <Said key="hold" text={heldLine(project, item) ?? ""} />]);
@@ -386,7 +441,7 @@ export function Troubles({
         </button>
       </>,
     ]);
-  if (blocked.length)
+  if (blocked.length && but !== "blocked")
     lines.push([
       "blocked",
       <>
@@ -394,7 +449,7 @@ export function Troubles({
         done.
       </>,
     ]);
-  if (stopped) {
+  if (stopped && but !== "claim") {
     const who = item.worker ? workerName(item.worker) : "Somebody";
     const words =
       item.worker?.kind === "Agent"
@@ -414,7 +469,7 @@ export function Troubles({
       </>,
     ]);
   }
-  if (back)
+  if (back && but !== "back" && back.revision !== told)
     lines.push([
       "back",
       <>
@@ -431,7 +486,7 @@ export function Troubles({
         {r.delivered ? "the new version" : "what's there now"}.
       </>,
     ]);
-  if (taken.length)
+  if (taken.length && but !== "taken")
     lines.push([
       "taken",
       <>
@@ -446,7 +501,10 @@ export function Troubles({
         too.
       </>,
     ]);
-  for (const words of [heldWords(project, item), ...waitsForWords(project, item)])
+  const waits = waitsForWords(project, item);
+  // The sentence is about the first of them.
+  const away = but === "away" ? (waits.length ? 1 : 0) : undefined;
+  for (const words of [away === 0 ? undefined : heldWords(project, item), ...waits.slice(away)])
     if (words) lines.push([words, <Said key={words} text={words} />]);
   const plan = !asks?.plan && planWaits(project, item, { review: prefs.review, now });
   if (!lines.length && !plan) return null;
@@ -462,34 +520,30 @@ export function Troubles({
   );
 }
 
-const other = "other";
-/** The fields the owner changes in place, each by today's edit of the whole item. */
-function Facts({
+/**
+ * The status of an issue, to change right where it stands (B133). Under its own strip it is part of
+ * the sentence there (B181), so its name is only read out.
+ */
+export function Status({
   project,
   item,
   now,
   send,
   select,
-  openClaim,
   toCheck,
-  when,
-}: Props & {
-  openClaim: () => void;
+  strip = false,
+}: IssueProps & {
   /** What it waits with, or a question in its messages. */
   toCheck: (asks?: TalkAsk) => void;
-  /** Whether it says when an epic comes, which its page has at the top. */
-  when: boolean;
+  strip?: boolean;
 }) {
   const prefs = useContext(Config);
   const { id } = item;
-  const { items } = workspace(project);
   // They wanted it done while something in it isn't settled, which is said until that is.
   const [tried, setTried] = useState(false);
   const talk = useContext(InMessages);
   const step =
     tried && item.stage !== "Done" ? unsettledSteps(project, item, now, talk)[0] : undefined;
-  const change = (fields: Partial<ReturnType<typeof fieldsOf>>) =>
-    send({ type: "edit", id, fields: { ...fieldsOf(item), ...fields } });
   function toStatus(chosen: string) {
     const fields = stageFields(prefs, chosen);
     // No status answers what waits for the owner or for a check, and none ends it (B133).
@@ -498,60 +552,97 @@ function Facts({
     setTried(!asks && stays);
     if (asks) toCheck(asks.talk);
     // What only the last look finds is said in the bar (B150).
-    else if (!stays) void change(fields);
+    else if (!stays) void send({ type: "edit", id, fields: { ...fieldsOf(item), ...fields } });
   }
+  return (
+    <>
+      <label htmlFor={`${id}-status`} className={strip ? "sr-only" : undefined}>
+        Status
+      </label>
+      <select
+        id={`${id}-status`}
+        className={strip ? "sheet-status" : undefined}
+        value={item.stageId ?? item.stage}
+        onChange={(e) => toStatus(e.target.value)}
+      >
+        <Options rows={prefs.stages} />
+      </select>
+      {step && (
+        <p role="alert" className="panel-first">
+          {nameOf(project, step.id)} {step.why}, so this stays open.{" "}
+          <button type="button" className="text-link" onClick={() => select(step.id)}>
+            Open {nameOf(project, step.id)}
+          </button>
+        </p>
+      )}
+    </>
+  );
+}
+/** The name of a field and what is in it. In the sheet each such pair is a small button of its own. */
+const Pair = ({ on, children }: { on: boolean; children: ReactNode }) =>
+  on ? <div className="sheet-fact">{children}</div> : children;
+
+const other = "other";
+/** The fields the owner changes in place, each by today's edit of the whole item. */
+export function Facts({
+  project,
+  item,
+  now,
+  send,
+  select,
+  openClaim,
+  toCheck,
+  when,
+  sheet = false,
+}: IssueProps & {
+  openClaim: () => void;
+  /** What it waits with, or a question in its messages. */
+  toCheck: (asks?: TalkAsk) => void;
+  /** Whether it says when an epic comes, which its page has at the top. */
+  when: boolean;
+  /** One line of small buttons, without the status, which stands above in the strip (B181). */
+  sheet?: boolean;
+}) {
+  const prefs = useContext(Config);
+  const { id } = item;
+  const { items } = workspace(project);
+  const change = (fields: Partial<ReturnType<typeof fieldsOf>>) =>
+    send({ type: "edit", id, fields: { ...fieldsOf(item), ...fields } });
   const parent = item.parent ? items.get(item.parent) : undefined;
   const epics = epicsFor(project, item);
   // Work can be part of other work, which only the form for all of its fields changes.
   const inEpic = item.kind === "Issue" && (!parent || epics.includes(parent));
-  const mark = agentMark(project, item);
-  const line = item.ownerCheck
-    ? "No agent can close this without you."
-    : (itemLine(project, item, items, { review: prefs.review, now }) ??
-      "Then no agent can close this without you.");
   return (
     <>
-      <div className="panel-facts">
-        {item.kind === "Epic" && takenIn(item) ? (
+      <div className={sheet ? "sheet-facts" : "panel-facts"}>
+        {sheet ? null : item.kind === "Epic" && takenIn(item) ? (
           when && <When project={project} item={item} />
         ) : (
-          <>
-            <label htmlFor={`${id}-status`}>Status</label>
-            <select
-              id={`${id}-status`}
-              value={item.stageId ?? item.stage}
-              onChange={(e) => toStatus(e.target.value)}
-            >
-              <Options rows={prefs.stages} />
-            </select>
-            {step && (
-              <p role="alert" className="panel-first">
-                {nameOf(project, step.id)} {step.why}, so this stays open.{" "}
-                <button type="button" className="text-link" onClick={() => select(step.id)}>
-                  Open {nameOf(project, step.id)}
-                </button>
-              </p>
-            )}
-          </>
+          <Status {...{ project, item, now, send, select, toCheck }} />
         )}
-        <label htmlFor={`${id}-priority`}>Priority</label>
-        <select
-          id={`${id}-priority`}
-          value={item.priority ?? ""}
-          onChange={(e) => void change({ priority: e.target.value || undefined })}
-        >
-          <option value="">{`${display(prefs.priorities, project.priority)}, like the project`}</option>
-          <Options rows={prefs.priorities} />
-        </select>
-        <Who
-          project={project}
-          item={item}
-          now={now}
-          give={(fields) => change(fields)}
-          openClaim={openClaim}
-        />
+        <Pair on={sheet}>
+          <label htmlFor={`${id}-priority`}>Priority</label>
+          <select
+            id={`${id}-priority`}
+            value={item.priority ?? ""}
+            onChange={(e) => void change({ priority: e.target.value || undefined })}
+          >
+            <option value="">{`${display(prefs.priorities, project.priority)}, like the project`}</option>
+            <Options rows={prefs.priorities} />
+          </select>
+        </Pair>
+        <Pair on={sheet}>
+          <Who
+            project={project}
+            item={item}
+            now={now}
+            give={(fields) => change(fields)}
+            openClaim={openClaim}
+            sheet={sheet}
+          />
+        </Pair>
         {inEpic && (epics.length > 0 || parent) && (
-          <>
+          <Pair on={sheet}>
             <label htmlFor={`${id}-epic`}>Epic</label>
             <div className="fact-pair">
               <select
@@ -579,31 +670,47 @@ function Facts({
                 </button>
               )}
             </div>
-          </>
+          </Pair>
         )}
         {!inEpic && parent && (
-          <>
+          <Pair on={sheet}>
             <span>Part of</span>
             <ItemLink project={project} id={parent.id} select={select} />
-          </>
+          </Pair>
         )}
-        {item.due && <Due id={id} due={item.due} change={(due) => change({ due })} />}
+        {item.due && (
+          <Pair on={sheet}>
+            <Due id={id} due={item.due} change={(due) => change({ due })} />
+          </Pair>
+        )}
       </div>
-      {!mark && item.stage !== "Done" && item.suggestion !== "dismissed" && (
-        <div className="owner-check panel-card">
-          <label>
-            <input
-              type="checkbox"
-              checked={!!item.ownerCheck}
-              aria-describedby={`${id}-owner-check`}
-              onChange={(e) => void send({ type: "ownerCheck", id, on: e.target.checked })}
-            />
-            I check this myself
-          </label>
-          <small id={`${id}-owner-check`}>{line}</small>
-        </div>
-      )}
+      {!sheet && <OwnerCheck {...{ project, item, now, send }} />}
     </>
+  );
+}
+/** That the owner checks it themselves, whoever else could. */
+export function OwnerCheck({ project, item, now, send }: Omit<IssueProps, "select">) {
+  const { review } = useContext(Config);
+  const { id } = item;
+  if (agentMark(project, item) || item.stage === "Done" || item.suggestion === "dismissed")
+    return null;
+  const line = item.ownerCheck
+    ? "No agent can close this without you."
+    : (itemLine(project, item, workspace(project).items, { review, now }) ??
+      "Then no agent can close this without you.");
+  return (
+    <div className="owner-check panel-card">
+      <label>
+        <input
+          type="checkbox"
+          checked={!!item.ownerCheck}
+          aria-describedby={`${id}-owner-check`}
+          onChange={(e) => void send({ type: "ownerCheck", id, on: e.target.checked })}
+        />
+        I check this myself
+      </label>
+      <small id={`${id}-owner-check`}>{line}</small>
+    </div>
   );
 }
 
@@ -611,7 +718,7 @@ function Facts({
  * When an epic comes, which is all the status it has (B152): a lane, or Done. To put it in Done is
  * to close it, with what that asks, and to put one that is closed in a lane opens it again.
  */
-export function When({ project, item }: Pick<Props, "project" | "item">) {
+export function When({ project, item }: Pick<IssueProps, "project" | "item">) {
   const { lanes, stages } = useContext(Config);
   const { move } = useBecomingDesk();
   const { close, reopen, doing } = useEpicsDesk();
@@ -657,9 +764,11 @@ function Who({
   now,
   give,
   openClaim,
-}: Pick<Props, "project" | "item" | "now"> & {
+  sheet,
+}: Pick<IssueProps, "project" | "item" | "now"> & {
   give: (fields: ReturnType<typeof givenTo>) => Promise<boolean>;
   openClaim: () => void;
+  sheet: boolean;
 }) {
   const { id, lease } = item;
   const [asking, ask] = useKept(`${id}:who`, false);
@@ -672,7 +781,8 @@ function Who({
         <span>Who</span>
         <p className="fact-pair">
           <span>
-            <Named text={words} name={name} />
+            {/* The sentence above says that they work on it. */}
+            {sheet ? <bdi>{name || "You"}</bdi> : <Named text={words} name={name} />}
           </span>
           <button type="button" className="text-link" onClick={openClaim}>
             Change
@@ -763,7 +873,7 @@ function Due({
   );
 }
 
-function Files({ item, now, send }: Props) {
+function Files({ item, now, send }: IssueProps) {
   const { id, resources } = item;
   const held = reserved(item).length > 0;
   return (
@@ -793,7 +903,7 @@ function Files({ item, now, send }: Props) {
   );
 }
 
-function WhoWorks({ project, item, now, send }: Props) {
+function WhoWorks({ project, item, now, send, stops }: IssueProps & { stops: boolean }) {
   const { id, lease } = item;
   const { items } = workspace(project);
   const [transfer, setTransfer] = useKept(`${id}:handoff`, false);
@@ -832,9 +942,11 @@ function WhoWorks({ project, item, now, send }: Props) {
             <button type="button" onClick={() => (transfer ? closeTransfer() : setTransfer(true))}>
               {transfer ? "Cancel" : "Give to somebody else"}
             </button>
-            <button type="button" onClick={() => void send({ type: "release", id })}>
-              {yours ? "Stop working on this" : `Take it from ${worker}`}
-            </button>
+            {!stops && (
+              <button type="button" onClick={() => void send({ type: "release", id })}>
+                {yours ? "Stop working on this" : `Take it from ${worker}`}
+              </button>
+            )}
           </div>
         </>
       ) : free ? (
@@ -898,7 +1010,8 @@ function WhoWorks({ project, item, now, send }: Props) {
   );
 }
 
-function Activity({ project, item, now, send }: Props) {
+/** What was done on it, the newest first, with a note and a file to add. */
+function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boolean }) {
   const prefs = useContext(Config);
   const { id } = item;
   // Kept while the owner looks elsewhere, or reloads after a conflict.
@@ -908,7 +1021,9 @@ function Activity({ project, item, now, send }: Props) {
   const row = useRef<HTMLDivElement>(null);
   const live = claimed(item, now);
   /** An open check is settled with the requests. Here nothing has a verdict yet (B60, B63). */
-  const finished = item.stage === "Review" && !openCheck(project, item);
+  const finished = !sheet && item.stage === "Review" && !openCheck(project, item);
+  const [all, setAll] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(!!note || !!candidate);
   const asked = useOwnerAsks(project, [], finished ? [id] : []);
   const left = stillAsked(asked, {});
   const pulls = useOpenPulls(project, finished ? [id] : []);
@@ -941,6 +1056,7 @@ function Activity({ project, item, now, send }: Props) {
       );
     }
   }
+  const entries = entriesOn(project, id).reverse();
   // What the owner says about it goes into Messages, so a note is for how the work itself goes on.
   const notes = live || finished || !!note || !!candidate;
   const button = (label: string, act: () => void) => (
@@ -948,8 +1064,8 @@ function Activity({ project, item, now, send }: Props) {
       {label}
     </button>
   );
-  return (
-    <Fold name="Activity" start={!!note || !!candidate}>
+  const own = (
+    <>
       {notes && (
         <label>
           Note
@@ -1020,46 +1136,66 @@ function Activity({ project, item, now, send }: Props) {
         />
       </label>
       {error && <p role="alert">{error}</p>}
-      {entriesOn(project, id)
-        .reverse()
-        .map((entry) => {
-          if ("back" in entry) {
-            const { at, revision } = entry.back;
-            return (
-              <article key={revision}>
-                <small>You took that back, {moment(at, { now })}</small>
-              </article>
-            );
-          }
-          const { at, work, revision } = entry;
-          const { text, names } = entrySaid(entry, (one) => nameOf(project, one));
+    </>
+  );
+  return (
+    <Fold name="History" start={sheet || !!note || !!candidate}>
+      {!sheet && own}
+      {(all || !sheet ? entries : entries.slice(0, newest)).map((entry) => {
+        if ("back" in entry) {
+          const { at, revision } = entry.back;
           return (
             <article key={revision}>
-              <small title={author(entry)}>
-                <Named text={text} name={names} />, {moment(at, { now })}
-              </small>
-              {work.raise?.decide && <PlainText text={work.raise.decide.question} />}
-              <p>
-                <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} />
-                {work.item.kind === "Epic" && (
-                  <>
-                    , <Mark rows={prefs.lanes} id={work.item.lane} />
-                  </>
-                )}
-              </p>
-              {work.note && <Markdown text={work.note} />}
-              {work.attachment && (
-                <details>
-                  <summary>{work.attachment.name}</summary>
-                  <p>{work.attachment.content}</p>
-                </details>
-              )}
+              <small>You took that back, {moment(at, { now })}</small>
             </article>
           );
-        })}
+        }
+        const { at, work, revision } = entry;
+        const { text, names } = entrySaid(entry, (one) => nameOf(project, one));
+        return (
+          <article key={revision}>
+            <small title={author(entry)}>
+              <Named text={text} name={names} />, {moment(at, { now })}
+            </small>
+            {work.raise?.decide && <PlainText text={work.raise.decide.question} />}
+            <p>
+              <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} />
+              {work.item.kind === "Epic" && (
+                <>
+                  , <Mark rows={prefs.lanes} id={work.item.lane} />
+                </>
+              )}
+            </p>
+            {work.note && <Markdown text={work.note} />}
+            {work.attachment && (
+              <details>
+                <summary>{work.attachment.name}</summary>
+                <p>{work.attachment.content}</p>
+              </details>
+            )}
+          </article>
+        );
+      })}
+      {sheet && entries.length > newest && (
+        <button type="button" className="text-link" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${entries.length} steps`}
+        </button>
+      )}
+      {sheet && (
+        <details
+          className="sheet-own"
+          open={ownOpen}
+          onToggle={(e) => setOwnOpen(e.currentTarget.open)}
+        >
+          <summary>{notes ? "Report on it yourself, or attach a file" : "Attach a file"}</summary>
+          <div>{own}</div>
+        </details>
+      )}
     </Fold>
   );
 }
+/** So many of the steps show before the owner asks for all of them. */
+const newest = 2;
 
 const roles = [
   ["assignee", "Given to"],
@@ -1070,7 +1206,7 @@ const roles = [
 const named = (who: Item["worker"] | undefined) =>
   who && (isYou(who) ? "You" : who.kind === "Agent" ? `${who.name} (agent)` : who.name);
 
-function Details({ project, item, now, send, select }: Props) {
+function Details({ project, item, now, send, select }: IssueProps) {
   const prefs = useContext(Config);
   const answers = useAnswerDesk();
   const [copied, setCopied] = useState("");

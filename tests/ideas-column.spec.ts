@@ -363,7 +363,7 @@ test("the Inbox has one row for them that nothing counts, and closing the panel 
   await button(ideaIn(page), "Add to backlog").click();
   await expect(bar(page)).toContainText(/You added SY-\d+ to the backlog\./);
   await expect(title(page)).toHaveText("A box for the stage");
-  await expect(ideaIn(page)).toHaveCount(0);
+  await expect(ideaIn(page).getByRole("region", { name: "Work on this?" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(pane).toContainText("You've been through all of these.");
 });

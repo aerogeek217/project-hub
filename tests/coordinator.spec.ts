@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { atTime, zoneName } from "../packages/core/dates";
 import {
   coordinatorDesk as desk,
@@ -6,7 +6,17 @@ import {
   openShop as open,
   shopTime,
 } from "./fixtures/coordinator-page";
-import { expectNeedYou, goTo, openPart, openProject, settingsButton, view } from "./fixtures/nav";
+import {
+  expectNeedYou,
+  goTo,
+  issue,
+  find as openByKey,
+  openPart,
+  openProject,
+  says,
+  settingsButton,
+  view,
+} from "./fixtures/nav";
 import { awayZone } from "./fixtures/zones";
 
 /* The one agent that finishes what others did (B138, W25), on screen. A stubbed desktop answers by
@@ -288,7 +298,8 @@ test("the buttons of a start stay in sight in a narrow or a low window (B138)", 
 const rows = (page: Page) => view(page).locator(".ip-list .inbox-row");
 const pane = (page: Page) => view(page).locator(".inbox-detail");
 /** What is open and why it is there, and what the answer does that stands ready. */
-const is = (page: Page) => pane(page).locator(".what-it-is");
+const is = (page: Page) => says(pane(page));
+const why = (scope: Page | Locator) => scope.locator(".sheet-more");
 const next = (page: Page) => pane(page).locator(".next-step");
 
 test("the Inbox says whom finished work waits for, and counts it once it's yours (B138)", async ({
@@ -320,7 +331,10 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   const waits = rows(page).filter({ hasText: "Shorten the address form" });
   await expect(waits).toContainText("Waiting for Planner");
   await waits.click();
-  await expect(is(page)).toHaveText("Finished work from Builder. Planner will check it.");
+  await expect(is(page)).toHaveText(
+    "Planner checks what Builder finished, and you have nothing to do.",
+  );
+  await pane(page).getByRole("button", { name: "Check it myself" }).click();
   await expect(next(page)).toHaveText(
     "If you approve, SY-2 is done, and Planner doesn't have to check it.",
   );
@@ -340,9 +354,10 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   await expect(rows(page).filter({ hasText: "Keep the cart" })).toContainText(quiet);
   await expect(view(page).getByText(/^Worth a look/)).toHaveCount(0);
   await expect(waits).toContainText(quiet);
-  const comes = (why: string) =>
-    `Finished work from Builder to check. It comes to you because ${why}.`;
-  await expect(is(page)).toHaveText(comes(quiet));
+  const yours = "Builder finished this, and you have to check it.";
+  const comes = (why: string) => `It comes to you because ${why}.`;
+  await expect(is(page)).toHaveText(yours);
+  await expect(why(pane(page))).toHaveText(comes(quiet));
   await expect(next(page)).toHaveText("If you approve, SY-2 is done.");
   await shot(page, "inbox-silent");
   await pane(page).getByRole("button", { name: "Send back to fix…" }).click();
@@ -351,15 +366,16 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   );
   await pane(page).getByRole("button", { name: "Cancel" }).click();
   // The panel of the issue says the same.
-  await pane(page).getByRole("button", { name: "SY-2", exact: true }).click();
-  const panel = page.locator(".issue-panel .what-it-is");
+  await openByKey(page, "SY-2");
+  const panel = why(issue(page));
+  await expect(says(issue(page))).toHaveText(yours);
   await expect(panel).toHaveText(comes(quiet));
   // Once the owner takes its access away, it isn't connected, there and in the list.
   await meanwhile(page, () => d.who({ Scout: true }));
   await expect(panel).toHaveText(comes("Planner isn't connected"));
   await page.keyboard.press("Escape");
   await expect(waits).toContainText("Planner isn't connected");
-  await expect(is(page)).toHaveText(comes("Planner isn't connected"));
+  await expect(why(pane(page))).toHaveText(comes("Planner isn't connected"));
   await pane(page).getByRole("button", { name: "Approve and close", exact: true }).click();
   await page.clock.runFor(10_000);
   await expectNeedYou(page, 3);
@@ -426,9 +442,8 @@ test("an epic in Review is one row, one that waits is none of yours yet, and a m
   const lost = rows(page).filter({ hasText: "Tidy the footer" });
   await expect(lost).toContainText("Flight isn't connected");
   await lost.click();
-  await expect(is(page)).toHaveText(
-    "Finished work from Scout to check. It comes to you because Flight isn't connected.",
-  );
+  await expect(is(page)).toHaveText("Scout finished this, and you have to check it.");
+  await expect(why(pane(page))).toHaveText("It comes to you because Flight isn't connected.");
   await shot(page, "inbox-hand");
 });
 
@@ -458,9 +473,8 @@ test("forty reviews by an agent that left wait under Can wait, each with its rea
   await expect(view(page).getByText(/^Worth a look/)).toHaveCount(0);
   const first = rows(page).filter({ hasText: /Old fix 1(?!\d)/ });
   await first.click();
-  await expect(is(page)).toHaveText(
-    "Finished work from Builder to check. It comes to you because Flight isn't connected.",
-  );
+  await expect(is(page)).toHaveText("Builder finished this, and you have to check it.");
+  await expect(why(pane(page))).toHaveText("It comes to you because Flight isn't connected.");
   await expect(next(page)).toHaveText(/^If you approve, SY-\d+ is done\.$/);
   await shot(page, "inbox-forty");
   await pane(page).getByRole("button", { name: "Approve and close", exact: true }).click();
@@ -533,8 +547,8 @@ test("once a session ends, the Inbox leads to what was finished and what waits (
     .getByRole("button", { name: "SY-9 Offer a receipt by email" })
     .click();
   await expect(pane(page)).toContainText("Offer a receipt by email");
-  const why = "Finished work from Planner to check. It comes to you because Planner did it itself.";
-  await expect(is(page)).toHaveText(why);
+  await expect(is(page)).toHaveText("Planner finished this, and you have to check it.");
+  await expect(why(pane(page))).toHaveText("It comes to you because Planner did it itself.");
   await pane(page).getByRole("button", { name: "Send back to fix…" }).click();
   await expect(next(page)).toHaveText("SY-9 goes back to Planner, and Hub adds a bug for it.");
   await pane(page).getByRole("button", { name: "Cancel" }).click();

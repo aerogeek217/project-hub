@@ -21,12 +21,13 @@ import {
   waitsWords,
   whoseWords,
 } from "../../packages/core/triagePage";
+import { useInSheet } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
 import { staysIn } from "./answerFocus";
 import { StopLine, useSeen } from "./asRead";
 import { useBecomingDesk } from "./Becoming";
 import { OwnText, PlainText } from "./Requests";
-import { Named, Said } from "./Said";
+import { Named, Said, Wrote } from "./Said";
 import { agoFrom } from "./time";
 import { useLastAnswer } from "./Undo";
 import type { Send } from "./WorkForm";
@@ -82,6 +83,7 @@ export function IdeaView(props: Props) {
   const own =
     drawnAsIdea(item) && from.mine && !decided?.by && decided?.outcome === "park" && !decided.note;
   const said = own ? undefined : decided;
+  const inSheet = useInSheet();
   // The line above it says the same, with Undo (B166).
   const undoes = !!useLastAnswer(latest, item.id)?.way.undo;
   const back = !row && canGoBack(project, item, new Date(now));
@@ -131,10 +133,13 @@ export function IdeaView(props: Props) {
           name={from.who}
         />{" "}
         {passed && <Named text={`${passed.by} left it to you.`} name={passed.by} />}
-        {waits && <Named text={waits.words} name={waits.by} />}
-        {said && !undoes && <Named text={said.words} name={said.by} />}
+        {waits && !(inSheet && row?.waits !== "owner") && (
+          <Named text={waits.words} name={waits.by} />
+        )}
+        {said && !undoes && !inSheet && <Named text={said.words} name={said.by} />}
       </p>
       {passed && <PlainText text={passed.why} />}
+      {inSheet && said?.note && said.by && <Wrote by={said.by} />}
       {said?.note && (said.by ? <PlainText text={said.note} /> : <OwnText text={said.note} />)}
       {advice && words && (
         <p>

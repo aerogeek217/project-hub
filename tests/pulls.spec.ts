@@ -8,8 +8,9 @@ import type {
   PullsResult,
   SavedPull,
 } from "../packages/contracts/pulls";
-import { row as listed, openRow, pane, rows, title } from "./fixtures/inbox";
+import { bar, row as listed, openRow, pane, rows, title } from "./fixtures/inbox";
 import {
+  find,
   fold,
   goTo,
   issue,
@@ -297,11 +298,10 @@ test("a check shows its pull request once read, in two lines, and nothing reads 
   // Hub opened on the check by itself and showed what it has. Then the owner picked its row.
   const once = [{ ...status, type: "check" }];
   await expect.poll(() => reads(page)).toEqual(once);
-  // After where to get it, before what is folded.
+  // After where to get it.
   const top = async (scope: Locator) => (await scope.boundingBox())?.y ?? 0;
   const place = await top(here);
   expect(place).toBeGreaterThan(await top(details(page).getByText("Where to get it")));
-  expect(place).toBeLessThan(await top(details(page).getByText("More about this")));
   await shot(page, "check");
 
   // Hours later only the age has moved on. There is no timer.
@@ -345,7 +345,7 @@ test("the sentence by Approve says that an open pull request stays open, as Hub 
   const open = row(41, { linked: { by: "Builder" }, pull: pull(41, { state: "open" }) });
   const draft = row(40, { pull: pull(40, { state: "draft" }) });
   await openDesktop(page, projects, { status: on([open, draft]), check: on([open]) });
-  const next = page.locator(".ip-foot .next-step");
+  const next = bar(page).locator(".next-step");
   const alone = "If you approve, PS-1 is done.";
   const one = `${alone} Its pull request stays open until someone merges it.`;
   // Hub opened on it by itself, so what it says is what it had.
@@ -359,9 +359,8 @@ test("the sentence by Approve says that an open pull request stays open, as Hub 
   ).toHaveAccessibleDescription(one);
   await shot(page, "stays-open");
   // The issue's panel says it as well, by the same answer.
-  await details(page).getByRole("button", { name: "PS-1", exact: true }).click();
-  const checks = await fold(page, "Questions and checks");
-  await expect(checks.locator(".next-step")).toHaveText(one);
+  await find(page, "PS-1");
+  await expect(issue(page).locator(".sheet-strip .next-step")).toHaveText(one);
   await issue(page).getByRole("button", { name: "Close", exact: true }).click();
   // Once it is merged there is nothing to say of it, and nothing either where Hub may not look.
   await set(page, { check: on([row(41)], { at: noon + minute }) });

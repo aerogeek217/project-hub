@@ -1,4 +1,4 @@
-import { Fragment, useContext, useId } from "react";
+import { createContext, Fragment, useContext, useId } from "react";
 import type { Project } from "../../packages/contracts";
 import { textLimits } from "../../packages/contracts/requests";
 import type { Draft } from "../../packages/core/answers";
@@ -77,10 +77,13 @@ export function AnswerFirst({
 /** The word on a field that has to be filled in before its button does anything. */
 export const Needed = () => <span className="needed">(needed)</span>;
 
+/** Opens a question on the same page, by its request or its topic, and says whether it could (B181). */
+export const AnswersHere = createContext<(ask: string) => boolean>(() => false);
 /** The questions of their own, in a request or in a message, each with the way to answer it. */
 export function OpenAsks({ project, asked }: { project: Project; asked: OwnerAsks }) {
   const id = useId();
   const answers = useAnswerDesk();
+  const here = useContext(AnswersHere);
   const all = [
     ...asked.open.map((r) => ({
       ...{ id: r.id, who: r.by.agent ?? "An agent", text: r.raise.decide?.question ?? "" },
@@ -99,14 +102,17 @@ export function OpenAsks({ project, asked }: { project: Project; asked: OwnerAsk
             <bdi>{who}</bdi> asked you something about this
           </h3>
           <PlainText text={text} />
-          <div className="actions">
+          {/* It answers nothing by itself, so it works also while something else stops the answers. */}
+          <div className="actions" data-free>
             <button
               type="button"
               className="primary"
               data-ask={i === 0 || undefined}
               data-answer={i === 0 || undefined}
               data-nav={`ask:${ask}`}
-              onClick={() => answers.open(project.id, to)}
+              onClick={() => {
+                if (!here(ask)) answers.open(project.id, to);
+              }}
             >
               Answer it
             </button>

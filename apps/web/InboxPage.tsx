@@ -12,10 +12,11 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { ContextResult, DroppedNote } from "../../packages/contracts/context";
 import type { InboxRequest, InboxResult } from "../../packages/contracts/inbox";
-import type { WorkInput } from "../../packages/contracts/work";
-import { type Check, spotChecks } from "../../packages/core/checks";
+import type { Item, WorkInput } from "../../packages/contracts/work";
+import { type Check, requestRowId, spotChecks } from "../../packages/core/checks";
 import { type Choice, chosenOnly, leftOutWords } from "../../packages/core/choice";
 import { changesRequested } from "../../packages/core/control";
+import { hasPage } from "../../packages/core/epicPage";
 import {
   after,
   type InboxInput,
@@ -32,9 +33,10 @@ import {
   partOf,
 } from "../../packages/core/inboxPage";
 import { nearIn, stopWords } from "../../packages/core/inboxPane";
+import { heldRow, rowsOf } from "../../packages/core/issueStands";
 import { itemKeys } from "../../packages/core/keys";
 import { waitLine } from "../../packages/core/levelPage";
-import { stoppedBy } from "../../packages/core/newer";
+import { stoppedBy, stoppedWork } from "../../packages/core/newer";
 import { amount, type NeedRow } from "../../packages/core/now";
 import type { OldIdea } from "../../packages/core/oldIdeas";
 import { forCoordinator, quoted, type Request, requests } from "../../packages/core/requests";
@@ -69,6 +71,7 @@ import { forget, noteOf, typedText, useKept } from "./DiscussionForm";
 import { Divider } from "./Divider";
 import { HoldsUp } from "./HoldsUp";
 import { InboxList } from "./InboxList";
+import type { Settles } from "./InboxPanes";
 import {
   AgentsOpen,
   ApproveOpen,
@@ -82,12 +85,15 @@ import {
   SessionOpen,
   VerifyOpen,
 } from "./InboxPanes";
+import { InboxSheet, wideInbox } from "./InboxSheet";
+import { KindMark, keyOf } from "./IssueSheet";
 import { MessageOpen } from "./MessageOpen";
 import { OldIdeas } from "./OldIdeas";
 import { replyIn } from "./ownReply";
 import { OwnerOpened } from "./Pulls";
 import { alone, CopyText, EndedPane, KeptNote, keptOf, Section } from "./Requests";
 import { useSendAny } from "./Requirements";
+import { onItsWay, workRow } from "./RowOpen";
 import { ConfirmInInbox, confirmRow } from "./RuleConfirm";
 import { editSuggestion, suggestionRow } from "./RuleEditor";
 import { SuggestionOpen } from "./RuleSuggestion";
@@ -136,7 +142,7 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open" | "rules"> & {
   refresh: (projects: Project[]) => void;
   /** One project as a write left it. */
   update: (p: Project) => void;
-  open: (p: Project, item?: string) => void;
+  open: (p: Project, item?: string, edit?: boolean) => void;
   /** Opens a requirement, or its form: for it, or for the change an agent proposes to it. */
   openRequirement: (p: Project, requirement: string, write?: { change?: true }) => void;
   openDiscussion: (projectId: string, discussion: string, message?: string) => void;
@@ -333,7 +339,15 @@ export function InboxPage({
       ? answers.wholeHere(asks.all)
       : asks.all.some((one) => answers.savedHere(one));
   };
-  const rows = every.filter((row) => !answered(row) && !gone.has(row.id));
+  /** Whether it asks for what they are answering on the same issue already. */
+  const asksTwice = (row: InboxRow) =>
+    !!row.itemId &&
+    onItsWay(
+      answers.list,
+      projects.find((p) => p.id === row.projectId),
+      row.itemId,
+    ).again(row);
+  const rows = every.filter((row) => !answered(row) && !asksTwice(row) && !gone.has(row.id));
   const view = inboxView(rows, { projects: [...choice], kind, order });
   const line = lineUp(view);
   const all = inboxCount(rows);
@@ -368,9 +382,15 @@ export function InboxPage({
   /** The row as it was last, for when it goes while the owner has it open. */
   const last = useRef<{ id: string; row: InboxRow }>(undefined);
   if (here && found) last.current = { id: here, row: found };
-  const row = found ?? (last.current?.id === here ? last.current?.row : undefined);
-  const live = found && checkOf(found);
-  const at = found && projects.find((p) => p.id === found.projectId);
+  /** It went on hold while they have it open, so it waits no more, and they can still answer it. */
+  const rests =
+    here && !found && !(held.current?.id === here && held.current.check.requirements.length)
+      ? restsAs(projects, here)
+      : undefined;
+  const stays = found ?? rests;
+  const row = stays ?? (last.current?.id === here ? last.current?.row : undefined);
+  const live = stays && checkOf(stays);
+  const at = stays && projects.find((p) => p.id === stays.projectId);
   if (here && live && at) {
     const had = held.current?.id === here ? held.current : undefined;
     const fresh = () => ({ id: here, check: live, read: readOf(at, live) });
@@ -416,10 +436,10 @@ export function InboxPage({
     setOpenId(next);
     if (by === "owner") setMine(next);
   };
-  const away = !!found && answered(found);
+  const away = !!stays && answered(stays);
   // Before anything is drawn, so the next row comes up at once and nothing flashes between.
   useLayoutEffect(() => {
-    const asks = found && asksOf(found);
+    const asks = stays && asksOf(stays);
     if (!away || !here || !asks) return;
     sent.current.set(asks.about, { id: here, all: asks.all, whole: asks.whole });
     leave(here);
@@ -479,6 +499,10 @@ export function InboxPage({
     if (filtered.current === filters) return;
     filtered.current = filters;
     if (!here || line.some((one) => one.id === here)) return;
+    // What went on hold while they have it open stays, unless they look for something else.
+    const fits = (r: InboxRow) =>
+      (!choice.size || choice.has(r.projectId ?? "")) && (!kind || r.word === kind);
+    if (rests && fits(rests)) return;
     turned.current = true;
     cameUp.current = false;
     show(undefined);
@@ -1041,7 +1065,9 @@ export function InboxPage({
   const about = row ?? (here ? aboutRecord(projects, here) : undefined);
   const titleIn = (id: string) => projects.find((p) => p.id === id)?.title;
   const project = projects.find((p) => p.id === about?.projectId);
-  const ended = !!here && !found && !under.has(here) && !settled;
+  const ended = !!here && !stays && !under.has(here) && !settled;
+  /** Work that was handed to them and that somebody has now, which the top of its page says. */
+  const taken = ended && row?.opens.pane === "handoff" && !!row.itemId;
   /** The row that ended and that the owner has asked about, so its pane says what became of it. */
   const [lookedAt, lookAt] = useState<string>();
   /**
@@ -1050,10 +1076,26 @@ export function InboxPage({
    * needs no such line.
    */
   function stopped(): Stop | undefined {
-    if (!ended || !row || lookedAt === here) return undefined;
+    if (!ended || !row || taken || lookedAt === here) return undefined;
     const record = recordOf(projects, here);
     if (!record) {
       const { opens } = row;
+      const item = row.itemId && project && workspace(project).items.get(row.itemId);
+      if (item && workRow(row) && "row" in opens && "project" in opens.row) {
+        const { text, by, next } = stoppedWork(project, item, opens.row.project.revision);
+        const request = next?.slice(project.id.length + 1);
+        return {
+          text: <Named text={text} name={by} />,
+          ...(next &&
+            request && {
+              next,
+              show: () => {
+                openedAsNew(project.id, request);
+                answers.open(project.id, { request, label: "Show it" });
+              },
+            }),
+        };
+      }
       const topic = opens.pane === "discuss" ? opens.waiting.discussion : "";
       const at = typedText(replyIn(topic)) && topics.rows.find(({ id }) => id === topic);
       return {
@@ -1078,6 +1120,7 @@ export function InboxPage({
     return {
       text: <Said text={`${text}${note.kept && note.along ? " Your note is kept." : ""}`} />,
       ...(next && {
+        next: requestRowId(p, next),
         show: () => {
           openedAsNew(p.id, next);
           answers.open(p.id, { request: next, label: "Show it" });
@@ -1092,6 +1135,30 @@ export function InboxPage({
   /** The same number as at the top of the list, since each entry of a group counts. */
   const among = line.filter((one) => one.part === part);
   const nth = among.findIndex((one) => one.id === here) + 1;
+
+  /** Approves work in review that has no request for the owner, or sends it back. */
+  function settles(p: Project, item: Item, key: string | undefined): Settles {
+    const what = key ?? quoted(item.title);
+    const one = here ?? "";
+    const { id } = item;
+    return {
+      busy,
+      // Only the stage moves, so nothing of the item has to be resent (B73).
+      close: () => void settleWork(one, p, { type: "close", id }, `You approved ${what}.`),
+      // Back to Doing with the reason, for its worker to claim (B73).
+      back: (why) => {
+        const note = `${changesRequested} ${why}`;
+        void settleWork(one, p, { type: "return", id, note }, `You sent ${what} back.`);
+      },
+    };
+  }
+  /** The issue that what is open is about, which then has the sheet it has everywhere (B181). */
+  const sheetIs =
+    // The row can be a whole requirement by now, while they are on one piece of it (B62).
+    (kept?.requirements.length === 0 ? kept.requests[0]?.on : undefined) ?? about?.itemId;
+  const sheetFor =
+    showsPane && project && sheetIs ? issueOf(project, row, sheetIs, kept) : undefined;
+  const [wide] = useKept(wideInbox, false);
 
   function body(): ReactNode {
     if (!here) return null;
@@ -1139,6 +1206,8 @@ export function InboxPage({
             waits={opens.waits}
             now={now}
             open={() => open(opens.row.project, opens.row.item.id)}
+            settle={sheetFor && settles(opens.row.project, opens.row.item, opens.row.key)}
+            ended={ended}
           />
         );
       case "entry": {
@@ -1154,6 +1223,7 @@ export function InboxPage({
             answer={(call, still) =>
               sendOn(p, item.id, (to) => settle(to, p, item.id, call, still))
             }
+            ended={!!stop}
           />
         );
       }
@@ -1250,26 +1320,7 @@ export function InboxPage({
       case "review": {
         const { project: p, item, key: name } = opens.row;
         if (!item) return null;
-        const what = name ?? quoted(item.title);
-        return (
-          <ReviewOpen
-            row={opens.row}
-            busy={busy}
-            // Only the stage moves, so nothing of the item has to be resent (B73).
-            close={() =>
-              void settleWork(here, p, { type: "close", id: item.id }, `You approved ${what}.`)
-            }
-            // Back to Doing with the reason, for its worker to claim (B73).
-            back={(why) =>
-              void settleWork(
-                here,
-                p,
-                { type: "return", id: item.id, note: `${changesRequested} ${why}` },
-                `You sent ${what} back.`,
-              )
-            }
-          />
-        );
+        return <ReviewOpen row={opens.row} {...settles(p, item, name)} />;
       }
       case "handoff":
         return (
@@ -1294,7 +1345,39 @@ export function InboxPage({
   const stops = row && !ended ? stopWords(row) : undefined;
   const holds = project && stops?.text ? row?.holds : undefined;
   const is = row && !over ? whatItIs(row.opens, stands, pane?.check) : undefined;
-  const ofRequest = here && !over ? recordOf(projects, here) : undefined;
+  const ofRecord = here ? recordOf(projects, here) : undefined;
+  const ofRequest = over ? undefined : ofRecord;
+  const steps = {
+    place: nth > 0 ? `${nth} of ${among.length}` : "",
+    prev: near(-1) ? () => step(-1) : undefined,
+    next: near(1) ? () => step(1) : undefined,
+  };
+  const isDrawn = () => {
+    drawn.current = key;
+    setTurn((n) => n + 1);
+  };
+  /** What the sheet has of it, which says by itself what became of a new bug or an idea. */
+  function sheetBody() {
+    // What they typed for it is on the page as their note.
+    if (taken || (over && !ofRecord?.request)) return undefined;
+    return (
+      <>
+        {ofRequest?.request && (
+          <NewLine project={ofRequest.project} id={ofRequest.request.id} now={now} />
+        )}
+        {body()}
+        {stop && ofRequest?.request && (
+          <KeptNote project={ofRequest.project} request={ofRequest.request} check={kept} />
+        )}
+        {stop && ofRequest?.request && (
+          <YourNote
+            title="What you wanted to ask"
+            text={typedText(`ask:${ofRequest.request.id}`)}
+          />
+        )}
+      </>
+    );
+  }
   const empty = (
     <Empty
       outside={outside}
@@ -1309,6 +1392,7 @@ export function InboxPage({
       className="page ip"
       aria-label="Inbox"
       data-pane={showsPane ? "" : undefined}
+      data-wide={(wide && !!sheetFor) || undefined}
       ref={box}
       onFocus={() => {
         within.current = true;
@@ -1335,57 +1419,97 @@ export function InboxPage({
         >
           {showsPane ? (
             <OwnerOpened.Provider value={mine === here}>
-              <Pane
-                key={key}
-                nav={here}
-                stops={stops}
-                holds={
-                  project &&
-                  holds && (
-                    <HoldsUp project={project} ids={holds} open={(id) => open(project, id)} />
-                  )
-                }
-                stop={stop}
-                drawn={() => {
-                  drawn.current = key;
-                  setTurn((n) => n + 1);
-                }}
-                head={
-                  <Head
-                    row={about}
-                    project={project}
-                    now={now}
-                    back={narrow ? back : undefined}
-                    place={nth > 0 ? `${nth} of ${among.length}` : ""}
-                    prev={near(-1) ? () => step(-1) : undefined}
-                    next={near(1) ? () => step(1) : undefined}
-                    open={(p, target) =>
-                      "requirement" in target
-                        ? openRequirement(p, target.requirement)
-                        : open(p, target.item)
-                    }
-                  />
-                }
-              >
-                {is && <WhatItIs is={is} id={whatId} />}
-                {ofRequest?.request && (
-                  <NewLine project={ofRequest.project} id={ofRequest.request.id} now={now} />
-                )}
-                {body()}
-                {stop && ofRequest?.request && (
-                  <>
-                    <KeptNote
-                      project={ofRequest.project}
-                      request={ofRequest.request}
-                      check={kept}
+              {sheetFor && project ? (
+                <InboxSheet
+                  key={key}
+                  project={project}
+                  item={sheetFor}
+                  row={over || taken ? undefined : row && rowsOf([row], sheetFor.id)[0]}
+                  ended={ended}
+                  every={every}
+                  here={here}
+                  put={update}
+                  open={(item, edit) => open(project, item, edit)}
+                  openTopic={(topic, message) => openDiscussion(project.id, topic, message)}
+                  wrote={(text, waits) => {
+                    say(text);
+                    if (!waits) finish(here);
+                  }}
+                  now={now}
+                  stop={stop}
+                  holds={
+                    holds && (
+                      <HoldsUp project={project} ids={holds} open={(id) => open(project, id)} />
+                    )
+                  }
+                  head={
+                    <>
+                      {narrow && <BackToList back={back} />}
+                      <p>
+                        <KindMark project={project} item={sheetFor} />
+                        <b className="key">{keyOf(project, sheetFor.id)}</b>
+                        <span>
+                          <bdi>{project.title}</bdi>
+                          <Since at={about?.since} now={now} />
+                        </span>
+                      </p>
+                    </>
+                  }
+                  tail={<Steps {...steps} />}
+                  topics={topics}
+                  openRow={({ id }) => openRow(id)}
+                  drawn={isDrawn}
+                >
+                  {over || row?.opens.pane !== "discuss" ? sheetBody() : undefined}
+                </InboxSheet>
+              ) : (
+                <Pane
+                  key={key}
+                  nav={here}
+                  stops={stops}
+                  holds={
+                    project &&
+                    holds && (
+                      <HoldsUp project={project} ids={holds} open={(id) => open(project, id)} />
+                    )
+                  }
+                  stop={stop}
+                  drawn={isDrawn}
+                  head={
+                    <Head
+                      row={about}
+                      project={project}
+                      now={now}
+                      back={narrow ? back : undefined}
+                      {...steps}
+                      open={(p, target) =>
+                        "requirement" in target
+                          ? openRequirement(p, target.requirement)
+                          : open(p, target.item)
+                      }
                     />
-                    <YourNote
-                      title="What you wanted to ask"
-                      text={typedText(`ask:${ofRequest.request.id}`)}
-                    />
-                  </>
-                )}
-              </Pane>
+                  }
+                >
+                  {is && <WhatItIs is={is} id={whatId} />}
+                  {ofRequest?.request && (
+                    <NewLine project={ofRequest.project} id={ofRequest.request.id} now={now} />
+                  )}
+                  {body()}
+                  {stop && ofRequest?.request && (
+                    <>
+                      <KeptNote
+                        project={ofRequest.project}
+                        request={ofRequest.request}
+                        check={kept}
+                      />
+                      <YourNote
+                        title="What you wanted to ask"
+                        text={typedText(`ask:${ofRequest.request.id}`)}
+                      />
+                    </>
+                  )}
+                </Pane>
+              )}
             </OwnerOpened.Provider>
           ) : (
             !narrow && empty
@@ -1399,6 +1523,7 @@ export function InboxPage({
             projects={choice.size ? projects.filter((p) => choice.has(p.id)) : projects}
             topics={topics}
             rows={every}
+            shows={sheetFor?.id}
           />
         )}
         {inbox.error && (
@@ -1564,11 +1689,7 @@ function Head({
   else if (itemId) links.push({ label: key ?? "Open", to: { item: itemId } });
   return (
     <div className="ip-head">
-      {back && (
-        <button type="button" className="soft ip-back" data-initial-focus onClick={back}>
-          <ArrowLeft size={16} aria-hidden="true" /> Back to the list
-        </button>
-      )}
+      {back && <BackToList back={back} />}
       <p>
         {project &&
           links.map(({ label, to }) => (
@@ -1578,32 +1699,64 @@ function Head({
           ))}
         <span>
           <bdi>{row?.project ?? "No project"}</bdi>
-          {row?.since != null && <span className="ip-when">, {ago(age(row.since, now))}</span>}
+          <Since at={row?.since} now={now} />
         </span>
       </p>
-      <span className="ip-place">{place}</span>
-      <button
-        type="button"
-        className="soft"
-        aria-label="Previous"
-        title="Previous (K)"
-        disabled={!prev}
-        onClick={prev}
-      >
-        <ArrowUp size={16} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className="soft"
-        aria-label="Next"
-        title="Next (J)"
-        disabled={!next}
-        onClick={next}
-      >
-        <ArrowDown size={16} aria-hidden="true" />
-      </button>
+      <Steps {...{ place, prev, next }} />
     </div>
   );
+}
+
+const BackToList = ({ back }: { back: () => void }) => (
+  <button type="button" className="soft ip-back" data-initial-focus onClick={back}>
+    <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+  </button>
+);
+/** Since when it waits. */
+const Since = ({ at, now }: { at: number | null | undefined; now: number }) =>
+  at != null && <span className="ip-when">, {ago(age(at, now))}</span>;
+/** Which of how many it is, and the way to the one before and after it. */
+const Steps = ({
+  place,
+  prev,
+  next,
+}: {
+  place: string;
+  prev: (() => void) | undefined;
+  next: (() => void) | undefined;
+}) => (
+  <span className="ip-steps">
+    <span className="ip-place">{place}</span>
+    <button
+      type="button"
+      className="soft"
+      aria-label="Previous"
+      title="Previous (K)"
+      disabled={!prev}
+      onClick={prev}
+    >
+      <ArrowUp size={16} aria-hidden="true" />
+    </button>
+    <button
+      type="button"
+      className="soft"
+      aria-label="Next"
+      title="Next (J)"
+      disabled={!next}
+      onClick={next}
+    >
+      <ArrowDown size={16} aria-hidden="true" />
+    </button>
+  </span>
+);
+/**
+ * The issue that a row is about, where the row is about nothing else: whole requirements, a project
+ * and an epic have pages of their own.
+ */
+function issueOf(p: Project, row: InboxRow | undefined, id: string, check: Check | undefined) {
+  const item = workspace(p).items.get(id);
+  if (!item || hasPage(item) || check?.requirements.length) return undefined;
+  return !row || rowsOf([row], id).length ? item : undefined;
 }
 
 /** The request, report or idea a row is about, from its ID alone. */
@@ -1616,6 +1769,18 @@ function recordOf(projects: readonly Project[], here: string) {
       ? requests(project).get(here.slice(project.id.length + 1))
       : undefined;
     if (request) return { project, request };
+  }
+  return undefined;
+}
+/** The row of finished work that is on hold, from the ID that it had before. */
+function restsAs(projects: readonly Project[], here: string): InboxRow | undefined {
+  for (const project of projects) {
+    if (!here.startsWith(`${project.id}:`)) continue;
+    // Work that was moved to Review by hand has no request, and its row goes by its own ID.
+    const id = here.slice(project.id.length + 1);
+    const item = workspace(project).items.get(requests(project).get(id)?.on ?? id);
+    const row = item && heldRow(project, item);
+    if (row?.id === here) return row;
   }
   return undefined;
 }

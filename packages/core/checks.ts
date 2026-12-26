@@ -15,6 +15,7 @@ import {
   doneByWords,
   drawsNothing,
   forCoordinator,
+  isCheck,
   isSpot,
   listed,
   openOn,
@@ -526,6 +527,15 @@ export function spotChecks(projects: Project[], now: number, open?: string): Spo
 }
 
 /**
+ * The row of the spot check of one issue that the owner hasn't answered. The Inbox leaves it out
+ * after two weeks, or once they passed all it was made for, and on the issue they can still answer.
+ */
+export function spotRowOn(project: Project, item: string): string | undefined {
+  const spot = spotOn(project, item);
+  return spot && requestRowId(project, spot.id);
+}
+
+/**
  * How a request stands or ended, in the owner's words: who has it, or what became of it. A plan
  * needs its project, which says what has happened to its work since.
  */
@@ -615,6 +625,8 @@ export function wentWords(
     open.find((one) => one.kind === "verify") ??
     // The owner can settle what waits for a coordinator too, also when they had their own (B63).
     open.find(forCoordinator) ??
+    // So they can with one that names an agent (B181).
+    open.find(isCheck) ??
     spotOn(p, r.on);
   const to = newer && r.kind !== "decide" ? { next: newer.id } : {};
   // An agent's close is never told as a check, whichever request it settled.

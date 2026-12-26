@@ -109,4 +109,10 @@ test("what is where it was stays as it was, and what leaves an issue stands by i
   );
   const bug = d.bug("Loud hum");
   expect(entryNext(d.p, itemOf(d, bug), epic, undefined, rank, at).text).toBe(triageWords.epicIdea);
+  // It went on hold since the owner opened it (B181).
+  const read = itemOf(d, bug);
+  d.act({ type: "hold", id: bug, reason: "Wait for the vendor" }, 1);
+  expect(
+    entryNext(d.p, read, callOf(d.p, bug, { to: "issue", epic: null }), undefined, rank, at).text,
+  ).toMatch(/Nobody starts on it while it's on hold\.$/);
 });

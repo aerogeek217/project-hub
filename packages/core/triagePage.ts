@@ -542,7 +542,11 @@ export function backLeaves(p: Project, item: Item) {
 export const putAwayHolds = (p: Project, item: Item): string[] =>
   underWords(p, stuckUnder(p, item), "this", "restore");
 /** Why planned work can't go on, when something it waits for is in triage or was put away, and the way on. */
-export function waitsForWords(p: Project, item: Item): string[] {
+/** Why nobody can work on something, and what the owner does about it, a sentence each. */
+export type Stopped = { on: string; why: string; until: string };
+const stoppedWords = ({ why, until }: Omit<Stopped, "on">) => `${why} ${until}`;
+/** The links to work that isn't in the plan, which nobody will ever finish as things stand. */
+export function linksStop(p: Project, item: Item): Stopped[] {
   if (!takenIn(item) || item.stage === "Done") return [];
   const { items } = workspace(p);
   const on = new Set(item.dependencies.map((id) => landed(id, items)));
@@ -557,14 +561,24 @@ export function waitsForWords(p: Project, item: Item): string[] {
         : at.into
           ? ["is a requirement now", ""]
           : ["won't be done", `bring ${name} back or `];
-    return `This waits for ${name}, which ${is}. Nobody can work on this until you ${way}take that link away.`;
+    return {
+      on: id,
+      why: `This waits for ${name}, which ${is}.`,
+      until: `Nobody can work on this until you ${way}take that link away.`,
+    };
   });
 }
+export const waitsForWords = (p: Project, item: Item) => linksStop(p, item).map(stoppedWords);
 /**
  * Why no agent works on planned work, when something above it is in triage or was put away, and
  * the way on. It stays in the backlog, so nothing else says it.
  */
-export function heldWords(p: Project, item: Item, it: "this" | "it" = "this") {
+/** What it is under isn't in the plan, so no agent takes it up. */
+export function placeStops(
+  p: Project,
+  item: Item,
+  it: "this" | "it" = "this",
+): Stopped | undefined {
   if (!takenIn(item) || item.stage !== "To do") return undefined;
   const at = waitsAbove(p, item, workspace(p).items);
   if (!at) return undefined;
@@ -574,7 +588,15 @@ export function heldWords(p: Project, item: Item, it: "this" | "it" = "this") {
     : at.suggestion === "parked"
       ? ["is kept for later", `plan ${name}`]
       : ["won't be done", `bring ${name} back`];
-  return `${name}, which ${it} is under, ${is}. No agent can work on ${it} until you ${way} or move ${it} somewhere else.`;
+  return {
+    on: at.id,
+    why: `${name}, which ${it} is under, ${is}.`,
+    until: `No agent can work on ${it} until you ${way} or move ${it} somewhere else.`,
+  };
+}
+export function heldWords(p: Project, item: Item, it: "this" | "it" = "this") {
+  const stopped = placeStops(p, item, it);
+  return stopped && stoppedWords(stopped);
 }
 /** The same for all the owner ticked, in one sentence for each project. */
 export function stuckByMany(rows: readonly EntryRow[]): string[] {
@@ -1059,6 +1081,8 @@ export type DecidedWords = {
   /** The agent that decided. None when it was the owner. */
   by?: string;
   words: string;
+  /** What became of it alone, without the full stop, for a sentence that goes on. */
+  said: string;
   note?: string;
   at: string;
   /** Whether it is still out of the plan because of it. */
@@ -1069,9 +1093,10 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
   const { answer, from } = trailOf(p, id) ?? {};
   if (!answer) return undefined;
   const { outcome, into, under, note, at, doneBy } = answer;
-  if (putAway(p).has(id)) return { words: awayWhy, at, outcome };
+  const plain = (said: string) => ({ said, words: `${said}.`, at, outcome });
+  if (putAway(p).has(id)) return plain(awayWhy.slice(0, -1));
   const turned = from?.kind !== "Epic" && items.get(id)?.kind === "Epic" ? " as an epic" : "";
-  if (hubKept(answer)) return { words: `${triageWords.sorted}.`, at, outcome };
+  if (hubKept(answer)) return plain(triageWords.sorted);
   const by = byAgent(answer.by) ? agentName(answer.by.agent ?? "An agent") : undefined;
   const who = by ?? "You";
   const withdrew =
@@ -1095,6 +1120,7 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
   const helper = reportedByWords(doneBy, who);
   return {
     ...(by ? { by } : {}),
+    said: said(),
     words: `${said()}.${helper ? ` ${helper}` : ""}`,
     ...(note ? { note } : {}),
     at,
@@ -1119,7 +1145,7 @@ export type DecidedRow = {
   /** Who reported it. */
   from: string;
   who?: string;
-  said: DecidedWords;
+  said: Omit<DecidedWords, "said">;
   at: string;
   /** How the owner takes it back: into triage, or into the plan when it was put away since. */
   undo?: "back" | "restore";
@@ -1379,7 +1405,7 @@ const did = {
 } as const;
 /** What an item outside the plan is called in a list. Undefined for planned work. */
 export function awayWords({ suggestion, into }: Item) {
-  if (suggestion === "open") return "Not sorted yet";
+  if (suggestion === "open") return "New";
   if (suggestion === "parked") return "Kept for later";
   if (suggestion !== "dismissed") return undefined;
   if (into) return into.type === "item" ? "Merged" : "Now a requirement";

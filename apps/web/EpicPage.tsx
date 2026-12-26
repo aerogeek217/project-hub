@@ -536,7 +536,8 @@ function Top({
   asks,
   is,
   ...props
-}: Omit<Parameters<typeof Troubles>[0], "send"> & {
+}: Omit<Parameters<typeof Troubles>[0], "send" | "asks" | "but"> & {
+  asks: Asks | undefined;
   update: (p: Project) => void;
   /** What it is, in the words of the Inbox, also while it is nobody's turn or somebody else's. */
   is: Told | undefined;

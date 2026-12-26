@@ -71,12 +71,20 @@ body:has(.epic-several) .answers{--over:71px}
 /* An answer that was given in the issue panel stays there. The panel ends above it, so it lies over
    nothing in it. For any other the bar has the page beside the panel. */
 @media(min-width:900px){
+html:has(.answer) .ip .sheet :is(.sheet-work,.sheet-details)>.ip-body{padding-bottom:calc(var(--answers,92px) + var(--inbox-lift,0px) + 32px)}
+html:has(.ip[data-wide]) .answers{--from:var(--menu)}
+/* Beside a conversation it keeps to the work, so that the box to write in stays free (B181). */
+html:has(.ip .sheet[data-side]) .answers{--to:var(--talk-now)}
 html:has(.issue-panel) .answers{--from:var(--menu);--to:var(--panel-now)}
 html:has(.issue-panel) .answers[data-in=panel]{--from:calc(100% - var(--panel-now));--to:0px;--over:14px}
-body:has(.answers[data-in=panel] .answer) .issue-panel{border-bottom:calc(var(--answers,92px) + 28px) solid white}
+html:has(.issue-panel[data-wide]) .answers{--from:var(--menu);--to:0px;--over:14px}
+body:has(.answers[data-in=panel] .answer) .issue-panel,body:has(.answer) .issue-panel[data-wide]{border-bottom:calc(var(--answers,92px) + 28px) solid white}
 }
 @media(max-width:899px){
 html:has(.ip) .answers{--from:0px}
+/* There is too little of the work to lie over, so an issue ends above it, as in the panel. */
+html:has(.ip .sheet) .answers{--over:14px}
+html:has(.answer) .ip-right:has(>.inbox-detail .sheet){padding-bottom:calc(var(--answers,92px) + 28px)}
 html:has(.issue-panel) .answers{--over:14px}
 body:has(.answers .answer) .issue-panel{border-bottom:calc(var(--answers,92px) + 28px) solid white}
 }

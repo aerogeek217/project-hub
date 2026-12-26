@@ -18,7 +18,7 @@ import { useAnswerDesk } from "./Answers";
 import { discuss } from "./catalog";
 import { moreWords, type Refused, refusals, text, typedText, WriteForm } from "./DiscussionForm";
 import { Name, Title, useIsHere } from "./InboxPanes";
-import { readNow, useOwnReply, writerOf } from "./ownReply";
+import { cameOf, everyone, readNow, useOwnReply, writerOf } from "./ownReply";
 import { firstClick } from "./press";
 import { PlainText, Section } from "./Requests";
 import { outcomeName } from "./TopicForms";
@@ -157,7 +157,7 @@ export function MessageOpen({
   const asks = asksIn(event);
   // The same reply as on the issue and in Messages, whichever they began it in (B150).
   const own = useOwnReply(thread ?? undefined, id, asks, {
-    ...{ here: "inbox" as const, about: message, read: to },
+    ...{ here: ["inbox"] as const, about: message, read: to },
   });
   const { begun, setBegun } = own;
   const says = asks && own.answers ? "Answer" : "Reply";
@@ -358,14 +358,12 @@ export function MessageOpen({
                   }),
                 );
                 if (refused) return refused;
-                const replied = `You replied to ${whom ?? everyone}.`;
-                if (asks && says === "Reply")
-                  stays(`${replied} The question is still waiting for your answer.`);
-                else if (!forThis && says === "Reply")
-                  stays(`${replied} What ${who} wrote is still waiting for you.`);
+                const reply = { about: own.aim, answers: says === "Answer" };
+                const came = cameOf({ asks, message, who }, { ...reply, whom: whom ?? everyone });
+                if (came.waits) stays(came.text);
                 else {
                   void goOn();
-                  done(replied);
+                  done(came.text);
                 }
                 return undefined;
               }}
@@ -465,6 +463,4 @@ export function MessageOpen({
     </>
   );
 }
-/** Whom a reply is for that names no message. */
-const everyone = "everyone in this topic";
 type Reply = Extract<Parameters<typeof discuss>[0], { type: "write" }>["command"]["action"];

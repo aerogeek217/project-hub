@@ -68,6 +68,8 @@ export type AnswersApp = {
   offer: (p: Project, offer: Offer) => void;
   /** Whether something in triage waits for the owner in the Inbox. */
   sorts: (p: Project, item: Item) => boolean;
+  /** Who has a check by now that names an agent: the owner, that agent, or another one by name. */
+  checker: (p: Project, item: Item) => { mine: boolean; name?: string | undefined };
 };
 /** Something the bar says besides the answers, until the owner closes it. */
 export type Notice = {
@@ -350,6 +352,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
     return {
       status: ({ stage }: Item) => names[stage],
       sorts: (item: Item) => latest.current.sorts(p, item),
+      checker: (item: Item) => latest.current.checker(p, item),
     };
   };
   /** Takes back something that is no answer. */

@@ -299,7 +299,7 @@ export function TopicPane({
   };
   // What was put to the owner is answered by them, unless they say that they only ask back.
   const asksYou = d.to?.kind === "Owner" && d.state === "open" && !d.answered;
-  const own = useOwnReply(d, d.id, asksYou, { here: "messages" });
+  const own = useOwnReply(d, d.id, asksYou, { here: ["messages"] });
   const { begun, setBegun } = own;
   /** What each request was first sent with, so sending it again is the same write. */
   const sent = useRef<{ requestId: string; read: HasRead } | null>(null);

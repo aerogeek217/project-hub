@@ -108,8 +108,11 @@ test("an issue in review says in one line what Git has of it, with more behind a
   await expect(issue(page).getByRole("heading", { name: /Find items/ })).toBeVisible();
   const top = line(page).locator("summary");
   await expect(top).toHaveText(`Commit ${commit}Looking in Git…`);
-  /** Where the part below it is. */
-  const below = async () => (await issue(page).locator(".folds").boundingBox())?.y;
+  /** Where the part below it would be. */
+  const below = async () => {
+    const box = await line(page).boundingBox();
+    return (box?.y ?? 0) + (box?.height ?? 0);
+  };
   const [was, high] = [await below(), (await top.boundingBox())?.height ?? 0];
   await settle(page);
   await expect(top).toHaveText(`Commit ${commit}Not merged, and files aren't committed`);

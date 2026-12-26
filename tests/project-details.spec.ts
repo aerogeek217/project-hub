@@ -3,7 +3,9 @@ import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, hears, open, sideways } from "./fixtures/idea-page";
 import { pane } from "./fixtures/inbox";
 import {
+  details,
   goTo,
+  issue,
   issuesView,
   newTask,
   openPart,
@@ -444,7 +446,8 @@ test("Details are one press away from the page of a project, from an issue and f
   await goTo(page, "Issues");
   await issuesView(page, "Epics");
   await button(view(page).getByRole("region", { name: /^Issues/ }), /Tune the filter$/).click();
-  await button(page.locator(".issue-panel"), "Details of Synth").click();
+  await details(issue(page));
+  await button(issue(page), "Details of Synth").click();
   await expect(about).toBeVisible();
   // And by name.
   await goTo(page, "Issues");

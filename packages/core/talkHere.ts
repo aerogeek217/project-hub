@@ -165,12 +165,12 @@ export function talkList<R extends Row>(
   };
 }
 /** What the closed part says of it. That it waits for the owner stands above the title (W26). */
-export function talkNote(rows: readonly TalkRow[], linked: number): string {
+export function talkNote(rows: readonly TalkRow[], linked?: number): string {
   const open = rows.filter(isOpen).length;
   if (open) return `${open} open`;
   const fresh = rows.reduce((sum, row) => sum + (row.is === "topic" ? row.at.fresh.length : 0), 0);
   if (fresh) return `${fresh} new`;
-  return rows.length + linked ? `${rows.length + linked}` : "";
+  return linked !== undefined && rows.length + linked ? `${rows.length + linked}` : "";
 }
 /** Whether it is open when the owner comes to the issue. */
 export const talkStands = (rows: readonly TalkRow[]) =>
@@ -188,13 +188,15 @@ export function standsHere(d: Discussion, spot: Spot): string {
 
 /**
  * Who hears of what the owner writes on an issue, for the line below the box, and the name in it.
- * `reaches` says whether an agent of that name has access now, and `to` is an agent it is written to.
+ * `reaches` says whether an agent of that name has access now, `to` is an agent it is written to, and
+ * `left` that whoever had it has stopped working on it.
  */
 export function hearsWords(
   { holder, item, hears }: Spot,
   asks: boolean,
   reaches: (name: string) => boolean,
   to?: string,
+  left = false,
 ): { text: string; name?: string } {
   if (to !== undefined) {
     const name = agentName(to);
@@ -207,10 +209,12 @@ export function hearsWords(
     const name = agentName(holder.name);
     const text = reaches(holder.name)
       ? `${name} will see this.`
-      : `${name} has this, but isn't connected now. It will see this once it is.`;
+      : `${name} isn't connected now. It will see this once it is.`;
     return { text, name };
   }
-  if (holder?.kind === "Human") {
+  // Nobody has what is done or put away, or will take it.
+  const over = item.stage === "Done" || item.suggestion === "dismissed";
+  if (holder?.kind === "Human" && !over) {
     const name = personName(holder.name);
     return {
       text: `${name} has this, and Hub can't tell people. Agents in this project can read it here.`,
@@ -227,10 +231,9 @@ export function hearsWords(
     return { text: `${name}${others} working on part of this and will see it.`, name };
   }
   if (asks) return { text: "Any agent in this project can answer this." };
-  if (holder) return { text: "You have this yourself. Agents can read what you write here." };
-  // Nobody will take what is done or put away.
-  if (item.stage === "Done" || item.suggestion === "dismissed")
-    return { text: "Agents in this project can read this here." };
+  if (over) return { text: "Agents in this project can read this here." };
+  if (holder && !left)
+    return { text: "You have this yourself. Agents can read what you write here." };
   return { text: "Nobody has this yet. The agent that takes it will see what you write." };
 }
 

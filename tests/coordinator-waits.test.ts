@@ -595,7 +595,9 @@ test("whoever is there, finished work has one place, and only who has it can fin
             expect(count, at).toBe(has.length ? 0 : 1);
             if (first.length) expect(has, at).toEqual(first);
             seen[!has.length ? "owner" : first.length ? "named" : "others"]++;
-            if (!has.length) expect(rows[0]?.note, at).toBe("Flight isn't connected");
+            // What the owner checks themselves is theirs whoever is there, and says so (B181).
+            const why = marked ? "Yours to check" : "Flight isn't connected";
+            if (!has.length) expect(rows[0]?.note, at).toBe(why);
             // It is the same whether the others have no access, or have it and aren't there.
             const all = () => [
               ...[inbox(b, id).count, inbox(b, id).rows.map(({ pane, look }) => [pane, look])],

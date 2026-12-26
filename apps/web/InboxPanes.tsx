@@ -76,7 +76,7 @@ import {
 } from "../../packages/core/whatNext";
 import { mergedFor } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
-import { AnswerForm, InBar, More } from "./AnswerForm";
+import { AnswerForm, InBar, More, useInSheet } from "./AnswerForm";
 import { type Told as BarLine, lineFor, useAnswerDesk } from "./Answers";
 import { type Asked, AskFirst, askedWords, canAsk } from "./AskFirst";
 import { NewMark, StopLine, useAsRead } from "./asRead";
@@ -132,11 +132,20 @@ import { NextStep, whatId } from "./WhatNext";
 /** How much of an option's case shows before Show all. */
 const caseShown = [220, 5] as const;
 
-export const Title = ({ children }: { children: ReactNode }) => (
-  <h2 tabIndex={-1} aria-describedby={whatId}>
-    {children}
-  </h2>
-);
+/** `own` is for the title of the issue itself, which its sheet has above already (B181). */
+export function Title({ own = false, children }: { own?: boolean; children: ReactNode }) {
+  if (!useInSheet())
+    return (
+      <h2 tabIndex={-1} aria-describedby={whatId}>
+        {children}
+      </h2>
+    );
+  return own ? null : (
+    <h3 className="sheet-ask" tabIndex={-1}>
+      {children}
+    </h3>
+  );
+}
 /** Something someone else named, in its own direction. */
 export const Name = ({ text }: { text: string }) => (
   <bdi>
@@ -406,7 +415,7 @@ export function PlanOpen({
   );
   return (
     <>
-      <Title>
+      <Title own>
         <Name text={item.title} />
       </Title>
       <Lead text={plan.brief} />
@@ -639,7 +648,7 @@ export function VerifyOpen({
   const { closed } = text;
   return (
     <>
-      <Title>
+      <Title own>
         <Name text={item.title} />
       </Title>
       <AsksOf project={project} request={r} />
@@ -661,6 +670,7 @@ export function VerifyOpen({
             <AlsoShown
               project={project}
               rows={mergedFor(project, item.id, foundBugs(project, r))}
+              on={item.id}
             />
           </>
         }
@@ -690,29 +700,43 @@ export function AgentsOpen({
   waits,
   now,
   open,
+  settle,
+  ended = false,
 }: {
   row: AgentReviewRow;
   why: LeftWhy | undefined;
   waits: WaitsOn | undefined;
   now: number;
   open: () => void;
+  /** Settles it right here, where nobody asked the owner. Else the issue is where they do that. */
+  settle?: Settles | undefined;
+  /** Somebody has settled it since, so that it waits for nobody. */
+  ended?: boolean;
 }) {
   const { review } = useContext(Config);
   const there = useContext(Checked);
   const { project, item, request, reviewer, requester } = row;
   const standard = { review, now };
   const { coordinator } = levelOf(project, item, workspace(project).items, standard);
-  // Where the owner chose who checks it, the line above the title and the one by the buttons say all.
-  const led = waits || (coordinator !== undefined && !item.hold);
+  // Where the owner chose who checks it, the line above the title and the one by the buttons say all,
+  // and so does the sentence at the top of the page of an issue.
+  const inSheet = useInSheet();
+  const led = inSheet || waits || (!item.hold && coordinator !== undefined);
+  const forAny = !!request && forCoordinator(request);
+  // There one form answers it, whoever is to check it. So what they typed stays when that changes.
+  const asked = waits?.kind !== "work" && (waits || forAny || inSheet) ? request : undefined;
   return (
     <>
-      <Title>
+      <Title own>
         <Name text={item.title} />
       </Title>
-      {request && waits?.kind !== "work" && (waits || forCoordinator(request)) ? (
+      {asked ? (
         <WaitOpen
-          {...{ project, item, request, now }}
-          says={led ? undefined : waitWords(project, item, standard, why, there)}
+          {...{ project, item, request: asked, now }}
+          yours={!!waits || why === "yours"}
+          says={
+            led || ended || !forAny ? undefined : waitWords(project, item, standard, why, there)
+          }
         />
       ) : (
         <>
@@ -726,22 +750,26 @@ export function AgentsOpen({
               said
             />
           )}
-          <InBar>
-            <div className="req-form">
-              <NextStep
-                next={
-                  waits
-                    ? wholeSelf(project, item.id, waits.kind === "work")
-                    : reviewerNext(project, item.id, reviewer)
-                }
-              />
-              <div className="actions">
-                <button type="button" className="soft" data-answer onClick={open}>
-                  Open <Said text={nameOf(project, item.id)} />
-                </button>
+          {settle ? (
+            <ReviewOpen row={ownRow(row)} {...settle} />
+          ) : (
+            <InBar>
+              <div className="req-form">
+                <NextStep
+                  next={
+                    waits
+                      ? wholeSelf(project, item.id, waits.kind === "work")
+                      : reviewerNext(project, item.id, reviewer)
+                  }
+                />
+                <div className="actions">
+                  <button type="button" className="soft" data-answer onClick={open}>
+                    Open <Said text={nameOf(project, item.id)} />
+                  </button>
+                </div>
               </div>
-            </div>
-          </InBar>
+            </InBar>
+          )}
         </>
       )}
     </>
@@ -751,17 +779,20 @@ function WaitOpen({
   project,
   request: r,
   item,
+  yours,
   says,
   now,
 }: {
   project: Project;
   request: Request;
   item: Item;
+  yours: boolean;
   /** Whom it waits for, and what the owner can do, where that isn't said elsewhere. */
   says: string | undefined;
   now: number;
 }) {
   const { concerns, news } = useConcerns(project, r);
+  const inSheet = useInSheet();
   return (
     <>
       {says && (
@@ -781,7 +812,7 @@ function WaitOpen({
           <>
             {concerns}
             <PartOfLines project={project} check={alone(r)} />
-            {item.hold && (
+            {item.hold && !inSheet && (
               <p className="ip-dim">
                 {item.heldFor ? (
                   <Said text={heldLine(project, item) ?? ""} />
@@ -792,14 +823,18 @@ function WaitOpen({
                 )}
               </p>
             )}
-            <AlsoShown project={project} rows={mergedFor(project, item.id, bugsLeft(project, r))} />
+            <AlsoShown
+              project={project}
+              rows={mergedFor(project, item.id, bugsLeft(project, r))}
+              on={item.id}
+            />
           </>
         }
       />
       <More>
         <SentBack project={project} item={item} />
       </More>
-      <WaitAnswer project={project} request={r} item={item} news={news} />
+      <WaitAnswer {...{ project, item, news, yours }} request={r} />
     </>
   );
 }
@@ -1242,22 +1277,25 @@ export function NoteOpen({
   );
 }
 
+/** What approves work that has no request for the owner, or sends it back. */
+export type Settles = { busy: boolean; close: () => void; back: (why: string) => void };
+/** Work in review that an agent is to check, as what the owner checks in its place (B181). */
+export const ownRow = ({
+  id,
+  project,
+  item,
+  requester = null,
+  since = null,
+}: Pick<OwnerRow, "id" | "project"> &
+  Partial<Pick<AgentReviewRow, "requester" | "since">> & { item: Item }): OwnerRow => ({
+  ...{ kind: "review", id, project, item, title: item.title, requester, since, line: "" },
+});
 /** Work in review that no check was asked for: moved there by hand, or from before there were any. */
-export function ReviewOpen({
-  row,
-  busy,
-  close,
-  back,
-}: {
-  row: OwnerRow;
-  busy: boolean;
-  close: () => void;
-  back: (why: string) => void;
-}) {
+export function ReviewOpen({ row, busy, close, back }: { row: OwnerRow } & Settles) {
   const id = useId();
   // It has no request to go by, so what an agent wrote or changed since says that there is more.
-  const wrote = agentWrote(row.project, row.item?.id);
-  const asRead = useAsRead(row, JSON.stringify([row.line, row.title, wrote]));
+  // What the owner did to it here themselves they have seen.
+  const asRead = useAsRead(row, `at ${agentWrote(row.project, row.item?.id) ?? 0}`);
   const r = asRead.value;
   const { item } = r;
   const changed = changedBy(row.project, row.item?.id, r.project.revision);
@@ -1267,9 +1305,11 @@ export function ReviewOpen({
   const left = stillAsked(asked, {});
   const [refusing, setRefusing] = useKept(`denying:${r.id}`, false);
   const { opener } = useOpened(refusing);
+  // Nobody approves what is on hold, and Hub would refuse it.
+  const held = !!row.item?.hold;
   return (
     <>
-      <Title>
+      <Title own>
         <Name text={r.title} />
       </Title>
       {r.line && !r.waits && <Lead text={r.line} />}
@@ -1295,23 +1335,25 @@ export function ReviewOpen({
           />
         ) : (
           <div className="req-form">
-            {left ? (
+            {held ? undefined : left ? (
               <AnswerFirst asked={asked} left={left} id={id} />
             ) : (
               item && <NextStep next={checkNext(r.project, item.id, [], pulls, stands)} id={id} />
             )}
             <div className="actions">
-              <button
-                type="button"
-                className="primary"
-                data-answer={!left || undefined}
-                disabled={busy}
-                aria-disabled={!!left}
-                aria-describedby={item && id}
-                onClick={firstClick((e) => (left ? toQuestion(e.currentTarget) : close()))}
-              >
-                {approveWords()}
-              </button>
+              {!held && (
+                <button
+                  type="button"
+                  className="primary"
+                  data-answer={!left || undefined}
+                  disabled={busy}
+                  aria-disabled={!!left}
+                  aria-describedby={item && id}
+                  onClick={firstClick((e) => (left ? toQuestion(e.currentTarget) : close()))}
+                >
+                  {approveWords()}
+                </button>
+              )}
               <button
                 ref={opener}
                 type="button"
@@ -1331,20 +1373,23 @@ export function ReviewOpen({
 }
 /** Work an agent let go of. Hub asks nothing about it, so there is only the way to it. */
 export function HandoffOpen({ row: r, open }: { row: OwnerRow; open: () => void }) {
+  const inSheet = useInSheet();
   return (
     <>
-      <Title>
+      <Title own>
         <Name text={r.title} />
       </Title>
       {r.line && <Lead text={r.line} />}
       <InBar>
         <div className="req-form">
           {r.item && <NextStep next={handoffNext(r.project, r.item.id)} />}
-          <div className="actions">
-            <button type="button" className="primary" data-answer onClick={open}>
-              Open {r.key ?? "it"}
-            </button>
-          </div>
+          {!inSheet && (
+            <div className="actions">
+              <button type="button" className="primary" data-answer onClick={open}>
+                Open {r.key ?? "it"}
+              </button>
+            </div>
+          )}
         </div>
       </InBar>
     </>

@@ -7,9 +7,11 @@ import { at, desk, hears, open, openPicture, sideways } from "./fixtures/idea-pa
 import { pane as inboxPane, openRow } from "./fixtures/inbox";
 import {
   choose,
+  details,
   everyIssue,
   fold,
   goTo,
+  head,
   ideaIn,
   ideasColumn as ideas,
   issue,
@@ -209,11 +211,11 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await shot(page, "put-menu");
   await button(what(page), "Put it there as an idea").click();
   await expect(panel.getByRole("heading", { name: "Desk lamp" })).toBeFocused();
-  await expect(panel.locator(".panel-head .key")).toHaveText("SY-1");
+  await expect(head(page).locator(".key")).toHaveText("SY-1");
   await expect(bar(page)).toContainText("You put this idea in Synth. It's SY-1 there.");
   await expect(row(page, "Desk lamp")).toContainText("Synth");
   await expect(what(page).getByRole("region", { name: "Work on this?" })).toBeVisible();
-  await fold(page, "Activity");
+  await fold(page, "History");
   await expect(panel).toContainText("In brass");
 });
 
@@ -717,9 +719,9 @@ test("an idea in no project becomes work in one step, and Undo leaves it in the 
   await expect(add).toHaveAccessibleDescription(/Agents that work in Synth can then read all/);
   await add.press("Enter");
   const panel = issue(page);
-  await expect(panel.locator(".panel-head .key")).toHaveText("SY-3");
+  await expect(head(page).locator(".key")).toHaveText("SY-3");
   await expect(panel.getByRole("heading", { name: "Desk lamp" })).toBeFocused();
-  await expect(what(page)).toHaveCount(0);
+  await expect(what(page).getByRole("region", { name: "Work on this?" })).toHaveCount(0);
   await expect(bar(page)).toContainText("You added SY-3 to “Light”.");
   expect(d.sent).toMatchObject([
     { type: "triage", outcome: "accept", under: light, priority: "Low" },
@@ -729,7 +731,7 @@ test("an idea in no project becomes work in one step, and Undo leaves it in the 
   await expect(bar(page)).toContainText("SY-3 is an idea again.");
   await expect(what(page)).toBeVisible();
   // What was said about it went along.
-  await fold(page, "Activity");
+  await button(await fold(page, "History"), /^Show all/).click();
   await expect(panel).toContainText("In brass");
 
   // An epic is made the same way, and an agent's word meanwhile is read first.
@@ -747,7 +749,7 @@ test("an idea in no project becomes work in one step, and Undo leaves it in the 
   await expect(panel.getByText("It ticks")).toBeVisible();
   await button(step, "Make it an epic under Next").click();
   await expect(bar(page)).toContainText("You made SY-4 an epic under Next.");
-  await expect(panel.locator(".panel-head .key")).toHaveText("SY-4");
+  await expect(head(page).locator(".key")).toHaveText("SY-4");
 });
 
 test("a long conversation has a height of its own, and shows its last message (B65, B132)", async ({
@@ -945,7 +947,7 @@ test("the backlog has what is planned for later, and the page of the epics says 
   await everyIssue(page);
   await issueRow(page, "Tape echo").click();
   const panel = issue(page);
-  await fold(page, "Activity");
+  await fold(page, "History");
   await expect(panel).toContainText("Hub kept this as an idea during an update");
   await expect(panel).toContainText("Hub");
   await expect(panel).not.toContainText("Migration");
@@ -962,11 +964,11 @@ test("the owner makes an idea of planned work nobody has started (B65)", async (
   const panel = issue(page);
   await issueRow(page, "Wire the jack").click();
   await expect(panel.getByRole("heading", { name: "Wire the jack" })).toBeVisible();
-  await fold(page, "Details");
+  await details(panel);
   await expect(button(panel, "Make it an idea")).toHaveCount(0);
   await issueRow(page, "Order the case").click();
   await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();
-  await fold(page, "Details");
+  await details(panel);
   await shot(page, "make");
   await button(panel, "Make it an idea").click();
   await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();

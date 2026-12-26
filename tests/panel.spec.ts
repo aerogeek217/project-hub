@@ -1,12 +1,15 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { agents } from "./fixtures/agents";
 import { openHub } from "./fixtures/hub-page";
+import { pane } from "./fixtures/inbox";
 import { openTopic, said, topicRow } from "./fixtures/messages";
 import {
   both,
   command,
+  details,
   entry,
   expectNeedYou,
+  find,
   fold,
   goTo,
   ideaIn,
@@ -20,8 +23,10 @@ import {
   projectIssues,
   ready,
   status,
+  strip,
   topBar,
   view,
+  work,
   writeBox,
 } from "./fixtures/nav";
 
@@ -46,11 +51,6 @@ const fits = async (page: Page, width: number) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   expect(await issue(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
 };
-async function find(page: Page, key: string) {
-  await page.keyboard.press("Control+k");
-  await page.getByRole("dialog").getByRole("combobox").fill(key);
-  await page.keyboard.press("Enter");
-}
 const demo = async (page: Page, width = 1280, height = 900) => {
   await page.setViewportSize({ width, height });
   await page.goto("/");
@@ -64,9 +64,13 @@ test("an issue opens beside every page, and closing it gives the page back (B127
   const opens: [string, () => Promise<unknown>, () => Locator, string][] = [
     [
       "Inbox",
-      () => goTo(page, "Inbox"),
-      () => button(view(page).getByRole("complementary", { name: "Details" }), "MP-1"),
-      "Map the rotary encoder",
+      async () => {
+        await goTo(page, "Inbox");
+        await details(pane(page));
+      },
+      // An issue is whole there already, and only its form opens beside it (B181).
+      () => button(pane(page), "Edit"),
+      "Edit",
     ],
     [
       "Agents",
@@ -105,7 +109,8 @@ test("an issue opens beside every page, and closing it gives the page back (B127
     const at = await scrolled(page);
     await opener().click();
     await expect(heading(page)).toHaveText(title);
-    await expect(heading(page)).toBeFocused();
+    const first = title === "Edit" ? field(page, "Title") : heading(page);
+    await expect(first).toBeFocused();
     await expect(view(page)).toHaveAccessibleName(name);
     expect(await scrolled(page)).toBe(at);
     // The page keeps the only first heading, and the panel is a landmark with a name.
@@ -140,7 +145,7 @@ test("the panel stands beside a list and over other pages, and the page stays in
     await box(issue(page)),
     await box(topBar(page)),
   ];
-  expect(panel.width).toBe(460);
+  expect(panel.width).toBe(580);
   expect(panel.x + panel.width).toBe(1440);
   expect(panel.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
   expect(list.x + list.width).toBeLessThanOrEqual(panel.x);
@@ -198,6 +203,7 @@ test("an issue opened from inside the panel takes its place, with a way back (B1
     await waits.getByRole("checkbox", { name: "Filter" }).check();
   });
   await expect(back(page)).toHaveCount(0);
+  await fold(page, "What this waits for");
   const first = button(issue(page), "PS-1 Filter").first();
   await first.click();
   await expect(heading(page)).toHaveText("Filter");
@@ -254,6 +260,7 @@ test("status, priority, who has it and its epic change in place (B127)", async (
   await field(page, "Due").fill("2027-03-04");
   await field(page, "Due").press("Enter");
   const mark = issue(page).getByRole("checkbox", { name: "I check this myself" });
+  await fold(page, "Who's working on this");
   await mark.click();
   await expect(mark).toBeChecked();
   await expect(issue(page)).toContainText("No agent can close this without you.");
@@ -266,16 +273,18 @@ test("status, priority, who has it and its epic change in place (B127)", async (
   await expect(field(page, "Epic").locator("option:checked")).toHaveText("Filter");
   await expect(who.locator("option:checked")).toHaveText("You");
   await expect(field(page, "Due")).toHaveValue("2027-03-04");
-  await expect(mark).toBeChecked();
   // A claim is somebody's for a time, so the choice gives way to what can be done about it.
   await fold(page, "Who's working on this");
+  await expect(mark).toBeChecked();
   await button(issue(page), "Start working on this").click();
   await expect(who).toHaveCount(0);
+  await work(issue(page));
   await button(issue(page), "Change").click();
   await expect(
     issue(page).locator("details.fold > summary", { hasText: "Who's working on this" }),
   ).toBeFocused();
   await button(issue(page), "Stop working on this").click();
+  await work(issue(page));
   await expect(who).toBeVisible();
 });
 
@@ -285,31 +294,25 @@ test("what waits for the owner says so in the panel and leads to its row (B127)"
   await demo(page);
   await goTo(page, "Issues");
   await find(page, "mp-1");
-  // Once, above the title, in the words of the Inbox, with what stops until then (W26).
-  const asks = issue(page).locator(".panel-asks");
-  await expect(asks.locator("p")).toHaveText([
-    "A question from Builder.",
-    "On hold until you answer “What should the encoder control first?”",
-  ]);
-  await expect(issue(page).locator("h2").first()).toHaveAccessibleDescription(
-    "A question from Builder.",
-  );
-  await expect(await fold(page, "Messages")).toContainText(
-    "What should the encoder control first?",
-  );
+  // Once, above the title, with whose turn it is and the answers (B181, W30).
+  const asked = "Builder asked you a question, and this waits for your answer.";
+  await expect(strip(page)).toContainText(asked);
+  await expect(strip(page)).toContainText("Your turn");
+  await expect(issue(page).locator("h2").first()).toHaveAccessibleDescription(asked);
+  await expect(issue(page)).toContainText("What should the encoder control first?");
   await expect(issue(page)).not.toContainText(/waiting for you/i);
   await find(page, "mp-2");
-  await expect(asks).toHaveText("Finished work from Builder to check, with 2 pictures.Check");
-  await expect(await fold(page, "Questions and checks")).toContainText("Approve and close");
+  await expect(strip(page)).toContainText("Builder finished this, and you have to check it.");
+  await expect(button(strip(page), "Approve and close")).toBeVisible();
   await expect(issue(page)).not.toContainText(/waiting for you/i);
+  // It is answered right there, and says at once that nobody waits for them any more.
   await find(page, "mp-1");
-  await button(issue(page), "Answer").click();
-  await expect(issue(page)).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Inbox", exact: true })).toContainText(
-    "What should the encoder control first?",
-  );
-  await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(button(issue(page), "Answer")).toBeFocused();
+  await expect(button(strip(page), "Answer")).toBeDisabled();
+  await issue(page).getByRole("radio", { name: "Volume" }).check();
+  await button(strip(page), "Answer").click();
+  await expect(strip(page)).toContainText("You answered this.");
+  await expect(strip(page)).not.toContainText("Your turn");
+  await expect(strip(page)).toContainText("Builder went quiet 10 minutes ago", { timeout: 9_000 });
 });
 
 test("what is typed in the panel stays when it closes and when an agent writes (B127)", async ({
@@ -353,6 +356,7 @@ test("what is typed in the panel stays when it closes and when an agent writes (
   );
 
   // The form keeps what was changed in it, also through a save that is refused.
+  await details(issue(page));
   await button(issue(page), "Edit").click();
   await expect(heading(page)).toHaveText("Edit");
   await field(page, "Title").fill("Filter sweep, slower");
@@ -367,6 +371,7 @@ test("what is typed in the panel stays when it closes and when an agent writes (
   await button(issue(page), "Save").click();
   await expect(heading(page)).toHaveText("Filter sweep, slower");
   // The other change is still there.
+  await fold(page, "Who's working on this");
   await expect(issue(page).getByRole("checkbox", { name: "I check this myself" })).toBeChecked();
 
   // A new task waits in the same way, until Cancel drops it.
@@ -462,11 +467,12 @@ test("at 360 pixels the panel covers the page, which takes no focus (B127)", asy
   const panel = await box(issue(page));
   expect([panel.x, panel.width]).toEqual([0, 360]);
   await fits(page, 360);
-  for (const name of ["Messages", "Who's working on this", "Activity", "Details"] as const)
+  for (const name of ["Messages", "Who's working on this", "History", "About this issue"] as const)
     await fold(page, name);
   await fits(page, 360);
   await page.screenshot({ path: "test-results/panel-narrow.png" });
   // Tab goes through the panel and the frame, never to what is covered.
+  await work(issue(page));
   await heading(page).focus();
   for (let i = 0; i < 40; i++) {
     await page.keyboard.press("Tab");
@@ -494,25 +500,39 @@ test("the panel works from the keyboard, and Escape closes one thing at a time (
   await opener.focus();
   await page.keyboard.press("Enter");
   await expect(heading(page)).toBeFocused();
-  // From the heading the first thing is what waits for the owner, and all of it shows the focus.
+  // From the heading it goes to what is asked at the top, then on below, and all shows the focus.
   const seen: (string | null | undefined)[] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     await page.keyboard.press("Tab");
     seen.push(
       await page.evaluate(() => {
         const at = document.activeElement as HTMLElement;
-        if (getComputedStyle(at).outlineStyle !== "solid") return `no outline: ${at.outerHTML}`;
+        // A choice shows it around all of itself.
+        const label = at.closest("label");
+        const shows = [label ?? at, at].some(
+          (one) => getComputedStyle(one).outlineStyle === "solid",
+        );
+        if (!shows) return `no outline: ${at.outerHTML}`;
+        if (at instanceof HTMLInputElement)
+          return (label?.querySelector("b, span") ?? label)?.textContent;
         return at instanceof HTMLSelectElement ? at.labels?.[0]?.textContent : at.textContent;
       }),
     );
   }
-  expect(seen).toEqual(["Answer", "Status", "Priority", "Who", "", "Messages (1 open)"]);
-  // It stands open for that question. The key folds it, and opens it again.
-  const messages = issue(page).locator("details[open] > summary", { hasText: "Messages" });
-  await page.keyboard.press("Enter");
-  await expect(messages).toHaveCount(0);
-  await page.keyboard.press("Enter");
-  await expect(messages).toBeFocused();
+  expect(seen).toEqual([
+    "Status",
+    "Dismiss",
+    "Priority",
+    "Who",
+    "Timeline scrubbingBuilder suggests this",
+    "",
+    "I need an answer",
+    "Send",
+  ]);
+  // What waits for the owner is above the heading, the last button first.
+  await heading(page).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(button(strip(page), "Dismiss")).toBeFocused();
 
   // A menu of the frame hears Escape first, and the page beneath hears it last.
   await newButton(page).click();
@@ -542,14 +562,15 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   await ready(page);
   await find(page, "ra-2");
   const idea = ideaIn(page);
-  await expect(idea).toContainText(/^App's idea, (just now|\d+ (s|sec|min))/);
-  await expect(issue(page)).toContainText("This is waiting for your coordinator.");
+  await expect(strip(page)).toContainText(
+    "App had this idea, your coordinator sorts it first, and you have nothing to do.",
+  );
   // Nobody named an epic, so it goes into none by itself.
   const where = idea.getByLabel(/^Epic/);
   await expect(where.locator("option:checked")).toHaveText("None");
   await where.selectOption({ label: "RA-1: Filter" });
   await button(idea, "Add to backlog").click();
-  await expect(idea).toHaveCount(0);
+  await expect(status(page)).toHaveValue("To do");
   await expect(field(page, "Epic").locator("option:checked")).toHaveText("Filter");
   await page.keyboard.press("Escape");
   await find(page, "ra-3");
@@ -557,7 +578,7 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   await expect(issue(page).locator(".last-answer")).toHaveText(
     /^You kept this for later at .+\.Undo$/,
   );
-  await expect(issue(page)).not.toContainText("This is waiting for your coordinator.");
+  await expect(strip(page)).not.toContainText("coordinator");
   await expect(button(idea, "Add to backlog")).toBeVisible();
   await expectNeedYou(page, 0);
   await expect(both(page).getByRole("alert")).toHaveCount(0);
@@ -639,6 +660,7 @@ test("a new task asks little, and the rest is folded and says what is set in it 
   await expect(pick(page, "Epic").locator("option:checked")).toHaveText("Playback controls");
 
   // Nor does a save lose anything that stayed folded.
+  await details(issue(page));
   await button(issue(page), "Edit").click();
   await expect(more.locator("summary")).toHaveText(line);
   await title.fill("Jump by ten seconds");
@@ -646,6 +668,7 @@ test("a new task asks little, and the rest is folded and says what is set in it 
   await expect(heading(page)).toHaveText("Jump by ten seconds");
   await expect(pick(page, "Epic").locator("option:checked")).toHaveText("Playback controls");
   await expect(field(page, "Due")).toHaveValue("2027-02-03");
+  await details(issue(page));
   await button(issue(page), "Edit").click();
   await moreFields(page);
   await expect(
@@ -756,7 +779,10 @@ test("the folds of an issue stand close together, and an empty one is left out (
   await button(issue(page), "Save").click();
   await expect(heading(page)).toHaveText("Wire the jack");
   const lines = issue(page).locator("details.fold > summary");
-  await expect(lines).toHaveText([...["Messages", "Who's working on this", "Activity", "Details"]]);
+  await details(issue(page));
+  await expect(lines).toHaveText(["History", "Who's working on this", "About this issue"]);
+  // They stand open there, and fold like anywhere else.
+  for (const line of await lines.all()) await line.click();
   const tops: number[] = [];
   for (const line of await lines.all()) {
     const at = await box(line);

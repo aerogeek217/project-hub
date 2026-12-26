@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import { openRow, pane, rows } from "./fixtures/inbox";
 import { openTopic, replyText, says, start, topic as topicPane } from "./fixtures/messages";
-import { fold, goTo, ideaIn, issue, issueRow, ready, status } from "./fixtures/nav";
+import { goTo, ideaIn, issue, issueRow, ready, status } from "./fixtures/nav";
 
 /* The owner never answers something they haven't seen (B141, W21). */
 
@@ -58,7 +58,7 @@ test("a check in the panel takes no answer once a newer version came, until it i
 }) => {
   const { hub, id } = await oneIssue(page, (hub, id) => sends(hub, id, "v1"));
   await openIssue(page);
-  const checks = await fold(page, "Questions and checks");
+  const checks = issue(page);
   const approve = checks.getByRole("button", { name: "Approve and close", exact: true });
   const before = await restOn(approve);
 
@@ -84,12 +84,12 @@ test("a check in the panel takes no answer once a newer version came, until it i
 test("a check in the panel that an agent took back says so, and is put away", async ({ page }) => {
   const { hub, id } = await oneIssue(page, (hub, id) => sends(hub, id, "v1"));
   await openIssue(page);
-  const checks = await fold(page, "Questions and checks");
+  const checks = issue(page);
   await expect(
     checks.getByRole("button", { name: "Approve and close", exact: true }),
   ).toBeVisible();
   hub.agent("Scout", "claim", { id, expectedRevision: revision(hub) });
-  const close = checks.getByRole("button", { name: "Close", exact: true });
+  const close = checks.locator(".stop-line").getByRole("button", { name: "Close", exact: true });
   await expect(close).toBeVisible(soon);
   await expect(
     checks.getByRole("button", { name: "Approve and close", exact: true }),
@@ -295,7 +295,7 @@ test("what an agent asks shows in the panel without moving what the pointer is o
     ...{ id, expectedRevision: revision(hub), question: "Which filter?", default: "Low" },
     options: [{ title: "Low" }, { title: "Band" }],
   });
-  await expect(issue(page)).toContainText("A question from Scout", soon);
+  await expect(issue(page)).toContainText("Scout asked you a question", soon);
   await stands(status(page), box);
   // A moment later too, once everything that belongs to it is drawn.
   await page.waitForTimeout(1000);

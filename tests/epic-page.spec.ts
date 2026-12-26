@@ -248,7 +248,7 @@ test("all that the panel said of an epic is on its page, folded away (B152)", as
   await expect(about.getByRole("region", { name: "What must be true" })).toContainText(
     "It plays in tune",
   );
-  await expect(about.locator("summary")).toContainText(["About this epic", "Activity", "Details"]);
+  await expect(about.locator("summary")).toContainText(["About this epic", "History", "Details"]);
   await page.setViewportSize({ width: 1280, height: 1300 });
   await page.screenshot({ path: "test-results/epic-about-1280.png" });
   // What it takes to be done is a page of its own, and Back finds this open as it was.

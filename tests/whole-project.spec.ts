@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import { openHub } from "./fixtures/hub-page";
 import { leave, sideways } from "./fixtures/idea-page";
+import { bar as foot } from "./fixtures/inbox";
 import {
   choose,
   entry,
@@ -290,7 +291,7 @@ test("the question says who is working there and whose access ends, and what the
   // The owner answers, and takes the project out before the five seconds are over.
   await page.locator(".inbox-row", { hasText: "Which knob?" }).click();
   await page.getByRole("radio", { name: /Small/ }).check();
-  await page.locator(".ip-foot button[type=submit]").click();
+  await foot(page).locator("button[type=submit]").click();
   await expect(bar(page)).toContainText("with “Small”.");
   await openProject(page, "Radio");
   const asks = await leaves(page);
@@ -331,7 +332,7 @@ test("a window that is on something in a project that goes says so, and loses no
   // answer isn't saved, and the question is open again once the project is back.
   await page.locator(".inbox-row", { hasText: "Which knob?" }).click();
   await page.getByRole("radio", { name: /Small/ }).check();
-  await page.locator(".ip-foot button[type=submit]").click();
+  await foot(page).locator("button[type=submit]").click();
   await expect(bar(page)).toContainText("with “Small”.");
   hub.store.remove(hub.id);
   await expect(bar(page).getByRole("alert")).toHaveText(
@@ -672,7 +673,7 @@ test("removing stops when an answer can't be saved, and nothing of it is lost", 
   });
   await page.locator(".inbox-row", { hasText: "Which knob?" }).click();
   await page.getByRole("radio", { name: /Small/ }).check();
-  await page.locator(".ip-foot button[type=submit]").click();
+  await foot(page).locator("button[type=submit]").click();
   await expect(bar(page)).toContainText("with “Small”.");
   // The disk is full just now.
   const { work } = hub;

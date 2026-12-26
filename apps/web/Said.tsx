@@ -47,3 +47,9 @@ export function Named({
     </>
   );
 }
+/** Above what an agent wrote, where the line that names it stands somewhere else (B181). */
+export const Wrote = ({ by }: { by: string }) => (
+  <p className="dim">
+    <Named text={`${by} wrote:`} name={by} />
+  </p>
+);

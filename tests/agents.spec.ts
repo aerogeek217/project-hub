@@ -23,6 +23,7 @@ import {
   howAgentsWork,
   issue,
   menu,
+  says,
   settingsButton,
   topBar,
   view,
@@ -475,12 +476,12 @@ test("Answer now opens the question in the Inbox, and Back leads to the agent ag
   await openAgent(page, "Fixer");
   await pane(page).getByRole("button", { name: "Answer now" }).click();
   await expect(entry(page, "Inbox")).toHaveAttribute("aria-current", "page");
-  await expect(inboxTitle(page)).toHaveText("Should Hub keep it after a restart?");
+  await expect(inboxPane(page)).toContainText("Should Hub keep it after a restart?");
   await press(page, "Back");
   await expect(title(page)).toHaveText("Fixer");
   await openAgent(page, "Builder");
   await pane(page).getByRole("button", { name: "Answer now" }).click();
-  await expect(inboxTitle(page)).toHaveText("Which filter comes first?");
+  await expect(inboxPane(page)).toContainText("Which filter comes first?");
   await inboxPane(page)
     .getByRole("radio", { name: /Band-pass/ })
     .check();
@@ -1072,8 +1073,8 @@ test("what a silent agent left is the owner's once they take it over (B35, H27)"
   await part(page, "Was working on")
     .getByRole("button", { name: "FN-2 Show the inbox first" })
     .click();
-  await expect(issue(page)).toContainText(
-    "Scout hasn't reported for 80 minutes, so nobody is working on this now.",
+  await expect(says(issue(page))).toHaveText(
+    "Scout went quiet an hour ago, and you can give this to somebody else.",
   );
   await expect(issue(page).getByRole("button", { name: "Take over" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -1145,7 +1146,7 @@ test("work on hold is on hold, and what the owner writes on silent work leaves i
   await openAgent(page, "Scout");
   await expect(pane(page).getByRole("button", { name: "Take over FN-2" })).toBeVisible();
   await part(page, "Was working on").getByRole("button", { name: /^FN-2/ }).click();
-  await expect(issue(page)).toContainText("Scout hasn't reported for 80 minutes");
+  await expect(says(issue(page))).toContainText("Scout went quiet an hour ago");
   await page.keyboard.press("Escape");
   hub.notes.act({ type: "hold", id: hub.ids.inbox, reason: "Not yet" }, 0);
   hub.changed();

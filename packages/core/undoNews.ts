@@ -39,7 +39,13 @@ const nameOf = (p: Project, id: string) =>
  * Who reads it: whose answer it is that something waits for, what they call a status, and whether
  * an entry in triage waits for them. For the owner that is one that is in the Inbox.
  */
-type Reader = { whose: string; status: (item: Item) => string; sorts?: (item: Item) => boolean };
+type Reader = {
+  whose: string;
+  status: (item: Item) => string;
+  sorts?: (item: Item) => boolean;
+  /** Who has a check by now that names an agent: the owner, that agent, or another one by name. */
+  checker?: (item: Item) => { mine: boolean; name?: string | undefined };
+};
 const agents: Reader = { whose: "their", status: ({ stage }) => stage };
 /** How something stands now, as what follows its name, and the same of several of them. */
 type Stands = {
@@ -56,7 +62,7 @@ const both = (
 ): Stands => ({ one, many });
 export const asBefore = both("is as it was before", "are as they were before");
 /** How something stands now that the answer about it is gone. */
-function standsNow(p: Project, id: string, { whose, status, sorts }: Reader): Stands {
+function standsNow(p: Project, id: string, { whose, status, sorts, checker }: Reader): Stands {
   const owner = whose === "your";
   const answer = both(`waits for ${whose} answer again`);
   const checks = (on: string) => {
@@ -64,8 +70,11 @@ function standsNow(p: Project, id: string, { whose, status, sorts }: Reader): St
       (r) => r.on === on && !r.resolution && !isSpot(r) && r.kind !== "decide",
     );
     if (!check) return undefined;
+    const item = workspace(p).items.get(on);
     const by = check.for;
-    const who = !by ? whose : by.kind === "Agent" ? `${by.name}'s` : "a coordinator's";
+    const named = !by ? undefined : by.kind === "Agent" ? by.name : "a coordinator";
+    const has = item && checker?.(item);
+    const who = !named || has?.mine ? whose : `${has?.name ?? named}'s`;
     return both(`waits for ${who} check again`);
   };
   const need = requirements(p).get(id);
@@ -181,7 +190,7 @@ export function undoHeard(p: Project, entry: Entry) {
   return `${start}, then ${next}${same}. What they said last counts.${end}`;
 }
 /** What the owner calls a status, and whether what is in triage waits in their Inbox. */
-export type OwnersView = Pick<Reader, "status" | "sorts">;
+export type OwnersView = Pick<Reader, "status" | "sorts" | "checker">;
 /** The day a project was put off to has come, so the Inbox asks the owner about it. */
 const isDue = (p: Project) => revisit([p], new Date()).length > 0;
 const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;

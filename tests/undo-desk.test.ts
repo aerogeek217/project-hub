@@ -149,6 +149,22 @@ test("Undo goes by the newest state, and an agent that was faster is named", asy
   expect(d.item(id).stage).toBe("Review");
 });
 
+test("after Undo a check is said to wait for whoever has it by now (B181)", async () => {
+  const says = async (checker?: { mine: boolean; name?: string }) => {
+    const d = new IdeaDesk(now);
+    const id = d.issue("Smooth the knob", { reviewer: { kind: "Agent", name: "Checker" } });
+    const request = d.deliver(id, -20);
+    d.act({ type: "close", id, request } as WorkInput, -10);
+    const by = checker ? { ...view, checker: () => checker } : view;
+    return (await takeBack(ownerWrites(d), d.p, last(d), by)).text;
+  };
+  expect(await says()).toBe("Undone. SY-1 waits for Checker's check again.");
+  expect(await says({ mine: true })).toBe("Undone. SY-1 waits for your check again.");
+  expect(await says({ mine: false, name: "Third" })).toBe(
+    "Undone. SY-1 waits for Third's check again.",
+  );
+});
+
 test("a reply that got lost takes it back once, and what wasn't saved can be tried again", async () => {
   const { d } = approved();
   const event = last(d);

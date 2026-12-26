@@ -2077,10 +2077,10 @@ app
           const row=await find(()=>all('.inbox-row[data-word="Decide"]').find(asks))
           if(!row)return "the Inbox doesn't show the question"
           row.click()
-          const blue=await find(()=>all('.inbox-detail h2').some(asks)&&all('.ip-option input')[1])
+          const blue=await find(()=>all('.inbox-detail :is(h2,.sheet-ask)').some(asks)&&all('.ip-option input')[1])
           if(!blue)return "the question shows no choices"
           blue.click()
-          const answer=await find(()=>all('.ip-foot button[type=submit]').find(b=>!b.disabled))
+          const answer=await find(()=>all('.inbox-detail .ip-bar button[type=submit]').find(b=>!b.disabled))
           if(!answer)return "Answer stays off"
           answer.click()
           return await find(()=>all('.answer[data-state="waiting"]')[0])?"waiting":"no answer waits"})()`,

@@ -34,7 +34,7 @@ Hub opens on the **Inbox**, which lists what needs you.
 - **Drag the line** between a list and what's open beside it to give either one more room. The left edge of an issue's panel moves too. A double-click on the line gives you the usual width back.
 - **Click outside a popup** to close it. If something you typed or ticked there isn't saved, Hub asks first. The forms for a new issue and for a work session don't ask, since they keep your text for next time.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
-- **Every page keeps up by itself** while agents work, also while you write. If an agent changes the issue you're writing about, the end of its panel says who changed what. What you save goes on top of that, and Hub asks you only if the same field was changed. If you and an agent both change what an issue waits for, or the files it changes, Hub puts what you added or took out on the newest list. If Hub can't read your projects for ten seconds, a box says how old what you see is, with **Try again**. If it's one project, the box names it.
+- **Every page keeps up by itself** while agents work, also while you write. If an agent changes the issue you're writing about, a line at the end of its page says who changed what. What you save goes on top of that, and Hub asks you only if the same field was changed. If you and an agent both change what an issue waits for, or the files it changes, Hub puts what you added or took out on the newest list. If Hub can't read your projects for ten seconds, a box says how old what you see is, with **Try again**. If it's one project, the box names it.
 - **You never answer something you haven't seen.** If an agent sends a newer version while you're reading, the buttons wait until you press **Show it**. If it writes more while you type a reply, Hub shows you that first, and you press **Reply** again.
 
 **Search from anywhere** with **Ctrl+K** or **Cmd+K**. Type a project's name, an issue's number such as `PS-12`, words from a requirement, a doc or a note, or a command such as Settings.
@@ -72,11 +72,11 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **An approval** waits for ten minutes. If you cancel the last prompt, it keeps waiting. If nobody decides, the agent hears that it expired.
 
-**Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good. After your answer they are still in the issue's panel, under **Pictures**.
+**Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good. After your answer they are still in the issue's **Details**, under **Pictures**.
 
 **What doesn't wait for you.** An agent can ask another agent to check its work. That reads **In review by** that agent and isn't counted. It is folded at the end of the Inbox, under **Worth a look**, and you can answer there yourself. If Hub hasn't heard from that agent for four hours, or its access has ended, the work goes to another agent that may finish it. If there is none, it comes to you, is counted, and says why: the agent isn't connected, which means that it has no access, or it hasn't been heard from since a certain time. The four hours also go on while Hub is closed.
 
-**To check something yourself,** tick **I check this myself** when you add it, or in its panel. Then no agent can close it.
+**To check something yourself,** tick **I check this myself** when you add it, or later in its **Details**, under **Who's working on this**. Then no agent can close it.
 
 ### Undo
 
@@ -169,15 +169,15 @@ The **…** beside them has the rest:
 - **Make it an epic…** for a bigger goal, under Now, Next or Later. Nobody works on it until it has issues. Only an idea can become one.
 - **Merge into another issue…** when another issue is about the same thing. Find that by its number or title, or under **This looks like**. The report stays with that work, for whoever does it or checks it.
 - **Make it a requirement…** to open a requirement with its text filled in. It leaves this list when you save.
-- **Ask something first…** to ask the agent that had it, right there under **Messages**. It stays as it is until you decide.
+- **Ask something first…** to ask the agent that had it, right there in its conversation. It stays as it is until you decide.
 
-You can add a reason, which the agent that reported it reads. [**Undo**](#undo) takes an answer back. Later you can still use **Put back** in the issue's panel.
+You can add a reason, which the agent that reported it reads. [**Undo**](#undo) takes an answer back. Later you can still use **Put back** on the issue.
 
-**When an agent suggests an answer,** that one comes first and says "Scout suggests this", with the reason above. If you don't want it, choose any of the others, and say why if you like. The agent can see both. The issue's panel has the same answers.
+**When an agent suggests an answer,** that one comes first and says "Scout suggests this", with the reason above. If you don't want it, choose any of the others, and say why if you like. The agent can see both. The answers are the same wherever you open it.
 
 **Your answer counts only for what you have read.** If the report has changed since, Hub saves nothing and offers **Read it again**. What you typed stays.
 
-**Hub tells you what else an answer does,** such as when a bug of yours was merged into the report, or when other work waits for it. Agents don't work on anything under a report nobody has planned or something that won't be done, even when it's in the backlog. The panel then says why.
+**Hub tells you what else an answer does,** such as when a bug of yours was merged into the report, or when other work waits for it. Agents don't work on anything under a report nobody has planned or something that won't be done, even when it's in the backlog. The issue then says why.
 
 **Several at once.** Unfold a project's row and tick them, or choose **Select all**, then **Do what's suggested**, **Keep for later** or **Won't do**. If one changes after you ticked it, its box is empty again and Hub leaves it alone. At the end Hub says which it couldn't answer, with **Undo all**. **Do what's suggested** leaves those an agent suggests adding for you to read. You can't add several to the backlog at once, since agents start on what is there and somebody should have read it.
 
@@ -278,22 +278,25 @@ It's also a conversation you can come back to, under **Conversation** when you o
 
 **An issue opens beside whatever page you are on.** Choose it in a list, find it with Ctrl+K, or choose its number, such as PS-12, wherever somebody wrote it. The page stays as it is. An issue you open from there takes its place, and the arrow at the top goes back. Close it with the × or with Escape. What you typed stays there.
 
-- **Status, priority, who has it and its epic** change right there. **Edit** has everything else.
-- **What waits for you** is said above the title, in the same words as in the Inbox. **Answer**, **Check** or **Read it** beside it takes you there.
-- **What can go wrong** stands at the top, such as a hold, or what has to be done first.
-- **Messages** has what you and your agents write to each other about this issue, with open questions first. See [Writing on an issue](#writing-on-an-issue).
-- **The rest is folded:** questions and checks, files, pull requests, who is working on it, activity and details.
+- **It looks the same wherever you open it,** also from the Inbox. The Inbox is the list of what waits for you.
+- **The colored strip at the top** says where the issue stands: its status, whose turn it is, and one sentence about it, such as "Builder finished this, and you have to check it." Yellow is your turn, blue is an agent's, gray hasn't started, green is done, and red is stuck. If you have nothing to do, it says so.
+- **Your answer is in that strip** when something waits for you. Below it is what was done, how to test it and what you should see.
+- **The conversation** is always there, with a box to write to your agents. See [Writing on an issue](#writing-on-an-issue). In a narrow panel you see the latest message, and **Show all** has the rest.
+- **Priority, who has it and its epic** change right below the title, and the status in the strip.
+- **If you leave a message unsent** and the issue leaves your Inbox, a line below the list leads you back to it.
+- **Details** has all that you rarely need: **Edit**, history, questions and checks, files, pull requests and who is working on it. "2 new" on it means that something was done since you last looked.
+- **Full width** gives the issue the whole page, with the conversation beside the work. The same button takes it back. What you typed or ticked stays.
 
 - **New issue** at the top, with **Task**, adds a task, an epic, a milestone or a subtask. A subtask needs the work it is part of. What you rarely need, such as dates, is under **More**, which says what is set there.
 - **Edit** sets whom it is given to, who works on it and who checks it, under **More**. These are only names and start no agent.
-- **Status** moves it on or back. **Approve and close** and **Send back to fix…** are under **Questions and checks** while a check is open. Other work in Review has the same two under **Activity**, where Send back to fix needs a note.
-- **Start working on this,** under **Who's working on this**, takes it for yourself for 30 minutes. **Report progress** or **Ready to check**, with a note under **Activity**, starts that time again. **Give to somebody else** names who goes on, and **Stop working on this** lets it go. While an agent has it, that button reads **Take it from** and the agent's name. The work then leaves the agent's queue, its own steps under it end too, and the agent is told the next time it reports. Whom you give it to finds it in their queue.
-- **Numbers** such as PS-12 never change. You can set the **Letters in front of the number** under **Edit project**, and earlier ones keep working. **Copy branch name**, under **Details**, gives a name such as `ps-12-filter-sweep`.
-- **Text files** of up to 32 KB can be attached under **Activity** and stay with the issue. Keep your own copy of a file.
+- **Status** moves it on or back. In Review, **Approve and close** and **Send back to fix…** are in the strip at the top. When an agent is to check it, choose **Check it myself** first.
+- **Start working on this,** in **Details** under **Who's working on this**, takes it for yourself for 30 minutes. **Report progress** or **Ready to check**, with a note under **History**, starts that time again. **Give to somebody else** names who goes on, and **Stop working on this**, in the strip at the top, lets it go. While an agent has it, **Take it from** and the agent's name is there in **Details**. The work then leaves the agent's queue, its own steps under it end too, and the agent is told the next time it reports. Whom you give it to finds it in their queue.
+- **Numbers** such as PS-12 never change. You can set the **Letters in front of the number** under **Edit project**, and earlier ones keep working. **Copy branch name**, in **Details** under **About this issue**, gives a name such as `ps-12-filter-sweep`.
+- **Text files** of up to 32 KB can be attached in **Details**, under **History**, and stay with the issue. Keep your own copy of a file.
 
 **One thing after another.** Under **More**, **Waits for** says what has to be done first. Work that already started keeps going, but nobody can start on it again until then. The exception is a retest, which can start while the other issue is in Review, on exactly the version that was finished. If there is another version later, the retest asks for a fresh check: choose **Edit**, enter the new one as **Version to check** under **More**, and move it back to To do if it was finished. When you put your own work in Review, enter its version above the **Ready to check** button.
 
-**To stop work from starting,** open **Who's working on this**, say why it has to wait and choose **Put on hold**. Agents see the reason, and can't start it or anything under it until you choose **Take off hold**. An agent that is already working on it can finish and deliver, but it can't be marked Done. A question from an agent can put work on hold too. If you take it off hold, the question stays open.
+**To stop work from starting,** open **Details**, say under **Who's working on this** why it has to wait, and choose **Put on hold**. Agents see the reason, and can't start it or anything under it until you choose **Take off hold**. An agent that is already working on it can finish and deliver, but it can't be marked Done. A question from an agent can put work on hold too. If you take it off hold, the question stays open.
 
 **To keep two issues from changing the same files,** choose **Edit**, open **More** and list paths or names under **Files it changes**, one per line, such as `src/core` or `branch:ps-12`. Tick **Changes no files** for work that changes nothing.
 
@@ -339,7 +342,7 @@ An agent that comes back as a new session may have to wait up to 30 minutes befo
 
 ### Writing on an issue
 
-What you have to say about an issue goes on that issue. Open it, and write in the box under **Messages**. Tick **I need an answer** if you ask something. The line below the box says who will see it, which is whoever has the issue or works on part of it. An agent that works on it gets your message the next time it reports how far it is, also if somebody closes the topic before that. An agent that takes over later gets everything you wrote there.
+What you have to say about an issue goes on that issue. Open it, and write in the box at the end of the conversation, which is always there. Tick **I need an answer** if you ask something. The line below the box says who will see it, which is whoever has the issue or works on part of it. An agent that works on it gets your message the next time it reports how far it is, also if somebody closes the topic before that. An agent that takes over later gets everything you wrote there.
 
 Each question or remark has its own replies, so you can see at once which ones are answered. **Answer** ends a question, and **Reply** goes on without that. If an agent asks you something there, it's in your Inbox too. Answer it in either place, or choose **Close topic…** when it needs no answer. What you've typed and not sent is the same in all places, with whom it's for, also after an agent moved the topic. Where you wrote it, a line then says where the topic is now. The Inbox has such a line too, once the topic doesn't wait for you any more.
 

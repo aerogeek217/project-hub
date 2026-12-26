@@ -4,12 +4,15 @@ import { desk, hears, leave, open, placed, sideways } from "./fixtures/idea-page
 import {
   choose,
   command,
+  details,
   goTo,
   issue,
   issuesView,
   openProject,
   projectLinks,
+  says,
   status,
+  strip,
   topBar,
   view,
 } from "./fixtures/nav";
@@ -484,6 +487,12 @@ async function expectCheck(page: Page, title: string) {
   await expect(view(page).getByRole("heading", { name: title }).first()).toBeVisible();
 }
 
+/** The panel of the issue, with what it waits for at the top and the keys on the first answer (B181). */
+async function expectAnswers(page: Page, title: string, answer: string) {
+  await expect(issue(page).getByRole("heading", { name: title })).toBeVisible();
+  await expect(button(strip(issue(page)), answer)).toBeFocused();
+}
+
 test("what waits for a check opens it, wherever it is dropped and whatever its panel is told (H33, B133)", async ({
   page,
 }) => {
@@ -506,13 +515,13 @@ test("what waits for a check opens it, wherever it is dropped and whatever its p
     await openIssues(page, "List");
     await button(view(page), title).click();
     await status(page).selectOption({ label: "Doing" });
-    await expectCheck(page, title);
+    await expectAnswers(page, title, "Approve and close");
   }
   expect(d.sent).toHaveLength(writes);
   expect([mine, theirs].map((id) => d.item(id).stage)).toEqual(["Review", "Review"]);
 
   // The answers are there. What the owner accepts for a coordinator is theirs, by its request.
-  await button(view(page), "Approve and close").click();
+  await button(strip(issue(page)), "Approve and close").click();
   await page.clock.runFor(6_000);
   await expect.poll(() => d.item(theirs).stage).toBe("Done");
   expect(d.p.history.at(-1)).toMatchObject({
@@ -543,15 +552,19 @@ test("a plan or a question on a card opens instead of the move, and a step an ag
   await page.screenshot({ path: "test-results/board-plan-waits.png" });
   // Neither the board nor the panel ends what waits for the owner.
   for (const [title, asks] of [
-    ["Smooth the knob", "Smooth the knob"],
-    ["Draw the panel", "Which font?"],
+    ["Smooth the knob", "Approve and start work"],
+    ["Draw the panel", "Answer"],
   ] as const) {
     await row(page, title).dragTo(column(page, "Done"));
-    await expectCheck(page, asks);
+    await expectCheck(page, title);
     await openIssues(page, "Board");
     await button(view(page), title).click();
     await status(page).selectOption({ label: "Done" });
-    await expectCheck(page, asks);
+    // To the first choice of a question, for there is nothing to send before one is picked.
+    if (asks === "Answer") {
+      await expect(issue(page).getByRole("heading", { name: title })).toBeVisible();
+      await expect(issue(page).getByRole("radio").first()).toBeFocused();
+    } else await expectAnswers(page, title, asks);
     await openIssues(page, "Board");
   }
   // The one above a step that an agent has stays, and both say what comes first and lead there.
@@ -611,24 +624,23 @@ test("a check under a hold opens in the panel (B70, B133)", async ({ page }) => 
   await open(page, d, { width: 1440, height: 900 });
   await openIssues(page, "Board");
   const writes = d.sent.length;
-  const answer = issue(page).getByText("is on hold, so you can't approve it");
   await row(page, "Print the case").dragTo(column(page, "Doing"));
+  // It stands on hold, which comes before the check (B181).
+  const lift = button(strip(issue(page)), "Take off hold");
   await expect(issue(page).getByRole("heading", { name: "Print the case" })).toBeVisible();
-  await expect(answer).toBeVisible();
+  await expect(says(issue(page))).toContainText("on hold");
+  await expect(button(issue(page), "Approve and close")).toHaveCount(0);
   // It does so again while the panel is there, and the panel does the same with its status.
-  const checks = issue(page).locator("summary", { hasText: "Questions and checks" });
-  await checks.click();
-  await expect(answer).toBeHidden();
-  // The panel covers most of the card, and what shows of it is enough to take hold of.
+  await details(issue(page));
+  await expect(lift).not.toBeFocused();
+  // The panel covers most of the board, so the window is wider here.
+  await page.setViewportSize({ width: 1920, height: 900 });
   await row(page, "Print the case").dragTo(column(page, "To do"), {
     sourcePosition: { x: 8, y: 60 },
   });
-  await expect(checks).toBeFocused();
-  await expect(answer).toBeVisible();
-  await checks.click();
+  await expect(lift).toBeVisible();
   await status(page).selectOption({ label: "To do" });
-  await expect(checks).toBeFocused();
-  await expect(answer).toBeVisible();
+  await expect(lift).toBeFocused();
   await expect(status(page)).toHaveValue("Review");
   expect(d.sent).toHaveLength(writes);
 });

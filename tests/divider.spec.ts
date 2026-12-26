@@ -115,10 +115,11 @@ test("the issue panel has the same line at its left, beside a list and over a pa
   await choose(page, "Radio");
   await newTask(page);
   const width = () => wide(page, issue(page));
-  expect(await width()).toBe(460);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(await width()).toBe(580);
   await issue(page).getByLabel("Title", { exact: true }).fill("Wire the jack");
   await drag(page, edge(page), -60);
-  expect(await width()).toBe(520);
+  expect(await width()).toBe(640);
   await expect(issue(page).getByLabel("Title", { exact: true })).toHaveValue("Wire the jack");
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   const beside = await view(page).boundingBox();
@@ -127,8 +128,9 @@ test("the issue panel has the same line at its left, beside a list and over a pa
   // It stands as wide where it lies over the page.
   await page.setViewportSize({ width: 1100, height: 800 });
   expect(await width()).toBe(1100 - 208 - 420);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await edge(page).dblclick();
-  expect(await width()).toBe(460);
+  expect(await width()).toBe(580);
   // Beside the page it never takes the room that the titles in the backlog need.
   await page.setViewportSize({ width: 1280, height: 900 });
   await drag(page, edge(page), -900);
@@ -161,7 +163,7 @@ test("a panel that closes in the middle of a drag leaves nothing behind (B167)",
   await page.mouse.up();
   // Broken off, so it's as wide as it was.
   await newTask(page);
-  expect(await wide(page, issue(page))).toBe(460);
+  expect(await wide(page, issue(page))).toBe(540);
   hub.close();
 });
 

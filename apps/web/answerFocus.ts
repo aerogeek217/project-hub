@@ -58,6 +58,11 @@ function placesOf(projectId: string, id: string) {
     `:is(.issue-panel, .req-panel)${about(projectId, id)} :is(h2, h3[tabindex])`,
   ]);
 }
+/** Its page in a small window that has no room for the list. The title can be under the box there. */
+const alonePage = (id: string) =>
+  document.querySelector(".ip-rows")
+    ? []
+    : all([`.inbox-detail[data-nav="${CSS.escape(id)}"] h2`]).filter((h) => !h.closest("[inert]"));
 /** The same in the issue panel, where the owner still is when they answered it there. */
 function inPanel(projectId: string, id: string) {
   const panel = `.issue-panel${about(projectId, id)}`;
@@ -65,6 +70,9 @@ function inPanel(projectId: string, id: string) {
 }
 /** How many frames a page gets to draw what was saved, or what came back. */
 const frames = 20;
+/** The title of what is open in it. An issue has a second one above its Details, for while they show. */
+export const titleIn = (panel: Element | null | undefined) =>
+  [...(panel?.querySelectorAll<HTMLElement>("h2") ?? [])].find((h) => h.checkVisibility());
 /**
  * The button that was pressed in the issue panel goes as soon as the page shows what was saved,
  * and the focus stays in the panel then, on its title.
@@ -72,8 +80,7 @@ const frames = 20;
 export function staysIn(panel: Element | null | undefined) {
   let next = 0;
   const look = (left: number) => {
-    if (document.activeElement === document.body)
-      panel?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    if (document.activeElement === document.body) titleIn(panel)?.focus({ preventScroll: true });
     if (left > 0) next = requestAnimationFrame(() => look(left - 1));
   };
   look(frames);
@@ -100,10 +107,10 @@ export function atThing(projectId: string, ids: readonly string[]) {
       if (document.querySelector("dialog[open]")) return;
       const there = pressedIn === "panel" ? ids.flatMap((id) => inPanel(projectId, id)) : [];
       const places = there.length ? there : ids.flatMap((id) => placesOf(projectId, id));
-      const found = places.find(seen);
+      const found = places.find(seen) ?? ids.flatMap(alonePage)[0];
       const to = found?.matches(controls) ? found : found?.querySelector<HTMLElement>(controls);
       if (to) {
-        to.focus({ preventScroll: true });
+        to.focus({ preventScroll: seen(to) });
         put = to;
       } else if (lost) inBar();
       if (left > 0) look(left - 1);

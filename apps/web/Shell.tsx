@@ -230,6 +230,8 @@ export function useNavigation() {
   /** The page as Back should open it again, where that says more than `page`. */
   const kept = useRef<Page>(undefined);
   const restore = useRef<Entry | null>(null);
+  /** What led away from the panel, where it isn't drawn again yet (B181). */
+  const late = useRef<string>(undefined);
   const [depth, setDepth] = useState(0);
   /** A change within the page, such as a tab: no Back entry and no focus move. */
   const still = useRef(false);
@@ -386,7 +388,9 @@ export function useNavigation() {
       window.scrollTo(0, entry.scroll);
       const panel = entry.within && document.querySelector(".issue-panel");
       if (panel) {
-        focusFirst(openerOf(entry, panel), ".issue-panel h2");
+        const opener = openerOf(entry, panel);
+        if (!opener) late.current = entry.nav ?? undefined;
+        focusFirst(opener, ".issue-panel h2");
         document.activeElement?.scrollIntoView({ block: "nearest" });
       }
       // Back in the Inbox from a button beside the list, the row that is open is where they were.
@@ -405,6 +409,12 @@ export function useNavigation() {
     if (first) first.focus();
     else document.querySelector<HTMLElement>("[data-page-focus]")?.focus({ preventScroll: true });
   }, [page]);
+  /** What takes the focus in the panel once all of it is drawn, told once. */
+  function lateIn() {
+    const nav = late.current;
+    late.current = undefined;
+    return nav;
+  }
   /** The page Back would return to. */
   const previous = () => trail.current.at(-1)?.page;
   return {
@@ -422,6 +432,7 @@ export function useNavigation() {
     stepBack,
     goOn,
     hide,
+    lateIn,
   };
 }
 export type Navigation = ReturnType<typeof useNavigation>;

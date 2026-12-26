@@ -29,8 +29,10 @@ import {
 } from "../../packages/core/triagePage";
 import { entryNext, noIssuesYet, otherAnswer } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
+import { useInSheet } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
 import { demo } from "./catalog";
+import { useKept } from "./DiscussionForm";
 import { firstClick } from "./press";
 import { Said } from "./Said";
 import { Config, Options, useNames } from "./Settings";
@@ -79,6 +81,12 @@ type Props = {
   /** The field for a reason, above the buttons, and the way to it, below them. */
   reason?: { field: ReactNode; open: ReactNode };
 };
+/** What they chose is there when they come back to the page of the issue, as what they typed is. */
+function useChosen(name: string, keeps: boolean) {
+  const kept = useKept<string | undefined>(`chosen:${name}`, undefined);
+  const here = useState<string>();
+  return keeps ? kept : here;
+}
 /**
  * The one step for a new bug or an idea (B153): the priority, an epic if it needs one, and yes,
  * later or no. It is the same in the panel, in the Inbox and after a drop on the board.
@@ -88,13 +96,14 @@ export function WorkOnThis(props: Props) {
   const { within } = props;
   const id = useId();
   const answers = useAnswerDesk();
+  const inSheet = useInSheet();
   const { priorities, review, statuses } = useContext(Config);
   const names = useNames();
   const { items } = workspace(project);
   const call = advice?.call;
   const own = item.priority ?? project.priority;
-  const [priority, setPriority] = useState<string>();
-  const [epic, setEpic] = useState<string>();
+  const [priority, setPriority] = useChosen(`${project.id}:${item.id}:priority`, inSheet);
+  const [epic, setEpic] = useChosen(`${project.id}:${item.id}:epic`, inSheet);
   const [box, setBox] = useState<"merge" | "epic">();
   const { open, setOpen, box: menu, toggle, pick } = usePopup();
   /** Where it would go when the owner chooses nothing: what is suggested, else where it is. */
@@ -275,7 +284,7 @@ export function WorkOnThis(props: Props) {
   if (within) return step;
   return (
     <section className="work-on" aria-labelledby={`${id}-ask`} aria-busy={busy}>
-      <h3 id={`${id}-ask`} tabIndex={-1}>
+      <h3 id={`${id}-ask`} className={inSheet ? "sr-only" : undefined} tabIndex={-1}>
         {askWords}
       </h3>
       {notes}

@@ -3,6 +3,7 @@ import { agents } from "./fixtures/agents";
 import { openHub } from "./fixtures/hub-page";
 import { rows as listed, title as opened, waits } from "./fixtures/inbox";
 import {
+  edit,
   entry,
   expectNeedYou,
   fold,
@@ -400,7 +401,7 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
 
   // With a form open the page goes on: nothing typed is lost, and it saves on what came (B141).
   await rows.filter({ hasText: "Filter sweep" }).getByRole("button").first().click();
-  await issue(page).getByRole("button", { name: "Edit" }).click();
+  await edit(page);
   const title = issue(page).getByLabel("Title", { exact: true });
   await title.fill("Filter sweep, slower");
   hub.report("Longer release");

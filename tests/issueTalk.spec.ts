@@ -1,19 +1,19 @@
 import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
-import { entry, fold, goTo, issue, issueRow, needYou } from "./fixtures/nav";
+import { allSaid, entry, fold, goTo, issue, issueRow, needYou, says } from "./fixtures/nav";
 
-/* Talk on an issue in its panel (B150, W28), with a synthetic catalog and Hub's real rules. */
+/* Talk on an issue in its panel (B150, B181, W28), with a synthetic catalog and Hub's real rules. */
 const soon = { timeout: 15_000 };
 type Hub = Awaited<ReturnType<typeof openHub>>;
 type Reply = { [key: string]: unknown } & { said?: { body: string }[] };
-const talk = (page: Page) => issue(page).locator('details[data-fold="Messages"]');
-const summary = (page: Page) => talk(page).locator(":scope > summary");
+const talk = (page: Page) => issue(page).getByRole("region", { name: "Conversation" });
+/** Beside its heading: what is open in it or new. */
+const note = (page: Page) => talk(page).locator(":scope > header .ip-dim");
+const showAll = (page: Page) => talk(page).getByRole("button", { name: /^Show (it|all \d+)$/ });
 const threads = (page: Page) => talk(page).getByRole("list", { name: "Messages about this" });
 /** One topic, by something that is said in it. */
-const thread = (page: Page, says: string | RegExp) =>
-  threads(page).locator(":scope > li").filter({ hasText: says });
-/** What waits for the owner, above the title. */
-const asked = (page: Page) => issue(page).locator(".panel-asks");
+const thread = (page: Page, words: string | RegExp) =>
+  threads(page).locator(":scope > li").filter({ hasText: words });
 const box = (page: Page) => talk(page).getByRole("form", { name: "Write about this issue" });
 /** An agent writes about an issue by its key. */
 const on = (item: string, body: string, more: object = {}) => ({
@@ -50,17 +50,21 @@ test("the owner reads a question on the issue and answers it there, and whoever 
     },
   });
   await open(page, "Rear cover");
-  // It stands open, the question first, and what is asked of the owner is told from the rest.
-  await expect(summary(page)).toHaveText("Messages (1 open)");
+  // The latest shows with the box to write in, and the rest is one press away, in the order of time.
+  await expect(note(page)).toHaveText("1 open");
+  await expect(talk(page).locator(".sheet-last")).toContainText("Blue or green?");
+  await expect(box(page).getByRole("textbox")).toBeInViewport({ ratio: 1 });
+  await showAll(page).click();
   await expect(threads(page).locator(":scope > li")).toHaveText([
-    /Blue or green\?/,
     /The hinge is out of stock\./,
+    /Blue or green\?/,
   ]);
   const question = thread(page, "Blue or green?");
   await expect(question).toContainText("Builder");
-  // That it waits for them stands once, above the title (W26).
-  await expect(asked(page)).toContainText("A question from Builder.");
-  await expect(asked(page)).toContainText("“Blue or green?”");
+  // That it waits for them stands once, at the top (W26).
+  await expect(says(issue(page))).toHaveText(
+    "Builder asked you something here, and you have to answer it.",
+  );
   await expect(threads(page)).not.toContainText("Waiting");
   await question.getByRole("button", { name: "Answer: “Blue or green?”", exact: true }).click();
   const form = question.getByRole("form", { name: "Your answer" });
@@ -69,9 +73,9 @@ test("the owner reads a question on the issue and answers it there, and whoever 
   await form.getByRole("button", { name: "Answer", exact: true }).click();
   await expect(question).toContainText("Blue, like the front.");
   await expect(question).toContainText("Answered");
-  await expect(asked(page)).toHaveCount(0, soon);
+  await expect(says(issue(page))).not.toContainText("asked you", soon);
   await expect(form).toHaveCount(0);
-  await expect(summary(page)).toHaveText("Messages (2)");
+  await expect(note(page)).toHaveCount(0);
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);
   // The agent hears it as it reports, without asking for it, and the owner's words come first.
   const next = report(hub, "Builder", "progress", id, { note: "Going on" });
@@ -95,22 +99,22 @@ test("what the owner writes on an issue reaches whoever has it, and says who tha
     },
   });
   await open(page, "Rear cover");
-  // Nothing is there yet, so it is a closed fold.
-  await expect(talk(page)).toHaveJSProperty("open", false);
-  await expect(summary(page)).toHaveText("Messages");
-  await fold(page, "Messages");
+  // Nothing is there yet but the box, without anything to open first (B181).
+  await expect(showAll(page)).toHaveCount(0);
   await expect(box(page)).toContainText("Builder will see this.");
   const text = box(page).getByRole("textbox");
   await text.fill("Use the short screws.");
   await box(page).getByRole("button", { name: "Send" }).click();
+  await expect(talk(page).locator(".sheet-last")).toContainText("Use the short screws.");
+  await showAll(page).click();
   await expect(thread(page, "Use the short screws.")).toContainText("You");
   await expect(text).toHaveValue("");
-  await expect(summary(page)).toHaveText("Messages (1)");
+  await expect(note(page)).toHaveCount(0);
   await text.fill("Which screws did you take?");
   await box(page).getByRole("checkbox", { name: "I need an answer" }).check();
   await box(page).getByRole("button", { name: "Send" }).click();
   await expect(thread(page, "Which screws")).toContainText("Waiting for Builder to answer");
-  await expect(summary(page)).toHaveText("Messages (1 open)");
+  await expect(note(page)).toHaveText("1 open");
   await expect(box(page).getByRole("checkbox")).not.toBeChecked();
   const { said } = report(hub, "Builder", "progress", id, { note: "Going on" });
   expect(said?.map((one) => one.body).sort()).toEqual([
@@ -131,7 +135,6 @@ test("what the owner writes on an issue reaches whoever has it, and says who tha
 
   // Where nobody has the issue yet, it says so.
   await open(page, "Front cover");
-  await fold(page, "Messages");
   await expect(box(page)).toContainText(
     "Nobody has this yet. The agent that takes it will see what you write.",
   );
@@ -162,7 +165,8 @@ test("a long talk shows what is open and the latest, and the rest when it's aske
     },
   });
   await open(page, "Rear cover");
-  await expect(summary(page)).toHaveText("Messages (1 open)");
+  await expect(note(page)).toHaveText("1 open");
+  await showAll(page).click();
   const rows = threads(page).locator(":scope > li");
   await expect(rows).toHaveText([/Which hinge\?/, /Remark 8\./, /Remark 9\./, /A long one\./]);
   const last = thread(page, "A long one.");
@@ -192,12 +196,12 @@ test("what agents wrote on an issue is read once the owner has seen it there (B1
   await goTo(page, "Agents");
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 1 for you", soon);
   await open(page, "Rear cover");
-  await expect(summary(page)).toHaveText("Messages (1 new)");
-  await expect(talk(page)).toHaveJSProperty("open", true);
+  await expect(note(page)).toHaveText("1 new");
+  await expect(talk(page).locator(".sheet-last")).toContainText("New");
+  await showAll(page).click();
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages", soon);
   // It stays where it is while they are here.
   await expect(thread(page, "The hinge")).toBeVisible();
-  await expect(talk(page)).toHaveJSProperty("open", true);
   hub.close();
 });
 
@@ -213,6 +217,7 @@ test("nothing moves under what the owner writes, and a reply waits for what came
     },
   });
   await open(page, "Rear cover");
+  await showAll(page).click();
   const text = box(page).getByRole("textbox");
   await text.fill("Take the");
   const place = async () => Math.round((await text.boundingBox())?.y ?? 0);
@@ -258,10 +263,8 @@ test("a question with choices stands in Messages, and only there (B150, W26)", a
     },
   });
   await open(page, "Rear cover");
-  await expect(talk(page)).toHaveJSProperty("open", true);
   await expect(issue(page).getByText("Blue or green?", { exact: true })).toHaveCount(1);
-  await expect(talk(page)).toContainText("Blue or green?");
-  await expect(issue(page).locator("summary", { hasText: "Questions and checks" })).toHaveCount(0);
+  await expect(issue(page).getByRole("radio")).toHaveCount(3);
   hub.close();
 });
 
@@ -288,10 +291,11 @@ test("talk about a step or about merged work leads to the issue that has it (B15
     },
   });
   await open(page, "Rear cover");
+  await showAll(page).click();
   await expect(thread(page, "It bends in the middle.")).toBeVisible();
   await (await fold(page, "Agents' own issues")).getByRole("button", { name: "Hinge" }).click();
   await expect(issue(page).getByRole("heading", { name: "Hinge" })).toBeVisible();
-  await fold(page, "Messages");
+  await allSaid(issue(page));
   await expect(talk(page)).toContainText("Messages about this are on RA-1 Rear cover");
   await expect(box(page)).toHaveCount(0);
   await talk(page).getByRole("button", { name: "RA-1 Rear cover" }).click();
@@ -312,6 +316,7 @@ test("a topic that is shared says who else reads the reply (B150, PH-14)", async
     },
   });
   await open(page, "Rear cover");
+  await showAll(page).click();
   const topic = thread(page, "Which bus?");
   await expect(topic).toContainText("Every agent in Radio and Air data can read this.");
   await topic.getByRole("button", { name: "Answer: “Which bus?”", exact: true }).click();

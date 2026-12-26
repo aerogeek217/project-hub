@@ -4,8 +4,8 @@ import type { CheckText } from "../../packages/core/checks";
 import { handedWords } from "../../packages/core/coordinatorPage";
 import { stepsOf, testsToTell } from "../../packages/core/inboxPane";
 import type { Request } from "../../packages/core/requests";
-import type { AlsoRow } from "../../packages/core/triagePage";
-import { More, useSlots } from "./AnswerForm";
+import { type AlsoRow, alsoReported } from "../../packages/core/triagePage";
+import { More, useInSheet, useSlots } from "./AnswerForm";
 import { useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Pictures } from "./Pictures";
@@ -31,10 +31,21 @@ export const Lead = ({ text }: { text: string }) => (
 const linesShown = 3;
 /**
  * What else an answer covers (B64). What the owner reported stands in full, so they have seen it
- * before they answer. What agents reported has a line each, and its text is in the fold.
+ * before they answer. What agents reported has a line each, and its text is in the fold. What was
+ * merged into the issue `on` itself has a part of its own in its Details (B181).
  */
-export function AlsoShown({ project, rows }: { project: Project; rows: AlsoRow[] }) {
+export function AlsoShown({
+  project,
+  rows,
+  on,
+}: {
+  project: Project;
+  rows: AlsoRow[];
+  on?: string;
+}) {
+  const sheet = useInSheet();
   if (!useSlots()) return <Also project={project} rows={rows} />;
+  const listed = new Set(sheet && on ? alsoReported(project, [on]).map(({ item }) => item.id) : []);
   const others = rows.filter(({ mine }) => !mine);
   const more = others.length - linesShown;
   return (
@@ -51,7 +62,7 @@ export function AlsoShown({ project, rows }: { project: Project; rows: AlsoRow[]
         </ul>
       )}
       <More>
-        <Also project={project} rows={others} />
+        <Also project={project} rows={others.filter(({ item }) => !listed.has(item.id))} />
       </More>
     </>
   );

@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { view } from "./nav";
+import { details, view } from "./nav";
 
 /* What a test finds on the Inbox (W22). */
 
@@ -11,10 +11,10 @@ export const row = (page: Page, text: string | RegExp) => rows(page).filter({ ha
 export const waits = (page: Page) => view(page).locator(".ip-title").getByRole("status");
 /** The filter by kind, which names the kinds there are. */
 export const kinds = (page: Page) => view(page).getByRole("combobox", { name: "Kind" });
-/** What is open, and the bar under it with the answer. */
+/** What is open, and the bar with the answer: under it, or at the top of an issue (B181). */
 export const pane = (page: Page) => view(page).getByRole("complementary", { name: "Details" });
 export const title = (page: Page) => pane(page).locator("h2").first();
-export const bar = (page: Page) => pane(page).locator(".ip-foot");
+export const bar = (page: Page) => pane(page).locator(".ip-foot, .sheet-strip");
 /** Opens a row and waits until it shows, beside the list or in its place on a narrow page. */
 export async function openRow(page: Page, text: string | RegExp) {
   const one = row(page, text).first();
@@ -26,10 +26,14 @@ export async function openRow(page: Page, text: string | RegExp) {
   ).toBeVisible();
   return pane(page);
 }
-/** The fold with what the owner doesn't need for the answer. */
-export const folded = (page: Page) => pane(page).locator("details.ip-more");
+/** What the owner doesn't need for the answer, in a fold or behind Details of an issue. */
+export const folded = (page: Page) => pane(page).locator(".ip-more");
 export async function moreAbout(page: Page) {
   const fold = folded(page);
+  if (await pane(page).locator(".sheet").count()) {
+    await details(pane(page));
+    return fold;
+  }
   if (!(await fold.evaluate((d) => (d as HTMLDetailsElement).open)))
     await fold.locator("summary").first().click();
   return fold;

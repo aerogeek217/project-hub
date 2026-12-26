@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { demoProjects, samples } from "../apps/web/fixtures";
 import { type Project, project, type WorkResult } from "../packages/contracts";
 import { inert } from "../packages/contracts/requests";
-import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
 import { DiskFull, storageWhy } from "../packages/core";
 import {
   type AnswerInput,
@@ -17,6 +17,8 @@ import {
   followUpLines,
   freshest,
   goAction,
+  goesAlong,
+  leftBehind,
   noAction,
   Outbox,
   passAction,
@@ -25,6 +27,7 @@ import {
 } from "../packages/core/answers";
 import { ownerRows } from "../packages/core/attention";
 import { fieldsOf } from "../packages/core/control";
+import { stoppedWork } from "../packages/core/newer";
 import { needsYou } from "../packages/core/now";
 import { planAsk } from "../packages/core/plans";
 import { openOn, type Request, requests } from "../packages/core/requests";
@@ -866,6 +869,56 @@ test("a note for a check that ended is carried into the new one (B60)", () => {
   expect(carriedFrom(d.p, d.request(third), (r) => drafts.has(r))).toBe(first);
   const ask = d.ask(id, "Which label?");
   expect(carriedFrom(d.p, d.request(ask), (r) => drafts.has(r))).toBeUndefined();
+});
+
+test("what the owner typed goes along when an agent's check passes the work on to them (B181)", () => {
+  const d = new Desk();
+  const id = d.issue("Label the row", { reviewer: { kind: "Agent", name: "Coordinator" } });
+  const agents = d.deliver(id);
+  const drafts = new Set([agents]);
+  const left = () => leftBehind(d.p, id, (r) => drafts.has(r)).map((r) => r.id);
+  expect(left()).toEqual([]);
+  const theirs = d.act({ type: "answer", id, request: agents, outcome: "approved" }, coordinator);
+  expect(goesAlong(d.request(agents))).toBe(true);
+  expect(carriedFrom(d.p, d.request(theirs), (r) => drafts.has(r))).toBe(agents);
+  // Until something new takes it, it is on the page of the issue to be read.
+  expect(left()).toEqual([agents]);
+  // Sent back by the owner, they have answered this work, and it is of no use any more.
+  d.act({ type: "return", id, request: theirs, note: "Wrong label" });
+  expect(left()).toEqual([]);
+  // What an agent sends back leads to no check, so the text stays to be read.
+  const again = d.deliver(id);
+  drafts.add(again);
+  d.act({ type: "return", id, request: again, note: "Too small" }, coordinator);
+  expect(goesAlong(d.request(again))).toBe(false);
+  expect(left()).toEqual([again]);
+  // Neither does the answer to a question they were asked besides.
+  const asked = d.ask(id, "Oak or beech?");
+  d.act({ type: "answer", id, request: asked, outcome: "dismissed" });
+  expect(left()).toEqual([again]);
+  // What they had typed for that question is there as well.
+  drafts.add(asked);
+  expect(left()).toEqual([asked, again]);
+});
+
+test("what stopped work that no request is about names who did it and the check since (B181)", () => {
+  const d = new Desk();
+  const id = d.issue("Label the row");
+  const item = () => workspace(d.p).items.get(id) as Item;
+  const stage = (to: string) =>
+    d.act({ type: "edit", id, fields: { ...fieldsOf(item()), stage: to } } as never);
+  stage("Review");
+  const read = d.p.revision;
+  stage("Done");
+  const text = "This isn't waiting for you any more.";
+  expect(stoppedWork(d.p, item(), read)).toEqual({ text, by: undefined });
+  stage("Doing");
+  const check = d.deliver(id);
+  expect(stoppedWork(d.p, item(), read)).toEqual({
+    text: "Builder finished this again.",
+    by: "Builder",
+    next: `${d.p.id}:${check}`,
+  });
 });
 
 test("forbidden, limited and held keep the answer for another try (B60)", async () => {

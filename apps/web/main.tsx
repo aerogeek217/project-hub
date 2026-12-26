@@ -84,6 +84,7 @@ import "./levels.css";
 import "./release.css";
 import "./report.css";
 import "./inboxPage.css";
+import "./sheet.css";
 import "./answers.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -93,6 +94,7 @@ import { freshest, type TalkAt } from "../../packages/core/answers";
 import type { Becomes } from "../../packages/core/becomes";
 import { rowOf } from "../../packages/core/checks";
 import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packages/core/choice";
+import { whoHasIt } from "../../packages/core/coordinatorPage";
 import { hasPage } from "../../packages/core/epicPage";
 import { longest, PlanIds, putWords, sendPlan } from "../../packages/core/ideaPage";
 import { askRow } from "../../packages/core/issuesBoard";
@@ -457,7 +459,9 @@ function App() {
     const need = nowData.needs.find((one) => one.projectId === p.id && one.itemId === id);
     if (row) return openInbox(row);
     if (need) return openInbox(need.id);
-    nav.show({ project: p.id, item: id, fold: item?.heldFor ? talkFold : checksFold });
+    // The top of an issue says what it waits for. An epic has that in a part of its page (B181).
+    const fold = item?.heldFor ? talkFold : hasPage(item) ? checksFold : undefined;
+    nav.show({ project: p.id, item: id, fold });
   }
   /** The project an idea became, which this window doesn't have yet. */
   async function openMade(id: string) {
@@ -500,6 +504,10 @@ function App() {
       const standard = { review: prefs.review, now: Date.now() };
       const there = demo ? [] : activity.there;
       return (decides(p, item, workspace(p).items, standard, there) ?? "owner") === "owner";
+    },
+    checker: (p, item) => {
+      const standard = { review: prefs.review, now: Date.now() };
+      return whoHasIt(p, item, { standard, there: activity.there });
     },
     now: (p) => ({
       wrote: agentsWrote(
@@ -1048,7 +1056,13 @@ function App() {
             showAll={showEvery}
             refresh={adopt}
             update={put}
-            open={(p, item) => (item ? openItem(p, item) : openDetails(p))}
+            open={(p, item, edit) =>
+              edit && item
+                ? nav.show({ project: p.id, item, editing: true })
+                : item
+                  ? openItem(p, item)
+                  : openDetails(p)
+            }
             openRequirement={openRequirement}
             openDiscussion={openTopic}
             openSessions={() => openAgentView("sessions")}

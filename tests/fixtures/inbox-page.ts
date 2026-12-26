@@ -7,6 +7,8 @@ import type { InboxHub } from "./inbox-hub";
 export type Opening = {
   every?: boolean;
   questions?: number;
+  /** One issue of each kind on the first project (B181). Goes with `every: false`. */
+  kinds?: boolean;
   size?: { width: number; height: number };
   /** What else there is, made before the page opens. */
   before?: (hub: InboxHub) => void;

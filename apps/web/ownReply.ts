@@ -56,19 +56,37 @@ export const readNow = (d: Discussion): HasRead => ({
   outcome: d.resolution?.id ?? null,
   readers: sharedWith(d).map((s) => `${s.project}/${fold(s.name ?? "")}`),
 });
+/** Whom a reply is for that names no message. */
+export const everyone = "everyone in this topic";
+/**
+ * What the Inbox says once a reply was sent from one of its rows, which is about `message` by `who`,
+ * and whether the row stays: one for another message leaves this one waiting (B150).
+ */
+export function cameOf(
+  { asks, message, who }: { asks: boolean; message: string; who: string },
+  { about, whom, answers }: { about: string; whom: string; answers: boolean },
+): { text: string; waits: boolean } {
+  const replied = `You replied to ${about === message ? who : whom}.`;
+  if (asks && !answers)
+    return { text: `${replied} The question is still waiting for your answer.`, waits: true };
+  if (about !== message && !answers)
+    return { text: `${replied} What ${who} wrote is still waiting for you.`, waits: true };
+  return { text: replied, waits: false };
+}
 /** What a reply was first sent with, so that sending it again is the same write. */
 type Sent = { requestId: string; seen: number; to: string | null };
 
 /**
  * The owner's reply to a topic, as they write it `here`. `asksYou` is whether its question is theirs
  * to answer, `read` how far they have read it where that isn't all of it, and `about` what this
- * place has them reply to. Once there is a letter of it, whom it is for changes only by their hand.
+ * place has them reply to. An issue that is open in the Inbox is in both places (B181). Once there is
+ * a letter of it, whom it is for changes only by their hand.
  */
 export function useOwnReply(
   d: Discussion | undefined,
   id: string,
   asksYou: boolean,
-  { here, about, read }: { here: Place; about?: string; read?: number },
+  { here, about, read }: { here: readonly Place[]; about?: string; read?: number },
 ) {
   const name = replyIn(id);
   const has = useTyped([name]).has(name);
@@ -102,6 +120,8 @@ export function useOwnReply(
     to: aim !== id || (toId === id && others) ? to : undefined,
     /** The same, also where it's plain. With nothing it was never for one of them. */
     aimed: toId === null && aim === id ? undefined : to,
+    /** The ID of that, or the topic's own for all of it. */
+    aim,
     /** Whether it is for this message, or for the topic as a whole when that is what opened it. */
     isFor: (message: string) => aim === message,
     /** For a message, or with nothing for the topic as a whole. */
@@ -112,7 +132,8 @@ export function useOwnReply(
       if (!isKept(`${name}:answers`)) setAnswers(answers);
       if (!has || !isKept(`${name}:to`))
         setTo(about !== undefined && !has ? about : (toId ?? null));
-      if (!places?.includes(here)) setPlaces([...(places ?? []), here]);
+      const more = here.filter((one) => !places?.includes(one));
+      if (more.length) setPlaces([...(places ?? []), ...more]);
     },
     /** Why it can't go out yet, since there is something they haven't read or somebody new reads it. */
     waits(

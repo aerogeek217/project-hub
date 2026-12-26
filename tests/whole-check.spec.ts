@@ -6,7 +6,9 @@ import { lineOf, openAgent, overview } from "./fixtures/agents";
 import { grow } from "./fixtures/grow";
 import { bar as foot, moreAbout, openRow, pane, row, rows, title, waits } from "./fixtures/inbox";
 import {
+  details,
   expectNeedYou,
+  find,
   fold,
   goTo,
   issue,
@@ -16,6 +18,7 @@ import {
   openProject,
   ready,
   view,
+  work,
 } from "./fixtures/nav";
 import { suggests } from "./fixtures/suggests";
 import type { WholeCheckDesk } from "./fixtures/whole-check-desk";
@@ -731,7 +734,6 @@ test("a whole answered right after one of its pieces waits for that, and says so
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog", { name: "Search" }).getByRole("combobox").fill("sy-1");
   await page.keyboard.press("Enter");
-  await fold(page, "Questions and checks");
   const inspector = issue(page);
   await press(inspector, approve);
   await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
@@ -763,7 +765,6 @@ test("what goes out with a piece isn't in its whole, until the owner takes it ba
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog", { name: "Search" }).getByRole("combobox").fill("sy-1");
   await page.keyboard.press("Enter");
-  await fold(page, "Questions and checks");
   const inspector = issue(page);
   const ups = (scope: Locator) => scope.getByRole("textbox", { name: "Follow-ups, one per line" });
   await press(inspector, "Approve, close and add follow-ups…");
@@ -1058,9 +1059,8 @@ test("a problem reported on work is read before its Pass, on its own page and on
   await expect(button(pane(page), "Show what changed")).toHaveCount(0);
 
   // An item's page doesn't look for news by itself, and the answer finds out all the same.
-  await press(pane(page), "SY-1");
-  await fold(page, "Questions and checks");
-  const item = page.getByRole("region", { name: "Questions and checks" });
+  await find(page, "SY-1");
+  const item = issue(page);
   await expect(item).toContainText(news);
   d.trouble(jack, "Fourth", 6);
   await press(item, "Approve, close and add follow-up");
@@ -1530,28 +1530,28 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   // An item says which it is for, and leads there. Its own check has a way to the whole.
   await find("sy-1");
   await page.keyboard.press("Enter");
-  await fold(page, "Questions and checks");
-  await fold(page, "Details");
+  await fold(page, "About this issue");
   const inspector = issue(page);
   await expect(inspector).toContainText("For SY-R1 Stay in tune for an hour");
+  await work(inspector);
   await expect(inspector).toContainText("Part of SY-R1, 3 of 3 issues built.");
-  // While the whole can be checked, that is the main button.
+  // The page is about this issue, so its own answer is the main button (B181).
   const green = "rgb(27, 107, 85)";
-  await expect(button(inspector, "Check all of it")).toHaveCSS("background-color", green);
-  await expect(button(inspector, approve)).not.toHaveCSS("background-color", green);
+  await expect(button(inspector, "Check all of it")).toBeVisible();
+  await expect(button(inspector, approve)).toHaveCSS("background-color", green);
   await shot(page, "issue-panel");
   await press(inspector, "Check all of it");
   await expect(title(page)).toHaveText("Stay in tune for an hour");
   await page.keyboard.press("Escape");
   await expect(button(inspector, "Check all of it")).toBeFocused();
-  // With more work to come it can't, and the piece's own Pass is the main one again.
+  // With more work to come it can't.
   await goTo(page, "Inbox");
   await meanwhile(page, () => d.link(extra, tune, "Coordinator", 1));
   await find("sy-1");
   await page.keyboard.press("Enter");
-  await fold(page, "Questions and checks");
-  await expect(button(inspector, "Open SY-R1")).toBeVisible();
   await expect(button(inspector, "Check all of it")).toHaveCount(0);
+  await details(inspector);
+  await expect(button(inspector, "Open SY-R1")).toBeVisible();
   await expect(button(inspector, approve)).toHaveCSS("background-color", green);
 
   // A new item can be for one from the start.
@@ -1642,10 +1642,10 @@ test("work that was moved to Review by hand waits for an open question too (B144
   await expect(button(asks(pane(page)), "Answer it")).toBeFocused();
   await shot(page, "by-hand-asks");
 
-  // The same on the issue, where Activity has the button.
+  // The same on the issue.
   await goTo(page, "Issues");
   await view(page).getByText("Print the case").first().click();
-  await issue(page).getByText("Activity", { exact: true }).click();
+  await button(issue(page), "Check: Print the case").click();
   const there = button(issue(page), "Approve and close");
   await expect(there).toHaveAttribute("aria-disabled", "true");
   await there.click({ force: true });

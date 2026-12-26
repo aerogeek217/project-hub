@@ -27,10 +27,19 @@ export function LastAnswer({
   project,
   id,
   waits = false,
+  told = "",
+  over = false,
+  quiet = false,
 }: {
   project: Project;
   id: string;
   waits?: boolean;
+  /** What stands beside it. Where that says the same, only Undo shows (B181). */
+  told?: string;
+  /** It isn't in the plan any more, which stands beside it whatever that is called. */
+  over?: boolean;
+  /** Whoever began since has gone quiet, so that they began isn't the news any more. */
+  quiet?: boolean;
 }) {
   const answers = useAnswerDesk();
   const line = useLastAnswer(project, id);
@@ -59,23 +68,26 @@ export function LastAnswer({
     answers.takeBack([given], lineFor(project, id));
     text.current?.focus({ preventScroll: true });
   }
+  // The sentence beside it says the same, with or without the time.
+  const same = told.startsWith(`You ${did}`) || told.includes(atTime(at));
+  const again = (over && !!way.undo) || (told.startsWith("You ") && same);
   return (
     <div {...box}>
       <p {...words}>
-        <span id={says}>
+        <span id={says} className={again ? "sr-only" : undefined}>
           <Said text={`You ${did} ${atTime(at)}.`} />
         </span>
         {way.undo ? (
           <button
             type="button"
-            className="text-link"
+            className={again ? "soft" : "text-link"}
             aria-describedby={says}
             onClick={firstClick(undo)}
           >
             Undo
           </button>
         ) : (
-          <Named text={` ${way.ended.text}`} name={way.ended.by} />
+          !quiet && <Named text={` ${way.ended.text}`} name={way.ended.by} />
         )}
       </p>
       {!way.undo && way.offers.length > 0 && (

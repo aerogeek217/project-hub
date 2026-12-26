@@ -173,7 +173,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
   const rows = linkedRows(p, view);
   expect(each(ids, (id) => rows.find((r) => r.item.id === id)?.text)).toEqual({
     none: "To do",
-    open: "Not sorted yet",
+    open: "New",
     accepted: "To do",
     dismissed: "Won't do",
     parked: "Kept for later",
