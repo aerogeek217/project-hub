@@ -343,7 +343,11 @@ export const unreadProjects = () =>
 export async function load(heard?: () => void): Promise<Project[]> {
   if (!demo) {
     const from = async (had: Project[]): Promise<Project[] | undefined> => {
-      const news = catalogNews.parse(await window.portfolio?.list(revisionsOf(had)));
+      const reply = await window.portfolio?.list(revisionsOf(had));
+      // A long history takes a second to look through, and it was looked through as it was read.
+      const news = reply?.checked
+        ? { ...catalogNews.parse({ ...reply, projects: [] }), projects: reply.projects }
+        : catalogNews.parse(reply);
       const rows = joined(news, had);
       unread = news.unread ?? [];
       const known = new Set(differs.map(({ id }) => id));
@@ -411,8 +415,23 @@ export async function askPicture(input: PictureRequest): Promise<PictureResult> 
 export async function coverData(id: string, digest: string) {
   return demo ? localStorage.getItem(`hub.cover.${digest}`) : window.portfolio?.cover(id, digest);
 }
+/**
+ * What a write gave, whole again. Hub sends only the entries after the revision that was written at,
+ * and `had` is the project as the page had it then (B160).
+ */
+async function whole<T extends object>(reply: T, had: Project | undefined): Promise<T> {
+  const { project: now } = reply as { project?: Project };
+  if (!now || now.history[0]?.revision === 1) return reply;
+  const [p] = (had && joined({ version: 2, projects: [now], order: [now.id] }, [had])) ?? [];
+  // What the page has can be behind what it wrote at, as after two writes in a row.
+  const project = p ?? (await load()).find(({ id }) => id === now.id);
+  if (!project) throw Error("The project didn't fit together");
+  return { ...reply, project };
+}
+const lastRead = (id: string | undefined) => read.find((p) => p.id === id);
 export async function submit(command: Change, jpeg?: string): Promise<Result> {
-  if (!demo) return result.parse(await window.portfolio?.save(command, jpeg));
+  if (!demo)
+    return whole(result.parse(await window.portfolio?.save(command, jpeg)), lastRead(command.id));
   return submitDemo(command, jpeg);
 }
 /** The demo's own, with the folder the project starts from, if it has one. */
@@ -459,7 +478,11 @@ export async function changeLocation(
   action: LocationAction,
   sample?: Location,
 ): Promise<LocationResult> {
-  if (!demo) return locationResult.parse(await window.portfolio?.manageLocation(action));
+  if (!demo)
+    return whole(
+      locationResult.parse(await window.portfolio?.manageLocation(action)),
+      lastRead(action.projectId),
+    );
   const projects = await load();
   const current = projects.find((p) => p.id === action.projectId);
   if (!current) return { ok: false, reason: "conflict" };
@@ -514,7 +537,7 @@ export async function submitWork(
         p,
         action,
         { look: () => askedNow(p.id), known: () => waitsNow, anyway },
-        async () => workResult.parse(await window.portfolio?.work(parsed.data)),
+        async () => whole(workResult.parse(await window.portfolio?.work(parsed.data)), p),
       );
     const projects = await load();
     const current = projects.find((row) => row.id === p.id);

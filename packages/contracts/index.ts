@@ -129,13 +129,15 @@ export type Had = z.infer<typeof had>;
  * the entries it doesn't have yet. `order` names all there are, in their order. Without it, these
  * are all of them and whole. `more` says that others changed as well and didn't fit in one answer,
  * and `unread` names those that Hub can't read, which are left out. `differs` names those whose
- * saved state isn't what their history gives, which come from the history (B160).
+ * saved state isn't what their history gives, which come from the history (B160). `checked` is the
+ * desktop's word that each project was checked as it was read, so that the window doesn't do it again.
  */
 export const catalogNews = snapshot.extend({
   order: z.string().array().optional(),
   more: z.literal(true).optional(),
   unread: z.strictObject({ id: z.string(), title: z.string() }).array().optional(),
   differs: z.strictObject({ id: z.string(), title: z.string() }).array().optional(),
+  checked: z.literal(true).optional(),
 });
 export type CatalogNews = z.infer<typeof catalogNews>;
 /**

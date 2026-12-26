@@ -1515,6 +1515,9 @@ export async function openCatalog(
         });
       },
       all: () => every(portfolio.all()),
+      /** Each project with its revision, for whoever only asks whether anything changed. */
+      revisions: () =>
+        revisions.all().map((row): [string, number] => [String(row.id), Number(row.revision)]),
       /** The projects whose saved state isn't what their history gives. They are read from that (B160). */
       differs,
       /** Somebody else found one that differs from an entry on, such as in a copy of this catalog. */

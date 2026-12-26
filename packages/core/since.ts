@@ -50,6 +50,17 @@ export function listSince(catalog: Since, input: unknown, room?: number): Catalo
   };
 }
 
+/**
+ * The answer to what a window wrote, with only the entries after the revision it wrote at, since it
+ * has the others (B160). `joined` puts the two together. A long project doesn't cross as a whole for
+ * each click.
+ */
+export function newOnly<T extends object>(reply: T, written: unknown): T {
+  const { project: p } = reply as { project?: Project };
+  const { expectedRevision: at } = (written ?? {}) as { expectedRevision?: unknown };
+  if (!p || typeof at !== "number" || at < 1 || p.revision <= at) return reply;
+  return { ...reply, project: { ...p, history: p.history.slice(at) } };
+}
 export const revisionsOf = (projects: readonly Project[]): Had =>
   Object.fromEntries(projects.map((p) => [p.id, p.revision]));
 

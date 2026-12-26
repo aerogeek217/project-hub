@@ -18,6 +18,9 @@ export async function openHub(
   const { changedEvent } = await load<typeof import("../../packages/contracts")>(
     "../../packages/contracts/index.ts",
   );
+  const { newOnly } = await load<typeof import("../../packages/core/since")>(
+    "../../packages/core/since.ts",
+  );
   // Two agents never write in the same millisecond, but here a quick computer does it, and then
   // nothing says which of them came first.
   const { agent } = hub;
@@ -46,7 +49,8 @@ export async function openHub(
       return result;
     },
     hubWaiting: (sure?: string) => hub.waiting(sure),
-    hubWork: (input: unknown) => hub.work(input),
+    // As the desktop answers, with only what the page doesn't have (B160).
+    hubWork: (input: unknown) => newOnly(hub.work(input), input),
     hubAccess: () => ({
       grants: hub.grants.map(({ name, projectId, silent }) => ({
         ...{ id: name, name, started: 0, ...(silent ? {} : { heard: [] }) },

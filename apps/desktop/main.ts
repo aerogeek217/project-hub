@@ -52,7 +52,7 @@ import { linkPort } from "../../packages/core/issueLink";
 import { itemKeys } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
-import { listSince } from "../../packages/core/since";
+import { listSince, newOnly } from "../../packages/core/since";
 import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { callOwner } from "../../packages/platform/channel";
@@ -276,11 +276,14 @@ app
       return state;
     });
     const commands = new Map<Method, Handler>();
+    /** What the window gets back of these is only what is new to it (B160). An agent's connector gets all. */
+    const writes: ReadonlySet<Method> = new Set(["work", "save", "manageLocation"]);
     function register(method: Method, run: Handler) {
       commands.set(method, run);
-      ipcMain.handle(`portfolio:${method}`, (event, ...args) => {
+      ipcMain.handle(`portfolio:${method}`, async (event, ...args) => {
         authorize(event);
-        return run({ authorize: () => authorize(event) }, ...args);
+        const reply = await run({ authorize: () => authorize(event) }, ...args);
+        return writes.has(method) ? newOnly(reply as object, args[0]) : reply;
       });
     }
     function prompt(ctx: Caller, message: string) {
@@ -290,7 +293,8 @@ app
     ipcMain.handle("portfolio:list", (event, ...args) => {
       authorize(event);
       if (args.length > 1) throw Error("Invalid request");
-      return args[0] === undefined ? list(store) : listSince(store, args[0]);
+      if (args[0] === undefined) return list(store);
+      return { ...listSince(store, args[0]), checked: true };
     });
     // Agent requests for gated actions wait here, in memory only (ADR 0032).
     const gate = new Gate(Date.now, (request) => {
@@ -365,7 +369,7 @@ app
       lists,
       // An accepted handoff note is recorded as the owner, with a revision check (ADR 0037).
       record: (projectId, action) => {
-        const p = list(store).projects.find((x) => x.id === projectId);
+        const p = store.get(projectId);
         if (!p) throw Error("Unknown project");
         const saved = store.work(
           workCommand.parse({
@@ -378,13 +382,7 @@ app
         );
         return { event: saved.revision, at: saved.history.at(-1)?.at ?? "" };
       },
-      fingerprint: () =>
-        JSON.stringify([
-          store
-            .all()
-            .map((p) => [(p as { id?: unknown }).id, (p as { revision?: unknown }).revision]),
-          lists(),
-        ]),
+      fingerprint: () => JSON.stringify([store.revisions(), lists()]),
       pick: async () => {
         const chosen = await dialog.showOpenDialog(win, {
           title: "Choose a folder for the context pages",
