@@ -112,8 +112,11 @@ describe("whom a question that begins with @Owner is for (B184, B150)", () => {
     expect(waiting(t).map(({ event }) => event.split("@")[0])).toEqual(["question"]);
     t.mine(reply("Black", { answer: true, seen: 1 }), discussion as string);
     expect(waiting(t)).toEqual([]);
-    t.say("Nav/a", remark(id, text, { kind: "update" }));
-    expect(started(t, 1)).toBeFalsy();
+    const update = t.say("Nav/a", remark(id, text, { kind: "update" }));
+    expect(update).toMatchObject({ ok: true });
+    expect(update.to).toBeFalsy();
+    const kinds = t.store.discussions(t.p).map(([one]) => one?.type === "start" && one.kind);
+    expect(kinds.sort()).toEqual(["question", "update"]);
   });
   it("leaves a remark, another `to` and the owner's own question as they are", async () => {
     const t = await talk();
