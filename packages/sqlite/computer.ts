@@ -21,9 +21,12 @@ export const computerColumns = "SELECT projectId,revision,kind,record,digest FRO
 type Row = Record<string, unknown>;
 const digestOf = ({ projectId, revision, kind, record }: Row) =>
   hash("sha256", JSON.stringify([projectId, revision, kind, record]), "base64");
-/** Writes what the computer keeps of an entry, in the transaction that writes the entry. */
+/**
+ * Writes what the computer keeps of an entry, in the transaction that writes the entry. A row that is
+ * there already belongs to no entry, so it is nothing to keep, and would only stand in the way.
+ */
 export function keeper(db: DatabaseSync) {
-  const add = db.prepare("INSERT INTO computer_entry VALUES(?,?,?,?,?)");
+  const add = db.prepare("INSERT OR REPLACE INTO computer_entry VALUES(?,?,?,?,?)");
   return (projectId: string, revision: number, kind: Kind, detail: unknown) => {
     const record = JSON.stringify(detail);
     add.run(projectId, revision, kind, record, digestOf({ projectId, revision, kind, record }));

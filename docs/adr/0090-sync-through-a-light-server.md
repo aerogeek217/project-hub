@@ -59,7 +59,8 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 **Left open,** for the row that needs each. What B101 has to find out about the connector and Cloudflare is in section 15 of the plan.
 
 - **The owner's lists and defaults** (B106). Statuses, stages and types have IDs that belong to one catalog (ADR 0018). The default level with its coordinator and the limit on returns (ADR 0065) aren't in a project either, and the server's rules need all of them. Recommended: they go up as the rules for agents do, and Hub shows what differs before a second computer takes a copy.
-- **Where to get a build** (B106). `build` of a check often holds a whole path on the owner's computer, and it goes along with the check. Recommended: Hub keeps back what looks like a path there, and says so where it shows.
+- **Paths in two fields** (B106). `build` of a check often holds a whole path on the owner's computer, and an agent can give one in the `resources` of a claim. Both go along with the work. Recommended: Hub keeps back what looks like a whole path there, and says so where it shows.
+- **The ID of an agent's access** (B106). A claim has it, and so has what waits for an answer. It opens nothing, but the server doesn't need it. Recommended: something in its place that only that computer can match.
 - **Names** (B105). The owner chooses a coordinator by the name of its access (ADR 0068), and two computers and a key can each have the same one. Recommended: a key can't take a name that another access to its projects has.
 - **Versions** (B102). When Hub and the server know different kinds of entries, the older one has to refuse them and say so, as an older build refuses a newer catalog.
 - **Removing a synced project from Hub** (B106, ADR 0072). Recommended: Hub asks to move it to the computer first.

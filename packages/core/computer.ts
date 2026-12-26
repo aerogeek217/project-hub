@@ -17,11 +17,14 @@ const inPlace = (of: object, key: string, by: object) =>
   Object.fromEntries(
     Object.entries(of).flatMap((field) => (field[0] === key ? Object.entries(by) : [field])),
   );
-/** An entry or a line with the marker alone, and what the computer keeps of it. */
+/**
+ * An entry or a line with the marker alone, and what the computer keeps of it. Hub never wrote one
+ * with both, and a marker says one thing. So such an entry stays as it is, and is never sent.
+ */
 export function apart<T extends object>(entry: T): { entry: T; kind?: Kind; detail?: unknown } {
   const has: { readonly [K in Kind]?: unknown } = entry;
-  const kind = kinds.find((one) => has[one] !== undefined);
-  if (!kind) return { entry };
+  const [kind, more] = kinds.filter((one) => has[one] !== undefined);
+  if (!kind || more) return { entry };
   return { entry: inPlace(entry, kind, { computer: kind }) as T, kind, detail: has[kind] };
 }
 /** An entry with what the computer kept of it, which has to be of the kind that the marker says. */

@@ -270,10 +270,11 @@ export async function exportCatalog(profile: string, destination: string) {
         const retired = prefixes.filter((k) => k.projectId === p.id && !k.current);
         if (retired.length)
           lines.push(`    retired prefixes · ${retired.map((k) => k.key).join(", ")}`);
-        for (const { github, launch, revision } of p.history) {
+        for (const { github, launch, computer, revision } of p.history) {
           if (github !== undefined)
             lines.push(`    v${revision} · GitHub · ${JSON.stringify(github)}`);
           if (launch) lines.push(`    v${revision} · launch · ${JSON.stringify(launch)}`);
+          if (computer) lines.push(`    v${revision} · ${computer} · the details are missing`);
         }
         const { items, documents } = workspace(p);
         lines.push(...levelLines(p));

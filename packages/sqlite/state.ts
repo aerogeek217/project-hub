@@ -161,6 +161,11 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
   );
   const later = oneByOne(db, laterOnes);
   const said = db.prepare("SELECT wrong FROM state WHERE projectId=? AND wrong IS NOT NULL");
+  const unsay = db.prepare("UPDATE state SET wrong=NULL WHERE projectId=?");
+  const marked = oneByOne(
+    db,
+    `SELECT record FROM history WHERE projectId=? AND instr(record,'"computer"')>0`,
+  );
   const details = detailsIn(db);
   const revisionOf = db.prepare("SELECT revision FROM project WHERE id=?");
   const inHistory = db.prepare("SELECT 1 FROM history WHERE projectId=? AND instr(record,?)>0");
@@ -213,6 +218,35 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
   }
   const differFrom = (projectId: string, { revision, lost }: Unfit) =>
     differ(projectId, revision, lost);
+  /**
+   * Runs what reads more than once with nothing written in between, also by another program that has
+   * the file open. Whoever does writes with it, such as a mark, does that after it.
+   */
+  function atOnce<T>(run: () => T): T {
+    if (db.isTransaction) return run();
+    db.exec("BEGIN");
+    try {
+      return run();
+    } finally {
+      // It wrote nothing, and after a damaged page SQLite refuses to say that all went well.
+      if (db.isTransaction) db.exec("ROLLBACK");
+    }
+  }
+  /** Whether a project still is as whoever asks has it, or somebody else wrote in between. */
+  const stillAt = (projectId: string, revision?: number) =>
+    revisionOf.get(projectId)?.revision === revision;
+  /** Whether each marker has the details that belong to it, and those a marker (B104). */
+  function complete(projectId: string) {
+    try {
+      return atOnce(() => {
+        const kept = details.of(projectId);
+        for (const row of marked(projectId)) withDetails(entryIn(row), kept);
+        return !kept.size;
+      });
+    } catch {
+      return false;
+    }
+  }
   function fitting<T>(projectId: string, use: () => T): T | undefined {
     try {
       return use();
@@ -299,14 +333,17 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
      */
     read(projectId: string, revision: number, had: readonly Entry[] = []): Entry[] | undefined {
       if (wrong.has(projectId)) return undefined;
-      return fitting(projectId, () => {
-        const has = Number(standing.get(projectId)?.revision ?? 0);
-        if (has !== revision) throw new Unfit(Math.min(has, revision) + 1);
-        if (had.length === revision) return [];
-        const reading = reader(projectId, details.of(projectId, had.length), had);
-        for (const row of blocks(projectId, Math.floor(had.length / perBlock))) reading.take(row);
-        return reading.done(revision);
-      });
+      return fitting(projectId, () =>
+        atOnce(() => {
+          if (!stillAt(projectId, revision)) return undefined;
+          const has = Number(standing.get(projectId)?.revision ?? 0);
+          if (has !== revision) throw new Unfit(Math.min(has, revision) + 1);
+          if (had.length === revision) return [];
+          const reading = reader(projectId, details.of(projectId, had.length), had);
+          for (const row of blocks(projectId, Math.floor(had.length / perBlock))) reading.take(row);
+          return reading.done(revision);
+        }),
+      );
     },
     /**
      * The same of all these projects, by ID, for whoever reads the whole catalog. All blocks come
@@ -330,9 +367,11 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         const revision = revisions.get(id) ?? 0;
         trying(() => reading && all.set(id, reading.done(revision)));
       };
-      const asked = [...revisions.keys()].filter((one) => !wrong.has(one));
-      const kept = details.ofAll(asked);
-      try {
+      const readThem = () => {
+        const asked = [...revisions]
+          .filter(([one, revision]) => !wrong.has(one) && stillAt(one, revision))
+          .map(([one]) => one);
+        const kept = details.ofAll(asked);
         for (const row of db
           .prepare(
             `SELECT b.projectId,s.revision has,b.block,b.lines,b.digest
@@ -352,6 +391,11 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
           trying(() => reading?.take(row));
         }
         done();
+        return asked;
+      };
+      let asked: Iterable<string> = revisions.keys();
+      try {
+        asked = atOnce(readThem);
       } catch (error) {
         if (!unreadable(error)) throw error;
         for (const [one, revision] of revisions) {
@@ -359,13 +403,21 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
           if (entries) all.set(one, entries);
         }
       }
-      for (const one of revisions.keys())
-        if (!all.has(one) && !wrong.has(one)) differFrom(one, unfit.get(one) ?? new Unfit(1));
+      for (const one of asked)
+        if (!all.has(one) && !wrong.has(one) && stillAt(one, revisions.get(one)))
+          differFrom(one, unfit.get(one) ?? new Unfit(1));
       return all;
     },
     /** Those after so many as the history has them. What the computer lost of them is said (B104). */
-    whole: (projectId: string, after = 0) =>
-      wholeHistory(db, projectId, after, (first) => differFrom(projectId, first)),
+    whole(projectId: string, after = 0) {
+      let first: Unfit | undefined;
+      const hear = (one: Unfit) => {
+        first = one;
+      };
+      const entries = atOnce(() => wholeHistory(db, projectId, after, hear));
+      if (first) differFrom(projectId, first);
+      return entries;
+    },
     /**
      * The projects with this in an entry, by their lines, or by the history of one that differs. The
      * lines are looked at as closely as if they were read, but not made entries, which takes longer.
@@ -391,10 +443,11 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     },
     /**
      * Adds the lines of what a write adds, in its transaction. `had` is what the project had. The
-     * last block has to be as it was written, or a new digest would make damage look right.
+     * last block has to be as it was written, or a new digest would make damage look right. One that
+     * only lost details gets them too, so that it can count again once those are back (B104).
      */
     append(projectId: string, had: readonly Entry[], added: readonly Entry[]) {
-      if (wrong.has(projectId)) return;
+      if (wrong.has(projectId) && !wrong.get(projectId)?.lost) return;
       fitting(projectId, () => {
         const has = Number(standing.get(projectId)?.revision ?? 0);
         if (has !== had.length) throw new Unfit(Math.min(has, had.length) + 1);
@@ -437,8 +490,11 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     },
     /** Counts as right again, once what `build` wrote is saved. */
     right(projectId: string) {
+      const { lost } = wrong.get(projectId) ?? {};
       loose.delete(projectId);
       wrong.delete(projectId);
+      // What was read of it since has the marker alone.
+      if (lost) found(projectId);
     },
     /**
      * Compares a state with the history, both ways: each line is worked out again, and each has to
@@ -508,14 +564,24 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     },
     /**
      * Compares all of them that count as right, or those of `which`. In between it waits for `pause`,
-     * and stops once that says so, which is for a store that is closed.
+     * and stops once that says so, which is for a store that is closed. One that lost details is
+     * looked at again, since the disk can have failed to give them only once. When they are all
+     * there, it counts as right, or as one that differs and can be rebuilt (B104).
      */
     async compareAll(pause: () => Promise<boolean>, which = everyId()) {
       for (const projectId of which) {
+        const before = wrong.get(projectId);
+        if (before && !(before.lost && complete(projectId))) continue;
         const steps = state.compare(projectId);
-        for (let step = steps.next(); !wrong.has(projectId); step = steps.next()) {
+        for (let step = steps.next(); wrong.get(projectId) === before; step = steps.next()) {
           if (step.done) {
-            if (step.value) differFrom(projectId, step.value);
+            // Once more at one go, in case another program wrote as this was read.
+            const unfit = step.value && atOnce(() => compared(projectId));
+            if (before && !unfit?.lost) {
+              if (!unfit) unsay.run(projectId);
+              state.right(projectId);
+            }
+            if (unfit) differFrom(projectId, unfit);
             break;
           }
           if (!(await pause())) return;
