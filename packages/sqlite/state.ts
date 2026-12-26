@@ -174,9 +174,10 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
   const put = db.prepare(
     "INSERT INTO state_block VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET lines=excluded.lines,digest=excluded.digest",
   );
-  const records = db.prepare(
-    "SELECT record FROM history WHERE projectId=? AND revision>? AND revision<=? ORDER BY revision",
-  );
+  const some =
+    "SELECT record FROM history WHERE projectId=? AND revision>? AND revision<=? ORDER BY revision";
+  const records = db.prepare(some);
+  const upToDamage = oneByOne(db, some);
   const later = oneByOne(db, laterOnes);
   const said = db.prepare("SELECT wrong FROM state WHERE projectId=? AND wrong IS NOT NULL");
   const unsay = db.prepare("UPDATE state SET wrong=NULL WHERE projectId=?");
@@ -663,8 +664,26 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
             throw busy(error) ? error : new Torn(at, error);
           }
         };
+        /** What is there of these entries, and where the disk doesn't give any more. */
+        const read = (): { rows: Row[]; torn?: Torn } => {
+          try {
+            return { rows: records.all(projectId, from, from + perBlock) };
+          } catch (error) {
+            without(error);
+            if (busy(error)) throw error;
+          }
+          const rows: Row[] = [];
+          try {
+            for (const row of upToDamage(projectId, from, from + perBlock)) rows.push(row);
+            return { rows };
+          } catch (error) {
+            without(error);
+            if (busy(error)) throw error;
+            return { rows, torn: new Torn(from + rows.length + 1, error) };
+          }
+        };
         try {
-          const rows = ofHistory(() => records.all(projectId, from, from + perBlock));
+          const { rows, torn } = read();
           const stored = blockOf.get(projectId, block);
           // Enough for a block, and to find one that comes after the last entry.
           const kept = details.of(projectId, from, perBlock);
@@ -685,6 +704,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
             }
             at++;
           }
+          if (torn) return torn;
           if (rows.length < perBlock && revisionOf.get(projectId)?.revision !== at - 1)
             return new Torn(at);
           if (lines.length > rows.length) return new Unfit(at);
@@ -804,13 +824,19 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
           return;
         }
         const { value } = answer;
-        if (before && !(value instanceof Lost) && complete(projectId)) {
+        // Up to where the history can't be read says nothing of lines that were wrong.
+        const open = value instanceof Torn && badLines(before);
+        if (before && !open && !(value instanceof Lost) && complete(projectId)) {
           if (!(value instanceof Unfit)) clear(projectId);
           state.right(projectId);
         }
-        if (value instanceof Unfit) differFrom(projectId, value);
-        else if (value) tear(projectId, value.revision);
-        else if (torn.delete(projectId)) found(projectId);
+        if (value instanceof Torn) {
+          tear(projectId, value.revision);
+          continue;
+        }
+        if (value) differFrom(projectId, value);
+        // The whole history was read then.
+        if ((!value || value.lost) && torn.delete(projectId)) found(projectId);
       }
     },
     /**

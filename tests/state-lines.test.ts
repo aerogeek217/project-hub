@@ -75,6 +75,12 @@ const alter = (id: string, from: string, to: string) =>
     );
   });
 const loseDetails = () => raw((db) => db.exec("DELETE FROM computer_entry"));
+/** Gives a way to put the details back. */
+function hideDetails() {
+  raw((db) => db.exec("CREATE TABLE away AS SELECT * FROM computer_entry"));
+  loseDetails();
+  return () => raw((db) => db.exec("INSERT INTO computer_entry SELECT * FROM away"));
+}
 const breakEntry = (revision: number) =>
   raw((db) =>
     db.prepare(`UPDATE history SET record='{"broken":1}' WHERE revision=?`).run(revision),
@@ -127,17 +133,69 @@ test("what was wrong stays so when the details come back, until the owner has it
   act(id, create("Paint"));
   alter(id, "Paint", "Other");
   await store.compareStates(0);
-  raw((db) => db.exec("CREATE TABLE away AS SELECT * FROM computer_entry"));
-  loseDetails();
+  const back = hideDetails();
   store.get(id);
   await restart();
   expect(store.differs()).toEqual([{ id, title, lost: true }]);
-  raw((db) => db.exec("INSERT INTO computer_entry SELECT * FROM away"));
+  back();
   await store.compareStates(0);
   expect(store.differs()).toEqual([{ id, title }]);
   expect(JSON.stringify(store.get(id))).not.toContain("Other");
   expect(store.rebuildState(id)).toBe(true);
   expect(store.differs()).toEqual([]);
+});
+
+for (const damaged of ["an entry before it", "the entry of the folder", "no entry of the folder"])
+  test(`a look doesn't forget a wrong line that it can't get to, with ${damaged}`, async () => {
+    const id = add(title);
+    link(id);
+    act(id, create("Hinge"));
+    const item = act(id, create("Paint"));
+    alter(id, "Paint", "Other");
+    await store.compareStates(0);
+    const back = hideDetails();
+    store.get(id);
+    await restart(() => {
+      if (damaged.startsWith("no")) raw((db) => db.exec("DELETE FROM history WHERE revision=2"));
+      else breakEntry(damaged === "an entry before it" ? 3 : 2);
+    });
+    if (damaged === "an entry before it") back();
+    await store.compareStates(0);
+    await restart();
+    expect(store.differs()).toEqual([{ id, title, lost: true }]);
+    expect(() => store.get(id)).toThrow();
+    expect(() => act(id, { type: "comment", id: item, note: "It shuts" })).toThrow();
+  });
+
+for (const opened of [true, false])
+  test(`a history that can be read again isn't said to be damaged, ${opened ? "" : "not "}opened meanwhile`, async () => {
+    const id = add(title);
+    link(id);
+    act(id, create("Paint"));
+    const was = raw((db) => db.prepare("SELECT record FROM history WHERE revision=3").get());
+    loseDetails();
+    breakEntry(3);
+    await store.compareStates(0);
+    if (opened) store.get(id);
+    expect(store.differs()).toContainEqual({ id, title, damaged: true });
+    raw((db) =>
+      db.prepare("UPDATE history SET record=? WHERE revision=3").run(String(was?.record)),
+    );
+    await store.compareStates(0);
+    expect(store.differs()).toEqual([{ id, title, lost: true }]);
+  });
+
+test("a wrong line is found up to the part of the history that the disk doesn't give", async () => {
+  const id = add(title);
+  act(id, create("Paint"));
+  for (let i = 0; i < 40; i++) act(id, create(`Issue ${i} ${"It shuts. ".repeat(12)}`));
+  await restart(() => {
+    alter(id, "Paint", "Other");
+    zero("history", (leaves) => leaves - 1);
+  });
+  await store.compareStates(0);
+  expect(store.differs()).toEqual([{ id, title }]);
+  expect(() => store.get(id)).toThrow();
 });
 
 test("a difference is said although the disk fails once in the same look", async () => {
@@ -209,20 +267,28 @@ test("ending waits asks once for a file that another program holds, however many
   expect(asked).toBe(1);
 });
 
-test("an export has what is left of a long note, and says that the rest is missing", async () => {
-  const id = add(title);
-  add("Radio");
-  const item = act(id, create("Paint"));
-  const worker = { kind: "Agent", name: "Tess" };
-  act(id, { type: "claim", id: item, note: "It shuts badly. ".repeat(60), worker }, "Tess");
-  act(id, { type: "progress", id: item, note: "It creaks now. ".repeat(60) }, "Tess");
-  store.close();
-  breakEntry(3);
-  await exportCatalog(dir, join(dir, "out"));
-  store = await openCatalog(path);
-  const { projects } = JSON.parse(readFileSync(join(dir, "out", "projects.json"), "utf8"));
-  const { history } = projects.find((p: Project) => p.id === id);
-  const [cut, whole] = [history[2].work.note, history[3].work.note];
-  expect(cut).toMatch(/^It shuts badly\. .*… \[Hub couldn't read the rest of this note\.\]$/);
-  expect(whole).toBe("It creaks now. ".repeat(60).trim());
-});
+for (const left of ["nothing", "a part"])
+  test(`an export says that a long note isn't whole, with ${left} of it in the history`, async () => {
+    const id = add(title);
+    add("Radio");
+    const item = act(id, create("Paint"));
+    const worker = { kind: "Agent", name: "Tess" };
+    act(id, { type: "claim", id: item, note: "It shuts badly. ".repeat(60), worker }, "Tess");
+    act(id, { type: "progress", id: item, note: "It creaks now. ".repeat(60) }, "Tess");
+    store.close();
+    if (left === "nothing") breakEntry(3);
+    else
+      raw((db) =>
+        db.exec(
+          "UPDATE history SET record=json_set(record,'$.work.note',substr(record->>'$.work.note',1,320)) WHERE revision=3",
+        ),
+      );
+    await exportCatalog(dir, join(dir, "out"));
+    store = await openCatalog(path);
+    const { projects } = JSON.parse(readFileSync(join(dir, "out", "projects.json"), "utf8"));
+    const { history } = projects.find((p: Project) => p.id === id);
+    const [cut, whole] = [history[2].work.note, history[3].work.note];
+    expect(cut).toMatch(/^It shuts badly\. .* \[Hub couldn't read the rest of this note\.\]$/);
+    expect(cut.length).toBeLessThan(400);
+    expect(whole).toBe("It creaks now. ".repeat(60).trim());
+  });

@@ -20,6 +20,9 @@ export const noteOn = (entry: Entry): Note | undefined =>
 /** The entries of which only the start of the note is here. */
 export const cutIn = (entries: readonly Entry[]) =>
   entries.filter((entry) => typeof noteOn(entry) === "object").map(({ revision }) => revision);
+/** Whether a note is the whole one that this was cut from. */
+export const isWhole = (cut: Exclude<Note, string>, note: string | undefined): note is string =>
+  note?.length === cut.length && note.startsWith(cut.start);
 /** What there is of a note without reading more of it. */
 export const startOf = (note: Note | undefined) =>
   typeof note === "object" ? `${note.start.trimEnd()}\u2026` : note;
@@ -42,28 +45,29 @@ export function wholeNotes(p: Pick<Project, "id">, entries: readonly Entry[], no
 }
 /**
  * What a damaged catalog still gives of these notes, for the export, which is needed most then. The
- * others get their start and say that the rest is missing.
+ * others get what is there of them, and say that the rest is missing.
  */
 export const whatIsLeft =
   (p: Project, notes: Notes): Notes =>
   (id, revisions) => {
-    try {
-      const read = notes(id, revisions);
-      if (revisions.every((revision) => read.has(revision))) return read;
-    } catch {}
-    const one = (revision: number) => {
+    const read = (some: readonly number[]): ReturnType<Notes> => {
       try {
-        return notes(id, [revision]).get(revision);
+        return notes(id, some);
       } catch {
-        return undefined;
+        return new Map();
       }
     };
+    const all = read(revisions);
     const entries = new Map(p.history.map((entry) => [entry.revision, entry]));
-    const start = (revision: number) => {
-      const entry = entries.get(revision);
-      return `${startOf(entry && noteOn(entry))} [Hub couldn't read the rest of this note.]`;
-    };
-    return new Map(revisions.map((revision) => [revision, one(revision) ?? start(revision)]));
+    return new Map(
+      revisions.map((revision) => {
+        const entry = entries.get(revision);
+        const cut = entry && noteOn(entry);
+        const note = all.get(revision) ?? read([revision]).get(revision);
+        if (typeof cut !== "object" || isWhole(cut, note)) return [revision, note ?? ""];
+        return [revision, `${note ?? startOf(cut)} [Hub couldn't read the rest of this note.]`];
+      }),
+    );
   };
 /** A project with every note whole, for what leaves Hub: the export, and a catalog that is printed. */
 export function withNotes(p: Project, notes: Notes): Project {

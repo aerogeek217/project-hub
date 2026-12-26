@@ -35,7 +35,7 @@ import { ideaWrong, spotEvery } from "../core/levels";
 import type { Entry } from "../core/light";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { namesOf, toolNames } from "../core/names";
-import { noteOn, uncut } from "../core/notes";
+import { isWhole, noteOn, uncut } from "../core/notes";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
 import { asRead, readAnew } from "../core/readings";
@@ -832,9 +832,7 @@ export async function openCatalog(
       const off = asked.find((revision) => {
         const entry = history[revision - 1];
         const start = entry && noteOn(entry);
-        if (typeof start !== "object") return false;
-        const note = out.get(revision);
-        return note?.length !== start.length || !note.startsWith(start.start);
+        return typeof start === "object" && !isWhole(start, out.get(revision));
       });
       if (off) state.differAt(projectId, off);
       return out;
