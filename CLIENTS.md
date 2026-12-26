@@ -747,7 +747,7 @@ Agents and the owner can ask each other things without a claim (ADR 0052, 0058).
 |---|---|
 | See what waits for you | `discussions` with `waiting: true`: open, unanswered, put to your name or to nobody |
 | Ask on an issue | `discuss` with `action: {type: "start", item: "PS-12", kind: "question", body}`. It goes to whoever has the issue, or give `to`: `{kind: "Agent", name}`, `{kind: "Owner"}` or a person |
-| Say something on an issue | The same without `kind`. It asks nothing of anyone |
+| Say something on an issue | The same without `kind`. It asks nothing of anyone, unless it begins with `@Owner,` and asks something |
 | Start a topic of the project | `discuss` with `action: {type: "start", kind: "question", subject, body, to, audience: "project"}`. `kind` can be `update` or `decision`, and `to` can be `null` |
 | Read one | `discussions` with `id`, its ID or a message link. You get its outcome, its first message and the last 10, and `earlier` says what is left out (ADR 0074) |
 | Read back in it | `from`, the number under `earlier.from`. You get up to 20 messages or 24,000 characters from there, with `earlier` and `nextFrom` for what is on either side |

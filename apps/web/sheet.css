@@ -37,7 +37,7 @@
 
 /* Where it stands and who has to act now, with what the owner can do about it. */
 .sheet .sheet-strip{grid-area:strip;position:relative;z-index:2;display:grid;grid-template:minmax(38px,auto)/auto minmax(0,1fr) auto auto;gap:10px;padding:12px 22px 13px;border-top:1px solid #dde3de;border-bottom:3px solid var(--line);background:var(--tint)}
-.sheet-state{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;min-width:0}
+.sheet-state,.sheet-labels{display:flex;flex-wrap:wrap;place-content:center start;align-items:center;gap:8px 10px;min-width:0}
 /* The words are on the left and the buttons together on the right (B184). Move is always in the
    corner, and what comes next is beside it, or below it, beside the sentence, where that leaves the
    labels too little room. Two buttons in a small one, and what has words, go below all of it. */
@@ -46,8 +46,7 @@
 .sheet-strip>.sheet-acts{grid-area:var(--acts,auto/1/auto/-1)}
 .sheet .sheet-strip>.more-menu{grid-area:1/4;align-self:center;margin:0}
 .sheet:is([data-room=small],[data-room=pairs]) .sheet-state{display:contents}
-.sheet:is([data-room=small],[data-room=pairs]) .sheet-status{grid-area:1/1;align-self:center}
-.sheet:is([data-room=small],[data-room=pairs]) .sheet-turn{grid-area:1/2/2/var(--labels,4);place-self:center start}
+.sheet:is([data-room=small],[data-room=pairs]) .sheet-labels{grid-area:1/1/2/var(--labels,4);align-self:center}
 .sheet:is([data-room=small],[data-room=pairs]) .sheet-says{grid-area:2/1/3/var(--says,-1);align-self:center}
 /* Beside Move, or in its corner where there is none. */
 .sheet[data-side] .sheet-strip:has(>.sheet-acts>*),
@@ -95,7 +94,7 @@
 /* Its long third button goes to a second line and not the short one after it. */
 .sheet[data-room=small] .sheet-strip .actions:not(.work-answers):has(>[data-refuse]:nth-child(3))>:nth-child(2){order:1}
 /* The buttons come right after the sentence, and what they do after them. */
-.sheet .sheet-strip form>.next-step,.sheet .sheet-strip .work-says{order:1}
+.sheet .sheet-strip :is(form,.req-form)>.next-step,.sheet .sheet-strip .work-says{order:1}
 .sheet .sheet-strip :is(.next-step,.hint,.sheet-more){font-size:13.5px;color:#3c4a43}
 
 .sheet-work{grid-area:work}
@@ -164,8 +163,8 @@
 .sheet[data-side] :is(.sheet-strip,.sheet-head){padding-inline:28px}
 /* An answer is beside the sentence as well, unless there is something to fill in. */
 .sheet[data-side] .sheet-acts{max-width:520px}
-.sheet[data-side] .sheet-strip:has(>.sheet-acts:not(:has(>*))):has(>.ip-bar:not([hidden]):has(.actions):not(:has(textarea,select,input))){--labels:3}
-.sheet[data-side] .sheet-acts:not(:has(>*))~.ip-bar:has(.actions):not(:has(textarea,select,input)){grid-area:1/3/2/5;max-width:520px}
+.sheet[data-side] .sheet-strip:not(:has(>.sheet-acts>*,>.ip-bar :is(textarea,select,input))):has(>.ip-bar:not([hidden]) .actions){--labels:3}
+.sheet[data-side] .sheet-acts:not(:has(>*))~.ip-bar:has(.actions):not(:has(textarea,select,input)){grid-area:1/3/2/var(--corner,4);max-width:600px}
 .sheet[data-side] .sheet-work>.ip-body{padding:22px 28px 32px}
 
 /* In the Inbox it takes the place of the list on demand. */

@@ -311,7 +311,9 @@ function withAgents(
   }
   if (item.hold) return undefined;
   const next = checkerNow(p, item, now);
-  const what = by ? `what ${by} finished` : "this";
+  // What the owner put there themselves is nobody's finished work.
+  const of = by && !ownersReview(p, item) ? by : undefined;
+  const what = of ? `what ${of} finished` : "this";
   if (why === "late" && next)
     return {
       ...{ tone: "stuck", turn: "Stuck" },
@@ -334,7 +336,7 @@ function withAgents(
   const name = next?.name ?? (row.reviewer ? agentName(row.reviewer) : undefined);
   if (!name)
     return {
-      ...agent("agents", told(`An agent reviews ${what}, ${nothing}`, by)),
+      ...agent("agents", told(`An agent reviews ${what}, ${nothing}`, of)),
       act: "checkSelf",
     };
   // Nobody was chosen to close it, and the agent it names only looks first.
@@ -344,7 +346,7 @@ function withAgents(
   const starts = (who: string) => `${who.charAt(0).toUpperCase()}${who.slice(1)}`;
   const at = name === "a coordinator" ? starts(name) : name;
   return {
-    ...agent(name, told(`${at} reviews ${what}, ${nothing}`, at, by)),
+    ...agent(name, told(`${at} reviews ${what}, ${nothing}`, at, of)),
     ...(after === null
       ? { more: told("After that it comes to you.") }
       : after

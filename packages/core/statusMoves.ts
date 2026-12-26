@@ -63,15 +63,15 @@ export function statusMoves(
     const name = to.id === at ? undefined : moveName(item.stage, to);
     const is = to.semantic as Stage;
     if (!name || asksFirst(p, item, is) || notYet(p, item, is)) return [];
-    if (hubs(to) && item.stage === "To do" && is === "Doing") {
-      // The store refuses a start while other work changes the same files, and once the time that a
-      // work session gave it is over.
-      const { items } = workspace(p);
-      const refused =
-        reservedBy(item, items, sharing(p, now, true)).length > 0 ||
-        gateOf(p, item, items, new Date(now)) !== null;
-      return refused ? [] : [{ to, name, starts: true }];
-    }
+    const { items } = workspace(p);
+    // The store refuses a start once the time that a work session gave it is over, also under a
+    // status that the owner added, and a claim while other work changes the same files.
+    const begins = item.stage === "To do" && (is === "Doing" || is === "Review");
+    if (begins && gateOf(p, item, items, new Date(now))) return [];
+    if (begins && hubs(to) && is === "Doing")
+      return reservedBy(item, items, sharing(p, now, true)).length > 0
+        ? []
+        : [{ to, name, starts: true }];
     // Nothing in it is in the way of opening it again.
     const why =
       item.stage === "Done" ? undefined : whyNot(p, item, { to: "status", id: to.id }, context);

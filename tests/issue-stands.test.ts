@@ -88,6 +88,19 @@ describe("what waits for the owner", () => {
       "You put this in Review, but it's on hold, so nobody reviews it until you take it off hold.",
     );
   });
+  it("doesn't call it finished either when an agent is to review what they put there (B189)", () => {
+    const b = led();
+    const id = make(b, "Label the sensors", { reviewer: { kind: "Agent", name: "Planner" } });
+    claim(b, id, builder);
+    b.act({ type: "release", id, note: "Half of it" } as WorkInput, builder);
+    edit(b, id, { stage: "Review" });
+    expect(stands(b, id).says).toBe("Planner reviews this, and you have nothing to do.");
+    const other = make(b, "Label the pumps", { reviewer: { kind: "Agent", name: "Planner" } });
+    send(b, other);
+    expect(stands(b, other).says).toBe(
+      "Planner reviews what Builder finished, and you have nothing to do.",
+    );
+  });
   it("still says who finished it when the owner puts it back from Done (B189)", () => {
     const b = bench();
     const id = make(b);

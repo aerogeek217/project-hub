@@ -3,7 +3,13 @@ import { type Definition, defaults, inProgress } from "../packages/contracts/pre
 import type { WorkInput } from "../packages/contracts/work";
 import { changeMany, undoMany } from "../packages/core/issueChanges";
 import { owner } from "../packages/core/issuePanel";
-import { moveIssue, startIssue, undoStart, waitAsks } from "../packages/core/issuesBoard";
+import {
+  moveIssue,
+  startIssue,
+  undoStart,
+  waitAsks,
+  waitsLost,
+} from "../packages/core/issuesBoard";
 import { namesOf } from "../packages/core/names";
 import { asking, heldBy } from "../packages/core/settle";
 import { type StatusMove, statusMoves } from "../packages/core/statusMoves";
@@ -33,9 +39,9 @@ async function make(d: IdeaDesk, id: string, { to, starts }: StatusMove, sure = 
   return made.asks && sure ? move(made.asks) : made;
 }
 const runs = "The endurance run";
-const letGo = (d: IdeaDesk, id: string, minutes: number) =>
+const letGo = (d: IdeaDesk, id: string, minutes: number, what = runs) =>
   d.act(
-    { type: "release", id, note: "It runs", wait: { for: runs } } as WorkInput,
+    { type: "release", id, note: "It runs", wait: { for: what } } as WorkInput,
     minutes,
     "Builder",
   );
@@ -146,7 +152,8 @@ describe("work that waits for a wake-up", () => {
     const id = waits(d);
     const other = d.issue("Print the lid", { stage: "Doing" });
     const change = { to: "status", id: "Review" } as const;
-    const context = { now: at, prefs, lost: true };
+    const lost = waitsLost(d.p, [id, other], "Review", at);
+    const context = { now: at, prefs, lost };
     const made = await changeMany(writes(d), d.p, [id, other], change, context);
     expect(made.ok).toBe(true);
     expect(made.text).toContain("Undo leaves");
@@ -154,6 +161,48 @@ describe("work that waits for a wake-up", () => {
     expect(d.item(other).stage).toBe("Doing");
     // It is where the owner put it, or else it waits again.
     if (d.item(id).stage === "Doing") expect(d.item(id).wait, back.text).toBeTruthy();
+  });
+  test("a yes about one of several gives up only that wait, and no other that began since", async () => {
+    const d = desk();
+    const id = waits(d);
+    const other = d.issue("Print the lid");
+    const third = waits(d);
+    const lost = waitsLost(d.p, [id, other, third], "Review", at);
+    expect([...lost.keys()]).toEqual([id, third]);
+    // While the question is open, one more begins to wait, and another waits for something else.
+    d.claim(other, -5);
+    letGo(d, other, -4, "The burn-in");
+    d.claim(third, -3);
+    letGo(d, third, -2, "The second run");
+    const change = { to: "status", id: "Review" } as const;
+    const ids = [id, other, third];
+    const made = await changeMany(writes(d), d.p, ids, change, { now: at, prefs, lost });
+    expect(d.item(id)).toMatchObject({ stage: "Review" });
+    expect(d.item(other)).toMatchObject({ stage: "Doing", wait: { for: "The burn-in" } });
+    expect(d.item(third)).toMatchObject({ stage: "Doing", wait: { for: "The second run" } });
+    expect(made.left.map((one) => one.id)).toEqual([other, third]);
+    expect(made.text).toContain("SY-2 is waiting for “The burn-in”");
+  });
+  test("one that was over before the move goes along, although its question was about waiting", async () => {
+    const d = desk();
+    const ids = [waits(d), waits(d)];
+    const lost = waitsLost(d.p, ids, "Review", at);
+    d.act({ type: "endWait", id: ids[0], note: "All passed" } as WorkInput, -5);
+    const change = { to: "status", id: "Review" } as const;
+    const made = await changeMany(writes(d), d.p, ids, change, { now: at, prefs, lost });
+    expect(made).toMatchObject({ ok: true, left: [] });
+  });
+  test("Undo of several says once of one that waits by now that it stays", async () => {
+    const d = desk();
+    const ids = [d.issue("Print the case"), d.issue("Print the lid")] as const;
+    const change = { to: "status", id: "Doing" } as const;
+    const made = await changeMany(writes(d), d.p, ids, change, { now: at, prefs });
+    d.claim(ids[0], 1);
+    letGo(d, ids[0], 2);
+    const later = { now: at + 180_000, prefs };
+    const back = await undoMany(writes(d), d.p, made.changed, later);
+    expect(back.text).toContain("SY-1 has changed since, so it stays as it is");
+    expect(back.text).not.toContain("wasn't changed");
   });
   test("to another status of the same kind it goes on waiting", async () => {
     const d = desk();
@@ -218,6 +267,24 @@ describe("Undo after Start it myself, when an agent acted meanwhile", () => {
     expect.soft(back.ok).toBe(false);
     expect.soft(d.item(id)).toMatchObject({ stage: "Doing", worker: { name: "Builder" } });
   });
+  test("work that an agent did since stays also when the owner has it again", async () => {
+    const d = desk();
+    const id = d.issue("Print the case");
+    const was = d.item(id);
+    d.act({ type: "claim", id, worker: owner }, -60);
+    d.act({ type: "release", id }, -55);
+    d.claim(id, -50);
+    d.act({ type: "progress", id, note: "Drilled" } as WorkInput, -45, "Builder");
+    d.act({ type: "release", id, note: "Half of it" } as WorkInput, -40, "Builder");
+    d.act({ type: "claim", id, worker: owner }, -5);
+    const back = await undoStart(writes(d), id, was, prefs, at);
+    expect(back).toMatchObject({
+      ok: false,
+      text: "SY-1 has changed since, so it stays as it is.",
+    });
+    expect(d.item(id)).toMatchObject({ stage: "Doing", worker: { name: "Owner" } });
+    expect(d.item(id).lease).toBeTruthy();
+  });
   test("what an agent changed meanwhile in its fields stays", async () => {
     const d = desk();
     const { id, was } = begin(d);
@@ -246,6 +313,18 @@ describe("what Move offers is what the store takes (W30)", () => {
     const id = d.issue("Print the case");
     d.session(-120, 60, [[id, "Builder"]]);
     expect(moves(d, id).filter(({ starts }) => starts)).toEqual([]);
+    // Nor under a status that the owner added, which the store refuses as well.
+    const added = (n: number, name: string, semantic: "To do" | "Doing" | "Review") =>
+      ({
+        ...{ id: `7d0a86d1-52a5-4e55-9f5e-0a2f6f6f0c1${n}`, name, color: "#336699", semantic },
+      }) satisfies Definition;
+    const more = [
+      added(1, "Testing", "Doing"),
+      added(2, "Second look", "Review"),
+      added(3, "Ready", "To do"),
+    ];
+    const by = { ...prefs, stages: [...prefs.stages, ...more] };
+    expect(names(d, id, at, by)).toEqual(["Mark as done", "Move to Ready"]);
   });
 
   /** A small random project, with a seed so that a failure comes back. */

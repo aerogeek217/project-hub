@@ -33,7 +33,7 @@ import {
   semanticOf,
   undoMany,
 } from "../../packages/core/issueChanges";
-import { reopenAsks, waitAsks } from "../../packages/core/issuesBoard";
+import { reopenAsks, waitAsks, waitsLost } from "../../packages/core/issuesBoard";
 import {
   type Doing,
   doneWords,
@@ -197,12 +197,12 @@ export function useEpics({
     say({ ...lineOf(made.project, id), text: made.text, ...givenBy(made.project, part) });
   }
 
-  /** `again` is a second try, where the owner has said yes already. */
+  /** `again` is a second try, where the owner has said yes already, also to losing what is in it. */
   async function change(
     was: Project,
     ids: readonly string[],
     to: Change,
-    { anyway = false, again = false } = {},
+    { anyway = false, again }: { anyway?: boolean; again?: ReadonlyMap<string, string> } = {},
   ) {
     const keys = ids.map((id) => pictureId(was, id));
     const busy = () => keys.some((key) => under.current.has(key));
@@ -214,13 +214,14 @@ export function useEpics({
       if (fits.length && !(await yes(doneAsks(now, fits), doneButtons))) return undefined;
       if (busy()) return undefined;
     }
-    let lost = false;
-    if (to.to === "status") {
+    let lost = again;
+    if (!again && to.to === "status") {
       const now = today(was);
       const { fits } = fitsOf(now, ids, to, context(now));
-      const asks = waitAsks(now, fits, semanticOf(to.id, { prefs }), Date.now());
-      lost = !!asks;
-      if (asks && !again && !(await yes(asks, waitButtons(fits.length)))) return undefined;
+      const about = [now, fits, semanticOf(to.id, { prefs }), Date.now()] as const;
+      const asks = waitAsks(...about);
+      lost = waitsLost(...about);
+      if (asks && !(await yes(asks, waitButtons(fits.length)))) return undefined;
       if (busy()) return undefined;
     }
     const p = today(was);
@@ -272,7 +273,7 @@ export function useEpics({
         ? { given: made.events.map((event) => ({ projectId: p.id, event })) }
         : {}),
       ...onward(made.held, anywayWords.status(status), (anyway) =>
-        change(made.project, made.rest, to, { anyway, again: true }),
+        change(made.project, made.rest, to, { anyway, again: lost ?? new Map() }),
       ),
     });
     return made;

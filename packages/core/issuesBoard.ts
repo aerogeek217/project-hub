@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import { type Definition, display, type Preferences } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
+import { ownEntries } from "./assignments";
 import type { Made } from "./becomes";
 import { requestRowId, rowOf } from "./checks";
 import { fieldsOf, refusalText } from "./control";
@@ -212,6 +213,19 @@ export function waitAsks(p: Project, ids: readonly string[], to: Item["stage"], 
       : [waits[0], "it"];
   return `${is}. If you move ${it}, nobody hears when that's over. Move ${ids.length > 1 ? "all" : "it"} anyway?`;
 }
+/** Which waits a yes to that question gives up, each with the question about it alone. */
+export const waitsLost = (
+  p: Project,
+  ids: readonly string[],
+  to: Item["stage"],
+  now: number,
+): ReadonlyMap<string, string> =>
+  new Map(
+    ids.flatMap((id) => {
+      const asks = waitAsks(p, [id], to, now);
+      return asks ? [[id, asks] as const] : [];
+    }),
+  );
 
 type Stages = Pick<Preferences, "stages"> & Partial<Pick<Preferences, "review">>;
 const statusOf = (item: Item) => item.stageId ?? item.stage;
@@ -325,7 +339,7 @@ export async function moveIssue(
     const question = asks(p);
     if (question && question !== sure)
       return back
-        ? no(changedSince(name))
+        ? { ...no(changedSince(name)), why: sinceWords }
         : { ...no(question), asks: question, why: endsWait(p, id, stage, now) };
     const why = reason && refusalText(p, id, reason, namesOf(prefs));
     return no(why || text || `${name} has changed, so Hub didn't move it.`);
@@ -417,7 +431,8 @@ export async function startIssue(
       : ((sent.reason && refusalText(then, id, sent.reason, namesOf(prefs))) ?? sent.text);
   return { ok: false, project: then, text: leftWords(then, id) ?? why };
 }
-const changedSince = (name: string) => `${name} has changed since, so it stays as it is.`;
+const sinceWords = "has changed since, so it stays as it is";
+const changedSince = (name: string) => `${name} ${sinceWords}.`;
 /**
  * Takes that back: they let go of it, and it is where it was and with whom it was. What an agent has
  * worked on since stays, also when nobody is on it now.
@@ -430,16 +445,23 @@ export async function undoStart(
   now = Date.now(),
 ): Promise<Made> {
   const itemIn = (p: Project) => facts(p).items.get(id);
-  const doing = (p: Project) => itemIn(p)?.stage === "Doing";
+  /** Somebody else has had it since, also when the owner has it again by now. */
+  const others = (p: Project) =>
+    ownEntries(p, id).some(
+      ({ actor, work }) =>
+        work.type === "claim" && work.item.revision > was.revision && actor !== "Owner",
+    );
+  const mine = (p: Project) => yours(itemIn(p), now) && !others(p);
   const free = (p: Project) => {
     const item = itemIn(p);
     const theirs = !!item?.worker && personId(item.worker) === personId(owner);
-    return doing(p) && !!item && theirs && !item.wait && !claimed(item, now);
+    const doing = item?.stage === "Doing" && theirs;
+    return doing && !item.wait && !claimed(item, now) && !others(p);
   };
   const back = (p: Project) => itemIn(p)?.stage === "To do";
   const freed = await sends.send(
-    (p) => (yours(itemIn(p), now) ? { action: { type: "release", id } } : undefined),
-    (p) => yours(itemIn(p), now) || free(p),
+    (p) => (mine(p) ? { action: { type: "release", id } } : undefined),
+    (p) => mine(p) || free(p),
   );
   const sent = freed.ok
     ? await sends.send(

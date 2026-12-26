@@ -53,8 +53,11 @@ export type ChangeContext = {
   talk?: DiscussionsWaiting | undefined;
   /** They go on where the messages of the project can't be read (B150). */
   anyway?: boolean | undefined;
-  /** They said yes to `waitAsks`: what agents wait for is lost by the move (B182). */
-  lost?: boolean | undefined;
+  /**
+   * The waits they agreed to lose, as `waitAsks` put each of them to them (B182). One that an agent
+   * began since isn't among them.
+   */
+  lost?: ReadonlyMap<string, string> | undefined;
   prefs: Pick<Preferences, "stages" | "priorities"> & Partial<Pick<Preferences, "review">>;
 };
 /** What it takes to say whether a change fits. Without the statuses only Hub's own are known. */
@@ -312,7 +315,8 @@ async function changeOne(
   if (change.to === "status") {
     const to = prefs.stages.find((one) => one.id === change.id);
     if (!to) return { ok: false, project, why: "wasn't changed: that status is gone" };
-    const sure = lost ? waitAsks(project, [id], to.semantic as Item["stage"], now) : undefined;
+    const asks = waitAsks(project, [id], to.semantic as Item["stage"], now);
+    const sure = lost?.get(id) === asks ? asks : undefined;
     const moved = await moveIssue(sends, project, id, to, prefs, {
       ...{ from: statusOf(item), now, talk, anyway, sure },
     });
@@ -545,7 +549,7 @@ async function undoOne(
     const { ok, project: then, text } = moved;
     if (ok) return { ok, project: then };
     const unsure = moved.unsure ? { unsure: true, stop: true as const } : {};
-    return { ok, project: then, why: endWords(text), ...unsure };
+    return { ok, project: then, why: moved.why ?? endWords(text), ...unsure };
   }
   const back = (item: Item): WorkInput | undefined => {
     if (change.to === "hold") return { type: "unhold", id };

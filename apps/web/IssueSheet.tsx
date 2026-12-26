@@ -489,13 +489,15 @@ function Sheet({
         <div className="sheet-main" data-stops>
           <section className="sheet-strip" aria-label="Status" ref={strip}>
             <div className="sheet-state">
-              <Status project={project} item={item} />
-              <span className="sheet-turn">
-                <Icon size={14} aria-hidden="true" />{" "}
-                <span>
-                  <Named text={stands.turn} name={stands.says.names} />
+              <div className="sheet-labels">
+                <Status project={project} item={item} />
+                <span className="sheet-turn">
+                  <Icon size={14} aria-hidden="true" />{" "}
+                  <span>
+                    <Named text={stands.turn} name={stands.says.names} />
+                  </span>
                 </span>
-              </span>
+              </div>
               <p className="sheet-says" id={whatId}>
                 <Says is={stands} project={project} select={select} all={() => setDetails(true)} />
               </p>

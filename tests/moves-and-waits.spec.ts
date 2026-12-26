@@ -280,6 +280,48 @@ test("work that waits for a wake-up asks before a move ends the wait (B182, B189
   hub.close();
 });
 
+test("a yes about one of several leaves another that began to wait meanwhile (B182, B189)", async ({
+  page,
+}) => {
+  let ids: string[] = [];
+  const lets = (hub: Hub, id: string, what: string) => {
+    act(hub, "Builder", "claim", id);
+    act(hub, "Builder", "release", id, { note: "It runs", wait: { for: what, wake: "Nav" } });
+  };
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = grants;
+      const parent = hub.issue("Cover", undefined, { kind: "Epic" });
+      ids = ["Print the lid", "Print the case"].map((title) =>
+        hub.issue(title, undefined, { parent }),
+      );
+      lets(hub, ids[0] as string, "The endurance run");
+    },
+  });
+  const [lid = "", box = ""] = ids;
+  await goTo(page, "Issues");
+  await issuesView(page, "Epics");
+  await button(view(page), "Cover").click();
+  for (const name of ["RA-2 Print the lid", "RA-3 Print the case"])
+    await view(page).getByRole("checkbox", { name }).check();
+  const several = page.getByRole("region", { name: "Selected issues" });
+  await button(several, "Status").click();
+  await several.getByRole("button", { name: /To do/ }).click();
+  const asked = page.getByRole("alertdialog");
+  await expect(asked).toContainText("RA-2 is waiting for “The endurance run”", soon);
+  lets(hub, box, "The burn-in");
+  // The page behind the question knows by now.
+  await expect(view(page).locator("[data-row]").filter({ hasText: "The burn-in" })).toHaveCount(
+    1,
+    soon,
+  );
+  await button(asked, "Move all").click();
+  await expect(bar(page)).toContainText("RA-3 is waiting for “The burn-in”", soon);
+  expect(hub.item(lid)?.stage).toBe("To do");
+  expect(hub.item(box)).toMatchObject({ stage: "Doing", wait: { for: "The burn-in" } });
+  hub.close();
+});
+
 test("Undo in the bar after Start it myself leaves an agent's work and its wait alone (B189, B182)", async ({
   page,
 }) => {
