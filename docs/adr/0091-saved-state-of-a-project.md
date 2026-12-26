@@ -41,6 +41,8 @@ Accepted for B160 (PH-66), with C06, S03 and W34. Extends ADR 0002 and 0009. The
 
 Hub can't repair a damaged page of its file. It goes on with whichever of the two it can read, and says on **Rebuild it** why that doesn't work, but it can't back up such a file, as before. What helps then is the last backup. A project of which both are damaged can't be read, and as long as Hub has one, Settings can't be saved, as before.
 
+Three small gaps are known. A line that is changed in the file together with its digest is used until the next comparison finds it, and what comes after the first entry of the history that can't be read isn't compared. If the disk fails once at the moment another program writes, a project can be said to differ, or to miss details, although nothing is wrong with it. Nothing is lost. **Rebuild it** ends the first, and the next comparison the second. The reason is that SQLite ends the transaction in which the disk failed, so that the second try can see what was written in between. The remedy would be to take the first pass as no answer when somebody wrote during it, and to ask once more whenever the transaction was gone. An export says of a note that is shorter in the history than in the state that it isn't whole, but only the first time: after that the project differs, and is read from its history alone.
+
 **Rejected.**
 
 - **Only the newest version of each item.** See above. For a while there would have been two sets of rules.
