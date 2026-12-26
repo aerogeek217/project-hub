@@ -70,11 +70,11 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 - **ADR 0033:** on a computer, `queue` leaves out work that was handed out from the cloud until the owner allows it.
 - **ADR 0043:** in the cloud a claim has to name its session, and no session checks work that was done with the same key.
 
-**Left open,** for the row that needs each. What B101 has to find out about the connector and Cloudflare is in section 15 of the plan.
+**Left open,** for the row that needs each. [The trial of B101](../b101-trial-2026-12-26.md) says what it found out about the connector and Cloudflare, and what is still open there: memory for a project of 50,000 entries, and the owner's test with a connector.
 
 - **Names** (B105). The owner chooses a coordinator by the name of its access (ADR 0068), and two computers and a key can each have the same one. Recommended: a key can't take a name that another access to its projects has.
 - **Versions** (B102). When Hub and the server know different kinds of entries, the older one has to refuse them and say so, as an older build refuses a newer catalog.
-- **Waiting for news** (B105). The command of ADR 0087 needs Hub on the same computer, so an agent in the cloud has to look by itself.
+- **Waiting for news** (B105). The command of ADR 0087 needs Hub on the same computer, so an agent in the cloud has to look by itself. By the trial, a call that waits has to answer within about 50 s, and nothing may hold one open in the object.
 - **Going back on Render** (B107). Going back to any of the last 30 days is Cloudflare's. If the host is Render, the server needs backups of another kind.
 
 **Migration.** None: documents only, no schema change, and the tools for agents stay as they are. **Roll back** by reverting the commit.
