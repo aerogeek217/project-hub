@@ -137,7 +137,6 @@ test("after an answer the top says once that a message came (B184, B166)", async
   await expect(top(page)).toContainText("Builder wrote to you. You don't have to answer.");
   await expect(top(page)).toContainText(/You approved this/);
   await expect(top(page)).not.toContainText("has written about this");
-  await page.screenshot({ path: "test-results/read-top.png" });
   await expect(top(page).getByRole("button", { name: "Reopen" })).toBeVisible();
   hub.close();
 });
