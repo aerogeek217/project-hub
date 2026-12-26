@@ -775,7 +775,11 @@ function Topic({
     if (!to) return false;
     if (!still) to.focus({ preventScroll: true });
     // Of a message that is higher than its box its start is what they came for.
-    const room = to.closest(".sheet-said")?.clientHeight || window.innerHeight;
+    // In a low window that box doesn't scroll, but the page around it.
+    const room = Math.min(
+      to.closest(".sheet-said")?.clientHeight || window.innerHeight,
+      window.innerHeight,
+    );
     to.scrollIntoView({ block: to.offsetHeight > room ? "start" : "nearest" });
     return true;
   };

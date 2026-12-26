@@ -25,7 +25,7 @@ const everyone = new Set([
 /** An agent that Hub doesn't know here, which a text begins with and is put to: "@Nav, is it CAN?" */
 const stranger = /^\s*@([\p{L}\p{N}][\p{L}\p{N}_-]*)(?![\p{L}\p{N}_/-])(?=\s*[,:]|[^\n.!]*[?？])/iu;
 const sentencesOf = (text: string) => text.split(/(?<=[.!?？。…]["')\]]*)\s+|\n+/u).filter(Boolean);
-const asks = (sentence: string) => /[?？]["')\]]*$/.test(sentence.trimEnd());
+const asks = (sentence: string) => /[?？][\s"')\]*_!]*$/.test(sentence);
 /** Whether a text asks something. "Why?" on the way to its own answer doesn't, nor does "a ? b : c". */
 const asksOut = (all: readonly string[]) =>
   all.some(
@@ -125,31 +125,27 @@ const itsOwner = String.raw`owner(?![\p{L}\p{N}_/]|-[\p{L}\p{N}_]|['’]\p{L})`;
 /** Bold or italic, as agents write names. */
 const putFirst = new RegExp(String.raw`^[\s*_]*@${itsOwner}[*_]*\s*([,:;!–—-])?`, "iu");
 const callsOther = new RegExp(String.raw`@(?!${itsOwner})[\p{L}\p{N}]`, "iu");
-const endsAsked = /[?？][\s"')\]*_!]*$/;
 /**
  * Whether a text asks the owner, so that it is a question for them although `to` was left out (B184):
- * "@Owner, brass or steel?" It begins with their name, and asks right there or after "@Owner,". When
- * a later question in it calls an agent, it is that one's. What this leaves out still names the
- * owner, so it waits in the Inbox to be read. That is why it rather leaves out too much: a question
- * for the owner keeps the issue from being finished. `names` are the agents known there.
+ * "@Owner, brass or steel?" It begins with their name, asks something there or after "@Owner,", and
+ * names no other agent at all. Whom a longer text asks can't be told for sure, and a question for the
+ * owner keeps the issue from being finished. So whatever is in doubt only names the owner, and waits
+ * in the Inbox to be read. `names` are the agents known there.
  */
 export function asksOwner(text: string, names: Iterable<string>) {
   const own = ownWords(text);
   const put = putFirst.exec(own);
-  if (!put) return false;
-  const others = [...names].map(fold).filter((name) => name !== calledOwner);
-  const start = fold(own).replace(/^[\s*_]+/, "");
-  // "@Owner Tools, yours?" calls the agent with that name.
-  if (others.some((name) => name.startsWith(`${calledOwner} `) && start.startsWith(`@${name}`)))
-    return false;
-  const [first = "", ...later] = sentencesOf(own.slice(put[0].length));
-  const asked = (one: string) => endsAsked.test(one);
-  const { begins, ends } = callsOf(others);
-  const calls = (one: string) =>
-    callsOther.test(one) || (others.length > 0 && (begins.test(fold(one)) || ends.test(fold(one))));
-  if (later.some((one) => asked(one) && calls(one))) return false;
-  // "@Owner chose brass. Where are the screws?" only speaks of them.
-  return asked(first) || (!!put[1] && later.some(asked));
+  if (!put || callsOther.test(own)) return false;
+  for (const name of names) {
+    if (fold(name) === calledOwner) continue;
+    // Without the "@" only as it is written, so that "the app" isn't the agent App.
+    if (new RegExp(String.raw`(?<![\p{L}\p{N}_])${literal(name)}(?![\p{L}\p{N}_])`, "u").test(own))
+      return false;
+    // "@Owner Tools, yours?" and "@Owner.bot, yours?" call the agent with that name.
+    if (fold(own).includes(`@${fold(name)}`)) return false;
+  }
+  const sentences = sentencesOf(own.slice(put[0].length));
+  return asksOut(put[1] ? sentences : sentences.slice(0, 1));
 }
 type Words = { id: string; revision: number; by: Voice; text: string; message?: Message };
 /** Everything with words in it, in the order it was written. */

@@ -204,7 +204,6 @@ describe("which texts ask the owner without `to` (B184, B148)", () => {
     "@Owner, brass or steel?",
     "@owner: I have two. Which one?",
     "@Owner brass or steel?",
-    "@Owner, shall I ask @Nav?",
     "@Owner, _brass or steel?_",
     "@Owner 真鍮と鋼のどちらにしますか？",
   ])
@@ -221,7 +220,10 @@ describe("which texts ask the owner without `to` (B184, B148)", () => {
     "`@Owner`, is that the name?",
     "@Owner, see https://example.com/?a=b for the list.",
     "Brass or steel, @Owner?",
-    // It could be one for them. Hub can't tell it from the second one above.
+    // These could be for them, but nothing tells them from questions to an agent. They still wait to
+    // be read.
+    "@Owner, shall I ask @Nav?",
+    "@Owner, brass or steel? @Builder says brass.",
     "@Owner I need a decision. Brass or steel?",
   ])
     it(`doesn't: ${text}`, () => expect(asksOwner(text, names)).toBe(false));
@@ -241,7 +243,6 @@ describe("which texts without `to` are for the owner, once more (B184, B148)", (
     "@Owner\nBrass or steel?",
     "@Owner, I need a decision. Brass or steel?!",
     "**@Owner**, brass or steel?",
-    "@Owner, brass or steel? @Builder says brass.",
   ])
     it(`asks the owner: ${text}`, () => expect(asksOwner(text, names)).toBe(true));
   it("doesn't keep an issue open once the agent that was asked has answered", async () => {
