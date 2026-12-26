@@ -17,7 +17,7 @@ import { requirementKey } from "../../packages/core/requirements";
 import { workspace } from "../../packages/core/work";
 import { Markdown } from "./Markdown";
 import { Named } from "./Said";
-import { useNames } from "./Settings";
+import { useStatusOf } from "./Settings";
 import { useNotes } from "./useNotes";
 
 type Entry = Project["history"][number];
@@ -46,7 +46,7 @@ export function entryLine(e: Entry, items: ReadonlyMap<string, Item>, project?: 
 function Source({ entry, project }: { entry?: Entry; project: Project }) {
   const row = entry && { revision: entry.revision, note: noteOn(entry) };
   const noteOf = useNotes(project.id, row ? [row] : []);
-  const names = useNames();
+  const statusOf = useStatusOf();
   if (!entry) return <p>Hub doesn't know which change this is about.</p>;
   const w = asWritten(entry).work;
   const { items } = workspace(project);
@@ -62,7 +62,7 @@ function Source({ entry, project }: { entry?: Entry; project: Project }) {
           : w && "item" in w
             ? [
                 w.item.description,
-                names[w.item.stage],
+                statusOf(w.item),
                 noteOf({ revision: entry.revision, note: w.note }),
                 w.attachment?.content,
               ]

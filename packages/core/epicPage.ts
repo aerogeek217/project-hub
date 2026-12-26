@@ -234,9 +234,9 @@ export const placesOfEpic = ({ parts, others, inside, own }: EpicView, done: boo
     !!own,
   ]);
 /** Where it is by now, for one that still stands where it was. */
-const movedWords = ({ Done }: Names): Record<EpicPart, string> => ({
+const movedWords = ({ Doing, Done }: Names): Record<EpicPart, string> => ({
   needs: "Waiting for you now",
-  doing: "In progress now",
+  doing: `${Doing} now`,
   next: "Up next now",
   later: "No longer planned",
   done: `${Done} now`,

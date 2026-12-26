@@ -21,7 +21,7 @@ import { workspace } from "../../packages/core/work";
 import { commitsReady, readCommits } from "./catalog";
 import { Fold, useFold } from "./Fold";
 import { OwnerOpened } from "./Pulls";
-import { useNames } from "./Settings";
+import { useStatusOf } from "./Settings";
 import { agoFrom, dayOf, lasted } from "./time";
 
 /** Reading waits this long after opening, so moving through a list reads nothing. */
@@ -299,7 +299,7 @@ function Rows({
   openItem,
 }: RowsProps & { title: ReactNode; words: (row: CommitRow) => string; quiet?: boolean }) {
   const id = useId();
-  const names = useNames();
+  const statusOf = useStatusOf();
   const [shown, show] = useState(shownAtOnce);
   const { items } = workspace(project);
   const keys = itemKeys(project);
@@ -321,7 +321,7 @@ function Rows({
                   <span className="key">{keys.get(item.id)}</span> <bdi>{item.title}</bdi>
                 </button>
                 <small>
-                  {names[item.stage]}. <Words>{words(row)}</Words>
+                  {statusOf(item)}. <Words>{words(row)}</Words>
                 </small>
               </li>
             )

@@ -32,7 +32,7 @@ import type { AgentWork } from "./agentWork";
 import { useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Named, Parts, Said } from "./Said";
-import { useNames } from "./Settings";
+import { useStatusOf } from "./Settings";
 import { AgentWorkSwitch } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { age, lasted } from "./time";
@@ -278,6 +278,7 @@ export function AgentPane({
   all: readonly AgentRow[];
   answer: Answer;
 }) {
+  const statusOf = useStatusOf();
   const { now, open, openRow, chosen, choice, access } = props;
   const who = { name: agent.name, session: agent.session };
   const lead = agent.coordinator;
@@ -427,7 +428,10 @@ export function AgentPane({
             {(work) => (
               <li key={work.item.id}>
                 <WorkLink work={work} at="agents-finished" open={open} />
-                <span className="agents-by">{standsWords(work.item)}</span>
+                {/* Delivered work still waits for a look, and is only done once someone closed it. */}
+                <span className="agents-by">
+                  {work.item.stage === "Review" ? "In review" : statusOf(work.item)}
+                </span>
               </li>
             )}
           </Rows>
@@ -436,8 +440,6 @@ export function AgentPane({
     </>
   );
 }
-/** Delivered work still waits for a look, and is only done once someone closed it. */
-export const standsWords = (item: Item) => (item.stage === "Review" ? "In review" : "Done");
 
 /** What stopped, in a sentence. */
 const stoppedWords = (one: Lapsed | Resting, who: string, now: number) =>
@@ -463,7 +465,7 @@ function Works({
   /** The project named above, which the work then needn't name. */
   mine: string | undefined;
 }) {
-  const names = useNames();
+  const statusOf = useStatusOf();
   const all = [
     ...works.map((work) => ({ work, stop: undefined })),
     ...stopped.map((stop) => ({ work: stop, stop })),
@@ -533,7 +535,7 @@ function Works({
                             : task.worker.name}
                         </bdi>
                       ) : (
-                        names[task.stage]
+                        statusOf(task)
                       )}
                     </span>
                   </li>

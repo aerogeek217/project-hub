@@ -4,6 +4,7 @@ import type { Differing, Project } from "../../packages/contracts";
 import {
   type Definition,
   defaults,
+  display,
   type Group,
   groups,
   keys,
@@ -12,7 +13,7 @@ import {
   preferences,
 } from "../../packages/contracts/preferences";
 import type { RemovedUses } from "../../packages/contracts/projects";
-import { type ReviewSetting, stages } from "../../packages/contracts/work";
+import { type Item, type ReviewSetting, stages } from "../../packages/contracts/work";
 import { saveDefault } from "../../packages/core/levelPage";
 import { sameSetting } from "../../packages/core/levels";
 import { clash, newClash, roleOf, worksLike } from "../../packages/core/listNames";
@@ -60,6 +61,11 @@ export const Config = createContext(defaults());
 export function useNames() {
   const prefs = useContext(Config);
   return useMemo(() => namesOf(prefs), [prefs]);
+}
+/** What the owner calls the status that an issue has, also one that they added. */
+export function useStatusOf() {
+  const { stages: rows } = useContext(Config);
+  return ({ stageId, stage }: Pick<Item, "stage" | "stageId">) => display(rows, stageId ?? stage);
 }
 export function Options({ rows }: { rows: Definition[] }) {
   return (

@@ -520,7 +520,7 @@ function gaveWords(p: Project, work: WorkEvent, it: string, agent = false): stri
       if (outcome === "back")
         return item.suggestion === "parked"
           ? `made ${it} an idea again`
-          : `moved ${it} back to New`;
+          : `moved ${it} back to ${agent ? "triage" : "New"}`;
       return under ? `added ${it} to ${key(under)}` : plannedWords(it, item, agent);
     }
     case "edit":
