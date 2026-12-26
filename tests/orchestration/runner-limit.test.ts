@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -1076,6 +1077,7 @@ trial(
     const named = `process.title = "made-up"; setInterval(() => {}, 60_000)`;
     const agent = spawn(process.execPath, ["-e", named], { detached: true, stdio: "ignore" });
     const beside = spawn(process.execPath, ["-e", named], { stdio: "ignore" });
+    const ended = once(agent, "exit");
     const { pid = 0 } = agent;
     try {
       crashed(w, { id, pid });
@@ -1101,7 +1103,9 @@ trial(
       expect(mayBe(beside.pid ?? 0, undefined)).toBe(false);
       // The owner types what they were told.
       expect(spawnSync("sh", ["-c", endCommand(pid)]).status).toBe(0);
-      await until(async () => !(await alive(pid)), "its end");
+      // It keeps its number until this program has heard of its end, which `ps` can say before that.
+      await ended;
+      expect(await alive(pid)).toBe(false);
       expect(mayBe(pid, undefined)).toBe(false);
       w.later(5 * minute);
       await until(() => programs.length, "a start");
