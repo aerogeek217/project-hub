@@ -484,7 +484,7 @@ const action = z.discriminatedUnion("type", [
     })
     .refine((a) => a.back?.every((r) => a.requests.includes(r)) ?? true)
     .refine((a) => (a.requirements.every((r) => r.met) ? !a.back?.length && !a.bug : !!a.note))
-    .describe("Only the owner checks a requirement."),
+    .describe("Only the owner reviews a requirement."),
   /**
    * What should become of a report or an idea in triage (B64). `into` is the item it is merged
    * into, and `under` the one it is accepted under. Core says what goes with what, and who may:
@@ -575,7 +575,7 @@ const action = z.discriminatedUnion("type", [
   citeAction,
   /** Whether work in this project must declare its resources before it starts (B72). */
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
-  levelAction.describe("Only the owner sets how much they check, and who coordinates."),
+  levelAction.describe("Only the owner sets the review level, and who coordinates."),
   /** The owner starts, pauses, resumes, extends or finishes a work session (PH-2). */
   z.strictObject({ type: z.literal("session"), action: sessionAction }),
   z.strictObject({ type: z.literal("attach"), id, attachment }),

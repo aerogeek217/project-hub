@@ -225,7 +225,7 @@ test("a backup brings an answer back as it was when that was made", async () => 
   }
 });
 
-const says = "The owner took back that they approved DE-1, so it waits for their check again.";
+const says = "The owner took back that they approved DE-1, so it waits for their review again.";
 test("an agent that read the answer hears once that it was taken back, with what it asks next", async () => {
   const { store, p, ask, write, id, event, get } = await approved();
   expect(ask(p, "Builder/one", "inspect", { id })).toMatchObject({ stage: "Done" });

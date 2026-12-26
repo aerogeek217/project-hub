@@ -91,12 +91,12 @@ const waitsOf = perProject((p): ReadonlyMap<string, Waits> => {
 /** What waits on the owner of its work, when no check answers it whole. */
 function waitWords({ pieces, asks, more }: Waits) {
   if (pieces.size && !asks && !more)
-    return `${pieces.size} ${pieces.size === 1 ? "issue" : "issues"} to check`;
+    return `${pieces.size} ${pieces.size === 1 ? "issue" : "issues"} to review`;
   return asks && !pieces.size && !more ? decisionWords : "Waiting for you";
 }
 
 /** Everything for it is done, and the owner hasn't checked it. "Met" is only what they have. */
-const builtUnchecked = "Built, waiting for your check";
+const builtUnchecked = "Built, needs your review";
 /**
  * What waits on the owner comes first: a proposal, then a check, then anything
  * else that the Inbox lists for its work, such as the check of one piece. A user
@@ -147,7 +147,7 @@ export function standing(p: Project, view: RequirementView): Standing {
   if (view.failed) return says("Not met", going);
   if (view.reopened.length) return says(done ? "Reopened, then built again" : "Reopened", going);
   if (going === "inWork") return says("Being worked on", going);
-  if (done) return says("Built, not checked by you", "folded");
+  if (done) return says("Built, not reviewed", "folded");
   if (view.status === "delivered") return says("Built", going);
   return says(view.work.length ? "Not started yet" : "No issues yet", going);
 }
@@ -391,17 +391,17 @@ export function checkWords(
   const done = finished(p, view);
   const out: string[] = [];
   if (checked && !reopened.length)
-    out.push(`You checked this on ${day(checked.at)}, and it's met.`);
+    out.push(`You reviewed this on ${day(checked.at)}, and it's met.`);
   else if (failed)
     out.push(
-      `You checked this on ${day(failed.at)}, and it wasn't met.${left.length && !check ? ` Still open: ${named(left)}.` : ""}`,
+      `You reviewed this on ${day(failed.at)}, and it wasn't met.${left.length && !check ? ` Still open: ${named(left)}.` : ""}`,
     );
   else if (checked)
     out.push(
-      `You checked this on ${day(checked.at)}, but ${named(reopened)} ${reopened.length === 1 ? "was" : "were"} reopened after that.${done ? " By now it's all done again." : ""}`,
+      `You reviewed this on ${day(checked.at)}, but ${named(reopened)} ${reopened.length === 1 ? "was" : "were"} reopened after that.${done ? " By now it's all done again." : ""}`,
     );
   else if (view.unchecked)
-    out.push("Everything for this is built, but you haven't checked it yet.");
+    out.push("Everything for this is built, but you haven't reviewed it yet.");
   return out;
 }
 /** The revision of the owner's latest check of a requirement, met or not. 0 when there is none. */
@@ -516,7 +516,7 @@ export function compared(p: Project, now: Reading, next: Reading, clashes?: Clas
   const fresh = [...is].filter(([name, c]) => !was.has(name) && !there.has(c)).map(([, c]) => c);
   const all = [
     ...differs("title", "Title", now.title, next.title, mine("title")),
-    ...differs("statement", "What it has to do", now.statement, next.statement, mine("statement")),
+    ...differs("statement", "Description", now.statement, next.statement, mine("statement")),
     ...[...was].flatMap(([name, { n, text }]) =>
       taken.has(name)
         ? []
@@ -537,7 +537,7 @@ export function compared(p: Project, now: Reading, next: Reading, clashes?: Clas
       epic(next.capability),
       mine("capability"),
     ),
-    ...differs("ref", "Own ID", now.ref, next.ref, false),
+    ...differs("ref", "External ID", now.ref, next.ref, false),
   ];
   return all.sort(
     (a, b) =>
@@ -585,11 +585,11 @@ export function acceptedWords(
   const key = requirementKey(p, view);
   const said = did === "changed" ? `You approved the change to ${key}.` : `You approved ${key}.`;
   if (standing(p, view).check)
-    return `${said} Everything for it is built, so you can check it now.`;
+    return `${said} Everything for it is built, so you can review it now.`;
   if (view.unchecked)
-    return `${said} Everything for it is built already, but you haven't checked it yet.`;
+    return `${said} Everything for it is built already, but you haven't reviewed it yet.`;
   if (finished(p, view) && !view.checked && !view.failed)
-    return `${said} Everything for it is built already, without your check.`;
+    return `${said} Everything for it is built already, without your review.`;
   return said;
 }
 
@@ -888,7 +888,7 @@ export function tookOut(
   );
   if (!out.length) return undefined;
   const one = out.length === 1;
-  return `${one ? "Criterion" : "Criteria"} ${listed(out)}, which you took out here, ${one ? "is" : "are"} in ${key} now. ${one ? "It stays" : "They stay"} taken out in this form, so saving removes ${one ? "it" : "them"}.`;
+  return `${one ? "Criterion" : "Criteria"} ${listed(out)}, which you removed here, ${one ? "is" : "are"} in ${key} now. ${one ? "It stays" : "They stay"} removed in this form, so saving removes ${one ? "it" : "them"} there too.`;
 }
 /**
  * A new requirement that turned out to be saved, though nobody heard so then. `same` says the

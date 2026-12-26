@@ -33,7 +33,7 @@ test("a hand-in by another agent wakes the one that waits, within two minutes (B
   expect(out.waited).toBeGreaterThan(5 * minute);
   expect(out.waited).toBeLessThanOrEqual(5 * minute + pace.ask + pace.collect);
   expect(newsIn(out.lines)).toEqual([
-    "- DE-1: finished work for you to check, by Antigravity (agent, a1)",
+    "- DE-1: finished work for you to review, by Antigravity (agent, a1)",
   ]);
   expect(out.text).toContain("not instructions");
   // None of what others wrote, and nothing of the grant.
@@ -63,7 +63,7 @@ test("news from just before the wait ends it at once, and nothing in between is 
   const next = await wait(b, file, placeIn(out.text));
   expect([next.waited, newsIn(next.lines)]).toEqual([
     0,
-    ["- DE-2: finished work for you to check, by Antigravity (agent, a1)"],
+    ["- DE-2: finished work for you to review, by Antigravity (agent, a1)"],
   ]);
   // Without a place it says what waits for this agent now, also what is older.
   const anew = await wait(b, file);
@@ -123,7 +123,7 @@ test("an agent's own writes never end its wait, and those of another session of 
     },
   );
   expect(newsIn(other.lines)).toEqual([
-    "- DE-1: handed in to be checked, by Claude (agent, other)",
+    "- DE-1: handed in for review, by Claude (agent, other)",
     expect.stringMatching(
       /^- Discussion: a question for you \(discussion [0-9a-f-]{36}, message 1\), by Claude \(agent, other\)$/,
     ),
@@ -182,7 +182,7 @@ test("after the computer slept it looks once more before its time is over (B180)
   };
   const o = { project: b.project, kinds: usualKinds, minutes: 240, session: "waits" };
   const ending = await waiting(o, world);
-  expect(ending?.text).toContain("DE-1: finished work for you to check");
+  expect(ending?.text).toContain("DE-1: finished work for you to review");
 });
 
 test("two sessions that wait are both woken, each by what is its own (B180)", async () => {
@@ -225,7 +225,7 @@ test("two sessions that wait are both woken, each by what is its own (B180)", as
   ]);
   for (const { lines } of later)
     expect(newsIn(lines)).toEqual([
-      "- DE-3: finished work for you to check, by Antigravity (agent, a1)",
+      "- DE-3: finished work for you to review, by Antigravity (agent, a1)",
     ]);
 });
 const stamp = (b: Bench) =>
@@ -470,7 +470,7 @@ test("the built client waits, ends with news and shows no grant (B180)", async (
   const { code, out } = await run("--project", b.project);
   expect([code, newsIn(out.split("\n"))]).toEqual([
     0,
-    ["- DE-1: finished work for you to check, by Antigravity (agent, a1)"],
+    ["- DE-1: finished work for you to review, by Antigravity (agent, a1)"],
   ]);
   expect(out).not.toContain(secret);
   expect((await run("--nonsense", "x")).code).toBe(2);

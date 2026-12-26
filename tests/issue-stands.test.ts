@@ -76,7 +76,7 @@ describe("what waits for the owner", () => {
     send(b, id);
     expect(stands(b, id)).toEqual({
       ...{ tone: "you", turn: "Your turn" },
-      says: "Builder finished this, and you have to check it.",
+      says: "Builder finished this, and you have to review it.",
     });
   });
   it("names the agent that isn't there, but not for work they check themselves (PH-86)", () => {
@@ -143,7 +143,7 @@ describe("what agents have", () => {
     send(b, id);
     expect(stands(b, id)).toEqual({
       ...{ tone: "agent", turn: "With Planner", act: "checkSelf" },
-      says: "Planner checks what Builder finished, and you have nothing to do.",
+      says: "Planner reviews what Builder finished, and you have nothing to do.",
     });
   });
   it("says who sent it back, until that agent starts again", () => {
@@ -277,7 +277,7 @@ describe("what the tester found that wasn't so (B181)", () => {
     send(b, id);
     expect(stands(b, id)).toEqual({
       ...{ tone: "agent", turn: "With Checker", act: "checkSelf" },
-      says: "Checker checks what Builder finished, and you have nothing to do.",
+      says: "Checker reviews what Builder finished, and you have nothing to do.",
       more: "After that it comes to you.",
     });
   });
@@ -367,8 +367,8 @@ describe("what the tester found that wasn't so (B181)", () => {
       expect(has().mine).toBe(true);
       expect(stands(b, id)).toEqual({
         ...{ tone: "you", turn: "Your turn" },
-        says: "Builder finished this, and you have to check it.",
-        more: expect.stringMatching(/^(You said you'd check|Only you can finish)/),
+        says: "Builder finished this, and you have to review it.",
+        more: expect.stringMatching(/^(You said you'd review|Only you can finish)/),
       });
     }
   });
@@ -404,7 +404,7 @@ describe("what the tester found that wasn't so (B181)", () => {
       b.act(hold(id, "Parts are late"));
       expect(stands(b, id)).toEqual({
         ...{ tone: "idle", turn: "On hold", about: "hold", act: "unhold" },
-        says: "Builder finished this, but it's on hold, so nobody checks it until you take it off hold.",
+        says: "Builder finished this, but it's on hold, so nobody reviews it until you take it off hold.",
         more: "Why: Parts are late",
       });
     }

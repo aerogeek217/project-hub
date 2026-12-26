@@ -18,6 +18,7 @@ import {
   leadIn,
   leading,
   leadWords,
+  levelLine,
   levelMeans,
   levelRefusal,
   levelSays,
@@ -50,12 +51,12 @@ import { Checked, Connected, Leads } from "./Waiting";
 export const unsavedLevels =
   "You haven't saved what you chose. Save it, or press Cancel to leave things as they were.";
 
-/** `called` is the name of a level, small beside what it is. */
-type Choice<T> = { value: T; name: string; called?: string; means: string };
+/** `says` is what a level is, small beside its name. */
+type Choice<T> = { value: T; name: string; says?: string; means: string };
 const levels = reviewLevels.map((value) => ({
   value,
-  name: levelSays[value],
-  called: levelNames[value],
+  name: levelNames[value],
+  says: levelSays[value],
   means: levelMeans[value],
 }));
 /** Levels to choose from, each a radio button that goes by its name and is described by what it means. */
@@ -88,7 +89,7 @@ function Choices<T extends string | null>({
             />
             <span>
               <b id={at}>
-                {c.name} {c.called && <small>{c.called}</small>}
+                {c.name} {c.says && <small>{c.says}</small>}
               </b>{" "}
               <span id={`${at}-means`}>{c.means}</span>
             </span>
@@ -286,7 +287,7 @@ function LevelsDialog({
     >
       <div className="levels-head">
         <h2 id={`${id}-title`}>
-          How much you check in <bdi>{project.title}</bdi>
+          Review level for <bdi>{project.title}</bdi>
         </h2>
         <button type="button" className="soft" aria-label="Close" onClick={leave}>
           <X size={18} />
@@ -347,7 +348,7 @@ function LevelsDialog({
                     </option>
                     {(area.gone ? (had ? [had] : []) : reviewLevels).map((level) => (
                       <option key={level} value={level}>
-                        {levelSays[level]} ({levelNames[level]})
+                        {levelLine(level)}
                       </option>
                     ))}
                   </select>
@@ -429,7 +430,7 @@ export function LevelSettings({
   );
   return (
     <div className="reading levels-body levels-settings">
-      <h3>How much you check</h3>
+      <h3>Review level</h3>
       <Choices
         title="For every project that doesn't have its own setting"
         choices={levels}
@@ -451,7 +452,7 @@ export function LevelSettings({
       <h4>Projects with their own setting</h4>
       <p>
         {own.length ? "You can change these" : "None yet. You can choose it"} in the project's
-        Details, with the button that says how much you check.
+        Details, with the button that shows the review level.
       </p>
       {own.length > 0 && (
         <ul>

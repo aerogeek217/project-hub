@@ -711,7 +711,7 @@ test("a superseded, closed or returned check is not answered, and says why (B60)
     [
       "Closed by an agent",
       (id) => d.act({ type: "close", id, note: "Read the change" }, coordinator),
-      "Closed by Coordinator, not checked by you, so your answer wasn't saved.",
+      "Closed by Coordinator, not reviewed by you, so your answer wasn't saved.",
     ],
     [
       "Sent back",
@@ -731,7 +731,7 @@ test("a superseded, closed or returned check is not answered, and says why (B60)
     [
       "Failed elsewhere",
       (id, request) => d.act({ type: "return", id, request, note: "Again" }),
-      "SY-6 was already checked, so your answer wasn't saved.",
+      "SY-6 was already reviewed, so your answer wasn't saved.",
     ],
   ];
   for (const [title, end, text] of ends) {
@@ -756,7 +756,7 @@ test("a superseded, closed or returned check is not answered, and says why (B60)
   const open = openOn(d.p, again?.on ?? "")[0]?.id;
   expect(again && answerWords(again, d.p).open).toEqual({
     request: open,
-    label: "Open the new check",
+    label: "Open the new review",
   });
   // What the window already knows is not sent at all.
   const id = d.issue("Known to be closed");
@@ -786,7 +786,7 @@ test("a request that left the list while the owner was on it says what became of
   const first = review();
   d.act({ type: "hold", id, reason: "After the show" });
   expect(said(first).text).toBe(
-    "SY-1 is on hold. This check comes back once you take it off hold.",
+    "SY-1 is on hold. This review comes back once you take it off hold.",
   );
   d.act({ type: "unhold", id });
   const ask = d.act(
@@ -800,7 +800,7 @@ test("a request that left the list while the owner was on it says what became of
     builder,
   );
   expect(said(first).text).toBe(
-    "SY-1 waits for your answer to a question first. This check comes back after that.",
+    "SY-1 waits for your answer to a question first. This review comes back after that.",
   );
   d.act({ type: "answer", id, request: ask, outcome: "dismissed" });
   expect(said(ask)).toEqual({ text: "This question isn't open any more." });
@@ -817,15 +817,15 @@ test("a request that left the list while the owner was on it says what became of
   const third = review();
   d.act({ type: "release", id }, builder);
   d.act({ type: "return", id, request: third, note: "Too small" });
-  expect(said(third)).toEqual({ text: "SY-1 was already checked." });
+  expect(said(third)).toEqual({ text: "SY-1 was already reviewed." });
   const fourth = d.deliver(id);
   d.act({ type: "close", id, note: "Read the change" }, coordinator);
   // An agent's close is never told as a check, by either of the two ways to close it (B60).
-  expect(said(fourth)).toEqual({ text: "Closed by Coordinator, not checked by you." });
+  expect(said(fourth)).toEqual({ text: "Closed by Coordinator, not reviewed by you." });
   d.act({ type: "edit", id, fields: { kind: "Issue", title: "Label the row", worker } });
   const fifth = d.deliver(id);
   d.act({ type: "close", id, request: fifth, note: "Read the change" }, coordinator);
-  expect(said(fifth)).toEqual({ text: "Closed by Coordinator, not checked by you." });
+  expect(said(fifth)).toEqual({ text: "Closed by Coordinator, not reviewed by you." });
   // The owner's own close is one.
   d.act({ type: "edit", id, fields: { kind: "Issue", title: "Label the row", worker } });
   const sixth = d.deliver(id);
@@ -850,7 +850,7 @@ test("an agent's review that ended says how, also when a check of yours follows 
   const own = d.deliver(small);
   d.act({ type: "close", id: small, request: own, note: "Read the change" }, coordinator);
   expect(d.request(own).resolution?.outcome).toBe("approved");
-  expect(said(own)).toEqual({ text: "Closed by Coordinator, not checked by you." });
+  expect(said(own)).toEqual({ text: "Closed by Coordinator, not reviewed by you." });
 });
 
 test("a note for a check that ended is carried into the new one (B60)", () => {

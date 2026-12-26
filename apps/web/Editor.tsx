@@ -525,7 +525,7 @@ export function Editor({
               ))}
             </dl>
             <button type="button" className="soft" disabled={busy} onClick={takeTheirs}>
-              Take what's there now
+              Use latest version
             </button>
           </div>
         )}
@@ -547,7 +547,7 @@ export function Editor({
             {busy && !choosing
               ? "Saving…"
               : clash
-                ? "Save mine"
+                ? "Keep my version"
                 : p
                   ? "Save changes"
                   : "Create project"}

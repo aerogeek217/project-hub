@@ -133,7 +133,7 @@ export function SuggestionOpen({
         <p className="rule-warns">
           {yesWaitsSaid}{" "}
           <button type="button" className="text-link" onClick={firstClick(confirm)}>
-            See what to confirm
+            Show changes
           </button>
         </p>
       )}
@@ -186,7 +186,7 @@ export function SuggestionOpen({
               : waits
                 ? {
                     text: "Confirm your rules first.",
-                    label: "See what to confirm",
+                    label: "Show changes",
                     show: confirm,
                   }
                 : undefined

@@ -764,7 +764,7 @@ test("a report that looks like other work can be merged into it, and its require
 
   // Whoever checks that work reads what was reported, too.
   await meanwhile(page, () => d.deliver(power, 1));
-  await openRow(page, /^Check/);
+  await openRow(page, /^Review/);
   await expect(pane(page)).toContainText(
     "This also covers SY-3, “Power supply hum”, which Builder reported.",
   );
@@ -1399,7 +1399,7 @@ for (const width of [1280, 360])
     await button(pane(page), /Quiet the supply/).click();
     await expect(bar(page)).toContainText("You merged SY-2 into SY-1.");
     await meanwhile(page, () => d.deliver(power, 1));
-    await openRow(page, /^Check/);
+    await openRow(page, /^Review/);
     const told = [
       /This also covers SY-2, “It buzzes\.”, which you reported\..*Only when the lamp is on/s,
       /This also covers SY-3, “Hum at 50 Hz”, which Builder reported\..*I measured it/s,
@@ -1453,7 +1453,7 @@ test("many reports merged into one piece fold, but never the owner's own (B64)",
   d.deliver(power, -20);
   d.deliver(coil, -10);
   await open(page, d);
-  await openRow(page, /^Check/);
+  await openRow(page, /^Review/);
   // The two pieces are folded, and what went into one of them isn't.
   await expect(pane(page).locator("details.whole-piece")).toHaveCount(2);
   await expect(also(page).first()).toContainText("SY-2 also covers SY-7, “It buzzes”, which you");
@@ -1477,7 +1477,7 @@ test("a report becomes a requirement in the form the owner knows (B64)", async (
   const form = view(page).locator("form.req-edit");
   await expect(form).toContainText("SY-1 becomes this requirement when you save it.");
   await expect(form.getByRole("textbox", { name: "Title" })).toHaveValue("Play without a hum");
-  await expect(form.getByRole("textbox", { name: "What it has to do" })).toHaveValue(
+  await expect(form.getByRole("textbox", { name: "Description" })).toHaveValue(
     "Quiet in any room.",
   );
   await expect(form.getByRole("textbox", { name: "Criterion 2" })).toHaveValue("With the lamp on");
@@ -1517,18 +1517,18 @@ test("a report that changes while its form is open is read before it is a requir
   await expect(moved).toContainText("Leave out the lamp.");
   await expect(button(form, "Save")).toHaveCount(0);
   await shot(page, "form-changed");
-  await button(moved, "Continue with what I typed").click();
+  await button(moved, "Keep my version").click();
   await expect(moved).toHaveCount(0);
   await expect(field("Title")).toBeFocused();
   await expect(field("Title")).toHaveValue("Play in silence");
-  await expect(field("What it has to do")).toHaveValue("Quiet in any room.");
+  await expect(field("Description")).toHaveValue("Quiet in any room.");
 
   // Changed just before the press, which the page hasn't seen: nothing is saved.
   d.retell(quiet, "Quiet in any room, the kitchen too.", 2, "Scout");
   await button(form, "Save").click();
   await expect(moved).toContainText("the kitchen too");
   expect(d.item(quiet).suggestion).toBe("open");
-  await button(moved, "Continue with what I typed").click();
+  await button(moved, "Keep my version").click();
   await button(form, "Save").click();
   await expect(form).toHaveCount(0);
   await expect(view(page)).toContainText("Play in silence");
@@ -1547,9 +1547,9 @@ test("with nothing typed the form continues with the new text, once the owner sa
   await expect(form.getByRole("alert")).toHaveText(
     "SY-1 changed while you had this open. It reads like this now.",
   );
-  const does = form.getByRole("textbox", { name: "What it has to do" });
+  const does = form.getByRole("textbox", { name: "Description" });
   await expect(does).toHaveValue("Quiet in any room.");
-  await button(form, "Continue with the new text").click();
+  await button(form, "Use latest version").click();
   await expect(does).toHaveValue("Quiet in the kitchen.");
   await expect(button(form, "Save")).toBeVisible();
 });
@@ -1711,7 +1711,7 @@ test("a check says what was merged into a bug that its Pass closes (B64)", async
   d.decide(buzz, { outcome: "merge", into: bug.id }, -50, "");
   d.deliver(power, -20);
   await open(page, d);
-  await openRow(page, /^Check/);
+  await openRow(page, /^Review/);
   await expect(pane(page)).toContainText("Close SY-2 too: Too loud");
   await expect(also(page)).toHaveText([
     /SY-2 also covers SY-3, “It buzzes\.”, which you reported\..*Only when the lamp is on/s,

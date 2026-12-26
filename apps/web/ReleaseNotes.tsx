@@ -96,7 +96,7 @@ export function ReleaseNotes({ project }: { project: Project }) {
     >
       <h2 id={`${id}-title`}>Release notes</h2>
       <label>
-        What you've checked since
+        Reviewed since
         <input
           type="date"
           // Hub never writes in it while the owner does: half a date would be gone.
@@ -140,7 +140,7 @@ export function ReleaseNotes({ project }: { project: Project }) {
             set({ since: notes.lastChecked });
           }}
         >
-          Start from that day
+          Use this date
         </button>
       )}
       {(notes.count > 0 || mine) && (

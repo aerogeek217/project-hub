@@ -4,8 +4,8 @@ import type { Project } from "../../packages/contracts";
 import { packageMost } from "../../packages/contracts/levels";
 import { type ReviewLevel, reviewLevels } from "../../packages/contracts/work";
 import { zoneName } from "../../packages/core/dates";
-import { leadChoices, leadWords, levelSays, noLeads } from "../../packages/core/levelPage";
-import { heard } from "../../packages/core/levels";
+import { leadChoices, leadWords, levelLine, noLeads } from "../../packages/core/levelPage";
+import { heard, levelNames } from "../../packages/core/levels";
 import { span } from "../../packages/core/sessionBoard";
 import {
   beforeStart,
@@ -92,7 +92,7 @@ export function StartSession({
     >
       <div className="session-start-head">
         <h2 id={`${id}-title`}>
-          Start a work session in <bdi>{project.title}</bdi>
+          Start work session in <bdi>{project.title}</bdi>
         </h2>
         <button
           type="button"
@@ -104,7 +104,7 @@ export function StartSession({
         </button>
       </div>
       <WriteForm
-        label="Start a work session"
+        label="Start work session"
         button="Start now"
         draft={draft}
         chosen={[...picked, lead, level, length.minutes, length.at].join()}
@@ -169,7 +169,7 @@ export function StartSession({
             </div>
             {some && (
               <div>
-                <label htmlFor={`${id}-level`}>How much you check</label>
+                <label htmlFor={`${id}-level`}>Review level</label>
                 <select
                   id={`${id}-level`}
                   value={level}
@@ -180,8 +180,8 @@ export function StartSession({
                   {[...reviewLevels].reverse().map((one) => (
                     <option key={one} value={one}>
                       {one === "delegated" && lead
-                        ? `${lead} checks finished work`
-                        : levelSays[one]}
+                        ? `${levelNames[one]}: ${lead} reviews finished work`
+                        : levelLine(one)}
                     </option>
                   ))}
                 </select>
@@ -189,7 +189,7 @@ export function StartSession({
               </div>
             )}
             <fieldset className="session-length">
-              <legend className="sr-only">How long it lasts</legend>
+              <legend className="sr-only">Duration</legend>
               {length.fields("For a length of time", true)}
             </fieldset>
           </div>
@@ -211,7 +211,7 @@ export function StartSession({
             {!some && (
               <p>
                 Going to be away? Pick an epic or a few issues, and one agent can finish them for
-                you. How much you check in the rest of the project stays as it is.
+                you. The review level of the rest of the project stays as it is.
               </p>
             )}
           </div>

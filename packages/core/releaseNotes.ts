@@ -181,25 +181,25 @@ const counted = (n: number) => `${n} ${n === 1 ? "requirement" : "requirements"}
 /** What the page says of the range, above the text or in its place. */
 export function rangeWords(notes: ReleaseNotes, since: string, day: Day, mine?: Typed): string {
   const { count, technical, checked, lastChecked } = notes;
-  const from = `you've checked since ${day(since)}`;
+  const from = `you've reviewed since ${day(since)}`;
   const blank = !mine?.text.trim();
   const old = mine && mine.from !== notes.text;
   const one = technical === 1;
-  const last = lastChecked && `The last check that still counts was on ${day(lastChecked)}.`;
+  const last = lastChecked && `The last review that still counts was on ${day(lastChecked)}.`;
   const says = count
     ? old || (mine && blank)
       ? [`A new draft would have ${counted(count)} ${from}.`]
       : [`This draft was made from ${counted(count)} ${from}.`]
     : technical
       ? [
-          `The only ${one ? "requirement" : "requirements"} you've checked and found met since ${day(since)} ${one ? "is" : "are"} technical.`,
+          `The only ${one ? "requirement" : "requirements"} you've reviewed and found met since ${day(since)} ${one ? "is" : "are"} technical.`,
           `Tick the box above for a draft of ${one ? "it" : "them"}.`,
         ]
       : checked
         ? [`Nothing ${from} counts as met now.`, last]
         : [
-            `You haven't checked any requirements since ${day(since)}.`,
-            last ?? "You'll see a requirement here once you've checked that it's met.",
+            `You haven't reviewed any requirements since ${day(since)}.`,
+            last ?? "You'll see a requirement here once you've reviewed it and found it met.",
           ];
   return [...says, old && !blank && "Your text is still from an earlier draft."]
     .filter(Boolean)
@@ -209,7 +209,7 @@ export function rangeWords(notes: ReleaseNotes, since: string, day: Day, mine?: 
 export function replaceWords(notes: ReleaseNotes, mine?: Typed): string | undefined {
   if (!mine || !notes.count) return undefined;
   if (!mine.text.trim()) return "Fill in the draft";
-  return mine.from === notes.text ? undefined : "Replace my text with a new draft";
+  return mine.from === notes.text ? undefined : "Replace draft";
 }
 
 /** Named at most, before a number says how many more. */
@@ -230,7 +230,7 @@ export function besideWords(notes: ReleaseNotes, since: string, day: Day, mine?:
   const open = named(unchecked);
   const had = mine?.text.trim() && mine.from !== notes.text;
   const still = (them: string) => (had ? ` Your text may still have ${them}.` : "");
-  const again = `also checked before ${day(since)}, so your last notes may have`;
+  const again = `also reviewed before ${day(since)}, so your last notes may have`;
   return [
     ...line(
       leftOut.map(({ name }) => name),
@@ -243,8 +243,8 @@ export function besideWords(notes: ReleaseNotes, since: string, day: Day, mine?:
     ),
     ...line(
       unchecked,
-      `Everything for ${open} is built, but you haven't checked it as it is now, so ${mine ? "a new draft would leave it out" : "it's left out"}.`,
-      `Everything for ${open} is built, but you haven't checked them as they are now, so ${mine ? "a new draft would leave them out" : "they're left out"}.`,
+      `Everything for ${open} is built, but you haven't reviewed it as it is now, so ${mine ? "a new draft would leave it out" : "it's left out"}.`,
+      `Everything for ${open} is built, but you haven't reviewed them as they are now, so ${mine ? "a new draft would leave them out" : "they're left out"}.`,
     ),
     ...line(before, `${named(before)} was ${again} it.`, `${named(before)} were ${again} them.`),
     ...(firstWritten && notes.count

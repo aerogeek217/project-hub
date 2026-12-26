@@ -523,7 +523,7 @@ function Sheet({
               )}
               {offers && (
                 <button type="button" className="soft" data-answer onClick={toAnswer}>
-                  Check it myself
+                  Review it myself
                 </button>
               )}
               {pane === "discuss" && answer && (
@@ -610,7 +610,7 @@ function Sheet({
         >
           <div className="ip-body">
             <div className="ip-more">
-              <h3>About this check</h3>
+              <h3>About this review</h3>
               <div ref={setMore} />
             </div>
             {drew.current && (

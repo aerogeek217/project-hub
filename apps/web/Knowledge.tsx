@@ -238,7 +238,7 @@ export function Knowledge({
               ))}
             </dl>
             <button type="button" className="soft" onClick={takeTheirs}>
-              Take what's there now
+              Use latest version
             </button>
           </div>
         )}
@@ -247,7 +247,7 @@ export function Knowledge({
             Cancel
           </button>
           <button type="submit" className="primary">
-            {clash ? "Save mine" : "Save"}
+            {clash ? "Keep my version" : "Save"}
           </button>
         </footer>
         {/* Below what they type in, so that nothing of it moves. */}
@@ -321,7 +321,7 @@ export function Knowledge({
                   data-nav={`note-requirement:${doc.id}`}
                   onClick={() => requirement(doc.id)}
                 >
-                  Make a requirement from this note
+                  Create requirement
                 </button>
                 {madeFrom(project, doc.id).map((view) => (
                   <button
@@ -350,7 +350,7 @@ export function Knowledge({
                 </p>
               ))}
             <details>
-              <summary>Earlier versions</summary>
+              <summary>Version history</summary>
               {history.map(
                 ({ work: w, revision, at }) =>
                   w?.type === "document" &&

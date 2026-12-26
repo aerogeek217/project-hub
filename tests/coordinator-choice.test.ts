@@ -112,7 +112,7 @@ test("what another window named meanwhile is said, and never overwritten unseen"
   expect(levelsIn(d.p).coordinator).toBe("Scout");
   const is = chosenIn(d.p);
   expect(movedWords(d.p, none, is)).toBe(
-    `How much you check here changed while you had this open. ${apart("Scout")} is the coordinator now.`,
+    `These settings changed while you had this open. ${apart("Scout")} is the coordinator now.`,
   );
   expect(movedWords(d.p, is, none)).toContain(
     "The coordinator is the same as in your other projects now.",

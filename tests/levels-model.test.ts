@@ -1574,9 +1574,9 @@ test("the writes above came to what they are here to try, and not only to refusa
   for (const [i, times] of [8, 6, 5].entries())
     expect(bugs[i], `bugs ${strict[i]}`).toBeGreaterThanOrEqual(times);
   const words = {
-    "This would put one where the owner checks less.": 20,
-    "Only the owner sets how much they check.": 50,
-    "The owner checks everything here themselves": 100,
+    "This would put one where the owner reviews less.": 20,
+    "Only the owner sets the review level.": 50,
+    "The owner reviews everything here themselves": 100,
     "Only the owner takes in or puts away work here.": 15,
     "Use triage for this": 10,
     "This was put away from triage, so it only goes back there.": 5,
@@ -1587,7 +1587,7 @@ test("the writes above came to what they are here to try, and not only to refusa
     "Only the owner adds work here.": 30,
     "Say in note what you checked": 3,
     "Close this with close and a note": 2,
-    "The owner wants to check this item themselves.": 40,
+    "The owner wants to review this item themselves.": 40,
     "This may be the last piece of PS-R1": 40,
     "Work can't be closed by the agent that did it.": 60,
     "Only the owner answers a spot check.": 30,

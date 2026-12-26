@@ -16,9 +16,9 @@ export const messages = {
     "Nothing was saved, because another issue that's being worked on changes the same files. Finish that one first.",
   unscoped:
     "Nothing was saved. This project wants to know first which files the issue changes. Edit the issue and fill them in under More.",
-  mismatch: "Nothing was saved, because there's a newer version to check.",
+  mismatch: "Nothing was saved, because there's a newer version to review.",
   started:
-    "Nothing was saved, because the work on this has started already. To check a newer version, make a new issue.",
+    "Nothing was saved, because the work on this has started already. To review a newer version, make a new issue.",
   open: "Nothing was saved, because this project already has a work session. Finish that one first.",
   over: "Nothing was saved, because the time for this is over.",
   sessionPaused:

@@ -111,8 +111,8 @@ function wordsOf(why: Why, you: boolean, many: boolean): string {
       return `a wake-up by ${by} after this: ${quoted(why.for.trim().replace(/\.$/, ""), holdMost)}`;
     }
     case "check":
-      if (why.owner) return you ? "your check" : "the owner's check";
-      return `a check by ${why.by ?? "a coordinator"}`;
+      if (why.owner) return you ? "your review" : "the owner's review";
+      return `a review by ${why.by ?? "a coordinator"}`;
     case "work":
     case "files": {
       const [first = "", ...more] = why.keys;

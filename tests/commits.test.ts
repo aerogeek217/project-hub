@@ -192,7 +192,7 @@ describe("the commit a hand-in names", () => {
     expect(names("1a2b3c4-dirty", "It works")).toBe("open");
     expect(names(a, "All of it is there, without any uncommitted files.")).toBe(a);
     expect(unclearWords("open")).toBe(
-      "The hand-in speaks of something that isn't committed, so Hub can't tell which commit has all of the work. Tell the agent to commit it and hand in again with that commit in “candidate”.",
+      "The hand-in speaks of something that isn't committed, so Hub can't tell which commit has all of the work. Tell the agent to commit it and hand it in again.",
     );
     // Once it's done nobody hands it in again.
     expect(unclearWords("open", false)).not.toContain("Tell");
@@ -861,7 +861,7 @@ describe("a commit from before the work", () => {
     expect(shortWords(early)).toBe("Was there before the work began");
     expect(rowKind(early)).toBe("unsure");
     expect(commitWords(row(of(6), { waits: true }))).toBe(
-      "The commit in the hand-in was there before the work began. Tell the agent to commit it and hand in again with that commit in “candidate”.",
+      "The commit in the hand-in was there before the work began. Tell the agent to commit it and hand it in again.",
     );
     expect(groupWords([early], "early")).toBe(
       "The commits in these hand-ins were there before the work began, so Hub can't tell which ones have the work.",

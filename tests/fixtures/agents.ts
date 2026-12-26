@@ -76,7 +76,7 @@ export const lineOf = (page: Page, name: string) =>
 /** What agents closed this week and the owner hasn't checked, opened to read it. */
 export async function unchecked(page: Page) {
   await overview(page);
-  const line = lineOf(page, "Closed without your check");
+  const line = lineOf(page, "Closed without your review");
   if (!(await line.evaluate((d) => (d as HTMLDetailsElement).open)))
     await line.locator("summary").click();
   return line;

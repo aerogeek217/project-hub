@@ -250,8 +250,8 @@ function Page({
               onClick={() => openRow(suggestionRow(suggestions[0]?.id ?? ""), true)}
             >
               {suggestions.length === 1
-                ? "1 suggestion waits for you"
-                : `${suggestions.length} suggestions wait for you`}
+                ? "Show 1 suggestion"
+                : `Show ${suggestions.length} suggestions`}
             </button>
           </p>
         )}
@@ -285,7 +285,7 @@ function Page({
                   </>,
                 );
               })}
-              {projects.length > 0 && plain(addRow, "Add rules for a project…")}
+              {projects.length > 0 && plain(addRow, "Add project rules…")}
             </ul>
             <h2 id="rules-documents">Documents</h2>
             <ul aria-labelledby="rules-documents">

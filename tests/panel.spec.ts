@@ -259,7 +259,7 @@ test("status, priority, who has it and its epic change in place (B127)", async (
   // A date is typed in parts, so it is saved on the way out of it.
   await field(page, "Due").fill("2027-03-04");
   await field(page, "Due").press("Enter");
-  const mark = issue(page).getByRole("checkbox", { name: "I check this myself" });
+  const mark = issue(page).getByRole("checkbox", { name: "Require my review" });
   await fold(page, "Who's working on this");
   await mark.click();
   await expect(mark).toBeChecked();
@@ -302,7 +302,7 @@ test("what waits for the owner says so in the panel and leads to its row (B127)"
   await expect(issue(page)).toContainText("What should the encoder control first?");
   await expect(issue(page)).not.toContainText(/waiting for you/i);
   await find(page, "mp-2");
-  await expect(strip(page)).toContainText("Builder finished this, and you have to check it.");
+  await expect(strip(page)).toContainText("Builder finished this, and you have to review it.");
   await expect(button(strip(page), "Approve and close")).toBeVisible();
   await expect(issue(page)).not.toContainText(/waiting for you/i);
   // It is answered right there, and says at once that nobody waits for them any more.
@@ -372,7 +372,7 @@ test("what is typed in the panel stays when it closes and when an agent writes (
   await expect(heading(page)).toHaveText("Filter sweep, slower");
   // The other change is still there.
   await fold(page, "Who's working on this");
-  await expect(issue(page).getByRole("checkbox", { name: "I check this myself" })).toBeChecked();
+  await expect(issue(page).getByRole("checkbox", { name: "Require my review" })).toBeChecked();
 
   // A new task waits in the same way, until Cancel drops it.
   await newTask(page);
@@ -598,7 +598,7 @@ test("a new task asks little, and the rest is folded and says what is set in it 
     /^Type/,
     /^Description/,
     /^Priority/,
-    "I check this myself",
+    "Require my review",
   ]);
   const title = field(page, "Title");
   expect((await box(title)).width).toBeGreaterThan(400);
@@ -642,11 +642,11 @@ test("a new task asks little, and the rest is folded and says what is set in it 
     .getByRole("checkbox", { name: "Map the rotary encoder" })
     .check();
   await field(page, "Files it changes").fill("src/knob\nsrc/jump");
-  await pick(page, "Checked by (person or agent)").selectOption("Agent");
-  await field(page, "Checked by (name)").fill("Checker");
+  await pick(page, "Reviewer (person or agent)").selectOption("Agent");
+  await field(page, "Reviewer (name)").fill("Checker");
   await field(page, "Given to (name)").fill("Sam");
   const line =
-    "More (due date, waits for 1 issue, changes 2 files, given to somebody, somebody checks it)";
+    "More (due date, waits for 1 issue, changes 2 files, given to somebody, somebody reviews it)";
   await expect(more.locator("summary")).toHaveText(line);
   // A fold that was closed again keeps it, and so does closing the panel.
   await more.locator("summary").click();
@@ -674,8 +674,8 @@ test("a new task asks little, and the rest is folded and says what is set in it 
   await expect(
     issue(page).getByRole("textbox", { name: "Files it changes", exact: true }),
   ).toHaveValue("src/knob\nsrc/jump");
-  await expect(pick(page, "Checked by (person or agent)")).toHaveValue("Agent");
-  await expect(field(page, "Checked by (name)")).toHaveValue("Checker");
+  await expect(pick(page, "Reviewer (person or agent)")).toHaveValue("Agent");
+  await expect(field(page, "Reviewer (name)")).toHaveValue("Checker");
   await expect(field(page, "Given to (name)")).toHaveValue("Sam");
   // Its epic isn't in this form, so a choice taken back there leaves it alone.
   await pick(page, "Part of").selectOption({ label: "Label the function row" });

@@ -469,7 +469,7 @@ const lookedAt = perProject((p): ReadonlyMap<string, RequirementView[]> => {
   }
   return out;
 });
-/** How such a close reads instead of "not checked by you". Undefined for any other. */
+/** How such a close reads instead of "not reviewed by you". Undefined for any other. */
 export function sinceWords(p: Project, close: { agent?: string; spot?: string; doneBy?: string }) {
   const needs = close.spot && lookedAt(p).get(close.spot);
   if (!needs) return undefined;
@@ -478,7 +478,7 @@ export function sinceWords(p: Project, close: { agent?: string; spot?: string; d
       ? `all ${needs.length} requirements it was made for`
       : listed(needs.map((view) => needName(p, view)));
   const by = `Closed by ${close.agent ?? "an agent"}${doneByWords(close.doneBy, close.agent)}`;
-  return `${by}. You checked ${names} since.`;
+  return `${by}. You reviewed ${names} since.`;
 }
 
 export type SpotCheckRow = {
@@ -567,7 +567,7 @@ export function settledWords(r: Request, p?: Project): string {
     case "changes":
       return `sent back by ${by}`;
     case "ended":
-      if (s.why === "superseded") return "replaced by a newer check";
+      if (s.why === "superseded") return "replaced by a newer review";
       if (s.why === "closed") return `${by} closed it`;
       if (isSpot(r)) return `${by} reopened it`;
       return s.why === "returned" ? "the work was sent back" : "it was taken back";
@@ -605,13 +605,13 @@ export function wentWords(
   if (!s && isSpot(r)) {
     const left =
       now >= spotUntil(r) ? `left this list after ${spotDays} days` : "isn't in this list any more";
-    return { text: `${key} ${left}. You can still check it on its own page.` };
+    return { text: `${key} ${left}. You can still review it on its own page.` };
   }
   if (!s)
     return {
       text: item?.heldFor
-        ? `${key} waits for your answer to a question first. This check comes back after that.`
-        : `${key} is on hold. This check comes back once you take it off hold.`,
+        ? `${key} waits for your answer to a question first. This review comes back after that.`
+        : `${key} is on hold. This review comes back once you take it off hold.`,
     };
   if (isPlan(r)) {
     const next = nextPlan(p, r);
@@ -646,11 +646,11 @@ export function wentWords(
     return {
       text: isSpot(newer)
         ? `${closerOf(newer)} closed ${key} again${doneByWords(newer.doneBy, closerOf(newer))}.`
-        : `${sentBy(p, newer) ?? "The agent"} finished ${key} again${moved ? ", and this time a coordinator checks it" : ""}.`,
+        : `${sentBy(p, newer) ?? "The agent"} finished ${key} again${moved ? ", and this time a coordinator reviews it" : ""}.`,
       ...to,
     };
   }
-  if (s.outcome !== "ended") return { text: `${key} was already checked.` };
+  if (s.outcome !== "ended") return { text: `${key} was already reviewed.` };
   const soon = first ? " first" : "";
   const text = {
     superseded: `${by} finished ${key} again.`,

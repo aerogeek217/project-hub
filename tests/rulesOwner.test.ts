@@ -467,13 +467,13 @@ test("the page names every text that starts to count, with who wrote it last and
       ["Rules for every project", "… written by you on what Builder suggested.", "Builder"],
       ["Rules for Dinghy", "… written by you.", undefined],
       ["Tides", "… suggested by Builder and approved by you.", "Builder"],
-      ["Your message for a checker", "It would be “Tides”.", undefined],
+      ["Your message for a reviewer", "It would be “Tides”.", undefined],
       [
         ...["Rules for Radio", "You had this on this computer, and it isn't in Hub any more."],
         undefined,
       ],
       ["A document", "You had this on this computer, and it isn't in Hub any more.", undefined],
-      ["Your message for a worker", "It would be Hub's own text.", undefined],
+      ["Your message for a worker", "It would be Hub's default text.", undefined],
     ]);
     for (const { says, digest } of rows.slice(0, 3)) {
       expect(says).toMatch(/^Version \d from \S+ \d+/);
@@ -523,7 +523,7 @@ test("a project that is out of Hub isn't named, and what was approved of it stay
     expect(words.says).toContain(
       "agents don't get the rules for “Dinghy”, and they ask before every",
     );
-    expect(words.button).toBe("Go on without them");
+    expect(words.button).toBe("Continue without them");
   } finally {
     again.store.close();
     rmSync(dir, { recursive: true, force: true });

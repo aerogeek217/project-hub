@@ -10,6 +10,7 @@ import {
   anyStandard,
   closesItself,
   heard,
+  levelNames,
   levelOf,
   levelsIn,
   levelWords,
@@ -46,26 +47,28 @@ import { openPackage } from "./workSession";
  * (B63, ADR 0044). The rules themselves are in levels.ts.
  */
 
-/** What each level is, in the words the owner reads first. Its name stands small beside them. */
+/** What each level is, in a sentence. It stands small beside the level's name, which leads. */
 export const levelSays: Record<ReviewLevel, string> = {
-  "hands-on": "You check everything",
-  checkpoints: "You check finished work",
-  delegated: "Your coordinator checks finished work",
+  "hands-on": "You review everything",
+  checkpoints: "You review finished work",
+  delegated: "Your coordinator reviews finished work",
 };
 /** The same inside a sentence. */
 const saysIn = (level: ReviewLevel) =>
   `${levelSays[level].charAt(0).toLowerCase()}${levelSays[level].slice(1)}`;
+/** A level by name with what it is, in one line: "Hands-on: you review everything". */
+export const levelLine = (level: ReviewLevel) => `${levelNames[level]}: ${saysIn(level)}`;
 /** What each level means for the owner, after that. */
 export const levelMeans: Record<ReviewLevel, string> = {
   "hands-on":
-    "Before an agent starts on one of your issues, it sends you a plan and waits for your go-ahead. None of your issues is finished until you've checked it, and you decide on everything agents report or suggest. Another agent can have a look first, but it can't answer for you.",
+    "Before an agent starts on one of your issues, it sends you a plan and waits for your go-ahead. None of your issues is finished until you've reviewed it, and you decide on everything agents report or suggest. Another agent can have a look first, but it can't answer for you.",
   checkpoints:
-    "If you choose a coordinator, finished work goes to it before you. Hub asks it to have another agent check the work. It decides what's small and closes that itself, and you can see which. New features, changes you'd notice and anything it isn't sure about should still come to you. If you don't choose one, work comes to you, unless the issue names an agent to check it, or another agent closes something small first. A coordinator also finds the place for bugs you report, and may say no to what agents report or suggest. Nothing they suggest is built until you say so.",
+    "If you choose a coordinator, finished work goes to it before you. Hub asks it to have another agent review the work. It decides what's small and closes that itself, and you can see which. New features, changes you'd notice and anything it isn't sure about should still come to you. If you don't choose one, work comes to you, unless the issue names an agent to review it, or another agent closes something small first. A coordinator also finds the place for bugs you report, and may say no to what agents report or suggest. Nothing they suggest is built until you say so.",
   delegated:
     "Your coordinator closes the work or sends it back. You can look at everything afterwards, and Hub picks about one in five of the closed issues for you to look at. Your coordinator also decides on bugs. Ideas worth building, new requirements and your own ideas still come to you.",
 };
 export const alwaysYours =
-  "Whatever you choose, only you can decide on these: agents' questions, work they report a problem with, the last issue of a User requirement, changes to your requirements, anything that needs your permission, and what you marked “I check this myself”.";
+  "Whatever you choose, only you can decide on these: agents' questions, work they report a problem with, the last issue of a User requirement, changes to your requirements, anything that needs your permission, and what you marked “Require my review”.";
 /**
  * Said where the owner leaves work to a coordinator and none could come. `coordinator` is
  * whether an agent with full access is connected, and undefined while that isn't known.
@@ -76,7 +79,7 @@ export const connectedLine = (levels: readonly ReviewLevel[], coordinator: boole
     : undefined;
 /** What following the other projects comes to, as the default is now. */
 export const sameMeans = (standard: ReviewSetting | undefined) =>
-  `At the moment, ${saysIn(standard?.level ?? "checkpoints")}.`;
+  `Currently ${levelLine(standard?.level ?? "checkpoints")}.`;
 
 /** Where the owner names nobody in Settings, as the first of the names to choose from (B138). */
 export const anyLead = "Any agent with full access";
@@ -202,8 +205,8 @@ export function lostWords(p: Project, was: Chosen, next: Chosen) {
 }
 
 /**
- * The button in a project's Details: "You check finished work, except in 2 epics". Or in the work
- * session, for as long as one runs that has another choice for its own work (B138).
+ * The button in a project's Details: "Checkpoints, except in 2 epics". Or in the work session, for
+ * as long as one runs that has another choice for its own work (B138).
  */
 export function checksLabel(p: Project, standard: ReviewSetting | undefined, now: number) {
   const chosen = chosenIn(p);
@@ -214,12 +217,12 @@ export function checksLabel(p: Project, standard: ReviewSetting | undefined, now
     n && `in ${n === 1 ? "1 epic" : `${n} epics`}`,
     own && own !== level && "in the work session",
   ].filter((one) => !!one);
-  return `${levelSays[level]}${except.length ? `, except ${except.join(" and ")}` : ""}`;
+  return `${levelNames[level]}${except.length ? `, except ${except.join(" and ")}` : ""}`;
 }
 /** The line under an epic in the list, when it has a level of its own. */
 export function areaLine(p: Project, area: string) {
   const own = levelsIn(p).areas.get(area);
-  return own && levelSays[own.level];
+  return own && levelLine(own.level);
 }
 /** Areas named in one line of Settings before they are counted. */
 const areasShown = 3;
@@ -232,9 +235,9 @@ export function ownSettings(projects: readonly Project[]) {
       if (!at.length) return [];
       const named =
         at.length > areasShown ? `${at.length} epics` : listed(at.map((a) => titleOf(p, a)));
-      return [`${own ? saysIn(level) : levelSays[level]} in ${named}`];
+      return [`${levelNames[level]} in ${named}`];
     });
-    if (own) parts.unshift(levelSays[own]);
+    if (own) parts.unshift(levelNames[own]);
     if (coordinator !== undefined) parts.push(`${apart(coordinator)} coordinates`);
     return parts.length ? [{ id: p.id, title: p.title, text: parts.join(", ") }] : [];
   });
@@ -429,14 +432,14 @@ function checksLine(p: Project, next: Chosen, standard: Standard) {
   const small = open.length - any;
   const n = waiting.length;
   if (n === 1)
-    return `The issue waiting for your check stays with you, ${
+    return `The issue waiting for your review stays with you, ${
       any
         ? `but ${other} can close it first`
         : small
           ? `but ${other} can close it first if it's small`
           : "and no agent can close it"
     }.`;
-  const stay = `The ${n} issues waiting for your check stay with you`;
+  const stay = `The ${n} issues waiting for your review stay with you`;
   if (!any && !small) return `${stay}, and no agent can close them.`;
   const which = oneStays(p, open, items)
     ? `${open.length === 2 ? "one" : "some"} of them`
@@ -456,12 +459,12 @@ function checksLine(p: Project, next: Chosen, standard: Standard) {
 export function mixedLine(chosen: Chosen, standard: ReviewSetting | undefined) {
   const held = [applying(chosen, standard), ...Object.values(chosen.areas)];
   return held.includes("delegated") && held.includes("checkpoints")
-    ? "Your coordinator checks part of this project, so Hub also picks some of what agents close in the rest of it for you to look at."
+    ? "Your coordinator reviews part of this project, so Hub also picks some of what agents close in the rest of it for you to look at."
     : undefined;
 }
 const monthMs = 30 * 24 * 60 * 60_000;
 /**
- * What agents closed in the last 30 days without the owner's check, each piece once, and
+ * What agents closed in the last 30 days without the owner's review, each piece once, and
  * what the owner did about it since: something to choose a level by (ADR 0044). "Looked
  * at" is only what they answered, since Hub can't tell what they read.
  */
@@ -485,7 +488,7 @@ export function closedLine(p: Project, now: number) {
   }
   const n = pieces.size;
   if (!n) return undefined;
-  const closed = `In the last 30 days, agents closed ${n} ${n === 1 ? "issue" : "issues"} without your check.`;
+  const closed = `In the last 30 days, agents closed ${n} ${n === 1 ? "issue" : "issues"} without your review.`;
   const back = [...pieces.values()].filter((what) => what === "back").length;
   const looked = back + [...pieces.values()].filter((what) => what === "looked").length;
   if (!looked) return closed;
@@ -495,7 +498,7 @@ export function closedLine(p: Project, now: number) {
 }
 
 /**
- * Under "I check this myself": who may close this piece of work as things stand.
+ * Under "Require my review": who may close this piece of work as things stand.
  * Undefined where that tick says it already, and for anything but open work of the
  * owner's: an area, an idea or an agent's own step.
  */
@@ -539,8 +542,8 @@ function staysTheirs(p: Project, item: Item, standard: Standard) {
 /** Why, in the owner's words. */
 const withOwner = ({ reviewer }: Item) =>
   reviewer?.kind === "Human"
-    ? `Only you can finish this, since ${apart(reviewer.name)} is named to check it.`
-    : "Only you can finish this, since it came to you to check and you haven't answered yet.";
+    ? `Only you can finish this, since ${apart(reviewer.name)} is named to review it.`
+    : "Only you can finish this, since it came to you for review and you haven't answered yet.";
 
 /** What holds work that waits for a coordinator: the reason, or the question the owner has to answer. */
 export function heldLine(p: Project, item: Item) {
@@ -558,9 +561,9 @@ export function waitLine(
   why: LeftWhy | undefined,
   standard: Standard = anyStandard,
 ) {
-  if (why === "yours") return `Yours to check${item.hold ? ", but on hold" : ""}`;
+  if (why === "yours") return `Yours to review${item.hold ? ", but on hold" : ""}`;
   if (why === "nobody") return "No coordinator is connected";
-  if (why === "late") return "Not checked for over a day";
+  if (why === "late") return "Not reviewed for over a day";
   const { coordinator } = levelOf(p, item, workspace(p).items, standard);
   return heldLine(p, item) ?? (coordinator ? `Waiting for ${coordinator}` : coordinatorWait);
 }
@@ -584,18 +587,18 @@ export function waitWords(
   }
   const answer = "Approve it or send it back.";
   if (why === "late")
-    return `No coordinator has checked this for over a day, so have a look yourself. ${answer}`;
+    return `No coordinator has reviewed this for over a day, so have a look yourself. ${answer}`;
   if (why === "nobody")
-    return `No coordinator is connected, so this is yours to check for now. ${answer}`;
+    return `No coordinator is connected, so this is yours to review for now. ${answer}`;
   if (why === "yours") return `${yoursWords(p, item, standard)} ${answer}`;
   const who = there
-    ? "Your coordinator will check this."
-    : "This is waiting for a coordinator to check it.";
+    ? "Your coordinator will review this."
+    : "This is waiting for a coordinator to review it.";
   return `${who} You can also approve it or send it back yourself.`;
 }
 /** Why it is the owner's to check by now. */
 export function yoursWords(p: Project, item: Item, standard: Standard) {
-  if (item.ownerCheck) return "You said you'd check this yourself.";
+  if (item.ownerCheck) return "You said you'd review this yourself.";
   // An idea that was put away can wait here too, and is as much theirs as the rest.
   const { hold: _hold, suggestion: _idea, ...plain } = item;
   const { items } = workspace(p);
@@ -603,8 +606,8 @@ export function yoursWords(p: Project, item: Item, standard: Standard) {
   const own = coordinator !== undefined && ledItself(p, item, coordinator);
   const free = level === "checkpoints" && !own && !staysTheirs(p, item, standard);
   return free && !ownersToClose(p, item)
-    ? `You check finished work here now, but ${coordinator ?? "a coordinator"} may still close this if it's small.`
-    : (itemLine(p, plain, items, standard) ?? "This is yours to check now.");
+    ? `You review finished work here now, but ${coordinator ?? "a coordinator"} may still close this if it's small.`
+    : (itemLine(p, plain, items, standard) ?? "This is yours to review now.");
 }
 
 /** One write. With a coordinator, or `null` for the one of the other projects, it sets that too. */
@@ -762,11 +765,11 @@ export function movedWords(p: Project, was: Chosen, now: Chosen) {
     const level = levelAt(now, area);
     if (area === undefined)
       return level
-        ? `${saysIn(level)} in the project now`
+        ? `the project is set to ${levelNames[level]} now`
         : "the project is the same as your other projects now";
     const title = titleOf(p, area);
     return level
-      ? `${saysIn(level)} in ${title} now`
+      ? `${title} is set to ${levelNames[level]} now`
       : `${title} doesn't have its own setting any more`;
   });
   if (was.coordinator !== now.coordinator)
@@ -776,7 +779,7 @@ export function movedWords(p: Project, was: Chosen, now: Chosen) {
         : `${apart(now.coordinator)} is the coordinator now`,
     );
   const said = listed(parts);
-  return `How much you check here changed while you had this open. ${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
+  return `These settings changed while you had this open. ${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
 }
 /** The owner's own choices on top of the levels as they are now. */
 export const rebased = (was: Chosen, mine: Chosen, now: Chosen): Chosen =>
@@ -811,7 +814,7 @@ export async function saveDefault(
   const elsewhere = (stored: Preferences): DefaultSaved => {
     const theirs = stored.review ?? { level: "checkpoints" as const };
     const says = (one: ReviewSetting) =>
-      theirs.level === level ? (one.coordinator ?? anyLead) : levelSays[one.level];
+      theirs.level === level ? (one.coordinator ?? anyLead) : levelNames[one.level];
     return {
       ok: false,
       stored,

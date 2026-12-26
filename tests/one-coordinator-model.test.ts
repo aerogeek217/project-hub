@@ -524,7 +524,7 @@ function run(seed: number) {
         if (review.wait) {
           // Only the one they chose waits, and only for an agent that is there and can go on (B156).
           expect(as.agent, where).toBe(name);
-          const [who = ""] = review.says.split(/ (?:was|were) asked to check this first/);
+          const [who = ""] = review.says.split(/ (?:was|were) asked to review this first/);
           const first = who.split(/, | and /);
           const can = shown.filter(({ as, rows }) => {
             const theirs = rows.find((row) => row.id === item.id)?.review;

@@ -73,10 +73,10 @@ test("a check that comes to it by a setting wakes it (B180)", async () => {
   // For this project.
   delegate(b);
   expect(await since(at)).toEqual([
-    "DE-1: finished work for you to check, by Antigravity (agent, a1)",
+    "DE-1: finished work for you to review, by Antigravity (agent, a1)",
   ]);
   // For whom they choose as the coordinator.
-  const check = [expect.stringMatching(/^DE-1: finished work for you to check/)];
+  const check = [expect.stringMatching(/^DE-1: finished work for you to review/)];
   b.owner({ type: "level", level: null, coordinator: "Codex" });
   const chosen = await place();
   expect(await since(chosen)).toEqual([]);
@@ -205,7 +205,7 @@ test("a checker that goes silent and work that can start wake the coordinator on
   expect(await since(at)).toEqual([]);
   goBy(5 * hour);
   expect(await since(at)).toEqual([
-    "DE-1: finished work for you to check, by Antigravity (agent, a1)",
+    "DE-1: finished work for you to review, by Antigravity (agent, a1)",
   ]);
   expect(await since(await place())).toEqual([]);
   // Work that can start, since what it waited for is finished, is told once as well.

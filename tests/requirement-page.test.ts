@@ -75,7 +75,7 @@ describe("where a requirement stands", () => {
     b.deliver(piece);
     b.move(other, { stage: "Done" });
     // Every piece is Done or has its check open: one check answers all of it.
-    expect(stands(b, own)).toMatchObject({ text: "Built, waiting for your check", wait: true });
+    expect(stands(b, own)).toMatchObject({ text: "Built, needs your review", wait: true });
     expect(stands(b, own).check?.requests.map((r) => r.on)).toEqual([piece]);
     b.propose({ title: "Stay in tune for an hour" }, own);
     expect(stands(b, own)).toMatchObject({ text: "Change suggested", state: "waiting" });
@@ -88,16 +88,16 @@ describe("where a requirement stands", () => {
     work(b, "Tune the filter", [user], "Done");
     work(b, "Split the mixer", [technical], "Done");
     expect(stands(b, user)).toEqual({
-      text: "Built, waiting for your check",
+      text: "Built, needs your review",
       wait: false,
       state: "unchecked",
       mayCheck: true,
     });
     expect(says(b, user)).toEqual([
-      "Everything for this is built, but you haven't checked it yet.",
+      "Everything for this is built, but you haven't reviewed it yet.",
     ]);
     expect(stands(b, technical)).toEqual({
-      text: "Built, not checked by you",
+      text: "Built, not reviewed",
       wait: false,
       state: "folded",
       mayCheck: true,
@@ -107,7 +107,7 @@ describe("where a requirement stands", () => {
     b.verify([user, technical]);
     for (const id of [user, technical]) {
       expect(stands(b, id)).toEqual({ text: "Met", wait: false, state: "folded" });
-      expect(says(b, id)).toEqual(["You checked this on 2026-12-22, and it's met."]);
+      expect(says(b, id)).toEqual(["You reviewed this on 2026-12-22, and it's met."]);
     }
   });
 
@@ -123,13 +123,13 @@ describe("where a requirement stands", () => {
     });
     expect(stands(b, id)).toMatchObject({ text: "Not met", wait: false });
     expect(says(b, id)).toEqual([
-      "You checked this on 2026-12-22, and it wasn't met. Still open: PS-3.",
+      "You reviewed this on 2026-12-22, and it wasn't met. Still open: PS-3.",
     ]);
     expect([1, 2].map((n) => criterionMet(b.view(id), n))).toEqual([true, false]);
     // Fixed since: a new state nobody has checked.
     const bug = b.view(id).work.at(-1) ?? "";
     b.move(bug, { stage: "Done" });
-    expect(stands(b, id)).toMatchObject({ text: "Built, waiting for your check", wait: false });
+    expect(stands(b, id)).toMatchObject({ text: "Built, needs your review", wait: false });
     expect(criterionMet(b.view(id), 1)).toBeUndefined();
     b.verify([id]);
     expect([1, 2].map((n) => criterionMet(b.view(id), n))).toEqual([true, true]);
@@ -137,7 +137,7 @@ describe("where a requirement stands", () => {
     b.move(two ?? "", { stage: "Doing" });
     expect(stands(b, id)).toMatchObject({ text: "Reopened", state: "inWork" });
     expect(says(b, id)[0]).toBe(
-      "You checked this on 2026-12-22, but PS-1 and PS-2 were reopened after that.",
+      "You reviewed this on 2026-12-22, but PS-1 and PS-2 were reopened after that.",
     );
     expect(criterionMet(b.view(id), 1)).toBeUndefined();
     b.move(two ?? "", { stage: "Done" });
@@ -152,7 +152,7 @@ describe("where a requirement stands", () => {
     work(b, "Tune the filter", [id], "Done");
     b.set(id, "deferred");
     expect(stands(b, id)).toEqual({ text: "Kept for later", wait: false, state: "folded" });
-    expect(says(b, id)).toEqual(["Everything for this is built, but you haven't checked it yet."]);
+    expect(says(b, id)).toEqual(["Everything for this is built, but you haven't reviewed it yet."]);
     b.set(id, "dropped");
     expect(stands(b, id)).toEqual({ text: "Dropped", wait: false, state: "folded" });
     expect(says(b, id)).toEqual([]);
@@ -277,8 +277,8 @@ describe("the map", () => {
     const piece = work(b, "Tune the filter", [one, two]);
     b.deliver(piece);
     expect([one, two].map((id) => stands(b, id).text)).toEqual([
-      "Built, waiting for your check",
-      "Built, waiting for your check",
+      "Built, needs your review",
+      "Built, needs your review",
     ]);
     expect(waits()).toBe(1);
     // A change to one of them is an answer of its own.
@@ -314,17 +314,17 @@ describe("the map", () => {
     const id = b.need("Stay in tune");
     const pieces = Array.from({ length: 11 }, (_, i) => work(b, `Piece ${i + 1}`, [id]));
     for (const piece of pieces) b.deliver(piece);
-    expect(stands(b, id)).toMatchObject({ text: "11 issues to check", state: "waiting" });
+    expect(stands(b, id)).toMatchObject({ text: "11 issues to review", state: "waiting" });
     expect(waits()).toBe(11);
     // Some of them back in hand: the one still sent waits all the same.
     for (const piece of pieces.slice(1)) b.move(piece, { stage: "Doing" });
-    expect(stands(b, id)).toMatchObject({ text: "1 issue to check", wait: true });
+    expect(stands(b, id)).toMatchObject({ text: "1 issue to review", wait: true });
     expect(waits()).toBe(1);
     expect(requirementCounts(b.state.p).inWork).toBe(1);
     // Set aside, it still says what its work asks. Dropped, it asks for nothing.
     b.set(id, "deferred");
     expect(stands(b, id)).toMatchObject({
-      text: "Kept for later, 1 issue to check",
+      text: "Kept for later, 1 issue to review",
       state: "waiting",
     });
     expect(waits()).toBe(1);
@@ -359,7 +359,7 @@ describe("the map", () => {
     const above = work(b, "Hinge the case", [other]);
     const own = { kind: "Subtask", title: "Drill the holes", parent: above };
     b.deliver(b.act({ type: "create", fields: own } as WorkInput));
-    expect(stands(b, other)).toMatchObject({ text: "1 issue to check", state: "waiting" });
+    expect(stands(b, other)).toMatchObject({ text: "1 issue to review", state: "waiting" });
     expect(requirementCounts(b.state.p).waiting).toBe(3);
     // Another requirement with nothing asked of its work says nothing of it.
     expect(stands(b, b.need("Fold flat"))).toMatchObject({ wait: false });
@@ -371,7 +371,7 @@ describe("the map", () => {
     work(b, "Tune the filter", [id], "Done");
     b.verify([id]);
     b.deliver(work(b, "Tune it finer", [id]));
-    expect(stands(b, id)).toMatchObject({ text: "Met, 1 issue to check", state: "waiting" });
+    expect(stands(b, id)).toMatchObject({ text: "Met, 1 issue to review", state: "waiting" });
     expect(requirementCounts(b.state.p)).toMatchObject({ verified: 1, waiting: 1 });
   });
 
@@ -506,7 +506,7 @@ describe("what agents propose", () => {
     );
     expect(proposedDifferences(b.state.p, b.view(id))).toEqual([
       { part: "title", label: "Title", now: "Stay in tune", next: "Stay in tune all day" },
-      { part: "statement", label: "What it has to do", now: "It holds its pitch." },
+      { part: "statement", label: "Description", now: "It holds its pitch." },
       { part: "criterion", label: "Criterion 2", now: "After an hour", next: "After a day" },
       { part: "criterion", label: "Criterion 3", now: "In the sun" },
       { part: "criterion", label: "New criterion", next: "On battery" },
@@ -556,20 +556,20 @@ describe("what agents propose", () => {
     };
     expect(accept(plain)).toBe("You approved PS-R2.");
     expect(accept(done)).toBe(
-      "You approved PS-R3. Everything for it is built already, but you haven't checked it yet.",
+      "You approved PS-R3. Everything for it is built already, but you haven't reviewed it yet.",
     );
     expect(accept(ready)).toBe(
-      "You approved PS-R4. Everything for it is built, so you can check it now.",
+      "You approved PS-R4. Everything for it is built, so you can review it now.",
     );
     expect(accept(technical)).toBe(
-      "You approved PS-R5. Everything for it is built already, without your check.",
+      "You approved PS-R5. Everything for it is built already, without your review.",
     );
     // A change ends the check of the text before it, so the same is said.
     b.verify([done]);
     b.propose({ title: "Done twice" }, done);
     b.settle(done, "accept");
     expect(acceptedWords(b.state.p, done, "changed")).toBe(
-      "You approved the change to PS-R3. Everything for it is built already, but you haven't checked it yet.",
+      "You approved the change to PS-R3. Everything for it is built already, but you haven't reviewed it yet.",
     );
   });
 });
@@ -805,11 +805,11 @@ describe("the form", () => {
       const now = reading(b.view(id), asked);
       // The form says what became of what was taken out, and leaves it out all the same.
       const is = (which: string) =>
-        `${which}, which you took out here, ${how === "both" ? "are" : "is"} in H33 now. `;
+        `${which}, which you removed here, ${how === "both" ? "are" : "is"} in H33 now. `;
       expect(tookOut("H33", typed, was, now)).toBe(
         {
-          out: `${is("Criterion 4")}It stays taken out in this form, so saving removes it.`,
-          both: `${is("Criteria 4 and 5")}They stay taken out in this form, so saving removes them.`,
+          out: `${is("Criterion 4")}It stays removed in this form, so saving removes it there too.`,
+          both: `${is("Criteria 4 and 5")}They stay removed in this form, so saving removes them there too.`,
           rewritten: undefined,
           kept: undefined,
         }[how],
@@ -974,9 +974,7 @@ describe("the form", () => {
     expect(b.record(id)).toMatchObject({ title: "Stay in tune all day", statement: "It holds." });
     // The own ID isn't part of a proposal, and stands.
     expect(b.record(id).ref).toBe("H33");
-    expect(compared(b.state.p, base, b.record(id)).map((d) => d.label)).toEqual([
-      "What it has to do",
-    ]);
+    expect(compared(b.state.p, base, b.record(id)).map((d) => d.label)).toEqual(["Description"]);
   });
 
   test("the form knows whether the owner has typed anything", () => {

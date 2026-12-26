@@ -57,7 +57,7 @@ export const needWords: Record<NeedKind, string> = {
   plan: "Plan",
   decide: "Decide",
   discuss: "Discussion",
-  verify: "Verify",
+  verify: "Review",
   review: "Review",
   triage: "Triage",
   handoff: "Handoff",

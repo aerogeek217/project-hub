@@ -242,7 +242,7 @@ const asked = (page: Page) => page.evaluate(() => (window as unknown as Stub).as
 const reads = async (page: Page) => (await asked(page)).filter((one) => one.type === "check");
 /** Opens the check the Inbox lists, and waits past the moment Hub gives the owner to move on. */
 async function openCheck(page: Page) {
-  await openRow(page, /^Check/);
+  await openRow(page, /^Review/);
   await expect.poll(async () => (await asked(page))?.length).not.toBe(0);
   await page.clock.runFor(500);
 }
@@ -478,7 +478,7 @@ test("moving through a list asks GitHub only about the one the owner stays on (B
     return id;
   });
   await openDesktop(page, [one.state.p], { status: on([]) });
-  await openRow(page, /^Check/);
+  await openRow(page, /^Review/);
   await page.clock.pauseAt(new Date(noon + 5 * minute));
   const before = (await reads(page)).length;
   await inbox(page).locator(".inbox-row[aria-current=true]").focus();
@@ -1074,7 +1074,7 @@ test("the owner sets up a private repository step by step, and each stop says wh
   await set(page, { allow: on([], { ...stands, at: undefined }) });
   await show.click();
   await expect(status).toHaveText(
-    "This is on now. Open a check or an issue to see its pull requests.",
+    "This is on now. Open a review or an issue to see its pull requests.",
   );
   await expect(settings.getByRole("button", { name: "Turn off" })).toBeFocused();
   await shot(page, "private-on");

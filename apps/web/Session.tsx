@@ -34,18 +34,18 @@ import { useNames } from "./Settings";
 /** What came of an item, in the order the owner reads it: what is open first. */
 const groups = ({ Done }: Names = hubNames): [Outcome, string][] => [
   ["unconfirmed", "Maybe still running"],
-  ["delivered", "Finished, not checked yet"],
+  ["delivered", "Finished, not reviewed"],
   ["returned", "Sent back"],
   ["released", "Given back before it was finished"],
   ["handedOff", "Handed over"],
   ["stopped", "Taken away before it was finished"],
   ["notStarted", "Not started"],
-  ["closed", "Closed by an agent, not checked by you"],
+  ["closed", "Closed by an agent, not reviewed by you"],
   ["accepted", Done],
 ];
 const short: Record<Outcome, string> = {
   unconfirmed: "may still be running",
-  delivered: "finished but not checked yet",
+  delivered: "finished but not reviewed yet",
   returned: "sent back",
   released: "given back",
   handedOff: "handed over",
@@ -134,7 +134,7 @@ export function SessionPanel({
       aria-haspopup="dialog"
       onClick={() => void control("start")}
     >
-      Start a {handoff ? "new " : ""}work session
+      Start work session
     </button>
   );
   const starting = form === "start" && !shows && (
@@ -490,7 +490,7 @@ function Facts({ row, at }: { row: Closing; at: (at: string) => string }) {
         </small>
       )}
       {d?.evidence && <small>Evidence: {d.evidence}</small>}
-      {d?.checks && <small>Checks: {d.checks}</small>}
+      {d?.checks && <small>Tested: {d.checks}</small>}
       {d?.remaining && <small>Still to do: {d.remaining}</small>}
       {d && d.concerns.length > 0 && (
         <small className="handoff-open">
@@ -512,7 +512,7 @@ function Facts({ row, at }: { row: Closing; at: (at: string) => string }) {
         <small data-tone="wait">
           {mine.some((r) => r.kind === "decide")
             ? "Waiting for your answer"
-            : "Waiting for your check"}
+            : "Waiting for your review"}
         </small>
       )}
       {/* Nobody has checked it yet, and that isn't the owner's to do (B63). */}

@@ -301,7 +301,7 @@ export function Settings({
               say("");
             }}
           >
-            How much you check{unsaved && ", not saved"}
+            Review level{unsaved && ", not saved"}
           </button>
           {!demo && (
             <button

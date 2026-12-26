@@ -474,7 +474,7 @@ export function CheckBody({
   );
 }
 
-const wholeLabel = "Check all of it";
+const wholeLabel = "Review all";
 /**
  * The check of whole requirements that has this work in it, once one is ready (B62). Work with
  * a spot check is Done, so the whole only counts it (B63).
@@ -720,7 +720,7 @@ export function Bugs({
     return null;
   return (
     <fieldset className="req-bugs">
-      <legend>Bugs from your last check</legend>
+      <legend>Bugs from your last review</legend>
       {bugs.fixed.map((b) => line(b, "fixed"))}
       {!failing && (
         <>
@@ -1218,7 +1218,7 @@ export function EndedPane({
 
 /** Settled requests shown in an item's panel before Show all. */
 const settledShown = 5;
-const kindWords = { decide: "Question", verify: "Check", review: "Check by an agent" } as const;
+const kindWords = { decide: "Question", verify: "Review", review: "Review by an agent" } as const;
 /** A spot check has its own name, since it asks for nothing, and so has a plan (B63). */
 const kindName = (r: Request) =>
   isSpot(r) ? "Worth a look" : isPlan(r) ? "Plan" : kindWords[r.kind];
@@ -1438,8 +1438,8 @@ export function ItemRequests({
     );
   };
   return (
-    <section className="item-requests" aria-label="Questions and checks">
-      <h3>Questions and checks</h3>
+    <section className="item-requests" aria-label="Questions and reviews">
+      <h3>Questions and reviews</h3>
       <ul ref={list}>
         {open.map(row)}
         {(all ? settled : settled.slice(0, settledShown)).map(row)}

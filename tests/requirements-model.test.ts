@@ -266,7 +266,7 @@ function anyWrite(b: ReturnType<typeof bench>, { chance, pick, some }: ReturnTyp
   return { action: pick(chance(0.5) ? usual : actions) as WorkInput, by };
 }
 
-test("no agent's write finishes a user requirement, and only the owner's check verifies one (B62)", () => {
+test("no agent's write finishes a user requirement, and only the owner's review verifies one (B62)", () => {
   const seen = { agent: 0, owner: 0, last: 0, again: 0, verified: 0, reopened: 0 };
   const tried = { gathered: 0, closes: 0, ownCheck: 0, back: 0, refused: 0 };
   for (let seed = 1; seed <= seeds; seed++) {

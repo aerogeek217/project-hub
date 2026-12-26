@@ -75,7 +75,7 @@ function standsNow(p: Project, id: string, { whose, status, sorts, checker }: Re
     const named = !by ? undefined : by.kind === "Agent" ? by.name : "a coordinator";
     const has = item && checker?.(item);
     const who = !named || has?.mine ? whose : `${has?.name ?? named}'s`;
-    return both(`waits for ${who} check again`);
+    return both(`waits for ${who} review again`);
   };
   const need = requirements(p).get(id);
   if (need) {

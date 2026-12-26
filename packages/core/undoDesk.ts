@@ -126,7 +126,7 @@ function sinceThen(p: Project, answer: Answer, on: string | undefined, ended: En
     ? [again ? "sent a newer plan" : "sent a plan", "Open the plan"]
     : r.kind === "decide"
       ? ["asked you something", "Open the question"]
-      : [`handed it in${again ? " again" : ""}`, "Open the check"];
+      : [`handed it in${again ? " again" : ""}`, "Open the review"];
   const text = `${by} has ${did}.`;
   return { ended: { ...ended, text, by, owner: false }, open: { request: r.id, label } };
 }

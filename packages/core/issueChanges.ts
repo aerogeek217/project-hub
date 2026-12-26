@@ -212,7 +212,7 @@ const gone: Stop = { why: "isn't in Hub any more" };
 export type Left = { id: string; why: string; at?: string };
 /** How many of those that weren't changed are named. */
 const leftShown = 3;
-/** "SY-4 is with Builder, SY-6 waits for your check." */
+/** "SY-4 is with Builder, SY-6 waits for your review." */
 export function leftWords(p: Project, left: readonly Left[]) {
   if (!left.length) return "";
   const by = new Map<string, string[]>();

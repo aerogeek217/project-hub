@@ -136,18 +136,15 @@ test("the map shows what is left of each area and folds the finished ones (B62)"
   d.underWay();
   await open(page, d);
   await expect(counts(page)).toHaveText(
-    "1 of 5 met, 1 waiting for you, 1 not checked yet, 1 being worked on",
+    "1 of 5 met, 1 waiting for you, 1 not reviewed yet, 1 being worked on",
   );
   await expect(map(page).locator(".map-row")).toHaveText([
     /Sound.*1 of 3 met.*SY-R1.*Stay in tune for an hour.*Being worked on.*Show 2 finished, dropped or kept for later.*1 open issue without a requirement/s,
-    /Power.*0 of 2 met.*SY-R5.*Built, waiting for your check.*SY-R4.*Built, waiting for your check/s,
+    /Power.*0 of 2 met.*SY-R5.*Built, needs your review.*SY-R4.*Built, needs your review/s,
     /No epic.*Show 1 finished, dropped or kept for later/s,
   ]);
-  await expect(chip(page, "SY-R5").getByText("Built, waiting for your check")).toHaveCSS(
-    "color",
-    amber,
-  );
-  await expect(chip(page, "SY-R4").getByText("Built, waiting for your check")).not.toHaveCSS(
+  await expect(chip(page, "SY-R5").getByText("Built, needs your review")).toHaveCSS("color", amber);
+  await expect(chip(page, "SY-R4").getByText("Built, needs your review")).not.toHaveCSS(
     "color",
     amber,
   );
@@ -163,11 +160,11 @@ test("the map shows what is left of each area and folds the finished ones (B62)"
   });
   await expect(finished.getByRole("button")).toHaveText([
     /SY-R2.*Sweep without clicks.*Met/s,
-    /SY-R3.*Keep the audio code apart.*Built, not checked by you/s,
+    /SY-R3.*Keep the audio code apart.*Built, not reviewed/s,
   ]);
   await chip(page, "SY-R2").click();
   await expect(heading(panel(page, "SY-R2"))).toBeFocused();
-  await expect(panel(page, "SY-R2")).toContainText(/You checked this .*, and it's met\./);
+  await expect(panel(page, "SY-R2")).toContainText(/You reviewed this .*, and it's met\./);
   await press(panel(page, "SY-R2"), "Close");
   await expect(chip(page, "SY-R2")).toBeFocused();
 
@@ -229,10 +226,10 @@ test("the owner opens the check of a requirement whose work is ready (B62)", asy
   d.underWay();
   await open(page, d);
   await chip(page, "SY-R5").click();
-  await press(panel(page, "SY-R5"), "Check it");
+  await press(panel(page, "SY-R5"), "Review");
   await expect(pane(page)).toContainText("Charge over USB-C");
   await page.keyboard.press("Escape");
-  await expect(button(panel(page, "SY-R5"), "Check it")).toBeFocused();
+  await expect(button(panel(page, "SY-R5"), "Review")).toBeFocused();
 });
 
 test("the owner says they have checked a requirement themselves, and that it is met (B62)", async ({
@@ -244,37 +241,37 @@ test("the owner says they have checked a requirement themselves, and that it is 
   await chip(page, "SY-R4").click();
   const asked = panel(page, "SY-R4");
   await expect(asked).toContainText(
-    "Everything for this is built, but you haven't checked it yet.",
+    "Everything for this is built, but you haven't reviewed it yet.",
   );
-  await press(asked, "I've checked it");
+  await press(asked, "Mark as met…");
   await expect(heading(asked)).toBeFocused();
   await expect(asked.getByRole("checkbox", { name: "Not met: Eight hours of play" })).toBeVisible();
   await shot(page, "checking");
   // Back and Escape both leave the check first, and the requirement stays open.
   await expect(button(asked, "Close")).toHaveCount(0);
   await press(asked, "Back");
-  await expect(button(asked, "Approve and mark as met")).toHaveCount(0);
+  await expect(button(asked, "Mark as met")).toHaveCount(0);
   await expect(heading(asked)).toBeFocused();
   await expect(button(asked, "Close")).toBeVisible();
-  await press(asked, "I've checked it");
+  await press(asked, "Mark as met…");
   await page.keyboard.press("Escape");
-  await expect(button(asked, "Approve and mark as met")).toHaveCount(0);
+  await expect(button(asked, "Mark as met")).toHaveCount(0);
   await expect(heading(asked)).toBeFocused();
 
-  await press(asked, "I've checked it");
-  await press(asked, "Approve and mark as met");
+  await press(asked, "Mark as met…");
+  await press(asked, "Mark as met");
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await expect(asked).toContainText("Your answer is being saved.");
   await press(bar(page), "Undo");
-  await expect(button(asked, "Approve and mark as met")).toBeVisible();
+  await expect(button(asked, "Mark as met")).toBeVisible();
   await expect(heading(asked)).toBeFocused();
   expect(d.sent).toEqual([]);
-  await press(asked, "Approve and mark as met");
+  await press(asked, "Mark as met");
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5000);
   await expect(asked.locator(".work-stage")).toHaveText("Met. User requirement in Power.");
-  await expect(asked).toContainText(/You checked this .*, and it's met\./);
-  await expect(button(asked, "I've checked it")).toHaveCount(0);
+  await expect(asked).toContainText(/You reviewed this .*, and it's met\./);
+  await expect(button(asked, "Mark as met…")).toHaveCount(0);
   expect(d.sent).toEqual([
     {
       type: "verify",
@@ -293,7 +290,7 @@ test("a scroll in the moment the answer in a project's Details grows isn't taken
   await page.setViewportSize({ width: 1280, height: 620 });
   await chip(page, "SY-R4").click();
   const asked = panel(page, "SY-R4");
-  await press(asked, "I've checked it");
+  await press(asked, "Mark as met…");
   await asked.getByRole("checkbox", { name: "Not met: Eight hours of play" }).check();
   await asked.getByLabel("What went wrong (optional)").focus();
   await page.clock.runFor(500);
@@ -310,8 +307,8 @@ test("the owner checks a technical requirement and finds it isn't met (B62)", as
   await press(map(page), "Show 2 finished, dropped or kept for later");
   await chip(page, "SY-R3").click();
   const asked = panel(page, "SY-R3");
-  await expect(asked.locator(".work-stage")).toContainText("Built, not checked by you");
-  await press(asked, "I've checked it");
+  await expect(asked.locator(".work-stage")).toContainText("Built, not reviewed");
+  await press(asked, "Mark as met…");
   await press(asked, "Not met…");
   await box(asked, "What went wrong (needed)").fill("The mixer still reads the knobs");
   await press(asked, "Add a bug");
@@ -366,7 +363,7 @@ test("a project without requirements says what they are for, until the owner wri
   await expect(fresh.getByRole("alert")).toHaveText("Give it a title.");
   await expect(title).toBeFocused();
   await title.fill("Stay in tune for an hour");
-  await box(fresh, "What it has to do").fill("It holds its pitch from a cold start.");
+  await box(fresh, "Description").fill("It holds its pitch from a cold start.");
   await box(fresh, "Criterion 1").fill("A cold start settles within two minutes");
   await press(fresh, "Add a criterion");
   await expect(box(fresh, "Criterion 2")).toBeFocused();
@@ -425,16 +422,16 @@ test("the owner accepts a proposed requirement and hears its work is already don
   );
   await press(asked, "Approve the requirement");
   await expect(bar(page)).toContainText(
-    "You approved SY-R7. Everything for it is built already, but you haven't checked it yet.",
+    "You approved SY-R7. Everything for it is built already, but you haven't reviewed it yet.",
   );
   // It needs nobody, so it isn't amber, and it is told all the same.
   await expect(bar(page).locator("[data-tone=wait]")).toHaveCount(0);
   await expect(rows(page)).toHaveCount(1);
   await requirements(page);
-  await expect(chip(page, "SY-R7")).toContainText("Built, waiting for your check");
+  await expect(chip(page, "SY-R7")).toContainText("Built, needs your review");
   await chip(page, "SY-R7").click();
   await expect(heading(panel(page, "SY-R7"))).toBeFocused();
-  await expect(button(panel(page, "SY-R7"), "I've checked it")).toBeVisible();
+  await expect(button(panel(page, "SY-R7"), "Mark as met…")).toBeVisible();
 });
 
 test("the owner drops a proposal and can bring it back (B62)", async ({ page }) => {
@@ -568,7 +565,7 @@ test("a proposed change shows all it would do, what the owner changed since firs
   await expect(titleOf(page)).toHaveText("Stay in tune for an hour");
   await expect(change.locator(".req-change")).toHaveText([
     // Taken out by the proposal, though the owner has worked on it since.
-    /Criterion 3 \(you changed this since\).*Now.*Battery and mains sound alike.*Suggested.*Taken out/s,
+    /Criterion 3 \(you changed this since\).*Now.*Battery and mains sound alike.*Suggested.*Removed/s,
     /Title.*Now.*Stay in tune for an hour.*Suggested.*Stay in tune all evening/s,
     /Criterion 2.*An hour later.*Three hours later/s,
     /Kind.*User\. Only you can say that this requirement is met\..*Technical\. An agent can finish this without asking you\./s,
@@ -609,14 +606,14 @@ test("a change that changes nothing any more can only be let go (B62)", async ({
   await expect(bar(page)).toContainText("You kept the old text of SY-R2.");
 });
 
-test("a change of wording alone keeps the owner's check (B62)", async ({ page }) => {
+test("a change of wording alone keeps the owner's review (B62)", async ({ page }) => {
   const d = await desk();
   const { sweep } = d.underWay();
   d.propose({ title: "Sweep with no clicks" }, "Clearer.", sweep);
   await open(page, d);
   const change = await proposal(page, "Sweep without clicks");
   await change
-    .getByRole("checkbox", { name: "Only the wording changed, so my check still counts" })
+    .getByRole("checkbox", { name: "Only the wording changed, so my review still counts" })
     .check();
   await press(change, "Approve the change");
   await expect(bar(page)).toContainText("You approved the change to SY-R2.");
@@ -635,7 +632,7 @@ test("text that moved while the form was open keeps what the owner typed (B62)",
   await chip(page, "SY-R1").click();
   await press(panel(page, "SY-R1"), "Edit");
   const edit = form(page, "Edit SY-R1");
-  const [title, what] = [box(edit, "Title"), box(edit, "What it has to do")];
+  const [title, what] = [box(edit, "Title"), box(edit, "Description")];
   // With nothing typed yet, the form simply reads as the text does now.
   await meanwhile(page, () => d.rewrite(tune, { title: "Stay in tune for a show" }));
   await expect(title).toHaveValue("Stay in tune for a show");
@@ -651,14 +648,14 @@ test("text that moved while the form was open keeps what the owner typed (B62)",
   );
   await expect(moved.locator(".req-change")).toHaveText([
     /Title.*Before.*Stay in tune for a show.*Now.*Stay in tune for two hours/s,
-    /What it has to do.*Before.*It holds its pitch.*Now.*It never drifts\./s,
+    /Description.*Before.*It holds its pitch.*Now.*It never drifts\./s,
   ]);
   await expect(title).toHaveValue("Hold the pitch");
   // Save is gone until the owner has read it, and the focus is on what comes next.
   await expect(button(edit, "Save")).toHaveCount(0);
-  await expect(button(moved, "Continue with the new text")).toBeFocused();
+  await expect(button(moved, "Keep my version")).toBeFocused();
   await shot(page, "moved");
-  await press(moved, "Continue with the new text");
+  await press(moved, "Keep my version");
   await expect(title).toBeFocused();
   await expect(title).toHaveValue("Hold the pitch");
   await expect(what).toHaveValue("It never drifts.");
@@ -844,7 +841,7 @@ test("what the owner did to a change goes on once that is accepted in the Inbox 
   await press(await proposal(page, "Stay in tune for an hour"), "Edit…");
   const accept = form(page, "Edit and approve the change to SY-R1");
   await box(accept, "Title").fill("Hold the pitch");
-  await press(accept, "Take out new criterion");
+  await press(accept, "Remove new criterion");
   await press(await proposal(page, "Stay in tune for an hour"), "Approve the change");
   await expect(bar(page)).toContainText("You approved the change to SY-R1.");
   await requirements(page);
@@ -852,11 +849,11 @@ test("what the owner did to a change goes on once that is accepted in the Inbox 
   await press(panel(page, "SY-R1"), "Edit");
   const edit = form(page, "Edit SY-R1");
   await expect(edit.getByRole("alert")).toHaveText(
-    "The change to SY-R1 was answered while you had it open. What you typed is kept. Criterion 4, which you took out here, is in SY-R1 now. It stays taken out in this form, so saving removes it.",
+    "The change to SY-R1 was answered while you had it open. What you typed is kept. Criterion 4, which you removed here, is in SY-R1 now. It stays removed in this form, so saving removes it there too.",
   );
   await shot(page, "took-out");
   await press(edit, "Continue editing");
-  await expect(button(edit, "Undo: Criterion 4 taken out")).toBeVisible();
+  await expect(button(edit, "Undo: Criterion 4 removed")).toBeVisible();
   await expect(box(edit, "Title")).toHaveValue("Hold the pitch");
   await press(edit, "Save");
   await expect(heading(panel(page, "SY-R1"))).toContainText("Hold the pitch");
@@ -933,7 +930,7 @@ test("a save refused after the owner has left is told in the bar, which opens it
     "SY-R1 changed while you had it open. What you typed is kept.",
   );
   await expect(bar(page)).toHaveCount(0);
-  await press(edit, "Continue with the new text");
+  await press(edit, "Keep my version");
   await press(edit, "Save");
   await expect(heading(panel(page, "SY-R1"))).toContainText("Hold the pitch");
 
@@ -1032,7 +1029,7 @@ test("a criterion the owner adds is never lost to one an agent proposes (B62)", 
   await expect(panel(page, "SY-R1")).toContainText("It holds in the rain");
   await edits();
   await expect(accept.locator(".req-change")).toHaveText([/New criterion.*It holds in the rain/s]);
-  await press(accept, "Continue with the new text");
+  await press(accept, "Keep my version");
   await expect(box(accept, "Criterion 4")).toHaveValue("It holds in the rain");
   await expect(box(accept, "New criterion")).toHaveValue("It holds on half a battery");
   await press(accept, "Approve the change");
@@ -1102,7 +1099,7 @@ test("a check stays open while the owner types in it, whatever agents link (B62)
   await open(page, d);
   await chip(page, "SY-R4").click();
   const asked = panel(page, "SY-R4");
-  await press(asked, "I've checked it");
+  await press(asked, "Mark as met…");
   await asked.getByRole("checkbox", { name: "Not met: Eight hours of play" }).check();
   const wrong = box(asked, "What went wrong (optional)");
   await wrong.fill("It lasts");
@@ -1152,10 +1149,10 @@ test("a note becomes a requirement and stays as it is (B62)", async ({ page }) =
   const before = JSON.stringify(notes());
   await open(page, d);
   await expect(map(page)).toContainText("2 notes in Docs are marked as requirements.");
-  await press(map(page), "Make requirements of them");
+  await press(map(page), "Create requirements");
   const fresh = form(page, "New requirement");
   await expect(box(fresh, "Title")).toHaveValue("Battery life");
-  await expect(box(fresh, "What it has to do")).toHaveValue("It lasts a gig.");
+  await expect(box(fresh, "Description")).toHaveValue("It lasts a gig.");
   await expect(box(fresh, "Criterion 2")).toHaveValue("A week switched off");
   await press(fresh, "Save");
   // The next note follows.
@@ -1165,7 +1162,7 @@ test("a note becomes a requirement and stays as it is (B62)", async ({ page }) =
   await expect(button(fresh, "Skip")).toHaveCount(0);
   await press(fresh, "Cancel");
   await expect(map(page)).toContainText("1 note in Docs is marked as a requirement.");
-  await expect(button(map(page), "Make a requirement of it")).toBeFocused();
+  await expect(button(map(page), "Create requirement")).toBeFocused();
 
   // In Docs a note says what was made from it, and can hold more than one.
   await view(page)
@@ -1177,10 +1174,10 @@ test("a note becomes a requirement and stays as it is (B62)", async ({ page }) =
     .first()
     .click();
   await expect(view(page).locator(".note-requirements")).toContainText("SY-R1 Battery life");
-  await press(view(page), "Make a requirement from this note");
+  await press(view(page), "Create requirement");
   await expect(box(fresh, "Title")).toHaveValue("Battery life");
   await press(fresh, "Cancel");
-  await expect(button(view(page), "Make a requirement from this note")).toBeFocused();
+  await expect(button(view(page), "Create requirement")).toBeFocused();
   await expect(view(page).getByRole("heading", { level: 2, name: "Battery life" })).toBeVisible();
   expect(JSON.stringify(notes())).toBe(before);
 });
@@ -1193,7 +1190,7 @@ test("a held Enter saves one note's form and leaves the next to be read (B62)", 
   d.note("Battery life", "It lasts a gig.");
   d.note("Tuning", "It holds its pitch.");
   await open(page, d);
-  await press(map(page), "Make requirements of them");
+  await press(map(page), "Create requirements");
   const title = box(form(page, "New requirement"), "Title");
   await expect(title).toBeFocused();
   // Down again without an up is how a held key repeats.
@@ -1271,16 +1268,16 @@ test("requirements work by keyboard at 360 pixels (B62)", async ({ page }) => {
   const second = box(edit, "Criterion 2");
   const typed = "An hour later it is within two cents";
   await second.fill(typed);
-  await button(edit, "Take out criterion 2").focus();
+  await button(edit, "Remove criterion 2").focus();
   await page.keyboard.press("Enter");
   await expect(second).toHaveCount(0);
-  await expect(edit).toContainText("Criterion 2 taken out.");
-  const undo = button(edit, "Undo: Criterion 2 taken out");
+  await expect(edit).toContainText("Criterion 2 removed.");
+  const undo = button(edit, "Undo: Criterion 2 removed");
   await expect(undo).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(second).toBeFocused();
   await expect(second).toHaveValue(typed);
-  await button(edit, "Take out criterion 2").focus();
+  await button(edit, "Remove criterion 2").focus();
   await page.keyboard.press("Enter");
   await expect(undo).toBeFocused();
   await expect(box(edit, "Criterion 3")).toBeVisible();

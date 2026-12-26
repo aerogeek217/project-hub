@@ -60,7 +60,7 @@ export const issueFieldNames: Record<IssueField, string> = {
   resources: "Files it changes",
   assignee: "Given to",
   worker: "Worked on by",
-  reviewer: "Checked by",
+  reviewer: "Reviewer",
 };
 /** A form has one kind of line ending, and drops what stands around a text. */
 const plain = (value: unknown) =>

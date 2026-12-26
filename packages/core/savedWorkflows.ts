@@ -69,7 +69,7 @@ const stepText = (one: Definition, skills: ReadonlyMap<string, Definition>, leve
     return [
       `${level} Step ${i + 1}`,
       step.instruction,
-      `**What shows that it's done:** ${step.evidence}`,
+      `**Done when:** ${step.evidence}`,
       ...(step.gate ? ["**Stop here until the owner has approved this step.**"] : []),
       ...(skill ? [`**How:** see ${quoted(skill.content.title)} below.`] : []),
     ];

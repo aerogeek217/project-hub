@@ -387,7 +387,7 @@ test("the form for an issue saves what the owner changed on what agents wrote, a
   await expect(asks).toContainText("This has changed while you were editing");
   await expect(asks).toContainText("Now: Filter sweep, twice as fast");
   await expect(asks).toBeFocused();
-  await asks.getByRole("button", { name: "Take what's there now" }).click();
+  await asks.getByRole("button", { name: "Use latest version" }).click();
   await expect(title).toHaveValue("Filter sweep, twice as fast");
   await expect(description).toHaveValue("From high to low");
   await expect(save).toBeFocused();
@@ -396,7 +396,7 @@ test("the form for an issue saves what the owner changed on what agents wrote, a
   await expect(news).toContainText("three times", soon);
   await save.click();
   await expect(asks).toContainText("Now: Filter sweep, three times as fast");
-  await issue(page).getByRole("button", { name: "Save mine" }).click();
+  await issue(page).getByRole("button", { name: "Keep my version" }).click();
   await expect(heading).toHaveText("Filter sweep, half as fast");
   await expect(issue(page)).toContainText("From high to low");
   hub.close();
@@ -495,7 +495,7 @@ test("what the owner presses in a list goes on the newest one, box by box (B142)
   await expect(box("Knob")).toBeChecked();
   await expect(box("Lid")).not.toBeChecked();
   expect(saved()).toEqual([[lid], []]);
-  await issue(page).getByRole("button", { name: "Save mine" }).click();
+  await issue(page).getByRole("button", { name: "Keep my version" }).click();
   await expect(strip(page)).toBeVisible();
   expect(saved()).toEqual([[knob], ["src/lid", "src/knob", "src/jack"]]);
 
@@ -529,10 +529,10 @@ test("the list that Hub asks about is the owner's only once they say so (B142)",
   await goTo(page, "Issues");
   const row = issueRow(page, "Filter sweep");
   const save = issue(page).getByRole("button", { name: "Save", exact: true });
-  const mine = issue(page).getByRole("button", { name: "Save mine" });
+  const mine = issue(page).getByRole("button", { name: "Keep my version" });
   const waits = issue(page).getByRole("group", { name: "Waits for" });
   const box = (name: string) => waits.getByRole("checkbox", { name });
-  const version = issue(page).getByRole("textbox", { name: "Version to check of Knob" });
+  const version = issue(page).getByRole("textbox", { name: "Version to review of Knob" });
   const question = issue(page).locator(".editor-clash");
   const open = async () => {
     await edit(page);
@@ -705,7 +705,7 @@ test("a document that an agent changes while the owner writes in it says so in i
   // The owner never touched what it is about, so that isn't asked, and stays as Scout wrote it.
   await expect(asks).not.toContainText("The change it's about");
   await expect(text).toHaveValue("Three poles");
-  await asks.getByRole("button", { name: "Take what's there now" }).click();
+  await asks.getByRole("button", { name: "Use latest version" }).click();
   await expect(text).toHaveValue("Four poles");
   await view(page).getByLabel("Title", { exact: true }).fill("Which filter");
   hub.report("Hum at 50 Hz");

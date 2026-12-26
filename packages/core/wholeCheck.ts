@@ -155,7 +155,7 @@ function textChanges(before: Requirement, after: Requirement): TextChange[] {
   const numbers = new Set([...before.criteria, ...after.criteria].map((c) => c.n));
   return [
     ...part("Title", before.title, after.title),
-    ...part("What it has to do", before.statement, after.statement),
+    ...part("Description", before.statement, after.statement),
     ...[...numbers]
       .sort((a, b) => a - b)
       .flatMap((n) => part(`Criterion ${n}`, text(before, n), text(after, n))),
@@ -265,7 +265,7 @@ export function changesSince(p: Project, read: Read): Change[] {
       say(`${view.proposal?.by ?? has.by} suggested a change to ${key}.`);
     else if (had && !has && !reworded) say(`The change suggested to ${key} has been answered.`);
     if (view.status === "verified") {
-      say(`You've already checked ${key}.`, "any");
+      say(`You've already reviewed ${key}.`, "any");
       for (const piece of view.work) checked.add(piece);
     } else going.push({ view, work, anew: doneAnew(p, one) });
   }
@@ -289,7 +289,7 @@ export function changesSince(p: Project, read: Read): Change[] {
       if (s.outcome === "passed" && checked.has(r.on)) continue;
       say(
         s.unchecked
-          ? `${s.by.agent ?? "An agent"} closed ${key} before you checked it${doneByWords(s.doneBy, s.by.agent)}.`
+          ? `${s.by.agent ?? "An agent"} closed ${key} before you reviewed it${doneByWords(s.doneBy, s.by.agent)}.`
           : wentWords(p, r).text,
         "any",
       );
@@ -401,7 +401,8 @@ export function changesSince(p: Project, read: Read): Change[] {
     }
   }
   for (const view of liveCheck(p, read)?.requirements ?? [])
-    if (!ids.includes(view.record.id)) say(`${needName(p, view)} is ready for your check as well.`);
+    if (!ids.includes(view.record.id))
+      say(`${needName(p, view)} is ready for your review as well.`);
   return out;
 }
 /** How many changes are said before the rest are counted: an agent can make any number of them. */
@@ -517,7 +518,7 @@ export function acceptedLast(p: Project, item: string) {
   return {
     text: [
       ...(ready.length
-        ? [`${listed(ready.map((view) => needName(p, view)))} still ${need} your check.`]
+        ? [`${listed(ready.map((view) => needName(p, view)))} still ${need} your review.`]
         : []),
       ...staysWords(
         p,
@@ -526,7 +527,7 @@ export function acceptedLast(p: Project, item: string) {
     ],
     open: {
       requirement: first.record.id,
-      label: !ready.length ? "Open it" : ready.length === 1 ? "Check it" : "Check the first",
+      label: !ready.length ? "Open it" : ready.length === 1 ? "Review" : "Review the first",
     },
   };
 }
@@ -756,15 +757,15 @@ export function partsOf(p: Project, check: Check): PartOf[] {
     const count = `${view.work.length} ${view.work.length === 1 ? "issue" : "issues"}`;
     const part = `Part of ${key}, ${piecesDone(p, view)} of ${count} built`;
     const brief =
-      view.status === "verified" ? `Part of ${key}, which you've already checked` : part;
+      view.status === "verified" ? `Part of ${key}, which you've already reviewed` : part;
     const text =
       view.status === "verified" || !over.has(id)
         ? brief
         : !check.requirements.length
-          ? `${part}. That's too much for one check, so each issue has its own`
+          ? `${part}. That's too much for one review, so each issue has its own`
           : check.requirements.length < requirementLimits.together
-            ? `Also part of ${key}. That's too much for one check, so ${key} comes after this one`
-            : `Also part of ${key}. One check covers up to ${requirementLimits.together} requirements, so check ${key} on its page after this`;
+            ? `Also part of ${key}. That's too much for one review, so ${key} comes after this one`
+            : `Also part of ${key}. One review covers up to ${requirementLimits.together} requirements, so review ${key} on its page after this`;
     return [{ id, key, title, text, brief }];
   });
 }

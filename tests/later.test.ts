@@ -212,7 +212,7 @@ test("a yes to a plan under Later promises no start, and no agent or runner take
     "Builder can start on DE-2 once the epic “Print the case” is under This month or Soon, or you give DE-2 to Builder by name.";
   expect(pane()).toEqual({
     button: "Approve the plan",
-    next: `If you approve, ${once} You check the result before it's done.`,
+    next: `If you approve, ${once} You review the result before it's done.`,
     also: "Approving it also covers DE-3.",
   });
   // With something else in the way both are said.

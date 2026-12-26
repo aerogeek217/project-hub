@@ -50,7 +50,7 @@ const several: Who = {
 
 /** What helps after a hand-in without the work's own commit. Done, nobody hands in again. */
 const again = (waits: boolean | undefined) =>
-  waits ? " Tell the agent to commit it and hand in again with that commit in “candidate”." : "";
+  waits ? " Tell the agent to commit it and hand it in again." : "";
 /**
  * Why Hub can't tell, and what helps. `over` adds when nothing is left to do, which holds for
  * nothing in Review and not beside files that wait to be committed.

@@ -157,7 +157,7 @@ export function asking(p: Project, item: Item, talk: Talk = []): Asks | undefine
   if (asked) return { ...answer, talk: asked };
   if (!waitsForCheck(p, item)) return undefined;
   const check = open.find(isCheck);
-  return { why: check?.for ? "waits for a check" : "waits for your check", is: "check" };
+  return { why: check?.for ? "waits for a review" : "waits for your review", is: "check" };
 }
 /** The same as the end of a sentence about it. */
 export const asksWords = (p: Project, item: Item, talk?: Talk) => asking(p, item, talk)?.why;

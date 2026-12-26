@@ -166,7 +166,7 @@ export function useClearOfAnswer(form: RefObject<HTMLElement | null>) {
 
 /**
  * The owner's check of whole requirements (ADR 0044, B62). `check` is core's,
- * from `checksOf`; with no requests in it, it is **I've checked it** from the
+ * from `checksOf`; with no requests in it, it is **Mark as met…** from the
  * project's Details: all the work is Done and the owner says whether it is met.
  * `done` runs once an answer has been given, which waits out its Undo first.
  *
@@ -320,10 +320,10 @@ export function WholeCheck({
               className="soft"
               data-nav={`alone:${r.id}`}
               onClick={() =>
-                answers.open(project.id, { request: r.id, label: "Check it by itself" })
+                answers.open(project.id, { request: r.id, label: "Review separately" })
               }
             >
-              Check <Said text={needs.length ? listed(needs) : `only ${nameOf(project, r.on)}`} />
+              Review <Said text={needs.length ? listed(needs) : `only ${nameOf(project, r.on)}`} />
             </button>
           )
         );
@@ -521,7 +521,7 @@ export function WholeCheck({
         <p className="sr-only" role="status">
           {under || !moved.length
             ? ""
-            : `This check has changed${stop ? `, so it can't be ${stop === "any" ? "answered" : "approved"} now` : ""}.`}
+            : `This review has changed${stop ? `, so it can't be ${stop === "any" ? "answered" : "approved"} now` : ""}.`}
         </p>
         {under ? (
           saving
@@ -548,7 +548,7 @@ export function WholeCheck({
                 )}
                 {alone.length > aloneShown ? (
                   <details>
-                    <summary>Check one of these {alone.length} issues by itself</summary>
+                    <summary>Review one issue</summary>
                     {single}
                   </details>
                 ) : (
@@ -772,7 +772,7 @@ function Need({
       {page && record.pending && (
         <p className="whole-proposal">
           <bdi>{view.proposal?.by ?? record.pending.by}</bdi> suggested a change to this. What you
-          check is the text you see here.{" "}
+          review is the text you see here.{" "}
           <button
             type="button"
             className="text-link"

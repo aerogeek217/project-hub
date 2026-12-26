@@ -132,7 +132,7 @@ export function refusalText(
   if (reason === "unscoped")
     return `Nothing was saved. This project wants to know first which files ${name(item)} changes. Edit ${name(item)} and fill them in under More.`;
   if (reason === "mismatch")
-    return `Nothing was saved, because there's a newer version to check. Open ${name(item)} to see it.`;
+    return `Nothing was saved, because there's a newer version to review. Open ${name(item)} to see it.`;
   if (reason === "held") {
     const held = item.hold
       ? item

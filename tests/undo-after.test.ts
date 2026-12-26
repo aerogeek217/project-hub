@@ -381,7 +381,7 @@ test("the feed says how it was right after the Undo for good, and an agent hears
         .says;
     const was = row();
     expect(was).toBe(
-      `${back(first === "close" ? "approved DE-1" : "sent DE-1 back")}, so it waits for their check again.`,
+      `${back(first === "close" ? "approved DE-1" : "sent DE-1 back")}, so it waits for their review again.`,
     );
     at(4);
     give(b, b.id, second);

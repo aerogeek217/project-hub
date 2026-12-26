@@ -58,7 +58,8 @@ export function Steps({
             onChange={(e) => update(index, { instruction: e.target.value })}
           />
           <LongLine
-            label={`What shows that step ${index + 1} is done`}
+            label="Done when"
+            aria-label={`Done when, step ${index + 1}`}
             required
             most={evidenceMost}
             value={step.evidence}

@@ -108,7 +108,7 @@ Until then you can still read this folder and hand work back with a note. Write 
 - Say what you did, how you checked it, what remains and any blockers.
 - Keep credentials and private data out of notes.
 
-If you coordinate other agents, checking their work takes these tools with full access. Until you have them, write what you found in a note.
+If you coordinate other agents, reviewing their work takes these tools with full access. Until you have them, write what you found in a note.
 
 The note waits in the owner's inbox, marked as written by an unverified author, until they accept or dismiss it. Nothing counts until they do. Hub then moves the file to \`handoffs/done/\`.
 

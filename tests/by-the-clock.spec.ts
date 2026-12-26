@@ -42,14 +42,14 @@ test("a check that goes to the owner and back while it is open stays, says so an
   await expect(row).toContainText("Waiting for Planner");
   await row.click();
   await expect(is(page)).toHaveText(
-    "Planner checks what Builder finished, and you have nothing to do.",
+    "Planner reviews what Builder finished, and you have nothing to do.",
   );
   const stays = await restOn(page, "Shorten the address form");
 
   // Four hours without a word are over, and nobody wrote anything.
   d.who({ Planner: false, Scout: true });
   await page.clock.runFor(1200);
-  await expect(is(page)).toHaveText("Builder finished this, and you have to check it.");
+  await expect(is(page)).toHaveText("Builder finished this, and you have to review it.");
   await expect(pane(page)).toContainText(`It comes to you because ${quiet}.`);
   await expect(row).toContainText(quiet);
   await expect(row).toHaveAttribute("aria-current", "true");
@@ -63,7 +63,7 @@ test("a check that goes to the owner and back while it is open stays, says so an
   d.who({ Planner: true, Scout: true });
   await page.clock.runFor(1200);
   await expect(is(page)).toHaveText(
-    "Planner checks what Builder finished, and you have nothing to do.",
+    "Planner reviews what Builder finished, and you have nothing to do.",
   );
   await expect(row).toContainText("Waiting for Planner");
   await expect(row).toHaveAttribute("aria-current", "true");
@@ -75,7 +75,7 @@ test("a check that goes to the owner and back while it is open stays, says so an
   await expect(approve(page)).toHaveAttribute("aria-disabled", "true");
   await pane(page).getByRole("button", { name: "Show it" }).click();
   // Read anew, it is Planner's to check.
-  await pane(page).getByRole("button", { name: "Check it myself" }).click();
+  await pane(page).getByRole("button", { name: "Review it myself" }).click();
   await approve(page).click();
   await page.clock.runFor(10_000);
   expect(d.stage(first)).toBe("Done");

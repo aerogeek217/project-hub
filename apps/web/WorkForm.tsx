@@ -471,7 +471,7 @@ export function WorkForm({
           : writes > 0 && `changes ${writes} ${writes === 1 ? "file" : "files"}`,
         has("Assignee") && "given to somebody",
         has("Worker") && "somebody works on it",
-        has("Reviewer") && "somebody checks it",
+        has("Reviewer") && "somebody reviews it",
       ]
         .filter(Boolean)
         .join(", "),
@@ -656,8 +656,8 @@ export function WorkForm({
           )}
           <div className="owner-check panel-card">
             <label>
-              <input type="checkbox" name="ownerCheck" aria-describedby="new-owner-check" />I check
-              this myself
+              <input type="checkbox" name="ownerCheck" aria-describedby="new-owner-check" />
+              Require my review
             </label>
             <small id="new-owner-check">Then no agent can close it.</small>
           </div>
@@ -738,7 +738,7 @@ export function WorkForm({
           )}
           {tested.map((id) => (
             <label key={id}>
-              Version to check of {items.find((i) => i.id === id)?.title}
+              Version to review of {items.find((i) => i.id === id)?.title}
               <input
                 name={`${version}${id}`}
                 maxLength={200}
@@ -767,7 +767,7 @@ export function WorkForm({
           </fieldset>
           <Role name="Assignee" says="Given to" value={item?.assignee} />
           <Role name="Worker" says="Worked on by" value={item?.worker} />
-          <Role name="Reviewer" says="Checked by" value={item?.reviewer} />
+          <Role name="Reviewer" says="Reviewer" value={item?.reviewer} />
         </div>
       </details>
       {error && <p role="alert">{error}</p>}
@@ -788,7 +788,7 @@ export function WorkForm({
             ))}
           </dl>
           <button type="button" className="soft" onClick={takeTheirs}>
-            Take what's there now
+            Use latest version
           </button>
         </div>
       )}
@@ -797,7 +797,7 @@ export function WorkForm({
           Cancel
         </button>
         <button type="submit" className="primary">
-          {clash ? "Save mine" : "Save"}
+          {clash ? "Keep my version" : "Save"}
         </button>
       </footer>
     </form>

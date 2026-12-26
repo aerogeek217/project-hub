@@ -233,11 +233,11 @@ test("the form asks only when the same field has changed, and shows both (B60, B
   await expect(asks).toContainText("Now: Sand the case");
   await expect(asks).toContainText("Yours: Order the caps");
   await expect(asks).toBeInViewport({ ratio: 1 });
-  await expect(button(form, "Save mine")).toBeInViewport({ ratio: 1 });
+  await expect(button(form, "Keep my version")).toBeInViewport({ ratio: 1 });
   // Nothing was written, and nothing typed is lost.
   expect(d.p.nextAction).toBe("Sand the case");
   await expect(next).toHaveValue("Order the caps");
-  await button(asks, "Take what's there now").click();
+  await button(asks, "Use latest version").click();
   await expect(next).toHaveValue("Sand the case");
   await expect(form.getByLabel("Resume when")).toHaveValue("When they are here");
   await expect(asks).toHaveCount(0);
@@ -247,7 +247,7 @@ test("the form asks only when the same field has changed, and shows both (B60, B
   changes(d, { nextAction: "Sand it twice" });
   await button(form, "Save changes").click();
   await expect(asks).toContainText("Now: Sand it twice");
-  await button(form, "Save mine").click();
+  await button(form, "Keep my version").click();
   await expect(form).toHaveCount(0);
   expect(d.p).toMatchObject({
     ...{ nextAction: "Order the caps", resumeConditions: "When they are here" },

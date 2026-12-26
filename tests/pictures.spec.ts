@@ -293,7 +293,7 @@ async function two() {
   return { request, stages: [project, one.p] };
 }
 /** Opens the first check the Inbox lists. */
-const openCheck = (page: Page) => openRow(page, /^Check/);
+const openCheck = (page: Page) => openRow(page, /^Review/);
 const box = async (one: Locator) => {
   const found = await one.boundingBox();
   if (!found) throw Error("Not on the page");
@@ -844,7 +844,7 @@ test("a Keep that fails once the dialog has closed says so under the picture, or
   await shot(page, "keep-failed-elsewhere");
   // It leads to the item, whose panel still has the picture.
   await press(bar(page), "Open");
-  await fold(page, "Questions and checks");
+  await fold(page, "Questions and reviews");
   await expect(issue(page)).toContainText("Pictures (2)");
   await press(bar(page), "Close this message");
   await expect(bar(page)).toHaveCount(0);
@@ -867,7 +867,7 @@ test("with a picture open the owner can still undo an answer (B61)", async ({ pa
   await expect(shown(page, before)).toBeVisible();
   await shot(page, "answer-waiting", false);
   await press(line, "Undo");
-  await expect(line).toContainText("Undone. SY-1 waits for your check again.");
+  await expect(line).toContainText("Undone. SY-1 waits for your review again.");
   await expect(line.getByRole("button", { name: "Undo" })).toHaveCount(0);
   // The button went, and the arrows still work.
   await page.keyboard.press("ArrowRight");
@@ -1320,7 +1320,7 @@ test("an agent's review shows them too, and an item's panel reads them once unfo
   await projectIssues(page);
   await issueRow(page, "Settings page").click();
   const panel = issue(page);
-  await fold(page, "Questions and checks");
+  await fold(page, "Questions and reviews");
   const shut = panel.getByText("Pictures (2)");
   await expect(shut).toBeVisible();
   await page.clock.runFor(2000);

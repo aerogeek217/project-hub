@@ -76,7 +76,8 @@ function barred({ bars = [] }: NextRow) {
 /** What keeps a row of the worker's `queue` from starting. */
 function rowBarred(row: QueueRow, now: number) {
   if (row.triage) return "it waits in triage";
-  if (row.stage !== "To do" && row.stage !== "Doing") return "it is finished and waits for a check";
+  if (row.stage !== "To do" && row.stage !== "Doing")
+    return "it is finished and waits for a review";
   if (row.hold) return "it is on hold";
   if (row.blocked) return "it waits for other work";
   if (row.timeGate) return "its time is over or paused";
@@ -152,7 +153,7 @@ export function candidates(v: View): { can: Candidate[]; not: Refusal[] } {
   for (const row of v.checks) {
     if (!row.review || !v.reviewer) continue;
     const own = "the reviewer's name did this work itself. Give the reviewer a grant of its own";
-    const first = row.review.wait ? "another agent was asked to check it first" : undefined;
+    const first = row.review.wait ? "another agent was asked to review it first" : undefined;
     const bar = row.review.own ? own : row.hold ? "it is on hold" : first;
     consider(row, "reviewer", "check", bar, row.review.request);
   }

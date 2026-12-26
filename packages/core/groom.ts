@@ -178,7 +178,7 @@ const stays = {
   changed: "Changed since",
   done: "Done since",
   claimed: "An agent is working on this now",
-  retest: "To put this back, edit the issue and fill in the version to check again",
+  retest: "To put this back, edit the issue and fill in the version to review again",
 };
 /** What an agent did to a field, as it follows its name: "changed the priority from Low to High". */
 function changeWords(field: GroomField, from: string, to: string) {
@@ -192,8 +192,8 @@ function changeWords(field: GroomField, from: string, to: string) {
       if (!to) return `let it start without waiting for ${from}`;
       return `made it wait for ${to}${from ? ` instead of ${from}` : ""}`;
     case "reviewer":
-      if (!to) return `took ${from} off as the agent that checks it`;
-      return `asked ${to} to check it${from ? ` instead of ${from}` : ""}`;
+      if (!to) return `removed ${from} as its reviewer`;
+      return `asked ${to} to review it${from ? ` instead of ${from}` : ""}`;
     default: {
       const name = field === "due" ? "due date" : "priority";
       if (!to) return `removed the ${name}, which was ${from}`;

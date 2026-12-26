@@ -342,7 +342,7 @@ function page(d: RequirementDesk, since: number, technical = false) {
 test("the page says what is in the range, and why nothing is (B68)", () => {
   const d = desk();
   expect(page(d, 1).says).toBe(
-    "You haven't checked any requirements since day 1. You'll see a requirement here once you've checked that it's met.",
+    "You haven't reviewed any requirements since day 1. You'll see a requirement here once you've reviewed it and found it met.",
   );
   const criteria = [{ text: "It holds for an hour" }];
   const [tune, fold, rain] = ["Stay in tune", "Fold flat", "Play in the rain"].map((title) =>
@@ -355,23 +355,23 @@ test("the page says what is in the range, and why nothing is (B68)", () => {
   d.check([fold], on(12, 5));
   d.check([rain], on(12, 9), [1]);
   expect(page(d, 3).says).toBe(
-    "This draft was made from 2 requirements you've checked since day 3.",
+    "This draft was made from 2 requirements you've reviewed since day 3.",
   );
   expect(page(d, 4).says).toBe(
-    "This draft was made from 1 requirement you've checked since day 4.",
+    "This draft was made from 1 requirement you've reviewed since day 4.",
   );
   // One they checked and found not met is a check all the same.
-  const last = "The last check that still counts was on day 5.";
-  expect(page(d, 9).says).toBe(`Nothing you've checked since day 9 counts as met now. ${last}`);
-  expect(page(d, 10).says).toBe(`You haven't checked any requirements since day 10. ${last}`);
+  const last = "The last review that still counts was on day 5.";
+  expect(page(d, 9).says).toBe(`Nothing you've reviewed since day 9 counts as met now. ${last}`);
+  expect(page(d, 10).says).toBe(`You haven't reviewed any requirements since day 10. ${last}`);
   d.check([apart], on(12, 12));
   const technical = "technical. Tick the box above for a draft of";
   expect(page(d, 10).says).toBe(
-    `The only requirement you've checked and found met since day 10 is ${technical} it.`,
+    `The only requirement you've reviewed and found met since day 10 is ${technical} it.`,
   );
   d.check([tests], on(12, 13));
   expect(page(d, 10).says).toBe(
-    `The only requirements you've checked and found met since day 10 are ${technical} them.`,
+    `The only requirements you've reviewed and found met since day 10 are ${technical} them.`,
   );
   expect(page(d, 10, true).says).toMatch(/^This draft was made from 2 requirements/);
   // With the technical ones not asked for, one that broke isn't named, and was checked still.
@@ -391,12 +391,13 @@ test("the lines beside the draft name what isn't in it, five at most (B68)", () 
   d.check([first, second], on(11, 5));
   d.check([first], on(12, 2));
   expect(page(d, 1).beside).toEqual([
-    "SY-R1 was also checked before day 1, so your last notes may have it.",
+    "SY-R1 was also reviewed before day 1, so your last notes may have it.",
   ]);
   d.check([second], on(12, 2));
   for (let i = 0; i < rest.length; i += 4) d.check(rest.slice(i, i + 4), on(12, 2));
   d.set(rest[0] ?? "", "dropped");
-  const again = "SY-R1 and SY-R2 were also checked before day 1, so your last notes may have them.";
+  const again =
+    "SY-R1 and SY-R2 were also reviewed before day 1, so your last notes may have them.";
   expect(page(d, 1).beside).toEqual([
     "SY-R3 is left out, because it doesn't count as met any more.",
     again,
@@ -406,12 +407,12 @@ test("the lines beside the draft name what isn't in it, five at most (B68)", () 
   d.piece("Paint the case", [done], { stage: "Done" });
   expect(page(d, 1).beside).toEqual([
     "SY-R3, SY-R4, SY-R5, SY-R6, SY-R7 and 2 more are left out, because they don't count as met any more.",
-    "Everything for SY-R10 is built, but you haven't checked it as it is now, so it's left out.",
+    "Everything for SY-R10 is built, but you haven't reviewed it as it is now, so it's left out.",
     again,
   ]);
   d.piece("Turn off the light", [need("Sleep when it's dark")], { stage: "Done" });
   expect(page(d, 1).beside[1]).toBe(
-    "Everything for SY-R10 and SY-R11 is built, but you haven't checked them as they are now, so they're left out.",
+    "Everything for SY-R10 and SY-R11 is built, but you haven't reviewed them as they are now, so they're left out.",
   );
   const late = desk();
   late.need("Charge over USB-C", {}, on(12, 4));
@@ -436,7 +437,7 @@ test("what the owner typed stays until they ask for a new draft (B68)", () => {
   // An emptied box has a way back to the draft.
   const empty = typedOver(notes.text, " ", mine);
   expect(rangeWords(notes, "2026-12-01", day, empty)).toBe(
-    "A new draft would have 1 requirement you've checked since day 1.",
+    "A new draft would have 1 requirement you've reviewed since day 1.",
   );
   expect(replaceWords(notes, empty)).toBe("Fill in the draft");
 
@@ -444,18 +445,18 @@ test("what the owner typed stays until they ask for a new draft (B68)", () => {
   const more = page(d, 1).notes;
   const kept = "Your text is still from an earlier draft.";
   expect(rangeWords(more, "2026-12-01", day, mine)).toBe(
-    `A new draft would have 2 requirements you've checked since day 1. ${kept}`,
+    `A new draft would have 2 requirements you've reviewed since day 1. ${kept}`,
   );
-  expect(replaceWords(more, mine)).toBe("Replace my text with a new draft");
+  expect(replaceWords(more, mine)).toBe("Replace draft");
   expect(rangeWords(more, "2026-12-01", day, empty)).toBe(
-    "A new draft would have 2 requirements you've checked since day 1.",
+    "A new draft would have 2 requirements you've reviewed since day 1.",
   );
   // Typing goes on from the same draft, unless it says what the new one does.
   expect(typedOver(more.text, "- Tuned", mine)?.from).toBe("- Stay in tune");
   expect(typedOver(more.text, more.text, mine)).toBeUndefined();
   const { notes: none } = page(d, 8);
   expect(rangeWords(none, "2026-12-08", day, mine)).toBe(
-    `You haven't checked any requirements since day 8. The last check that still counts was on day 3. ${kept}`,
+    `You haven't reviewed any requirements since day 8. The last review that still counts was on day 3. ${kept}`,
   );
   expect(replaceWords(none, mine)).toBeUndefined();
   expect(typedOver(none.text, "", mine)).toEqual({ text: "", from: "- Stay in tune" });
@@ -483,12 +484,12 @@ test("the lines beside a text of the owner's own say what a new draft would do (
   d.piece("Paint the case", [glow], { stage: "Done" });
   expect(beside()).toEqual([
     "SY-R2 and SY-R3 don't count as met any more, so a new draft would leave them out. Your text may still have them.",
-    "Everything for SY-R4 is built, but you haven't checked it as it is now, so a new draft would leave it out.",
+    "Everything for SY-R4 is built, but you haven't reviewed it as it is now, so a new draft would leave it out.",
     first,
   ]);
   d.piece("Turn off the light", [d.need("Sleep when it's dark")], { stage: "Done" });
   expect(beside()[1]).toBe(
-    "Everything for SY-R4 and SY-R5 is built, but you haven't checked them as they are now, so a new draft would leave them out.",
+    "Everything for SY-R4 and SY-R5 is built, but you haven't reviewed them as they are now, so a new draft would leave them out.",
   );
 });
 
@@ -538,11 +539,11 @@ test("whatever became of the requirements, the page says nothing untrue (B68)", 
         const claims: [RegExp, boolean][] = [
           [/^This draft was made from/, asked.length > 0],
           [
-            /^The only requirements? you've checked and found met since .* technical\./,
+            /^The only requirements? you've reviewed and found met since .* technical\./,
             !asked.length && range.length > 0,
           ],
-          [/^Nothing you've checked/, !range.length && dates.some((one) => one >= since)],
-          [/^You haven't checked any/, !dates.some((one) => one >= since)],
+          [/^Nothing you've reviewed/, !range.length && dates.some((one) => one >= since)],
+          [/^You haven't reviewed any/, !dates.some((one) => one >= since)],
         ];
         for (const [claim, holds] of claims)
           expect([says, claim.test(says)]).toEqual([says, holds]);
@@ -565,7 +566,7 @@ test("whatever became of the requirements, the page says nothing untrue (B68)", 
         // What the map says is done and not checked is named too.
         for (const v of views) {
           const { text } = standing(d.p, v);
-          if (!/^Built, waiting for your check$|built again$/.test(text)) continue;
+          if (!/^Built, needs your review$|built again$/.test(text)) continue;
           if (!technical && v.record.for === "technical") continue;
           expect(left).toContain(`SY-R${v.number}`);
           seen.add(text);

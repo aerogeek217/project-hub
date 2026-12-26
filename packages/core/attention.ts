@@ -172,7 +172,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
           ? `${holdWords}: ${firstLine(item.hold)}`
           : pieces.length > 1
             ? `${pieces.length} pieces: ${listed(pieces.map((piece) => quoted(piece.title)))}`
-            : firstLine(checkText(p, request).changed) || `Check ${quoted(item.title)}`,
+            : firstLine(checkText(p, request).changed) || `Review ${quoted(item.title)}`,
       });
     }
     for (const item of items.values()) {

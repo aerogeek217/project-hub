@@ -40,7 +40,7 @@ import { lasted, touchedLabel } from "./time";
 /** Where each line that opens in place keeps whether it is open. */
 export const foldKeys = {
   decided: "agents:decided",
-  closed: "fold:agents:Closed without your check",
+  closed: "fold:agents:Closed without your review",
   runs: "fold:agents:Agent runs",
 };
 type Giving = { giving: boolean; give: (on: boolean) => void };
@@ -116,7 +116,7 @@ export function Overview({
           <Decided {...props} from={from} />
           {closed.length > 0 && (
             <Fold
-              name="Closed without your check"
+              name="Closed without your review"
               note={`${is.closed.length}${picked ? `, ${picked} worth a look` : ""}`}
             >
               <Rows name="closed" rows={closed}>

@@ -959,12 +959,12 @@ app
             ...(action.type === "grant"
               ? [
                   action.write
-                    ? `${action.name} can read what the issues say, recent activity, requirements, the work session with its goals, where Hub's folder for pictures is, and discussions, including those another project shares with this one. It can add issues, take one to work on, report progress, send work to be checked, ask you questions, hand an issue over or give it back, suggest requirements and write in discussions.`
+                    ? `${action.name} can read what the issues say, recent activity, requirements, the work session with its goals, where Hub's folder for pictures is, and discussions, including those another project shares with this one. It can add issues, take one to work on, report progress, send work for review, ask you questions, hand an issue over or give it back, suggest requirements and write in discussions.`
                     : `${action.name} can read the project's title, its list of issues with what each one waits for, the titles of requirements, the work session with its times, goals and coordinator, and discussions, including those another project shares with this one. It can't write in them.`,
                 ]
               : [
                   `${action.name} can read everything in Hub, in the projects you add later too: private notes, plans, where your folders are, history, discussions and settings. It can change nearly all of that, create projects, close issues and share a discussion with another project.`,
-                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change how much you check. Hub also still asks you before a folder is moved, a program is started or a paid request is sent.",
+                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change the review level. Hub also still asks you before a folder is moved, a program is started or a paid request is sent.",
                   action.type === "session"
                     ? "The access ends when you take it away or quit Hub."
                     : "The access lasts until you take it away. Hub keeps it in a file in its own folder that only your user account can read, and uses that file each time Hub starts. While Hub is open, any program that runs under your account can read the file and use the access. Taking the access away deletes the file.",

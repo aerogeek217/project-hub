@@ -418,7 +418,7 @@ test("an approval carries this round's pictures to the owner's Verify, and never
 test("a review that closes a task or a found bug refuses pictures, and nothing is written (B61)", () => {
   const { state, act, deliver } = bench();
   const why =
-    "This review closes the work without a check, so nobody would see these images. Send it without them, and name them when you send the work above it to review.";
+    "This closes the work at once, without a review, so nobody would see these images. Send it without them, and name them when you send the work above it to review.";
   const images = [after("DE-1-a.png")];
   const id = act(issue("Garage selection"));
   act({ type: "claim", id, worker: builder }, asBuilder);
@@ -599,7 +599,7 @@ test("open requests keep their images; each way one ends starts the 7 days from 
   expect(imageReferences([])).toEqual([]);
 });
 
-test("while any check on an item is open its pictures stay, so the owner's check still has them (B61)", async () => {
+test("while any check on an item is open its pictures stay, so the owner's review still has them (B61)", async () => {
   const root = join(realpathSync.native(temp()), "_hub");
   await openHubFolder(root, "DE", []);
   const { state, act, request, deliver } = bench(Date.now());
@@ -1255,7 +1255,7 @@ test("the export names a request's images and what was kept, and holds no pictur
   await exportCatalog(c.dir, join(c.dir, "export"));
   const lines = readFileSync(join(c.dir, "export", "projects.md"), "utf8").split("\n");
   expect(lines).toContain(
-    `    request · Verify on DE-1 · raised by Builder (agent, one) at v4 · images "DE-1-b.png", "DE-1-a.png" · open`,
+    `    request · Owner's review on DE-1 · raised by Builder (agent, one) at v4 · images "DE-1-b.png", "DE-1-a.png" · open`,
   );
   expect(lines).toContain(
     `    kept image · "DE-1-a.png" on DE-1 · kept by Owner at v5 · png · ${sha(bytes)}`,

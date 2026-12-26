@@ -387,7 +387,7 @@ test("changing the reviewer changes who is asked first, and nobody who closes", 
   b.move(second, { reviewer: { kind: "Human", name: "Ann" } });
   send(b, second);
   expect(openFor(b, second)).toBe("owner");
-  expect(why(() => close(b, second, planner))).toMatch(/^This names Ann to check it/);
+  expect(why(() => close(b, second, planner))).toMatch(/^This names Ann to review it/);
 });
 
 test("a review that was open when the owner chose goes on, and is no way round", () => {
@@ -441,7 +441,7 @@ test("a second session of the coordinator is the coordinator, and checks nothing
   expect(openFor(b, id)).toBe("owner");
   for (const as of [planner, again, twin]) {
     expect(why(() => close(b, id, as))).toBe(
-      "Work can't be closed by the agent that did it. If a helper of yours did it, check it, then close it with the helper's name in doneBy. If you did it yourself, leave it to the owner.",
+      "Work can't be closed by the agent that did it. If a helper of yours did it, review it, then close it with the helper's name in doneBy. If you did it yourself, leave it to the owner.",
     );
   }
   expect(why(() => close(b, id, third))).toBe(only());
@@ -543,7 +543,7 @@ test("chosen after it did the work, an agent says that a helper did it or hands 
     says: `${waitsSays.ownLead} Pass request: ${one}.`,
   });
   expect(why(() => close(b, first, third, { request: one }))).toBe(
-    `Work can't be closed by the agent that did it. If a helper of yours did it, check it, then close it with the helper's name in doneBy. If you did it yourself, hand it to the owner with answer and approved, for request ${one}.`,
+    `Work can't be closed by the agent that did it. If a helper of yours did it, review it, then close it with the helper's name in doneBy. If you did it yourself, hand it to the owner with answer and approved, for request ${one}.`,
   );
   close(b, first, third, { request: one, doneBy: "Scout" });
   pass(b, second, two, third);
@@ -557,7 +557,7 @@ test("the owner's own marks and Hands-on come before the coordinator", () => {
   const id = b.act(issue("Trim the oscillator", {}, { ownerCheck: true }));
   send(b, id);
   expect(openFor(b, id)).toBe("owner");
-  expect(why(() => close(b, id, planner))).toBe("The owner wants to check this item themselves.");
+  expect(why(() => close(b, id, planner))).toBe("The owner wants to review this item themselves.");
   const risky = b.act(issue("Move the data"));
   send(b, risky, builder, { concerns: ["security"] });
   expect(openFor(b, risky)).toBe("owner");
@@ -566,7 +566,9 @@ test("the owner's own marks and Hands-on come before the coordinator", () => {
   const strict = c.act(issue("Trim the oscillator"));
   c.move(strict, { stage: "Review" });
   for (const as of [planner, third])
-    expect(why(() => close(c, strict, as))).toMatch(/^The owner checks everything here themselves/);
+    expect(why(() => close(c, strict, as))).toMatch(
+      /^The owner reviews everything here themselves/,
+    );
 });
 
 test("the coordinator settles a check past the claim of whoever did the work, and nobody else does", () => {

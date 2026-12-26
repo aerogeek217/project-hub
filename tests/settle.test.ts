@@ -50,7 +50,7 @@ const plain = ({ revision: _r, ...item }: ReturnType<IdeaDesk["item"]>) => item;
 /** An issue with a step under it that somebody has to settle first, and how that reads. */
 const steps: Record<string, { make: (d: IdeaDesk, step: string) => void; why: string }> = {
   "an agent holds": { make: (d, step) => d.claim(step, -10), why: "is with Builder" },
-  "waits for a check": { make: (d, step) => d.deliver(step, -10), why: "waits for your check" },
+  "waits for a review": { make: (d, step) => d.deliver(step, -10), why: "waits for your review" },
   "waits for an answer": {
     make: (d, step) => d.ask(step, "Which paper?", -10),
     why: "waits for your answer",

@@ -1,10 +1,11 @@
 import type { Project } from "../contracts";
 import { helperLimit } from "../contracts/requests";
 import type { RequirementEvent } from "../contracts/requirements";
-import type { Item, ReviewLevel, WorkEvent } from "../contracts/work";
+import type { Item, WorkEvent } from "../contracts/work";
 import type { SessionEvent } from "../contracts/workSession";
 import { workerName } from "./agentsPage";
 import { dayOf, moment, zoneOf } from "./dates";
+import { levelNames } from "./levels";
 import { quoted, whoDid } from "./requests";
 import { requirements } from "./requirements";
 import { sortedByHub } from "./tiers";
@@ -12,7 +13,7 @@ import { putAwayBy, putsAway, tookBack } from "./undo";
 
 /**
  * What the owner reads of the history of some work or of a project: a sentence for each entry that
- * says who did what, as "Coordinator closed this without your check" (W21, B64). Pure.
+ * says who did what, as "Coordinator closed this without your review" (W21, B64). Pure.
  */
 
 type Entry = Project["history"][number];
@@ -71,15 +72,15 @@ function sorted(entry: ItemEntry, it: string, name: (id: string) => string): str
 /** What somebody asked or answered on some work (B60, B69). */
 function asked({ work, actor }: ItemEntry, it: string) {
   if (work.type === "ask") {
-    if (work.raise?.kind === "review") return `asked for a check of ${it}`;
+    if (work.raise?.kind === "review") return `asked for a review of ${it}`;
     return work.raise?.decide?.plan ? `sent you a plan for ${it}` : `asked you about ${it}`;
   }
   const [said] = work.resolve ?? [];
   const { outcome, choice, decision } = said ?? {};
   if (outcome === "approved")
-    return actor === "Owner" ? `approved ${it}` : `checked ${it} and found it right`;
+    return actor === "Owner" ? `approved ${it}` : `reviewed ${it} and found it right`;
   // An agent that leaves what it did itself to the owner gives no verdict on it (B63).
-  if (outcome === "ended") return `left the check of ${it} to you`;
+  if (outcome === "ended") return `left the review of ${it} to you`;
   if (outcome === "dismissed") return `dismissed the question about ${it}`;
   // The answer to every other question comes with a Decision document (ADR 0050).
   if (outcome === "answered" && !decision && choice !== undefined)
@@ -95,8 +96,8 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
   const { item } = work;
   if (work.unchecked)
     return work.type === "answer"
-      ? `checked ${it} and closed it without your check`
-      : `closed ${it} without your check`;
+      ? `reviewed ${it} and closed it without your review`
+      : `closed ${it} without your review`;
   switch (work.type) {
     case "create":
       if (item.origin === "idea") return `suggested ${it}`;
@@ -114,7 +115,7 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
         ? `keeps ${it} while it waits for ${quoted(item.wait.for, waitMost)}`
         : `reported on ${it}`;
     case "review":
-      return `finished ${it}, and it's ready to check`;
+      return `finished ${it}, and it's ready for review`;
     case "handoff":
       return `gave ${it} to ${item.worker ? workerName(item.worker) : "somebody else"}`;
     // The one who works on it, or the owner who takes it from them: it is free either way.
@@ -147,8 +148,8 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
       return asked(entry, it);
     case "ownerCheck":
       return item.ownerCheck
-        ? `want to check ${it} yourself`
-        : `don't need to check ${it} yourself any more`;
+        ? `want to review ${it} yourself`
+        : `don't need to review ${it} yourself any more`;
     case "keep":
       return `kept a picture of ${it}`;
     case "retest":
@@ -200,29 +201,23 @@ function requirementDid({ act, requirement: r }: RequirementEvent) {
     write: `wrote the requirement ${it}`,
     propose: `suggested ${r.pending ? "a change to " : ""}the requirement ${it}`,
     settle: `decided on the requirement ${it}`,
-    verify: `checked the requirement ${it}, and it's met`,
-    fail: `checked the requirement ${it}, and it isn't met`,
+    verify: `reviewed the requirement ${it}, and it's met`,
+    fail: `reviewed the requirement ${it}, and it isn't met`,
   }[act];
   const away = { deferred: "kept for later", dropped: "dropped" } as const;
   return r.state === "deferred" || r.state === "dropped"
     ? `${words}. It's ${away[r.state]}`
     : words;
 }
-const chose: Record<ReviewLevel, string> = {
-  "hands-on": "decided to check everything",
-  checkpoints: "decided to check finished work",
-  delegated: "left it to your coordinator to check finished work",
-};
-/** How much the owner checks, for the project or an epic, which goes by its title now (B63). */
+/** The review level, for the project or an epic, which goes by its title now (B63). */
 function levelDid(
   { level, capability }: Extract<WorkEvent, { type: "level" }>,
   title: (id: string) => string,
 ) {
   const epic = capability && title(capability);
-  if (level) return `${chose[level]}${epic ? ` in ${epic}` : ""}`;
-  return epic
-    ? `decided to check ${epic} like the rest of the project again`
-    : "decided to check this project like your others again";
+  const set = `set the review level${epic ? ` of ${epic}` : ""}`;
+  if (level) return `${set} to ${levelNames[level]}`;
+  return `${set} back to that of ${epic ? "the project" : "your other projects"}`;
 }
 /** The names in the sentence of an entry that stand outside quotation marks, for `Named`. */
 export function namesIn(entry: Entry): string[] {

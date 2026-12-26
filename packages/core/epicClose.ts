@@ -210,7 +210,7 @@ export async function closeEpic(
   const text = [closedWords(p, epic, to, go), ...(went?.after.slice(0, 1) ?? [])].join(" ");
   return { ok: true, project: p, text };
 }
-/** "SY-4 is with Builder and SY-6 waits for your check" */
+/** "SY-4 is with Builder and SY-6 waits for your review" */
 function whyOpen(p: Project, first: readonly Left[]) {
   const more = first.length - 3;
   return listed([

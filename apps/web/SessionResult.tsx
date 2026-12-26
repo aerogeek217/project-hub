@@ -48,7 +48,7 @@ export function EndedSessions({
   return all
     .filter(({ session }) => !hidden.includes(session))
     .map((result) => {
-      const { project, session, ended, timeZone, coordinator, finished } = result;
+      const { project, session, ended, timeZone, finished } = result;
       const hide = () => {
         const next = [...hidden, session].slice(-50);
         setHidden(next);
@@ -70,7 +70,7 @@ export function EndedSessions({
               data-nav={`ended:${session}`}
               onClick={() => open(project)}
             >
-              {finished.length ? `See what ${coordinator} finished` : "See the session"}
+              {finished.length ? "Show finished work" : "See the session"}
             </button>
           </p>
           <button type="button" className="soft" aria-label="Hide this" onClick={hide}>

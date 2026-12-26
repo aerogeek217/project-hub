@@ -850,7 +850,7 @@ test("the forbidden and limited refusals reach the agent with their plain reason
     expect(await work(coordinator.secret, { type: "close", id, note: "Done" })).toMatchObject({
       ok: false,
       reason: "forbidden",
-      why: "The owner wants to check this item themselves.",
+      why: "The owner wants to review this item themselves.",
     });
     // Without the mark, a coordinator closes the small fix, recorded as not checked.
     c.owner({ type: "ownerCheck", id, on: false });

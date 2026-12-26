@@ -191,7 +191,7 @@ export function handedWords(p: Project, r: Request) {
   if (!was || !forCoordinator(was) || !by) return undefined;
   return was.resolution?.outcome === "approved"
     ? `${by} looked at this and left it to you.`
-    : `${by} did this and left the check to you. No other agent has looked at it.`;
+    : `${by} did this and left the review to you. No other agent has looked at it.`;
 }
 /** Whom work comes to for its next check. */
 export type Again =

@@ -78,7 +78,7 @@ test("the Inbox says why work that was an agent's to check is the owner's by now
   b.act({ type: "level", level: "hands-on" });
   expect(says(b)).toEqual([
     {
-      note: "Yours to check",
+      note: "Yours to review",
       says: "Only you can finish issues here.",
     },
   ]);
@@ -274,18 +274,18 @@ test("the Details move only for what shows of it, and say what the session has o
       { view: undefined, requirements: false, sessions },
       b.state.standard,
     );
-  expect(label()).toBe("You check finished work");
+  expect(label()).toBe("Checkpoints");
   start();
-  expect(label()).toBe("You check finished work, except in the work session");
+  expect(label()).toBe("Checkpoints, except in the work session");
   b.act({ type: "level", level: "hands-on", capability: b.act(epic("Search")) });
-  expect(label()).toBe("You check finished work, except in 1 epic and in the work session");
+  expect(label()).toBe("Checkpoints, except in 1 epic and in the work session");
   // It is no exception where the project says the same.
   b.act({ type: "level", level: "delegated" });
-  expect(label()).toBe("Your coordinator checks finished work, except in 1 epic");
+  expect(label()).toBe("Delegated, except in 1 epic");
   b.act({ type: "level", level: null });
   send(b, ids[0] ?? "");
   b.state.now = later(5);
-  expect(label()).toBe("You check finished work, except in 1 epic");
+  expect(label()).toBe("Checkpoints, except in 1 epic");
   // What waits is part of what the open fold shows, and of nothing while it is folded.
   expect(seen()).not.toBe(seen({ needs: [] }));
   expect(seen({}, false)).toBe(seen({ needs: [] }, false));

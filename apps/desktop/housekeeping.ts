@@ -265,7 +265,7 @@ export async function askTitle(
   return paid(provider, options, p, request, {
     feature: "titles",
     data,
-    wants: `The text ${of === "bug" ? "reports something that goes wrong" : "describes an idea"}${about ? `, found while checking the issue named in "issue"` : ""}. Write a title for it that tells it apart in a long list. Say ${of === "bug" ? "what goes wrong and where" : "what it would do"}, in plain words and in the language of the text. Add nothing that the text doesn't say. At most 70 characters, with no full stop at the end. Return {"title":"..."}.`,
+    wants: `The text ${of === "bug" ? "reports something that goes wrong" : "describes an idea"}${about ? `, found while reviewing the issue named in "issue"` : ""}. Write a title for it that tells it apart in a long list. Say ${of === "bug" ? "what goes wrong and where" : "what it would do"}, in plain words and in the language of the text. Add nothing that the text doesn't say. At most 70 characters, with no full stop at the end. Return {"title":"..."}.`,
     read: (json) => {
       const { title } = z.object({ title: z.string().max(4096) }).parse(json);
       return { kind: "title", title: suggestedTitle.parse(tidyTitle(title)) };
