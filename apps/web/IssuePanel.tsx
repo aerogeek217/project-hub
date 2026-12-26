@@ -449,7 +449,7 @@ function Content({
         drawn={drawn}
         busy={busy}
         error={error}
-        asks={asks}
+        asks={asks && !open.given(asks.id) ? asks : undefined}
         answer={
           row?.opens.pane === "discuss"
             ? writtenOn(answers, p.id, item.id, row.opens.waiting)

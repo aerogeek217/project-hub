@@ -408,15 +408,16 @@ test("a reason for a new bug is on the page once an agent has decided, until it'
 test("a newer version waits until the owner's answer is saved or refused (B60, W30)", async ({
   page,
 }) => {
-  const { hub, check, work: rain } = await open(page);
+  const { hub, check, work: rain, bug } = await open(page);
   await find(page, check.key);
   const top = strip(issue(page));
   await button(top, "Approve and close").click();
   hub.synth.deliver(check.id, 0, { verify: { changed: "The hour is right.", test: "Look." } });
+  hub.synth.change(bug.id, { title: "Rain counts double" }, 0);
   hub.changed();
   // Until Hub knows what became of their answer, nothing else asks them for one, also when they
-  // come back to it.
-  await page.waitForTimeout(500);
+  // come back to it. The other title shows that the page has the newer version.
+  await expect(page.getByText("Rain counts double").first()).toBeVisible();
   for (const again of [false, true]) {
     if (again) await find(page, rain.key);
     if (again) await find(page, check.key);

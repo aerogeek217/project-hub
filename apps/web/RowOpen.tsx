@@ -198,7 +198,9 @@ export function useOpenRow(
   useEffect(() => {
     read.current = row;
   });
-  return { row, rows, stop, ended: !!stop, pick };
+  /** Whether they have just answered what a row asks, so that nothing points to it (B181). */
+  const given = (id: string) => all.some((one) => one.id === id && (answered(one) || again(one)));
+  return { row, rows, stop, ended: !!stop, pick, given };
 }
 
 /** What an issue waits with, to read and to answer right in the panel (B181). */
