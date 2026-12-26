@@ -283,7 +283,7 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   const { d, echo, breath } = await old();
   await open(page, d);
   await openBoard(page);
-  await expect(ideas(page)).toContainText("3 untouched for a month. Look");
+  await expect(ideas(page)).toContainText("3 untouched for a month. Show ideas");
   await shot(page, "old");
   await button(ideas(page), "Show ideas").click();
   // The one that lies longest comes first, at the question.
