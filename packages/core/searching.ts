@@ -356,17 +356,25 @@ function standing(m: Matcher, i: number, from: number): 0 | 1 | 2 {
   forms.set(met, known);
   return known ? 1 : 0;
 }
-/** Notes a word if it stands at a place. */
-function note(m: Matcher, i: number, at: number) {
-  const how = m.signs & (1 << i) ? 2 : standing(m, i, at);
-  if (!how) return;
+/** Notes a word that stands at a place. */
+function put(i: number, at: number, how: 1 | 2) {
   found |= 1 << i;
   if (how === 2) exact |= 1 << i;
   lastAt[i] = at;
   if (hits < hitsMost) hit[hits++] = (at << 5) | (i << 1) | (how - 1);
 }
+/** Notes a word if it stands at a place. */
+function note(m: Matcher, i: number, at: number) {
+  const how = m.signs & (1 << i) ? 2 : standing(m, i, at);
+  if (how) put(i, at, how);
+}
 /** Notes which of some words stand at a place. */
 function noteAll(m: Matcher, some: number, at: number) {
+  // One sign has nothing after it to compare. In a long Chinese text there are millions of them.
+  if (!(some & ~m.signs)) {
+    for (let left = some; left; left &= left - 1) put(31 - Math.clz32(left & -left), at, 2);
+    return;
+  }
   const next = source.charCodeAt(at + 1);
   // Most words that begin with the same character already differ in the second one.
   const plain = kinds[next] === inWord || kinds[next] === inRun;
@@ -396,20 +404,39 @@ function lookPlainly(m: Matcher) {
 }
 /** One of the words that was too far away the last time all of them were looked at. */
 let far = 0;
-/** Whether all the words were found as they were typed, and near each other. */
-function complete(m: Matcher, at: number) {
-  if (exact !== m.all || at - (lastAt[far] as number) > near) return false;
-  far = lastAt.findIndex((last, i) => i < m.words.length && at - last > near);
+/** Whether these words were all found as they were typed, and near each other. */
+function complete(some: number, at: number) {
+  if (exact !== some) return false;
+  if (some & (1 << far) && at - (lastAt[far] as number) > near) return false;
+  far = lastAt.findIndex((last, i) => (some & (1 << i)) !== 0 && at - last > near);
   if (far >= 0) return false;
   far = 0;
   return true;
+}
+/**
+ * Which words may be in a text, as bits, going by the character each begins with. That is quick to
+ * see, and none of the others is in it, so there is `enough` once these are found near each other.
+ * Without this, one sign that nobody wrote had every text gone through to its end.
+ */
+function mayHave(text: string, m: Matcher) {
+  const { first, all } = m;
+  let may = 0;
+  for (let at = 0; at < text.length && may !== all; at++) {
+    const code = text.charCodeAt(at);
+    const kind = kinds[code] || kindOf(code);
+    if (kind & joins || kind === half) return all;
+    may |= first[firsts[code] as number] as number;
+  }
+  return may;
 }
 /** Finds the words in a text, in the order they stand in it, or until there is `enough`. */
 function look(text: string, m: Matcher, enough = false, whole = false): void {
   source = text;
   [hits, found, exact] = [0, 0, 0];
-  const { first, versions, loose, rare } = m;
+  const { first, versions, loose, rare, signs } = m;
   if (rare && !loose && lookPlainly(m)) return;
+  const may = enough && signs ? mayHave(text, m) : m.all;
+  if (!may) return;
   let last = between;
   for (let at = 0; at < text.length; at++) {
     const code = text.charCodeAt(at);
@@ -442,7 +469,7 @@ function look(text: string, m: Matcher, enough = false, whole = false): void {
     }
     if (some) {
       noteAll(m, some, here);
-      if (enough && complete(m, here)) return;
+      if (enough && complete(may, here)) return;
     }
     if (versions && unit === letterV) {
       const also = (first[text.charCodeAt(at + 1)] as number) & versions;

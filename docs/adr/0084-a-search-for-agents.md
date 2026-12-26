@@ -21,7 +21,7 @@ Accepted for B162, with A04 and W12. Goes on from ADR 0083, which had left a sea
 - **"Nothing found" has the same words whether something is hidden or not.**
 - **Every reply with results says that people and agents wrote them.** Hidden and control characters are taken out, and every text is one line.
 
-**No index.** Hub goes through the texts at each search. Measured with 2,000 issues, 50,000 entries, 300 discussions and 27 MB of text, from the store to the reply, in processor time: a quarter to half a second for a few words in any script, also the first time and right after a write, and 0.6 seconds for 16 words that are everywhere. Hub's window waits that long. A made-up log in which every other sign was one of 15 that were typed took a second.
+**No index.** Hub goes through the texts at each search. Measured with 2,000 issues, 50,000 entries, 300 discussions and 27 MB of text, from the store to the reply, in processor time: a quarter to half a second for a few words in any script, also the first time and right after a write, and 0.6 seconds for 16 words that are everywhere. Hub's window waits that long. A made-up log in which every other sign is one of those that were typed takes half a second, since no text is gone through for a sign that it doesn't have.
 
 **What keeps it short.** Agents are answered in the process that has Hub's window, which waits meanwhile. So a search takes 16 words at most, and one session may ask 30 times a minute, all on one grant 60 times. What a character is compared as is worked out once for each that there is, and not for every text, which had taken seconds in Cyrillic. Where the words stand in a text is gone through once, and not each place against every other.
 

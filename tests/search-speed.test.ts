@@ -50,7 +50,8 @@ test("a project with 2,000 issues and 50,000 entries is searched quickly, in any
           expect(JSON.stringify(reply).length).toBeLessThanOrEqual(5_000);
         });
       });
-      // It is about a quarter of this on a computer that does nothing else (ADR 0084).
+      // The slowest takes a little over half of this on a computer that does nothing else, as in
+      // ADR 0084. Other programs can make that half as long again, since they share its memory.
       if (Math.min(...took) > 1_500) slow.push(`${script}, ${what}: ${took.join(" and ")} ms`);
     }
   }
