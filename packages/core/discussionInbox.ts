@@ -313,7 +313,14 @@ const dealtBy = (k: Dealt) => readerKey({ kind: "Agent", name: k.agent, project:
 /** What waits on the reader, then news, then what waits on others. Oldest first in each. */
 const rank = (n: Notice) => (!n.mine ? 2 : n.state === "waiting" ? 0 : 1);
 export const inOrder = (a: Notice, b: Notice) =>
-  rank(a) - rank(b) || a.at.localeCompare(b.at) || a.event.localeCompare(b.event);
+  rank(a) - rank(b) ||
+  a.at.localeCompare(b.at) ||
+  a.kind.localeCompare(b.kind) ||
+  a.discussion.id.localeCompare(b.discussion.id) ||
+  turn(a) - turn(b) ||
+  a.event.localeCompare(b.event);
+/** Its place in the discussion, since two can be written at the same moment. */
+const turn = (n: Notice) => n.message?.revision ?? n.resolution?.revision ?? 0;
 
 /**
  * What is for a reader in all of a project's discussions: first what waits on
