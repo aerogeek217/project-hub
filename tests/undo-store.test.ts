@@ -181,7 +181,7 @@ for (const old of [40, 41])
       db.exec(`PRAGMA user_version=${old}`);
       db.close();
       const upgraded = await bench(path);
-      expect(version(path)).toBe(42);
+      expect(version(path)).toBe(43);
       expect(upgraded.item(id)?.stage).toBe("Done");
       upgraded.write(p, { type: "undo", event });
       expect(upgraded.item(id)?.stage).toBe("Review");
@@ -310,10 +310,10 @@ test("a catalog that a newer Hub wrote is refused, and left as it is", async () 
   try {
     (await approved(path)).store.close();
     const db = new DatabaseSync(path);
-    db.exec("PRAGMA user_version=43");
+    db.exec("PRAGMA user_version=44");
     db.close();
     await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-    expect(version(path)).toBe(43);
+    expect(version(path)).toBe(44);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

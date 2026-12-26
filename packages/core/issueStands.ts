@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { workerName } from "./agentsPage";
-import { letGo, ranOut } from "./assignments";
+import { letGo, putBack, ranOut } from "./assignments";
 import { landed } from "./blockers";
 import { agentReviews, nameOf, requestRowId, sentBy } from "./checks";
 import { atTime, lately } from "./dates";
@@ -17,6 +17,7 @@ import { agentTasks, takenIn, waitsInTriage } from "./tiers";
 import { ownersAway } from "./trail";
 import { decidedWords, type EntryRow, linksStop, placeStops } from "./triagePage";
 import { awayWhy, putAway } from "./undo";
+import { keepsSays, readyWords, wakeSays, wakeWords } from "./wakePage";
 import {
   allDone,
   asksIn,
@@ -40,7 +41,7 @@ import { blockedBy, reservedBy, sentBack, sharing, workAbove, workspace } from "
 /** Yellow, blue, gray, green and red, in that order. */
 export type Tone = "you" | "agent" | "idle" | "done" | "stuck";
 /** What the owner can do about it right there, when that is no answer. */
-export type Act = "unhold" | "takeOver" | "goOn" | "stop" | "checkSelf";
+export type Act = "unhold" | "takeOver" | "goOn" | "stop" | "checkSelf" | "ready";
 export type Stands = {
   tone: Tone;
   /** Whose turn it is, in a word or two. */
@@ -81,7 +82,7 @@ export const answeredNow = idle(told("You answered this."), "Answered");
 /** The row that says who has to act on an issue, before any other that is about it as well. */
 const first: Partial<Record<Opens["pane"], number>> = {
   ...{ decide: 0, plan: 1, verify: 2, review: 2, entry: 3, handoff: 4, discuss: 5 },
-  ...{ agents: 6, spot: 7 },
+  ...{ wake: 4, agents: 6, spot: 7 },
 };
 /**
  * The rows of the Inbox that one issue has to show, the most urgent first (B181). A piece of whole
@@ -235,9 +236,22 @@ function waitsWith(opens: Opens, now: StandsNow): Stands | undefined {
             act: "takeOver",
           };
     }
+    case "wake":
+      return wakes(opens.row.project, opens.row.item, now);
     default:
       return undefined;
   }
+}
+/** Released work that waits for something, or that can go on by now (B182). */
+function wakes(p: Project, item: Item, now: StandsNow): Stands | undefined {
+  const waits = wakeSays(p, item, now);
+  if (!waits) return undefined;
+  const { agent: by, over, says, more } = waits;
+  return {
+    tone: by === undefined ? "you" : over ? "agent" : "idle",
+    turn: over ? readyWords : wakeWords,
+    ...{ says, more, act: over ? "takeOver" : "ready" },
+  };
 }
 const askerOf = (name: string | undefined) => (name ? agentName(name) : "An agent");
 const finished = (by: string | undefined) =>
@@ -455,6 +469,8 @@ function begun(p: Project, item: Item, now: number): Stands | undefined {
       };
     }
     const who = name ?? "Somebody";
+    const keeps = keepsSays(who, item, now);
+    if (keeps) return { ...agent(who, keeps.says), more: keeps.more };
     const by =
       back && (back.entry.actor === "Owner" ? "you" : agentName(back.entry.agent ?? "an agent"));
     if (by)
@@ -595,8 +611,8 @@ function cantStart(p: Project, item: Item, now: StandsNow): Stands | undefined {
 export function issueStands(p: Project, item: Item, now: StandsNow, row?: InboxRow): Stands {
   // Nobody checks what is on hold, so that comes first.
   const checks = row && ["verify", "review", "agents"].includes(row.opens.pane);
-  const waits = row && !(item.hold && checks) ? waitsWith(row.opens, now) : undefined;
-  if (waits && !(item.hold && waits.tone !== "you")) return waits;
+  const asks = row && !(item.hold && checks) ? waitsWith(row.opens, now) : undefined;
+  if (asks && !(item.hold && asks.tone !== "you")) return asks;
   if (!takenIn(item)) return decided(p, item);
   const at = now.standard.now;
   if (item.stage === "Done") return closed(p, item, at);
@@ -613,10 +629,23 @@ export function issueStands(p: Project, item: Item, now: StandsNow, row?: InboxR
   }
   const has = begun(p, item, at);
   if (has) return has;
+  const waits = wakes(p, item, now);
+  if (waits) return waits;
   const back = sentBack(p, item.id);
   if (back) return { ...toFix(item, back.entry), about: "back" };
   const stops = cantStart(p, item, now);
   if (stops) return stops;
+  // Whoever put it back has it to do still, where it was given to them.
+  if (putBack(p, item) && item.assignee) {
+    const [had = "Somebody", whose = "somebody"] = [item.worker, item.assignee].map(nameFor);
+    const stopped = `${had === "you" ? "You" : had} stopped working on this`;
+    if (whose === "you") return you(told(`${stopped}, and it's still yours to do.`, had));
+    const more = "and other agents leave it alone until you give it to one of them";
+    return idle(
+      told(`${stopped}. It's still given to ${whose}, ${more}.`, had, whose),
+      "Nobody's on it",
+    );
+  }
   const to = nameFor(
     item.assignee ?? (item.stage === "Doing" && !letGo(p, item, at) ? item.worker : null),
   );

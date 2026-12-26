@@ -67,6 +67,8 @@ import { undo } from "./fixtures/owner-writes";
 /* Issues as a list, a board and a backlog (W21, H33, B133). Everything in it is made up. */
 
 const now = new Date("2026-12-22T12:00:00.000Z");
+/** What a note goes by: when it is, and who is there. */
+const at = { standard: { review: undefined, now: now.getTime() }, there: undefined };
 const prefs = withLabels(defaults(), []);
 const all: ReadonlySet<string> = new Set();
 const only = (...projects: Project[]) => new Set(projects.map(({ id }) => id));
@@ -180,7 +182,7 @@ test("words find what the description says too, and the row says so (W21, B133)"
   d.issue("Turn the rotary knob", { description: "It is rotary." });
   const of = (words: string) =>
     list(d, { filters: { words } })
-      .rows.map((one) => [one.item.title, noteOf(one)?.text, one.inText])
+      .rows.map((one) => [one.item.title, noteOf(one, at)?.text, one.inText])
       .sort();
   // One that has it in its title says nothing about where it was found.
   expect(of("rotary")).toEqual([
@@ -222,7 +224,7 @@ test("who has an issue is the owner, an agent or nobody, and who did it once it 
   ]);
   expect(whoIn(d.projects())).toEqual([{ id: "Agent:Builder", name: "Builder" }]);
   expect(titles(list(d, { filters: { who: ownerId } }).rows)).toEqual(["Mine"]);
-  expect(noteOf(row(d, sent))).toEqual({ text: "Waiting for you", wait: true });
+  expect(noteOf(row(d, sent), at)).toEqual({ text: "Waiting for you", wait: true });
 });
 
 test("an issue nobody has is with the agent that works on something of its own for it (H34, B133)", () => {
@@ -522,7 +524,7 @@ test("a board with room for one status opens where something waits for the owner
   const none = new Map<string, string>();
   const name = (asks: ReadonlyMap<string, string> = none, more: Ask = {}) => {
     const drawn = board(d, more);
-    return drawn.columns.find(({ id }) => id === opensOn(drawn, asks))?.name;
+    return drawn.columns.find(({ id }) => id === opensOn(drawn, asks, at))?.name;
   };
   expect(name()).toBeUndefined();
   d.issue("Paint it", { stage: "Done" });

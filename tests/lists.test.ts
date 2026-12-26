@@ -434,7 +434,7 @@ test("a catalog of schema 38 is backed up for rollback, and its lists stay as th
     db.close();
     const upgraded = await openCatalog(path);
     expect(upgraded.preferences()).toEqual(before);
-    expect(version(path)).toBe(42);
+    expect(version(path)).toBe(43);
     const [name = ""] = readdirSync(`${path}.backups`);
     const manifest = readFileSync(join(`${path}.backups`, name, "manifest.json"), "utf8");
     expect(JSON.parse(manifest)).toMatchObject({ schema: 38 });

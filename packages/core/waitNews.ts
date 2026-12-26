@@ -6,6 +6,7 @@ import { defaults } from "../contracts/preferences";
 import type { WaitCall } from "../contracts/wait";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { type Alert, alertsFor, alertsOf } from "./alerts";
+import { givenSince } from "./assignments";
 import { type Owner, type Reach, refusalWords } from "./clients";
 import { queueFor } from "./control";
 import type { Notice } from "./discussionInbox";
@@ -25,7 +26,8 @@ import type { Dealt } from "./stops";
 import { presentIn, type There, trailOf, withAsker } from "./trail";
 import { asRead } from "./undo";
 import { thereMs } from "./waits";
-import { returned, workspace } from "./work";
+import { lookDue, sameName, wakerOf, wakeWait } from "./wakeUps";
+import { blockedBy, returned, workspace } from "./work";
 
 /**
  * What is new for an agent that waits (B180, ADR 0087): the same that it would find in `queue`,
@@ -53,8 +55,12 @@ const talkWords: Record<Notice["kind"], string> = {
   message: "a message in a discussion you follow",
   shared: "a discussion was shared with you",
 };
+/** Whether an entry says that released work waits for a wake-up, or that this is over (B182). */
+const saysWake = ({ type, work }: FeedEvent) =>
+  (type === "release" || type === "endWait") && "item" in work && work.item.wait?.kind === "wake";
 /** What happened to work that the agent coordinates, or nothing for what is routine there. */
-function workWords({ kind, type, state, to }: FeedEvent): string | undefined {
+function workWords(e: FeedEvent): string | undefined {
+  const { kind, type, state, to } = e;
   if (type === "requirement" || type === "undo") return undefined;
   if (kind === "review")
     return type === "answer" ? "passed by the first checker" : "handed in to be checked";
@@ -64,7 +70,11 @@ function workWords({ kind, type, state, to }: FeedEvent): string | undefined {
       ? "put on hold"
       : type === "unhold"
         ? "no longer on hold"
-        : "released before it was finished";
+        : type === "endWait"
+          ? "it can go on, and nobody is working on it"
+          : saysWake(e)
+            ? "released, and it waits for a wake-up"
+            : "released before it was finished";
   if (kind === "handoff") return type === "return" ? "sent back" : "given to somebody else";
   if (kind !== "decision") return undefined;
   if (type === "answer") return "a question about it was answered";
@@ -77,6 +87,7 @@ function workWords({ kind, type, state, to }: FeedEvent): string | undefined {
 function alertWords(a: Alert): string {
   if (a.kind === "stopped") return "nobody has worked on it for 30 minutes";
   if (a.kind === "ready") return "can be started now";
+  if (a.kind === "look") return "time to look whether it can go on";
   if (a.kind === "late") return "a report on it is late";
   if (a.kind === "reassess") return "time to look at its plan again";
   if (a.kind === "deadline") return "ends soon";
@@ -162,7 +173,30 @@ function waitsIn({ p, now, review, there }: Then, me: Asker, kinds: ReadonlySet<
       const what = answerWords(request);
       add(`answer@${one.request}`, { kind: "answers", id, what, cause: at(one.at, id) });
     }
-    const only = !check && !triage && !back && !answered;
+    const wake = item && wakeWait(item, now);
+    // Nobody can go on with it while it is on hold or waits for other work, so that comes after.
+    const stops = !!item && (!!item.hold || (!!wake?.over && blockedBy(item, items).length > 0));
+    if (stops) {
+      // Nothing to do yet.
+    } else if (wake?.over) {
+      // Whoever let go of it hears it too, and so does whoever it was given to.
+      const theirs = wake.from.name === me.name && others(wake.from.session, me, there);
+      const what = "it can go on, and nobody is working on it";
+      if (!theirs)
+        add(`on@${wake.over.at}/${id}`, {
+          ...{ kind: "returned", id, what },
+          cause: at(wake.over.at, id),
+        });
+    } else if (item && wake && sameName(wakerOf(p, item, items, { review, now }), me.name)) {
+      const look = "time to look whether it can go on";
+      if (lookDue(wake, now))
+        add(`look@${wake.look}/${id}`, { kind: "returned", id, what: look, cause: undefined });
+      const what = "released to wait for something, after which you have to wake an agent";
+      add(`wake@${wake.at}/${id}`, { kind: "returned", id, what, cause: at(wake.at, id) });
+    }
+    // What it was given before its last worker put it back is no news to it.
+    const again = item && wake && !givenSince(p, item);
+    const only = !check && !triage && !back && !answered && !again;
     // Somebody has it already: this agent, or another session of its name.
     const taken = !!item?.lease && Date.parse(item.lease.until) > now;
     if (only && !taken && item?.stage !== "Review") {
@@ -248,7 +282,10 @@ function workNews(
         if (holds || asks) tell("answers", e.about, "the owner took an answer back", entry);
       }
       // What happened to work that it coordinates. Without a place there is no saying what is new.
-      if (me.full && then && leads(now, items.get(e.about), me)) {
+      const waited = saysWake(e);
+      // The one that has to wake somebody hears it as that, and what is over by now isn't news.
+      const known = waited && (e.state !== "waiting" || (mine && kinds.has("returned")));
+      if (me.full && then && !known && leads(now, items.get(e.about), me)) {
         if (kinds.has("notes") && e.type === "progress")
           tell("notes", e.about, "a progress note", entry);
         const what = kinds.has("work") ? workWords(e) : undefined;
@@ -272,7 +309,8 @@ function workNews(
       if (had.has(nameOf(a)) || o.dealt.some((k) => k.id === a.id && k.event === a.event)) continue;
       const item = items.get(a.id);
       const mine = item ? leads(now, item, me) : a.to === null || a.to === me.name;
-      if (a.kind !== "stopped" && !mine) continue;
+      if (a.kind === "look" && kinds.has("returned")) continue;
+      if (a.kind !== "stopped" && a.kind !== "look" && !mine) continue;
       const about = item ? keyed(a.id) : "Your work session";
       found.push({ kind: "work", about, what: alertWords(a), by: null, order: p.revision });
     }

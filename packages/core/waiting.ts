@@ -60,4 +60,14 @@ When it has ended:
 2. Look in Hub with \`queue\`, \`feed\` or \`discussions\`, and do what is yours. The lines leave out every text, and something may be settled by now.
 3. Start it again with the new place, if you still wait for something. Run one at a time.
 
-If it ended without a word, your app stopped it, for example because the computer was short of memory. Start it again.`;
+If it ended without a word, your app stopped it, for example because the computer was short of memory. Start it again.
+
+## When your issue has to wait
+
+A long test runs, or something else has to be over before you can go on. Hub can't look at that itself, so say it.
+
+- **You go on yourself after it**, for example because your app wakes you when a background command ends: send \`progress\` with \`wait\`, such as \`{"for":"the endurance run","minutes":180}\`. You keep the issue for that long without another word, up to four hours at a time, and nobody else can take it. Say it again if it takes longer. Send \`progress\` as soon as you go on, which ends the wait. If that time runs out without a word from you, the issue is free. A hold, a pause of agents, or the end of a work session ends the wait at once.
+- **You can't wake yourself**, because your session ends or nothing tells you: \`release\` with \`wait\`. \`for\` says what has to be over and where one can see that, since whoever reads it wasn't there. \`wake\` is the name of the agent that has to wake one then, or \`owner\`. Without it that's the coordinator the owner chose, or else the owner. \`minutes\` is when they look at the latest. The issue stays in Doing, and everybody sees what it waits for.
+- **You have to wake somebody**: the issue is at the top of your \`queue\`, and the command above tells you when it comes to you, when it's time to look and when the wait is over. Hub starts no agent. Look whether it's over, say so with \`endWait\`, and then start an agent on the issue, write to one that is there or claim it yourself.
+- **You see that it's over**, whoever was named: say so with \`endWait\` and a short note on how it came out. The issue then says that it can go on and that nobody is working on it, until somebody claims it.
+- If you wait for an answer of the owner's, use \`decide\`. If you wait for another issue, that belongs in \`dependencies\`. Neither needs a wait.`;

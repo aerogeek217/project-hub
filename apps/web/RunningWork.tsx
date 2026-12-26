@@ -184,7 +184,8 @@ export function RunningWork({
           </li>
           <li>
             <b>An agent stopped reporting.</b> After 30 minutes without a word from it, another
-            agent can take its issue. You see the agent under Stuck on Agents.
+            agent can take its issue, unless it said that it waits for something longer. You see the
+            agent under Stuck on Agents.
           </li>
           <li>
             <b>Heavy jobs get in each other's way,</b> such as two full test runs at once. Put this

@@ -332,6 +332,11 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
       const to = item?.worker ? workerName(item.worker) : "you";
       return told(`Work ${by ?? "somebody"} handed to ${to}.`, by, to === "you" ? undefined : to);
     }
+    case "wake": {
+      const { from, over } = opens.row.wait;
+      const by = agentName(from.name);
+      return told(`Work ${by} stopped, ${over ? "ready to go on" : "to go on later"}.`, by);
+    }
     case "revisit": {
       const { revisitDate } = opens.row.project;
       // At noon, so no time zone moves it to another day.

@@ -3,7 +3,7 @@ import type { AgentPause } from "../contracts/clients";
 import { type Me, type Told, toldKept, toldKeptMs, toldPerName } from "../contracts/crew";
 import type { Run } from "../contracts/runs";
 import type { Item } from "../contracts/work";
-import { entriesOf, heardOn, ownEntries, runsOut, stints } from "./assignments";
+import { entriesOf, heardOn, ownEntries, runsOut, stepLeft, stints } from "./assignments";
 import { holderSession } from "./index";
 import { itemKeys } from "./keys";
 import { plannedWork, rankBy } from "./next";
@@ -260,6 +260,9 @@ const readIn = perProject((p): Read => {
     const until = lease ? Date.parse(lease.until) : 0;
     const sent = back.get(id);
     // Whether that time has come is for `crew` to say.
+    // Whoever put back the work above a step has nothing in hand there.
+    const above = ownerOf(item, items, tasks);
+    if (item.stage === "Doing" && above !== item && stepLeft(p, item, above)) continue;
     const end = worker?.kind === "Agent" && !sent ? runsOut(p, item) : undefined;
     if (worker?.kind === "Agent" && (end || (lease && !sent))) {
       const work = workOf(item);

@@ -28,10 +28,12 @@ import {
   assignmentWords,
   gateWords,
   lastHolder,
+  leaseMs,
   nextAssignment,
   startAssignment,
   type TimeGate,
   takenFrom,
+  timeEnds,
   timeGate,
   unstarted,
 } from "./assignments";
@@ -156,6 +158,16 @@ import {
   within,
 } from "./triage";
 import { dayBefore, undoable, undoEntries, undoWords } from "./undo";
+import {
+  claimWait,
+  cutWait,
+  isOwnerName,
+  nameIn,
+  settled,
+  waitCut,
+  waitEnded,
+  wakeWait,
+} from "./wakeUps";
 import { nextSession, projectSessions, SessionError, sessionWords } from "./workSession";
 
 export class WorkError extends Error {
@@ -206,7 +218,7 @@ export const workspace = perObject((p: Project) => {
     readonly documents: ReadonlyMap<string, DocumentEntry>;
   };
 });
-export { blockedBy };
+export { blockedBy, leaseMs };
 /** Item IDs of the newest Next up order event, or none. */
 export const nextUpOrder = (p: Project) => ordersOf(p).next().value ?? [];
 /** Every order somebody set, the newest first. */
@@ -532,7 +544,6 @@ function validate(
   const holds = (i?: Item) => (i ? reserved(i).map(folded).sort().join("\n") : "");
   if (holds(item) && holds(item) !== holds(previous)) refuseReserved(item, items, share);
 }
-export const leaseMs = 30 * 60 * 1000;
 const held = new Set(["claim", "progress", "review", "release", "handoff"]);
 /** A review sent back and not yet taken up: when, by whom and for whom. */
 export type Returned = {
@@ -639,9 +650,18 @@ const why = {
   onlyAdds:
     "While you have a claim on this, you can only add to what it writes. Take something out once you have released it.",
   handOver: "While you have a claim on this, give it to somebody else with handoff.",
+  waitOwner: "Only an agent says what it waits for. Write a comment instead.",
+  waitStep:
+    "This is a step of an agent's work. Say what you wait for on the issue above it, which keeps that and its steps.",
+  waitStage:
+    "Only work in Doing waits for a wake-up. Release this without wait, and whoever has it next goes on.",
+  noWait: "This doesn't wait for a wake-up, so there is nothing to end.",
   claimBug:
     "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
 } as const;
+/** Why nobody ends the wait of an agent that keeps the work meanwhile (B182). */
+const whyWaits = ({ worker }: Item) =>
+  `${worker?.name ?? "Somebody"} still has this and goes on with it once the wait is over. Only the one who has it says so earlier, with progress.`;
 /** That the owner took some work, or what is above it, from whoever held it (B151). */
 export const takenBack = (
   p: Project,
@@ -1457,7 +1477,14 @@ function update(
       const { package: work } = a.action.type === "start" ? a.action : {};
       const wrong = work && packageWrong(p, work, items);
       if (wrong) throw refused("invalid", wrong);
-      return [event];
+      // Time that ends or stops with it counts at once, also for whoever only waits (B182).
+      const { session } = event;
+      const sessions = new Map(projectSessions(p)).set(session.id, session);
+      const cuts = [...items.values()].flatMap(
+        (item) => waitCut(p, item, items, now, sessions) ?? [],
+      );
+      const ends = cuts.map((item) => waitEnded(item, next++));
+      return [...ends, { ...event, session: { ...session, revision: next } }];
     } catch (e) {
       if (!(e instanceof SessionError)) throw e;
       const reason = e.reason === "owner" ? "forbidden" : e.reason;
@@ -1735,6 +1762,25 @@ function update(
       if (!owner && current.heldFor) throw refused("forbidden", why.decisionHold);
       const { hold: _lifted, heldFor: _for, ...free } = item;
       return [{ type: a.type, item: free, note: a.note }];
+    }
+    case "endWait": {
+      // Hub can't look at what it waits for, so whoever knows says it (B182).
+      const wait = wakeWait(current, now.getTime());
+      const { wait: other } = current;
+      if (!wait)
+        throw refused(
+          "invalid",
+          active && other?.kind === "claim" ? whyWaits(current) : why.noWait,
+        );
+      if (wait.over) {
+        const by = wait.over.by.kind === "Agent" ? wait.over.by.name : "The owner";
+        throw refused("invalid", `${by} has said already that this wait is over.`);
+      }
+      plainText(a.note);
+      const by =
+        agent === undefined ? { kind: "Owner" as const } : { kind: "Agent" as const, name: agent };
+      const over = { at: now.toISOString(), by, ...(a.note ? { note: a.note } : {}) };
+      return [{ type: a.type, item: { ...item, wait: { ...wait, over } }, note: a.note }];
     }
     case "ownerCheck": {
       // "I check this myself": only the owner marks the owner's work (B60).
@@ -2399,6 +2445,8 @@ function update(
         item.lease = null;
       }
       if (a.type === "release") item.lease = null;
+      // Any word from whoever has it ends what they said they wait for, unless they say so again.
+      delete item.wait;
       const from = current.worker;
       if (lets && active && from?.kind === "Agent") {
         // Nor does the agent's queue go on offering it, and its steps under it end as well.
@@ -2421,6 +2469,43 @@ function update(
         if (!gate) item.lease = lease;
         delete item.stageId;
         item.stage = a.type === "review" ? "Review" : "Doing";
+      }
+      const asks = a.type === "progress" || a.type === "release" ? a.wait : undefined;
+      if (asks) {
+        if (agent === undefined) throw refused("invalid", why.waitOwner);
+        if (own) throw refused("invalid", why.waitStep);
+        plainText(asks.for);
+      }
+      const at = now.toISOString();
+      const inMinutes = (minutes: number) => now.getTime() + minutes * 60_000;
+      if (a.type === "progress" && a.wait) {
+        // It keeps the work no longer than it may go on with it, and not at all under a hold (B182).
+        refuseTime(gate);
+        if (current.hold) throw new WorkError("held", undefined, current.hold);
+        const ends = timeEnds(p, current) ?? Number.POSITIVE_INFINITY;
+        const access = a.wait.ends ? Date.parse(a.wait.ends) : Number.POSITIVE_INFINITY;
+        const until = Math.min(inMinutes(a.wait.minutes), ends, access);
+        const wait = { kind: "claim" as const, for: a.wait.for, at };
+        item.wait = { ...wait, until: new Date(until).toISOString() };
+        const keeps = Math.max(until, Date.parse(lease.until));
+        item.lease = { client, until: new Date(keeps).toISOString() };
+      }
+      if (a.type === "release" && a.wait && agent !== undefined) {
+        if (item.stage !== "Doing") throw refused("invalid", why.waitStage);
+        const { wake, minutes } = a.wait;
+        const session = holderSession(client);
+        const by =
+          wake === undefined
+            ? undefined
+            : isOwnerName(wake)
+              ? { kind: "Owner" as const }
+              : { kind: "Agent" as const, name: nameIn(judged?.there, wake) };
+        item.wait = {
+          ...{ kind: "wake", for: a.wait.for, at },
+          from: { name: agent, ...(session ? { session } : {}) },
+          ...(by ? { by } : {}),
+          ...(minutes === undefined ? {} : { look: new Date(inMinutes(minutes)).toISOString() }),
+        };
       }
       // Review and release in one write, so no second revision is needed (B73).
       if (a.type === "review" && a.release) item.lease = null;
@@ -2652,7 +2737,14 @@ export function applyWork(
   if (cmd.projectId !== p.id) throw new Conflict("unknown");
   if (cmd.expectedRevision !== p.revision) throw new Conflict("stale");
   if (agent !== undefined && cmd.part) throw refused("forbidden", undoWords.part);
-  const works = update(p, cmd, client, now, agent, judged);
+  // What some work waits for never outlasts what it was about, whatever this write does to it, and a
+  // hold or time that is over ends it at once (B182).
+  const works = update(p, cmd, client, now, agent, judged).map((work) => {
+    if (!("item" in work) || !work.item.wait) return work;
+    const { items } = workspace(p);
+    const item = waitCut(p, work.item, items, now) ?? work.item;
+    return { ...work, item: settled(item, now.getTime()) };
+  });
   let after = details(p);
   // An agent's entry records its session, so notes tell sessions apart (B55).
   // The owner's names the answer it is part of, which goes back whole (B166).
@@ -2713,6 +2805,31 @@ export function applyWork(
     if (later) throw refused("forbidden", heldByEpicWords(p, later.item, later.epic, judged.names));
   }
   return next;
+}
+
+/**
+ * A project in which agents keep no work any more for as long as they said they would wait, or
+ * undefined where nobody did. `whose` says which claims, by who holds them. It is for when agents are
+ * paused, or can't come back since their access ended, and Hub is the author of the entries (B182).
+ * A hold and time that is over end one as well, which an undo or a project that was out of Hub can
+ * bring back.
+ * What is left is what any other claim has since the last word of whoever has it.
+ */
+export function endClaimWaits(p: Project, now: Date, whose: (client: string) => boolean) {
+  let { revision } = p;
+  const { items } = workspace(p);
+  const ends = [...items.values()].flatMap((item) => {
+    if (!item.lease || !claimWait(item, now.getTime())) return [];
+    const cut = whose(item.lease.client) ? cutWait(item, now) : waitCut(p, item, items, now);
+    return cut ? [waitEnded(cut, ++revision)] : [];
+  });
+  if (!ends.length) return undefined;
+  const state = details(p);
+  const entries = ends.map((work) => ({
+    ...{ actor: "Migration" as const, at: now.toISOString() },
+    ...{ before: state, after: state, work, revision: work.item.revision },
+  }));
+  return project.parse({ ...p, revision, history: [...p.history, ...entries] });
 }
 
 export function localDay(date: Date, offset = 0) {

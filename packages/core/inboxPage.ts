@@ -45,6 +45,7 @@ import {
   waitsForOwner,
 } from "./triagePage";
 import type { WaitsOn } from "./waits";
+import { type WakeRow, wakeRows } from "./wakePage";
 import { blockedBy, reservedBy, sharing } from "./work";
 
 /**
@@ -65,6 +66,8 @@ export type Opens =
   /** The reports and ideas of one project that has more than three, all in `row.entries` (B64). */
   | { pane: "group"; row: GroupRow }
   | { pane: "note"; note: DroppedNote }
+  /** Work for which the owner has to wake an agent (B182). */
+  | { pane: "wake"; row: WakeRow }
   /** What an agent suggests for the owner's rules, or without `one` rules they have to confirm (B156). */
   | { pane: "rules"; state: RulesState; one?: RuleSuggested }
   /**
@@ -86,6 +89,7 @@ export const inboxWords = [
   "Session",
   "Message",
   "Handoff",
+  "Wake-up",
 ] as const;
 /** The one word a row goes by, which the owner can filter by. */
 export type InboxWord = (typeof inboxWords)[number];
@@ -106,6 +110,7 @@ const wordOf = {
   revisit: "Decide",
   ideas: "Decide",
   handoff: "Handoff",
+  wake: "Wake-up",
   agents: "Check",
   spot: "Check",
 } as const satisfies Record<InboxKind, InboxWord>;
@@ -398,6 +403,22 @@ const waits = {
     of(read, "handoff").map((r) =>
       ownerRow("handoff", r, read.holdsUp(r.project, r.item ? [r.item.id] : [])),
     ),
+  // Hub wakes nobody, so it stands still until they do. Until it's time to look that is no hurry.
+  wake: ({ projects, standard, there, holdsUp }) =>
+    wakeRows(projects, { standard, there }).map((r) => {
+      const { project: p, item, wait } = r;
+      const stops = holdsUp(p, [item.id]);
+      return row(
+        { pane: "wake", row: r },
+        {
+          ...{ id: r.id, title: item.title, projectId: p.id, project: p.title, itemId: item.id },
+          ...(r.key ? { key: r.key } : {}),
+          who: wait.over?.by.kind === "Agent" ? wait.over.by.name : wait.from.name,
+          since: time(r.since),
+          ...(r.due ? { ...stops, stops: true } : stops),
+        },
+      );
+    }),
   // An agent was to check it, and it is the owner's by now.
   owners: (read) => read.owners.map(({ waits, ...r }) => agentsRow(read, r, { waits })),
   // A file somebody left. Hub doesn't know who, nor whether they wait.

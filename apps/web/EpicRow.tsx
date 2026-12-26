@@ -3,9 +3,10 @@ import { type HTMLAttributes, type ReactNode, useContext } from "react";
 import { display } from "../../packages/contracts/preferences";
 import type { Participant } from "../../packages/contracts/work";
 import { addWords } from "../../packages/core/answerNames";
+import { hasNow } from "../../packages/core/assignments";
 import type { EpicRow } from "../../packages/core/epicPage";
 import { type Change, itWords, whyNot } from "../../packages/core/issueChanges";
-import { holderOf, owner, people, personId } from "../../packages/core/issuePanel";
+import { owner, people, personId } from "../../packages/core/issuePanel";
 import { goneWords, placeName, whoWords } from "../../packages/core/issuesPage";
 import type { NeedKind } from "../../packages/core/now";
 import { goesInto } from "../../packages/core/triagePage";
@@ -169,7 +170,7 @@ export function EpicLine({
   const priority = own ?? p.priority;
   const noPriority = not({ to: "priority", id: another });
   const has = going?.to === "who" ? (going.who ?? undefined) : row.who;
-  const holder = going?.to === "who" ? (going.who ?? undefined) : holderOf(item);
+  const holder = going?.to === "who" ? (going.who ?? undefined) : hasNow(p, item);
   const noWho = not({ to: "who", who: { kind: "Human", name: another } });
 
   const epic: Change = { to: "epic", epic: another };

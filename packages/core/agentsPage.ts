@@ -551,6 +551,8 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       const again = had && had.client === item.lease?.client && had.until > at;
       return again || step ? undefined : said("Started on it");
     }
+    case "endWait":
+      return said("Said that it can go on", note);
     case "progress":
     case "comment": {
       const wrote = quoteOf(note);
@@ -578,6 +580,8 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       return said(`Handed ${it} to ${to}`, note, [to]);
     }
     case "release":
+      if (item.wait?.kind === "wake")
+        return said(`Stopped working on ${it} until this is over`, item.wait.for);
       return said(`Stopped working on ${it}`, note);
     case "return":
       return said(`Sent ${it} back`, note?.replace(changesRequested, ""));

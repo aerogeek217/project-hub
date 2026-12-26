@@ -24,6 +24,7 @@ import {
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
+import { waitLimits } from "../../packages/contracts/work";
 import { nameOf } from "../../packages/core/checks";
 import { changesRequested } from "../../packages/core/control";
 import { atTime } from "../../packages/core/dates";
@@ -51,6 +52,7 @@ import { AsksLine } from "./Asks";
 import { lastPressed } from "./answerFocus";
 import { type Stop, StopLine } from "./asRead";
 import { CommitLine } from "./Commits";
+import { forget, useKept } from "./DiscussionForm";
 import { FoldsOf, talkFold, useOpens } from "./Fold";
 import { type CameBy, IdeaView } from "./IdeaView";
 import { IssueTalk, type TalkAim, type Wrote } from "./IssueTalk";
@@ -233,7 +235,9 @@ function Sheet({
   const { statuses } = useContext(Config);
   const inactive = useMemo(() => inactiveStatuses(statuses), [statuses]);
   const answers = useAnswerDesk();
-  const standard = useStands(project);
+  // The clock goes on while this is open, and what it waits for, or a claim, can be over by then.
+  const { there, standard: goesBy } = useStands(project);
+  const standard = { there, standard: { ...goesBy, now } };
   // What ended says no more where it stands. Something else of it can.
   const first = ended || !row ? also[0] : row;
   /** What the owner pressed is on its way, and nobody waits for them any more with that. */
@@ -365,7 +369,9 @@ function Sheet({
   const pane = !ended && row ? row.opens.pane : undefined;
   /** A new bug or an idea says what it is by itself, and a plan has the description with it. */
   const own = row && (row.opens.pane === "entry" || row.opens.pane === "plan");
-  const reads = !!children && pane !== "discuss" && pane !== "handoff";
+  /** Its page says all of it, with what they can do. */
+  const inStrip = pane === "handoff" || pane === "wake";
+  const reads = !!children && pane !== "discuss" && !inStrip;
   const checked = pane === "verify" || pane === "agents" || pane === "review";
   /** What they are asked about finished work stands in boxes above that, so it is in no list here. */
   const boxes = !!row && ["verify", "agents", "review", "spot"].includes(row.opens.pane);
@@ -485,7 +491,7 @@ function Sheet({
                 <>
                   <button
                     type="button"
-                    className={stands.tone === "you" ? "soft" : "primary"}
+                    className={stands.tone === "stuck" ? "primary" : "soft"}
                     data-answer
                     onClick={give}
                   >
@@ -495,6 +501,9 @@ function Sheet({
                     Take over
                   </button>
                 </>
+              )}
+              {stands.act === "ready" && item.wait && (
+                <WakeOver key={item.wait.at} item={id} at={item.wait.at} send={send} />
               )}
               {stands.act === "stop" && (
                 <button
@@ -576,7 +585,7 @@ function Sheet({
                 </section>
               )}
               {!own && <BugPictures project={project} item={id} />}
-              {!reads && pane !== "handoff" && <HowFar {...about} />}
+              {!reads && !inStrip && <HowFar {...about} />}
               <CommitLine project={project} item={item} now={now} />
               {bugs.length > 0 && (
                 <Part title={`Bugs (${bugs.length})`}>
@@ -651,6 +660,34 @@ function Sheet({
   );
 }
 
+/** Says that what an issue waits for is over, with how it came out if they want to (B182). */
+function WakeOver({ item, at, send }: { item: string; at: string } & Pick<IssueProps, "send">) {
+  // What they typed is about this wait, and says nothing of the next one.
+  const typed = `${item}:over:${at}`;
+  const [note, setNote] = useKept(typed, "");
+  return (
+    <form
+      className="wake-over"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const said = note.trim();
+        if (await send({ type: "endWait", id: item, ...(said ? { note: said } : {}) }))
+          forget(typed);
+      }}
+    >
+      <input
+        aria-label="How it came out"
+        placeholder="How it came out (optional)"
+        maxLength={waitLimits.note}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      <button type="submit" className="soft" data-answer>
+        Mark as ready
+      </button>
+    </form>
+  );
+}
 /** Where it stands in a sentence. The issues it names open from there, and many of them in Details. */
 function Says({
   is: { says, leads = [], about },

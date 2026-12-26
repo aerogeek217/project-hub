@@ -9,6 +9,7 @@ import { isInEpic } from "./picture";
 import { quoted } from "./requests";
 import { agentTasks, takenIn } from "./tiers";
 import { putAway } from "./undo";
+import { wakeWait } from "./wakeUps";
 import { claimsAbove, workspace } from "./work";
 
 /*
@@ -255,6 +256,7 @@ export function shortRow(p: Project, item: Item, now: Date) {
   const numbers = itemNumbers(p);
   const key = (id: string) => formatKey(p.key, numbers.get(id), id);
   const task = agentTasks(p).has(item.id) && item.parent;
+  const wait = wakeWait(item, now.getTime());
   return {
     key: key(item.id),
     // Without a prefix a key names nothing that a tool takes.
@@ -264,6 +266,8 @@ export function shortRow(p: Project, item: Item, now: Date) {
     who: holderOf(item)?.name ?? null,
     // It still says who had it, but others can take it up.
     ...(isFree(p, item, now) ? { free: true } : {}),
+    // What it waits for is in `inspect` (B182).
+    ...(wait ? { waits: wait.over ? "over" : "wake-up" } : {}),
     ...(task ? { taskOf: key(task) } : item.kind === "Issue" ? {} : { kind: item.kind }),
     ...(item.kind === "Epic" ? { lane: item.lane } : {}),
   };

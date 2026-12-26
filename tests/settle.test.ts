@@ -213,7 +213,9 @@ test("a card says that a plan or a question waits for the owner (B133, B152)", (
   const [knob, panel] = [d.issue("Smooth the knob"), d.issue("Draw the panel")];
   const says = (id: string) => {
     const row = issueRows(d.p).get(id);
-    return row && noteOf(row);
+    return (
+      row && noteOf(row, { standard: { review: undefined, now: Date.now() }, there: undefined })
+    );
   };
   expect(says(knob)).toBeUndefined();
   d.plan(knob, "Sand it", "It's rough");

@@ -63,6 +63,10 @@ const count = z
   .array()
   .optional()
   .transform((v) => v?.length ?? 0);
+/** What an item waits for since somebody let go of it, and whether that is over (B182). */
+const wakes = z
+  .object({ from: z.string().optional(), until: z.string().optional(), over: some.optional() })
+  .optional();
 const queueRow = z.object({
   projectId: z.string(),
   id: z.string(),
@@ -76,6 +80,7 @@ const queueRow = z.object({
   later: some.optional(),
   returned: some.optional(),
   triage: some.optional(),
+  wait: wakes,
   answered: z.object({ request: z.string() }).array().optional(),
   review: z
     .object({
@@ -116,6 +121,7 @@ const look = z
     later: some.optional(),
     plan: z.string().optional(),
     triage: some.optional(),
+    wait: wakes,
     blockedBy: count,
     reservedBy: count,
     returned: z.object({ to: z.object({ worker: z.string().nullish() }) }).optional(),

@@ -128,6 +128,8 @@ const refusals: Record<string, string> = {
 type Live = {
   run: RunState;
   program: Started;
+  /** Until when it said that it waits for something, during which it need not print anything (B182). */
+  waits?: number;
   /** When it last printed anything, and when Hub was last told. */
   life: number;
   told: number;
@@ -506,7 +508,8 @@ export class Runner {
     for (const one of this.live.values()) {
       if (one.asked !== undefined) continue;
       if (one.limit?.hard) this.end(one, "limit");
-      else if (now() - one.life >= settings.silentMinutes * minute) this.end(one, "silent");
+      else if (now() - Math.max(one.life, one.waits ?? 0) >= settings.silentMinutes * minute)
+        this.end(one, "silent");
     }
   }
   /**
@@ -535,6 +538,9 @@ export class Runner {
       if (run.role === "coordinator" || !run.id || one.asked !== undefined) continue;
       const look = await this.hub.inspect(this.who(run), run.projectId, run.id);
       if (look?.mine && look.holderName) run.name = look.holderName;
+      // Once it has written that it goes on, its silence counts from then.
+      if (look?.mine)
+        one.waits = Date.parse(look.wait?.until ?? "") || Math.min(one.waits ?? 0, now());
       const why = mustStop(run.role, look);
       if (why) this.end(one, why);
       else if (run.role === "reviewer" && look?.stage !== "Review") {
@@ -558,7 +564,12 @@ export class Runner {
     const item = r.id && r.key && r.role !== "coordinator" ? { id: r.id, key: r.key } : undefined;
     const look = item && (await this.hub.inspect(who, r.projectId, item.id));
     const done = item ? await this.settled(r, look) : over.code === 0;
-    const asked = !!look?.asked;
+    // It let go of the work to wait for something, as Hub's guide says, or its question holds it.
+    // Neither is a failed try, and it comes again once that is over (B182). A wait that is over
+    // already is the one of a run before, since this one never got as far as a claim.
+    const wait = r.role === "worker" && !look?.mine ? look?.wait : undefined;
+    const waits = !!wait?.from && !wait.over;
+    const asked = !!look?.asked || waits;
     const ended = this.cameTo(r, look, done || asked);
     const until =
       ended === "limited" || over.limit?.hard ? restUntil(over.limit?.until, now()) : undefined;
@@ -607,7 +618,7 @@ export class Runner {
     if (r.role === "coordinator") await this.groomed(r);
     this.tidied = Number.NEGATIVE_INFINITY;
     this.save();
-    this.d.say(`${r.key ?? "The coordinator"}: ${endWords(r, ended, done, asked)}.`);
+    this.d.say(`${r.key ?? "The coordinator"}: ${endWords(r, ended, done, asked, waits)}.`);
     await this.sendReports();
   }
   private cameTo(r: RunState, look: Look | undefined, good: boolean): Exclude<Ended, "running"> {
@@ -1252,8 +1263,9 @@ const unseen = ({ key, pid }: RunState, so?: string) =>
 /** Stands in for the end of a program until there is one. */
 const never = new Promise<{ code: number | null }>(() => {});
 
-function endWords(r: RunState, ended: Ended, done: boolean, asked: boolean) {
+function endWords(r: RunState, ended: Ended, done: boolean, asked: boolean, waits: boolean) {
   const what = roleWords[r.role];
+  if (ended === "finished" && waits) return `${what} released the work, which waits for something`;
   if (ended === "finished")
     return asked
       ? `${what} asked you something, and waits for your answer`
@@ -1263,7 +1275,7 @@ function endWords(r: RunState, ended: Ended, done: boolean, asked: boolean) {
   if (ended === "limited") return `${what} met the usage limit. The item goes on when it lifts`;
   if (ended === "stopped")
     return r.stopped === "owner" && (done || asked)
-      ? `${what} was stopped, after it had ${done ? "done its part" : "asked you something"}`
+      ? `${what} was stopped, after it had ${done || waits ? "done its part" : "asked you something"}`
       : `${what} was stopped`;
   if (ended === "silent") return `${what} gave no sign of life and was stopped`;
   if (r.over?.failed) return `${what} couldn't be started`;

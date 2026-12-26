@@ -40,7 +40,7 @@ export type OwnerRow = {
 };
 
 /**
- * History entries that change nobody's turn: notes, files, a hold, a released
+ * History entries that change nobody's turn: notes, files, a hold, that a wait is over, a released
  * reservation, a question and its answer, the owner's mark, a link to a
  * requirement, and a change to a retest or to what an item writes. A handoff or
  * review stays the last word on who an item waits on (B60, B62, B70, B72, B75).
@@ -50,6 +50,7 @@ const aside: ReadonlySet<string> = new Set([
   "attach",
   "hold",
   "unhold",
+  "endWait",
   "unreserve",
   "ownerCheck",
   "ask",

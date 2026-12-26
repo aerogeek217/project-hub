@@ -34,6 +34,7 @@ import type { TalkAsk } from "./topics";
 import { nameOf } from "./triagePage";
 import { eventOf } from "./undo";
 import { undoFailed } from "./undoNews";
+import type { WaitsNow } from "./wakePage";
 
 /*
  * The board (W21, B133): a column for each status, and what it does when the owner puts a card in
@@ -131,9 +132,10 @@ export function issueBoard(input: BoardInput): Board {
 export const opensOn = (
   { columns }: Board,
   asks: ReadonlyMap<string, string>,
+  at: WaitsNow,
   { ideas }: Pick<IdeasIn, "ideas"> = { ideas: [] },
 ) =>
-  columns.find(({ cards }) => cards.some((row) => noteOf(row)?.wait || asks.has(row.id)))?.id ??
+  columns.find(({ cards }) => cards.some((row) => noteOf(row, at)?.wait || asks.has(row.id)))?.id ??
   (ideas.some(({ waits }) => waits) ? ideasId : undefined) ??
   columns.find(({ cards }) => cards.length)?.id ??
   (ideas.length ? ideasId : undefined);

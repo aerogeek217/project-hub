@@ -68,6 +68,7 @@ import "./issues.css";
 import "./picture.css";
 import "./epic.css";
 import { useNames } from "./Settings";
+import { Connected } from "./Waiting";
 
 type Props = {
   project: Project;
@@ -156,6 +157,7 @@ function Epic({
   update,
 }: Props & { item: Item }) {
   const { lanes, stages, priorities, review } = useContext(Config);
+  const there = useContext(Connected);
   const names = useNames();
   const desk = useEpicsDesk();
   const asksId = useId();
@@ -166,11 +168,11 @@ function Epic({
       ...{ p, placing, agentWork, doing: moves.doing },
       view: epicView({
         ...{ project: p, epic: id, needs, triage, priorities, placing, now },
-        standard: review,
+        ...{ standard: review, there },
         steps: agentWork,
       }),
     }),
-    [p, id, needs, triage, priorities, placing, review, now, agentWork, moves.doing],
+    [p, id, needs, triage, priorities, placing, review, there, now, agentWork, moves.doing],
   );
   const going = useMemo(
     () =>

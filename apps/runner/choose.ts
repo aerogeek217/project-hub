@@ -83,8 +83,14 @@ function rowBarred(row: QueueRow, now: number) {
   if (row.later) return "it belongs to an epic whose turn hasn't come";
   if (row.plan && row.plan !== "approved") return barWords.plan;
   if (live(row.claimedUntil, now)) return "someone is working on it";
+  if (waits(row)) return "what it waits for isn't over yet";
   return undefined;
 }
+/**
+ * Whether it was released to wait for something that isn't over (B182). The runner can't look at
+ * that, so it starts nothing on it until somebody has said that it can go on.
+ */
+const waits = ({ wait }: Pick<QueueRow, "wait">) => !!wait?.from && !wait.over;
 
 /**
  * Everything that could start now, in the order to start it, and why the rest can't: work in
@@ -174,6 +180,7 @@ export function mayStart(role: Candidate["role"], look: Look | undefined, why: W
   // What was handed to somebody isn't ready for anybody else. `next` knows its own name.
   if (look.handedTo && why !== "next") return "drop";
   if (look.hold || look.blockedBy || look.reservedBy || look.timeGate || look.later) return "wait";
+  if (waits(look)) return "wait";
   return look.plan && look.plan !== "approved" ? "wait" : "go";
 }
 

@@ -20,12 +20,22 @@ import { IssueSign } from "./IssueSign";
 import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { agoFrom } from "./time";
+import { Connected } from "./Waiting";
 
 /** How the page opens a row, and which one is open in the panel. */
 export type Opens = { isOpen: (row: IssueRow) => boolean; open: (row: IssueRow) => void };
 /** Something so small beside a title that it says it all when it is pointed at, where it was cut. */
-export const Note = ({ text, wait }: { text: string; wait?: boolean | undefined }) => (
-  <small data-tone={wait ? "wait" : undefined} title={text}>
+export const Note = ({
+  text,
+  wait,
+  ready,
+}: {
+  text: string;
+  wait?: boolean | undefined;
+  /** Only somebody to go on with it is missing, so it stands out (B182). */
+  ready?: boolean | undefined;
+}) => (
+  <small data-tone={wait ? "wait" : undefined} data-ready={ready || undefined} title={text}>
     {text}
   </small>
 );
@@ -56,15 +66,19 @@ export function DueNote({ row, today, alone }: { row: IssueRow; today: string; a
 export function IssueNotes({
   row,
   today,
+  now,
   asks,
 }: {
   row: Listed;
   today: string;
+  now: number;
   /** What agents' sessions ask of the owner, by row. */
   asks: ReadonlyMap<string, string>;
 }) {
+  const { review } = useContext(Config);
+  const there = useContext(Connected);
   if (row.gone) return <Note text={goneWords} />;
-  const note = noteOf(row);
+  const note = noteOf(row, { standard: { review, now }, there });
   const asked = asks.get(row.id);
   return (
     <>
@@ -196,7 +210,7 @@ export function IssueList({
                 <div className="issue-says">
                   <PickIssue row={row} {...opens} />
                   <EpicName row={row} of={epic} />
-                  <IssueNotes row={row} today={today} asks={asks} />
+                  <IssueNotes row={row} today={today} now={now} asks={asks} />
                 </div>
               </th>
               <td>

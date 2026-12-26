@@ -144,7 +144,13 @@ test("the board neither hides an idea nor asks for it, since the column has it (
 
 test("a board with room for one column opens on the ideas only when no work waits (B153, B133)", async () => {
   const d = new IdeaDesk(now);
-  const open = (board: Board, ideas: IdeasIn) => opensOn(board, new Map(), ideas);
+  const open = (board: Board, ideas: IdeasIn) =>
+    opensOn(
+      board,
+      new Map(),
+      { standard: { review: undefined, now: now.getTime() }, there: undefined },
+      ideas,
+    );
   const at = () => {
     const { board, ideas } = boardOf(from(d));
     return open(board, ideas);

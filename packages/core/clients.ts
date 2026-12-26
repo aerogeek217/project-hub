@@ -115,6 +115,8 @@ import {
 import { asRead } from "./undo";
 import { undoSays } from "./undoNews";
 import { waitingGuide } from "./waiting";
+import { waitRow, wakeReply } from "./waitSays";
+import { claimWait, sameName, wakeWait } from "./wakeUps";
 import { whoChecks } from "./whoChecks";
 import {
   blockedBy,
@@ -601,6 +603,8 @@ function canStart(
   const held = !!item.lease && Date.parse(item.lease.until) > Date.now();
   if (held || unmet || hold || later || taken || closed || !takenIn(item)) return false;
   if (waitsAbove(p, item, items)) return false;
+  const wait = wakeWait(item, Date.now());
+  if (wait && !wait.over) return false;
   return !claimWaits(p, item, items, standard);
 }
 /** The time that keeps work on an item from starting or going on, or nothing (PH-4). */
@@ -935,6 +939,7 @@ function itemRow(
   const verdict =
     e.type === "return" ? work.resolve?.find((r) => r.outcome !== "ended")?.outcome : undefined;
   const outcome = e.type === "answer" ? request?.resolution?.outcome : verdict;
+  const waited = e.type === "release" || e.type === "endWait" ? work.item.wait : undefined;
   const { hold, blockedBy: unmet } =
     e.kind === "blocker" && e.state === "waiting" && item
       ? readiness(p, item, items, numbers, new Map())
@@ -961,6 +966,16 @@ function itemRow(
     ...(work.unchecked ? { unchecked: true } : {}),
     ...triagedIn(p, work),
     ...(work.note ? brief(work.note) : {}),
+    // What it was released to wait for, and whether that is over now (B182).
+    ...(waited?.kind === "wake"
+      ? {
+          wait: {
+            for: waited.for,
+            ...(waited.look ? { look: waited.look } : {}),
+            ...(waited.over ? { over: true } : {}),
+          },
+        }
+      : {}),
     ...(hold ? { hold } : {}),
     ...(unmet ? { blockedBy: unmet } : {}),
     state: e.state,
@@ -1707,6 +1722,7 @@ function answerTo(
       };
       const plan = planOn(p, item, items, standard);
       const says = agentSays(p, item, items, standard, caller);
+      const wait = waitRow(p, item, items, standard, caller.there, creator.name);
       // How it stands with triage (B64). What to do about it is in `levelSays`.
       const entry = entryOf(p, item, items, standard, caller);
       return {
@@ -1743,6 +1759,8 @@ function answerTo(
           : {}),
         ...long,
         ...holding(item, client, lastLeaseEvents(p)),
+        // What it waits for, as whoever had it said (B182).
+        ...(wait ? { wait } : {}),
         ...wholeAssignment(p, item, standard),
         rollup: rollupOf(p, item),
         ...(asked.length ? { requests: asked } : {}),
@@ -1793,6 +1811,10 @@ function answerTo(
       const standard = standards();
       const present = there();
       const waits = (item: Item) => standingOf(p, item, items, standard, present);
+      const waitIn = (item: Item) => {
+        const wait = waitRow(p, item, items, standard, present, creator.name);
+        return wait ? { wait } : {};
+      };
       const head = { ok: true, requestId, revision: p.revision, title: p.title, ...found.about };
       if (short)
         return {
@@ -1826,6 +1848,7 @@ function answerTo(
           ...inTriage(waits(item)),
           ...closerOf(p, item, items, standard),
           ...holding(item, client, last),
+          ...waitIn(item),
           ...timing(p, item),
         })),
       };
@@ -1917,7 +1940,7 @@ function answerTo(
       const holds = alertsOf(p, now, standard.review, lead, inactive(), db.upSince?.());
       const own = kept.filter(({ agent }) => agent === creator.name);
       const alerts = alertsFor(p, holds, creator.name, own)
-        .filter((a) => !mine || a.to === creator.name)
+        .filter((a) => !mine || sameName(a.to ?? undefined, creator.name))
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
       const about = talk(db, p, reader, open, place);
@@ -2419,8 +2442,13 @@ function answerTo(
         ...(Object.keys(verify).length ? { verify } : {}),
         ...(concerns ? { concerns } : {}),
       };
-    } else if (operation === "progress")
-      action = { type: operation, id, note: operations.progress.parse(payload).note };
+    } else if (operation === "progress") {
+      const { note, wait } = operations.progress.parse(payload);
+      // Hub takes the work back once its access ends, so it keeps it no longer than that (B182).
+      const ends = grant.ends ? { ends: new Date(grant.ends).toISOString() } : {};
+      action = { type: operation, id, note, ...(wait ? { wait: { ...wait, ...ends } } : {}) };
+    } else if (operation === "endWait")
+      action = { type: operation, id, note: operations.endWait.parse(payload).note };
     else if (operation === "claim") {
       const { resources, note } = operations.claim.parse(payload);
       action = {
@@ -2431,8 +2459,8 @@ function answerTo(
         ...(note ? { note } : {}),
       };
     } else {
-      const { note } = operations.release.parse(payload);
-      action = { type: "release", id, ...(note ? { note } : {}) };
+      const { note, wait } = operations.release.parse(payload);
+      action = { type: "release", id, ...(note ? { note } : {}), ...(wait ? { wait } : {}) };
     }
     const result = db.work(
       { projectId, requestId, expectedRevision, action },
@@ -2463,11 +2491,21 @@ function answerTo(
         ? waitsFor(result, sent, workspace(result).items, standard, caller)
         : undefined;
     const hears = operation === "claim" || operation === "progress" || operation === "review";
+    // Until when it keeps the work without a word, or who hears that somebody has to be woken (B182).
+    const { items: held } = workspace(now);
+    const keeps =
+      lease?.client === client && current ? claimWait(current, standard.now) : undefined;
+    const wakesUp =
+      operation === "release" || operation === "endWait"
+        ? wakeReply(now, current, held, standard, there(), creator.name)
+        : undefined;
     return {
       ok: true,
       requestId,
       ...written(result, id),
       claimedUntil: lease?.client === client ? lease.until : null,
+      ...(keeps ? { wait: { for: keeps.for, until: keeps.until } } : {}),
+      ...wakesUp,
       ...(operation === "claim" ? checksIt(now, id) : {}),
       // Why this write renewed nothing, when its time is over or paused (PH-4).
       ...closedGate(now, current),

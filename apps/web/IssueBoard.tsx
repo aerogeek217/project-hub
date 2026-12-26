@@ -19,7 +19,7 @@ import { MoreMenu } from "./MoreMenu";
 import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { useFollow } from "./useFollow";
-import { InMessages } from "./Waiting";
+import { Connected, InMessages } from "./Waiting";
 
 /** How many cards a column shows at first, and how many more each time. */
 export const boardStep = 50;
@@ -46,6 +46,7 @@ export function IssueBoard({
   toOlder,
   toFresh,
   today,
+  now,
   asks,
   ideas,
   idea,
@@ -75,6 +76,7 @@ export function IssueBoard({
   toOlder: (column: string) => void;
   toFresh: () => void;
   today: string;
+  now: number;
   /** What agents' sessions ask of the owner, by row. */
   asks: ReadonlyMap<string, string>;
   /** The ideas, which stand first (B153), and how many there are now. */
@@ -88,7 +90,8 @@ export function IssueBoard({
   /** The epic that everything here is in, as the filters have it. */
   epic: string;
 } & Opens) {
-  const { stages } = useContext(Config);
+  const { stages, review } = useContext(Config);
+  const there = useContext(Connected);
   const talk = useContext(InMessages);
   const [over, setOver] = useState<string>();
   const follow = useFollow(box);
@@ -98,7 +101,7 @@ export function IssueBoard({
   const [opened, open] = useState<{ looksAt: string; id: string }>();
   let start = opened?.looksAt === looksAt ? opened.id : undefined;
   if (!start) {
-    start = opensOn(board, asks, ideas);
+    start = opensOn(board, asks, { standard: { review, now }, there }, ideas);
     if (start) open({ looksAt, id: start });
   }
   const alone = [column, start, first?.id].find(
@@ -242,7 +245,7 @@ export function IssueBoard({
                       />
                     </div>
                     <div className="issue-card-says">
-                      <IssueNotes row={row} today={today} asks={asks} />
+                      <IssueNotes row={row} today={today} now={now} asks={asks} />
                     </div>
                     <p className="dim">
                       <IssueSign row={row} />

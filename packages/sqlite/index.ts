@@ -31,7 +31,7 @@ import { usesOf } from "../core/removedUses";
 import { Talks } from "../core/talks";
 import type { There } from "../core/trail";
 import { lostPriority, undoable, undoWords } from "../core/undo";
-import { applyWork, refused, WorkError } from "../core/work";
+import { applyWork, endClaimWaits, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
 import { readKept, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
@@ -464,10 +464,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 42)
+    if (typeof initial === "number" && initial >= 1 && initial < 43)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 42)
+    if (typeof initial !== "number" || initial < 13 || initial > 43)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -510,7 +510,8 @@ export async function openCatalog(
         v !== 39 &&
         v !== 40 &&
         v !== 41 &&
-        v !== 42
+        v !== 42 &&
+        v !== 43
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -588,7 +589,9 @@ export async function openCatalog(
       // change. A v40 build can't read such an entry, and would fail on the whole list of topics.
       // Schema 42: an answer the owner took back, and which entries are one answer (B166, ADR 0082),
       // no table change. A v41 build can't read either, and would go on with the answer if it could.
-      if (v !== 42) db.exec("PRAGMA user_version=42");
+      // Schema 43: what some work waits for, and that this is over (B182, ADR 0089), no table change.
+      // A v42 build can't read such an entry, and would fail on the first project that has one.
+      if (v !== 43) db.exec("PRAGMA user_version=43");
     });
     db.exec("PRAGMA foreign_keys=ON");
     // What a session was given matters while it runs. Its name keeps it for good (B150).
@@ -725,6 +728,14 @@ export async function openCatalog(
       if (keep) kept.set(id, keep);
       for (const oldest of kept.keys()) if (kept.size > keptMost) kept.delete(oldest);
       return { ...p, history: [...history] };
+    }
+    /** Whose claims last no longer than any other, whatever they wait for, as Hub said last (B182). */
+    let barred = (_client: string) => false;
+    /** Ends each wait in a project that no longer holds. Undefined when all of them do. */
+    function cutWaits(p: Project | undefined) {
+      const next = p && endClaimWaits(p, new Date(), barred);
+      if (next) persist(db, next, null, null, p.revision);
+      return next;
     }
     /** `comparable` reduces a stored or new payload to what must match for a replay. */
     function replay(requestId: string, payload: string, comparable = (s: string) => s) {
@@ -983,7 +994,25 @@ export async function openCatalog(
             .flatMap(({ work }) => (work?.type === "create" ? [work.item] : []));
           for (const item of created) checkItem(prefs, item);
           persist(db, next, cmd.requestId, payload, current.revision);
-          return next;
+          // What it brings back can be the wait of an agent that may not go on with its work (B182).
+          return (cmd.action.type === "undo" && cutWaits(get(next.id))) || next;
+        });
+      },
+      /**
+       * Agents keep their work no longer than any other claim lasts, whatever they said they wait for:
+       * those whose claims `whose` names, by who holds them (B182).
+       */
+      endWaits(whose: (client: string) => boolean) {
+        barred = whose;
+        transaction(db, () => {
+          const waited = db
+            .prepare(
+              `SELECT DISTINCT projectId FROM history WHERE instr(record,'"wait":{"kind":"claim"')>0 AND ${inHub("projectId")}`,
+            )
+            .all();
+          for (const { projectId } of waited) {
+            cutWaits(get(String(projectId)));
+          }
         });
       },
       /** A project's discussions, each as its entries in order (PH-12), or `only` one of them. */
@@ -1516,7 +1545,7 @@ export async function openCatalog(
           talks.changed("");
           const p = get(id);
           if (!p) throw new Conflict("unknown");
-          return p;
+          return cutWaits(p) ?? p;
         });
       },
       /** Whether the owner took this project out of Hub. For Hub's own housekeeping, and never for an agent. */

@@ -100,6 +100,7 @@ export function calls(p: string, h: RemovedHub, key?: string) {
     idea: { ...at, expectedRevision: 5, title: "x" },
     triage: { ...on, outcome: "park", note: "x" },
     ...{ claim: on, progress: { ...on, note: "x" }, release: on },
+    endWait: { ...on, note: "x" },
     review: { ...on, ...review },
     handoff: { ...on, note: "x", recipient: "Tester", kind: "Agent" },
     groom: { ...on, place: "top", note: "x" },

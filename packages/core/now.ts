@@ -27,6 +27,8 @@ import { ruleWaits } from "./ruleWaits";
 import { ownerOf } from "./tiers";
 import type { There } from "./trail";
 import { gathered, type TriageRow, triageRows } from "./triagePage";
+import { keepsNote, wakeRows } from "./wakePage";
+import { claimWait } from "./wakeUps";
 
 /**
  * What needs the owner, for the Inbox and every count of it, and what is moving, for the other
@@ -45,6 +47,7 @@ export type NeedKind =
   | "review"
   | "triage"
   | "handoff"
+  | "wake"
   | "note"
   | "rules"
   | "revisit";
@@ -58,6 +61,7 @@ export const needWords: Record<NeedKind, string> = {
   review: "Review",
   triage: "Triage",
   handoff: "Handoff",
+  wake: "Wake-up",
   note: "Dropped note",
   rules: "Rules for agents",
   revisit: "Revisit",
@@ -170,7 +174,8 @@ const oldest = (a: NeedRow, b: NeedRow) =>
 /**
  * Everything waiting on the owner: approvals, sessions that need you, agents'
  * questions, discussions, work to check, older reviews, reports, ideas and proposed
- * requirements to triage (B62, B64) with dropped notes, handoffs, then due revisits.
+ * requirements to triage (B62, B64) with dropped notes, handoffs, work to wake an agent for (B182),
+ * then due revisits.
  * Oldest first within each kind, except that questions that stop work come before the
  * rest (B60). What a coordinator decides on is in none of it, and a project with many
  * reports and ideas has one row for them (B64).
@@ -278,6 +283,14 @@ export function needsYou(input: NeedsInput): NeedRow[] {
       since: r.since ? Date.parse(r.since) : null,
     }),
   );
+  const at = { standard: { review: input.standard, now }, there: input.there };
+  const wakes = wakeRows(projects, at).map(
+    ({ id, project, item, key, since }): NeedRow => ({
+      ...{ kind: "wake", id, title: item.title },
+      ...(key ? { key } : {}),
+      ...{ projectId: project.id, itemId: item.id, since: Date.parse(since) },
+    }),
+  );
   const of = (kind: OwnerRow["kind"]) => owner.filter((r) => r.kind === kind).map(fromOwner);
   return [
     ...approvals.sort(oldest),
@@ -290,6 +303,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     ...[...triage, ...notes].sort(oldest),
     ...rules,
     ...of("handoff").sort(oldest),
+    ...wakes.sort(oldest),
     // Revisits keep the revisit queue's order: overdue first, then by date.
     ...of("revisit"),
   ];
@@ -313,7 +327,8 @@ const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.
  * Work an agent's question holds waits on you, and so does Review, unless an
  * agent reviews it, such as a coordinator: then it is in review and waits on
  * nobody. An agent with a live claim is working
- * while it was heard from in the last 10 minutes and quiet after that; its
+ * while it was heard from in the last 10 minutes, or said that it waits for something (B182), and
+ * quiet after that; its
  * claim has lapsed once it runs out with the item still in Doing (`gone`, see
  * `ranOut`). Work it put back or was given and hasn't claimed is in no such state. A person
  * in Doing holds it. An agent's own `task` in Review waits on nobody: it is
@@ -340,6 +355,7 @@ export function workState(
   if (item.stage !== "Doing" && !(task && item.stage === "Review")) return null;
   if (item.worker?.kind === "Agent") {
     if (!live(item, now)) return back ? "returned" : gone ? "lapsed" : null;
+    if (claimWait(item, now)) return "working";
     const last = heard ? Date.parse(heard.at) : Number.NEGATIVE_INFINITY;
     return now - last < quietAfterMs ? "working" : "quiet";
   }
@@ -359,7 +375,8 @@ export type MovingRow = {
   state: AgentState;
   /**
    * A harness session's own words when its wait sets the state (ADR 0028), else
-   * who a review waits on, or the agent reviewing it: "In review by Coordinator".
+   * who a review waits on, or the agent reviewing it: "In review by Coordinator". For an agent
+   * that keeps its work while it waits, what for and until when (B182).
    */
   text?: string;
   /** When the agent was last heard from on this work. */
@@ -456,6 +473,7 @@ export function moving(
             : inAgentReview(under)
               ? "review"
               : (lead?.state as AgentState);
+      const keeps = state === "working" && lead ? keepsNote(lead.item, now) : undefined;
       const reviewed = below ?? (waiting(under) || inAgentReview(under) ? under : lead?.item);
       rows.push({
         project: p,
@@ -471,7 +489,9 @@ export function moving(
           ? { text: wait.name === agent ? wait.text : `${wait.name}: ${wait.text}` }
           : (state === "waiting" || state === "review") && reviewed
             ? { text: reviewText(reviewed) }
-            : {}),
+            : keeps === undefined
+              ? {}
+              : { text: keeps }),
         heard: heard ?? null,
       });
     }

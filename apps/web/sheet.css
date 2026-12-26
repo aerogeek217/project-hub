@@ -45,6 +45,8 @@
 .sheet .sheet-says{flex:1 1 250px;min-width:0;font-size:15px;font-weight:600;line-height:1.4;text-wrap:pretty}
 .sheet-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
 .sheet-acts:not(:has(>*)){display:none}
+.sheet .wake-over{display:flex;flex:1 1 320px;flex-wrap:wrap;align-items:center;gap:8px;max-width:520px;padding:0}
+.wake-over input{flex:1 1 180px;min-width:0}
 .sheet .sheet-strip :is(.soft,.primary){min-height:38px;padding:0 15px}
 .sheet .sheet-strip .soft{background:white}
 .sheet .sheet-strip .last-answer{margin:0;padding:0;border:0;background:none}

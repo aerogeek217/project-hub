@@ -255,7 +255,7 @@ test("work an agent put back is unclaimed, and no claim that ran out (B58, H27)"
   b.run({ type: "release", id, note: "Not for me" }, { ...opts, min: 5 });
   expect(b.item(id).stage).toBe("Doing");
   expect(moving([b.p], ms(6))).toEqual([]);
-  expect(inHand(b, ms(6))).toEqual([["Filter", "Being worked on", false]]);
+  expect(inHand(b, ms(6))).toEqual([["Filter", "Nobody is working on it", false]]);
   // Given to somebody it is theirs, though nobody has claimed it.
   const fields = { ...fieldsOf(b.item(id)), worker: agent("Tester"), assignee: agent("Tester") };
   b.run({ type: "edit", id, fields }, { min: 7 });

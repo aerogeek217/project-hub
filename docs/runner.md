@@ -206,5 +206,5 @@ The runner has been tested with made-up agents only. These wait for the trial wi
 - **Sleep.** Waking after the time is up was tested with a clock that jumps, and not with a computer that slept.
 - **Commands that an agent starts apart from itself.** The runner ends an agent together with everything in its process group. A command that the agent puts in a group of its own goes on. We don't know yet whether Claude Code or Codex do that.
 - **Closing the window** was tested on Linux. On Windows the system ends the runner about 10 seconds later, so its agents get only 3 seconds to end by themselves. If that isn't enough, the next start clears up.
-- **Long quiet commands.** A test run of more than 15 minutes that prints nothing, or a long wait for a turn, may look like silence. Raise `silentMinutes` if that happens.
+- **Long quiet commands.** A test run of more than 15 minutes that prints nothing, or a long wait for a turn, may look like silence. An agent that says with `progress` how long its work waits isn't stopped before then. Raise `silentMinutes` if it happens to others.
 - **Windows.** Name an `.exe`, or `node` and the program's script, since a `.cmd` file needs a shell. A session is ended there without time to finish. Agents are told to take turns only if you start the runner with Node 24 instead of Hub's own program.

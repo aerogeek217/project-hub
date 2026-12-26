@@ -24,7 +24,14 @@ import {
 import { requirementFor } from "./requirements";
 import { readRules, suggestRules } from "./rules";
 import { type Run, runReport, type WorkflowSettings, workflowChange } from "./runs";
-import { candidate, resources, triageOutcomes } from "./work";
+import {
+  candidate,
+  keepsWaiting,
+  resources,
+  triageOutcomes,
+  waitLimits,
+  wantsWaking,
+} from "./work";
 
 const id = z.uuid();
 /** An item ID or its issue key, such as PS-12 (ADR 0029). The owner resolves keys in scope. */
@@ -46,7 +53,7 @@ const messageAddress = z
 const alertName = z
   .string()
   .regex(
-    /^(?:(?:late|cutoff|deadline|reassess)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|(?:ready|stopped)@\d{1,15})$/,
+    /^(?:(?:late|cutoff|deadline|reassess|look)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|(?:ready|stopped)@\d{1,15})$/,
   );
 /** The name of what waits in a discussion, or of news there: its kind and the entry it is about (PH-15). */
 export const noticeName = z
@@ -163,7 +170,8 @@ export const operations = {
    * `note` is a kickoff note recorded with the claim (B73).
    */
   claim: z.strictObject({ ...write, resources: resources.optional(), note: note.optional() }),
-  progress: z.strictObject({ ...write, note }),
+  /** `wait` keeps the claim while a long test or the like runs, with no report in between (B182). */
+  progress: z.strictObject({ ...write, note, wait: keepsWaiting.optional() }),
   /**
    * `release` ends the claim in the same write (B73). `candidate` is the exact
    * commit or digest delivered, which retests of this issue are tied to (B74).
@@ -201,8 +209,13 @@ export const operations = {
     recipient: z.string().trim().min(1).max(80),
     kind: z.enum(["Agent", "Human"]),
   }),
-  /** `note` is a checkpoint recorded with the release (B73). */
-  release: z.strictObject({ ...write, note: note.optional() }),
+  /**
+   * `note` is a checkpoint recorded with the release (B73). `wait` says what has to be over before
+   * somebody can go on, and who wakes an agent then (B182).
+   */
+  release: z.strictObject({ ...write, note: note.optional(), wait: wantsWaking.optional() }),
+  /** What some released work waits for is over (B182, ADR 0089). */
+  endWait: z.strictObject({ ...write, note: visible(waitLimits.note) }),
   /**
    * Planned work in the order of the backlog (B153), each with whether it can start and
    * what is in the way (B114). One project, or every project the grant reads. Read-only.
@@ -469,7 +482,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 37;
+export const toolsLevel = 38;
 /** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
 export const stageLevel = 32;
 /** From this level on `project` takes a `revision`, to read a note whole that it cut (B171). */
@@ -528,6 +541,8 @@ export type Grant = {
   name?: string;
   full?: boolean;
   tools?: number;
+  /** When the access ends, in milliseconds, where it does. */
+  ends?: number;
 };
 export type SessionInfo = {
   id: string;

@@ -32,7 +32,9 @@ import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf, setAside } from "./tiers";
 import { type There, trailOf } from "./trail";
 import { type Entry, entryOf, mergedKeys, type Standing, saidAll, standingOf } from "./triageSays";
+import { type WaitRow, waitRow } from "./waitSays";
 import { namedOnly } from "./waits";
+import { sameName, wakerOf, wakeWait } from "./wakeUps";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 import { projectSessions } from "./workSession";
 
@@ -235,6 +237,11 @@ export type QueueRow = {
    * `alike` is what looks like it, by key.
    */
   triage?: Standing & Partial<Entry> & { since?: string; alike?: string[] };
+  /**
+   * What it waits for (B182). Work that waits for a wake-up is here for whoever has to wake an agent,
+   * and once that is over also for the agent that let go of it. Both come before everything else.
+   */
+  wait?: WaitRow;
   /** What was merged into it, by key: whoever does or checks this does that too (B64). */
   alsoReported?: string[];
 };
@@ -379,7 +386,8 @@ function reviewsFor(
 /**
  * Open items assigned to the named agent, oldest dispatch first, with reviews
  * returned to it, the questions it asked that the owner has settled, and the
- * Reviews that wait for it. Only a grant that can write asks questions, so only
+ * Reviews that wait for it. Before all of them comes released work that this agent has to wake
+ * another for, or that it let go of itself and that can go on (B182). Only a grant that can write asks questions, so only
  * one is shown the answers, and only full access can settle a Review (B60).
  * `review` is the owner's default level, which every caller has to say: left out,
  * a row would call Hands-on Checkpoints without a sound (B63). Past the limit what was sent to
@@ -413,6 +421,8 @@ export function queueFor(
     any: new Set<QueueRow>(),
     mine: new Set<QueueRow>(),
   };
+  /** Those that somebody has to be woken for, or that can go on. */
+  const first = new Set<QueueRow>();
   for (const p of projects) {
     const keys = itemKeys(p);
     const since = new Map<string, string>();
@@ -433,6 +443,15 @@ export function queueFor(
     // Review that waits for it, until that is settled or ends (B60).
     const answers = write ? answeredFor(p, agent) : new Map<string, Answered[]>();
     for (const [id, list] of answers) if (!since.has(id)) since.set(id, list[0]?.at ?? "");
+    const wakesUp = new Set<string>();
+    for (const item of write ? items.values() : []) {
+      const wait = wakeWait(item, now);
+      if (!wait) continue;
+      const goesOn = !!wait.over && wait.from.name === agent;
+      if (!goesOn && !sameName(wakerOf(p, item, items, standard), agent)) continue;
+      wakesUp.add(item.id);
+      if (!since.has(item.id)) since.set(item.id, wait.over?.at ?? wait.at);
+    }
     const reviews = full ? reviewsFor(p, agent, client, items, standard, there) : undefined;
     const toCheck = new Map<string, keyof typeof checks>();
     for (const [id, { at, review }] of reviews ?? []) {
@@ -477,13 +496,15 @@ export function queueFor(
       // Put away, but finished all the same: it waits for a check like any other (B63).
       if (item.suggestion === "dismissed" && !review) continue;
       // Another agent gave it this, but the owner has its epic under Later (B153).
-      const only = !back && !answered && !review && !decide;
+      const wakesIt = wakesUp.has(id);
+      const only = !back && !answered && !review && !decide && !wakesIt;
       const later = heldByEpic(p, item, items, { now, agent });
       if (only && later) continue;
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write
         ? (decide ?? entryOf(p, item, items, standard, reader))
         : standingOf(p, item, items, standard, there);
+      const wait = waitRow(p, item, items, standard, there, agent);
       const row: QueueRow = {
         projectId: p.id,
         project: p.title,
@@ -514,18 +535,21 @@ export function queueFor(
         ...(answered ? { answered } : {}),
         ...(review ? { review } : {}),
         ...(triage ? { triage: review ? unsaid(triage) : triage } : {}),
+        ...(wait ? { wait } : {}),
         claimedUntil: item.lease?.until ?? null,
         mine: item.lease?.client === client && live(item, now),
         ...(kind === "triage" ? {} : { dispatched: at }),
       };
       rows.push(row);
       came.set(row, at);
-      if (kind) checks[kind].add(row);
+      if (wakesIt) first.add(row);
+      else if (kind) checks[kind].add(row);
     }
   }
   // Dispatches in the same millisecond keep a stable order: by project, then key.
   rows.sort(
     (a, b) =>
+      Number(first.has(b)) - Number(first.has(a)) ||
       (came.get(a) ?? "").localeCompare(came.get(b) ?? "") ||
       a.project.localeCompare(b.project) ||
       a.key.localeCompare(b.key, undefined, { numeric: true }),

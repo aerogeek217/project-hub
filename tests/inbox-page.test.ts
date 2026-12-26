@@ -154,6 +154,10 @@ function everything() {
   const why = "Two people asked for it";
   other.act({ type: "triage", id: echo, leave: true, note: why }, -42, "Coordinator");
   other.propose({ title: "Play in the rain" }, "It gets wet", undefined, -43);
+  const heat = work(d, "Leave it on overnight", { stage: "Doing" }, other);
+  other.claim(heat, -42);
+  const wait = { for: "The morning" };
+  other.act({ type: "release", id: heat, note: "It's on", wait } as WorkInput, -41, "Builder");
   other.p = { ...other.p, status: "Paused", revisitDate: "2026-12-20" } as Project;
   const input = read(d, {
     pending: [approval("Run the tests", -3, { projectId: d.p.id })],
@@ -183,6 +187,7 @@ test("every kind has a row with its word, what it opens, where it is and who ask
     ["proposal", "Decide", "New requirement: Play in the rain", "RA-R1", "Radio", "Builder", false],
     ["entry", "New", "Idea: Tape echo", "RA-5", "Radio", "Builder", false],
     ["handoff", "Handoff", "Order the glass", "RA-3", "Radio", "Builder", false],
+    ["wake", "Wake-up", "Leave it on overnight", "RA-6", "Radio", "Builder", false],
     ["note", "New", "Note: solder.md", undefined, "Synth", "unknown sender", false],
     ["revisit", "Decide", "Look at Radio again", undefined, "Radio", null, false],
     ["agents", "Check", "Warm up in the box", "SY-4", "Synth", "Builder", true],
@@ -197,7 +202,7 @@ test("every kind has a row with its word, what it opens, where it is and who ask
   // Two kinds are missing here: a project with many entries has a row for them all, and the owner's
   // rules for agents have tests of their own (rulesInbox.test.ts).
   const kinds = new Set<InboxKind>(rows.map((r) => r.opens.pane));
-  expect(kinds.size).toBe(14);
+  expect(kinds.size).toBe(15);
   expect(new Set(rows.map((r) => r.word))).toEqual(new Set(inboxWords));
   // Each is there once, in no more projects than there are, and with a time that can be told.
   expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
@@ -227,13 +232,13 @@ test("what counts is what Needs you counts today, under the same IDs", () => {
     expect(inboxCount(inboxRows(some))).toBe(ids.length);
   };
   same(input);
-  expect(inboxCount(rows)).toBe(14);
+  expect(inboxCount(rows)).toBe(15);
   // With no coordinator, or before Hub knows of one, what agents report is the owner's to answer.
   // What they suggest is not (B129).
   for (const there of [[], undefined]) {
     const triage = triageRows(d.projects(), { standard: goesBy(), there });
     same({ ...input, triage });
-    expect(inboxCount(inboxRows({ ...input, triage }))).toBe(15);
+    expect(inboxCount(inboxRows({ ...input, triage }))).toBe(16);
   }
   // Nothing is worked out twice where the screen has it, and all of it where it hasn't.
   same({ projects: d.projects(), now: ms(0) });

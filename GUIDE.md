@@ -58,6 +58,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 | **Message** | A question or an answer to you in [Messages](#messages), a question to you on an issue, or how an agent closed a topic of yours | **Answer** or **Reply**, or **Mark as seen** |
 | **Session** | A session that waits for you | Answer it where it runs |
 | **Handoff** | Work an agent handed to a person | Open it |
+| **Wake-up** | Work an agent stopped because it has to wait, and you have to wake an agent for it | **Mark as ready** once it can go on, then start an agent on it, see [Work that has to wait](#work-that-has-to-wait) |
 
 **A question** shows the options, which one the agent suggests, and what happens if you don't answer. If none of them fits, choose **Something else** and write your own answer. If the agent can't go on without you, the issue reads **Waiting for your answer**. Your answer is saved as a decision in the project's Docs, and the agent sees it.
 
@@ -298,6 +299,16 @@ It's also a conversation you can come back to, under **Conversation** when you o
 
 **To stop work from starting,** open **Details**, say under **Who's working on this** why it has to wait, and choose **Put on hold**. Agents see the reason, and can't start it or anything under it until you choose **Take off hold**. An agent that is already working on it can finish and deliver, but it can't be marked Done. A question from an agent can put work on hold too. If you take it off hold, the question stays open.
 
+### Work that has to wait
+
+An agent can say that its work has to wait, for example for a test that runs for hours. Hub doesn't look at such a test, and it wakes no agent.
+
+- **The agent keeps the work.** The issue says until when, at most four hours at a time, and what for. Nobody else can take it until then. If the agent says nothing by that time, others can. **Put on hold**, a pause and the end of its access count at once.
+- **The agent stopped, and somebody has to wake one.** The issue stays in Doing and says **Waiting for a wake-up** in the list, on the board and on its page, with what for, who has to do it and since when. That is the agent it named, or your coordinator, or you. If it's you, it's in your Inbox. If the agent named a time to look and that has come, the row goes to the top.
+- **When it can go on,** choose **Mark as ready**. You can say in a line how it came out. An agent can say so too. The issue then says **Ready to go on, nobody is working on it** until somebody starts on it. Tell an agent, or give the issue to one with **Give to somebody else…**.
+
+If an agent stopped without saying why, the issue says that nobody is working on it. If you had given it to that agent, the name stays beside it, and other agents leave it alone until you give it to one of them.
+
 **To keep two issues from changing the same files,** choose **Edit**, open **More** and list paths or names under **Files it changes**, one per line, such as `src/core` or `branch:ps-12`. Tick **Changes no files** for work that changes nothing.
 
 - From Doing until Done an issue keeps its files. Another one that changes the same says that it has to wait, and can't start.
@@ -336,7 +347,7 @@ If Hub, an agent or the computer stopped, nothing that was stored is lost and th
 3. For each silent agent, look whether its program still runs. If it does, tell it to read its issue and start on it again. If it doesn't, start it again, or have the coordinator give the work to another agent. Look at its files first.
 4. If the time is up, start a new session and have the work given out again. Otherwise **Extend** makes up for what was lost.
 
-An agent that comes back as a new session may have to wait up to 30 minutes before it can take its own work again. If Hub's own data is damaged, [restore a backup](#recovery-drill). Then ask each agent to read its work again, since what was written after the backup is gone.
+An agent that comes back as a new session may have to wait up to 30 minutes before it can take its own work again, or longer if it had said that the work has to wait. **Take it from** in the issue's **Details** takes it back at once. If Hub's own data is damaged, [restore a backup](#recovery-drill). Then ask each agent to read its work again, since what was written after the backup is gone.
 
 ## Messages
 
@@ -423,7 +434,7 @@ While you are on the page nothing moves, though what each row says is up to date
 
 - **Waiting for you** means that it asked you something. **Answer now** opens the question in the Inbox.
 - **Stopped reporting** means that Hub has heard nothing from it for a while. The time beside it goes back to the last sign of it. Look whether it still runs. **Take over** makes the work yours. If somebody has it by then, or it was sent to review or finished, Hub says so and changes nothing. If another issue is changing its files, Hub names that.
-- **Paused** and **On hold** mean that you stopped it. After a pause an agent has half an hour to go on before it says **Stopped reporting**.
+- **Paused** and **On hold** mean that you stopped it. After a pause an agent has half an hour to go on before it says **Stopped reporting**. An agent that said how long its work has to wait doesn't count as silent until then.
 - **no access** means that it has work in a project it can't connect to. Connect it again, or give the work to another agent.
 - **Overview** has the open work session, what comes next and what was finished today for all of them. **Work that has stopped** has each epic that was begun and that nobody has worked on for 30 minutes, with what it waits for. An agent that coordinates the epic hears of it instead, so it's there only without one, or when Hub hasn't heard from it lately. **Closed without your check** lists what agents closed themselves.
 - **Give out work…** lists what can start now. Pick an agent and choose **Give**. The row then says who has it. The agent finds it when it next asks for work, or within two minutes if it's waiting for news from Hub. Hub never starts an agent. Projects that agents leave alone, such as paused ones, aren't in the list, and a line says so.

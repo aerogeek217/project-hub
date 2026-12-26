@@ -347,7 +347,11 @@ export type Away = { since: number } | { limited: true };
  * All agents with access, those that are there and those that aren't, which only words may go by.
  * One that isn't in it at all isn't connected. Undefined where nobody has said yet who is there.
  */
-export type There = readonly (Present | ({ name: string } & Away))[];
+export type There = readonly (
+  | Present
+  /** `writes` is the one project that a limited access may write in, if it may (B182). */
+  | ({ name: string } & Away & { writes?: string })
+)[];
 /** Those of them that are there. */
 export const presentIn = (there: There | undefined): readonly Present[] =>
   (there ?? []).flatMap((one) => ("sessions" in one ? [one] : []));
@@ -356,7 +360,7 @@ export const thereIn = (
   grants: readonly Pick<SessionInfo, "name" | "scope" | "heard" | "last" | "started">[],
 ): There =>
   grants.map(({ name, scope, heard, last, started }) => {
-    if (scope) return { name, limited: true };
+    if (scope) return { name, limited: true, ...(scope.write ? { writes: scope.projectId } : {}) };
     return heard ? { name, sessions: heard } : { name, since: last ?? started };
   });
 /** Why an agent of this name isn't there, for the words. Undefined for one that has no access. */

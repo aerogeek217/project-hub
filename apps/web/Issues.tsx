@@ -406,6 +406,7 @@ function Views({
           toOlder={(status) => toList({ ...filters, type: boardType(filters.type, kinds), status })}
           toFresh={() => toList(freshFilters(filters))}
           today={today}
+          now={now}
           asks={asks}
           idea={idea}
           work={(one) => openIdea(one, {})}

@@ -302,6 +302,9 @@ export function onNewest(
     case "unhold":
     case "unreserve":
       return same(action.id, holding);
+    case "endWait":
+      // Each is about the one wait they read, and not about the next one (B182).
+      return same(action.id, (item) => JSON.stringify([holding(item), item?.wait ?? null]));
     case "triage":
       // Bringing something back is about the answer it takes back, and else about what it says.
       return same(

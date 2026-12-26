@@ -16,7 +16,7 @@ import { author } from "../../packages/core";
 import { entriesOn, entrySaid, whoDid } from "../../packages/core/activity";
 import { workerName } from "../../packages/core/agentsPage";
 import { approveWords } from "../../packages/core/answerNames";
-import { ownEntries, ranOut } from "../../packages/core/assignments";
+import { hasNow, ownEntries, ranOut } from "../../packages/core/assignments";
 import { fieldsOf } from "../../packages/core/control";
 import { moment, timeOf } from "../../packages/core/dates";
 import { awaitingDecision } from "../../packages/core/focus";
@@ -24,7 +24,6 @@ import {
   claimed,
   epicsFor,
   givenTo,
-  holderOf,
   owner,
   partsOf,
   people,
@@ -773,7 +772,7 @@ function Who({
   const { id, lease } = item;
   const [asking, ask] = useKept(`${id}:who`, false);
   const typed = useKeptForm(`${id}:who:typed`);
-  const who = holderOf(item);
+  const who = hasNow(project, item);
   if (lease && claimed(item, now)) {
     const [words, name] = worksOn(who);
     return (

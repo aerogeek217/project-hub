@@ -15,6 +15,7 @@ import { type Stop, stopsOf } from "./stops";
 import { type There, waitsAbove } from "./trail";
 import { decides, type WaitsFor } from "./triage";
 import { onOwner } from "./waits";
+import { wakes, wakeWait } from "./wakeUps";
 import { workspace } from "./work";
 
 /**
@@ -26,6 +27,8 @@ type Why =
   | { is: "sort"; by: WaitsFor }
   | { is: "answer" | "read" | "plan" | "over" | "paused" | "correct" | "goOn" | "take" }
   | { is: "hold"; because: string }
+  /** Without `by` the owner has to wake an agent for it (B182). */
+  | { is: "wake"; by?: string; for: string }
   /** Without `by` any agent that coordinates can check it. */
   | { is: "check"; by?: string; owner?: true }
   | { is: "work" | "files"; keys: readonly string[] }
@@ -57,6 +60,11 @@ function whyOn(p: Project, item: Item, { standard, there }: Now): Why {
     if (reason === "plan")
       return { is: planWaits(p, item, items, standard) === "waiting" ? "read" : "plan" };
   }
+  const wake = wakeWait(item, now);
+  if (wake && !wake.over) {
+    const { agent } = wakes(p, item, items, standard, there);
+    return { is: "wake", for: wake.for, ...(agent ? { by: agent } : {}) };
+  }
   // A step of it can wait for an answer while the issue itself doesn't say so.
   if (tasksOf(p, item).some(awaitingDecision)) return { is: "answer" };
   const who = item.worker ?? item.assignee;
@@ -71,6 +79,7 @@ const owners = (why: Why) =>
   why.is === "answer" ||
   why.is === "read" ||
   (why.is === "check" && !!why.owner) ||
+  (why.is === "wake" && !why.by) ||
   (why.is === "has" && why.handed && why.name === owner.name) ||
   (why.is === "sort" && why.by === "owner");
 
@@ -97,6 +106,10 @@ function wordsOf(why: Why, you: boolean, many: boolean): string {
       return "the work session to go on";
     case "hold":
       return `a hold to end: ${quoted(why.because.trim().replace(/\.$/, ""), holdMost)}`;
+    case "wake": {
+      const by = why.by ?? (you ? "you" : "the owner");
+      return `a wake-up by ${by} after this: ${quoted(why.for.trim().replace(/\.$/, ""), holdMost)}`;
+    }
     case "check":
       if (why.owner) return you ? "your check" : "the owner's check";
       return `a check by ${why.by ?? "a coordinator"}`;
@@ -123,7 +136,8 @@ function wordsOf(why: Why, you: boolean, many: boolean): string {
 
 /** The name that stands in those words, if one does. */
 function nameIn(why: Why) {
-  const name = why.is === "check" ? why.by : "name" in why ? why.name : undefined;
+  const name =
+    why.is === "check" || why.is === "wake" ? why.by : "name" in why ? why.name : undefined;
   return name === undefined || name === owner.name ? {} : { name };
 }
 

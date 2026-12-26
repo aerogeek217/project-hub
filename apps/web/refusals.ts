@@ -32,8 +32,20 @@ export const messages = {
   limited:
     "Nothing was saved, because too much is waiting for you in this project already. Answer some of it first.",
 };
-/** Why a write was refused. About triage Hub says it in whole sentences, for the owner as well (B64). */
+const hidden =
+  "Nothing was saved, because the text has characters that can't be seen. Type it again without them.";
+/**
+ * Why a write was refused. About triage and what work waits for Hub says it in whole sentences, for
+ * the owner as well (B64, B182).
+ */
 export const refusedWith = (
   { type }: WorkInput,
   { reason, why }: { reason: keyof typeof messages; why?: string | undefined },
-) => (type === "triage" && why ? why : messages[reason]);
+) =>
+  type === "endWait" && reason === "invalid"
+    ? why
+      ? `Nothing was saved. ${why}`
+      : hidden
+    : type === "triage" && why
+      ? why
+      : messages[reason];

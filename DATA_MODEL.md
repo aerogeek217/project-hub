@@ -1,6 +1,6 @@
 # Data model
 
-The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 42. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
+The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 43. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
 
 | Read | For |
 |---|---|
@@ -50,6 +50,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | `creator`, `suggestion`, `into`, `origin` | The agent that created it. `open`, `accepted`, `dismissed` or `parked`. What it was merged into or which requirement it became, and then it is `dismissed` too. `report` or `idea`, which older items don't have (ADR 0027, 0063) |
 | `check`, `found`, `ownerCheck` | The open Verify or Reviews, the Verify that filed it as a bug, and the owner's mark |
 | `cites` | Up to 16 requirement IDs. An edit keeps them |
+| `wait` | What the work waits for (ADR 0089). `claim`: `for`, `at` and `until`, kept by whoever holds it. `wake`: `for`, `at`, `from`, `by` if somebody was named, `look`, and `over` with who said so, when and `note`. A claim and every stage but Doing take a `wake` away |
 | `assignment` | `id`, `session`, `objective`, `verification`, `minutes`, `checkpoint` and `reassess` in minutes or null, `followUp`, `assigned` and `started`, which the first claim sets (ADR 0054) |
 | `ref` | Its ID in the owner's documents. Reserved for B69, and nothing writes it |
 
@@ -67,6 +68,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | `triage` | `outcome`, `into`, `under`, and `advice` when it only says what an agent would do. `left` goes with advice, and only then may the outcome be missing. An agent that takes in work that was Done already closes it with that, so the entry has `unchecked`. An actor of `Migration` with `park` is Hub sorting Later (ADR 0063, 0064) |
 | `level` | hands-on, checkpoints, delegated or null, for the project or for the epic in `capability`. The newest counts. For the project also `coordinator`: the name of the one agent that closes what others finish, or null for the one of the other projects. Left out, it stays as it was |
 | `session` | A work session as it then stands: `act`, `note`, and `session` with `id`, `revision`, one to ten `objectives`, `coordinator`, `timeZone`, `start`, `end`, `original`, `state` and `finished`. With `package` it sets the `level` and who closes for its `items`, one epic or up to 20 issues, while it is open. It isn't the agent session above (ADR 0051) |
+| `endWait` | The wait is over. By an agent or the owner for work somebody let go of, by Hub where a hold, a pause or an ended access cuts the wait of a claim |
 | `undo` | The owner took an answer back. `answer` is the revision of its last entry, and `takes` has those of its entries that count as never written. Beside it stand entries that put away what the answer had made (B166) |
 | `keep` | A picture the owner kept: the request or bug that named it, folder, name, SHA-256 and type. It is written only together with the file |
 | `snooze`, `document` | The revisit date. A document revision, which cites an earlier revision of the project |
@@ -96,6 +98,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 - **Levels and who checks.** The level of a piece of work and the agent that may close it come from the open work session whose package it is in, or else from the nearest epic above, the project and the default. Whom a check or an entry in triage waits for, and which agents were connected, isn't stored beyond the check that was opened.
 - **Requirements.** Status, which work counts, who last put a link in play, and work that is all done without a check.
 - **Checks.** Whether a plan's yes still holds, when a spot check leaves the list, whether a returned review still waits, and whether a retest needs a fresh check.
+- **Waits.** Who has to wake an agent when nobody was named, or when the one named isn't there, and whether it is time to look (ADR 0089).
 - **Time.** Whether a work session is over, an item's cutoff, what is overdue, how a claim ended, who held an item, the feed, alerts and the closing handoff.
 - **Discussions.** Whether one is open, and which outcome stands. For talk on an issue also the subject it was started without, which is its first line, the issue it shows on when that was merged into another, who has the issue or works on a step of it and so hears of it, and whether a question there is the owner's (B150).
 
@@ -123,6 +126,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | 40 | rules (B156, ADR 0080). Nothing is converted |
 | 41 | `item` in a discussion's `start`, and `move` (B150, ADR 0079). No table change, and nothing is converted |
 | 42 | `undo` and `part` in the history, and `undo` in the rules (B166, ADR 0082). No table change, and nothing is converted |
+| 43 | `wait` on an item, and the entry `endWait` (B182, ADR 0089). No table change, and nothing is converted |
 
 Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, and 36 adds a `triage` entry for each plain idea in Later. Those entries aren't in the feed and don't count as activity. B59 and B61 needed no step.
 

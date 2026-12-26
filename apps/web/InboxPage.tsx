@@ -1066,8 +1066,9 @@ export function InboxPage({
   const titleIn = (id: string) => projects.find((p) => p.id === id)?.title;
   const project = projects.find((p) => p.id === about?.projectId);
   const ended = !!here && !stays && !under.has(here) && !settled;
-  /** Work that was handed to them and that somebody has now, which the top of its page says. */
-  const taken = ended && row?.opens.pane === "handoff" && !!row.itemId;
+  /** Work that was theirs to go on with, or to wake an agent for, and isn't: the top of its page says so. */
+  const taken =
+    ended && ["handoff", "wake"].includes(row?.opens.pane ?? "") && row?.itemId !== undefined;
   /** The row that ended and that the owner has asked about, so its pane says what became of it. */
   const [lookedAt, lookAt] = useState<string>();
   /**
@@ -1337,7 +1338,8 @@ export function InboxPage({
         );
       case "ideas":
         return <OldIdeas ideas={opens.ideas} now={now} look={look} />;
-      // Its entries open, each on its own.
+      // Its entries open, each on its own, and the page of an issue says what it waits for.
+      case "wake":
       case "group":
         return null;
     }

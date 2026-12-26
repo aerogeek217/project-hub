@@ -152,6 +152,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 35 | Nothing new. `draft` and `usage` are gone from `desktop` (ADR 0085) |
 | 36 | `inspect` takes `since`, and `project` a `revision` (ADR 0086). An older app refuses both as `invalid`. An older connector gets the shorter notes and `toCorrect` too, but in `project` a note that `inspect` doesn't give stays as long as it was |
 | 37 | `standard` takes `topic: "waiting"`, and the client has the command `wait` (ADR 0087). An older app refuses both as `invalid`, and the command says so |
+| 38 | `wait` in `progress` and `release`, the tool `endWait`, and the alert `look` (ADR 0089). An older connector gets `wait` in its replies and the alert too, but can't start or end one. An older app refuses all three as `invalid` |
 
 ## Tools
 
@@ -172,10 +173,11 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `triage` | expectedRevision, id, outcome, into, under, note, leave, doneBy | Answer something in triage, or say what you would do with it |
 | `claim` | expectedRevision, id, resources, note | Take the item for 30 minutes and reserve what it writes. `progress` renews the claim |
 | `task` | expectedRevision, parent, title, note, dependencies | Add a step of your own work |
-| `progress` | expectedRevision, id, note | Say what changed, what you checked, what blocks you and what is next |
+| `progress` | expectedRevision, id, note, wait | Say what changed, what you checked, what blocks you and what is next. `wait` keeps the item while something long runs, see [When work has to wait](#when-work-has-to-wait) |
 | `review` | expectedRevision, id, note, evidence, verification, remaining, release, candidate, test, expected, build, concerns, criteria, images | Deliver work to be checked |
 | `handoff` | expectedRevision, id, kind, recipient, note | Give the item to a `Human` or an `Agent`, and release it |
-| `release` | expectedRevision, id, note | End the claim. The stage stays, and `note` is a checkpoint |
+| `release` | expectedRevision, id, note, wait | End the claim. The stage stays, and `note` is a checkpoint. `wait` says that somebody has to wake an agent |
+| `endWait` | expectedRevision, id, note | Say that what released work waits for is over. Work grant, no claim |
 | `decide` | expectedRevision, id, question, default, why, options, recommend, blocks, plan, images | Ask the owner, or send a plan |
 | `requests` | id, offset | Questions and checks in the project, or one in full |
 | `images` | None | The folder for pictures, and the limits. Work grant |
@@ -309,6 +311,7 @@ The reply also has `scopeRequired: true` when the project wants `resources` befo
 | `answered` | The owner answered or dismissed your question: `question`, `outcome`, `choice`, `note`, `decision`, and `plan: true` for a plan. It stays until an agent of your name works on the item or asks again. If the item is in Review, only read it, since a claim takes the item back from the owner |
 | `review` | Finished work you can check: `request`, `by`, `says`, `own`, and `wait` while another agent looks first. Full access |
 | `triage` | A report or an idea for you to decide on, with `says`. Full access |
+| `wait` | You have to wake an agent for it, see [When work has to wait](#when-work-has-to-wait). These rows come first |
 
 `says` tells you what to do and with which call. When a row has both `review` and `triage`, the check comes first. Past 50 rows, first those for triage and then those to check are left out. Beside `items` are `asked`, up to ten discussions that wait for you by name, with `moreAsked`, and `reports`, what became of what you reported. A grant that only reads gets no answers, notes or reports.
 
@@ -339,6 +342,34 @@ All of these are checked on every claim, also for work already in Doing. Replies
 **The owner can take work back** while you hold it, or give it to somebody else. Your claim ends with those on your steps under it, and the work leaves your `queue`. Your next write there says `expired`, and `why` says that they did. Leave it unless they ask you to go on.
 
 **Note what a new session needs** in the claim: session, branch and worktree.
+
+## When work has to wait
+
+For a long test, a build or something outside Hub (ADR 0089). Hub needs to know nothing about it, and wakes nobody itself.
+
+**You can go on by yourself.** Keep the item, and say with `progress` what it waits for and for how many minutes, 1 to 240:
+
+```json
+{"id": "ITEM-ID", "note": "The endurance run is on, 6 hours in all", "wait": {"for": "The endurance run on the test bench", "minutes": 240}}
+```
+
+- `claimedUntil` is then the end of that time. You need no renewal, and nobody else can take the item.
+- Your next `progress` ends the wait, and one with `wait` starts another. Without a word the item is free once the time is over.
+- A hold, a pause, the end of the item's time and the end of your access count at once. Your claim then lasts 30 minutes from your last word, as always. On timed work a wait ends with that time, and `claimedUntil` is never later than the end of your access.
+
+**You can't wake yourself.** Let go of it, and say with `release` who has to wake an agent:
+
+```json
+{"id": "ITEM-ID", "note": "What is done and what comes next", "wait": {"for": "The endurance run on the test bench", "wake": "Planner", "minutes": 360}}
+```
+
+- `wake` is an agent's name, or `owner`. Leave it out for the coordinator the owner chose, or else the owner. While Hub hasn't heard from that agent lately, knows none of that name, or it can't change anything here, it is with the owner, and the reply says so.
+- `minutes` is when to look at the latest, up to 10,080, and may be left out.
+- The item stays in Doing. It has to be in Doing and yours, and your steps under it wait with it. For anything but a claim you hold it is refused as `invalid` or `expired`.
+
+**It is over.** Whoever can write in the project says so with `endWait` and a note on how it came out. Then start an agent on it, or claim it. A claim ends the wait too, and so does every stage but Doing. A second `endWait` is `invalid`, and `why` says who was first.
+
+`wait` in `queue`, `list` and `inspect` has `for`, `since` and `says`, and for work you keep `until`. For released work it has `from`, `by`, `look` and, once it is over, `over` with `by`, `at` and `note`. With `short`, `list` gives `waits`: `wake-up`, or `over` once somebody can go on. Whoever has to wake an agent finds the item at the top of `queue`, and an alert `look` once it is time. If an answer would let you go on, ask with `decide`. For other work in Hub use `dependencies`.
 
 ## Delivering work
 
@@ -604,7 +635,7 @@ The owner sees each change with its reason in the project's backlog, under Issue
 |---|---|
 | `review` | Work delivered to be checked. With nobody in `to`, any agent with full access that didn't do it can check it. A name there is a reviewer that Hub hears from, or the coordinator the owner chose. With `mine` that one also gets what waits for a reviewer |
 | `handoff` | Work given to someone, or sent back for corrections |
-| `blocker` | Unfinished work was released, or a hold was set or lifted |
+| `blocker` | Unfinished work was released, with `wait` when somebody has to wake an agent for it, a wait is over, or a hold was set or lifted |
 | `decision` | A question, a proposed requirement or something in triage that waits, or what the owner decided |
 | `result` | Work that closed, or the owner's Pass on a spot check |
 | `progress` | Claims, notes, edits and finished tasks. Only when you ask |
@@ -619,6 +650,7 @@ The owner sees each change with its reason in the project's backlog, under Issue
 | `cutoff` | An item's time is nearly up, or it is up (`passed`) and the item is held or just lapsed (`work`) | `cutoff@` and the cutoff |
 | `deadline` | The work session is nearly over. `id` is the session, and `key` and `title` are `null` | `deadline@` and its end |
 | `reassess` | It is time to look at the assignment again | `reassess@` and that time |
+| `look` | It is time to look whether what released work waits for is over. For whoever has to wake an agent | `look@` and that time |
 | `ready` | Something held the work back, and now it can start. `because` names what freed it | `ready@` and that revision |
 | `stopped` | You coordinate an epic that was begun, some of it is open, and nobody has worked on it for 30 minutes. `open` counts its issues, `waits` groups them by what they wait for, and `says` is the rest. For issues picked for the work session `id` is the session, and `key` and `title` are `null` | `stopped@` and the revision with which work last went on |
 

@@ -1,11 +1,13 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
+import { putBack } from "./assignments";
 import { holdWords, inAgentReview, onHold, reviewText, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { hubNames, type Names } from "./names";
 import { moving, stateWords } from "./now";
 import { type RequirementView, requirements } from "./requirements";
 import { facts, isTop, shownUnder } from "./rollup";
+import { restWords } from "./wakePage";
 import { blockedBy } from "./work";
 
 /**
@@ -95,7 +97,8 @@ export function inWork(p: Project, now: number, holds: SessionHold[] = []): Map<
       ? holdWords
       : waiting(item) || item.stage === "Review"
         ? reviewText(item)
-        : "Being worked on";
+        : (restWords(item, now) ??
+          (putBack(p, item) ? "Nobody is working on it" : "Being worked on"));
     said.set(item.id, { text, wait: waiting(item) });
   }
   return said;

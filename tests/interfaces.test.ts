@@ -144,7 +144,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(34);
+        expect(rows[1].result.tools).toHaveLength(35);
         const pictures = rows[1].result.tools.find((t: { name: string }) => t.name === "images");
         expect(pictures.inputSchema.required ?? []).toEqual([]);
         // Where to save, what stays out, and what to do when the folder is out of reach (B61).

@@ -367,6 +367,8 @@ export class Sessions {
       Catalog & {
         /** Whether the owner took a project out of Hub (B145). */
         isRemoved?(id: string): boolean;
+        /** Ends what agents keep their work for while they wait, by who holds it (B182). */
+        endWaits?(whose: (client: string) => boolean): void;
       },
     private invoke: Invoke,
     private now = Date.now,
@@ -477,9 +479,24 @@ export class Sessions {
       }
     return at;
   }
-  /** Looks at the clock, which `main` has it do each minute. */
+  /** Looks at the clock, which `main` has it do each minute, and at which access is over by then. */
   tick() {
     this.clock();
+    for (const { info } of this.active.values())
+      if (info.scope && this.now() >= info.scope.expires) this.close(info.id);
+  }
+  /**
+   * An agent that said it waits keeps its work for up to four hours, but not once it is paused or its
+   * access is gone, also from before Hub started. Then its claim lasts as long as any other (B182).
+   */
+  endWaits() {
+    try {
+      this.db.endWaits?.(
+        (client) => this.paused || !this.active.has(client.split("/")[0] ?? client),
+      );
+    } catch {
+      // Agents are paused, and access is taken away, all the same. The claims run out by themselves.
+    }
   }
   /**
    * Since when agents could work: without a break Hub ran, the computer was awake and they weren't
@@ -568,6 +585,7 @@ export class Sessions {
     if (!on && this.paused) this.free = at;
     this.paused = on;
     if (on) this.gate.close(undefined, "paused");
+    if (on) this.endWaits();
   }
   /**
    * Whether an agent of this name has an open grant that can read a project's
@@ -597,6 +615,8 @@ export class Sessions {
       this.cleanup?.(key);
       for (const [event, agent] of this.running) if (agent === key) event.status = "Revoked";
     }
+    // Without an ID Hub closes, and remembered agents come back.
+    if (id !== undefined) this.endWaits();
   }
   /**
    * Open a grant's channel. A remembered app (ADR 0038) brings its own ID and
@@ -818,6 +838,7 @@ export class Sessions {
           full: !info.scope,
           // One from before it said so is older still.
           tools: client?.tools ?? 0,
+          ...(info.scope ? { ends: info.scope.expires } : {}),
         };
         const issued = { ...request, payload: args };
         const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);

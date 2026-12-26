@@ -13,6 +13,8 @@ import { openSession, projectSessions, sessionClock } from "./workSession";
  */
 
 const minute = 60_000;
+/** How long a claim stands after the last word of whoever has the work. */
+export const leaseMs = 30 * minute;
 type Refusal =
   /** The item, the follow-up or the numbers do not fit. */
   | "invalid"
@@ -64,10 +66,16 @@ function limits(a: Assignment, s: WorkSession) {
  * The gate on an item with an assignment, or null while its time is running.
  * Work without one is untimed. An agent's task has no assignment: ask for the
  * owner's work it belongs to (PH-4).
+ * `sessions` are the project's work sessions, where one of them is about to change.
  */
-export function timeGate(p: Project, item: Item, now: Date): TimeGate | null {
+export function timeGate(
+  p: Project,
+  item: Item,
+  now: Date,
+  sessions = projectSessions(p),
+): TimeGate | null {
   const a = item.assignment;
-  const s = a && projectSessions(p).get(a.session);
+  const s = a && sessions.get(a.session);
   if (!a || !s) return null;
   const { limit, sessionEnd } = limits(a, s);
   const { phase } = sessionClock(s, now);
@@ -79,6 +87,14 @@ export function timeGate(p: Project, item: Item, now: Date): TimeGate | null {
     cutoff: new Date(cutoff).toISOString(),
     cutoffBy: cutoff === limit ? "assignment" : "session",
   };
+}
+/** When the time for some work ends, in milliseconds, or null where nothing limits it. */
+export function timeEnds(p: Project, item: Item, sessions = projectSessions(p)) {
+  const a = item.assignment;
+  const s = a && sessions.get(a.session);
+  if (!a || !s) return null;
+  const { limit, sessionEnd } = limits(a, s);
+  return limit === null ? sessionEnd : Math.min(limit, sessionEnd);
 }
 /** Why the gate refused, for the agent that met it. */
 export function gateWords({ reason, cutoff }: TimeGate) {
@@ -159,8 +175,13 @@ export type Stint = {
     to?: string;
     /** The entry that ended it, which has its note. */
     revision?: number;
+    /** Whom it was given to by then, as `givenAs` has it. */
+    given?: string;
   } | null;
 };
+/** Whom some work is given to, and with what time, to tell one giving from the next. */
+const givenAs = ({ assignee, assignment }: Item) =>
+  assignee ? JSON.stringify([assignee.kind, assignee.name, assignment ?? null]) : "";
 /** Everyone who has held an item, oldest first, and how each hold ended. */
 export function stints(p: Project, id: string, now: Date): Stint[] {
   const out: Stint[] = [];
@@ -229,6 +250,7 @@ export function stints(p: Project, id: string, now: Date): Stint[] {
       how,
       at,
       revision,
+      given: givenAs(item),
       ...(how === "handedOff" && item.worker ? { to: item.worker.name } : {}),
     };
     open = undefined;
@@ -293,8 +315,51 @@ export function ranOut(p: Project, item: Item, now: number) {
  */
 export function letGo(p: Project, item: Item, now: number) {
   if (item.stage !== "Doing" || !item.worker || item.assignee) return false;
+  return !!ranOut(p, item, now) || putBack(p, item);
+}
+/** The last hold on some work in Doing, where whoever had it put it back. */
+function released(p: Project, item: Item) {
+  if (item.stage !== "Doing" || !item.worker) return undefined;
   const hold = lastHold(p, item);
-  return !!ranOut(p, item, now) || (hold?.ended?.how === "released" && theirs(hold, item));
+  return hold?.ended?.how === "released" && theirs(hold, item) ? hold : undefined;
+}
+/**
+ * Whether some work was given to somebody after whoever had it put it back. Whom it was given to
+ * before that hasn't been told anything new, and nobody works on it (B182). To take it away and give
+ * it to the same one again is new.
+ */
+export function givenSince(p: Project, item: Item) {
+  if (!item.assignee) return false;
+  const end = released(p, item)?.ended;
+  if (!end) return true;
+  const since = ownEntries(p, item.id).filter(({ revision }) => revision > (end.revision ?? 0));
+  return since.some(({ work }) => givenAs(work.item) !== end.given);
+}
+/**
+ * Whether whoever began some work put it back, so that nobody works on it, whatever the time is now.
+ * What the owner has given to somebody since is theirs (B182).
+ */
+export const putBack = (p: Project, item: Item) => !!released(p, item) && !givenSince(p, item);
+/**
+ * Whose some work is now. Whoever put it back has it no more, but whom it is given to still has it
+ * to do.
+ */
+export const hasNow = (p: Project, item: Item) =>
+  released(p, item) ? item.assignee : (item.worker ?? item.assignee);
+/**
+ * Whether a step was left by whoever put back the work above it, so that its claim says nothing any
+ * more. It does again once they write anything on it, or somebody claims it. Another session of that
+ * agent has its own steps, and goes on with them.
+ */
+export function stepLeft(p: Project, step: Item, above: Item) {
+  const had = released(p, above);
+  const hold = had && lastHold(p, step);
+  return (
+    !!hold &&
+    theirs(hold, above) &&
+    hold.session === had.session &&
+    Date.parse(hold.last.at) <= Date.parse(had.ended?.at ?? "")
+  );
 }
 /** Work that can be assigned, or follow: accepted, and neither an agent's step nor finished. */
 function assignable(item: Item | undefined, tasks: ReadonlySet<string>) {
@@ -435,10 +500,11 @@ export function assignmentClock(p: Project, item: Item, now: Date) {
     // A report at the cutoff or later is the final one, and a pause asks for none (PH-4).
     !(cutoff !== null && reported >= cutoff) &&
     timeGate(p, item, now)?.reason !== "sessionPaused";
+  // Whoever said what they wait for owes nothing until that is due (B182).
+  const waits = item.wait?.kind === "claim" && item.lease ? Date.parse(item.wait.until) : 0;
+  const due = started === null ? 0 : Math.max(reported, started) + (a.checkpoint ?? 0) * minute;
   const next =
-    a.checkpoint && owes && cutoff !== null
-      ? Math.min(Math.max(reported, started) + a.checkpoint * minute, cutoff)
-      : null;
+    a.checkpoint && owes && cutoff !== null ? Math.min(Math.max(due, waits), cutoff) : null;
   const again = a.reassess && started !== null ? Date.parse(a.assigned) : null;
   const reassess =
     again === null || started === null || !a.reassess

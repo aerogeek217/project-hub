@@ -1,10 +1,10 @@
 import type { Project } from "../contracts";
 import { type Definition, display } from "../contracts/preferences";
 import type { Item, Participant } from "../contracts/work";
-import { workedLast } from "./assignments";
+import { hasNow, putBack, stepLeft, workedLast } from "./assignments";
 import { type Choice, chosenOnly, type LeftOut } from "./choice";
 import { awaitingDecision, onHold, returnedWords, waiting } from "./focus";
-import { holderOf, isBug, owner, personId } from "./issuePanel";
+import { isBug, owner, personId } from "./issuePanel";
 import { itemNumbers, parseKey } from "./keys";
 import { knownKeys } from "./keyText";
 import { rankBy } from "./next";
@@ -26,6 +26,7 @@ import { lastTouched, ownerOf, perProject } from "./tiers";
 import { awayWords } from "./triagePage";
 import { ownName } from "./typeName";
 import { putAway } from "./undo";
+import { type WaitsNow, waitNote } from "./wakePage";
 import { blockedBy } from "./work";
 
 /*
@@ -82,7 +83,12 @@ export type IssueRow = {
   under?: string;
   /** The epic it is in. */
   epic?: { id: string; title: string };
-  /** Who has it or works on something of their own for it, or who did it last once it was sent off. */
+  /**
+   * Who has it or works on something of their own for it, or who did it last once it was sent off.
+   * Nobody has what was put back while it was in work (B182).
+   */
+  /** Somebody works on something of their own for it, such as an agent on a step. */
+  onStep?: true;
   who?: Participant;
   priority: string;
   changed: string;
@@ -109,7 +115,7 @@ export const issueRows = perProject((p): ReadonlyMap<string, IssueRow> => {
     const done = item.stage === "Done";
     const close = done ? closed.get(item.id)?.at : undefined;
     const sent = done || item.stage === "Review";
-    const who = holderOf(item) ?? (sent ? workedLast(p, item) : undefined);
+    const who = hasNow(p, item) ?? (sent ? workedLast(p, item) : undefined);
     const away = awayWords(item);
     const epic = items.get(epicAbove(p, item.id) ?? "");
     rows.set(item.id, {
@@ -134,9 +140,11 @@ export const issueRows = perProject((p): ReadonlyMap<string, IssueRow> => {
   }
   // Nobody has it, but an agent works on something of its own for it: then it is theirs.
   const steps = [...rows.values()].filter((row) => row.under && row.item.stage === "Doing");
-  for (const { under = "", who } of steps.sort((a, b) => (a.changed < b.changed ? 1 : -1))) {
+  for (const { under = "", who, item } of steps.sort((a, b) => (a.changed < b.changed ? 1 : -1))) {
     const above = rows.get(under);
-    if (above?.open && !above.who && who) above.who = who;
+    if (!above?.open || !who || stepLeft(above.project, item, above.item)) continue;
+    above.onStep = true;
+    above.who ??= who;
   }
   return rows;
 });
@@ -527,8 +535,14 @@ export function countWords(
   return `${all}, ${steps} of them agents' own`;
 }
 
-/** What an issue waits for or was sent back for, in a few words. `wait` is for the owner to act on. */
-export function noteOf(row: IssueRow): { text: string; wait?: true } | undefined {
+/**
+ * What an issue waits for or was sent back for, in a few words, or that nobody goes on with it.
+ * `wait` is for the owner to act on, and `ready` stands out because only somebody to do it is missing.
+ */
+export function noteOf(
+  row: IssueRow,
+  at: WaitsNow,
+): { text: string; wait?: true; ready?: true } | undefined {
   const { item, project, open, under, away } = row;
   if (!open || away) return undefined;
   if (awaitingDecision(item)) return { text: "Waiting for your answer", wait: true };
@@ -537,10 +551,14 @@ export function noteOf(row: IssueRow): { text: string; wait?: true } | undefined
   if (asks === "plan") return { text: "Waiting for you to read a plan", wait: true };
   if (asks === "question") return { text: "Waiting for your answer", wait: true };
   if (waiting(item) && !under) return { text: "Waiting for you", wait: true };
+  const waits = waitNote(project, item, at);
+  if (waits) return waits;
   const blocked = waitsForText(blockersOf(row).map((id) => facts(project).keys.get(id) ?? id));
   if (blocked) return { text: blocked };
-  return facts(project).returned.has(item.id) ? { text: returnedWords } : undefined;
+  if (facts(project).returned.has(item.id)) return { text: returnedWords };
+  return !row.onStep && putBack(project, item) ? { text: nobodyWords } : undefined;
 }
+export const nobodyWords = "Nobody is working on it";
 /** "Waiting for PS-3 and PS-4", and of more than that the first. */
 export function waitsForText(names: readonly string[]) {
   const [first, ...more] = names;

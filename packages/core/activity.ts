@@ -87,6 +87,8 @@ function asked({ work, actor }: ItemEntry, it: string) {
   return `answered the question about ${it}`;
 }
 
+/** Characters of what some work waits for, in a sentence about it (B182). */
+const waitMost = 120;
 /** The words after the name, with `it` for the work. */
 function did(entry: ItemEntry, it: string, name: (id: string) => string): string {
   const { work, actor } = entry;
@@ -108,14 +110,22 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
     case "claim":
       return `started on ${it}`;
     case "progress":
-      return `reported on ${it}`;
+      return item.wait
+        ? `keeps ${it} while it waits for ${quoted(item.wait.for, waitMost)}`
+        : `reported on ${it}`;
     case "review":
       return `finished ${it}, and it's ready to check`;
     case "handoff":
       return `gave ${it} to ${item.worker ? workerName(item.worker) : "somebody else"}`;
     // The one who works on it, or the owner who takes it from them: it is free either way.
     case "release":
-      return `made ${it} free again`;
+      return item.wait
+        ? `made ${it} free until ${quoted(item.wait.for, waitMost)} is over`
+        : `made ${it} free again`;
+    case "endWait":
+      return item.wait?.kind === "wake" && item.wait.over
+        ? `said that ${it} can go on`
+        : `ended the time an agent had to wait on ${it}`;
     case "return":
       return `sent ${it} back`;
     case "close": {

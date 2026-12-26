@@ -26,6 +26,9 @@ const others = new Set<WorkEvent["type"]>([
   ...(["undo", "scope", "session", "level"] as const),
   ...(["claim", "progress", "handoff", "release", "assign", "keep"] as const),
 ]);
+/** The end of an agent's wait that came with something else, such as a pause for all agents (B182). */
+const onlyCuts = (work: WorkEvent) =>
+  work.type === "endWait" && !(work.item.wait?.kind === "wake" && work.item.wait.over);
 /** What an agent writes about work it has. It builds on all that was decided about that. */
 const working = new Set<WorkEvent["type"]>([
   "claim",
@@ -75,7 +78,8 @@ export function answerAt(p: Project, event: number): Answer | undefined {
   const entries = entriesOf(p, event);
   const [start, end] = [entries?.[0], entries?.at(-1)];
   if (!entries || !start || !end) return undefined;
-  if (entries.some(({ work }) => !work || others.has(work.type))) return undefined;
+  if (entries.some(({ work }) => !work || others.has(work.type) || onlyCuts(work)))
+    return undefined;
   const out: Answer = {
     ...{ event: end.revision, first: start.revision, at: end.at, entries },
     ...{ items: new Map(), made: new Set(), needs: new Set(), records: new Map() },
@@ -441,6 +445,10 @@ function didWords(p: Project, { work, actor, agent }: Entry, it: string) {
       return `${has} written about ${it} since`;
     case "close":
       return `${has} closed ${it} since`;
+    case "endWait":
+      return onlyCuts(work)
+        ? `${has} changed ${it} since`
+        : `${has} said since that ${it} can go on`;
     case "writes":
       return `${has} changed the files of ${it} since`;
     case "release":
@@ -498,6 +506,8 @@ function gaveWords(p: Project, work: WorkEvent, it: string, agent = false): stri
       return plannedWords(it, item, agent);
     case "dismiss":
       return `decided not to do ${it}`;
+    case "endWait":
+      return `said that ${it} can go on`;
     case "triage": {
       const { outcome, into, under } = triage ?? {};
       const key = (id: string) => itemKeys(p).get(id) ?? "another issue";

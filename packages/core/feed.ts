@@ -12,6 +12,7 @@ import { type There, withAsker } from "./trail";
 import { decides } from "./triage";
 import { tookBack } from "./undo";
 import { namesOn } from "./waits";
+import { wakes } from "./wakeUps";
 import { workspace } from "./work";
 
 /**
@@ -25,7 +26,7 @@ type Kind =
   | "review"
   /** Work given to someone, or sent back for corrections. */
   | "handoff"
-  /** Unfinished work whose claim was released, or a hold. */
+  /** Unfinished work whose claim was released, what that waited for being over, or a hold. */
   | "blocker"
   /** Something that waits for the owner, or that the owner decided. */
   | "decision"
@@ -136,6 +137,11 @@ function reading(
       return item.stage === "Review" || item.stage === "Done"
         ? { kind: "progress" }
         : { kind: "blocker", until: "taken" };
+    case "endWait":
+      // Without `over` it only says that a claim is as long as any other again (B182).
+      return item.wait?.kind === "wake" && item.wait.over
+        ? { kind: "blocker", until: "taken" }
+        : { kind: "progress" };
     case "hold":
       return { kind: "blocker", until: "lifted" };
     case "unhold":
@@ -176,6 +182,8 @@ function ends(
       return (
         takes.has(work.type) ||
         work.type === "assign" ||
+        // Whoever waits to hear that work can go on hears it with that.
+        (work.type === "endWait" && e.type === "release") ||
         item.stage !== e.work.item.stage ||
         setAside(item) ||
         (work.triage?.outcome === "back" && !work.triage.advice) ||
@@ -302,7 +310,8 @@ export const dealtStill = <T extends { at: string }>(p: Project, e: FeedEvent, a
  * may choose another at any time, and a work session sets it only until it ends. A review by an
  * agent that was asked to look first is that one's `also`, unless it did the work itself. Where they
  * chose nobody and Hub hasn't heard from that agent for hours, any other may do it, or else the
- * owner has to (B89). `reader` is the agent with full access that asks, which is there itself.
+ * owner has to (B89). Released work that waits for a wake-up waits for whoever has to do that, by
+ * name, and for the owner while that one isn't there (B182). `reader` is the agent with full access that asks, which is there itself.
  */
 export function feedNow(
   p: Project,
@@ -315,6 +324,12 @@ export function feedNow(
   return feedEvents(p).map((e) => {
     if (e.state !== "waiting" || !("until" in e)) return e;
     const item = items.get(e.about);
+    if (e.until === "taken") {
+      const wakesNow = (e.type === "release" || e.type === "endWait") && item?.wait;
+      return item && wakesNow
+        ? { ...e, to: wakes(p, item, items, standard, known).agent ?? owner }
+        : e;
+    }
     if (e.until === "checked") {
       const asked = e.request ? requests(p).get(e.request) : undefined;
       if (!item) return e;

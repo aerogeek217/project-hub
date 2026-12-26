@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Definition } from "../contracts/preferences";
 import type { Item, ReviewSetting } from "../contracts/work";
-import { ranOut } from "./assignments";
+import { letGo, putBack } from "./assignments";
 import { backlogIds, barWords } from "./backlog";
 import type { Made } from "./becomes";
 import { counted, returnedWords } from "./focus";
@@ -19,7 +19,9 @@ import { facts, tasksOf } from "./rollup";
 import type { Sends } from "./sends";
 import { heldBy } from "./settle";
 import { takenIn, waitsInTriage } from "./tiers";
+import type { There } from "./trail";
 import { nameOf, type TriageRow, titleShown, triageId, waitsForOwner } from "./triagePage";
+import { waitNote } from "./wakePage";
 
 /*
  * The page of one epic (W21, B152): its issues by what needs the owner, what is in progress and what
@@ -71,6 +73,8 @@ export type EpicInput = {
   priorities: readonly Definition[];
   /** How much the owner checks by default, once that is known. */
   standard: ReviewSetting | undefined;
+  /** Who with full access Hub has heard from, once that is known. */
+  there?: There | undefined;
   /** The order the owner has just given the backlog, while Hub saves it. */
   placing?: readonly string[] | undefined;
   /** Whether agents' own issues show. */
@@ -129,17 +133,19 @@ function waitsIn({ project: p, epic, needs, triage }: EpicInput, rows: ReadonlyS
  */
 function stuckWords(
   row: IssueRow,
-  { standard, now }: Pick<EpicInput, "standard" | "now">,
+  { standard, now, there }: Pick<EpicInput, "standard" | "now" | "there">,
 ): string | undefined {
   const { project: p, item } = row;
   if (!row.open || row.away) return undefined;
   if (item.hold && !item.heldFor) return `On hold: ${item.hold}`;
   if (item.stage === "To do") return barWords(row, { standard, now, who: false })?.text;
   const { keys, returned } = facts(p);
+  const waits = waitNote(p, item, { standard: { review: standard, now }, there });
+  if (waits) return waits.text;
   const blocked = waitsForText(blockersOf(row).map((id) => keys.get(id) ?? id));
   if (blocked) return blocked;
   if (returned.has(item.id)) return returnedWords;
-  return ranOut(p, item, now) ? "Nobody is working on it now" : undefined;
+  return letGo(p, item, now) || putBack(p, item) ? "Nobody is working on it now" : undefined;
 }
 
 export function epicView(input: EpicInput): EpicView {

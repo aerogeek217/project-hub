@@ -851,6 +851,8 @@ app
     if (!smoke)
       for (const r of remembered.restore())
         await agents.open({ type: "session", name: r.name }, remembered.kept(r)).catch(() => {});
+    // The access of all others ended with Hub, so nobody goes on with what they waited for (B182).
+    agents.endWaits();
     // Exit ends every held request; revocation ends a grant's own in Sessions.close.
     const endSessions = () => {
       agents.gate.close();
@@ -904,6 +906,7 @@ app
       if (smoke || granting) throw Error("Unavailable");
       if (action.type === "revoke") {
         agents.close(action.id);
+        agents.endWaits();
         // Revoking a remembered app forgets it: its grant file goes and it stays off.
         workflow.forgetHeard(remembered.forget(action.id ? [action.id] : undefined));
         return status();

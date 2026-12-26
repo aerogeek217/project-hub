@@ -6,6 +6,7 @@ import { epicOf, heldByEpic, type Inactive, restsWith } from "./later";
 import { planOn, type Standard } from "./levels";
 import { type Dealt, type Stop, stopMs, stoppedAt, stopsOf, toldOf } from "./stops";
 import { agentTasks, perProject, takenIn } from "./tiers";
+import { lookDue, sameName, wakerOf, wakeWait } from "./wakeUps";
 import { blockedBy, reserved, workAbove, workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
 
@@ -49,12 +50,18 @@ export type Alert = About &
       }
     | { kind: "deadline" }
     | { kind: "reassess" }
+    /** It is time to look whether what released work waits for is over (B182). Only for `to`. */
+    | { kind: "look"; for: string }
     | { kind: "ready"; because: { event: number; type: WorkEvent["type"]; id: string } }
     /** Only for the agent in `to`: see `isFor`. */
     | { kind: "stopped"; open: Stop["open"] }
   );
-/** Whether an agent finds it in its feed: that work has stopped only the one that coordinates it. */
-export const isFor = (a: Alert, agent: string) => a.kind !== "stopped" || a.to === agent;
+/**
+ * Whether an agent finds it in its feed: that work has stopped only the one that coordinates it, and
+ * that it is time to look only the one that has to wake an agent for it.
+ */
+export const isFor = (a: Alert, agent: string) =>
+  (a.kind !== "stopped" && a.kind !== "look") || sameName(a.to ?? undefined, agent);
 /**
  * Those for an agent, by what it has dealt with. Whoever hears that work has stopped isn't told of a
  * late report in there, nor of the same issues with their work session: not then, and not later while
@@ -293,9 +300,19 @@ export function alertsOf(
     if (item.stage !== "To do" && item.stage !== "Doing") continue;
     const { id } = item;
     const gate = timeGate(p, item, now);
+    const wake = wakeWait(item, at);
+    if (wake?.look && !item.hold && lookDue(wake, at)) {
+      const to = wakerOf(p, item, items, { review: standard, now: at });
+      const { look, for: what } = wake;
+      // The owner has it in the Inbox, whatever the time.
+      if (to) out.push({ event: `look@${look}`, kind: "look", id, at: look, to, for: what });
+    }
     // What the owner gave somebody by name was told to them as that.
     const waits =
-      gate || heldByEpic(p, item, items, { now: at }) || restsWith(p, item, items, { inactive });
+      gate ||
+      (wake && !wake.over) ||
+      heldByEpic(p, item, items, { now: at }) ||
+      restsWith(p, item, items, { inactive });
     const since = waits ? undefined : freeSince(p, item, items, { review: standard, now: at });
     // An entry that waits on the same item in the feed tells it already.
     if (since && !(since.id === id && bars(p).told.has(since.event))) {

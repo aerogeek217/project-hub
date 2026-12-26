@@ -139,6 +139,63 @@ const revision = z.number().int().positive();
 export const suggestions = ["open", "accepted", "dismissed", "parked"] as const;
 /** Where a merged report or idea went, or the requirement it became (B64). */
 const into = z.strictObject({ type: z.enum(["item", "requirement"]), id });
+/** What an agent may say of what it waits for, and for how long (B182). */
+export const waitLimits = {
+  /** Characters of what it waits for, and of the note that says it is over. */
+  text: 300,
+  note: 1000,
+  /** Minutes an agent keeps its claim for while it waits, each time it says so. */
+  hold: 240,
+  /** Minutes until whoever wakes it looks at the latest. */
+  look: 10_080,
+} as const;
+const waitsFor = visible(waitLimits.text);
+/** Whoever has to wake an agent, by the name it goes by, or the owner (B182). */
+const waker = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("Agent"), name: agentNamed }),
+  z.strictObject({ kind: z.literal("Owner") }),
+]);
+/**
+ * What work waits for (B182, ADR 0089). `claim`: whoever has it keeps it until then, without a sign
+ * of life in between. `wake`: it was let go of, and somebody has to wake an agent once that is over.
+ * `by` is who. Left out, it is the coordinator the owner chose for the work, or else the owner, as it
+ * stands when somebody reads it. `look` is when they look at the latest, `from` who let go of it, and
+ * `over` who said that the wait is over.
+ */
+const waiting = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("claim"),
+    for: waitsFor,
+    at: z.iso.datetime(),
+    until: z.iso.datetime(),
+  }),
+  z.strictObject({
+    kind: z.literal("wake"),
+    for: waitsFor,
+    at: z.iso.datetime(),
+    from: z.strictObject({ name: agentNamed, session: z.string().min(1).max(64).optional() }),
+    by: waker.optional(),
+    look: z.iso.datetime().optional(),
+    over: z
+      .strictObject({
+        at: z.iso.datetime(),
+        by: waker,
+        note: visible(waitLimits.note).optional(),
+      })
+      .optional(),
+  }),
+]);
+/** What a report says it waits for while it keeps the work (B182). */
+export const keepsWaiting = z.strictObject({
+  for: waitsFor,
+  minutes: z.int().min(1).max(waitLimits.hold),
+});
+/** What a release says it waits for, who wakes an agent, and when they look at the latest (B182). */
+export const wantsWaking = z.strictObject({
+  for: waitsFor,
+  wake: agentNamed.optional(),
+  minutes: z.int().min(1).max(waitLimits.look).optional(),
+});
 /** What can become of a report or an idea in triage, and `back`, which undoes that (B64). */
 export const triageOutcomes = ["accept", "merge", "park", "drop", "back"] as const;
 export type TriageOutcome = (typeof triageOutcomes)[number];
@@ -173,6 +230,8 @@ const item = workFields.extend({
   /** Whether it came in as a report or as an idea. Items from before B64 have none. */
   origin: origin.optional(),
   hold: hold.optional(),
+  /** What it waits for, while somebody keeps it or until somebody goes on with it (B182). */
+  wait: waiting.optional(),
   /** Its reservation was released by hand. The next claim or start takes it again (B72). */
   unreserved: z.literal(true).optional(),
   /**
@@ -276,7 +335,12 @@ const action = z.discriminatedUnion("type", [
     resources: resources.optional(),
     note: text.optional(),
   }),
-  z.strictObject({ type: z.literal("progress"), id, note: text }),
+  /** With `wait` the claim stays until what it waits for is due, without a report in between (B182). */
+  z.strictObject({
+    ...{ type: z.literal("progress"), id, note: text },
+    // `ends` is when the access of the agent does. Hub says that, and never the agent (B182).
+    wait: keepsWaiting.extend({ ends: z.iso.datetime().optional() }).optional(),
+  }),
   /**
    * `release` ends the claim in the same write (B73). `candidate` is the commit
    * or digest this review delivers, which its retests are tied to (B74).
@@ -297,8 +361,22 @@ const action = z.discriminatedUnion("type", [
     images,
   }),
   z.strictObject({ type: z.literal("handoff"), id, worker: actor, note: text }),
-  /** `note` is a checkpoint recorded with the release. The stage does not move (B73). */
-  z.strictObject({ type: z.literal("release"), id, note: text.optional() }),
+  /**
+   * `note` is a checkpoint recorded with the release. The stage does not move (B73). With `wait`
+   * somebody has to wake an agent for it, "owner" or the agent of that name (B182).
+   */
+  z.strictObject({
+    type: z.literal("release"),
+    id,
+    note: text.optional(),
+    wait: wantsWaking.optional(),
+  }),
+  /** That what released work waits for is over, so that somebody can go on with it (B182). */
+  z.strictObject({
+    type: z.literal("endWait"),
+    id,
+    note: visible(waitLimits.note).optional(),
+  }),
   /**
    * Move one retest of an item that has not started to another candidate. `was`
    * is the candidate the caller read, `null` for an ordinary prerequisite, and
@@ -540,6 +618,7 @@ export const workEvent = z.discriminatedUnion("type", [
         "comment",
         "hold",
         "unhold",
+        "endWait",
         "unreserve",
         "attach",
         "ask",
@@ -604,5 +683,9 @@ export type WorkCommand = z.infer<typeof workCommand>;
 export type WorkInput = z.input<typeof action>;
 export type WorkEvent = z.infer<typeof workEvent>;
 export type Item = z.infer<typeof item>;
+/** What work waits for, as it is stored (B182). */
+export type Wait = NonNullable<Item["wait"]>;
+export type ClaimWait = Extract<Wait, { kind: "claim" }>;
+export type WakeWait = Extract<Wait, { kind: "wake" }>;
 export type DocumentEntry = z.infer<typeof document>;
 export type Participant = z.infer<typeof actor>;
