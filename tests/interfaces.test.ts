@@ -74,7 +74,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
       const sessions = new Sessions(
         db,
         (_ctx, method, input) => {
-          if (method === "usage") return 0;
+          if (method === "planning") return [];
           if (method === "save") return { ok: true, project: db.save(input) };
           throw Error("unexpected");
         },
@@ -144,7 +144,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(33);
+        expect(rows[1].result.tools).toHaveLength(34);
         const pictures = rows[1].result.tools.find((t: { name: string }) => t.name === "images");
         expect(pictures.inputSchema.required ?? []).toEqual([]);
         // Where to save, what stays out, and what to do when the folder is out of reach (B61).
@@ -169,16 +169,16 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
             },
           }),
         ).toMatchObject({ ok: true, result: { project: { title: "Created via " + mode } } });
-        expect(await run(write.secret, "desktop", { method: "usage" })).toMatchObject({
+        expect(await run(write.secret, "desktop", { method: "planning" })).toMatchObject({
           reason: "forbidden",
         });
         expect(await run(full.secret, "list", { projectId: p.id })).toMatchObject({
           ok: true,
           title: mode,
         });
-        expect(await run(full.secret, "desktop", { method: "usage" })).toMatchObject({
+        expect(await run(full.secret, "desktop", { method: "planning" })).toMatchObject({
           ok: true,
-          result: 0,
+          result: [],
         });
         expect(await run(full.secret, "schema", { method: "work" })).toMatchObject({
           ok: true,
@@ -553,13 +553,13 @@ test("an agent splits the issue it holds into tasks and closes them with review 
     const probe = task("s1", issue, "Probe").id;
     expect(item(nested)).toMatchObject({ parent: first });
 
-    // Listing and inspecting give each item's tier and parent, and an issue's tasks.
+    // Listing and inspecting give each item's tier and parent, and an issue's tasks. PS-4 is
+    // finished, which a list leaves out until it is asked for (B161).
     const rows = call("s2", "list", {}).items as Record<string, unknown>[];
     expect(rows.map((r) => [r.key, r.tier, r.parent])).toEqual([
       ["PS-1", "owner", null],
       ["PS-2", "owner", null],
       ["PS-3", "owner", null],
-      ["PS-4", "owner", null],
       ["PS-5", "owner", null],
       ["PS-6", "agent", "PS-1"],
       ["PS-7", "agent", "PS-6"],

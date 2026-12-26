@@ -144,6 +144,8 @@ export const ruleEntry = z.discriminatedUnion("type", [
     n: versionNumber.optional(),
     note: z.string().min(1).max(ruleLimits.note).optional(),
   }),
+  /** The owner took an answer back (B166): that, and the version it made, count as never written. */
+  z.strictObject({ type: z.literal("undo"), id, at, by: z.literal("Owner"), answer: id }),
 ]);
 export type RuleEntry = z.infer<typeof ruleEntry>;
 export type RuleVersion = Extract<RuleEntry, { type: "version" }>;
@@ -183,6 +185,8 @@ export const rulesRequest = z.discriminatedUnion("type", [
     read,
     note: z.string().max(ruleLimits.note).optional(),
   }),
+  /** Takes back an answer to a suggestion, by the ID of the write that gave it (B166). */
+  z.strictObject({ type: z.literal("undo"), requestId, answer: id }),
   /**
    * The owner has read what came with a restored backup. `seen` is what the page showed them, whole:
    * each text or mark with its digest, or null for one that isn't there any more. It counts for

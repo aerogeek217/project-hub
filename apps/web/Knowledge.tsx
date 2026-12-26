@@ -7,7 +7,7 @@ import {
   topics,
   type WorkInput,
 } from "../../packages/contracts/work";
-import { namesIn, whoDid, workSaid } from "../../packages/core/activity";
+import { asWritten, namesIn, whoDid, workSaid } from "../../packages/core/activity";
 import { moment } from "../../packages/core/dates";
 import type { DocField, DocFields } from "../../packages/core/onNewest";
 import { quoted } from "../../packages/core/requests";
@@ -31,21 +31,23 @@ function launchLine(e: LaunchEvent) {
   return `Started the file check ${quoted(e.name)}, but it didn't finish`;
 }
 /** What a change did, in a sentence, with the titles at hand (B63, B64). */
-export function entryLine(e: Entry, items: ReadonlyMap<string, Item>) {
-  if (e.work) return workSaid(e, items) ?? "";
+export function entryLine(e: Entry, items: ReadonlyMap<string, Item>, project?: Project) {
+  const said = workSaid(e, items, project);
+  if (said) return said;
   return e.launch
     ? launchLine(e.launch)
     : e.location
       ? `${whoDid(e)} changed a folder or repository of this project`
       : `${whoDid(e)} changed the details of this project`;
 }
-function Source({ entry, items }: { entry?: Entry; items: ReadonlyMap<string, Item> }) {
+function Source({ entry, project }: { entry?: Entry; project: Project }) {
   if (!entry) return <p>Hub doesn't know which change this is about.</p>;
-  const w = entry.work;
+  const w = asWritten(entry).work;
+  const { items } = workspace(project);
   return (
     <details>
       <summary>
-        About a change: <Named text={entryLine(entry, items)} name={namesIn(entry)} />
+        About a change: <Named text={entryLine(entry, items, project)} name={namesIn(entry)} />
       </summary>
       <small>{moment(entry.at)}</small>
       <p>
@@ -136,7 +138,7 @@ export function Knowledge({
   const by = saved ? whoDid(saved) : "Somebody";
   const docSays = (name: DocField, says: DocumentEntry) => {
     const about = name === "source" && history.find((e) => e.revision === says.source);
-    return about ? entryLine(about, items) : String(says[name]);
+    return about ? entryLine(about, items, project) : String(says[name]);
   };
   function takeTheirs() {
     for (const name of clash?.names ?? []) {
@@ -205,7 +207,7 @@ export function Knowledge({
           <select name="source" required defaultValue={before?.source}>
             {history.map((e) => (
               <option value={e.revision} key={e.revision}>
-                {entryLine(e, items)}, {moment(e.at)}
+                {entryLine(e, items, project)}, {moment(e.at)}
               </option>
             ))}
           </select>
@@ -329,7 +331,7 @@ export function Knowledge({
             <div className="doc-body" data-keeps>
               <Markdown text={doc.body} />
             </div>
-            <Source entry={history.find((e) => e.revision === doc.source)} items={items} />
+            <Source entry={history.find((e) => e.revision === doc.source)} project={project} />
             <h3>Who changed it</h3>
             {history
               .filter((e) => e.work?.type === "document" && e.work.document.id === doc.id)
@@ -352,7 +354,7 @@ export function Knowledge({
                       <Markdown text={w.document.body} />
                       <Source
                         entry={history.find((e) => e.revision === w.document.source)}
-                        items={items}
+                        project={project}
                       />
                     </article>
                   ),

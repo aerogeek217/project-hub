@@ -37,7 +37,6 @@ export async function openAgents(
         ),
         planning: async () => [],
         checkLocations: async () => ({}),
-        usage: async () => 0,
         discover: async () => ({ kind: "watches", roots: [] }),
       },
     });

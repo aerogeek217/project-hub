@@ -185,6 +185,67 @@ test("a suggestion changes nothing before the owner's yes, and their no and thei
   h.store.close();
 });
 
+test("an answer to a suggestion goes back whole, until somebody goes on from it (B166, B156)", async () => {
+  const h = await bench();
+  h.save();
+  const answer = (suggestion: string, approve: boolean, read = h.now()?.now.n ?? 0) => {
+    const requestId = uuid();
+    h.store.saveRules({ type: "answer", requestId, suggestion, approve, read });
+    return requestId;
+  };
+  const undo = (given: string, requestId = uuid()) =>
+    refused(() => h.store.saveRules({ type: "undo", requestId, answer: given }));
+  const state = () => JSON.stringify([[...h.view().texts], [...h.view().suggestions]]);
+  const one = h.suggest({ version: 1, may: "- Sand and sweep." });
+  const before = state();
+
+  for (const approve of [true, false]) {
+    const given = answer(one.id, approve);
+    expect(state()).not.toBe(before);
+    expect(undo(given)).toBe("went through");
+    // The version, the note and the answer are gone, and the suggestion waits again.
+    expect(state()).toBe(before);
+    // From another window, or sent twice.
+    expect(undo(given)).toBe("went through");
+    expect(state()).toBe(before);
+  }
+  // The log still has all of it, and no number is given twice, since agents go by that.
+  expect(h.store.ruleEntries().filter(({ type }) => type === "undo")).toHaveLength(2);
+  const yes = answer(one.id, true);
+  expect(h.now()?.now).toMatchObject({ n: 3, text: one.text });
+
+  // An agent has read the new text, and suggests something on top of it.
+  const two = h.suggest({ version: 3, also: "Write short notes." });
+  expect(undo(yes)).toBe("changed");
+  const no = answer(two.id, false);
+  expect(undo(no)).toBe("went through");
+  answer(two.id, false);
+  h.save(shared, set({ also: "Write no notes." }));
+  expect(undo(yes)).toBe("changed");
+
+  // A new document goes, and its number stays its own.
+  const page = h.suggest({ of: "document", version: 0, ...knots });
+  const added = answer(page.id, true, 0);
+  expect(documentsIn(h.view()).map(({ number }) => number)).toEqual([1]);
+  expect(undo(added)).toBe("went through");
+  expect(documentsIn(h.view())).toEqual([]);
+  h.save(forDocument(uuid()), { ...knots, title: "Splices" });
+  answer(page.id, true, 0);
+  expect(
+    documentsIn(h.view()).map(({ number, now }) => [number, "title" in now.text && now.text.title]),
+  ).toEqual([
+    [2, "Splices"],
+    [1, knots.title],
+  ]);
+
+  // Not what isn't an answer, and not a text in the owner's own words, which has earlier versions.
+  const three = h.suggest({ version: 4, ask: "- Ask before you varnish." });
+  h.save(shared, set({ ask: "- Ask first." }), { from: three.id });
+  const own = h.view().suggestions.get(three.id)?.answer?.id ?? "";
+  for (const wrong of [own, one.id, uuid()]) expect(undo(wrong)).toBe("invalid");
+  h.store.close();
+});
+
 test("a yes that comes late takes back nothing the owner has written since (B156)", async () => {
   const h = await bench();
   h.save();

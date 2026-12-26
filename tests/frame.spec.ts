@@ -420,6 +420,37 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   hub.close();
 });
 
+test("new changes show also when they are asked for in the moment the button comes (W21, B141)", async ({
+  page,
+}) => {
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      hub.issue("Filter sweep");
+    },
+  });
+  await ready(page);
+  await goTo(page, "Issues");
+  const rows = view(page).locator("tbody tr");
+  await expect(rows).toHaveCount(1);
+  await view(page).getByRole("searchbox", { name: "Find in issues" }).fill("e");
+  // Pressed before anything else can happen, so before the page has done all that follows drawing.
+  await view(page)
+    .locator("button.newer")
+    .evaluate((button: HTMLElement) =>
+      new MutationObserver((_seen, watch) => {
+        if (button.dataset.on !== "true") return;
+        watch.disconnect();
+        button.click();
+        document.body.dataset.pressed = "";
+      }).observe(button, { attributeFilter: ["data-on"] }),
+    );
+  hub.report("Softer attack");
+  await expect(page.locator("body[data-pressed]")).toHaveCount(1, { timeout: 15_000 });
+  await expect(rows.filter({ hasText: "Softer attack" })).toBeVisible();
+  hub.close();
+});
+
 test("a project's issues keep up while they are open (W21)", async ({ page }) => {
   const hub = await openHub(page, { before: (hub) => void hub.issue("Filter sweep") });
   await ready(page);

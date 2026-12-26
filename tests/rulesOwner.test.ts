@@ -306,6 +306,36 @@ test("a yes to a suggestion waits for texts the owner hasn't confirmed, and a no
   }
 });
 
+test("agents get the old text once a yes is taken back, and not one the owner hasn't confirmed (security, B166)", async () => {
+  const dir = temp();
+  const h = await hub(dir);
+  right(h.save(shared, set({ also: "Be brief." })));
+  const requestId = uuid();
+  const change = { of: "shared", version: 1, also: "Be kind.", why: "Nicer", requestId };
+  h.store.suggestRules(change as never, undefined, { name: "Builder" });
+  const [answer, read] = [uuid(), 1];
+  const yes = { type: "answer", requestId: answer, suggestion: requestId, approve: true, read };
+  const had = JSON.stringify(h.sent());
+  right(h.ask(yes));
+  expect(h.sent()).toMatchObject({ state: "there", shared: 2 });
+  const old = await saveBackup(join(dir, "catalog.sqlite"));
+  right(h.ask({ type: "undo", requestId: uuid(), answer }));
+  expect(JSON.stringify(h.sent())).toBe(had);
+  expect(h.state().suggestions.map(({ id }) => id)).toEqual([requestId]);
+  h.store.close();
+  // In a restored backup nothing counts yet, so taking back brings nothing to agents either.
+  const again = await backTo(old, dir, join(dir, "older"));
+  try {
+    expect(again.sent().state).toBe("waits");
+    const reply = again.ask({ type: "undo", requestId: uuid(), answer });
+    expect(reply).toMatchObject({ ok: false, reason: "unconfirmed" });
+    expect(again.sent().state).toBe("waits");
+  } finally {
+    again.store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("only a project's own rules hold a yes to a change of those (security, B156)", async () => {
   const dir = temp();
   const h = await hub(dir);

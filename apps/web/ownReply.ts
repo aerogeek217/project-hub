@@ -10,6 +10,7 @@ import {
 import { nameIn } from "../../packages/core/topics";
 import {
   isKept,
+  isUnsure,
   keptAs,
   moreWords,
   type Refused,
@@ -138,7 +139,7 @@ export function useOwnReply(
     },
     /** Without an answer from Hub it may have been saved, so it stays as it was sent. */
     settled(refused: Refused | undefined) {
-      if (refused?.reason !== "storage") setSent(undefined);
+      if (!refused || !isUnsure(refused)) setSent(undefined);
       return refused;
     },
   };

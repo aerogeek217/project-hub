@@ -160,7 +160,10 @@ test("a remembered app reconnects after a restart with the same setup, until rev
     }
 
     // Before Hub opens the grant, calls report Hub as unavailable.
-    expect(await call("projects", {})).toEqual({ ok: false, reason: "unavailable" });
+    expect(await call("projects", {})).toEqual({
+      ...{ ok: false, reason: "unavailable" },
+      why: expect.stringMatching(/^Hub didn't answer\./),
+    });
 
     const first = sessions();
     expect((await first.open({ type: "session", name: r.name }, kept)).secret).toBe(r.secret);
@@ -190,7 +193,10 @@ test("a remembered app reconnects after a restart with the same setup, until rev
     });
     expect(claimed).toMatchObject({ ok: true });
     first.close();
-    expect(await call("projects", {})).toEqual({ ok: false, reason: "unavailable" });
+    expect(await call("projects", {})).toEqual({
+      ...{ ok: false, reason: "unavailable" },
+      why: expect.stringMatching(/^Hub didn't answer\./),
+    });
 
     // A crash can leave the socket file behind; the next start removes it.
     if (posix) {
@@ -226,7 +232,10 @@ test("a remembered app reconnects after a restart with the same setup, until rev
     second.close(r.id);
     apps.forget([r.id]);
     expect(existsSync(kept.grantFile)).toBe(false);
-    expect(await call("projects", {})).toEqual({ ok: false, reason: "unavailable" });
+    expect(await call("projects", {})).toEqual({
+      ...{ ok: false, reason: "unavailable" },
+      why: expect.stringMatching(/^Hub didn't answer\./),
+    });
     second.close();
   } finally {
     db.close();

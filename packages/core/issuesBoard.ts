@@ -28,17 +28,12 @@ import { isCheck, listed, openOn, quoted, requests } from "./requests";
 import { requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
-import {
-  asksFirst,
-  endsGoAhead,
-  stepWhy,
-  type Unseen,
-  unseenWords,
-  unsettledSteps,
-} from "./settle";
+import { asksFirst, stepWhy, type Unseen, unseenWords, unsettledSteps } from "./settle";
 import { isAgentTask, takenIn } from "./tiers";
 import type { TalkAsk } from "./topics";
 import { nameOf } from "./triagePage";
+import { eventOf } from "./undo";
+import { undoFailed } from "./undoNews";
 
 /*
  * The board (W21, B133): a column for each status, and what it does when the owner puts a card in
@@ -204,8 +199,6 @@ function onlyStatus(was: Item, now: Item) {
     );
   return rest(was) === rest(now);
 }
-/** Why nothing brings back what the owner said to a plan for some work. */
-export const newPlan = (what: string) => `an agent would have to send you a new plan for ${what}`;
 /** What became of one that left the plan while the owner had it before them. */
 export function leftWords(p: Project, id: string) {
   const item = facts(p).items.get(id);
@@ -232,8 +225,6 @@ export type Moved = Made & {
   why?: string;
   /** What the owner has to say yes to first. */
   asks?: string;
-  /** Agents need a new plan for it if it ever opens again. */
-  ends?: true;
   /** Nobody could say whether a question waits, so it isn't done (B150). */
   held?: Unseen;
 };
@@ -310,7 +301,6 @@ export async function moveIssue(
   };
   if (!stands(project)) return refused(project, "");
   let was: Item | undefined;
-  let ends = false;
   /** What this window has by now can be newer than what the owner looked at. */
   let gone = false;
   const sent = await sends.send(
@@ -319,7 +309,6 @@ export async function moveIssue(
       gone = !stands(p);
       if (!item || gone || statusOf(item) === to.id) return undefined;
       was = item;
-      ends = !back && to.semantic === "Done" && endsGoAhead(p, item, { review: prefs.review, now });
       const fields = { ...fieldsOf(item), ...stageFields(prefs as Preferences, to.id) };
       return { action: { type: "edit", id, fields } };
     },
@@ -334,19 +323,23 @@ export async function moveIssue(
         ...{ ok: false, project: then, held: held.held },
         text: unseenWords(then, held.held, nameOf(then, id)),
       };
+    // Taken back, it is the Undo that nobody is sure of.
+    if (back && sent.unsure !== undefined) return { ok: false, project: then, ...undoFailed(sent) };
     return refused(then, text, sent.reason);
   }
   if (gone) return refused(sent.project, "");
   const { project: then } = sent;
   const item = itemIn(then);
   const same = was && item && statusOf(item) === to.id && onlyStatus(was, item);
-  const undo = !back && !sure && !ends && same;
-  const text = `Moved ${nameOf(then, id)} ${back ? "back " : ""}to ${to.name}.`;
-  return {
-    ok: true,
-    project: then,
-    text: ends ? `${text} There's no Undo, since ${newPlan("it")}.` : text,
-    ...(ends ? { ends: true as const } : {}),
-    ...(undo ? { undo: from } : {}),
-  };
+  const name = nameOf(then, id);
+  const text = back
+    ? `Undone. ${name} is back in ${to.name}.`
+    : to.semantic === "Done"
+      ? `You closed ${name}.`
+      : `Moved ${name} to ${to.name}.`;
+  // Done is the owner's answer to it, which goes back as any other (B166).
+  if (to.semantic === "Done")
+    return { ok: true, project: then, text, event: eventOf(then, sent.part) };
+  const undo = !back && !sure && same;
+  return { ok: true, project: then, text, ...(undo ? { undo: from } : {}) };
 }

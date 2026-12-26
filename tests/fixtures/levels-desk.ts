@@ -6,6 +6,7 @@ import { configure } from "../../packages/core/preferences";
 import { workspace } from "../../packages/core/work";
 import { RequirementDesk } from "./requirements-desk";
 import { WholeCheckDesk } from "./whole-check-desk";
+import { ownZone } from "./zones";
 
 /** The same desk with a second project, and with definitions it keeps as the desktop does (B63). */
 export class LevelsDesk extends WholeCheckDesk {
@@ -48,13 +49,18 @@ export class LevelsDesk extends WholeCheckDesk {
     this.act({ type: "level", level: "delegated" }, minutes);
   }
   /** The owner starts a work session of so many minutes, and gives agents some work in it. */
-  session(minutes: number, length: number, work: [id: string, agent: string][]) {
+  session(
+    minutes: number,
+    length: number,
+    work: [id: string, agent: string][],
+    timeZone = ownZone,
+  ) {
     const objectives = ["Ship it"];
     const start = {
       type: "start" as const,
       objectives,
       coordinator: null,
-      timeZone: "Europe/Berlin",
+      timeZone,
       length: { type: "minutes" as const, minutes: length },
     };
     const session = this.act({ type: "session", action: start }, minutes);

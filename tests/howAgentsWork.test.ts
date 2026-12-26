@@ -164,6 +164,10 @@ test("Hub's own three messages have a separate checker look first, then the coor
   );
   expect(checkerPrompt).toContain("don't close it where there is a coordinator");
   expect(startFor("checker").body).toBe(checkerPrompt);
+  // Those who stay are woken by news. A worker does one piece and stops (B180).
+  for (const stays of [coordinatorPrompt, checkerPrompt])
+    expect(stays).toContain("don't look on a timer. Read standard with the topic waiting");
+  expect(workerPrompt).not.toContain("topic waiting");
 });
 
 const steps = (instruction: string, more: object = {}) =>

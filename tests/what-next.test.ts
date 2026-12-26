@@ -833,8 +833,8 @@ test("a reminder stays until it has another date (B139)", () => {
 
 test("what Hub can't do itself says who does, at awkward values too (B139)", () => {
   expect([allowNext("Scout"), allowNext("Scout", true)].map((one) => one.text)).toEqual([
-    "If you allow it, Hub asks you again in a separate window. Nothing runs before that.",
-    "If you deny it, nothing runs. Scout is told, with your comment if you add one.",
+    "If you allow it, Hub asks you again in a separate window. Nothing runs before that. You can't undo either answer.",
+    "If you deny it, nothing runs. Scout is told, with your comment if you add one. You can't undo that.",
   ]);
   const places = [session(), session({ surface: "vscode", machine: "Studio" })];
   expect(places.map((one) => sessionNext(one).text)).toEqual([

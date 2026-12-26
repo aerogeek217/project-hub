@@ -182,7 +182,6 @@ async function openDesktop(page: Page, stages: Project[], github: Partial<Github
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
-          usage: async () => 0,
           inbox: async () => ({ state: { pending: github.pending ?? [] } }),
           access: async () => ({ grants: [], events: [], changes }),
           work: async () => {

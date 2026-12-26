@@ -58,7 +58,8 @@ export const discussionWords: Record<Refusal, string> = {
     "This was put to the owner, or the owner decided it, so only the owner settles or reopens it.",
   party: "Only the owner, whoever asked and whoever was asked can settle or reopen this.",
   changed: "Someone has written since you read it. Read the new messages first.",
-  resolved: "This is already resolved. Reopen it, or say which outcome yours replaces.",
+  resolved:
+    "This is already resolved. Reopen it, or give in replaces the ID of the outcome that yours replaces.",
   full: "This discussion is full. Start a new one and link the same work.",
   audience:
     "This discussion is shared with another project, which will read what you write. Look at who can read it, then send it with audience: shared.",

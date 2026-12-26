@@ -127,7 +127,7 @@ test("one row covers every piece of a requirement, named for it (B62)", () => {
       "PS-R1",
       "Stay in tune",
       "Builder and Third",
-      "3 pieces: Trim the oscillator, Warm-up test, Log the drift",
+      "3 pieces: “Trim the oscillator”, “Warm-up test” and “Log the drift”",
     ],
     ["verify", `${b.state.p.id}:${own}`, "PS-4", "Label the box", "Builder", "Ready"],
   ]);
@@ -537,6 +537,17 @@ test("one requirement of several fails, and the bugs the others wait for still c
 });
 
 /* What moved while the owner read */
+
+test("a bug that went back with the owner's answer is no news to them (B166)", () => {
+  const { b, tune } = three();
+  const read = readOf(b.state.p, only(b));
+  b.act(wholeFail(b.state.p, only(b), { unmet: [`${tune}:2`] }) as WorkInput);
+  const event = b.state.p.revision;
+  expect(changesSince(b.state.p, read)).not.toEqual([]);
+  b.act({ type: "undo", event });
+  expect(b.view(tune).failed).toBeUndefined();
+  expect(changesSince(b.state.p, read)).toEqual([]);
+});
 
 test("text that moved is shown as it was and as it is, and needs another look (B62)", () => {
   const { b, tune, checks } = three();
@@ -1189,7 +1200,7 @@ test("one entry waits for every piece of a check, and one write settles them all
   const check = only(b);
   const d = desk(b);
   expect(d.give(check, wholePass(b.state.p, check, {}))).toBe("posted");
-  expect(d.words()).toEqual(["You approved PS-R1. Hub saves this in 5 seconds."]);
+  expect(d.words()).toEqual(["You checked PS-R1, and it's met. Hub saves this in 5 seconds."]);
   // Any piece of it, and the requirement, is the same answer.
   for (const id of [...checks, tune]) expect(d.outbox.of(id)?.state).toBe("waiting");
   expect(d.give(check, wholePass(b.state.p, check, {}))).toBe("busy");
@@ -1204,7 +1215,7 @@ test("one entry waits for every piece of a check, and one write settles them all
   d.give(check, wholePass(b.state.p, check, {}));
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.sent).toHaveLength(1);
-  expect(d.words()).toEqual(["PS-R1 is met. PS-1, PS-2 and PS-3 are closed."]);
+  expect(d.words()).toEqual(["You checked PS-R1, and it's met. PS-1, PS-2 and PS-3 are closed."]);
   for (const id of checks) expect(d.outbox.savedHere(id)).toBe(true);
   // It may be asked again some day, so the requirement itself is not said to be answered.
   expect(d.outbox.savedHere(tune)).toBe(false);
@@ -1241,7 +1252,7 @@ test("the bar says what a Fail leaves unchecked, and three of what moved (B62)",
   d.give(check, wholeFail(b.state.p, check, { unmet: [`${tune}:1`] }));
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.words()).toEqual([
-    "PS-R2 isn't met. PS-1 is back with Builder, with bug PS-3. PS-R1 isn't met yet, because PS-1 and PS-2 aren't done.",
+    "You checked PS-R2, and it isn't met. PS-1 is back with Builder, with bug PS-3. PS-R1 isn't met yet, because PS-1 and PS-2 aren't done.",
   ]);
   const c = three();
   const e = desk(c.b);
@@ -1261,11 +1272,11 @@ test("a lost reply, a stale copy and a closing window save a whole check once (B
   d.next.push("lost");
   const draft = { unmet: [`${tune}:2`], wrong: "Drifts" };
   d.give(check, wholeFail(b.state.p, check, draft));
-  expect(d.words()).toEqual(["You sent back PS-R1. Hub saves this in 5 seconds."]);
+  expect(d.words()).toEqual(["You checked PS-R1, and it isn't met. Hub saves this in 5 seconds."]);
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.sent).toHaveLength(1);
   expect(d.words()).toEqual([
-    "PS-R1 isn't met. PS-2 is back with Third, with bug PS-4. PS-1 and PS-3 are closed.",
+    "You checked PS-R1, and it isn't met. PS-2 is back with Third, with bug PS-4. PS-1 and PS-3 are closed.",
   ]);
   // A plain Pass has no ID of its own, and is known by what the history says.
   const c = three();
@@ -1275,7 +1286,7 @@ test("a lost reply, a stale copy and a closing window save a whole check once (B
   await vi.advanceTimersByTimeAsync(undoMs);
   expect([e.sent.length, e.words()]).toEqual([
     1,
-    ["PS-R1 is met. PS-1, PS-2 and PS-3 are closed."],
+    ["You checked PS-R1, and it's met. PS-1, PS-2 and PS-3 are closed."],
   ]);
   // An agent wrote something else meanwhile: the same write goes again on the newer copy.
   const f = three();
@@ -1356,6 +1367,17 @@ test("work that is reopened or settled while the answer waits is told, not sent 
   expect(f.b.view(f.tune).failed?.unmet).toEqual([1]);
 });
 
+test("a check that another window saved with the same words goes by that write (B166)", async () => {
+  vi.useFakeTimers();
+  const { b } = three();
+  const d = desk(b);
+  const check = only(b);
+  d.give(check, wholePass(b.state.p, check, {}));
+  const theirs = b.act(wholePass(b.state.p, check, {}));
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.outbox.list()).toMatchObject([{ state: "saved", as: theirs }]);
+});
+
 /** A step an agent takes under some work, sent with a problem it found. */
 function trouble(b: Bench, parent: string, as = third, concerns = ["failed-tests"]) {
   const step = b.act(
@@ -1401,7 +1423,7 @@ test("a problem reported while a Pass waits is not closed unread (B60)", async (
   await out();
   expect([b.item(id).stage, d.words()]).toEqual([
     "Done",
-    ["PS-1 is approved and closed. 1 follow-up added."],
+    ["You approved PS-1. It's closed now. 1 follow-up added."],
   ]);
 });
 
@@ -1504,7 +1526,7 @@ test("I've checked it goes by the same queue, though there is no request (B62)",
   d.give(check(), wholeFail(b.state.p, check(), { unmet: [`${tune}:1`] }));
   expect(d.outbox.of(tune)?.state).toBe("waiting");
   await vi.advanceTimersByTimeAsync(undoMs);
-  expect(d.words()).toEqual(["PS-R1 isn't met. Hub made bug PS-1 for it."]);
+  expect(d.words()).toEqual(["You checked PS-R1, and it isn't met. Hub made bug PS-1 for it."]);
   b.act({ type: "dismiss", id: [...workspace(b.state.p).items.keys()][0] as string });
   d.window.seen = b.state.p;
   d.next.push("dropped");
@@ -1512,11 +1534,11 @@ test("I've checked it goes by the same queue, though there is no request (B62)",
   await vi.advanceTimersByTimeAsync(undoMs);
   // It never arrived, and the check before this one is no sign that it did.
   expect(d.words()).toEqual([
-    "Hub can't tell whether your answer was saved. It's still here, so try again.",
+    "Hub couldn't confirm that your approval was saved. It's still here, so try again.",
   ]);
   d.outbox.retry(tune);
   await vi.advanceTimersByTimeAsync(1);
-  expect(d.words()).toEqual(["PS-R1 is met."]);
+  expect(d.words()).toEqual(["You checked PS-R1, and it's met."]);
   expect(b.status(tune)).toBe("verified");
 });
 
@@ -1671,11 +1693,11 @@ test("what goes out with a piece stays out of its whole, until the owner takes i
   post(pass);
   await out();
   expect(words()).toEqual([
-    "Hub can't tell whether your answer was saved. It's still here, so try again.",
+    "Hub couldn't confirm that your approval was saved. It's still here, so try again.",
   ]);
   expect(drafts.of(p(), only(b))).toEqual({ followUps: "Sand the edge" });
   expect(words()[0]).toContain(
-    "Hub can't tell whether your answer was saved. It's still here, so try again. You changed your answer since, so send it again.",
+    "Hub couldn't confirm that your approval was saved. It's still here, so try again. You changed your answer since, so send it again.",
   );
   outbox.retry(checks[0]);
   await out();

@@ -20,6 +20,9 @@ export function lasted(from: number, now: number) {
 export const ago = (when: string) => (!when || when === "just now" ? when : `${when} ago`);
 /** The same from two moments: "10 min ago". */
 export const agoFrom = (from: number, now: number) => ago(age(from, now));
+/** A day in short words: "Dec 21, 2026". */
+export const dayOf = (at: number) =>
+  new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 /** The day something was last touched: "Today", "3 days ago", "Dec 21, 2026". */
 export function touchedLabel(at: string | null, now: Date) {
   if (!at) return "—";
@@ -29,5 +32,5 @@ export function touchedLabel(at: string | null, now: Date) {
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days} days ago`;
-  return then.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return dayOf(then.getTime());
 }

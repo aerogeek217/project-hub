@@ -5,7 +5,6 @@ import { addIssue, type Found, findFor } from "../../packages/core/epicPage";
 import { itWords } from "../../packages/core/issueChanges";
 import { undoReport } from "../../packages/core/report";
 import type { Sends } from "../../packages/core/sends";
-import { nameOf } from "../../packages/core/triagePage";
 import { useAnswerDesk } from "./Answers";
 import { useKept } from "./DiscussionForm";
 import { useEpicsDesk } from "./Epics";
@@ -35,7 +34,7 @@ export function EpicAdd({
 }) {
   const id = useId();
   const { change } = useEpicsDesk();
-  const { say, waitFor } = useAnswerDesk();
+  const { say, waitFor, goBack } = useAnswerDesk();
   const [typed, type] = useKept(`epic:${p.id}:${epic}:add`, "");
   /** The one the arrows marked, by its row. None is the new issue. */
   const [marked, mark] = useState<string>();
@@ -64,13 +63,9 @@ export function EpicAdd({
     }
     const { id: one, project } = made;
     const line = { ...lineOf(project, one), id: `added:${epic}` };
-    const undo = async () => {
-      say({ ...line, text: `Taking back ${nameOf(project, one)}…`, busy: true });
-      const { text, again } = await undoReport(sendsFor(project), one);
-      say({ ...line, text, ...(again ? { undo: () => void undo() } : {}) });
-    };
     done(made.text);
-    say({ ...line, text: made.text, undo: () => void undo() });
+    const undo = () => goBack(line, () => undoReport(sendsFor(project), one));
+    say({ ...line, text: made.text, undo });
   }
   async function bring({ row, not }: Found) {
     if (not) return done(`${row.key} ${not}.`, true);

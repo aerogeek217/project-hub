@@ -2,7 +2,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -51,7 +51,6 @@ import { KeepsSize } from "./KeepsSize";
 import { Picture, type PictureDesk } from "./Picture";
 import { Config } from "./Settings";
 import { AgentWorkSwitch, type Beside } from "./Shell";
-import { SureDialog } from "./SureDialog";
 import { LeftOutLine } from "./TopBar";
 import type { IssuesState } from "./useIssues";
 import { useRows } from "./useRows";
@@ -201,7 +200,8 @@ function Views({
     anew.current = true;
     show();
   };
-  useEffect(() => {
+  // Before anything can be pressed, as in `useStill`. Later, it would undo a `showNew` that came first.
+  useLayoutEffect(() => {
     drawn.current = next;
     anew.current = false;
   });
@@ -475,9 +475,6 @@ function Views({
                 : nothingOfIt}
           </p>
         ))}
-      {moves.asks && (
-        <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
-      )}
       <KeepsSize box={box} on={reads} turn={next.turn} />
     </section>
   );

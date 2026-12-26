@@ -37,4 +37,4 @@ Accepted for B84 (PH-15). Agents find what waits for them in `feed` and `queue`.
 - An entry in the discussion for each reading. It would fill the conversation and move the revision that a resolution has to name.
 - Ending a row when it is given out. A lost reply would lose the question.
 - A field for mentions. Whoever writes `@Systems` in the text expects it to work, and a second way would disagree with it.
-- Waking an agent, or saying that one is awake because it was given something.
+- Saying that an agent is awake because it was given something.

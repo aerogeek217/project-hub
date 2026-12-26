@@ -4,11 +4,13 @@ import type { Action, PlanningEntry } from "../../packages/contracts/planning";
 import { defaults } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
 import { AgentsPage } from "./AgentsPage";
-import { AnswerBar, Answers, useAnswers } from "./Answers";
+import { AnswerBar } from "./AnswerBar";
+import { Answers, useAnswers } from "./Answers";
 import { type Becoming, BecomingOf, useBecoming } from "./Becoming";
 import { useChatLinks } from "./ChatLinks";
 import { type AgentView, agentViews, ClientAccess, useActivity } from "./ClientAccess";
 import { DiscoveryView } from "./Discovery";
+import { showWidths } from "./Divider";
 import { docsBridge, searchDocs } from "./Docs";
 import { checksFold, talkFold } from "./Fold";
 import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
@@ -51,6 +53,7 @@ import {
   projectOf,
   useNavigation,
 } from "./Shell";
+import { SureDialog } from "./SureDialog";
 import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useChoice } from "./useChoice";
 import { useCrew } from "./useCrew";
@@ -74,12 +77,14 @@ import "./inbox.css";
 import "./project.css";
 import "./pictures.css";
 import "./pulls.css";
+import "./commits.css";
 import "./docs.css";
 import "./requirements.css";
 import "./levels.css";
 import "./release.css";
 import "./report.css";
 import "./inboxPage.css";
+import "./answers.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
@@ -91,6 +96,7 @@ import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packa
 import { hasPage } from "../../packages/core/epicPage";
 import { longest, PlanIds, putWords, sendPlan } from "../../packages/core/ideaPage";
 import { askRow } from "../../packages/core/issuesBoard";
+import { agentsWrote } from "../../packages/core/issueTalk";
 import { knownKeys } from "../../packages/core/keyText";
 import { namesOf } from "../../packages/core/names";
 import { amount } from "../../packages/core/now";
@@ -116,7 +122,9 @@ import {
 import { firstSaved, workflowRow } from "../../packages/core/savedWorkflows";
 import { newsIn, type TalkAsk } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
+import { decides } from "../../packages/core/triage";
 import { nameOf, triageId } from "../../packages/core/triagePage";
+import { takeWork } from "../../packages/core/undoDesk";
 import { workspace } from "../../packages/core/work";
 import {
   askProjects,
@@ -487,16 +495,50 @@ function App() {
       else openRequest(p, target.request);
     },
     restart: start,
+    sends: (p) => sendsFor(p),
+    sorts: (p, item) => {
+      const standard = { review: prefs.review, now: Date.now() };
+      const there = demo ? [] : activity.there;
+      return (decides(p, item, workspace(p).items, standard, there) ?? "owner") === "owner";
+    },
+    now: (p) => ({
+      wrote: agentsWrote(
+        p,
+        [...(topics.talks?.get(p.id)?.topics.values() ?? [])].map(({ d }) => d),
+      ),
+      talk: discussions,
+      priorities: prefs.priorities,
+    }),
+    offer: (p, { does, item }) => {
+      if (does === "fix") return openAsk(p, item);
+      const { kind, stageId, stage } = workspace(p).items.get(item) ?? {};
+      if (does === "take") return void takeFrom(p, item);
+      if (kind === "Epic") return void epics.reopen(p, item);
+      const first = prefs.stages.find(({ semantic }) => semantic === "To do");
+      const from = stageId ?? stage;
+      if (first && from) void moves.move(p, item, first, from);
+    },
   });
+  /** Takes work back from the agent that has it, where an answer about it can't go back (B166). */
+  async function takeFrom(p: Project, id: string) {
+    const going = takeWork(sendsFor(p), p, id);
+    answers.waitFor(going.then(({ ok }) => ok));
+    const { project, text } = await going;
+    answers.say({ ...lineOf(project, id), text });
+  }
   /** Puts a removed project back (B145). What to say of it is in the bar too, unless Hub couldn't. */
   async function putBack(id: string, title: string): Promise<PutBack> {
+    const back = await bringBack(id, title);
+    if (back.ok) answers.say({ id: `removed:${id}`, projectId: id, text: back.text });
+    return back;
+  }
+  async function bringBack(id: string, title: string): Promise<PutBack> {
     const reply = await askProjects({ type: "putBack", projectId: id }).catch(() => undefined);
     if (reply?.type !== "back") return { ok: false, text: notBack(title) };
     const p = reply.project;
     const text = backWords(p, reply.also);
     adopt([p, ...latest.current.filter((one) => one.id !== p.id)]);
     cards.made(p, choice);
-    answers.say({ id: `removed:${p.id}`, projectId: p.id, text });
     return { ok: true, text };
   }
   /**
@@ -516,11 +558,12 @@ function App() {
     adopt(latest.current.filter((one) => one.id !== p.id));
     nav.open("portfolio");
     const undo = async () => {
-      const { ok, text } = await putBack(p.id, p.title);
-      if (ok) chosenAgain();
-      else answers.say({ ...line, text, undo: () => void undo() });
+      const { ok, text } = await bringBack(p.id, p.title);
+      if (!ok) return { ok, text, again: true as const };
+      chosenAgain();
+      return { ok, text: `Undone. ${text}` };
     };
-    answers.say({ ...line, text: removedWords(p), undo: () => void undo() });
+    answers.say({ ...line, text: removedWords(p), undo: () => answers.goBack(line, undo) });
   }
   /**
    * One of the owner's writes to the journal of ideas (B65). Agents write there too, so what it
@@ -569,24 +612,16 @@ function App() {
   /** The same for an idea that belongs to no project. */
   function keptFree({ id, title }: { id: string; title: string }) {
     const line = { id, projectId: "", open: { idea: id, label: "Open" } };
-    const undo = async () => {
-      answers.say({ ...line, text: "Taking it back…", busy: true });
-      const { text, again } = await undoFree(plan, journal.current ?? [], id);
-      answers.say({ ...line, text, ...(again ? { undo: () => void undo() } : {}) });
-    };
-    answers.say({ ...line, text: savedFree(title), undo: () => void undo() });
+    const undo = () => answers.goBack(line, () => undoFree(plan, journal.current ?? [], id));
+    answers.say({ ...line, text: savedFree(title), undo });
   }
   /** Says in the bar what was saved, on whichever page the owner is, with Undo for as long as that shows. */
   function reported({ project, id }: SavedReport, kind: ReportKind) {
     put(project);
     const name = nameOf(project, id);
     const line = { id, projectId: project.id, open: { item: id, label: `Open ${name}` } };
-    const undo = async () => {
-      answers.say({ ...line, text: `Taking back ${name}…`, busy: true });
-      const { text, again } = await undoReport(sendsFor(project), id);
-      answers.say({ ...line, text, ...(again ? { undo: () => void undo() } : {}) });
-    };
-    answers.say({ ...line, text: savedAs(project, id, kind), undo: () => void undo() });
+    const undo = () => answers.goBack(line, () => undoReport(sendsFor(project), id));
+    answers.say({ ...line, text: savedAs(project, id, kind), undo });
   }
   /** Opens the issue a link in a chat names, as the palette does. False when nothing has the key (B128). */
   async function openKey(key: string) {
@@ -611,6 +646,7 @@ function App() {
     sendsFor,
     say: answers.say,
     waitFor: answers.waitFor,
+    goBack: answers.goBack,
     lanes: prefs.lanes,
   });
   const moves = useIssueMoves({
@@ -618,6 +654,7 @@ function App() {
     sendsFor,
     say: answers.say,
     waitFor: answers.waitFor,
+    goBack: answers.goBack,
     prefs,
     talk: discussions,
     openAsk,
@@ -627,6 +664,7 @@ function App() {
     sendsFor,
     say: answers.say,
     waitFor: answers.waitFor,
+    goBack: answers.goBack,
     prefs,
     talk: discussions,
     openItem,
@@ -1197,6 +1235,9 @@ function App() {
         />
       )}
       {epicDialog}
+      {moves.asks && (
+        <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
+      )}
       {projects && <AnswerBar projects={projects} />}
       {chatLink}
       {palette > 0 && projects && (
@@ -1352,6 +1393,7 @@ function start() {
   // Hub opens at the top, and puts the owner back where they were itself (W21).
   history.scrollRestoration = "manual";
   root?.unmount();
+  showWidths();
   root = createRoot(box);
   root.render(<App />);
 }

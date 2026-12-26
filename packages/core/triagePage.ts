@@ -42,6 +42,8 @@ import {
   triageWords,
   type WaitsFor,
 } from "./triage";
+import { awayWhy, eventOf, plannedWords, putAway } from "./undo";
+import { asBefore, type HowMany } from "./undoNews";
 import { workspace } from "./work";
 
 /*
@@ -866,8 +868,8 @@ export type EntryAnswered =
       /** The end of the text: what can't go on now. */
       stuck?: string;
       link?: LinkLeft;
-      /** Which answer it is, for taking back that one and no later one. */
-      answer?: number;
+      /** The answer it was, for taking that back. Not when it stood so already. */
+      event?: number;
     }
   /** `changed` when it isn't what the owner had read any more. */
   | { ok: false; project: Project; text: string; changed?: true };
@@ -910,14 +912,14 @@ export async function answerEntry(
         : stuckAfter(now, name, { waiting, under, into: call.into, rest });
     const also = own && `It also covers ${own}.`;
     const text = [answeredText(now, id, call), also, stuck].filter(Boolean).join(" ");
-    const answer = trailOf(now, id)?.answer?.revision;
+    const event = eventOf(now, sent.part);
     return {
       ok: true,
       project: now,
       text,
       ...(stuck ? { stuck } : {}),
       ...(link ? { link } : {}),
-      ...(answer === undefined ? {} : { answer }),
+      ...(event === undefined ? {} : { event }),
     };
   }
   const there = workspace(now).items.get(id);
@@ -927,8 +929,7 @@ export async function answerEntry(
   return { ok: false, project: now, text: why ?? sent.text };
 }
 /** What is said when what the owner takes back isn't the last answer any more. */
-export const newerWords = (name: string) =>
-  `${name} has been decided again since, so it stays as it is.`;
+const newerWords = (name: string) => `${name} has been decided again since, so it stays as it is.`;
 /**
  * Takes back one answer to an entry, the owner's or an agent's. `answer` says which: when
  * somebody has answered it another way since, that stands.
@@ -944,20 +945,26 @@ export async function backEntry(
   if (sent.ok || !sent.changed) return sent;
   return { ...sent, text: newerWords(nameOf(sent.project, id)) };
 }
-/** What is said once several answers were taken back, with why the others weren't. */
-export const undoneWords = (back: number, of: number, left: readonly string[]) =>
-  [`${ofAll(back, of)} waiting for you again.`, ...some(left, "aren't.")].join(" ");
-/** The start of a sentence about these: "Both are", "All 3 are", "2 of 3 are" or "None of them is". */
-function ofAll(n: number, of: number) {
-  if (!n) return of === 1 ? "It isn't" : "None of them is";
-  if (n < of) return `${n} of ${of} ${n === 1 ? "is" : "are"}`;
-  return n === 1 ? "It's" : `${n === 2 ? "Both" : `All ${n}`} are`;
+/**
+ * What is said once several things went back together: "Undone. Both are back in To do." `back` is
+ * how each of them stands now, and `left` why others don't.
+ */
+export function undoneWords(back: readonly HowMany[], of: number, left: readonly string[]) {
+  const [first, ...rest] = back;
+  const same = first && rest.every(({ many }) => many === first.many) ? first : asBefore;
+  const words = first
+    ? [`Undone. ${ofAll(back.length, of)} ${rest.length ? same.many : same.one}.`]
+    : [`${of === 2 ? "Neither of them" : "None of them"} could be undone.`];
+  return [...words, ...some(left, "stay as they are.")].join(" ");
 }
+/** The start of a sentence about several: "Both", "All 3" or "2 of 3". */
+export const ofAll = (n: number, of: number) =>
+  n < of ? `${n} of ${of}` : n === 2 ? "Both" : `All ${n}`;
 /** How the owner still gets to what was dropped, and to what is kept for later. */
 export const droppedAt = "You can still find it in Issues by its number.";
 export const keptAt = "You'll find it under Ideas on the board.";
 /** What became of one that won't be done. */
-export const droppedWords = (name: string) => `${name} won't be done. ${droppedAt}`;
+export const droppedWords = (name: string) => `You decided not to do ${name}. ${droppedAt}`;
 /** Whether the backlog shows some work, as it is or as an answer would leave it. */
 export const inBacklog = (p: Project, item: Item, now = Date.now()) =>
   forNextUp(p, item) &&
@@ -970,17 +977,16 @@ function answeredText(p: Project, id: string, { outcome, into, under, kind }: Tr
   const item = workspace(p).items.get(id);
   if (outcome === "back")
     return item?.suggestion === "parked"
-      ? `${name} is an idea again. ${keptAt}`
-      : `${name} is waiting for you again.`;
-  if (outcome === "merge" && into) return `Merged ${name} into ${nameOf(p, into)}.`;
-  if (outcome === "park") return `Kept ${name} for later. ${keptAt}`;
+      ? `You put ${name} back. It's an idea again. ${keptAt}`
+      : `You put ${name} back. It's waiting for you again.`;
+  if (outcome === "merge" && into) return `You merged ${name} into ${nameOf(p, into)}.`;
+  if (outcome === "park") return `You kept ${name} for later. ${keptAt}`;
   if (outcome === "drop") return droppedWords(name);
   if (kind === "Epic")
-    return `Added. ${name} is an epic now${under ? `, under ${nameOf(p, under)}` : ""}.`;
-  const above = under ?? item?.parent;
-  if (above) return `Added. ${name} is under ${nameOf(p, above)} now.`;
-  if (item?.stage !== "To do") return `Added ${name} to the plan.`;
-  return `Added. ${name} is ${inBacklog(p, item) ? "in the backlog" : "planned now"}.`;
+    return `You made ${name} an epic${under ? ` under ${nameOf(p, under)}` : ""}.`;
+  if (under) return `You added ${name} to ${nameOf(p, under)}.`;
+  if (item?.parent) return `You planned ${name} under ${nameOf(p, item.parent)}.`;
+  return item && inBacklog(p, item) ? `You added ${name} to the backlog.` : `You planned ${name}.`;
 }
 function stuckAfter(
   p: Project,
@@ -1042,7 +1048,7 @@ function linkLeft(p: Project, id: string): LinkLeft | undefined {
   return {
     words: `${nameOf(p, id)} was for ${names}, and ${nameOf(p, to.id)} isn't linked to ${it}.`,
     label: `Link ${nameOf(p, to.id)}`,
-    done: `Linked ${nameOf(p, to.id)}. It's for ${names} now.`,
+    done: `You merged ${nameOf(p, id)} into ${nameOf(p, to.id)}, and linked that to ${names}.`,
     to: to.id,
     add: views.map((view) => view.record.id),
   };
@@ -1063,6 +1069,7 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
   const { answer, from } = trailOf(p, id) ?? {};
   if (!answer) return undefined;
   const { outcome, into, under, note, at, doneBy } = answer;
+  if (putAway(p).has(id)) return { words: awayWhy, at, outcome };
   const turned = from?.kind !== "Epic" && items.get(id)?.kind === "Epic" ? " as an epic" : "";
   if (hubKept(answer)) return { words: `${triageWords.sorted}.`, at, outcome };
   const by = byAgent(answer.by) ? agentName(answer.by.agent ?? "An agent") : undefined;
@@ -1077,6 +1084,8 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
       const view = requirements(p).get(into.id);
       return `${who} made this ${view ? `requirement ${requirementKey(p, view)}` : "a requirement"}`;
     }
+    const own = by || under ? undefined : items.get(id);
+    if (outcome === "accept" && own) return `You ${plannedWords("this", own)}`;
     if (outcome === "accept")
       return `${who} added this to ${under ? nameOf(p, under) : "the plan"}${turned}`;
     const at = landed(id, items);
@@ -1271,7 +1280,7 @@ export async function restoreEntry(
   if (!sent.ok) return { ok: false, project, text: sent.text };
   const item = workspace(project).items.get(id);
   const held = item && heldWords(project, item, "it");
-  const text = `${nameOf(project, id)} is planned again.${held ? ` ${held}` : ""}`;
+  const text = `You planned ${nameOf(project, id)} again.${held ? ` ${held}` : ""}`;
   return { ok: true, project, text };
 }
 
@@ -1289,14 +1298,21 @@ export function manyCalls(
   });
 }
 export const manyWords = {
-  advised: { button: "Do what's suggested", done: "done as agents suggested" },
-  park: { button: "Keep for later", done: "kept for later" },
-  drop: { button: wontDo, done: "marked as won't do" },
-} as const satisfies Record<Many, { button: string; done: string }>;
+  advised: { button: "Do what's suggested", did: (what) => `answered ${what} as agents suggested` },
+  park: { button: "Keep for later", did: (what) => `kept ${what} for later` },
+  drop: { button: wontDo, did: (what) => `marked ${what} as won't do` },
+} as const satisfies Record<Many, { button: string; did: (what: string) => string }>;
+/** What came of that: "You kept both for later." */
+function manyDid(p: Project | undefined, saved: readonly Saved[], of: number, what: Many) {
+  const [one] = saved;
+  if (!one) return of === 1 ? "It wasn't saved." : "None of them was saved.";
+  const name = of === 1 ? nameOf(p ?? one.row.project, one.row.item.id) : ofAll(saved.length, of);
+  return `You ${manyWords[what].did(of === 1 ? name : name.toLowerCase())}.`;
+}
 /** How many of the entries that weren't answered are named with why, and how much else is said of the rest. */
 const manyTold = 3;
 /** What was answered with the rest, and which answer that is, to undo it. */
-export type Saved = { row: EntryRow; answer: number | undefined };
+export type Saved = { row: EntryRow; event: number | undefined };
 /** A list of things to say, cut short: a line above the list has no room for two hundred. */
 const some = (list: readonly string[], more: string) =>
   list.length > manyTold
@@ -1331,7 +1347,7 @@ export async function answerMany(
     const sent = await answerEntry(sends(project), project, id, said, still, rest);
     latest.set(project.id, sent.project);
     if (sent.ok) {
-      saved.push({ row, answer: sent.answer });
+      saved.push({ row, event: sent.event });
       if (call.outcome !== "merge") away.push(row);
       if (sent.stuck) after.push(sent.stuck);
       if (sent.link) after.push(sent.link.words);
@@ -1346,7 +1362,7 @@ export async function answerMany(
     step(row, sent);
   }
   const text = [
-    `${ofAll(saved.length, picks.length)} ${manyWords[what].done}.`,
+    manyDid([...latest.values()][0], saved, picks.length, what),
     ...ownByMany(away, away.length === 1 ? "It also covers" : "They also cover"),
     ...some(left, "weren't."),
     ...some(after, "left something waiting."),

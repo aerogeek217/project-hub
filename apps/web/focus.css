@@ -20,7 +20,7 @@ button.item-row:hover{background:#f1f5f3}
 .suggestion-row{display:grid;gap:8px;padding:10px 12px;margin:8px 0;border:1px dashed #9db8e3;border-radius:8px;font-size:13px}
 .suggestion-row p{margin:0;white-space:normal;overflow-wrap:anywhere}
 .suggestion-row .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0}
-.suggestion-row .actions:empty{display:none}
+.suggestion-row .actions:empty,.suggestion-row:not(:has(p,button)){display:none}
 /* Harness sessions (ADR 0028): text from other programs wraps and never overflows. */
 .focus-sessions ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .focus-sessions li{display:grid;grid-template-columns:auto 1fr auto;align-items:start;gap:4px 8px;padding:6px 0;border-bottom:1px solid #eef1ef}

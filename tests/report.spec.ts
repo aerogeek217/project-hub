@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
+import { linkEvent } from "../packages/contracts/links";
 import type { FormDesk } from "./fixtures/form-desk";
 import {
   everyIssue,
@@ -349,15 +350,14 @@ async function open(page: Page, d: FormDesk) {
       },
       holds: () => holds,
       portfolio: {
-        holding: async (on: boolean) => {
-          holds = on;
+        holding: async ({ saving }: { saving: boolean }) => {
+          holds = saving;
         },
         list: async () => ({ version: 2, projects: await hub.hubProjects() }),
         work: (cmd: unknown) => hub.hubWork(cmd),
         planning: async () => [],
         preferences: (input?: unknown) => hub.hubSettings(input),
         checkLocations: async () => ({}),
-        usage: async () => 0,
         discover: async () => ({ kind: "watches", roots: [] }),
         inbox: async () => ({ state: { pending: [] } }),
         access: async () => ({ grants: await hub.hubGrants(), events: [], changes }),
@@ -444,11 +444,14 @@ test("the owner reports a bug for the open project, and can take it back (B64)",
   await shots(page, "saved");
 
   await button(bar(page), "Undo").click();
-  await expect(bar(page)).toContainText(
-    "You took back SY-2. You can still find it in Issues by its number.",
-  );
+  await expect(bar(page)).toContainText("Undone. You can still find SY-2 in Issues by its number.");
   await expect(button(bar(page), "Undo")).toHaveCount(0);
-  await button(bar(page), "Open SY-2").click();
+  // Nothing else is to be pressed there. It is found by its number, as the line says.
+  await expect(bar(page).getByRole("button", { name: /Open/ })).toHaveCount(0);
+  await page.evaluate(
+    (name) => window.dispatchEvent(new CustomEvent(name, { detail: "SY-2" })),
+    linkEvent,
+  );
   await expect(issue(page).getByRole("heading", { name: "The lamp hums" })).toBeFocused();
   await button(bar(page), "Close this message").click();
   await expect(bar(page)).toHaveCount(0);
@@ -930,7 +933,7 @@ test("a bug that was saved after all is named when the form opens again (B64)", 
   expect(created(d)).toEqual(["The lamp hums"]);
 });
 
-test("Undo keeps its line and the next bug's, and never drops what others went on with (B64)", async ({
+test("Undo of a bug gives way to the next one, and never drops what others went on with (B64, B166)", async ({
   page,
 }) => {
   const d = await desk();
@@ -945,7 +948,7 @@ test("Undo keeps its line and the next bug's, and never drops what others went o
   // Nobody answers, so nobody can say. Undo is still there.
   d.down = 9;
   await button(bar(page), "Undo").click();
-  await expect(lines).toContainText(["Hub couldn't confirm that SY-1 was taken back. Try again."]);
+  await expect(lines).toContainText(["Hub couldn't confirm that your Undo was saved."]);
   await shots(page, "undo-unsure");
   d.down = 0;
   // This one takes its time, and the owner reports the next bug meanwhile.
@@ -953,15 +956,21 @@ test("Undo keeps its line and the next bug's, and never drops what others went o
   d.slow = new Promise((done) => {
     answer = done;
   });
-  await button(bar(page), "Undo").click();
-  await expect(lines).toContainText(["Taking back SY-1…"]);
+  await button(bar(page), "Try again").click();
+  await expect(lines).toContainText(["Taking it back…"]);
   await start(page);
   await what(page).fill("The dial sticks");
   await choose(page, await drawn(page, "one.png", "png"));
   await save(page);
-  await expect(lines).toContainText(["Taking back SY-1…", "Reported as SY-2."]);
+  await expect(lines).toContainText(["Reported as SY-2."]);
+  const [first] = d.p.history.flatMap(({ work }) =>
+    work?.type === "create" ? [work.item.id] : [],
+  );
   answer();
-  await expect(lines).toContainText(["You took back SY-1.", "Reported as SY-2."]);
+  await expect.poll(() => d.item(first ?? "").suggestion).toBe("dismissed");
+  // What comes of the first one now doesn't take the line of the second.
+  await expect(lines).toHaveCount(1);
+  await expect(lines).toContainText(["Reported as SY-2."]);
   await expect(button(bar(page), "Undo")).toHaveCount(1);
   await shots(page, "undo-two");
 
@@ -1087,9 +1096,7 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
     { fields: { title: "Tape echo" }, suggest: "park", origin: "idea" },
   ]);
   await button(bar(page), "Undo").click();
-  await expect(bar(page)).toContainText(
-    "You took back SY-2. You can still find it in Issues by its number.",
-  );
+  await expect(bar(page)).toContainText("Undone. You can still find SY-2 in Issues by its number.");
   await expect(ideas).not.toContainText("Tape echo");
   // It is planned nowhere, and the list says what became of both, whatever their stage is.
   await issuesView(page, "Backlog");

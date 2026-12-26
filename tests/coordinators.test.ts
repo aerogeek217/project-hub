@@ -1702,7 +1702,9 @@ test("two sessions of one connection check each other's work with nothing to set
         reason: "invalid",
         why: `${field} takes an ID here, not a key such as ${wrong[field]?.trim()}. queue, list and inspect give both.`,
       });
-    expect(await work(two, { ...closing, id: "nothing like it" })).not.toHaveProperty("why");
+    expect(await work(two, { ...closing, id: "nothing like it" })).toMatchObject({
+      why: "action.id has to be a UUID. schema gives all that this method takes.",
+    });
     expect(await work(one, closing)).toMatchObject({ ok: false, reason: "forbidden" });
     expect(await work(two, closing)).toMatchObject({ ok: true, result: { unchecked: true } });
     expect(c.item(id).stage).toBe("Done");

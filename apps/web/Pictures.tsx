@@ -39,11 +39,14 @@ import {
 import { itemKeys } from "../../packages/core/keys";
 import { isSpot, quoted, type Request } from "../../packages/core/requests";
 import { bugPictures } from "../../packages/core/triagePage";
+import { AnswerLine } from "./AnswerBar";
 import { More, useSlots } from "./AnswerForm";
-import { AnswerLine, focusPlace, useAnswerDesk } from "./Answers";
+import { useAnswerDesk } from "./Answers";
+import { focusPlace } from "./answerFocus";
 import { askPicture } from "./catalog";
 import { Section } from "./Requests";
 import { Said } from "./Said";
+import { showDialog } from "./showDialog";
 
 /**
  * The pictures an agent sent with a request (ADR 0044, B61), or the owner added to
@@ -671,8 +674,7 @@ function Large({ project, source, image: start, close }: Ask & { close: () => vo
   const place = order.indexOf(at);
   const here = pictureOrder(groups.filter((g) => pictureOrder([g]).includes(at)));
   useEffect(() => {
-    dialog.current?.setAttribute("closedby", "any");
-    dialog.current?.showModal();
+    showDialog(dialog.current);
     heading.current?.focus();
   }, []);
   // A button can go as it is used, such as Keep. The arrows need the focus to stay in here.

@@ -318,8 +318,9 @@ export function talk(hub: Hub) {
      */
     async waiting(who: Who, projectId: string) {
       const f = await read(feedReply, who, "feed", { projectId, waiting: true, mine: true });
-      // That work can start is the runner's own business, and no reason for a coordinator.
-      const alerts = f.alerts.filter((a) => a.kind !== "ready").length;
+      // That work can start is the runner's own business. What has stopped starts nobody (B163): what
+      // a coordinator could do about that is a reason of its own here, or work that is ready.
+      const alerts = f.alerts.filter(({ kind }) => kind !== "ready" && kind !== "stopped").length;
       if (f.events + f.discussions + alerts > 0) return { revision: f.revision, waits: true };
       const rows = z.object({ items: toSort.array() });
       const { items } = await read(rows, who, "queue", { projectId });

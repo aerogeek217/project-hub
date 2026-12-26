@@ -3,8 +3,7 @@ import type { DiscussionsWaiting, WaitingFound } from "../contracts/discussions"
 import type { Item, WorkInput } from "../contracts/work";
 import { awaitingDecision, counted } from "./focus";
 import { claimed, holderOf, owner, personId } from "./issuePanel";
-import { levelFor, type Standard } from "./levels";
-import { goAhead, isPlan, planChoice } from "./plans";
+import { isPlan, planChoice } from "./plans";
 import { isCheck, openOn, quoted, requests } from "./requests";
 import { requirements } from "./requirements";
 import { facts } from "./rollup";
@@ -206,18 +205,3 @@ export const unsettledSteps = (p: Project, item: Item, now: number, talk?: Talk)
 /** "has SY-3 in it, which is with Builder", as the end of a sentence about the work above. */
 export const stepWhy = (p: Project, { id, why }: Unsettled) =>
   `has ${nameOf(p, id)} in it, which ${why}`;
-
-/**
- * Whether an agent may start on some work, or on a step in it, and would need a new plan for that
- * once the work was done or put away and came back (plans.ts). So no Undo leaves it as it was.
- */
-export function endsGoAhead(p: Project, item: Item, standard: Standard) {
-  const { items } = facts(p);
-  return [item, ...stepsOf(p, item)].some(
-    (one) =>
-      one.stage === "To do" &&
-      !isAgentTask(p, one) &&
-      levelFor(p, one, items, standard) === "hands-on" &&
-      goAhead(p, one, items).state === "approved",
-  );
-}

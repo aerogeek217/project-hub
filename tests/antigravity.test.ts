@@ -135,7 +135,10 @@ test("a method it doesn't know gets an error, before the handshake too, and the 
   expect(await c.send("server/discover")).toMatchObject({ error: unknown });
   const listed = (await c.send("tools/list")).result?.tools?.map((t) => t.name);
   expect(listed).toEqual(Object.keys(tools));
-  expect(await c.call("projects", {})).toEqual({ ok: false, reason: "unavailable" });
+  expect(await c.call("projects", {})).toEqual({
+    ...{ ok: false, reason: "unavailable" },
+    why: expect.stringMatching(/^Hub didn't answer\./),
+  });
   expect(c.child.exitCode).toBeNull();
   await c.close();
   expect(c.child.exitCode).toBe(0);

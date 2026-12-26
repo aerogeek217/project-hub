@@ -230,7 +230,7 @@ test("dispatch, claim races and pause go through the agent channel without start
   const calls: string[] = [];
   const sessions = new Sessions(db, (ctx, method, input) => {
     calls.push(method);
-    if (method === "usage") return 0;
+    if (method === "planning") return [];
     if (method === "work") return { ok: true, project: db.work(input, ctx.client ?? "") };
     throw Error("unexpected");
   });
@@ -268,7 +268,7 @@ test("dispatch, claim races and pause go through the agent channel without start
     expect(sessions.status().paused).toBe(true);
     expect(await call(builder.secret, "queue", {})).toMatchObject({ ok: true });
     expect(await call(builder.secret, "list", { projectId: p.id })).toMatchObject({ ok: true });
-    expect(await call(builder.secret, "desktop", { method: "usage" })).toMatchObject({
+    expect(await call(builder.secret, "desktop", { method: "planning" })).toMatchObject({
       ok: true,
     });
     expect(await call(builder.secret, "claim", claim)).toMatchObject({ reason: "paused" });
@@ -285,7 +285,7 @@ test("dispatch, claim races and pause go through the agent channel without start
       status: "Paused",
       action: "work · comment",
     });
-    expect(calls).toEqual(["usage"]);
+    expect(calls).toEqual(["planning"]);
     sessions.pause(false);
     // The dispatched agent and a rival race: the first claim wins, the other is told.
     const [won, lost] = await Promise.all([

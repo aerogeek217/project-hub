@@ -554,7 +554,9 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   await page.keyboard.press("Escape");
   await find(page, "ra-3");
   await button(idea, "Keep for later").click();
-  await expect(idea).toContainText("You kept this for later.");
+  await expect(issue(page).locator(".last-answer")).toHaveText(
+    /^You kept this for later at .+\.Undo$/,
+  );
   await expect(issue(page)).not.toContainText("This is waiting for your coordinator.");
   await expect(button(idea, "Add to backlog")).toBeVisible();
   await expectNeedYou(page, 0);

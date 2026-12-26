@@ -84,7 +84,7 @@ test("an update backs up schema 34 for rollback, and converts nothing it had of 
     // Only the number moved.
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(version(after)).toBe(41);
+      expect(version(after)).toBe(42);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -261,7 +261,7 @@ test("a backup and a restore keep a parked item, a merged one, advice and the ow
     const saved = await saveBackup(path);
     const manifest = JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"));
     // The files are in `_hub`, so the backup has the names of the pictures and not the pictures.
-    expect(manifest).toMatchObject({ schema: 41, artifacts: [] });
+    expect(manifest).toMatchObject({ schema: 42, artifacts: [] });
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
     const again = await openCatalog(join(restored, "catalog.sqlite"));

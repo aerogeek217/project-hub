@@ -170,7 +170,6 @@ async function bridge(page: Page, options: { slow?: boolean } = {}) {
               ]),
             ),
           access: async () => null,
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           destinations: async () => ({ kind: "places", places: [] }),
           docs: async (input: Record<string, unknown>) => {

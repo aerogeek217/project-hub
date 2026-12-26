@@ -7,6 +7,7 @@ import { oldWords } from "../../packages/core/oldIdeas";
 import { AddIdea } from "./AddIdea";
 import { useKept } from "./DiscussionForm";
 import { focusRow } from "./focusRow";
+import { useUnsaved } from "./ideaTyping";
 import { MoreMenu } from "./MoreMenu";
 import { tell, untell, wasTold } from "./once";
 import type { PictureDesk } from "./Picture";
@@ -21,6 +22,12 @@ const ideasShown = 30;
 /** Whether the ideas of agents show that nobody has put to the owner, on every page alike. */
 export const useTheirs = () => useKept("picture:theirs", false);
 const foldedKey = "hub.ideas.folded.v1";
+
+/** That something about an idea is typed and not saved, which only its panel shows otherwise (B91). */
+function Unsaved({ id }: { id: string }) {
+  const what = useUnsaved(id);
+  return what ? <p className="unsaved">{what}</p> : null;
+}
 
 /** What can be done with an idea without opening it. A page has other columns to put it in. */
 export type IdeaPlaces<Id extends string> = {
@@ -87,7 +94,7 @@ export function IdeasColumn<Id extends string>({
   const narrow = useNarrow();
   const [shut, setShut] = useState(true);
   const [adds, setAdds] = useState(false);
-  const [most, setMost] = useState(ideasShown);
+  const [most, setMost] = useState({ ideas: ideasShown, theirs: ideasShown });
   const [over, setOver] = useState(false);
   const strip = useRef<HTMLButtonElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
@@ -183,6 +190,7 @@ export function IdeasColumn<Id extends string>({
           </div>
           {waits && <p className="waits">Waiting for you</p>}
           {moved && <p className="moved">{moved}</p>}
+          {!project && <Unsaved id={of} />}
           <p className="dim">
             <Named
               text={`${from.words}${Number.isNaN(since) ? "" : `, ${agoFrom(since, now)}`}`}
@@ -204,9 +212,30 @@ export function IdeasColumn<Id extends string>({
       );
     });
   const line = theirsLine(theirs, ideas.length > 0);
-  // The one that is open shows, however far down it stands.
-  const at = ideas.findIndex(({ project, of }) => isOpen(project, of));
-  const shown = Math.max(most, at + 1);
+  /** The first of them, with a button for more. The one that is open shows, however far down it stands. */
+  function few(which: "ideas" | "theirs") {
+    const rows = column[which];
+    const at = rows.findIndex(({ project, of }) => isOpen(project, of));
+    const shown = Math.max(most[which], at + 1);
+    const show = () => {
+      anew();
+      setMost({ ...most, [which]: shown + ideasShown });
+    };
+    return {
+      cards: cards(rows.slice(0, shown)),
+      more: rows.length > shown && (
+        <button
+          type="button"
+          className="soft ideas-more"
+          onClick={() => focusRow(list, show, rows[shown]?.id)}
+        >
+          Show {Math.min(rows.length - shown, ideasShown)} more
+        </button>
+      ),
+    };
+  }
+  const own = few("ideas");
+  const agents = shownTheirs ? few("theirs") : undefined;
   return (
     <section
       className="ideas-column"
@@ -288,25 +317,8 @@ export function IdeasColumn<Id extends string>({
             <AddIdea {...add} starts />
           </div>
         )}
-        {ideas.length > 0 && <ul>{cards(ideas.slice(0, shown))}</ul>}
-        {ideas.length > shown && (
-          <button
-            type="button"
-            className="soft ideas-more"
-            onClick={() =>
-              focusRow(
-                list,
-                () => {
-                  anew();
-                  setMost(shown + ideasShown);
-                },
-                ideas[shown]?.id,
-              )
-            }
-          >
-            Show {Math.min(ideas.length - shown, ideasShown)} more
-          </button>
-        )}
+        {ideas.length > 0 && <ul>{own.cards}</ul>}
+        {own.more}
         {!ideas.length && (
           <p className="dim">
             {searched ? "No idea has this." : "Nothing here. Write one down, however rough."}
@@ -331,9 +343,10 @@ export function IdeasColumn<Id extends string>({
           ))}
         {theirs.length > 0 && (
           <ul id={`${id}-theirs`} hidden={!shownTheirs} aria-label="Ideas of agents">
-            {shownTheirs && cards(theirs)}
+            {agents?.cards}
           </ul>
         )}
+        {agents?.more}
       </div>
     </section>
   );

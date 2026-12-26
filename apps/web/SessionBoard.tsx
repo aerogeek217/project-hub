@@ -11,7 +11,7 @@ import type { Project } from "../../packages/contracts";
 import type { WorkPackage } from "../../packages/contracts/levels";
 import type { Item } from "../../packages/contracts/work";
 import type { SessionInput, WorkSession } from "../../packages/contracts/workSession";
-import { moment, timeOf, zoneName } from "../../packages/core/dates";
+import { moment, timeOf, zoneName, zoneOf } from "../../packages/core/dates";
 import { placedIn } from "../../packages/core/detailsPage";
 import { openWork } from "../../packages/core/levels";
 import type { Names } from "../../packages/core/names";
@@ -71,6 +71,14 @@ export const clock = (instant: string, zone: string, day?: string) =>
 /** The same in a sentence: "at 12:20 PM", or "on December 21 at 12:20 PM". */
 export const atClock = (instant: string, zone: string, day?: string) =>
   `${localTime(instant, zone).date === day ? "at" : "on"} ${clock(instant, zone, day)}`;
+/**
+ * Whose clock a session's time is on, for where nothing beside it says so: ", New York time" when
+ * this computer shows another time by now, as on a trip, and nothing when both show the same.
+ */
+export const onClock = (instant: string, zone: string) =>
+  moment(instant, { timeZone: zoneOf(zone) }) === moment(instant)
+    ? ""
+    : `, ${zoneName(zoneOf(zone))}`;
 export const dayOf = (at: number, zone: string) => localTime(new Date(at).toISOString(), zone).date;
 
 /** Counts down by itself, a second at a time near the end, and says when it is over. */
@@ -183,7 +191,7 @@ export function OpenSession({
         </h2>
         <small className="session-phase" data-phase={ended ? "over" : phase}>
           {ended
-            ? `Ended ${on(session.end)}. Show new changes says what came of it.`
+            ? `Ended ${on(session.end)}${onClock(session.end, zone)}. Show new changes says what came of it.`
             : phase === "paused"
               ? "Paused, but the clock keeps running."
               : "Running"}
@@ -429,8 +437,8 @@ export function ItemSession({
   if (!found) return null;
   const { session, row } = found;
   const zone = session.timeZone;
-  const time = (at: string) => clock(at, zone, dayOf(now, zone));
-  const on = (at: string) => atClock(at, zone, dayOf(now, zone));
+  const time = (at: string) => `${clock(at, zone, dayOf(now, zone))}${onClock(at, zone)}`;
+  const on = (at: string) => `${atClock(at, zone, dayOf(now, zone))}${onClock(at, zone)}`;
   const { assignment } = row.item;
   const asked = assignment?.session === session.id ? assignment : null;
   return (

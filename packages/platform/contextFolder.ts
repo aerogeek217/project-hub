@@ -198,7 +198,19 @@ export async function noteStamp(path: string) {
   }
 }
 
-/** Move a handled note into `done/` beside it, never over another file. */
+/** Move a note back to where it was, never over another file. False when something is there by now. */
+export async function moveBack(from: string, to: string) {
+  try {
+    await lstat(to);
+    return false;
+  } catch (e) {
+    if (!missing(e)) throw e;
+  }
+  await rename(from, to);
+  return true;
+}
+
+/** Move a handled note into `done/` beside it, never over another file. Says where it is then. */
 export async function moveToDone(path: string, suffix: string) {
   const dir = join(dirname(path), "done");
   try {
@@ -219,4 +231,5 @@ export async function moveToDone(path: string, suffix: string) {
     if (!missing(e)) throw e;
   }
   await rename(path, target);
+  return target;
 }

@@ -8,7 +8,7 @@ import {
   renameSync,
   rmSync,
   statSync,
-  writeSync,
+  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -132,7 +132,8 @@ export function writeState(folder: string, value: State) {
   rmSync(temp, { force: true });
   const out = openSync(temp, "wx", 0o600);
   try {
-    writeSync(out, `${JSON.stringify(state.parse(value))}\n`);
+    // Unlike writeSync, this doesn't stop halfway without an error when the disk gets full.
+    writeFileSync(out, `${JSON.stringify(state.parse(value))}\n`);
     fsyncSync(out);
   } finally {
     closeSync(out);
@@ -146,6 +147,20 @@ export function writeState(folder: string, value: State) {
       pause(50);
     }
   }
+}
+
+const reasons: Record<string, string> = {
+  ENOSPC: "the disk is full",
+  EDQUOT: "the disk is full",
+  EROFS: "the disk can only be read",
+  EACCES: "it isn't allowed to",
+  EPERM: "it isn't allowed to",
+  ENOENT: "its folder is gone",
+};
+/** Why the state couldn't be written, for the owner. */
+export function wroteNot(folder: string, error: unknown) {
+  const code = (error as NodeJS.ErrnoException)?.code ?? "unknown";
+  return `The runner can't write its file ${fileOf(folder)}, because ${reasons[code] ?? `of an error (${code})`}.`;
 }
 
 export function makeFolders(folder: string) {

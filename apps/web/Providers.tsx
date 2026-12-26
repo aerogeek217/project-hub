@@ -51,7 +51,11 @@ export function Providers() {
   if (!state) return <p role="status">{message || "Loading…"}</p>;
   const { settings: s, usage, stored, secure } = state;
   return (
-    <fieldset className="workspace-body reading providers" disabled={busy}>
+    <fieldset
+      className="workspace-body reading providers"
+      disabled={busy}
+      data-unsaved={dirty || undefined}
+    >
       <h3>AI providers</h3>
       <p>
         An AI model can help you sort projects, fill in their details, choose covers and find titles

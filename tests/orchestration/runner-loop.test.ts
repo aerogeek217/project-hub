@@ -258,7 +258,7 @@ test.skipIf(process.platform === "win32")(
       expect(await system.startedAt(ended)).toBeUndefined();
       expect(listed()).toMatch(/^Z/);
       const began = await system.startedAt(parent.pid ?? 0);
-      expect(Math.abs((began ?? 0) - Date.now())).toBeLessThan(60_000);
+      expect(Math.abs(Number(began) - Date.now())).toBeLessThan(60_000);
     } finally {
       parent.kill("SIGKILL");
     }
@@ -435,7 +435,8 @@ trial(
     const fifth = w.runner({
       startedAt: async () => 5,
       findRun: async () => undefined,
-      stopTree: (pid) => void stops.push(pid),
+      mayBe: () => false,
+      stopTree: async (pid) => void stops.push(pid),
     });
     await fifth.recover();
     expect(stops).toEqual([]);

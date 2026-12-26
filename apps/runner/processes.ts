@@ -1,6 +1,8 @@
-import { type ChildProcessByStdio, execFile, spawn } from "node:child_process";
+import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { closeSync, openSync, writeSync } from "node:fs";
+import { uptime } from "node:os";
 import type { Readable } from "node:stream";
+import { command } from "./command";
 
 /**
  * Starting, finding and stopping the programs of runs (B122). No shell reads a word of it. Each
@@ -17,7 +19,7 @@ export type Started = {
   /** The program is over. `failed` when it could not be started at all. */
   over: Promise<{ code: number | null; failed?: true }>;
   /** Asks it and everything it started to stop, or with `force` ends them. */
-  stop: (force: boolean) => void;
+  stop: (force: boolean) => Promise<void>;
 };
 export type Start = (o: {
   command: string;
@@ -31,24 +33,17 @@ export type Start = (o: {
   onLife: () => void;
 }) => Started;
 
-const quietly = (command: string, args: string[]) =>
-  new Promise<string>((done) => {
-    execFile(
-      command,
-      args,
-      {
-        env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
-        maxBuffer: 32 * 1024 * 1024,
-        timeout: 20_000,
-        windowsHide: true,
-      },
-      (error, out) => done(error ? "" : out),
-    );
+const ask = (name: string, args: string[]) =>
+  command(name, args, {
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+    timeout: windows ? 20_000 : 5000,
   });
+const powershell = (script: string) =>
+  ask("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script]);
 
-function stopTree(pid: number, force: boolean) {
+async function stopTree(pid: number, force: boolean) {
   if (windows) {
-    void quietly("taskkill", ["/PID", String(pid), "/T", ...(force ? ["/F"] : [])]);
+    await ask("taskkill", ["/PID", String(pid), "/T", ...(force ? ["/F"] : [])]);
     return;
   }
   try {
@@ -57,6 +52,34 @@ function stopTree(pid: number, force: boolean) {
     // It has ended, and everything it started.
   }
 }
+
+/**
+ * Ends what a program started and left running, right after the program itself was seen to end.
+ * Windows keeps no such group, and may give the number to another program at once.
+ */
+function endRest(pid: number) {
+  if (!windows) void stopTree(pid, true);
+}
+/**
+ * Whether something may still run that a program started, when that program ended a while ago. It
+ * can't be proven to be the runner's, since only the number of its group is left to go by.
+ */
+async function hasRest(pid: number, began: number): Promise<boolean> {
+  // After a new start of the computer the number means something else.
+  if (windows || restarted(began)) return false;
+  // The system gives no number away that a group still has. So a program with it is another's.
+  if ((await startedAt(pid)) !== undefined) return false;
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What the owner types to end a program and everything it started. */
+export const endCommand = (pid: number) =>
+  windows ? `taskkill /F /T /PID ${pid}` : `kill -9 -${pid}`;
 
 /** Cuts output into lines. Of a line that is too long only the first part is kept. */
 function lines(onLine: (line: string) => void) {
@@ -97,7 +120,7 @@ export const start: Start = ({ command, args, cwd, env, log, onLine, onLife }) =
   } catch {
     // Windows refuses some files here, such as a script that needs a shell.
     closeSync(file);
-    return { over: Promise.resolve({ code: null, failed: true }), stop() {} };
+    return { over: Promise.resolve({ code: null, failed: true }), async stop() {} };
   }
   const { pid } = child;
   const read = lines(onLine);
@@ -134,7 +157,7 @@ export const start: Start = ({ command, args, cwd, env, log, onLine, onLife }) =
     });
     child.once("exit", (code) => {
       // What it left running would go on in a folder that others use next.
-      if (pid !== undefined && !windows) stopTree(pid, true);
+      if (pid !== undefined) endRest(pid);
       // Something it started may still hold its output open, so this doesn't wait for long.
       const timer = setTimeout(() => end({ code }), 1000);
       child.once("close", () => {
@@ -146,40 +169,64 @@ export const start: Start = ({ command, args, cwd, env, log, onLine, onLife }) =
   return {
     pid,
     over,
-    stop(force) {
+    async stop(force) {
       // Once it has ended, its number may be another program's.
       if (pid !== undefined && child.exitCode === null && child.signalCode === null)
-        stopTree(pid, force);
+        await stopTree(pid, force);
     },
   };
 };
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-/** Two readings of one start can differ by a second, since the system rounds them. */
-export const sameStart = (a: number, b: number) => Math.abs(a - b) <= 2000;
+/** Linux works out a start from the computer's clock, so it moves along when that is set. */
+const moves = process.platform === "linux";
+/**
+ * Two readings of one start can differ by a second, since the system rounds them, and on Linux by
+ * as much as its clock was set. A few seconds are safe there, because a number comes round only
+ * after tens of thousands of other programs.
+ */
+export const sameStart = (a: number, b: number) => Math.abs(a - b) <= (moves ? 5000 : 2000);
+/** Whether the computer was started since then, which has ended every program of before. */
+const restarted = (at: number) => at < Date.now() - uptime() * 1000;
 
 /**
- * When a running process was started, to tell it from a later one with the same number. One that
- * has ended is still listed until the system clears it away (state Z), and doesn't run any more.
+ * The system didn't say, such as when `ps` failed or took too long. That is an answer of its own:
+ * nobody may take it for "there is no such process".
  */
-export async function startedAt(pid: number): Promise<number | undefined> {
-  if (!Number.isSafeInteger(pid) || pid <= 1) return undefined;
-  let out: string;
-  if (windows)
-    out = await quietly("powershell.exe", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`,
-    ]);
-  else {
-    const listed = await quietly("ps", ["-o", "stat=,lstart=", "-p", String(pid)]);
-    const [state = "", ...began] = listed.trim().split(/\s+/);
-    if (state.startsWith("Z")) return undefined;
-    out = `${began.join(" ")} UTC`;
+export type Unknown = "unknown";
+const isThere = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
-  const at = Date.parse(out.trim());
-  return Number.isNaN(at) ? undefined : at;
+};
+/**
+ * When a running process was started, to tell it from a later one with the same number, or nothing
+ * when it is sure that there is none. One that has ended is still listed until the system clears
+ * it away (state Z), and doesn't run any more.
+ */
+export async function startedAt(pid: number): Promise<number | undefined | Unknown> {
+  if (!Number.isSafeInteger(pid) || pid <= 1 || !isThere(pid)) return undefined;
+  let text: string;
+  if (windows)
+    // Of a protected program only the second one says it.
+    text = (
+      await powershell(
+        `$at = (Get-Process -Id ${pid}).StartTime; if (!$at) { $at = (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CreationDate }; $at.ToUniversalTime().ToString('o')`,
+      )
+    ).out;
+  else {
+    const { ok, out } = await ask("ps", ["-o", "stat=,lstart=", "-p", String(pid)]);
+    const [state = "", ...began] = ok ? out.trim().split(/\s+/) : [];
+    if (state.startsWith("Z")) return undefined;
+    text = `${began.join(" ")} UTC`;
+  }
+  const at = Date.parse(text.trim());
+  if (!Number.isNaN(at)) return at;
+  // It may have ended while the system was asked. Otherwise the system just didn't say.
+  return isThere(pid) ? "unknown" : undefined;
 }
 
 /**
@@ -187,34 +234,57 @@ export async function startedAt(pid: number): Promise<number | undefined> {
  * that was ended between starting a program and writing down its number. The run's ID alone isn't
  * enough: a program that shows the run's log has that in its command line too.
  */
-export async function findRun(run: string): Promise<{ pid: number; started: number } | undefined> {
+export async function findRun(
+  run: string,
+): Promise<{ pid: number; began: number } | undefined | Unknown> {
   if (!uuid.test(run)) return undefined;
   const session = `PROJECT_HUB_SESSION\\W{1,8}${run}`;
   if (windows) {
-    const out = await quietly("powershell.exe", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '${session}' } | Sort-Object CreationDate | ForEach-Object { "$($_.ProcessId) $($_.CreationDate.ToUniversalTime().ToString('o'))" }`,
-    ]);
+    // The last word shows that nothing before it failed.
+    const { out } = await powershell(
+      `$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '${session}' } | Sort-Object CreationDate | ForEach-Object { "$($_.ProcessId) $($_.CreationDate.ToUniversalTime().ToString('o'))" }; 'all'`,
+    );
+    const listed = out.trim().split(/\r?\n/);
+    if (listed.pop() !== "all") return "unknown";
     // The first of them started the others.
-    const [pid, at] = out.trim().split(/\r?\n/)[0]?.split(" ") ?? [];
-    const started = Date.parse(at ?? "");
-    return pid && !Number.isNaN(started) ? { pid: Number(pid), started } : undefined;
+    const [pid, at] = listed[0]?.split(" ") ?? [];
+    const began = Date.parse(at ?? "");
+    if (!pid) return undefined;
+    return Number.isNaN(began) ? "unknown" : { pid: Number(pid), began };
   }
   const carries = new RegExp(session);
-  const out = await quietly("ps", ["-axww", "-o", "pid=,pgid=,lstart=,command="]);
+  const { ok, out } = await ask("ps", ["-axww", "-o", "pid=,pgid=,lstart=,command="]);
+  if (!ok) return "unknown";
   for (const line of out.split("\n")) {
     if (!carries.test(line)) continue;
     const found = /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]{8}\s+\d{4})\s/.exec(line);
     // The runner makes each program the head of its own group.
     if (!found || found[1] !== found[2]) continue;
-    const started = Date.parse(`${found[3]} UTC`);
-    if (!Number.isNaN(started)) return { pid: Number(found[1]), started };
+    const began = Date.parse(`${found[3]} UTC`);
+    if (!Number.isNaN(began)) return { pid: Number(found[1]), began };
   }
   return undefined;
 }
 
+/**
+ * Whether a program may be an agent although nothing shows it, since a program can change its own
+ * command line. An agent is this user's and leads a group. A start that doesn't fit rules it out,
+ * except where that moves with the clock. Windows keeps the first command line, so there `findRun`
+ * is enough.
+ */
+function mayBe(pid: number, began: number | undefined): boolean {
+  if (windows || (began !== undefined && !moves)) return false;
+  try {
+    process.kill(pid, 0);
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** What the loop needs of the system, so that tests can put something else in its place. */
-export const system = { start, startedAt, findRun, stopTree };
+export const system = {
+  ...{ start, startedAt, findRun, mayBe, restarted, stopTree, endRest, hasRest },
+};
 export type System = typeof system;

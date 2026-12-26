@@ -24,8 +24,9 @@ import {
   talk,
   Unreachable,
   type Who,
+  type Written,
 } from "./hub";
-import { type Started, type System, sameStart } from "./processes";
+import { endCommand, type Started, type System, sameStart, type Unknown } from "./processes";
 import {
   branchOf,
   instruction,
@@ -38,7 +39,15 @@ import {
   turnPrefix,
 } from "./programs";
 import { type ProjectSettings, type Role, roleOf, type Service, type Settings } from "./settings";
-import { logOf, pruneLogs, type RunState, readState, type State, writeState } from "./state";
+import {
+  logOf,
+  pruneLogs,
+  type RunState,
+  readState,
+  type State,
+  writeState,
+  wroteNot,
+} from "./state";
 import { WorktreeError, type Worktrees } from "./worktrees";
 
 /**
@@ -56,11 +65,21 @@ export type Deps = {
   /** Prints one line for the owner. Keys and fixed words only (rule 9). */
   say: (line: string) => void;
   wait: (ms: number) => Promise<void>;
+  /** Whether the time is up that the owner gave this start (B165). */
+  timeUp: () => boolean;
 };
 const second = 1000;
 const minute = 60 * second;
 /** How long a program has to end by itself after it was asked to. */
-const grace = 20 * second;
+const patience = 20 * second;
+/** How long Git may take to finish what it does, once the runner stops. */
+const gitWait = 5 * second;
+/** How long the last Ctrl-C waits for the system to end the programs. */
+const killWait = 3 * second;
+/** How long to wait for one that was ended by force. After that the system doesn't let go of it. */
+const lastWait = 30 * second;
+/** Two looks at the clock are a second apart. When it was this much more, the computer slept. */
+const nap = 30 * second;
 const reportEvery = minute;
 const tidyEvery = 10 * minute;
 /** A reviewer that has settled its check may finish what it is saying. */
@@ -75,6 +94,7 @@ const notes = {
   held: "The runner stopped this session because the item was put on hold. What it did so far is in the worktree and on the branch of this item.",
   owner:
     "The runner was stopped. What this session did so far is in the worktree and on the branch of this item.",
+  time: "The runner was stopped because its time was up. What this session did so far is in the worktree and on the branch of this item.",
   limit:
     "This session met the usage limit of its service. The runner goes on when the limit lifts. What it did so far is in the worktree and on the branch of this item.",
   open: "This session ended without sending the work to review. What it did so far is in the worktree and on the branch of this item.",
@@ -84,13 +104,18 @@ const notes = {
   gaveUpCheck: (tries: number) =>
     `The runner tried to have this checked ${tries} times and it wasn't settled. It leaves the check alone until something about the item changes, so please look at it yourself.`,
 };
-const stopWords: Record<NonNullable<RunState["stopped"]>, string> = {
+/** Why the runner itself stops. The state doesn't say, since the build before couldn't read that. */
+type Why = "owner" | "time" | "file" | "error";
+const stopWords: Record<NonNullable<RunState["stopped"]> | Why, string> = {
   silent: "it gave no sign of life for too long",
   taken: "someone else has taken the item",
   held: "the item is on hold",
   closed: "the item is settled",
   owner: "you are stopping the runner",
   limit: "its service is at its usage limit",
+  time: "the time is up",
+  file: "the runner can't write its file",
+  error: "the runner met an error",
 };
 const refusals: Record<string, string> = {
   forbidden:
@@ -106,13 +131,22 @@ type Live = {
   /** When it last printed anything, and when Hub was last told. */
   life: number;
   told: number;
-  /** When it was asked to stop, and whether it was ended since. */
+  /** When it was asked to stop, and when it was ended by force. */
   asked?: number;
-  forced?: boolean;
+  forced?: number;
   /** When a reviewer's check was first seen settled. */
   settled?: number;
   limit?: Limit;
   trouble?: boolean;
+};
+
+/** A line that can't be printed, such as in a window that was closed, holds up nothing. */
+export const quietly = (say: Deps["say"]) => (line: string) => {
+  try {
+    say(line);
+  } catch {
+    // Nobody can read it.
+  }
 };
 
 /** What Hub has to do for the runner, read once in a pass. */
@@ -161,8 +195,24 @@ export class Runner {
   private live = new Map<string, Live>();
   private hub: Talk;
   private passing?: Promise<void>;
+  /** Taking up what an earlier runner left, while that goes on. */
+  private taking?: Promise<void>;
+  /** Programs that an earlier runner left and that still run, by run. Each was seen to be ours. */
+  private left = new Map<string, { pid: number; began: number; forced?: boolean }>();
+  /** How many of those are being ended just now. */
+  private clearing = 0;
   private stopping = false;
   private stopped?: Promise<void>;
+  private why: Why = "owner";
+  /** Why it couldn't write its file, for the owner. */
+  private cause = "";
+  private grace = patience;
+  /** It couldn't write its file, or a program couldn't be ended. The owner has to look at that. */
+  trouble = false;
+  /** Why Hub didn't take the last release, when it answered. */
+  private refusal?: "paused" | "refused";
+  /** When the clock was last looked at. */
+  private looked: number;
   /** Cleared for `--once` after its one pass. */
   accepting = true;
   /** When the next pass is due. */
@@ -172,16 +222,28 @@ export class Runner {
   /** Runs in a row that failed before they reached Hub, by service. */
   private strikes: Partial<Record<Service, number>> = {};
   private said = new Map<string, string>();
-  constructor(private d: Deps) {
+  private d: Deps;
+  constructor(d: Deps) {
+    this.d = { ...d, say: quietly(d.say) };
     this.state = readState(d.settings.state);
     this.hub = talk(d.hub);
+    this.looked = d.now();
   }
   /** How many programs run now. */
   get running() {
     return this.live.size;
   }
+  /** Writes the state down. When that fails it stops, and never throws, which could hold that up. */
   private save() {
-    writeState(this.d.settings.state, this.state);
+    try {
+      writeState(this.d.settings.state, this.state);
+    } catch (error) {
+      this.trouble = true;
+      this.cause = wroteNot(this.d.settings.state, error);
+      // Without its file, a crash would leave programs that nobody knows of.
+      if (this.stopping) this.tell("file", this.cause);
+      else this.stop("file").catch(() => undefined);
+    }
   }
   /** Says something once, until something else is to be said about the same thing. */
   private tell(about: string, line: string | undefined) {
@@ -205,20 +267,36 @@ export class Runner {
 
   /* ---- After an interruption ---- */
 
-  /**
-   * Takes up what an earlier runner left: ends its programs, and puts each run back in line under
-   * the same ID, so its claim is still its own. A process is stopped only when its number and
-   * its start fit what was written down, or when it carries the run's session on its command line.
-   */
-  async recover() {
-    const { state, d } = this;
+  /** Takes up what an earlier runner left, once at the start. */
+  recover(): Promise<void> {
+    const { state } = this;
     // The owner has probably put right what didn't work, such as a sign-in.
     for (const [name, rest] of Object.entries(state.rests))
       if (rest?.why === "trouble") delete state.rests[name as Service];
-    for (const r of [...state.runs]) {
-      if (r.over) continue;
-      const pid = await this.find(r);
-      if (pid !== undefined) await this.endLeft(pid, r);
+    return this.takeUp();
+  }
+  /**
+   * Ends the programs of runs that aren't this runner's own, and puts each run back in line under
+   * the same ID, so its claim is still its own. A process is stopped only when its number and
+   * its start fit what was written down, or when it carries the run's session on its command line.
+   * Each pass looks again at one that couldn't be ended, and frees its item once it is gone.
+   */
+  private takeUp(): Promise<void> {
+    this.taking ??= this.takeUpAll().finally(() => {
+      this.taking = undefined;
+    });
+    return this.taking;
+  }
+  private async takeUpAll() {
+    const { state, d } = this;
+    const runs = state.runs.filter((r) => !r.over && !this.live.has(r.run));
+    if (!runs.length) return;
+    // All at once, so that a few slow ones don't keep the owner waiting one after the other.
+    const there = await Promise.all(runs.map((r) => this.endLeft(r)));
+    for (const [i, r] of runs.entries()) {
+      // While it goes on, or may, a second program for the same run would work beside it.
+      if (there[i]) continue;
+      this.left.delete(r.run);
       state.runs = state.runs.filter((other) => other !== r);
       if (r.role === "coordinator" || !r.id || !r.key) {
         this.owe(r, "failed");
@@ -234,40 +312,106 @@ export class Runner {
       this.save();
     }
   }
-  private async find(r: RunState): Promise<number | undefined> {
+  /** The program of a run that an earlier runner started, if it still runs. */
+  private async find(r: RunState) {
+    const found = await this.seek(r);
+    // Nothing outlives a restart of the computer.
+    return found === "unknown" && this.d.system.restarted(r.began ?? r.at) ? undefined : found;
+  }
+  private async seek(r: RunState): Promise<{ pid: number; began: number } | undefined | Unknown> {
     const { system } = this.d;
-    if (r.pid !== undefined && r.began !== undefined) {
-      const at = await system.startedAt(r.pid);
-      if (at !== undefined && sameStart(at, r.began)) return r.pid;
+    const { pid, began } = r;
+    if (pid !== undefined) {
+      const at = await system.startedAt(pid);
+      // That no program has this number is certain, whatever else the system doesn't say.
+      if (at === undefined || at === "unknown") return at;
+      if (began !== undefined && sameStart(at, began)) return { pid, began };
     }
     // The runner may have been ended before it had written those down.
-    return (await system.findRun(r.run))?.pid;
+    const found = await system.findRun(r.run);
+    return !found && pid !== undefined && system.mayBe(pid, began) ? "unknown" : found;
   }
-  private async endLeft(pid: number, r: RunState) {
-    const { system, wait } = this.d;
-    const began = await system.startedAt(pid);
-    const there = async () => {
-      const at = await system.startedAt(pid);
-      return at !== undefined && began !== undefined && sameStart(at, began);
-    };
-    if (began === undefined) return;
-    this.d.say(
-      `${r.key ?? "A coordinator"}: a program of an earlier runner still runs. Stopping it.`,
-    );
+  /** Whether a program that an earlier runner left still runs. */
+  private async isLeft(run: string): Promise<boolean | Unknown> {
+    const { system } = this.d;
+    const one = this.left.get(run);
+    const at = one && (await system.startedAt(one.pid));
+    if (!one || at === undefined) return false;
+    if (at === "unknown") return at;
+    return sameStart(at, one.began) || (system.mayBe(one.pid, one.began) && "unknown");
+  }
+  /**
+   * Ends the program that an earlier runner left for a run. Gives whether it still runs, or may:
+   * when the system doesn't say, it isn't taken to be gone.
+   */
+  private async endLeft(r: RunState): Promise<boolean> {
+    const { system, say } = this.d;
+    // It was tried before, in vain.
+    const before = this.left.get(r.run);
+    if (before) {
+      const goes = await this.isLeft(r.run);
+      if (goes === false) await this.sayRest(r);
+      // The last time nobody could say whether it was still that one.
+      if (goes === true && !before.forced) this.force(before);
+      return goes !== false;
+    }
+    const found = await this.find(r);
+    const so = r.key ? "nothing starts on it" : "no other one starts";
+    if (found === "unknown") {
+      if (!this.stopping) this.tell(r.run, unseen(r, so));
+      return true;
+    }
+    this.tell(r.run, undefined);
+    if (!found) {
+      await this.sayRest(r);
+      return false;
+    }
+    const { pid } = found;
+    const one = { ...found };
+    this.left.set(r.run, one);
+    this.clearing++;
+    say(`${r.key ?? "A coordinator"}: a program of an earlier runner still runs. Stopping it.`);
+    void system.stopTree(pid, false);
+    let goes = await this.goesOn(r.run, this.grace);
+    if (goes === true) {
+      this.force(one);
+      goes = await this.goesOn(r.run, 5 * second);
+    }
+    this.clearing--;
+    if (goes === false) system.endRest(pid);
+    else if (!this.stopping) say(unended(r, pid, so));
+    return goes !== false;
+  }
+  /** Only for one that was just seen to be ours. */
+  private force(one: { pid: number; forced?: boolean }) {
+    one.forced = true;
+    void this.d.system.stopTree(one.pid, true);
+  }
+  /** Waits for a program that an earlier runner left. Gives whether it goes on after that long. */
+  private async goesOn(run: string, within: number): Promise<boolean | Unknown> {
+    const { now, wait } = this.d;
     // Looks less and less often, since each look starts a program, and a slow one on Windows.
-    const gone = async (within: number) => {
-      let pause = 250;
-      for (let waited = 0; waited < within; waited += pause / 2) {
-        if (!(await there())) return true;
-        await wait(pause);
-        pause *= 2;
-      }
-      return !(await there());
-    };
-    system.stopTree(pid, false);
-    if (await gone(grace)) return;
-    system.stopTree(pid, true);
-    await gone(5 * second);
+    let pause = 250;
+    let last = now();
+    for (let waited = 0; ; ) {
+      const goes = await this.isLeft(run);
+      if (goes === false || waited >= within) return goes;
+      const wanted = Math.min(pause, within - waited);
+      await wait(wanted);
+      const took = now() - last;
+      last += took;
+      // The looks count too, but not sleep or a clock that was set.
+      waited += took >= wanted && took < nap ? took : wanted;
+      pause = Math.min(2 * pause, 2 * second);
+    }
+  }
+  /** Says it when something may go on that the program of an interrupted run had started. */
+  private async sayRest(r: RunState) {
+    const { pid = r.pid, began = r.began ?? r.at } = this.left.get(r.run) ?? {};
+    if (pid === undefined || !(await this.d.system.hasRest(pid, began))) return;
+    this.d.say(
+      `${r.key ?? "The coordinator"}: something its last agent started may still be running. To end it, type: ${endCommand(pid)}`,
+    );
   }
   /** Forgets how often each item was tried, for `--forget`. */
   forget() {
@@ -285,17 +429,45 @@ export class Runner {
   /** Ends what was asked to stop and didn't. Quick, and called about once a second. */
   tick() {
     for (const one of this.live.values())
-      if (one.asked !== undefined && !one.forced && this.d.now() - one.asked >= grace) {
-        one.forced = true;
-        one.program.stop(true);
+      if (
+        one.asked !== undefined &&
+        one.forced === undefined &&
+        this.d.now() - one.asked >= this.grace
+      ) {
+        one.forced = this.d.now();
+        void one.program.stop(true);
       }
   }
-  /** The computer slept: that time counts neither as silence nor as time to stop in. */
-  slept(ms: number) {
-    for (const one of this.live.values()) {
-      one.life += ms;
-      if (one.asked !== undefined) one.asked += ms;
+  /**
+   * Called about once a second, also while a pass goes on, so that nothing of that waits for Hub
+   * or for Git. Time that the computer slept counts neither as silence nor as time to stop in, and
+   * a clock that was set back holds up nothing.
+   */
+  look() {
+    const at = this.d.now();
+    const slept = Math.max(0, at - this.looked - second);
+    if (slept > nap || at < this.looked) {
+      const moved = (time: number) => Math.min(time + slept, at);
+      for (const one of this.live.values()) {
+        one.life = moved(one.life);
+        one.told = Math.min(one.told, at);
+        if (one.asked !== undefined) one.asked = moved(one.asked);
+        if (one.forced !== undefined) one.forced = moved(one.forced);
+      }
+      this.due = 0;
     }
+    this.looked = at;
+    this.tick();
+    this.ending();
+  }
+  /**
+   * Whether it stops now. This is where the time the owner gave runs out: whatever starts something
+   * asks here as its last step before it, so nothing starts between the end of the time, or waking
+   * after it, and the next look at the clock.
+   */
+  ending(): boolean {
+    if (!this.stopping && this.d.timeUp()) this.stop("time").catch(() => undefined);
+    return this.stopping;
   }
   /** Looks at everything once. A second call while one goes on waits for that one. */
   pass(): Promise<void> {
@@ -308,11 +480,13 @@ export class Runner {
     this.wake = false;
     try {
       this.silence();
+      await this.takeUp();
       await this.settleAll();
       await this.watch();
       await this.debts();
       await this.signs();
-      if (this.accepting && !this.stopping) await this.fill();
+      await Promise.all([...this.live.values()].map(({ run }) => this.noteStart(run)));
+      if (this.accepting && !this.ending()) await this.fill();
       this.tell("hub", undefined);
     } catch (error) {
       if (error instanceof Unreachable)
@@ -335,13 +509,23 @@ export class Runner {
       else if (now() - one.life >= settings.silentMinutes * minute) this.end(one, "silent");
     }
   }
-  private end(one: Live, why: NonNullable<RunState["stopped"]>) {
-    if (one.asked !== undefined) return;
+  /**
+   * Asks a program to stop, and gives the line about it. That comes before anything else: neither
+   * a full disk nor a window that takes no more lines may keep an agent going.
+   */
+  private ask(one: Live, why: NonNullable<RunState["stopped"]>): string[] {
+    if (one.asked !== undefined) return [];
     one.asked = this.d.now();
     one.run.stopped = why;
-    this.save();
-    this.d.say(`${one.run.key ?? "The coordinator"}: stopping, because ${stopWords[why]}.`);
-    one.program.stop(false);
+    void one.program.stop(false);
+    const because = stopWords[why === "owner" ? this.why : why];
+    return [`${one.run.key ?? "The coordinator"}: stopping, because ${because}.`];
+  }
+  private end(one: Live, why: NonNullable<RunState["stopped"]>) {
+    for (const line of this.ask(one, why)) {
+      this.d.say(line);
+      this.save();
+    }
   }
   /** Stops runs whose item was taken over, put on hold, closed or put away. */
   private async watch() {
@@ -388,14 +572,19 @@ export class Runner {
           : ended === "limited"
             ? notes.limit
             : r.stopped === "owner"
-              ? notes.owner
+              ? this.stopNote
               : ended === "stopped"
                 ? notes.held
                 : done || asked
                   ? notes.over
                   : notes.open;
       const { how } = await this.hub.release(who, r.projectId, item.id, note);
-      owes = how === "paused" && !done && !asked;
+      owes = this.notTaken(how) && !done && !asked;
+    } else if (item && look && r.stopped === "owner" && !look.taken && !done && !asked) {
+      // The computer slept so long that the claim has run out, and there is none to release. What
+      // the owner should know is the same, if the session had claimed the item at all.
+      if (r.name || nameIn(look, r.run))
+        await this.hub.comment(this.who({ role: r.role }), r.projectId, item.id, this.stopNote);
     }
     // From here on nothing asks Hub, so a run is never settled twice.
     this.state.runs = this.state.runs.filter((other) => other !== r);
@@ -536,6 +725,14 @@ export class Runner {
       this.state.reports = this.state.reports.filter((other) => other !== one);
     }
   }
+  private get stopNote() {
+    return this.why === "time" ? notes.time : notes.owner;
+  }
+  private notTaken(how: Written["how"]) {
+    if (how !== "paused" && how !== "refused") return false;
+    this.refusal = how;
+    return true;
+  }
   /** Releases and notes that Hub couldn't take before, such as while agents were paused. */
   private async debts() {
     await this.sendReports();
@@ -548,9 +745,10 @@ export class Runner {
           const name = (look?.mine && look.holderName) || nameIn(look, a.owes);
           if (name) a.name = name;
         }
-        const note = a.tell ? notes.open : notes.owner;
+        const note = a.tell ? notes.open : this.stopNote;
         const { how } = await this.hub.release(who, a.projectId, a.id, note);
-        if (how === "paused") continue;
+        // What Hub refuses for another reason is tried once more by the next pass or start.
+        if (this.notTaken(how) && (how === "paused" || this.stopping)) continue;
         delete a.owes;
         this.save();
       }
@@ -625,8 +823,11 @@ export class Runner {
     const rest = this.state.rests[service];
     if (rest && rest.until <= now()) delete this.state.rests[service];
     else if (rest) return false;
-    const here = [...this.live.values()].filter((one) => one.run.service === service).length;
-    return !!program && this.live.size < settings.atOnce && here < program.atOnce;
+    // With those of an earlier runner that were seen to run. Two of Codex would spoil its sign-in.
+    // One that nobody can say anything about keeps only its own item waiting.
+    const runs = this.state.runs.filter((r) => this.live.has(r.run) || this.left.has(r.run));
+    const here = runs.filter((r) => r.service === service).length;
+    return !!program && runs.length < settings.atOnce && here < program.atOnce;
   }
   private async fill() {
     const { settings, now } = this.d;
@@ -655,15 +856,15 @@ export class Runner {
         this.drop(a.role, a.id);
       }
     for (const c of candidates(viewOf(settings, this.state, lists, now())).can) {
-      if (this.stopping) return;
+      if (this.ending()) return;
       if (this.room(c.service) && (await this.begin(c))) return;
     }
-    if (coordinator && !this.stopping) await this.groom(usable(lists.next).length);
+    if (coordinator && !this.ending()) await this.groom(usable(lists.next).length);
   }
   private entry(c: Candidate) {
     return this.state.again.find((a) => a.role === c.role && a.id === c.id);
   }
-  /** Starts a run on an item, if it is still ready. True when agents turn out to be paused. */
+  /** Starts a run on an item, if it is still ready. True when nothing more is to start now. */
   private async begin(c: Candidate): Promise<boolean> {
     const { d } = this;
     const { settings } = d;
@@ -687,19 +888,22 @@ export class Runner {
       return verdict === "go";
     };
     if (!(await ready())) return false;
+    if (this.ending()) return true;
     let cwd: string;
     try {
       cwd = await this.folder(project, c, run);
       this.tell(`folder ${c.key}`, undefined);
     } catch (error) {
       if (!(error instanceof WorktreeError)) throw error;
+      // Git was only ended because the runner stops.
+      if (this.stopping) return true;
       // Not the item's fault, so it isn't counted. The owner reads why, once.
       this.tell(`folder ${c.key}`, `${c.key}: not started. ${error.message}`);
       if (before) before.after = d.now() + 5 * minute;
       return false;
     }
     // Making the folder may have taken a while.
-    if (!(await ready()) || this.stopping || !this.room(c.service)) return false;
+    if (!(await ready()) || !this.room(c.service)) return false;
     this.drop(c.role, c.id);
     const told = instruction(
       { role: c.role, key: c.key, projectId: c.projectId },
@@ -721,7 +925,12 @@ export class Runner {
       cwd,
       told,
     );
-    d.say(`${c.key}: started ${roleWords[c.role]} (${c.service}).`);
+    if (!one) {
+      // An interrupted run may still have its claim, which is released from there.
+      if (before) this.keep(before);
+      this.save();
+      return true;
+    }
     const reply = await this.alive(one);
     return !!reply?.paused;
   }
@@ -751,8 +960,11 @@ export class Runner {
     }
     return path;
   }
-  /** Starts a program. The state says so before and after, so a crash loses track of nothing. */
-  private async launch(run: RunState, cwd: string, told: string): Promise<Live> {
+  /**
+   * Starts a program, unless the runner is ending. The state says so before and after, so a crash
+   * loses track of nothing.
+   */
+  private async launch(run: RunState, cwd: string, told: string): Promise<Live | undefined> {
     const { settings, system, now, env } = this.d;
     const program = settings.services[run.service];
     if (!program) throw Error("No such service");
@@ -764,7 +976,12 @@ export class Runner {
     });
     this.state.runs.push(run);
     this.save();
-    const one: Live = { run, life: now(), told: now(), program: { stop() {}, over: never } };
+    // The last look at the clock. From here to the start of the program nothing waits.
+    if (this.ending()) {
+      this.state.runs = this.state.runs.filter((other) => other !== run);
+      return undefined;
+    }
+    const one: Live = { run, life: now(), told: now(), program: { async stop() {}, over: never } };
     one.program = system.start({
       command,
       args: [...first, ...args],
@@ -783,6 +1000,10 @@ export class Runner {
       },
     });
     this.live.set(run.run, one);
+    // At once, since the next line may say that it stops.
+    this.d.say(
+      `${run.key ? `${run.key}: started` : "Started"} ${roleWords[run.role]} (${run.service}).`,
+    );
     void one.program.over.then(({ code, failed }) => {
       run.over = {
         code,
@@ -796,12 +1017,24 @@ export class Runner {
     if (one.program.pid !== undefined) {
       run.pid = one.program.pid;
       this.save();
-      const began = await system.startedAt(run.pid);
-      if (began !== undefined) run.began = began;
+      await this.noteStart(run);
     }
     this.save();
     pruneLogs(settings.state, new Set(this.live.keys()));
     return one;
+  }
+
+  /**
+   * Notes when a program was started, to know it again after a crash. The system may not say so at
+   * once, so each pass asks again.
+   */
+  private async noteStart(run: RunState) {
+    if (run.pid === undefined || run.began !== undefined) return;
+    const began = await this.d.system.startedAt(run.pid);
+    // Once it has ended, the number may be another program's.
+    if (typeof began !== "number" || !this.live.has(run.run)) return;
+    run.began = began;
+    this.save();
   }
 
   /* ---- The coordinator ---- */
@@ -829,7 +1062,6 @@ export class Runner {
     if (!wantsCoordinator({ ...coordinator, ...found, now: now(), ready, last })) return;
     const run = randomUUID();
     const cwd = await trees.empty(run, coordinator.service === "codex");
-    if (this.stopping) return;
     const told = instruction({
       role: "coordinator",
       projectIds: settings.projects.map((p) => p.id),
@@ -841,7 +1073,11 @@ export class Runner {
       cwd,
       told,
     );
-    this.d.say(`Started a coordinator (${service}).`);
+    if (!one) {
+      trees.leave(run);
+      this.save();
+      return;
+    }
     await this.alive(one);
   }
   /** Remembers how the projects stood after a coordinator run, so the next waits for a change. */
@@ -884,23 +1120,44 @@ export class Runner {
     }
   }
   /**
-   * Starts nothing more, stops every run and releases its claim. What Hub can't take now stays
-   * in the state, and the next start finishes it. Until then the claim runs out by itself.
+   * Starts nothing more, stops every run and releases its claim. It is the same after Ctrl-C and
+   * when the time is up, and only the words differ. What can't be done now is said and stays in
+   * the state, and the next start finishes it. Until then a claim runs out by itself.
    */
-  stop(): Promise<void> {
-    this.stopped ??= this.halt();
-    return this.stopped;
+  stop(why?: Why): Promise<void> {
+    // Whatever stops it may find that out in the middle of stopping, such as a full disk.
+    if (!this.stopping) this.stopped = this.halt(why);
+    return this.stopped ?? Promise.resolve();
   }
-  private async halt() {
+  private async halt(why?: Why) {
+    const { say, now, wait } = this.d;
     this.stopping = true;
+    this.why = why ?? "owner";
+    const ends = this.live.size
+      ? "Stopping the runs and releasing their claims."
+      : `Stopping.${this.clearing ? " An agent of an earlier runner gets up to 20 seconds to end." : ""}`;
+    const lines = [...this.live.values()].flatMap((one) => this.ask(one, "owner"));
+    const cause = why === "time" ? "The time is up. " : why === "file" ? `${this.cause} ` : "";
+    if (why) say(cause + ends);
+    if (why === "file") this.said.set("file", this.cause);
+    for (const line of lines) say(line);
+    this.save();
+    // What goes on may be starting something: it asks `ending` before it does.
+    let goes = !!this.passing;
+    const passing = this.passing
+      ?.catch(() => undefined)
+      .then(() => {
+        goes = false;
+      });
+    for (let waited = 0; goes && waited < gitWait; waited += 100) await wait(100);
+    if (goes) this.d.trees.stop();
+    await passing;
     for (const one of this.live.values()) this.end(one, "owner");
-    // A pass that goes on may be starting something: it looks at `stopping` before it does.
-    await this.passing?.catch(() => undefined);
-    for (const one of this.live.values()) this.end(one, "owner");
-    while (this.live.size) {
-      this.tick();
-      await this.d.wait(100);
-    }
+    const waits = ({ forced }: Live) => forced === undefined || now() - forced < lastWait;
+    // The clock is looked at after each wait, since the computer may have slept in it.
+    for (this.look(); [...this.live.values()].some(waits); this.look()) await wait(100);
+    // Only now it is known what still runs of an earlier runner, also when that was being ended.
+    await this.takeUp();
     // An interrupted run that wasn't started again may still have its claim.
     for (const a of this.state.again) {
       if (!a.run) continue;
@@ -908,21 +1165,90 @@ export class Runner {
       a.owes = a.run;
       delete a.run;
     }
-    try {
-      await this.settleAll();
-      await this.debts();
-    } catch (error) {
-      if (!(error instanceof Unreachable || error instanceof NotAllowed)) throw error;
-      this.d.say("Hub can't be reached, so claims are released at the next start or run out.");
+    this.save();
+    this.sayLeft(await this.settleLast());
+  }
+  /** Settles what has ended. Gives why Hub doesn't take it, if it doesn't. */
+  private async settleLast(): Promise<string> {
+    // Hub may need a moment, such as right after the computer woke.
+    for (let i = 1; ; i++) {
+      this.refusal = undefined;
+      try {
+        await this.settleAll();
+        await this.debts();
+        break;
+      } catch (error) {
+        if (!(error instanceof Unreachable || error instanceof NotAllowed)) throw error;
+        if (error instanceof NotAllowed) return "Hub refuses what the runner asks";
+        if (i >= 3) return "Hub can't be reached";
+        await this.d.wait(second);
+      }
     }
     this.save();
+    return this.refusal === "paused" ? "agents are paused in Hub" : "Hub refused to release it";
   }
-  /** Ends every program at once. The next start takes the runs up again. */
-  kill() {
+  /** Names what a stop couldn't do. */
+  private sayLeft(why: string) {
+    const { runs, again } = this.state;
+    for (const r of runs) {
+      if (r.over) continue;
+      this.trouble = true;
+      this.sayStays(r);
+    }
+    const owed = [...runs.filter((r) => r.over), ...again.filter((a) => a.owes)];
+    const keys = [...new Set(owed.flatMap(({ key }) => key ?? []))];
+    if (!keys.length) return;
+    const claims =
+      keys.length === 1
+        ? "the claim, or it runs out by itself"
+        : "the claims, or they run out by themselves";
+    this.d.say(
+      `${keys.join(", ")} may still be claimed, because ${why}. The next start of the runner releases ${claims}.`,
+    );
+  }
+  /** Names an agent that may go on after the runner: its own, or one of an earlier runner. */
+  private sayStays(r: RunState) {
+    const pid = this.live.get(r.run)?.program.pid ?? this.left.get(r.run)?.pid;
+    const so = r.key && "its claim stays";
+    this.d.say(pid === undefined ? unseen(r, so) : unended(r, pid, so));
+  }
+  /** Gives programs less time to end, such as when the system gives the runner little. */
+  hurry(grace: number) {
+    this.grace = Math.min(this.grace, grace);
+  }
+  /**
+   * Ends every program at once. The next start takes the runs up again. It is done when the system
+   * has been told, or after a moment. What it couldn't look at by then is named.
+   */
+  async kill() {
+    const { system, wait } = this.d;
     this.stopping = true;
-    for (const one of this.live.values()) one.program.stop(true);
+    const ends = [...this.live.values()].map((one) => one.program.stop(true));
+    const unsure = new Set(this.state.runs.filter((r) => !r.over && !this.live.has(r.run)));
+    for (const r of unsure) {
+      const left = this.left.get(r.run);
+      // It was looked at a while ago, and its number may be another program's by now.
+      const look = left
+        ? this.isLeft(r.run).then((ours) => (ours === true ? left : ours))
+        : this.find(r);
+      ends.push(
+        look.then((found) => {
+          if (found === "unknown") return;
+          unsure.delete(r);
+          if (found) return system.stopTree(found.pid, true);
+        }),
+      );
+    }
+    await Promise.race([Promise.allSettled(ends), wait(killWait)]);
+    for (const r of unsure) this.sayStays(r);
   }
 }
+/** What the owner reads about a program that nothing ends, and how they can end it. */
+const unended = ({ key }: RunState, pid: number, so?: string) =>
+  `${key ?? "The coordinator"}: its agent couldn't be ended and may still be working${so ? `, so ${so}` : ""}. To end it yourself, type: ${endCommand(pid)}`;
+/** What the owner reads when nobody can say whether an agent has ended, and what they can do. */
+const unseen = ({ key, pid }: RunState, so?: string) =>
+  `${key ?? "The coordinator"}: it isn't certain that its last agent has ended${so ? `, so ${so}` : ""}. To make sure, restart the computer.${pid === undefined ? "" : ` Or, if process ${pid} is still that agent, type: ${endCommand(pid)}`}`;
 /** Stands in for the end of a program until there is one. */
 const never = new Promise<{ code: number | null }>(() => {});
 
@@ -935,7 +1261,10 @@ function endWords(r: RunState, ended: Ended, done: boolean, asked: boolean) {
         ? `${what} finished, and sent the work to review`
         : `${what} finished`;
   if (ended === "limited") return `${what} met the usage limit. The item goes on when it lifts`;
-  if (ended === "stopped") return `${what} was stopped`;
+  if (ended === "stopped")
+    return r.stopped === "owner" && (done || asked)
+      ? `${what} was stopped, after it had ${done ? "done its part" : "asked you something"}`
+      : `${what} was stopped`;
   if (ended === "silent") return `${what} gave no sign of life and was stopped`;
   if (r.over?.failed) return `${what} couldn't be started`;
   if (done || asked) return `${what} ended with an error, after it had done its part`;

@@ -25,11 +25,17 @@ export class TriageDesk extends LevelsDesk {
     this.p = { ...this.p, id: crypto.randomUUID() };
     this.other.p = { ...this.other.p, id: crypto.randomUUID() };
   }
-  override act(action: WorkInput, minutes: number, agent?: string, requestId?: string) {
+  override act(
+    action: WorkInput,
+    minutes: number,
+    agent?: string,
+    requestId?: string,
+    part?: string,
+  ) {
     const had = this.judged;
     this.judged = { ...had, full: agent === "Coordinator" };
     try {
-      return super.act(action, minutes, agent, requestId);
+      return super.act(action, minutes, agent, requestId, part);
     } finally {
       this.judged = had;
     }

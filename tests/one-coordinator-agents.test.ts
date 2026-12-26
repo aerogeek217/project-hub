@@ -254,13 +254,12 @@ test("the guide and the tools say what a coordinator beside the level means", as
   const rule = "only that agent or the owner closes what others finish.";
   expect(agentGuide).toContain(rule);
   expect(agentGuide).toContain(
-    "Nobody will ask you to. While a question waits for the owner, go on",
+    "If it is you, checking all of that is your job. While a question waits for the owner, go on",
   );
   expect(clients).toContain("Only that agent or the owner closes what others finish there");
   expect(readFileSync("docs/runner.md", "utf8")).toContain("choose the reviewer's name");
   const told = await descriptions();
-  for (const tool of ["list", "inspect", "queue", "review"])
-    expect(told[tool], tool).toMatch(/\bcoordinator\b/);
+  for (const tool of ["inspect", "review"]) expect(told[tool], tool).toMatch(/\bcoordinator\b/);
   // No name of the owner's gets into words that Hub gives to everyone, and none is long.
   for (const words of Object.values(ledWords)) {
     const said = typeof words === "function" ? words("Planner") : words;

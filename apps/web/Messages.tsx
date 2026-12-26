@@ -21,7 +21,8 @@ import {
 } from "../../packages/core/topics";
 import { useAnswerDesk } from "./Answers";
 import { demo, discuss } from "./catalog";
-import { refusalWords, typedText } from "./DiscussionForm";
+import { isUnsure, refusalWords, typedText } from "./DiscussionForm";
+import { Divider } from "./Divider";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
 import { replyIn, useTypedAt } from "./ownReply";
 import { useHere } from "./Requirements";
@@ -616,10 +617,10 @@ export function Messages(props: MessagesProps) {
                 }}
                 // They have gone on to something else, so it doesn't take them away from that.
                 started={(made) => tell({ ...made, what: "started" })}
-                missed={({ reason, why }, subject, project) =>
+                missed={(refused, subject, project) =>
                   tell({
-                    ...{ id: newTopic, subject, project, what: "start", why },
-                    unsure: reason === "storage",
+                    ...{ id: newTopic, subject, project, what: "start", why: refused.why },
+                    unsure: isUnsure(refused),
                   })
                 }
                 cancel={() => {
@@ -731,6 +732,7 @@ export function Messages(props: MessagesProps) {
       onPointerLeave={within.onPointerLeave}
     >
       {list || <h1 className="sr-only">Messages</h1>}
+      {list && !narrow && <Divider side="list" label="Width of the list" />}
       {showsPane && (
         <div className="ip-right" tabIndex={-1}>
           {pane()}

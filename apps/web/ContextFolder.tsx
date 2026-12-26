@@ -46,7 +46,11 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
   const excluded = new Set(state.excluded);
   const changed = folder.trim() !== state.folder;
   return (
-    <section className="reading context-settings" aria-label="Context folder">
+    <section
+      className="reading context-settings"
+      aria-label="Context folder"
+      data-unsaved={changed || undefined}
+    >
       <h3>
         Context folder{" "}
         <Help label="About the context folder">

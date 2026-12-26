@@ -2,10 +2,12 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Preferences } from "../../packages/contracts/preferences";
 import { epicsOf, whenName, whenOf } from "../../packages/core/picture";
+import { SureDialog } from "./SureDialog";
+import { holdsUnsaved, showDialog } from "./showDialog";
 
 /*
  * What Hub has to know before it changes issues from the page of their epic (B152): which other epic,
- * or why something is on hold. Escape and Cancel change nothing.
+ * or why something is on hold. Closing it changes nothing.
  */
 
 function Ask({
@@ -20,9 +22,10 @@ function Ask({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const over = useRef(false);
+  const [sure, ask] = useState(false);
   const id = useId();
   useEffect(() => {
-    if (!ref.current?.open) ref.current?.showModal();
+    if (!ref.current?.open) showDialog(ref.current);
   }, []);
   function close() {
     if (over.current) return;
@@ -30,21 +33,43 @@ function Ask({
     ref.current?.close();
     leave();
   }
+  /** By Escape or a click outside, which ask before a reason is lost. */
+  function away() {
+    if (holdsUnsaved(ref.current)) ask(true);
+    else close();
+  }
   return (
     <dialog
       ref={ref}
       className="close-epic epic-ask"
       aria-labelledby={id}
-      onClose={close}
+      onClose={(e) => e.target === e.currentTarget && close()}
+      onCancel={(e) => {
+        // A click outside. Escape is heard below, before the browser says it here.
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        away();
+      }}
       onKeyDown={(e) => {
         // Said at once, so that the next Escape doesn't go to the page as if this was still open.
-        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing || sure) return;
         e.preventDefault();
-        close();
+        away();
       }}
     >
       <h2 id={id}>{title}</h2>
       {children(close)}
+      {sure && (
+        <SureDialog
+          text="Close this without saving what you typed?"
+          yes="Close without saving"
+          no="Keep writing"
+          answer={(yes) => {
+            ask(false);
+            if (yes) close();
+          }}
+        />
+      )}
     </dialog>
   );
 }
@@ -122,6 +147,7 @@ export function AskHold({
     <Ask title={`Why put ${what} on hold?`} leave={leave}>
       {(close) => (
         <form
+          data-unsaved={!!said || undefined}
           onSubmit={(e) => {
             e.preventDefault();
             if (!said) return;

@@ -631,51 +631,6 @@ test("dependency controls and inert attachments in a narrow window", async ({ pa
   await expect(projects(page)).toBeVisible();
 });
 
-test("offline context is opt-in and rejecting a cited draft preserves the brief", async ({
-  page,
-  context,
-}) => {
-  await page.goto("/");
-  await openProject(page, "Pocket Synth");
-  await context.setOffline(true);
-  const dialog = view(page);
-  const click = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
-  await projectLink(page, "Docs");
-  await click("New document");
-  await dialog.getByLabel("Title").fill("Private decision");
-  await dialog.getByLabel("Text").fill("Do not share this");
-  await click("Save");
-  await projectLink(page, "Details");
-  await openPart(page, "Draft what it's for or what's next");
-  const help = dialog.getByRole("button", { name: "How drafting works" });
-  await help.focus();
-  await expect(dialog.getByRole("tooltip")).toContainText("Hub only uses the notes you tick");
-  await help.press("Escape");
-  await expect(dialog.getByRole("tooltip")).toHaveCount(0);
-  const brief = "Tune the oscillator and test the new filter circuit.";
-  await dialog.getByLabel("Include What it's for").check();
-  await dialog.getByRole("combobox", { name: "How", exact: true }).selectOption("anthropic-sim");
-  await expect(dialog.locator(".context-preview")).not.toContainText("Do not share this");
-  await expect(dialog.locator(".context-preview")).toContainText(brief);
-  await click("Write a draft");
-  await expect(dialog.getByRole("textbox", { name: "Draft", exact: true })).toHaveValue(
-    /\[Brief v2\]/,
-  );
-  await click("Discard draft");
-  await expect(dialog.getByText(brief, { exact: true }).first()).toBeVisible();
-  await dialog.getByLabel("What to draft").selectOption("nextAction");
-  await expect(dialog.getByRole("combobox", { name: "How", exact: true })).toHaveValue("fake");
-  await click("Write a draft");
-  await click("Use draft");
-  await expect(dialog).toContainText("Follow up on Tune the oscillator");
-  await context.setOffline(false);
-  await page.reload();
-  await openProject(page, "Pocket Synth");
-  await expect(dialog).toContainText("Follow up on Tune the oscillator");
-  // Rejecting wrote nothing: the document and the saved next action are the only changes.
-  await projectLink(page, "History");
-  await expect(dialog.getByText("Change history (3)")).toBeVisible();
-});
 test("independent conversation, editable promotion and linked project survive reload", async ({
   page,
 }) => {
@@ -1202,6 +1157,12 @@ test("desktop settings manage watch scope and provider permissions with a synthe
   await page.getByLabel("Look through it by itself").uncheck();
   await page.getByLabel("Every how many minutes").fill("10");
   await page.getByLabel("Folders to skip wherever they are").fill("Generated");
+  // None of it is lost by a stray click or Escape (B168).
+  await page.mouse.click(6, 500);
+  await click("Keep editing");
+  await page.keyboard.press("Escape");
+  await click("Keep editing");
+  await expect(page.getByLabel("Every how many minutes")).toHaveValue("10");
   await click("Save");
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await click("AI providers");
@@ -1256,6 +1217,8 @@ test("single cover review keeps tree edits and renamed classification colors", a
   await click("Add this project");
   await expect(d).toContainText("Orbit Planner is in Hub now.");
   await click("Close");
+  // Desk Lamp is still ticked, which closing would lose (B168).
+  await click("Close without adding");
   await page.getByRole("combobox", { name: "Status" }).selectOption({ label: "Completed" });
   await click("Filter");
   await page
@@ -1595,7 +1558,6 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
         preferences: async () => prefs,
         checkLocations: async () => ({ [source.id]: "available" }),
         access: async () => null,
-        usage: async () => 0,
         discover: async () => ({ kind: "watches", roots: [] }),
         save: async (cmd: { fields: { status: string } }) => {
           project = { ...project, status: cmd.fields.status, revision: 2 };
@@ -1611,6 +1573,7 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
             });
           if (cmd.action === "move") {
             const target = places.find((p) => p.location.id === cmd.id);
+            await new Promise((done) => setTimeout(done, 1500));
             if (
               !target ||
               cmd.expectedRevision !== 2 ||
@@ -1634,6 +1597,8 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await click("Project locations");
   await click("Add location");
   await page.getByLabel("Location name").fill("Archive");
+  await page.mouse.click(6, 500);
+  await click("Keep editing");
   await page.getByRole("checkbox", { name: "Completed", exact: true }).check();
   await click("Choose folder");
   await expect(page.getByText("F:\\Completed", { exact: true })).toBeVisible();
@@ -1658,6 +1623,9 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await expect(d).toContainText("E:\\Projects\\Desk Lamp");
   await d.screenshot({ path: "test-results/move.png" });
   await click("Review move");
+  // The browser would let a third Escape close it, however often it's told to stay (B168).
+  for (let n = 0; n < 4; n++) await page.keyboard.press("Escape");
+  await page.mouse.click(6, 500);
   await expect(d).toContainText("Project folder moved");
   await click("Done");
   await expect(page.locator(".location-row")).toContainText("E:\\Projects\\Desk Lamp");
@@ -1934,8 +1902,10 @@ test("owner accepts or drops what agents report and reorders the backlog without
   const ticket = issueRow(page, "Wavefolder");
   await expect(ticket).toContainText("Won't do");
   await ticket.click();
-  await expect(issue(page).locator(".suggestion-row")).toContainText("You decided not to do this.");
-  await press("Put back");
+  // For as long as nobody has acted on it, it's Undo that brings it back (B166).
+  const last = issue(page).locator(".last-answer");
+  await expect(last).toContainText("You decided not to do this at ");
+  await last.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(ticket).toContainText("Not sorted yet");
   await issue(page).getByRole("button", { name: "Add to backlog", exact: true }).click();
   await expect(ticket).not.toContainText("Not sorted yet");
@@ -2599,7 +2569,6 @@ test("the folders of all projects that show are checked, each once a minute, and
           planning: async () => [],
           preferences: async () => prefs,
           access: async () => null,
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           checkLocations: async (id: string) => {
             calls.push(id);
@@ -2690,7 +2659,6 @@ test("one change to several projects saves each with a revision check, and moves
           checkLocations: async (id: string) =>
             Object.fromEntries((store.get(id)?.locations ?? []).map((l) => [l.id, "available"])),
           access: async () => null,
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           destinations: async () => ({
             kind: "places",
@@ -2935,7 +2903,6 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
           preferences: async () => prefs,
           checkLocations: async () => ({}),
           access: async () => null,
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           inbox: async (req: { type: string; id?: string; comment?: string }) => {
             calls.push(req);
@@ -3020,6 +2987,9 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await page.screenshot({ path: "test-results/inbox.png" });
   const inbox = view(page);
   const said = (text: string) => inbox.getByRole("status").filter({ hasText: text });
+  /** What the owner decided is in the bar, with Undo (B166). */
+  const told = (text: string) =>
+    page.getByRole("complementary", { name: "Your answers" }).filter({ hasText: text });
 
   // a goes to the answer. Hub confirms it in a window of its own, and cancelling there keeps the
   // request waiting.
@@ -3062,7 +3032,7 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await page.keyboard.press("d");
   await page.keyboard.type("Add a test");
   await bar(page).getByRole("button", { name: "Send back" }).click();
-  await expect(said("You sent back SY-1.")).toBeVisible();
+  await expect(told("You sent SY-1 back.")).toBeVisible();
 
   // j and k go through the list, and what is open goes with them.
   await openRow(page, "Desk");
@@ -3077,7 +3047,7 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await expect(title(page)).toHaveText("Look at Desk again");
   await expect(pane(page)).toContainText("Order bulbs");
   await page.keyboard.press("e");
-  await expect(said("Hub asks you about “Desk” again in 7 days.")).toBeVisible();
+  await expect(told("You put “Desk” off. Hub asks you about it again in 7 days.")).toBeVisible();
   await expect(row(page, "Order bulbs")).toHaveCount(0);
   expect(
     (await calls())
@@ -3272,7 +3242,7 @@ test("notes dropped in the context folder wait on the Inbox as unverified handof
   await expect(
     page
       .getByRole("status")
-      .filter({ hasText: "The note is an issue now. Its file is in the folder “done”." }),
+      .filter({ hasText: "You added the note as an issue. Its file is in the folder “done”." }),
   ).toBeVisible();
   await expect(row(page, "ideas.md")).toHaveCount(0);
   // The next one is open already.
@@ -3450,7 +3420,6 @@ async function stubDesktop(
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           inbox: async () => ({ state: { pending } }),
           access: async (req: { type: string; paused?: boolean }) => {

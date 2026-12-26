@@ -1048,7 +1048,7 @@ test("the owner makes an idea of planned work at every level, and only they plan
       b.act({ type: "accept", id });
       expect(item(), what).toMatchObject({ suggestion: "accepted", lane: "Next" });
       expect(outOfPlan(b.state.p, item())).toBe(false);
-      expect(decidedWords(b.state.p, id)?.words).toBe("You added this to the plan.");
+      expect(decidedWords(b.state.p, id)?.words).toBe("You added this to the backlog.");
       expect(ownersIn(b.state.p, item(), items(b)), what).toBe("accepted");
       // Taken back, that is the idea as well, and never something for triage (B132).
       expect(refusal(() => b.act(call, asCoordinator)).reason, what).toBe("forbidden");
@@ -1076,7 +1076,13 @@ test("grooming never plans an idea or offers one as next (B115)", () => {
       b.act({ type: "groom", id, note: "It comes next", ...more } as WorkInput, asCoordinator);
     groom(idea, { change: { field: "priority", from: null, to: "High" } });
     expect(b.item(idea)).toMatchObject({ suggestion: "parked", priority: "High" });
-    expect(refusal(() => groom(idea, { place: "top" })).reason).toBe("invalid");
+    // It says what has to happen first, for an idea that is kept and for what is in triage (B91).
+    expect(refusal(() => groom(idea, { place: "top" }))).toEqual({
+      reason: "invalid",
+      why: groomWords.idea,
+    });
+    const report = b.act(issue("Click", {}, { origin: "report", suggest: true }), asBuilder);
+    expect(refusal(() => groom(report, { place: { after: work } })).why).toBe(groomWords.triage);
     expect(
       refusal(() => groom(work, { change: { field: "parent", from: null, to: idea } })).reason,
     ).toBe("forbidden");
@@ -1372,6 +1378,14 @@ test("every plan for a part ends, however many there are, and a new one can be s
     reason: "invalid",
     why: "PS-1 above this is parked, so nobody works on it.",
   });
+  b.act({ type: "accept", id });
+  // The same once the owner has said that the whole of it won't be done.
+  b.act({ type: "dismiss", id });
+  for (const [one, why] of [
+    [part, "The owner put PS-1 above this away, so leave it."],
+    [id, "The owner put this away, so leave it."],
+  ] as const)
+    expect(refusal(() => sent(b, one))).toEqual({ reason: "invalid", why });
   b.act({ type: "accept", id });
   const again = sent(b, part);
   b.act({ ...yes, request: again } as WorkInput);

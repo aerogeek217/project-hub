@@ -140,7 +140,7 @@ test("a connector older than the app is told so, and a claim with no session say
   }
 });
 
-test("the tools level rises with the tools, and the release matches the package (B71, B60, B61, B62, B63, B64, B65, B137)", () => {
+test("the tools level rises with the tools, and the release matches the package (B71, B60, B61, B62, B63, B64, B65, B137, B161)", () => {
   const shape = createHash("sha256")
     .update(
       JSON.stringify(Object.entries(tools).map(([name, schema]) => [name, z.toJSONSchema(schema)])),
@@ -148,11 +148,11 @@ test("the tools level rises with the tools, and the release matches the package 
     .digest("hex")
     .slice(0, 16);
   // When this fails the tools changed: raise `toolsLevel` and record the new pair here.
-  expect({ level: toolsLevel, shape }).toEqual({ level: 29, shape: "143ea259f4109b29" });
+  expect({ level: toolsLevel, shape }).toEqual({ level: 37, shape: "adbc34001747065e" });
   expect(release).toBe(JSON.parse(readFileSync("package.json", "utf8")).version);
 });
 
 test("the standard says how to catch up after a stale conflict (B71)", () => {
-  expect(issueStandard).toContain("project with since");
+  expect(issueStandard).toContain("read `project` with `since`, your last revision");
   expect(issueStandard).toContain("outdated");
 });

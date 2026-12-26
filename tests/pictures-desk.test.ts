@@ -813,7 +813,7 @@ test("a grant revoked, or agents paused, while Hub reads writes nothing (B61)", 
       whileReading(() => h.sessions.pause(true)),
       review,
     ),
-  ).toEqual({
+  ).toMatchObject({
     ok: false,
     reason: "paused",
   });

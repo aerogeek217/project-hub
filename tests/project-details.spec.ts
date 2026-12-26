@@ -410,53 +410,6 @@ test("details an AI model suggests stand beside the form until the owner uses th
   expect(d.p.tags).toHaveLength(2);
 });
 
-test("a draft stays until the owner uses or discards it (B134)", async ({ page }) => {
-  const d = await desk();
-  const id = d.issue("Tune the filter");
-  d.claim(id, -8);
-  d.p = { ...d.p, brief: "It runs on one cell.", nextAction: "Order the knobs" };
-  await open(page, d);
-  await page.evaluate(() => {
-    const { portfolio } = window as unknown as { portfolio: Record<string, unknown> };
-    portfolio.draft = async () => ({ ok: true, text: "A synth for a coat pocket", actual: 3 });
-  });
-  await openProject(page);
-  const part = await openPart(page, "Draft what it's for or what's next");
-  const draft = part.getByRole("textbox", { name: "Draft" });
-  await part.getByRole("checkbox", { name: "Include Next action" }).check();
-  await button(part, "Write a draft").click();
-  await expect(draft).toHaveValue("A synth for a coat pocket");
-  // Something else on the page is saved, and an agent writes.
-  const wanted = await openPart(page, "Requirements");
-  await button(wanted, "Add requirement").click();
-  await wanted.getByRole("textbox", { name: "Title" }).fill("Stay in tune");
-  await button(view(page).locator(".map-detail"), "Save").click();
-  await expect(wanted.locator(".map-rows")).toContainText("Stay in tune");
-  await expect(draft).toHaveValue("A synth for a coat pocket");
-  await projectLink(page, "History");
-  await button(view(page), "Back").click();
-  await expect(draft).toHaveValue("A synth for a coat pocket");
-  reports(d, id, "Measured it");
-  await button(part, "Use draft").click();
-  await expect(draft).toHaveCount(0);
-  await expect(view(page).getByRole("region", { name: "About this project" })).toContainText(
-    "A synth for a coat pocket",
-  );
-  expect(d.p.nextAction).toBe("Order the knobs");
-  // The next one goes when it is discarded, and changes nothing.
-  await part.getByRole("checkbox", { name: "Include Next action" }).check();
-  await button(part, "Write a draft").click();
-  await expect(draft).toHaveValue("A synth for a coat pocket");
-  const { revision } = d.p;
-  await button(part, "Discard draft").click();
-  await expect(draft).toHaveCount(0);
-  await projectLink(page, "History");
-  await button(view(page), "Back").click();
-  await expect(part.locator("summary").first()).toBeVisible();
-  await expect(draft).toHaveCount(0);
-  expect(d.p.revision).toBe(revision);
-});
-
 test("a repository typed in Details is still there after another page of it (B134)", async ({
   page,
 }) => {

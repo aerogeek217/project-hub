@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { Project, WorkResult } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
 import type { WorkInput } from "../packages/contracts/work";
-import { fromIdea, toIdea, toIdeaWrong } from "../packages/core/becomes";
+import { type Made, toIdea, toIdeaWrong } from "../packages/core/becomes";
 import type { Choice } from "../packages/core/choice";
 import {
   type IdeasIn,
@@ -21,6 +21,7 @@ import { needsYou } from "../packages/core/now";
 import type { IdeaCard } from "../packages/core/picture";
 import { Sends } from "../packages/core/sends";
 import { triageRows } from "../packages/core/triagePage";
+import { takeBack } from "../packages/core/undoDesk";
 import { IdeaDesk } from "./fixtures/idea-desk";
 import { goesBy } from "./fixtures/levels";
 
@@ -225,22 +226,28 @@ const writer = (d: IdeaDesk) =>
     show: () => {},
     words: ({ reason, why }) => why ?? `refused: ${reason}`,
   });
+/** Undo, on the newest state of the project. */
+function back(d: IdeaDesk, made: Made) {
+  if (!made.ok || made.event === undefined) throw Error(`Nothing to take back: ${made.text}`);
+  return takeBack(writer(d), d.p, made.event, { status: ({ stage }) => stage });
+}
 test("an issue nobody has started goes back to the ideas, and Undo plans it where it was (B153)", async () => {
   const d = new IdeaDesk(now);
   const epic = d.issue("Sound", { kind: "Epic", lane: "Now" });
   const id = d.issue("Tune the filter", { parent: epic, priority: "High" });
+  const had = d.item(id);
   const made = await toIdea(writer(d), d.p, id);
-  expect(made).toMatchObject({ ok: true, text: "SY-2 is an idea now." });
+  expect(made).toMatchObject({ ok: true, text: "You made SY-2 an idea." });
   expect(titles(look(d).ideas)).toEqual(["Tune the filter"]);
-  if (!made.ok || !made.was) throw Error("Nothing to take back");
-  const back = await fromIdea(writer(d), d.p, made.was);
-  expect(back).toMatchObject({ ok: true, text: "SY-2 is in the backlog again." });
-  expect(d.item(id)).toMatchObject({ parent: epic, priority: "High", suggestion: "accepted" });
+  expect(await back(d, made)).toMatchObject({
+    ok: true,
+    text: "Undone. SY-2 is back in To do.",
+  });
+  expect(d.item(id)).toEqual({ ...had, revision: d.item(id).revision });
   // Whatever was decided since stays.
   const again = await toIdea(writer(d), d.p, id);
   d.decide(id, { outcome: "drop" }, 1, "");
-  if (!again.ok || !again.was) throw Error("Nothing to take back");
-  expect((await fromIdea(writer(d), d.p, again.was)).ok).toBe(false);
+  expect((await back(d, again)).ok).toBe(false);
   expect(d.item(id).suggestion).toBe("dismissed");
 });
 
@@ -251,12 +258,11 @@ test("what was an idea is the one it was, and what somebody has begun stays work
   d.decide(id, { outcome: "accept", kind: "Issue", under: epic }, -50, "");
   const seen = d.p;
   const made = await toIdea(writer(d), d.p, id);
-  expect(made.ok && made.was).toMatchObject({ epic });
   expect(d.item(id)).toMatchObject({ suggestion: "parked", parent: null });
-  if (!made.ok || !made.was) throw Error("Nothing to take back");
-  expect((await fromIdea(writer(d), d.p, made.was)).ok).toBe(true);
+  expect((await back(d, made)).text).toBe("Undone. SY-2 is back in To do.");
   expect(d.item(id).parent).toBe(epic);
   // It goes only for the version the owner had before them.
+  d.change(id, { description: "In the dark" }, 2);
   expect((await toIdea(writer(d), d.p, id, seen)).ok).toBe(false);
   expect(toIdeaWrong(d.p, id, now)).toBeUndefined();
   d.claim(id, -5);

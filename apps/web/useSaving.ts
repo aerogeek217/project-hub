@@ -3,12 +3,13 @@ import type { Project } from "../../packages/contracts";
 import type { Made } from "../../packages/core/becomes";
 import type { Unseen } from "../../packages/core/settle";
 import { nameOf } from "../../packages/core/triagePage";
-import type { Told } from "./Answers";
+import type { GoBack, Told, WentBack } from "./Answers";
 
 export type SavingDesk = {
   project: (id: string) => Project | undefined;
   say: (told: Told) => void;
   waitFor: (save: Promise<boolean>) => void;
+  goBack: GoBack;
 };
 /**
  * The line in the bar about one issue, which opens it from there, or what has to be settled before
@@ -32,7 +33,7 @@ export const onward = (
   ...(held === "unreadable" ? { anyway: { label, go: () => void go(true) } } : {}),
 });
 /** What the owner moves on a page, there at once while Hub saves it, and Undo in the bar (B132, B133). */
-export function useSaving<What>({ project, say, waitFor }: SavingDesk) {
+export function useSaving<What>({ project, waitFor, goBack }: Omit<SavingDesk, "say">) {
   /** What is on its way, by a key of its own, so that the page shows it at once. */
   const [doing, setDoing] = useState<ReadonlyMap<string, What>>(new Map());
   const under = useRef(new Set<string>());
@@ -57,15 +58,12 @@ export function useSaving<What>({ project, say, waitFor }: SavingDesk) {
     from: T,
     back: (now: Project, from: T) => Promise<Made & { rest?: T }>,
   ) {
-    return async () => {
-      const now = project(p.id) ?? p;
-      say({ ...lineOf(now, id), text: `Taking back ${nameOf(now, id)}…`, busy: true });
-      const going = back(now, from);
-      waitFor(going.then(({ ok }) => ok));
-      const { project: then, text, rest } = await going;
-      const again = rest === undefined ? undefined : undoing(then, id, rest, back);
-      say({ ...lineOf(then, id), text, ...(again ? { undo: () => void again() } : {}) });
+    const run = (was: Project, what: T) => async (): Promise<WentBack> => {
+      const made = await back(project(p.id) ?? was, what);
+      const { ok, project: then, text, rest = !ok && made.unsure ? what : undefined } = made;
+      return { ok, text, ...(rest === undefined ? {} : { again: run(then, rest) }) };
     };
+    return () => goBack(lineOf(project(p.id) ?? p, id), run(p, from));
   }
   return { doing, run, undoing };
 }

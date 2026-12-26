@@ -38,6 +38,7 @@ import {
 import { levelNames } from "../../packages/core/levels";
 import { firstClick } from "./press";
 import { useSend } from "./Requirements";
+import { showDialog } from "./showDialog";
 import { Checked, Connected, Leads } from "./Waiting";
 
 /**
@@ -217,7 +218,7 @@ function LevelsDialog({
   /** What is chosen for the project, which is always there to take the focus. */
   const start = () => dialog.current?.querySelector<HTMLElement>("input:checked")?.focus();
   useEffect(() => {
-    dialog.current?.showModal();
+    showDialog(dialog.current);
     start();
   }, []);
   useEffect(() => {

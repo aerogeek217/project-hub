@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import type { KeptHere } from "../../packages/core/oldIdeas";
 
@@ -22,22 +22,29 @@ function read(): KeptHere {
  */
 export function useKeptIdeas(entries: readonly PlanningEntry[] | undefined) {
   const [kept, setKept] = useState(read);
+  const latest = useRef(kept);
+  const save = useCallback((next: KeptHere) => {
+    latest.current = next;
+    setKept(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Storage blocked: it holds until Hub closes.
+    }
+  }, []);
+  /** Gives what takes it back: it was kept last when it was before. */
   const keep = useCallback(
     (id: string) => {
       const known = new Set(entries?.map(({ requestId }) => requestId));
-      const next = Object.fromEntries(
-        Object.entries({ ...kept, [id]: new Date().toISOString() }).filter(
-          ([one]) => one === id || known.has(one),
-        ),
-      );
-      setKept(next);
-      try {
-        localStorage.setItem(key, JSON.stringify(next));
-      } catch {
-        // Storage blocked: it holds until Hub closes.
-      }
+      const had = latest.current[id];
+      const now = { ...latest.current, [id]: new Date().toISOString() };
+      save(Object.fromEntries(Object.entries(now).filter(([one]) => one === id || known.has(one))));
+      return () => {
+        const { [id]: _taken, ...rest } = latest.current;
+        save(had === undefined ? rest : { ...rest, [id]: had });
+      };
     },
-    [entries, kept],
+    [entries, save],
   );
   return { kept, keep };
 }

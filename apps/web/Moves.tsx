@@ -4,6 +4,7 @@ import { type MoveResult, moveResult, type Project } from "../../packages/contra
 import type { Listing, MoveCommand, MoveError, PlaceInfo } from "../../packages/contracts/moves";
 import { display } from "../../packages/contracts/preferences";
 import { Config } from "./Settings";
+import { showDialog } from "./showDialog";
 import "./moves.css";
 
 const messages: Record<MoveError, string> = {
@@ -46,6 +47,7 @@ function PlaceForm({
   return (
     <form
       className="place-form"
+      data-fields
       onSubmit={(e) => {
         e.preventDefault();
         const fields = new FormData(e.currentTarget);
@@ -257,12 +259,20 @@ export function MoveDialog({
         set({ ...result, places });
         from(first?.id ?? "");
       } else if (result.kind === "error") say(messages[result.reason]);
-      ref.current?.showModal();
+      showDialog(ref.current);
     });
     return () => {
       active = false;
     };
   }, []);
+  useEffect(() => {
+    if (!busy) return;
+    // Before the browser hears it: pressed again and again, it would close this while the folder
+    // moves. The button that was pressed is switched off, so the focus isn't in here any more.
+    const stay = (e: KeyboardEvent) => e.key === "Escape" && e.preventDefault();
+    document.addEventListener("keydown", stay, true);
+    return () => document.removeEventListener("keydown", stay, true);
+  }, [busy]);
   const source = project.locations.find((l) => l.id === sourceId);
   const options = data?.places.filter((p) => source && !alreadyThere(source.path, p)) ?? [];
   const target = targetId

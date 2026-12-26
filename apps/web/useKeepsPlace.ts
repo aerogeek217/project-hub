@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 /** What the keyboard goes to. A heading that only has the focus isn't what the owner is on. */
 const control = "a, button, input, select, textarea, summary, [tabindex='0'], [contenteditable]";
@@ -24,10 +24,12 @@ function firstBelow(from: Element, y: number) {
  * or grows (B141, W21): what they type in or went to with the keys, what is under the pointer, or
  * else the first thing they read. The box scrolls by as much, before anything is drawn. Where it
  * can't, room stands in, `--room-above` and `--room-below`, until they are somewhere else. With
- * another `turn` it shows something else, and starts anew.
+ * another `turn` it shows something else, and starts anew. What it gives is for an answer of the
+ * owner's own there: what they pressed goes, so no room has to stand in for what went above it.
  */
 export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown) {
   const reset = useRef<() => void>(undefined);
+  const free = useRef<() => void>(undefined);
   useLayoutEffect(() => {
     if (turn !== undefined) reset.current?.();
   }, [turn]);
@@ -39,6 +41,8 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
     let chain: [Element, number][] = [];
     let scroll = at.scrollTop;
     let byKeys = false;
+    /** They answered here, and haven't gone on in it since. */
+    let answered = false;
     let pointer: { x: number; y: number } | undefined;
     const room = { above: 0, below: 0 };
     const down = (one: Element) =>
@@ -95,7 +99,7 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
         // On a low window the page scrolls, and not the box.
         const scrolls = () => getComputedStyle(at).overflowY !== "visible";
         if (Math.abs(to - top) >= 1 && scrolls()) {
-          if (to < 0) set(room.above - to, room.below);
+          if (to < 0 && !answered) set(room.above - to, room.below);
           else if (to > end()) {
             // What is there may not even fill the box, so how much is missing shows with too much.
             const much = room.below + to + at.clientHeight;
@@ -116,6 +120,13 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
       if (cut) at.scrollTop -= cut;
       mark();
     }
+    free.current = () => {
+      answered = true;
+      const cut = Math.min(room.above, at.scrollTop);
+      set(0, room.below);
+      if (cut) at.scrollTop -= cut;
+      mark();
+    };
     reset.current = () => {
       chain = [];
       scroll = 0;
@@ -126,6 +137,7 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
       if (e.type === "pointermove" && pointer?.x === e.clientX && pointer.y === e.clientY) return;
       pointer = { x: e.clientX, y: e.clientY };
       byKeys = false;
+      answered = false;
       mark();
     };
     const left = () => {
@@ -135,6 +147,7 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
     };
     const typed = () => {
       byKeys = true;
+      answered = false;
       mark();
     };
     const written = new MutationObserver(settle);
@@ -166,6 +179,8 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
       at.removeEventListener("scroll", mark);
       at.removeEventListener("scrollend", relaxed);
       reset.current = undefined;
+      free.current = undefined;
     };
   }, [there]);
+  return useCallback(() => free.current?.(), []);
 }

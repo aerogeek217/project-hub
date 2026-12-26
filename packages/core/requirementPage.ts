@@ -27,6 +27,7 @@ import { facts, isTop } from "./rollup";
 import type { Write } from "./sends";
 import { perProject, takenIn } from "./tiers";
 import { awayWords } from "./triagePage";
+import { awayWhy, putAway } from "./undo";
 import { workspace } from "./work";
 
 /**
@@ -220,7 +221,10 @@ const foldPlace = ({ view }: RequirementChip) =>
  */
 export const mapsRequirements = perProject((p) =>
   p.history.some(
-    ({ work }) => work?.type === "requirement" && work.requirement.state === "accepted",
+    ({ work }) =>
+      work?.type === "requirement" &&
+      work.requirement.state === "accepted" &&
+      !putAway(p).has(work.requirement.id),
   ),
 );
 
@@ -234,6 +238,7 @@ export function requirementRows(p: Project, areas: Area[]): RequirementRow[] {
     return known.has(id) ? id : otherArea;
   };
   for (const view of requirements(p).values()) {
+    if (putAway(p).has(view.record.id)) continue;
     // A capability moved under another is part of that one now.
     const epic = view.record.capability ? items.get(view.record.capability) : undefined;
     const id = epic ? placeOf(epic) : otherArea;
@@ -380,6 +385,7 @@ export function checkWords(
   const named = (ids: string[]) => listed(ids.map((id) => keys.get(id) ?? "work"));
   const { check } = standing(p, view);
   const { record, checked, failed, reopened } = view;
+  if (putAway(p).has(record.id)) return [awayWhy];
   if (record.state === "proposed" || record.state === "dropped") return [];
   const left = view.work.filter((id) => items.get(id)?.stage !== "Done");
   const done = finished(p, view);
@@ -573,21 +579,18 @@ export function acceptedWords(
   p: Project,
   id: string,
   did: "accepted" | "changed" = "accepted",
-): { text: string; wait: boolean } {
+): string {
   const view = requirements(p).get(id);
-  if (!view) return { text: "", wait: false };
+  if (!view) return "";
   const key = requirementKey(p, view);
-  const said = did === "changed" ? `The change to ${key} is approved.` : `${key} is approved.`;
+  const said = did === "changed" ? `You approved the change to ${key}.` : `You approved ${key}.`;
   if (standing(p, view).check)
-    return { text: `${said} Everything for it is built, so you can check it now.`, wait: true };
+    return `${said} Everything for it is built, so you can check it now.`;
   if (view.unchecked)
-    return {
-      text: `${said} Everything for it is built already, but you haven't checked it yet.`,
-      wait: false,
-    };
+    return `${said} Everything for it is built already, but you haven't checked it yet.`;
   if (finished(p, view) && !view.checked && !view.failed)
-    return { text: `${said} Everything for it is built already, without your check.`, wait: false };
-  return { text: said, wait: false };
+    return `${said} Everything for it is built already, without your check.`;
+  return said;
 }
 
 /**

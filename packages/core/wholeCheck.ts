@@ -24,6 +24,7 @@ import { type RequirementView, requirements, sameText } from "./requirements";
 import { facts } from "./rollup";
 import { perProject, setAside } from "./tiers";
 import { type AlsoRow, alsoReported } from "./triagePage";
+import { putAway } from "./undo";
 import { blockedBy, workspace } from "./work";
 
 /**
@@ -345,8 +346,10 @@ export function changesSince(p: Project, read: Read): Change[] {
     : {};
   for (const [id, is] of Object.entries(bugs)) {
     const was = shown[id];
-    // One that is linked is said below, with what it is for.
-    if (was === is || going.some(({ view }) => view.work.includes(id))) continue;
+    // One that is linked is said below, with what it is for. One that went with an answer the owner
+    // took back is no news to them (B166).
+    if (was === is || putAway(p).has(id) || going.some(({ view }) => view.work.includes(id)))
+      continue;
     const key = nameOf(p, id);
     const bug = items.get(id);
     if (is === "fixed") {

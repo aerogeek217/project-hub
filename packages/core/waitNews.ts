@@ -1,0 +1,421 @@
+import type { Project } from "../contracts";
+import type { Grant } from "../contracts/clients";
+import type { Voice } from "../contracts/discussions";
+import type { News, NewsKind, WaitReply } from "../contracts/news";
+import { defaults } from "../contracts/preferences";
+import type { WaitCall } from "../contracts/wait";
+import type { Item, ReviewSetting } from "../contracts/work";
+import { type Alert, alertsFor, alertsOf } from "./alerts";
+import { type Owner, type Reach, refusalWords } from "./clients";
+import { queueFor } from "./control";
+import type { Notice } from "./discussionInbox";
+import { type Agent, cursorOf, entriesSince, talk } from "./discussionReading";
+import { movedBy, sharedWith } from "./discussions";
+import { cursorAt, type FeedEvent, feedNow, placeOf } from "./feed";
+import { mayRead } from "./grantReads";
+import { author, holderSession } from "./index";
+import { spotOf } from "./issueTalk";
+import { itemKeys } from "./keys";
+import type { Inactive } from "./later";
+import { levelOf } from "./levels";
+import { inactiveStatuses } from "./next";
+import { isPlan } from "./plans";
+import { type Request, requests } from "./requests";
+import type { Dealt } from "./stops";
+import { presentIn, type There, trailOf, withAsker } from "./trail";
+import { asRead } from "./undo";
+import { thereMs } from "./waits";
+import { returned, workspace } from "./work";
+
+/**
+ * What is new for an agent that waits (B180, ADR 0087): the same that it would find in `queue`,
+ * `feed` and `discussions`, without any text of others. Nothing is kept for it, and nothing here
+ * counts as given to the agent or dealt with, so it finds all of it when it looks.
+ */
+
+/** So many lines at the most. The rest is counted, and `feed` has it. */
+const newsMost = 20;
+
+/** What only full access gets, since only that checks, sorts and coordinates. */
+const forFull: ReadonlySet<NewsKind> = new Set(["checks", "reports", "work", "notes"]);
+const onlyFull =
+  "Your access is for one project, and nothing of what you chose comes to it. It can wait for returned, answers and messages.";
+
+/** What a question or a message is to the agent. */
+const talkWords: Record<Notice["kind"], string> = {
+  question: "a question for you",
+  decision: "a decision for you to help with",
+  mention: "a message that names you",
+  answer: "an answer to your question",
+  reply: "a reply to you",
+  outcome: "a discussion was settled",
+  reopened: "a discussion was opened again",
+  message: "a message in a discussion you follow",
+  shared: "a discussion was shared with you",
+};
+/** What happened to work that the agent coordinates, or nothing for what is routine there. */
+function workWords({ kind, type, state, to }: FeedEvent): string | undefined {
+  if (type === "requirement" || type === "undo") return undefined;
+  if (kind === "review")
+    return type === "answer" ? "passed by the first checker" : "handed in to be checked";
+  if (kind === "result") return "finished";
+  if (kind === "blocker")
+    return type === "hold"
+      ? "put on hold"
+      : type === "unhold"
+        ? "no longer on hold"
+        : "released before it was finished";
+  if (kind === "handoff") return type === "return" ? "sent back" : "given to somebody else";
+  if (kind !== "decision") return undefined;
+  if (type === "answer") return "a question about it was answered";
+  // What comes into triage waits for the owner too, but it is no question about work.
+  const asks = state === "waiting" && to === "owner" && type !== "create" && type !== "triage";
+  return asks ? "a question for the owner" : undefined;
+}
+
+/** What an alert says, which no entry does. */
+function alertWords(a: Alert): string {
+  if (a.kind === "stopped") return "nobody has worked on it for 30 minutes";
+  if (a.kind === "ready") return "can be started now";
+  if (a.kind === "late") return "a report on it is late";
+  if (a.kind === "reassess") return "time to look at its plan again";
+  if (a.kind === "deadline") return "ends soon";
+  return a.passed ? "its time is up" : "its time is nearly up";
+}
+
+type Found = News & { kind: NewsKind; order: number };
+type Entry = Project["history"][number];
+type Asker = {
+  name: string;
+  client: string;
+  session: string | undefined;
+  full: boolean;
+  write: boolean;
+};
+/** A project and what counts for it, now or at the time the agent looked. */
+type Then = { p: Project; now: number; review: ReviewSetting | undefined; there: There };
+
+/** Whether this very agent wrote an entry. Without a session all that has its name is its own. */
+const wroteIt = (entry: Pick<Entry, "agent" | "session"> | undefined, { name, session }: Asker) =>
+  entry?.agent === name && (!session || !entry.session || entry.session === session);
+/**
+ * Whether something that is for a session of this name is for another one than this, which Hub still
+ * hears from. Once that one is gone nobody else would hear of it.
+ */
+const others = (session: string | null | undefined, me: Asker, there: There) =>
+  !!session &&
+  !!me.session &&
+  session !== me.session &&
+  presentIn(there).some(({ name, sessions }) => name === me.name && sessions.includes(session));
+
+/** Who was there at a time, by when Hub last heard from each. */
+const thereAt = (there: There, at: number): There =>
+  there.map((one) =>
+    "since" in one && at - one.since < thereMs ? { name: one.name, sessions: [] } : one,
+  );
+
+/** Something that waits for the agent, under a name that stays the same for as long as it does. */
+type Waiting = { kind: NewsKind; id: string; what: string; cause: Entry | undefined };
+/** What the queue has for the agent. Whatever put it there, it is new when it wasn't there before. */
+function waitsIn({ p, now, review, there }: Then, me: Asker, kinds: ReadonlySet<NewsKind>) {
+  const out = new Map<string, Waiting>();
+  const { items } = workspace(p);
+  const asked = requests(p);
+  const at = (when: string | null | undefined, id?: string) =>
+    p.history
+      .filter(
+        (h) => h.at === when && (!id || (!!h.work && "item" in h.work && h.work.item.id === id)),
+      )
+      .at(-1);
+  const add = (name: string, one: Waiting) => {
+    if (kinds.has(one.kind)) out.set(name, one);
+  };
+  const o = { write: me.write, full: me.full, there, all: true };
+  for (const row of queueFor([p], me.name, me.client, review, now, o)) {
+    const { id, review: check, triage, returned: back, answered, dispatched } = row;
+    const item = items.get(id);
+    // One that another agent looks at first comes again once that one has.
+    if (check && !("wait" in check && check.wait)) {
+      const whole = item?.stage !== "Review";
+      const what = whole
+        ? "everything in it is finished, for you to check"
+        : "finished work for you to check";
+      // An epic is ready to be closed with the last thing in it, which is another item.
+      const cause = at(dispatched, whole ? undefined : id);
+      add(`check@${check.request ?? dispatched}/${id}`, { kind: "checks", id, what, cause });
+    }
+    if (triage?.decides === "coordinator") {
+      const what = `${item?.origin === "idea" ? "an idea" : "a report"} for you to sort`;
+      const by = trailOf(p, id);
+      const cause = p.history.find(
+        (h) => h.at === by?.at && !!h.work && "item" in h.work && h.work.item.id === id,
+      );
+      add(`report@${id}`, { kind: "reports", id, what, cause });
+    }
+    if (back && !others(back.session, me, there)) {
+      const cause = p.history[back.revision - 1];
+      add(`back@${back.revision}/${id}`, { kind: "returned", id, what: "sent back to you", cause });
+    }
+    for (const one of answered ?? []) {
+      const request = asked.get(one.request);
+      if (others(request?.by.session, me, there)) continue;
+      const what = answerWords(request);
+      add(`answer@${one.request}`, { kind: "answers", id, what, cause: at(one.at, id) });
+    }
+    const only = !check && !triage && !back && !answered;
+    // Somebody has it already: this agent, or another session of its name.
+    const taken = !!item?.lease && Date.parse(item.lease.until) > now;
+    if (only && !taken && item?.stage !== "Review") {
+      const cause = at(dispatched, id);
+      add(`given@${dispatched}/${id}`, { kind: "returned", id, what: "given to you", cause });
+    }
+  }
+  return out;
+}
+/** What the owner's answer is to the agent. */
+function answerWords(request: Request | undefined) {
+  if (request?.kind !== "decide") return "an answer about what you handed in";
+  return isPlan(request) ? "an answer to your plan" : "an answer to your question";
+}
+
+/**
+ * What is new in the work since `from`, or what waits now when that is left out. Entries say most of
+ * it. Something can come to an agent without one of its own, because the owner chose it as the
+ * coordinator or another one went silent, and time runs out without any. So what waits now is held
+ * against what waited then.
+ */
+function workNews(
+  now: Then,
+  then: Then | undefined,
+  me: Asker,
+  kinds: ReadonlySet<NewsKind>,
+  o: {
+    inactive: Inactive;
+    up: number;
+    dealt: readonly Dealt[];
+  },
+): Found[] {
+  const { p, there } = now;
+  const from = then?.p === p ? p.revision : (then?.p.history.length ?? 0);
+  const { items } = workspace(p);
+  const keys = itemKeys(p);
+  const keyed = (id: string) => keys.get(id) ?? id.slice(0, 8);
+  const found: Found[] = [];
+  /** What was told of an item, so that the queue doesn't tell it again. */
+  const told = new Set<string>();
+  const tell = (kind: NewsKind, id: string, what: string, cause: Entry | undefined) => {
+    told.add(`${kind}/${id}`);
+    const by = cause ? author(cause) : null;
+    found.push({ kind, about: keyed(id), what, by, order: cause?.revision ?? p.revision });
+  };
+
+  if (from < p.revision) {
+    const reads = me.full ? { agent: me.name, client: me.client } : undefined;
+    const events = feedNow(p, now, there, reads).flatMap((e) => {
+      const entry = p.history[e.event - 1];
+      return e.event > from && !wroteIt(entry, me) ? [{ e, entry }] : [];
+    });
+    const asked = requests(p);
+    const back = returned(p);
+    for (const { e, entry } of events) {
+      const mine = e.to === me.name;
+      const waits = mine && e.state === "waiting";
+      if (kinds.has("returned") && waits && e.kind === "handoff") {
+        const to = back.get(e.about);
+        // Which session had it is known only for what came back.
+        const theirs = to?.revision === e.event && others(to.to.session, me, there);
+        if (e.type !== "return") tell("returned", e.about, "given to you", entry);
+        else if (!theirs) tell("returned", e.about, "sent back to you", entry);
+      }
+      if (kinds.has("answers") && mine && e.kind === "decision" && e.type === "answer") {
+        const request = e.request ? asked.get(e.request) : undefined;
+        // One that the agent has gone on without still counts: it may not know of it.
+        if ((then || waits) && !others(request?.by.session, me, there))
+          tell("answers", e.about, answerWords(request), entry);
+      }
+      // What it had been told doesn't hold any more. Whoever asked, or has the work, goes by that.
+      if (kinds.has("answers") && then && e.type === "undo") {
+        const item = items.get(e.about);
+        const has = item?.lease && (me.session ? item.lease.client === me.client : true);
+        const holds = has && item.worker?.name === me.name;
+        const asks = [...asked.values()].some(
+          (r) =>
+            r.on === e.about &&
+            !r.resolution &&
+            r.by.agent === me.name &&
+            !others(r.by.session, me, there),
+        );
+        if (holds || asks) tell("answers", e.about, "the owner took an answer back", entry);
+      }
+      // What happened to work that it coordinates. Without a place there is no saying what is new.
+      if (me.full && then && leads(now, items.get(e.about), me)) {
+        if (kinds.has("notes") && e.type === "progress")
+          tell("notes", e.about, "a progress note", entry);
+        const what = kinds.has("work") ? workWords(e) : undefined;
+        if (what) tell("work", e.about, what, entry);
+      }
+    }
+  }
+
+  const before = then && waitsIn(then, me, kinds);
+  for (const [name, { kind, id, what, cause }] of waitsIn(now, me, kinds))
+    if (!before?.has(name) && !told.has(`${kind}/${id}`) && !wroteIt(cause, me))
+      tell(kind, id, what, cause);
+
+  // Nobody writes an entry when work stops or its time runs out (B163).
+  if (me.full && kinds.has("work")) {
+    const alerts = (at: Then) =>
+      alertsOf(at.p, new Date(at.now), at.review, undefined, o.inactive, o.up);
+    const nameOf = (a: Alert) => `${a.event}/${a.id}${a.kind === "cutoff" && a.passed ? "!" : ""}`;
+    const had = new Set(then && alerts(then).map(nameOf));
+    for (const a of alertsFor(p, alerts(now), me.name, o.dealt)) {
+      if (had.has(nameOf(a)) || o.dealt.some((k) => k.id === a.id && k.event === a.event)) continue;
+      const item = items.get(a.id);
+      const mine = item ? leads(now, item, me) : a.to === null || a.to === me.name;
+      if (a.kind !== "stopped" && !mine) continue;
+      const about = item ? keyed(a.id) : "Your work session";
+      found.push({ kind: "work", about, what: alertWords(a), by: null, order: p.revision });
+    }
+  }
+  return found;
+}
+/** Whether this agent coordinates some work: the owner chose it for that, or chose nobody (B138). */
+function leads({ p, now, review }: Then, item: Item | undefined, me: Asker) {
+  if (!item) return false;
+  const { coordinator } = levelOf(p, item, workspace(p).items, { review, now });
+  return coordinator === undefined || coordinator === me.name;
+}
+
+/** What is new for the agent in discussions after `from`, or what waits and it wasn't given yet. */
+function talkNews(
+  db: Owner,
+  p: Project,
+  me: Asker,
+  from: string | undefined,
+  reach: Reach,
+  there: There,
+): Found[] | undefined {
+  const [grant = me.client] = me.client.split("/");
+  const { name, client, session } = me;
+  const reader: Agent = { kind: "Agent", name, grant, client, session };
+  const open = (who: string, project: string) => reach(who, project, true);
+  const about = talk(db, p, reader, open, () => ({ key: null, title: "" }));
+  const written = new Set<string>();
+  if (from !== undefined)
+    for (let after = from === "start" ? null : from; ; ) {
+      const page = entriesSince(db, p.id, name, after, undefined, about.thread);
+      if (!page) return undefined;
+      for (const { entry } of page) written.add(entry.id);
+      const next = page.at(-1)?.entry.id;
+      if (!next || next === after) break;
+      after = next;
+    }
+  const entryOf = ({ event, kind, message, resolution }: Notice) =>
+    kind === "reopened"
+      ? resolution?.ended?.id
+      : (message?.id ?? resolution?.id ?? event.split("@")[1]);
+  const own = (v: Voice) =>
+    v.kind === "Agent" && v.grant === grant && (!session || !v.session || v.session === session);
+  /** Whether an entry since then brings something older to the agent: asked again, moved or shared. */
+  const brought = ({ kind, state, discussion: d }: Notice, isNew: boolean) => {
+    const asks = kind === "question" || kind === "decision";
+    const again = asks ? d.resolutions.at(-1)?.ended : undefined;
+    const come = state === "waiting" || isNew ? [movedBy(d), ...sharedWith(d)] : [];
+    return [again, ...come].some((e) => !!e && written.has(e.id) && !own(e.by));
+  };
+  /** What answers another session of this name is for that one, while it is there. */
+  const theirs = ({ kind, discussion: d, message: m }: Notice) => {
+    if (kind !== "answer" && kind !== "reply" && kind !== "outcome") return false;
+    const to = (m?.to && d.messages.find((x) => x.id === m.to)?.by) || d.by;
+    return to.kind === "Agent" && to.name === name && others(to.session, me, there);
+  };
+  const keys = itemKeys(p);
+  return about.notices().flatMap((n): Found[] => {
+    if (!n.mine || theirs(n)) return [];
+    const isNew = about.isNew(n);
+    const isNews =
+      from === undefined
+        ? n.state === "waiting" || isNew
+        : written.has(entryOf(n) ?? "") || brought(n, isNew);
+    if (!isNews) return [];
+    const on = n.discussion.guest ? undefined : spotOf(p, n.discussion)?.item.id;
+    const place = `discussion ${n.discussion.id}`;
+    const { by } = n;
+    const who = by.kind === "Owner" ? "Owner" : author({ actor: "Agent", agent: by.name, ...by });
+    const at = n.message ? `, message ${n.message.number}` : "";
+    return [
+      {
+        kind: "messages",
+        about: on ? (keys.get(on) ?? on.slice(0, 8)) : "Discussion",
+        what: `${talkWords[n.kind]} (${place}${at})`,
+        by: who,
+        order: Number.POSITIVE_INFINITY,
+      },
+    ];
+  });
+}
+
+/** The same thing by the same agent on the same work is one line, with how often. */
+function lines(found: readonly Found[]): News[] {
+  const out = new Map<string, News>();
+  for (const { about, what, by } of [...found].sort((a, b) => a.order - b.order || 0)) {
+    const name = JSON.stringify([about, what, by]);
+    const had = out.get(name);
+    if (had) had.count = (had.count ?? 1) + 1;
+    else out.set(name, { about, what, by });
+  }
+  return [...out.values()];
+}
+
+/** The answer to one call of the waiting command, by the access it comes with. */
+export function waitReply(db: Owner, grant: Grant, call: WaitCall, reach: Reach): WaitReply {
+  const { requestId, payload } = call;
+  const fail = (reason: string, why: string) => ({ ok: false as const, reason, why, requestId });
+  // It says who did what and when, as the feed does.
+  if (!mayRead(grant).texts) return fail("forbidden", refusalWords.readNeedsWrite);
+  const p = db.get(grant.projectId);
+  if (!p) return fail("gone", refusalWords.unavailable);
+  const from = payload.after === undefined ? undefined : placeOf(p, payload.after);
+  if (payload.after !== undefined && from === undefined)
+    return fail("rewound", refusalWords.rewound);
+  const { client, name = "External client", write, full = false } = grant;
+  const me: Asker = { name, client, session: holderSession(client), write, full };
+  const kinds = new Set(payload.kinds);
+  if (!full && !payload.kinds.some((kind) => !forFull.has(kind)))
+    return fail("forbidden", onlyFull);
+  const now = Date.now();
+  const read = from === undefined ? undefined : p.history[from - 1];
+  const looked = Math.min(now, payload.looked ?? Date.parse(read?.at ?? "1970-01-01"));
+  const { statuses = defaults().statuses } = db.preferences();
+  const there = withAsker(db.there?.(), { agent: name, client, full }) ?? [];
+  const state: Then = { p, now, review: db.preferences().review, there };
+  const then: Then | undefined =
+    from === undefined
+      ? undefined
+      : {
+          p: asRead(p, from),
+          now: looked,
+          review: db.reviewAt ? db.reviewAt(looked) : state.review,
+          there: thereAt(there, looked),
+        };
+  const last = cursorOf(db, p.id, name);
+  const talks = kinds.has("messages") && last !== (payload.message ?? null);
+  const talked = talks ? talkNews(db, p, me, payload.message, reach, there) : [];
+  if (!talked) return fail("rewound", refusalWords.rewoundTalk);
+  const o = {
+    inactive: inactiveStatuses(statuses),
+    up: db.upSince?.() ?? 0,
+    dealt: (db.alertAcknowledgements?.(p.id) ?? []).filter((k) => k.agent === name),
+  };
+  const all = lines([...workNews(state, then, me, kinds, o), ...talked]);
+  // Messages that it didn't ask for weren't looked at, so they are news the next time.
+  const message = kinds.has("messages") ? last : payload.message;
+  return {
+    ok: true,
+    requestId,
+    title: p.title,
+    news: all.slice(0, newsMost),
+    more: Math.max(0, all.length - newsMost),
+    place: { after: cursorAt(p, p.revision), ...(message ? { message } : {}), looked: now },
+  };
+}

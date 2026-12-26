@@ -1,10 +1,7 @@
 import { defineConfig } from "vitest/config";
 
-// Hosted Windows disk operations can exceed the five-second default during
-// concurrent backup, restore and migration tests. Keep local timeouts unchanged.
+// A Mac that is short of memory and hosted Windows with its slow disk can take longer than five
+// seconds for a test that is right. On Linux the five seconds stay, so one that gets slow shows.
 export default defineConfig({
-  test: {
-    testTimeout:
-      process.platform === "win32" && process.env.GITHUB_ACTIONS === "true" ? 30000 : 5000,
-  },
+  test: { testTimeout: process.platform === "linux" ? 5000 : 30000 },
 });

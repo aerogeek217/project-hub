@@ -4,14 +4,15 @@ import { assignmentClock, type Stint, timeGate } from "./assignments";
 import { feedEvents } from "./feed";
 import { epicOf, heldByEpic, type Inactive, restsWith } from "./later";
 import { planOn, type Standard } from "./levels";
+import { type Dealt, type Stop, stopMs, stoppedAt, stopsOf, toldOf } from "./stops";
 import { agentTasks, perProject, takenIn } from "./tiers";
 import { blockedBy, reserved, workAbove, workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
 
 /**
  * What a coordinator has to act on and no history entry says (PH-8, ADR 0056):
- * time that is running out, and work that has become free. Worked out for a
- * given time and never stored. What entries say is in feed.ts.
+ * time that is running out, work that has become free, and work that has stopped.
+ * Worked out for a given time and never stored. What entries say is in feed.ts.
  */
 
 const minute = 60_000;
@@ -24,9 +25,12 @@ type About = {
    * comes after a change has another: this is how it is shown only once.
    */
   event: string;
-  /** The item, or the work session for `deadline`. */
+  /** The item, or the work session for `deadline`, and for issues of one that have stopped. */
   id: string;
-  /** The time it is about: when the report was due, when the time ends, when the work was freed. */
+  /**
+   * The time it is about: when the report was due, when the time ends, when the work was freed, or
+   * when somebody last worked on it.
+   */
   at: string;
   /** Who it waits on: the worker, the agent it is for, or nobody in particular. */
   to: string | null;
@@ -46,7 +50,60 @@ export type Alert = About &
     | { kind: "deadline" }
     | { kind: "reassess" }
     | { kind: "ready"; because: { event: number; type: WorkEvent["type"]; id: string } }
+    /** Only for the agent in `to`: see `isFor`. */
+    | { kind: "stopped"; open: Stop["open"] }
   );
+/** Whether an agent finds it in its feed: that work has stopped only the one that coordinates it. */
+export const isFor = (a: Alert, agent: string) => a.kind !== "stopped" || a.to === agent;
+/**
+ * Those for an agent, by what it has dealt with. Whoever hears that work has stopped isn't told of a
+ * late report in there, nor of the same issues with their work session: not then, and not later while
+ * nobody has worked on them, also when the stop itself is away since Hub has only just started. Once
+ * the work is assigned anew after that, a late report is told.
+ */
+export function alertsFor(
+  p: Project,
+  alerts: readonly Alert[],
+  agent: string,
+  dealt: readonly Dealt[],
+): Alert[] {
+  const all = alerts.filter((a) => isFor(a, agent));
+  const { items } = workspace(p);
+  const now = new Map(
+    all.flatMap((a) =>
+      a.kind === "stopped" ? a.open.map((id) => [id, Date.parse(a.at)] as const) : [],
+    ),
+  );
+  const told = toldOf(p, dealt);
+  return all.flatMap((a): Alert[] => {
+    if (a.kind === "late") {
+      const { assigned = a.last.at } = items.get(a.id)?.assignment ?? {};
+      // Nobody hears of a stop before it is that old, so what was assigned by then was told with it.
+      const at = Math.max(Date.parse(a.last.at), Date.parse(assigned) - stopMs);
+      return at <= (now.get(a.id) ?? 0) || told(a.id, { at }) ? [] : [a];
+    }
+    if (a.kind !== "stopped" || items.has(a.id)) return [a];
+    const event = stoppedAt(a.event) ?? 0;
+    const open = a.open.filter((id) => !told(id, { event }));
+    return open.length ? [{ ...a, open }] : [];
+  });
+}
+/**
+ * The first `most` of some alerts: what is urgent, then what has stopped, then what can start. What
+ * is urgent gets all the places it needs, except one for each of the others that there is. Those two
+ * share the rest, and one gets what the other doesn't need.
+ */
+export function firstAlerts<T extends { a: Alert }>(rows: readonly T[], most: number): T[] {
+  const stops = rows.filter(({ a }) => a.kind === "stopped");
+  const ready = rows.filter(({ a }) => a.kind === "ready");
+  const kept = Math.min(1, stops.length) + Math.min(1, ready.length);
+  const urgent = rows
+    .filter(({ a }) => a.kind !== "stopped" && a.kind !== "ready")
+    .slice(0, most - kept);
+  const left = most - urgent.length;
+  const stopped = stops.slice(0, Math.max(Math.ceil(left / 2), left - ready.length));
+  return [...urgent, ...stopped, ...ready.slice(0, left - stopped.length)];
+}
 type Freed = { at: string; event: number; type: WorkEvent["type"]; id: string };
 
 /**
@@ -205,10 +262,10 @@ export function freeSince(
 }
 
 /**
- * Every alert that holds at a given time, in the order of the times they are about. `standard`
- * is how much the owner checks by default: in Hands-on, work isn't ready until they have
- * approved a plan for it (B63). A yes to that plan is in the feed already, and one to a plan for
- * the work above it frees this item with no entry of its own.
+ * Every alert that holds at a given time, in the order of the times they are about, and then what
+ * has stopped, the last one first. `firstAlerts` has the order in the feed. `standard` is how much
+ * the owner checks by default: in Hands-on, work isn't ready until they have approved a plan (B63). A yes to that plan is in the feed already, and one to a plan for
+ * the work above it frees this item with no entry of its own. `up` is since when agents could work.
  */
 export function alertsOf(
   p: Project,
@@ -216,6 +273,7 @@ export function alertsOf(
   standard: ReviewSetting | undefined,
   lead = usualLead,
   inactive?: Inactive,
+  up = 0,
 ): Alert[] {
   const at = now.getTime();
   const near = (time: string) => at >= Date.parse(time) - lead * minute;
@@ -269,15 +327,26 @@ export function alertsOf(
     }
     // Once time is up or paused no report is owed, and there is no plan to look at.
     if (gate) continue;
-    if (checkpoint?.overdue && checkpoint.next)
-      out.push({
-        event: `late@${checkpoint.next}`,
-        kind: "late",
-        id,
-        at: checkpoint.next,
-        to,
-        last: last.last,
-      });
+    if (checkpoint?.next) {
+      const next = Date.parse(checkpoint.next);
+      const given = Date.parse(item.assignment?.assigned ?? last.last.at);
+      const who = item.assignee?.name ?? null;
+      // Once nobody has it any more, work that is given to another agent, or again when its report
+      // was late already, owes one from then on.
+      const anew =
+        !!last.ended && given >= Date.parse(last.ended.at) && (who !== to || given >= next);
+      const due = anew ? given + checkpoint.every * minute : next;
+      const when = new Date(due).toISOString();
+      if (at >= due)
+        out.push({
+          event: `late@${when}`,
+          kind: "late",
+          id,
+          at: when,
+          to: anew ? who : to,
+          last: last.last,
+        });
+    }
     if (reassess?.due && reassess.at)
       out.push({
         event: `reassess@${reassess.at}`,
@@ -287,5 +356,9 @@ export function alertsOf(
         to: session?.coordinator?.name ?? null,
       });
   }
-  return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const stops = stopsOf(p, { review: standard, now: at }, { inactive, up });
+  return [
+    ...out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
+    ...stops.map((stop) => ({ kind: "stopped" as const, ...stop })),
+  ];
 }

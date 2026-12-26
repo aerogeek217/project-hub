@@ -56,7 +56,7 @@ const kinds: Record<WorkInput["type"], boolean> = {
   ...{ triage: false, comment: false, hold: false, unhold: false, unreserve: false, ask: false },
   ...{ keep: false, ownerCheck: false, scope: false, session: false, attach: false },
   ...{ document: false, snooze: false, requirement: false, requirementState: false },
-  ...{ cite: false, groom: false, level: false, propose: false, settle: false },
+  ...{ cite: false, groom: false, level: false, propose: false, settle: false, undo: false },
 };
 
 /** Asks the owner something on some work, and tries a write of theirs. */

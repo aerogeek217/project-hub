@@ -64,7 +64,6 @@ async function open(page: Page, d: LevelsDesk, more: Partial<Hub> = {}, width = 
           planning: async () => [],
           preferences: (input?: unknown) => hub.hubSettings(input),
           checkLocations: async () => ({}),
-          usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           inbox: async () => ({ state: { pending: [] } }),
           images: async () => ({ type: "read", problem: "gone" }),
@@ -271,6 +270,16 @@ test("the page says how to run work with agents, and its settings are off at fir
   await expect(guide).toContainText(`"grantFile": "${folder}/reviewer-1a2b3c4d.grant"`);
   await expect(guide).toContainText(
     "runner.cjs' --settings /Users/sam/hub-runner/settings.json --dry-run",
+  );
+  // Every start says how long it may run (B165), and so does the one to copy.
+  await expect(guide).toContainText(
+    "runner.cjs' --settings /Users/sam/hub-runner/settings.json --for 3h",
+  );
+  await expect(guide).toContainText(
+    "Leave that window open, because the time limit works only while the runner does.",
+  );
+  await expect(guide).toContainText(
+    "For another time, replace --for 3h with --for 45m or --until 23:30, or with --no-limit to let it go on until you stop it.",
   );
   await shot(page, "page");
   await guide.getByRole("button", { name: "Agent access", exact: true }).first().click();

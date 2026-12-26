@@ -3,6 +3,7 @@ import { fieldsOf } from "../../packages/core/control";
 import { thereIn } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { LevelsDesk } from "./levels-desk";
+import { ownZone } from "./zones";
 
 /** The same desk with agents that have a name of their own, one of which the owner lets finish work (B138). */
 export class CoordinatorDesk extends LevelsDesk {
@@ -62,7 +63,13 @@ export class CoordinatorDesk extends LevelsDesk {
     this.act({ type: "close", id, request, note }, minutes + 5, "Planner");
   }
   /** The owner leaves some work to an agent for so many minutes: the ID of the session. */
-  leave(items: string[], minutes: number, length: number, level: ReviewLevel = "delegated") {
+  leave(
+    items: string[],
+    minutes: number,
+    length: number,
+    level: ReviewLevel = "delegated",
+    timeZone = ownZone,
+  ) {
     return this.act(
       {
         type: "session",
@@ -70,7 +77,7 @@ export class CoordinatorDesk extends LevelsDesk {
           type: "start",
           objectives: ["Checkout redesign"],
           coordinator: { kind: "Agent", name: "Planner" },
-          timeZone: "UTC",
+          timeZone,
           length: { type: "minutes", minutes: length },
           package: { level, items },
         },

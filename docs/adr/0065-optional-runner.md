@@ -13,7 +13,7 @@ Accepted for B113 to B124 (PH-30), O01 and O02, with H27, H36, W01 to W03 and W1
 **Decision.**
 
 - **Every part is off or unused until the owner chooses it.** No default changes, no field becomes required, and no claim, review or close depends on a runner. A project that uses none of it behaves as before.
-- **Hub still starts nothing.** ADR 0028 and 0033 stand. The runner is a program of its own in `apps/runner`, which the owner starts and stops in a terminal. Hub has no button for it and no way to launch it.
+- **Hub still starts nothing.** ADR 0028 and 0033 stand. The runner is a program of its own in `apps/runner`, which the owner starts in a terminal, each time with how long it may run (B165), and can stop there. Hub has no button for it and no way to launch it.
 - **One list says what is next.** `next` gives planned work in Now and Next in the order of Up next, with what keeps each item from starting. Ready to dispatch in the app uses the same rule.
 - **Grooming is small writes.** `groom` moves one item in Up next or sets one field, with a reason and what the caller read. It is stored as the `order` and `edit` entries that history has always had. The rules of each review level hold as they do for an edit. The owner sees what agents changed and can put it back.
 - **A run is reported, not recorded in the project.** `run` keeps the state of a run in a file of the device's profile. It changes no project, so it makes no other agent's write stale and is taken while agents are paused.

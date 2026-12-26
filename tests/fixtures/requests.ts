@@ -26,12 +26,22 @@ export class RequestDesk {
   private time(minutes: number) {
     return new Date(this.at.getTime() + minutes * 60_000).toISOString();
   }
-  /** Write as the owner, or as an agent by name, some minutes before or after `at`. */
-  act(action: WorkInput, minutes: number, agent?: string, requestId: string = crypto.randomUUID()) {
+  /**
+   * Write as the owner, or as an agent by name, some minutes before or after `at`. `part` is the
+   * answer of the owner's that it is part of, with others (B166).
+   */
+  act(
+    action: WorkInput,
+    minutes: number,
+    agent?: string,
+    requestId: string = crypto.randomUUID(),
+    part?: string,
+  ) {
     const cmd = workCommand.parse({
       projectId: this.p.id,
       requestId,
       expectedRevision: this.p.revision,
+      ...(part ? { part } : {}),
       action,
     });
     this.p = applyWork(

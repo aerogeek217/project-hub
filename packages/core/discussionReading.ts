@@ -66,6 +66,8 @@ export interface DiscussionShelf {
     limit: number,
     only?: string,
   ): { discussion: string; entry: DiscussionEntry }[] | undefined;
+  /** Entries in the order in which Hub stored them, in any project (B171). */
+  stored?(entries: readonly string[]): string[];
   /** What Hub gave out of a project's own, and to whom (PH-15). */
   receipts?(projectId: string, only?: string): Receipt[];
   receive?(projectId: string, reader: string, given: Given[]): void;
@@ -110,6 +112,7 @@ export function readable(
 /** The same without those of other projects, so that nothing wrong with one of them is in the way. */
 export const ownOnly = (db: DiscussionShelf): DiscussionShelf => ({
   discussions: (projectId, only) => db.discussions?.(projectId, only) ?? [],
+  ...(db.stored ? { stored: db.stored } : {}),
 });
 /** What was dealt with in discussions, with the other project of whoever did it there. */
 export function dealtWith(
@@ -136,7 +139,14 @@ export function dealtWith(
  * An agent as a reader of discussions: its name, the grant it reads with, and the session it is as
  * its claims have it.
  */
-export type Agent = { kind: "Agent"; name: string; grant: string; client: string };
+export type Agent = {
+  kind: "Agent";
+  name: string;
+  grant: string;
+  client: string;
+  /** Said only by one that waits: see `Reader`. */
+  session?: string | undefined;
+};
 const clientOf = ({ grant, session }: { grant: string; session?: string | undefined }) =>
   session ? `${grant}/${session}` : grant;
 /**
@@ -407,6 +417,7 @@ export function talk(
     view,
     thread: (id: string) => threads.get(id),
     notices: found,
+    isNew,
     /** A row for each of these, as the queue has them. It hands over what they are about. */
     rows: (list: readonly Notice[]) => give(list.flatMap((n) => written(n, {}) ?? [])),
     /**
@@ -590,7 +601,7 @@ export function talk(
     talk(id: string) {
       const here = onIssueOf(p, own, id);
       if (!here.length) return {};
-      const { talk, shown } = talkOn(p, here, reader, place);
+      const { talk, shown } = talkOn(p, here, reader, place, db.stored);
       const given = shown.map(({ t, m }) => ({
         ...{ discussion: t.d.id, entry: m.id, revision: t.d.revision },
         by: m.by,

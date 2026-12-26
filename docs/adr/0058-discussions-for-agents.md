@@ -26,7 +26,7 @@ Accepted for B83 (PH-13). Agents read a project's discussions with `discussions`
 
 **Consequences.**
 
-- An agent that polls sees an answer when it next reads. Hub wakes nobody.
+- An agent that polls sees an answer when it next reads. One that waits for messages is woken by its own app (ADR 0087).
 - Someone who is given the name of an addressee by the owner can answer for it and settle it, as in ADR 0052.
 
 **Rejected.**

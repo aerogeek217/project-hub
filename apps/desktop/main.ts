@@ -31,14 +31,15 @@ import {
   change,
   closingEvent,
   coverKey,
+  held,
   type Result,
   type WorkResult,
 } from "../../packages/contracts";
 import { access, type Method } from "../../packages/contracts/clients";
+import { foldersFacts } from "../../packages/contracts/commits";
 import { report } from "../../packages/contracts/discovery";
 import { docsIndex } from "../../packages/contracts/docs";
 import { inboxRequest } from "../../packages/contracts/inbox";
-import { draftRequest } from "../../packages/contracts/inference";
 import { moveCommand } from "../../packages/contracts/moves";
 import type { PlanningResult } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
@@ -47,7 +48,6 @@ import { connectSetup } from "../../packages/core/connect";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { linkSessions } from "../../packages/core/harness";
 import { Gate } from "../../packages/core/inbox";
-import { generate } from "../../packages/core/inference";
 import { linkPort } from "../../packages/core/issueLink";
 import { itemKeys } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
@@ -55,7 +55,6 @@ import { requirements } from "../../packages/core/requirements";
 import { listSince } from "../../packages/core/since";
 import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
-import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
 import { listenForLinks } from "../../packages/platform/links";
 import { claudeEntry, localFolders, localReader } from "../../packages/platform/localSessions";
@@ -77,6 +76,7 @@ import {
 } from "./agents";
 import { approvalDesk } from "./approvals";
 import { background, trayPixels } from "./background";
+import { commitsSource } from "./commits";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
@@ -93,6 +93,7 @@ import { projectsDesk, saveReply } from "./projects";
 import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
 import { rulesHere } from "./rules";
+import { bringDictionary, checkSpelling } from "./spelling";
 import { workflowStore } from "./workflow";
 
 const smoke = process.argv.includes("--smoke");
@@ -111,6 +112,13 @@ if ("error" in chosen) {
   app.setPath("userData", folder);
   app.setPath("sessionData", folder);
 }
+// On Windows the browser in Electron would look for a proxy on the local network as Hub starts, though
+// nothing goes through it: what Hub asks of GitHub or an AI service goes through Node (B90, S01).
+app.commandLine.appendSwitch("no-proxy-server");
+// Electron looks for the dictionary as soon as there is a session, so it is there before that (B90).
+const ownSpelling = process.platform !== "darwin";
+const canSpell =
+  ownSpelling && !("error" in chosen) && bringDictionary(__dirname, app.getPath("sessionData"));
 // The home folder that holds `Project Hub`: a smoke run gets one of its own (B61).
 const ownHome = app.getPath("home");
 const home = hubHome(ownHome, smoke);
@@ -145,7 +153,6 @@ app
       () => there(),
     );
     if (!smoke) {
-      store.ledger.recover();
       const schedule = () =>
         dailyBackup(path).catch(() =>
           dialog.showErrorBox(
@@ -157,6 +164,11 @@ app
       setInterval(schedule, 3600000).unref();
     }
     app.once("will-quit", () => store.close());
+    let spells = false;
+    session.defaultSession.on("spellcheck-dictionary-initialized", () => {
+      spells = true;
+    });
+    if (ownSpelling) checkSpelling(session.defaultSession, canSpell);
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>
       callback(false),
     );
@@ -175,6 +187,9 @@ app
         nodeIntegration: false,
       },
     });
+    // Each part of Hub below tidies up once when the window closes. With Electron's own listener
+    // that is more than the ten that Node takes for a leak.
+    win.setMaxListeners(15);
     // The page hears that something was saved, and then reads what (B141, W21).
     news = newsTo(win.webContents);
     store.onSaved(() => news());
@@ -210,53 +225,14 @@ app
         }, 50);
       retry(40);
     });
-    // An answer that still waits holds the window (B60). Main holds it, not the page: Chromium
-    // gives a page about a second to object to closing and then closes it, so a busy page
-    // would lose the answer. The page saves it and then asks for the close again. It doesn't
-    // close the window itself, which would destroy it without a word to main (B118). A second
-    // close goes through, so a page or a write that never comes back can't trap the owner,
-    // unless it comes within a second of the first, as a double click does.
-    let holding = false;
-    let asked = 0;
-    /** The page was asked to save, and closes when it has. */
-    let closing = false;
-    win.on("close", (event) => {
-      if (event.defaultPrevented || !holding) return;
-      event.preventDefault();
-      if (asked) {
-        if (Date.now() - asked <= 1000) return;
-        // What it still saves goes on when the window is only hidden.
-        closing = false;
-        if (!stay.leave()) win.destroy();
-        return;
-      }
-      asked = Date.now();
-      closing = true;
-      win.webContents.send(closingEvent);
-    });
-    win.webContents.on("render-process-gone", () => {
-      holding = false;
-      asked = 0;
-      closing = false;
-    });
-    ipcMain.handle("portfolio:holding", (event, ...args) => {
-      authorize(event);
-      const [holds, close, ...more] = args;
-      if (typeof holds !== "boolean" || ![undefined, true].includes(close) || more.length)
-        throw Error("Invalid request");
-      holding = holds;
-      if (!holding) asked = 0;
-      if (!close || !closing) return;
-      closing = false;
-      win.close();
-    });
-    // Closing the window may leave Hub open, if the owner chose that (B118). It hears of a close
-    // after the two above, and nothing changes while the setting is off.
+    // What the page has yet to save holds the window (B60), and closing it may leave Hub open, if
+    // the owner chose that (B118). It hears of a close after the one above.
     let windowSeen = (_seen: boolean) => {};
     const stay = background({
       win,
       app,
       stayOpen: () => workflow.settings().stayOpen,
+      ask: (ends) => win.webContents.send(closingEvent, ends),
       // The smoke test on Linux may have no desktop to put an icon on.
       tray: (menu) => (smoke && process.platform === "linux" ? () => {} : hubTray(title, menu)),
       seen: (visible) => windowSeen(visible),
@@ -266,6 +242,17 @@ app
         const body = `Hub is still open, so your agents stay connected. You can quit it from the ${where}.`;
         new Notification({ title, body }).show();
       },
+    });
+    win.webContents.on("render-process-gone", () =>
+      stay.hold({ saving: false, typed: false, asks: false }, false),
+    );
+    ipcMain.handle("portfolio:holding", (event, ...args) => {
+      authorize(event);
+      const [what, close, ...more] = args;
+      const said = held.safeParse(what);
+      if (!said.success || ![undefined, true, false].includes(close) || more.length)
+        throw Error("Invalid request");
+      stay.hold(said.data, close);
     });
     // A link in a chat comes to Hub's own address on this computer and opens one issue here (B128,
     // ADR 0066). Only the copy the owner uses every day listens: no preview, test or smoke run.
@@ -379,7 +366,7 @@ app
       record: (projectId, action) => {
         const p = list(store).projects.find((x) => x.id === projectId);
         if (!p) throw Error("Unknown project");
-        store.work(
+        const saved = store.work(
           workCommand.parse({
             projectId,
             requestId: crypto.randomUUID(),
@@ -388,6 +375,7 @@ app
           }),
           "desktop-owner",
         );
+        return { event: saved.revision, at: saved.history.at(-1)?.at ?? "" };
       },
       fingerprint: () =>
         JSON.stringify([
@@ -502,6 +490,21 @@ app
     pulls.tidy();
     win.once("closed", () => pulls.stop());
     win.webContents.on("render-process-gone", () => pulls.cancel());
+    // Whether finished work is in the main branch (ADR 0081, B164). A worker reads the linked Git
+    // folders, without Git and without the network, when the page or an agent asks.
+    const commits = commitsSource({
+      project: store.get,
+      told: pulls.told,
+      read: (task) => inspectTask({ kind: "commits", task }),
+    });
+    win.once("closed", () => commits.clear());
+    ipcMain.handle("portfolio:commits", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const result = await commits.request(args[0]);
+      authorize(event);
+      return result;
+    });
     for (const [channel, run] of [
       ["pulls", pulls.request],
       ["githubKeys", pulls.keys],
@@ -708,26 +711,14 @@ app
       if (args.length !== 1) return { ok: false, reason: "invalid" };
       return planReply(event, store, args[0]);
     });
-    register("usage", (event, ...args) => {
+    register("work", async (event, ...args): Promise<WorkResult> => {
       event.authorize();
-      if (args.length) throw Error("Invalid request");
-      return store.ledger.used();
-    });
-    register("draft", async (event, ...args) => {
-      event.authorize();
-      const req = draftRequest.safeParse(args[0]);
-      if (args.length !== 1 || !req.success) return { ok: false, reason: "invalid" };
-      try {
-        const project = store.get(req.data.projectId);
-        if (!project) return { ok: false, reason: "conflict" };
-        return await generate(project, req.data, store.ledger, adapters);
-      } catch {
-        return { ok: false, reason: "storage" };
-      }
-    });
-    register("work", (event, ...args): WorkResult => {
-      event.authorize();
-      return workReply(store, event, ...args);
+      const reply = workReply(store, event, ...args);
+      const { data } = workCommand.safeParse(args[0]);
+      // A note that was made an issue waits in the Inbox again once that is taken back (B166).
+      if (!reply.ok || data?.action.type !== "undo") return reply;
+      const note = await context.undone(data.projectId, data.action.event);
+      return note ? { ...reply, note } : reply;
     });
     register("save", (event, ...args): Result => {
       event.authorize();
@@ -798,6 +789,7 @@ app
     });
     let granting = false;
     const rules = rulesHere({ store, profile, readOnly: smoke });
+    const clientScript = join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs");
     const agents = new Sessions(
       store,
       (caller, method, ...args) => {
@@ -812,6 +804,8 @@ app
       workflow,
       links.opens,
       new AgentRules(rules, store),
+      commits,
+      { runtime: process.execPath, script: clientScript },
     );
     // Projects as a whole (B145, ADR 0072): one that starts from a folder, and one that goes out of
     // Hub or comes back. Renderer only, not a client method, so no agent can do or read any of it.
@@ -850,6 +844,8 @@ app
     });
     coordinator = () => agents.coordinator();
     there = () => agents.there();
+    // So that it knows of a computer that slept (B163).
+    setInterval(() => agents.tick(), 60_000).unref();
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
     const remembered = rememberedApps(profile);
     if (!smoke)
@@ -882,7 +878,7 @@ app
       const parsed = access.safeParse(args[0]);
       if (args.length !== 1 || !parsed.success) throw Error("Invalid request");
       const action = parsed.data;
-      const script = join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs");
+      const script = clientScript;
       const status = () => ({
         ...agents.status(),
         saved: store.saved(),
@@ -1014,14 +1010,18 @@ app
         if(harness.state!=="off"||harness.sessions.length||await window.portfolio.harness({type:"configure",enabled:true,port:4777}).then(()=>true,()=>false))return false
         const edited=await window.portfolio.save({...request,id:project.id,requestId:crypto.randomUUID(),expectedRevision:1,fields:{title:"Updated",brief:"Test context"}})
         const work=await window.portfolio.work({requestId:crypto.randomUUID(),expectedRevision:2,projectId:project.id,action:{type:"create",fields:{kind:"Issue",title:"Smoke issue"}}})
-        const draft=await window.portfolio.draft({task:"resume",model:"fake",sources:["brief"],projectId:project.id,expectedRevision:3})
         const idea=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:0,action:{type:"idea",title:"Idea",category:"General",prompt:"",text:"Plan"}})
         const skill=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:1,action:{type:"publish",kind:"Skill",content:{title:"Test",purpose:"Inspect",steps:[{gate:true,instruction:"Check",evidence:"Notes"}]}}})
         if((await window.portfolio.destinations({action:"move",path:"."})).reason!=="invalid")return false
         if((await window.portfolio.discover({action:"scan",root:"."})).reason!=="invalid")return false
-        return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
+        return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
+      // The dictionary Hub brings along is read, so nothing is fetched for it (B90).
+      for (let i = 0; ownSpelling && !spells; i++) {
+        if (i === 100) throw Error("Spelling smoke failed: no dictionary");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
       // Discussions (PH-12): written over their own channel, once for each request, as the owner.
       const discussed = await win.webContents.executeJavaScript(
         `(async()=>{const p=(await window.portfolio.list()).projects[0]
@@ -1869,6 +1869,22 @@ app
             milliseconds: readerBudgetMs,
           }),
         );
+        // And what a repository says of a commit (B164): this folder is none, and the page can't
+        // name a folder.
+        const [standing] = foldersFacts.parse(
+          await inspectTask({
+            kind: "commits",
+            task: {
+              folders: [{ ...location, kind: "git" }],
+              linked: [location],
+              names: ["1234567"],
+              milliseconds: 5000,
+            },
+          }),
+        );
+        const refused = await win.webContents.executeJavaScript(
+          `Promise.all([undefined,{},{projectId:"x",path:"/"},{projectId:"x"}].map((input)=>window.portfolio.commits(input).then(()=>false,()=>true)))`,
+        );
         // Projects as a whole (B145), over their own channel: one starts from a folder, which nothing
         // changes, goes out of Hub and comes back whole. Meanwhile no agent finds it, and none can
         // ask for the channel.
@@ -2000,6 +2016,8 @@ app
           protectedStorage &&
           keyIsSafe &&
           indexed.docs.map((d) => d.path).join() === "README.md" &&
+          !!standing?.why &&
+          refused.join() === "true,true,true,true" &&
           found.items.length === 1;
       } finally {
         rmSync(fixture, { recursive: true, force: true });

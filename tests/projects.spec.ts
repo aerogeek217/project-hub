@@ -658,7 +658,6 @@ test("Details has what is known of a project and isn't work, folded, and Back le
     "Git and GitHub",
     "Program shortcuts",
     "Design a cover",
-    /^Draft what it's for/,
     "For agents",
   ]);
   await projectLink(page, "History");
@@ -716,7 +715,7 @@ test("For agents says what it's for, and copies the rules (H01, B134)", async ({
   const what =
     "Hub gives its guide for working on issues to every agent you connect, and you can copy it here for any other.";
   await expect(fold.locator("p")).toHaveText([what]);
-  await expect(fold).not.toContainText("Claim a ready issue");
+  await expect(fold).not.toContainText("Claim an issue before you change anything");
   await button(fold, "Copy the guide").click();
   await expect(fold.getByRole("status")).toHaveText("Copied");
   const text = await page.evaluate(() => navigator.clipboard.readText());
@@ -729,7 +728,7 @@ test("For agents says what it's for, and copies the rules (H01, B134)", async ({
   });
   await button(fold, "Copy the guide").click();
   await expect(fold.getByRole("status")).toHaveText("Hub couldn't copy it. Here it is to select.");
-  await expect(fold.locator("code")).toContainText("Claim a ready issue");
+  await expect(fold.locator("code")).toContainText("Claim an issue before you change anything");
   await button(fold, "Agent access").click();
   await expect(page.getByRole("heading", { name: "Agent access", exact: true })).toBeVisible();
 });

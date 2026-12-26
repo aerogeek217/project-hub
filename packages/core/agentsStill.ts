@@ -15,10 +15,14 @@ import {
 import type { Choice } from "./choice";
 import { type Ready, readyToDispatch, restingWork } from "./control";
 import { type CrewInput, silentRuns } from "./crew";
+import { onHold } from "./focus";
 import { claimed } from "./issuePanel";
 import { goneWords } from "./issuesPage";
 import type { Inactive } from "./later";
 import { runsSince } from "./runs";
+import { type Stop, standing, stoppedAt, stopsOf } from "./stops";
+import { hears, overIn, type StoppedRow, type StopsBy, stoppedRows } from "./stopWaits";
+import { setAside } from "./tiers";
 import { type DecidedRow, decidedRows } from "./triagePage";
 import { workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
@@ -45,6 +49,11 @@ export type AgentsFrom = {
   inactive: Inactive;
   paused: boolean;
   now: number;
+  /**
+   * What says which work has stopped: how much the owner checks, who is there, and since when agents
+   * could work. Left out in the demo, where nobody works, and while agents are paused.
+   */
+  stops?: Pick<StopsBy, "review" | "there" | "up"> | undefined;
   /** What is about all of them, worked out once it is asked for. */
   about: () => AgentsAbout;
 };
@@ -57,6 +66,8 @@ export type AgentsAbout = {
   runs: { all: Run[]; going: Run[]; silent: Run[]; ended: Run[] };
   /** The projects with a work session that is open. */
   sessions: readonly string[];
+  /** What has stopped and no agent coordinates. `left` is as for `closed`. */
+  stopped: (StoppedRow & { left?: string })[];
   /** What could be given to an agent, and which projects that leaves out. */
   ready: () => Ready[];
   resting: () => string | undefined;
@@ -84,6 +95,7 @@ function aboutAll(from: Omit<AgentsFrom, "about">): AgentsAbout {
     sessions: chosen
       .filter((p) => openSession(projectSessions(p), new Date(now)))
       .map(({ id }) => id),
+    stopped: from.stops ? stoppedRows(chosen, { ...from.stops, inactive, now }) : [],
     ready: () => {
       ready ??= readyToDispatch(chosen, rank, now, inactive);
       return ready;
@@ -119,6 +131,25 @@ function workNow(
   const left = why(is);
   return { ...row, project: p, item: is, ...(left ? { left } : {}) };
 }
+/** Why a line isn't among what has stopped, or nothing while nobody has worked on it. */
+function stoppedLeft(
+  p: Project,
+  { stop: was, away }: StoppedRow,
+  item: Item | undefined,
+  stop: Stop | undefined,
+  now: number,
+) {
+  if (stop?.to)
+    return `${stop.to} ${away?.name === stop.to ? "is connected again" : "coordinates this now"}`;
+  if (item && onHold(item)) return "On hold now";
+  if (item?.lane === "Later") return "Under Later now";
+  if (item && setAside(item)) return "No longer planned";
+  if (!item && openSession(projectSessions(p), new Date(now))?.id !== was.id)
+    return "The work session is over";
+  const { went, open } = standing(p, was.id);
+  if (went > (stoppedAt(was.event) ?? 0)) return "No longer stopped";
+  return open.length ? undefined : "Nothing in it is open any more";
+}
 /** Everything about all of them where it stood, with what each says as it is now (B141). */
 export function aboutNow(
   had: AgentsAbout,
@@ -127,6 +158,8 @@ export function aboutNow(
     now,
     stages,
     projects,
+    stops,
+    inactive,
   }: AgentsFrom & { stages: readonly Definition[]; projects: readonly Project[] },
 ): AgentsAbout {
   const is = about();
@@ -162,6 +195,24 @@ export function aboutNow(
       ended: had.runs.ended.map(run),
     },
     sessions: had.sessions,
+    stopped: had.stopped.map((row) => {
+      const p = projects.find(({ id }) => id === row.project.id);
+      const item = row.item && p && workspace(p).items.get(row.item.id);
+      if (!p || (row.item && !item)) return { ...row, left: goneWords };
+      // While agents are paused none is there, and the owner has only just paused them.
+      if (!stops) return row;
+      // Hub that started, or a computer that woke, takes a line from the list for a while. It
+      // stays here, since nobody has worked on it for that.
+      const by = { ...stops, inactive, now, up: 0 };
+      const stop = stopsOf(p, by, by).find(({ id }) => id === row.stop.id);
+      const is = { ...row, project: p, ...(item ? { item } : {}) };
+      const stands = stop && !hears(stop, stops.there);
+      const left = item?.stage === "Done" ? moved(item) : stoppedLeft(p, row, item, stop, now);
+      if (!stands && left) return { ...is, left };
+      // Without a stop nobody has worked either, such as after the work session went on.
+      const { open } = stop ?? standing(p, row.stop.id);
+      return { ...is, over: overIn(row, p, open, by) };
+    }),
     ready: had.ready,
     resting: had.resting,
   };
@@ -187,7 +238,7 @@ export type AgentsShown = {
   /** The Overview, or undefined while another page is open. */
   overview?: {
     /** How many rows of a list show before its button for the rest. */
-    most: (list: "next" | "finished" | "closed") => number;
+    most: (list: "stopped" | "next" | "finished" | "closed") => number;
     /** Whether a line that opens in place is open. */
     open: (fold: "decided" | "closed" | "runs") => boolean;
     /** Whether the owner is giving out work. */
@@ -207,7 +258,7 @@ export function seenOf(from: AgentsFrom, { list, overview }: AgentsShown) {
       !!view.left,
     );
   if (overview) {
-    const { next, finished, closed, runs, sessions, ready } = from.about();
+    const { next, finished, closed, runs, sessions, stopped, ready } = from.about();
     const { most, open, giving } = overview;
     /** Those that show, and whether there are more. */
     const part = <T>(rows: readonly T[], of: (row: T) => unknown, shown: number) =>
@@ -217,6 +268,12 @@ export function seenOf(from: AgentsFrom, { list, overview }: AgentsShown) {
     const fold = <T>(rows: readonly T[], of: (row: T) => unknown, on: boolean) =>
       seen.push(rows.length > 0, on && rows.map(of));
     seen.push(sessions, giving && ready().map(({ item }) => item.id));
+    // What is in a line stays as well.
+    const line = ({ id, groups, more }: StoppedRow) => [
+      ...[id, more],
+      groups.map(({ one, ids }) => [one, ids]),
+    ];
+    part(stopped, line, most("stopped"));
     part(next, work, most("next"));
     part(finished, work, most("finished"));
     fold(decidedRows(chosen, new Date(now)), ({ id }) => id, open("decided"));

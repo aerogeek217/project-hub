@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { initialAI } from "../packages/contracts/discovery";
 import { classify } from "../packages/core/discovery";
 import { fitted } from "../packages/core/suggest";
@@ -612,6 +612,9 @@ test("housekeeping stores only sealed keys, enforces permissions and accounts fo
   const design = { action: "design", provider: "OpenAI", projectId: project.id, revision: 1 };
   let calls = 0,
     reads = 0;
+  const logs = (["log", "info", "warn", "error", "debug"] as const).map((name) =>
+    vi.spyOn(console, name).mockImplementation(() => {}),
+  );
   const create = () =>
     discoverySession(
       db,
@@ -695,7 +698,10 @@ test("housekeeping stores only sealed keys, enforces permissions and accounts fo
     expect(await restarted({ action: "removeKey", provider: "OpenAI" }, p)).toMatchObject({
       stored: { OpenAI: false },
     });
+    // A provider's error can quote the key.
+    for (const log of logs) expect(log).not.toHaveBeenCalled();
   } finally {
+    for (const log of logs) log.mockRestore();
     db.close();
   }
 });

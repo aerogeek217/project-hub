@@ -2,7 +2,7 @@
 
 Accepted for B146, with H05 and H10. Extends ADR 0020.
 
-**Problem.** The first line of a bug or an idea becomes its title, and so does the first line of what went wrong when work goes back. People start with "It still does it", and the list fills with titles that say nothing. The owner asked for a title made from what they wrote, and for help with a project's details, whose drafting was only simulated (ADR 0010).
+**Problem.** The first line of a bug or an idea becomes its title, and so does the first line of what went wrong when work goes back. People start with "It still does it", and the list fills with titles that say nothing. The owner asked for a title made from what they wrote, and for help with a project's details, whose drafting was only simulated (ADR 0085).
 
 **Decision.**
 

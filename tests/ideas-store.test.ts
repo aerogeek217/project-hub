@@ -198,7 +198,9 @@ test("a move makes a parked idea of the owner's with the whole conversation, and
       delete fields[key as keyof typeof fields];
     write({ type: "create", fields, suggest: "park", origin: "idea" }, item);
     for (const note of text.comments) write({ type: "comment", id: item, note });
-    expect(own.history).toEqual(p.history);
+    // Only which answer an entry is part of tells one write from several (B166).
+    const entries = ({ history }: Project) => history.map(({ part: _part, ...e }) => e);
+    expect(entries(own)).toEqual(entries(p));
     // It is one idea in the list, and the free one is with those that ended.
     const list = ideaList([p], c.store.planning());
     expect(list.ideas.map((r) => r.id)).toEqual([item]);
@@ -476,7 +478,7 @@ for (const schema of [22, 34, 35])
     const upgraded = await openCatalog(path);
     const after = all(upgraded);
     upgraded.close();
-    expect(version(path)).toBe(41);
+    expect(version(path)).toBe(42);
     const at = after.flatMap((p) => p.history).find((e) => e.actor === "Migration")?.at as string;
     expect(after).toEqual(projects.map((p) => expected(p, ideas[p.id] ?? [], at)));
     // Row for row: only those entries are new, and only the projects' own revision has moved.

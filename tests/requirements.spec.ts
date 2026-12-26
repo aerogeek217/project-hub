@@ -22,8 +22,7 @@ const map = (page: Page) =>
   view(page)
     .locator(".project-details .folds details")
     .filter({ has: page.locator(":scope > summary", { hasText: /^Requirements/ }) });
-/** What came of an answer in the Inbox. */
-const after = (page: Page) => view(page).locator(".triage-after").getByRole("status");
+/** The bar, with what came of the last answer and its Undo (B166). */
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
 /** A requirement on the map, by its key. */
 const chip = (page: Page, key: string) => map(page).locator(".req-chip", { hasText: key });
@@ -101,7 +100,6 @@ async function open(page: Page, d: RequirementDesk, width = 1280) {
         planning: async () => [],
         preferences: async () => prefs,
         checkLocations: async () => ({}),
-        usage: async () => 0,
         discover: async () => ({ kind: "watches", roots: [] }),
         inbox: async () => ({ state: { pending: [] } }),
         access: async () => ({ grants: [], events: [], changes }),
@@ -426,11 +424,11 @@ test("the owner accepts a proposed requirement and hears its work is already don
     "Only you can say that this requirement is met. Epic: Sound.",
   );
   await press(asked, "Approve the requirement");
-  await expect(after(page)).toContainText(
-    "SY-R7 is approved. Everything for it is built already, but you haven't checked it yet.",
+  await expect(bar(page)).toContainText(
+    "You approved SY-R7. Everything for it is built already, but you haven't checked it yet.",
   );
   // It needs nobody, so it isn't amber, and it is told all the same.
-  await expect(after(page).locator("[data-tone=wait]")).toHaveCount(0);
+  await expect(bar(page).locator("[data-tone=wait]")).toHaveCount(0);
   await expect(rows(page)).toHaveCount(1);
   await requirements(page);
   await expect(chip(page, "SY-R7")).toContainText("Built, waiting for your check");
@@ -446,7 +444,7 @@ test("the owner drops a proposal and can bring it back (B62)", async ({ page }) 
   d.propose({ title: "Keep time with a clock" }, "Players asked for it.");
   await open(page, d);
   await press(await proposal(page, "Glow brighter"), "Drop");
-  await expect(after(page)).toContainText("You dropped SY-R7.");
+  await expect(bar(page)).toContainText("You dropped SY-R7.");
   // The next proposal opens, to be read before it is answered.
   await expect(titleOf(page)).toHaveText("Keep time with a clock");
   await requirements(page);
@@ -606,7 +604,7 @@ test("a change that changes nothing any more can only be let go (B62)", async ({
   await expect(change).toContainText("SY-R2 already says this.");
   await expect(button(change, "Approve the change")).toHaveCount(0);
   await press(change, "Keep the old text");
-  await expect(after(page)).toContainText("SY-R2 stays as it is.");
+  await expect(bar(page)).toContainText("You kept the old text of SY-R2.");
 });
 
 test("a change of wording alone keeps the owner's check (B62)", async ({ page }) => {
@@ -619,7 +617,7 @@ test("a change of wording alone keeps the owner's check (B62)", async ({ page })
     .getByRole("checkbox", { name: "Only the wording changed, so my check still counts" })
     .check();
   await press(change, "Approve the change");
-  await expect(after(page)).toContainText("The change to SY-R2 is approved.");
+  await expect(bar(page)).toContainText("You approved the change to SY-R2.");
   await requirements(page);
   await press(map(page), "Show 2 finished, dropped or kept for later");
   await chip(page, "SY-R2").click();
@@ -681,7 +679,7 @@ test("an accept is refused when the text moved, and shows the new text (B62)", a
     /you changed this since.*Stay in tune for two hours.*Stay in tune all evening/s,
   ]);
   await press(change, "Approve the change");
-  await expect(after(page)).toContainText("The change to SY-R1 is approved.");
+  await expect(bar(page)).toContainText("You approved the change to SY-R1.");
 });
 
 test("an agent's write takes nothing away from what the owner is typing (B62)", async ({
@@ -846,7 +844,7 @@ test("what the owner did to a change goes on once that is accepted in the Inbox 
   await box(accept, "Title").fill("Hold the pitch");
   await press(accept, "Take out new criterion");
   await press(await proposal(page, "Stay in tune for an hour"), "Approve the change");
-  await expect(after(page)).toContainText("The change to SY-R1 is approved.");
+  await expect(bar(page)).toContainText("You approved the change to SY-R1.");
   await requirements(page);
   await chip(page, "SY-R1").click();
   await press(panel(page, "SY-R1"), "Edit");
@@ -973,7 +971,8 @@ test("the owner answers two proposals quickly, and both are saved (B62)", async 
   answer();
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page)).toHaveText([/Charge over USB-C/]);
-  await expect(bar(page)).toHaveCount(0);
+  await expect(bar(page)).toContainText(/^\s*You dropped SY-R\d\./);
+  await expect(bar(page).getByRole("alert")).toHaveCount(0);
   expect(d.sent).toEqual([
     expect.objectContaining({ type: "settle", outcome: "accept" }),
     expect.objectContaining({ type: "settle", outcome: "drop" }),
@@ -988,7 +987,7 @@ test("a double-click on Accept leaves the next proposal for the owner to read (B
     d.propose({ title }, "Players asked for it.", undefined, -50 + i);
   await open(page, d);
   await press(await proposal(page, "Fold flat"), "Approve the requirement");
-  await expect(after(page)).toContainText("SY-R1 is approved.");
+  await expect(bar(page)).toContainText("You approved SY-R1.");
   await expect(titleOf(page)).toHaveText("Keep time with a clock");
   await press(pane(page), "Approve the requirement");
   await expect(titleOf(page)).toHaveText("Glow in the dark");
@@ -999,7 +998,7 @@ test("a double-click on Accept leaves the next proposal for the owner to read (B
   await page.mouse.up({ clickCount: 2 });
   // It answered nothing, so the owner can still read this one, and here they drop it.
   await press(pane(page), "Drop");
-  await expect(after(page)).toContainText("You dropped SY-R3.");
+  await expect(bar(page)).toContainText("You dropped SY-R3.");
   expect(d.sent).toEqual(
     ["accept", "accept", "drop"].map((outcome) => expect.objectContaining({ outcome })),
   );
@@ -1055,7 +1054,7 @@ test("a change answered in the Inbox after its form was begun ends that form's d
   const accept = form(page, "Edit and approve the change to SY-R1");
   await box(accept, "Title").fill("Hold the pitch");
   await press(await proposal(page, "Stay in tune for an hour"), "Keep the old text");
-  await expect(after(page)).toContainText("SY-R1 stays as it is.");
+  await expect(bar(page)).toContainText("You kept the old text of SY-R1.");
   await requirements(page);
   await chip(page, "SY-R1").click();
   await press(panel(page, "SY-R1"), "Edit");
@@ -1298,7 +1297,7 @@ test("requirements work by keyboard at 360 pixels (B62)", async ({ page }) => {
   await fits(page, 360);
   await button(pane(page), "Approve the change").focus();
   await page.keyboard.press("Enter");
-  await expect(after(page)).toContainText("The change to SY-R1 is approved.");
+  await expect(bar(page)).toContainText("You approved the change to SY-R1.");
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   await fits(page, 360);
 });

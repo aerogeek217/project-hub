@@ -11,10 +11,17 @@ function endpoint(secret: string) {
 function sign(secret: string, content: string) {
   return createHmac("sha256", secret).update(content).digest("hex");
 }
-function receive(socket: Socket, handle: (message: string) => void, response = false) {
+/** How long a client waits for an answer: Hub may be waiting for the owner. */
+const answerMs = 900_000;
+function receive(
+  socket: Socket,
+  handle: (message: string) => void,
+  response = false,
+  within = response ? answerMs : 5000,
+) {
   let input = "";
   socket.setEncoding("utf8");
-  socket.setTimeout(response ? 900000 : 5000, () => socket.destroy());
+  socket.setTimeout(within, () => socket.destroy());
   socket.on("data", (chunk) => {
     input += chunk;
     if (input.length > (response ? 32 * 1024 * 1024 : 2 * 1024 * 1024)) return socket.destroy();
@@ -106,8 +113,14 @@ export async function listen(
     expires === undefined ? undefined : setTimeout(close, Math.max(0, expires - now())).unref();
   return { secret, close };
 }
-export function callOwner(secret: string | undefined, input: unknown): Promise<unknown> {
-  const denied = { ok: false, reason: "unavailable" };
+/** The answer when Hub gives none: it's closed, the access has ended, or the connection broke. */
+export const unreached = { ok: false, reason: "unavailable" } as const;
+export function callOwner(
+  secret: string | undefined,
+  input: unknown,
+  within = answerMs,
+): Promise<unknown> {
+  const denied = unreached;
   return new Promise((resolve) => {
     if (!secret || !/^[a-f0-9]{64}$/.test(secret)) return resolve(denied);
     const socket = createConnection(endpoint(secret));
@@ -131,6 +144,7 @@ export function callOwner(secret: string | undefined, input: unknown): Promise<u
         socket.destroy();
       },
       true,
+      within,
     );
   });
 }

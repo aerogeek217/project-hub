@@ -3,13 +3,11 @@ import type { Project } from "../../packages/contracts";
 import { type Definition, display } from "../../packages/contracts/preferences";
 import {
   type Becomes,
-  type Before,
   become,
   becomesWrong,
-  fromIdea,
+  type Made,
   moveTo,
   toIdea,
-  unbecome,
 } from "../../packages/core/becomes";
 import { type Doing, pictureId } from "../../packages/core/picture";
 import type { Sends } from "../../packages/core/sends";
@@ -48,15 +46,22 @@ export function useBecoming({
   sendsFor,
   say,
   waitFor,
+  goBack,
   lanes,
 }: SavingDesk & {
   sendsFor: (p: Project) => Sends;
   lanes: Definition[];
 }): Becoming {
-  const { doing, run, undoing } = useSaving<Doing>({ project, say, waitFor });
+  const { doing, run, undoing } = useSaving<Doing>({ project, waitFor, goBack });
   const laneName = (id: string) => display(lanes, id);
-  const takeBack = (p: Project, before: Before) =>
-    undoing(p, before.id, before, (now, from) => unbecome(sendsFor(now), now, from));
+  /** What the bar says of an answer, with Undo for it. */
+  function tell(id: string, made: Made) {
+    const { project: p, text } = made;
+    const event = made.ok ? made.event : undefined;
+    const given = event === undefined ? {} : { given: [{ projectId: p.id, event }] };
+    say({ ...lineOf(p, id), text, ...given });
+    return made.ok;
+  }
   return {
     doing,
     refuse: (p, id, text) => say({ ...lineOf(p, id), text }),
@@ -69,28 +74,11 @@ export function useBecoming({
       const made = await run(pictureId(p, id), doingOf(to), () =>
         become(sendsFor(p), p, id, to, laneName, seen),
       );
-      if (!made) return false;
-      const undo = made.ok && made.before ? takeBack(made.project, made.before) : undefined;
-      say({
-        ...lineOf(made.project, id),
-        text: made.text,
-        ...(undo ? { undo: () => void undo() } : {}),
-      });
-      return made.ok;
+      return !!made && tell(id, made);
     },
     async toIdea(p, id, seen = p) {
       const sent = await run(pictureId(p, id), undefined, () => toIdea(sendsFor(p), p, id, seen));
-      if (!sent) return false;
-      const undo =
-        sent.ok && sent.was
-          ? undoing(sent.project, id, sent.was, (now, was) => fromIdea(sendsFor(now), now, was))
-          : undefined;
-      say({
-        ...lineOf(sent.project, id),
-        text: sent.text,
-        ...(undo ? { undo: () => void undo() } : {}),
-      });
-      return sent.ok;
+      return !!sent && tell(id, sent);
     },
     async move(p, id, lane, seen = p) {
       const sent = await run(pictureId(p, id), { to: "epic", lane }, () =>
@@ -107,7 +95,7 @@ export function useBecoming({
       say({
         ...lineOf(sent.project, id),
         text: sent.text,
-        ...(undo ? { undo: () => void undo() } : {}),
+        ...(undo ? { undo } : {}),
       });
       return sent.ok;
     },

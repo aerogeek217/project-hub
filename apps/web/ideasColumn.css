@@ -34,6 +34,7 @@
 .idea-note .pick:focus-visible:after{outline:3px solid #329681;outline-offset:-3px}
 .idea-note .waits{font-weight:600;color:#8a4b00}
 .idea-note .moved{font-size:13px;color:#46544d}
+.idea-note .unsaved{font-size:13px;font-weight:600}
 .idea-of{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}
 .idea-of .project-dot{width:8px;height:8px;border-radius:2px}
 /* One that keeps its height says each thing on one line (B141). */

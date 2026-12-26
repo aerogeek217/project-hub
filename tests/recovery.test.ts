@@ -233,6 +233,11 @@ async function again(by: Reply, tool: string, request: object) {
   expect(await by.call(tool, request)).toEqual(first);
   return first;
 }
+/** What a connector says while Hub is closed. */
+const noAnswer = {
+  ...{ ok: false, reason: "unavailable" },
+  why: "Hub didn't answer. It may be closed, or your access may have ended. What you sent may have gone through all the same.",
+};
 const entries = async ({ get }: World, type: string, id: string) =>
   (await get()).history.filter(
     ({ work }) => work?.type === type && "item" in work && work.item.id === id,
@@ -253,10 +258,10 @@ test.concurrent("Hub dies ahead of, inside and just after each write, and sendin
     const lose = async (by: Reply, tool: string, request: object) => {
       const { revision } = await w.get();
       await w.crash(point);
-      expect(await by.call(tool, request)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await by.call(tool, request)).toEqual(noAnswer);
       await w.dead();
       // Closed: every call says so, and nothing is kept for later.
-      expect(await by.call(tool, request)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await by.call(tool, request)).toEqual(noAnswer);
       minute += 2;
       w.at(minute);
       await w.start();

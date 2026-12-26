@@ -46,9 +46,12 @@ export type Shown = {
 };
 export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 /** Waits for something that another process does. */
-export async function until<T>(what: () => T | undefined | false, name = "it"): Promise<T> {
+export async function until<T>(
+  what: () => T | undefined | false | Promise<T | undefined | false>,
+  name = "it",
+): Promise<T> {
   for (let i = 0; i < 1000; i++) {
-    const found = what();
+    const found = await what();
     if (found) return found;
     await pause(15);
   }
@@ -145,6 +148,8 @@ export async function world(
 
   let clock = Date.now();
   let down = false;
+  /** When the time is up that the owner gave the runner (B165). No limit unless a test sets one. */
+  let ends = Number.POSITIVE_INFINITY;
   const lines: string[] = [];
   const asked: { operation: string; payload: Record<string, unknown> }[] = [];
   const hub: Hub = {
@@ -166,6 +171,7 @@ export async function world(
       clock += ms;
       await pause(Math.min(ms, 20));
     },
+    timeUp: () => clock >= ends,
   });
   const item = (itemId: string, projectId = id) => {
     const found = workspace(db.get(projectId) as Project).items.get(itemId);
@@ -201,11 +207,15 @@ export async function world(
     later(ms: number) {
       clock += ms;
     },
+    /** The time is up at this moment. */
+    endsAt(at: number) {
+      ends = at;
+    },
     unplug(on: boolean) {
       down = on;
     },
-    runner(change?: Partial<System>) {
-      const one = new Runner(deps(change));
+    runner(change?: Partial<System>, more: Partial<Deps> = {}) {
+      const one = new Runner({ ...deps(change), ...more });
       runners.push(one);
       return one;
     },

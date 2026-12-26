@@ -1,6 +1,6 @@
 # Data model
 
-The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 41. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
+The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 42. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
 
 | Read | For |
 |---|---|
@@ -23,11 +23,11 @@ The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at
 | rules | The owner's rules and documents for agents, only added: position, unique request ID and a record. A trigger refuses to change or delete a row (ADR 0080) |
 | definitions | One row with a revision: statuses, each with whether it counts as completed and whether agents leave its projects alone (`resting`), priorities, stages, kinds, lanes, categories and tags, and how much the owner checks by default with the agent that coordinates, if they named one (ADR 0018, 0021, 0078) |
 | operations | What Tools & runs left, as one record for each project. Nothing writes it any more, and only the export reads it (ADR 0067) |
-| inference_usage | UUID, UTC day, task, model, reserved maximum, simulated cents used and status. No prompt or response |
+| inference_usage | What the simulated drafts used of their made-up money: day, task, model, cents and status. Nothing writes it any more, only the check of a catalog looks whether it is there, and it isn't in an export (ADR 0085) |
 | discussion | One row for each entry of a discussion, only added: `requestId` (primary key), `discussionId` with `revision` (unique), `projectId`, `record`, `command`, and `place`, its order over the whole catalog, which is never shown (ADR 0052, 0058). The index `discussion_share` finds what is shared with a project |
 | discussion_receipt, discussion_watch | When Hub first gave an entry to a reader, and who follows or mutes a discussion. `reader` is `owner`, `agent/` and a name in lower case, or for a guest `agent:`, its project's ID, `/` and the name (ADR 0059, 0060). A row of `session:` with a grant and session is what that session was given. Hub deletes those of a session that was given nothing for 30 days, and they aren't in an export (ADR 0079) |
-| acknowledgement | The feed events an agent has dealt with: `requestId`, `projectId`, `event` (a history revision), `agent`, `client`, `at`. One for each event and agent, and the first stands (ADR 0053) |
-| alert_acknowledgement | The same for alerts and discussion rows, by `item` and the name of the `event`, such as `ready@41`. `item` is the item, the work session or the discussion (ADR 0056) |
+| acknowledgement | The feed events an agent has dealt with: `requestId`, `projectId`, `event` (a history revision), `agent`, `client`, `at`. One for each event and agent, and the first stands (ADR 0053). When the owner has taken back an answer that had settled the event, one from while that stood counts no more, and the agent's next replaces it (ADR 0082) |
+| alert_acknowledgement | The same for alerts and discussion rows, by `item` and the name of the `event`, such as `ready@41` or `stopped@52`. `item` is the item, the work session or the discussion (ADR 0056) |
 | removed_project | `projectId` and `at`, for each project the owner took out of Hub. Every read and write leaves those out. Nothing else of them changes, and putting one back deletes its row (ADR 0072) |
 | project_search | A full-text index of title and brief, kept in step on every write |
 
@@ -67,8 +67,11 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | `triage` | `outcome`, `into`, `under`, and `advice` when it only says what an agent would do. `left` goes with advice, and only then may the outcome be missing. An agent that takes in work that was Done already closes it with that, so the entry has `unchecked`. An actor of `Migration` with `park` is Hub sorting Later (ADR 0063, 0064) |
 | `level` | hands-on, checkpoints, delegated or null, for the project or for the epic in `capability`. The newest counts. For the project also `coordinator`: the name of the one agent that closes what others finish, or null for the one of the other projects. Left out, it stays as it was |
 | `session` | A work session as it then stands: `act`, `note`, and `session` with `id`, `revision`, one to ten `objectives`, `coordinator`, `timeZone`, `start`, `end`, `original`, `state` and `finished`. With `package` it sets the `level` and who closes for its `items`, one epic or up to 20 issues, while it is open. It isn't the agent session above (ADR 0051) |
+| `undo` | The owner took an answer back. `answer` is the revision of its last entry, and `takes` has those of its entries that count as never written. Beside it stand entries that put away what the answer had made (B166) |
 | `keep` | A picture the owner kept: the request or bug that named it, folder, name, SHA-256 and type. It is written only together with the file |
 | `snooze`, `document` | The revisit date. A document revision, which cites an earlier revision of the project |
+
+**What belongs together.** Every entry about work that the owner writes since schema 42 has a `part`: the ID of the write, or of the first one where an answer takes several. A change to the project's own fields or folders has none, since it is no answer. Where the entries of an answer have none, as before schema 42, those with the same moment are one. What was taken back is worked out on every read, in `packages/contracts/takenBack.ts`: such an entry has its content under `undone` and no longer under `work`, and nothing stores that (ADR 0082).
 
 **A request** (B60) lives on its item. An entry's `raise` opens a Decide, a Verify or a Review, and a later entry's `resolve` settles it: answered, dismissed, passed, failed, approved, changes, or ended with a reason.
 
@@ -84,7 +87,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 
 **A planning entry** is an `idea`, `turn`, `promote`, `publish`, `move`, `drop` or `back`. New ones have `by`, the owner or an agent with name and session. Older ones have none, and nothing fills it in. A `move` has `into`, the project and the parked item the idea became, whose description and comments hold the whole conversation. All of that is one transaction (ADR 0064).
 
-**A rules entry** is a `version` (what it is `about`, its number `n`, the whole text, and `from` or `again` where it came from a suggestion or an earlier version), a `shelf` for a document that was put away or brought back, a `role`, the document that is the owner's message for a coordinator, a worker or a checker, or none, a `suggestion` of an agent with the version it read, its text as it came and its reason, or an `answer` to one. Every ID is used once, and the command beside a row makes a retry safe. Only a suggestion is by an agent. What counts is worked out from them.
+**A rules entry** is a `version` (what it is `about`, its number `n`, the whole text, and `from` or `again` where it came from a suggestion or an earlier version), a `shelf` for a document that was put away or brought back, a `role`, the document that is the owner's message for a coordinator, a worker or a checker, or none, a `suggestion` of an agent with the version it read, its text as it came and its reason, an `answer` to one, or an `undo` with the ID of the answer it takes back. An answer that was taken back, and the version it made, count as never written, but no version number is used twice. Every ID is used once, and the command beside a row makes a retry safe. Only a suggestion is by an agent. What counts is worked out from them.
 
 ## What is worked out and never stored
 
@@ -101,7 +104,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | Schema | What it added |
 |---|---|
 | 2 to 4 | Categories and tags, covers, locations |
-| 5 to 7 | Launch entries, work records and documents, inference usage, the planning journal |
+| 5 to 7 | Launch entries, work records and documents, inference_usage, the planning journal |
 | 9 | `github` in history |
 | 10 to 12 | Operations, graphs and evaluations, teams |
 | 13, 14 | Definitions, completion flags in place of status mappings |
@@ -119,6 +122,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | 39 | A project status that agents leave alone (B154, ADR 0078). No table change, and nothing is converted: without `resting`, Paused counts as one |
 | 40 | rules (B156, ADR 0080). Nothing is converted |
 | 41 | `item` in a discussion's `start`, and `move` (B150, ADR 0079). No table change, and nothing is converted |
+| 42 | `undo` and `part` in the history, and `undo` in the rules (B166, ADR 0082). No table change, and nothing is converted |
 
 Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, and 36 adds a `triage` entry for each plain idea in Later. Those entries aren't in the feed and don't count as activity. B59 and B61 needed no step.
 
@@ -146,10 +150,13 @@ None of these is in the catalog, backups, exports, the context folder or logs. D
 | harness-v1.json, harness-links-v1.json | Whether harness sessions are on and the port. Manual links from a session to a project and item, removed once the session is gone (ADR 0028) |
 | links-v1.json | Whether links from a chat open here. On without the file, off if it can't be read (B128) |
 | workflow-v1.json, runs-v1.json | What the owner switched on for working with agents. The last 200 agent runs, each for seven days after it ended: IDs, times and fixed words (ADR 0065) |
+| context-answered-v1.json | The last 200 notes from the context folder that the owner made something of: the project, the entry with its time, and where the file was and is, so that Undo brings it back after a restart (B166) |
 | rules-v1.json | Readable only by the owner. One digest for each of their rules, documents and marks, of what they approved here last, and no text. Without the file agents get no rules until the owner has confirmed them (B156) |
 | crew-v1.json | Which model each agent said it is, or its run's settings name, and who coordinates it: name, session, time. Up to 200, each for seven days. The build before ignores it (B130) |
 | heard-v1.json | When Hub last heard from each remembered access: its ID and the time in milliseconds. Written at most every five minutes for each and when Hub closes, and removed with the access. A file that can't be read counts as none. The build before ignores it (B89) |
+| told-back-v1.json | Which answers that the owner took back each remembered access was told of: the project, the entry, the session and the time. Only what is younger than seven days and at most 500 for each. Written only when there was something to tell, and removed with the access. A file that can't be read counts as none, and then an agent can hear something twice. The build before ignores it (B166) |
 | pulls-v1.json | Readable only by the owner, up to 1 MiB. For each project the owner allowed: the repository, `link` and `linkedAt`, when it was allowed, `key` when the yes was for reading with a key, and `saved`, what was last read: up to 50 pull requests, linked numbers GitHub doesn't have, and the last problem. `private` lists up to 200 repositories GitHub called private. Past the size the oldest results go first, and permissions stay. A file that can't be read in full allows nothing (B67) |
+| pulls-into-v1.json | Readable only by the owner, up to 1 MiB. For each project in pulls-v1.json, the branch that each of its pull requests goes into, with the number, the commit and the time of the reading it belongs to. It counts only while those match. It stands apart because a build from before B164 can't read them in pulls-v1.json. Without it, or when it can't be read, Hub only knows less about finished work (ADR 0081) |
 | github-ACCOUNT.sealed.json | One for each account, readable only by the owner: the key sealed by the operating system, when it was saved, its end and when it was last refused. It opens for no other user or computer (B67) |
 | destinations-v1.json, pending-move-v1.json | Destinations with their folder's identity, names and status IDs. The notice of a move that isn't finished, with both paths |
 | `_hub` | Pictures of agents and of the owner's bugs. Hub deletes them after 7 or 30 days (SECURITY, Evaluation images) |

@@ -17,7 +17,8 @@ import left from "./fixtures/taken-out.json";
 /*
  * What Tools & runs and named launches left in a catalog (B137, ADR 0067). The fixture is what the
  * last build that had them wrote for a made-up project: a record of tools, teams, runs and a
- * comparison, one from before teams, and a launch entry of every kind.
+ * comparison, one from before teams, and a launch entry of every kind. The simulated drafts left
+ * what they used of their made-up money (B170, ADR 0085).
  */
 const roots: string[] = [];
 afterEach(() => {
@@ -67,6 +68,9 @@ async function catalog() {
   const put = raw.prepare("INSERT INTO operations VALUES(?,?,?)");
   put.run(id, left.operations.revision, JSON.stringify(left.operations));
   put.run(older, left.older.revision, JSON.stringify(left.older));
+  const spent = raw.prepare("INSERT INTO inference_usage VALUES(?,?,?,?,?,?,?)");
+  spent.run(uuid(), "2026-12-01", "resume", "anthropic-sim", 5, 3, "completed");
+  spent.run(uuid(), "2026-12-01", "nextAction", "anthropic-sim", 5, null, "reserved");
   const entry = raw.prepare("INSERT INTO history VALUES(?,?,?,NULL,NULL)");
   const all = launched(made);
   for (const e of all.history.slice(made.revision)) entry.run(id, e.revision, JSON.stringify(e));
@@ -74,13 +78,14 @@ async function catalog() {
   raw.close();
   return { dir, file, id, older, all };
 }
-/** Every row that either left, as it is on disk. */
+/** Every row that they left, as it is on disk. */
 function stored(file: string) {
   const raw = new DatabaseSync(file, { readOnly: true });
   try {
     return {
       version: raw.prepare("PRAGMA user_version").get(),
       operations: raw.prepare("SELECT * FROM operations ORDER BY projectId").all(),
+      spent: raw.prepare("SELECT * FROM inference_usage ORDER BY id").all(),
       launches: raw
         .prepare("SELECT * FROM history WHERE json_extract(record,'$.launch') IS NOT NULL")
         .all(),
@@ -90,10 +95,11 @@ function stored(file: string) {
   }
 }
 
-test("a catalog that has both opens, takes new work and keeps every row of them (B137)", async () => {
+test("a catalog that has all of it opens, takes new work and keeps every row (B137, B170)", async () => {
   const c = await catalog();
   const before = stored(c.file);
-  expect([before.operations.length, before.launches.length]).toEqual([2, lines.length]);
+  const { operations, spent, launches } = before;
+  expect([operations, spent, launches].map((l) => l.length)).toEqual([2, 2, lines.length]);
   const db = await openCatalog(c.file);
   try {
     const p = db.get(c.id) as Project;
@@ -147,7 +153,7 @@ test("the export holds what both left (B137)", async () => {
   expect(page.filter((line) => line.includes(" · launch · "))).toHaveLength(lines.length);
 });
 
-test("an agent that asks for either gets the answer to any unknown method (B137)", async () => {
+test("an agent that asks for any of them gets the answer to any unknown method (B137, B170)", async () => {
   const db = await openCatalog(":memory:");
   const heard: string[] = [];
   const sessions = new Sessions(db, async (_, method) => {
@@ -166,6 +172,11 @@ test("an agent that asks for either gets the answer to any unknown method (B137)
     const asked = {
       operate: { projectId, projectRevision: 1, expected: 0, action: { type: "read" } },
       launch: { projectId, expectedRevision: 1, action: "run", name: "Parts" },
+      draft: {
+        ...{ projectId, expectedRevision: 1, task: "resume" },
+        ...{ model: "fake", sources: ["brief"] },
+      },
+      usage: undefined,
     };
     for (const [method, input] of Object.entries(asked)) {
       const reply = await call("desktop", { method, input });

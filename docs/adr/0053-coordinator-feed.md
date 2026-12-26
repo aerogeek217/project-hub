@@ -18,7 +18,7 @@ Accepted for B78 (PH-7). Agents read the feed and acknowledge events in it. The 
 
 **Where acknowledgements are stored.** In a table of their own, for the reason in ADR 0052: an entry in project history moves the project's revision, and every acknowledgement would make other agents' next write stale.
 
-**What it cannot do.** Hub does not push. An event waits in the feed until something reads it, and it cannot wake a chat that has stopped. A listener outside Hub can poll `feed` and start an agent by its own means. CLIENTS.md describes that contract.
+**What it cannot do.** Hub does not push. An event waits in the feed until something reads it. An agent can wait for one with a command that its own app wakes it by (ADR 0087). A listener outside Hub can poll `feed` and start an agent by its own means. CLIENTS.md describes both.
 
 **Not built here.** The app shows no feed and no acknowledgements. ADR 0056 adds what no entry says, such as a late report. ADR 0059 adds discussions to the feed (PH-15).
 

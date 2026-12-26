@@ -17,6 +17,7 @@ import {
   smallerWords,
   startShown,
   startWith,
+  type TheLine,
   takesFiles,
   titleOf,
   toFit,
@@ -24,6 +25,7 @@ import {
   tooLong,
   typedText,
   undoReport,
+  wentOn,
   within,
 } from "../packages/core/report";
 import { Sends } from "../packages/core/sends";
@@ -311,7 +313,8 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
     [idea, "SY-3"],
   ] as const) {
     const dropped = {
-      text: `You took back ${name}. You can still find it in Issues by its number.`,
+      ok: true,
+      text: `Undone. You can still find ${name} in Issues by its number.`,
     };
     expect(await undo(id)).toEqual(dropped);
     expect(d.item(id).suggestion).toBe("dismissed");
@@ -323,19 +326,18 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
 
   const quiet = add("Click");
   d.down = 9;
-  const unsure = "Hub couldn't confirm that SY-4 was taken back. Try again.";
-  expect(await undo(quiet)).toEqual({ text: unsure, again: true });
+  const unsure = "Hub couldn't confirm that your Undo was saved.";
+  expect(await undo(quiet)).toEqual({ ok: false, text: unsure, again: true });
   d.down = 0;
   // Saved, though nobody says so: what is there now does.
   d.lost = 2;
-  expect((await undo(quiet)).text).toBe(
-    "You took back SY-4. You can still find it in Issues by its number.",
-  );
+  expect((await undo(quiet)).text).toBe("Undone. You can still find SY-4 in Issues by its number.");
   // A refusal that says why is no answer that got lost.
   const other = add("Buzz");
   const { desk } = sends as unknown as { desk: { submit: () => Promise<unknown> } };
   desk.submit = async () => ({ ok: false, reason: "limited", why: "The project is full." });
   expect(await undo(other)).toEqual({
+    ok: false,
     text: "SY-5 wasn't taken back. The project is full.",
     again: true,
   });
@@ -353,7 +355,7 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
     const id = add("Hum", first);
     meanwhile(d, id);
     const { revision } = d.p;
-    expect(await undo(id)).toEqual({ text: said });
+    expect(await undo(id)).toEqual({ ok: false, text: said });
     expect(d.p.revision, said).toBe(revision);
   };
   const accept = (d: FormDesk, id: string) => d.decide(id, { outcome: "accept", note: "Real" }, 2);
@@ -385,7 +387,9 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
   const id = add("Hum", true);
   const under = d.issue("Swap the coil", { parent: id, kind: "Subtask" });
   d.act({ type: "dismiss", id: under }, 2);
-  expect((await undo(id)).text).toContain("You took back SY-1.");
+  expect((await undo(id)).text).toContain(
+    "Undone. You can still find SY-1 in Issues by its number.",
+  );
 
   // Somebody is quicker while Undo is on its way: it is asked again of what is there now.
   const late = reporter();
@@ -397,22 +401,38 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
   expect(late.d.item(last).suggestion).toBe("accepted");
 });
 
-test("a late word on one Undo never takes the place of the next bug's line (B64)", () => {
+test("the bar has one line, the last thing the owner did, and a late word never takes its place (B64, B166)", () => {
   type Line = { id: string; text: string; busy?: true };
-  const says = (...lines: Line[]) =>
-    lines.reduce<readonly Line[]>((all, line) => toldWith(all, line), []).map(({ text }) => text);
+  const says = (...lines: Line[]) => {
+    let bar: TheLine<Line> = { passed: [], turn: 0 };
+    const late: string[] = [];
+    for (const line of lines) {
+      const next = toldWith(bar, line);
+      if (next.late) late.push(next.late.text);
+      bar = next;
+    }
+    return { says: bar.line?.text, turn: bar.turn, late };
+  };
   const first = { id: "a", text: "Reported A" };
   const second = { id: "b", text: "Reported B" };
-  const taking = { id: "a", text: "Taking back A", busy: true as const };
-  const dropped = { id: "a", text: "Dropped A" };
-  expect(says(first, second)).toEqual(["Reported B"]);
-  expect(says(first, taking)).toEqual(["Taking back A"]);
-  expect(says(first, taking, second)).toEqual(["Taking back A", "Reported B"]);
-  expect(says(first, taking, second, dropped)).toEqual(["Dropped A", "Reported B"]);
-  // Once all is said, the next one clears the bar.
-  expect(says(first, taking, second, dropped, { id: "c", text: "Reported C" })).toEqual([
+  const taking = { id: "a", text: "Taking it back…", busy: true as const };
+  const dropped = { id: "a", text: "Undone. A" };
+  expect(says(first, second)).toEqual({ says: "Reported B", turn: 2, late: [] });
+  // What comes of the same thing is no other thing that they did.
+  expect(says(first, taking)).toEqual({ says: "Taking it back…", turn: 2, late: [] });
+  expect(says(first, taking, dropped)).toEqual({ says: "Undone. A", turn: 2, late: [] });
+  expect(says(first, taking, second)).toEqual({ says: "Reported B", turn: 3, late: [] });
+  expect(says(first, taking, second, dropped)).toEqual({
+    ...{ says: "Reported B", turn: 3 },
+    late: ["Undone. A"],
+  });
+  expect(says(first, taking, second, dropped, { id: "c", text: "Reported C" }).says).toBe(
     "Reported C",
-  ]);
+  );
+  // Closed while it was on its way, it stays closed.
+  const closed = wentOn({ line: taking, passed: [], turn: 1 });
+  expect(closed).toEqual({ passed: ["a"], turn: 1 });
+  expect(toldWith(closed, dropped)).toEqual({ passed: [], turn: 1, late: dropped });
 });
 
 test("text that is pasted stays text, and a copied file is a picture (B64)", () => {

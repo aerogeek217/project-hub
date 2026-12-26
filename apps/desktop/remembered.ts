@@ -65,6 +65,7 @@ export function rememberedApps(profile: string, now = Date.now) {
     id: r.id,
     secret: r.secret,
     grantFile: join(dir, r.file),
+    created: r.created,
   });
   return {
     dir,

@@ -552,7 +552,7 @@ test("at the end of a topic an answer comes into sight, and the owner's place st
   await replyText(page).click();
   for (let i = 0; i < 8; i++) {
     await page.keyboard.type(`Line ${i}`);
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+Enter");
   }
   await expect(said(page, 26)).toBeInViewport({ ratio: 1 });
   // One that is longer than the screen shows from its first line.

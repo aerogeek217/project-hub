@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Project, WorkResult } from "../packages/contracts";
 import type { WorkInput } from "../packages/contracts/work";
+import { DiskFull, storageWhy } from "../packages/core";
 import { draftOf, formWrite, savedAfterAll } from "../packages/core/requirementPage";
 import { requirements } from "../packages/core/requirements";
 import { Sends } from "../packages/core/sends";
@@ -13,9 +14,10 @@ function page() {
   const d = new RequirementDesk(at);
   const waiting: (() => void)[] = [];
   const shown: number[] = [];
-  const desk = { slow: false, reads: true };
+  const desk = { slow: false, reads: true, full: false };
   const sends = new Sends(d.p, {
     submit: async (p: Project, action: WorkInput, requestId: string): Promise<WorkResult> => {
+      if (desk.full) return { ok: false, reason: "storage", ...storageWhy(new DiskFull()) };
       const result = d.work({ projectId: p.id, requestId, expectedRevision: p.revision, action });
       if (desk.slow) await new Promise<void>((go) => waiting.push(go));
       return result;
@@ -111,6 +113,21 @@ test("a write goes again on a newer project only while it means the same there (
   expect(await first).toMatchObject({ ok: true });
   expect(await second).toMatchObject({ ok: false, text: "conflict" });
   expect(titles()).toEqual(["First"]);
+});
+
+test("a full disk is a plain no, and not something nobody can tell (B91)", async () => {
+  const { d, desk, sends, titles } = page();
+  const id = d.need("Stay in tune");
+  sends.see(d.p);
+  desk.full = true;
+  const rename = () =>
+    sends.send(() => ({ action: { type: "requirement", id, fields: { title: "Hold it" } } }));
+  const refused = await rename();
+  expect(refused).toMatchObject({ ok: false, text: new DiskFull().message });
+  expect(refused).not.toHaveProperty("unsure");
+  desk.full = false;
+  expect(await rename()).toMatchObject({ ok: true });
+  expect(titles()).toEqual(["Hold it"]);
 });
 
 test("a write whose answer got lost is asked about again, and is made once (B62)", async () => {

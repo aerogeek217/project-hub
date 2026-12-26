@@ -45,16 +45,6 @@
 }
 .work [role=alert]{position:sticky;top:0;background:#fff3ea;border-radius:8px;padding:10px;z-index:1}
 .work .warning button{margin-right:6px}
-.draft{font-size:13px;line-height:1.55}
-.draft fieldset{min-width:0;border:0;padding:0;margin:0}
-.draft label{display:grid;gap:5px;min-width:0;width:100%;background:none;padding:0;border:none;border-radius:4px;color:#314941;font-weight:550}
-.draft .source-option{display:flex;margin:9px 0;gap:9px}
-.draft input{width:auto;accent-color:#1b6b55;flex:none}
-.draft small{display:block;margin:8px 0}
-.context-preview{padding:12px;background:#f3f7f5;border-radius:10px}
-.context-preview article{background:white;margin-top:8px}
-.context-preview p{margin-bottom:0}
-.draft .actions{margin-top:10px}
 header .soft{display:flex;align-items:center;gap:6px}
 .dot{display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;flex:none}
 .reading>div:has(>.definition){padding:9px 0;border-bottom:1px solid #e5ede9}

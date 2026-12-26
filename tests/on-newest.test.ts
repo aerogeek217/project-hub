@@ -3,7 +3,7 @@ import type { Project, WorkResult } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
 import type { WorkInput } from "../packages/contracts/work";
 import { fieldsOf } from "../packages/core/control";
-import { onNewest, writeOn } from "../packages/core/onNewest";
+import { onNewest, waitsPressed, writeOn } from "../packages/core/onNewest";
 import { Sends } from "../packages/core/sends";
 import { workspace } from "../packages/core/work";
 import { RequirementDesk } from "./fixtures/requirements-desk";
@@ -131,6 +131,124 @@ describe("an edit", () => {
     agent(sweep, { resources: ["src/sweep"] });
     expect((await write(read, edit(read, { title: "Slow sweep" }), d.p)).ok).toBe(true);
     expect(item(d.p, sweep).resources).toEqual(["src/sweep"]);
+  });
+  test("puts together what the owner and an agent add to the same list (B142)", async () => {
+    const { d, sweep, other, write, edit, agent } = desk();
+    const [knob, jack, panel] = ["Knob", "Jack", "Panel"].map((title) => d.issue(title));
+    agent(sweep, { dependencies: [knob], resources: ["src/knob"] });
+    const read = d.p;
+    // The agent adds one and takes nothing away. The owner adds one and takes one out.
+    agent(sweep, { dependencies: [knob, jack], resources: ["src/knob", "src/Sweep"] });
+    const mine = { dependencies: [panel], resources: ["src/knob", "src/sweep", "docs"] };
+    expect((await write(read, edit(read, mine), d.p)).ok).toBe(true);
+    expect(item(d.p, sweep).dependencies).toEqual([jack, panel]);
+    // The same file in other letters is one, as it is in the store.
+    expect(item(d.p, sweep).resources).toEqual(["src/knob", "src/Sweep", "docs"]);
+    // Both added the same, so there is nothing left to write.
+    const again = d.p;
+    agent(sweep, { dependencies: [jack, panel, other] });
+    const { length } = d.sent;
+    const same = await write(again, edit(again, { dependencies: [jack, panel, other] }), d.p);
+    expect([same.ok, d.sent.length]).toEqual([true, length]);
+  });
+  test("asks about a list that one of them left empty, or that waits for another version (B142)", async () => {
+    const { d, sweep, write, edit, agent } = desk();
+    const [knob, jack] = ["Knob", "Jack"].map((title) => d.issue(title));
+    agent(sweep, { dependencies: [knob], resources: [] });
+    const read = d.p;
+    agent(sweep, { dependencies: [knob, jack], resources: ["src/sweep"] });
+    const none = await write(read, edit(read, { dependencies: [] }), d.p);
+    expect(none).toMatchObject({ ok: false, clash: ["dependencies"] });
+    const files = await write(read, edit(read, { resources: null }), d.p);
+    expect(files).toMatchObject({ ok: false, clash: ["resources"] });
+    const tests = (candidate: string) => ({ retests: [{ dependency: knob, candidate }] });
+    const before = d.p;
+    agent(sweep, tests("a".repeat(40)));
+    const other = await write(before, edit(before, tests("b".repeat(40))), d.p);
+    expect(other).toMatchObject({ ok: false, clash: ["dependencies"] });
+    // Only one of them chose a version, so it goes along with what the other put on the list.
+    const pedal = d.issue("Pedal");
+    const since = d.p;
+    agent(sweep, tests("c".repeat(40)));
+    const more = edit(since, { dependencies: [knob, jack, pedal] });
+    expect((await write(since, more, d.p)).ok).toBe(true);
+    expect(item(d.p, sweep)).toMatchObject({
+      dependencies: [knob, jack, pedal],
+      ...tests("c".repeat(40)),
+    });
+  });
+  test("asks when the two together leave a list that neither of them wants (B142)", async () => {
+    const { d, sweep, write, edit, agent } = desk();
+    const [knob, jack] = ["Knob", "Jack"].map((title) => d.issue(title));
+    const version = (candidate: string) => [{ dependency: knob, candidate }];
+    agent(sweep, {
+      dependencies: [knob, jack],
+      retests: version("v1"),
+      resources: ["src/knob", "src/jack"],
+    });
+    const read = d.p;
+    // Each takes out another one, so nothing would be left.
+    agent(sweep, { dependencies: [knob], resources: ["src/knob"] });
+    const { length } = d.sent;
+    const empty = await write(
+      read,
+      edit(read, { dependencies: [jack], retests: [], resources: ["src/jack"] }),
+      d.p,
+    );
+    expect(empty).toMatchObject({ ok: false, clash: ["dependencies", "resources"] });
+    // The owner chose a version of something that the agent took out.
+    agent(sweep, { dependencies: [jack], retests: [] });
+    const lost = await write(read, edit(read, { retests: version("v2") }), d.p);
+    expect(lost).toMatchObject({ ok: false, clash: ["dependencies"] });
+    // Each list fits, and both together don't.
+    const files = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}/${i}`);
+    agent(sweep, { resources: files("src", 20) });
+    const before = d.p;
+    agent(sweep, { resources: [...files("src", 20), ...files("docs", 7)] });
+    const long = edit(before, { resources: [...files("src", 20), ...files("tests", 6)] });
+    expect(await write(before, long, d.p)).toMatchObject({ ok: false, clash: ["resources"] });
+    expect(d.sent.length).toBe(length);
+    // Whoever took out all there was wants none, also when the agent took out one of them.
+    agent(sweep, { dependencies: [knob, jack] });
+    const all = d.p;
+    agent(sweep, { dependencies: [knob] });
+    expect((await write(all, edit(all, { dependencies: [] }), d.p)).ok).toBe(true);
+    expect(item(d.p, sweep).dependencies).toEqual([]);
+  });
+  test("puts each press on the newest list, whatever the boxes said before (B142)", async () => {
+    const { d, sweep, write, edit, agent } = desk();
+    const [knob, jack, lid] = [d.issue("Knob"), d.issue("Jack"), d.issue("Lid")];
+    const pressed = (
+      last: Project,
+      boxes: Record<string, boolean>,
+      versions: Parameters<typeof waitsPressed>[1]["versions"] = {},
+    ) => {
+      const { opened, typed } = waitsPressed(fieldsOf(item(last, sweep)), { boxes, versions });
+      const action = edit(last, typed);
+      return write(d.p, action, d.p, { ...fieldsOf(item(last, sweep)), ...opened });
+    };
+    agent(sweep, { dependencies: [knob] });
+    // The owner ticked Lid first. Then the agent added Jack, which they took out.
+    agent(sweep, { dependencies: [knob, jack] });
+    expect((await pressed(d.p, { [lid]: true, [jack]: false })).ok).toBe(true);
+    expect(item(d.p, sweep).dependencies).toEqual([knob, lid]);
+    // The agent took Knob out, and the owner ticked it again.
+    agent(sweep, { dependencies: [lid] });
+    expect((await pressed(d.p, { [knob]: true })).ok).toBe(true);
+    expect(item(d.p, sweep).dependencies).toEqual([lid, knob]);
+    // They saw what the agent made of the list before they saved.
+    const last = d.p;
+    agent(sweep, { dependencies: [] });
+    expect((await pressed(last, { [jack]: true })).ok).toBe(true);
+    expect(item(d.p, sweep).dependencies).toEqual([jack]);
+    // Both took out what was left for the other. Nobody wants it to wait for nothing.
+    agent(sweep, { dependencies: [knob, jack] });
+    const both = d.p;
+    agent(sweep, { dependencies: [knob] });
+    expect(await pressed(both, { [knob]: false })).toMatchObject({ clash: ["dependencies"] });
+    // A version they typed keeps its issue on their list, also when it is off the newest one.
+    const typed = await pressed(d.p, {}, { [jack]: { was: "v1", is: "v2" } });
+    expect(typed).toMatchObject({ clash: ["dependencies"] });
   });
   test("goes by what the form said as the owner began, where that is older than the page", async () => {
     const { d, sweep, write, edit, agent } = desk();

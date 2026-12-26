@@ -147,7 +147,8 @@ export class AgentRules {
     if (info.scope && projectId !== undefined && projectId !== info.scope.projectId)
       return { ok: false, reason: "forbidden", why: refusalWords.otherProject };
     const reader = this.reader(info.scope?.projectId ?? projectId);
-    if (projectId !== undefined && !reader.project) return { ok: false, reason: "unavailable" };
+    if (projectId !== undefined && !reader.project)
+      return { ok: false, reason: "unavailable", why: refusalWords.unavailable };
     const { view, unapproved } = this.rules.read();
     const now = rulesNow(view, reader, unapproved);
     const had = this.of(info, input.session);
@@ -187,13 +188,15 @@ export class AgentRules {
       return { ok: false, reason: "forbidden", why: refusalWords.readOnly };
     const target = change.of === "project" ? (only ?? projectId) : undefined;
     const { project } = this.reader(target);
-    if (target !== undefined && !project) return { ok: false, reason: "unavailable" };
+    if (target !== undefined && !project)
+      return { ok: false, reason: "unavailable", why: refusalWords.unavailable };
     const { view, unapproved } = this.rules.read();
     // What it would change isn't what the owner approved here, so no agent has read it.
     const { state, ownWaits } = rulesNow(view, { project }, unapproved);
     if (state === "waits" || ownWaits)
       return { ok: false, reason: "unavailable", why: ownWaits ?? waitsSaid };
-    if (!this.db.suggestRules) return { ok: false, reason: "unavailable" };
+    if (!this.db.suggestRules)
+      return { ok: false, reason: "unavailable", why: refusalWords.failed };
     try {
       const { id } = this.db.suggestRules(
         { ...(change as Omit<SuggestRules, "projectId">), requestId },

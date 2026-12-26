@@ -63,12 +63,16 @@ export const contextRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("accept"), id: z.string().regex(/^[a-f0-9]{32}$/) }),
   /** Discard a dropped note: it moves to done/ and nothing is recorded. */
   z.strictObject({ type: z.literal("dismiss"), id: z.string().regex(/^[a-f0-9]{32}$/) }),
+  /** Take that back: its file moves out of done/ again, so the note waits as it did (B166). */
+  z.strictObject({ type: z.literal("back"), id: z.string().regex(/^[a-f0-9]{32}$/) }),
 ]);
 export type ContextRequest = z.infer<typeof contextRequest>;
 export const contextResult = z.strictObject({
   state: contextState,
   /** The folder the picker returned, for the owner to confirm. */
   chosen: z.string().optional(),
-  outcome: z.enum(["accepted", "dismissed", "gone", "failed"]).optional(),
+  outcome: z.enum(["accepted", "dismissed", "back", "gone", "failed"]).optional(),
+  /** The entry an accepted note was recorded as, for taking that back. */
+  event: z.number().int().positive().optional(),
 });
 export type ContextResult = z.infer<typeof contextResult>;

@@ -291,7 +291,7 @@ test("the question says who is working there and whose access ends, and what the
   await page.locator(".inbox-row", { hasText: "Which knob?" }).click();
   await page.getByRole("radio", { name: /Small/ }).check();
   await page.locator(".ip-foot button[type=submit]").click();
-  await expect(bar(page)).toContainText("You chose “Small”.");
+  await expect(bar(page)).toContainText("with “Small”.");
   await openProject(page, "Radio");
   const asks = await leaves(page);
   await expect(asks).toContainText(
@@ -332,7 +332,7 @@ test("a window that is on something in a project that goes says so, and loses no
   await page.locator(".inbox-row", { hasText: "Which knob?" }).click();
   await page.getByRole("radio", { name: /Small/ }).check();
   await page.locator(".ip-foot button[type=submit]").click();
-  await expect(bar(page)).toContainText("You chose “Small”.");
+  await expect(bar(page)).toContainText("with “Small”.");
   hub.store.remove(hub.id);
   await expect(bar(page).getByRole("alert")).toHaveText(
     "Your answer What you answered isn't in Hub any more, so your answer wasn't saved.",
@@ -673,7 +673,7 @@ test("removing stops when an answer can't be saved, and nothing of it is lost", 
   await page.locator(".inbox-row", { hasText: "Which knob?" }).click();
   await page.getByRole("radio", { name: /Small/ }).check();
   await page.locator(".ip-foot button[type=submit]").click();
-  await expect(bar(page)).toContainText("You chose “Small”.");
+  await expect(bar(page)).toContainText("with “Small”.");
   // The disk is full just now.
   const { work } = hub;
   hub.work = (() => ({ ok: false, reason: "storage" })) as never;
