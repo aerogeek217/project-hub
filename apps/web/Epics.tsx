@@ -24,11 +24,13 @@ import {
   type Change,
   type Changed,
   changeMany,
+  fitsOf,
   itWords,
   kindsOf,
   leftWords,
   type Many,
   openIn,
+  semanticOf,
   undoMany,
 } from "../../packages/core/issueChanges";
 import { reopenAsks } from "../../packages/core/issuesBoard";
@@ -45,10 +47,12 @@ import {
 import { quoted } from "../../packages/core/requests";
 import { facts } from "../../packages/core/rollup";
 import type { Sends } from "../../packages/core/sends";
+import { doneAsks } from "../../packages/core/statusMoves";
 import { answerEntry, nameOf, readOfEntry, titleShown } from "../../packages/core/triagePage";
 import { givenBy } from "../../packages/core/undoDesk";
 import type { WentBack } from "./Answers";
 import { askedNow } from "./catalog";
+import { doneButtons, type MoveAsks, openButtons } from "./IssueMoves";
 import { Named } from "./Said";
 import { SureDialog } from "./SureDialog";
 import { showDialog } from "./showDialog";
@@ -96,7 +100,17 @@ export function useEpics({
   const { project, say, waitFor, goBack } = desk;
   const { doing, run, undoing } = useSaving<Doing>(desk);
   const [closing, ask] = useState<{ project: string; id: string }>();
-  const [sure, sureOf] = useState<{ text: string; answer: (yes: boolean) => void }>();
+  const [sure, sureOf] = useState<MoveAsks>();
+  const yes = (text: string, buttons: Pick<MoveAsks, "yes" | "no">) =>
+    new Promise<boolean>((resolve) => {
+      sureOf({
+        ...{ text, ...buttons },
+        answer(sure) {
+          sureOf(undefined);
+          resolve(sure);
+        },
+      });
+    });
   const [changing, setChanging] = useState<EpicsDesk["changing"]>(new Map());
   /** The same at once, for a second press before the page is drawn again. */
   const under = useRef(new Set<string>());
@@ -142,17 +156,7 @@ export function useEpics({
   }
   async function reopen(was: Project, id: string, lane?: string): Promise<boolean> {
     const first = reopenAsks(today(was), id);
-    const yes = (text: string) =>
-      new Promise<boolean>((resolve) => {
-        sureOf({
-          text,
-          answer(sure) {
-            sureOf(undefined);
-            resolve(sure);
-          },
-        });
-      });
-    if (first && !(await yes(first))) return false;
+    if (first && !(await yes(first, openButtons))) return false;
     const go = (sure: string | undefined) => {
       const p = today(was);
       const to = lane ?? facts(p).items.get(id)?.lane ?? "Later";
@@ -163,7 +167,7 @@ export function useEpics({
     let made = await go(first);
     // Something else would be lost by now.
     while (made && !made.ok && made.asks) {
-      if (!(await yes(made.asks))) return false;
+      if (!(await yes(made.asks, openButtons))) return false;
       made = await go(made.asks);
     }
     if (!made) return false;
@@ -193,10 +197,24 @@ export function useEpics({
     say({ ...lineOf(made.project, id), text: made.text, ...givenBy(made.project, part) });
   }
 
-  async function change(was: Project, ids: readonly string[], to: Change, anyway = false) {
+  /** `again` is a second try, where the owner has said yes already. */
+  async function change(
+    was: Project,
+    ids: readonly string[],
+    to: Change,
+    { anyway = false, again = false } = {},
+  ) {
+    const keys = ids.map((id) => pictureId(was, id));
+    const busy = () => keys.some((key) => under.current.has(key));
+    if (!ids.length || busy()) return undefined;
+    // Nobody has checked what is done like this, and what doesn't fit stays open anyway.
+    if (!again && to.to === "status" && semanticOf(to.id, { prefs }) === "Done") {
+      const now = today(was);
+      const { fits } = fitsOf(now, ids, to, context(now));
+      if (fits.length && !(await yes(doneAsks(now, fits), doneButtons))) return undefined;
+      if (busy()) return undefined;
+    }
     const p = today(was);
-    const keys = ids.map((id) => pictureId(p, id));
-    if (!ids.length || keys.some((key) => under.current.has(key))) return undefined;
     const [only = ""] = ids;
     const line = ids.length === 1 ? lineOf(p, only) : { id: `several:${p.id}`, projectId: p.id };
     const marked = (on: boolean) => {
@@ -245,7 +263,7 @@ export function useEpics({
         ? { given: made.events.map((event) => ({ projectId: p.id, event })) }
         : {}),
       ...onward(made.held, anywayWords.status(status), (anyway) =>
-        change(made.project, made.rest, to, anyway),
+        change(made.project, made.rest, to, { anyway, again: true }),
       ),
     });
     return made;
@@ -253,7 +271,8 @@ export function useEpics({
 
   const p = closing && project(closing.project);
   return {
-    ...{ doing, changing, reopen, plan, change },
+    ...{ doing, changing, reopen, plan },
+    change: (p, ids, to) => change(p, ids, to),
     close(was, id) {
       const p = today(was);
       const { open, first } = closingOf(p, id, Date.now(), talk);
@@ -262,7 +281,7 @@ export function useEpics({
     },
     dialog: (
       <>
-        {sure && <SureDialog {...sure} yes="Reopen" no="Keep closed" key={sure.text} />}
+        {sure && <SureDialog {...sure} key={sure.text} />}
         {closing && p && (
           <CloseEpic
             key={closing.id}

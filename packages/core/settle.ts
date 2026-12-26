@@ -1,6 +1,7 @@
 import type { Project, WorkResult } from "../contracts";
 import type { DiscussionsWaiting, WaitingFound } from "../contracts/discussions";
 import type { Item, WorkInput } from "../contracts/work";
+import { blockedBy } from "./blockers";
 import { awaitingDecision, counted } from "./focus";
 import { claimed, holderOf, owner, personId } from "./issuePanel";
 import { isPlan, planChoice } from "./plans";
@@ -168,6 +169,17 @@ export const asksWords = (p: Project, item: Item, talk?: Talk) => asking(p, item
 export function asksFirst(p: Project, item: Item, to: Item["stage"] | undefined, talk?: Talk) {
   const asks = asking(p, item, to === "Done" ? talk : undefined);
   return asks?.is === "check" && to === "Review" ? undefined : asks;
+}
+
+/**
+ * What keeps work from starting, or from being done before it has: a hold, or other work that comes
+ * first. The store refuses both, so nothing offers them (PH-96).
+ */
+export function notYet(p: Project, item: Item, to: Item["stage"] | undefined) {
+  const leaves = item.stage === "To do" && to !== "To do";
+  if (item.hold && (leaves || to === "Done")) return "is on hold";
+  const [first] = leaves ? blockedBy(item, facts(p).items) : [];
+  return first && `is blocked by ${nameOf(p, first)}`;
 }
 
 /** Something that isn't settled, and why, as the end of a sentence about it. */

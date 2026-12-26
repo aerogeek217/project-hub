@@ -7,6 +7,7 @@ import {
   edit,
   entry,
   expectNeedYou,
+  expectStatus,
   fold,
   goTo,
   issue,
@@ -19,7 +20,6 @@ import {
   projectLink,
   projectLinks,
   ready,
-  status,
   strip,
   view,
   writeBox,
@@ -299,7 +299,7 @@ test("an issue shows at once what an agent changes, also while the owner writes 
   progress(hub, id, "Halfway there");
   const activity = await fold(page, "History");
   await expect(activity.locator("article").first()).toContainText("Halfway there", soon);
-  await expect(status(page)).toHaveValue(/.+/);
+  await expectStatus(page, "In progress");
   await fold(page, "Messages");
   const note = writeBox(page).getByRole("textbox");
   await note.fill("Try 5 ms");

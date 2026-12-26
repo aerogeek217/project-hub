@@ -5,12 +5,12 @@ import { openInbox } from "./fixtures/inbox-page";
 import {
   details,
   expectNeedYou,
+  expectStatus,
   find,
   goTo,
   issue,
   issuesView,
   says,
-  status,
   strip,
   view,
 } from "./fixtures/nav";
@@ -75,7 +75,7 @@ test("work the owner has to wake an agent for says so in the list, on the board,
   await find(page, work.key);
   const top = strip(issue(page));
   await expect(issue(page).locator(".sheet")).toHaveAttribute("data-tone", "you");
-  await expect(status(page).locator("option:checked")).toHaveText("In progress");
+  await expectStatus(page, "In progress");
   await expect(top.locator(".sheet-turn")).toHaveText("Waiting for a wake-up");
   await expect(says(issue(page))).toContainText(
     "You have to wake an agent once this can continue.",

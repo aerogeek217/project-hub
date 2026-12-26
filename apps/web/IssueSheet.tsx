@@ -42,8 +42,9 @@ import {
 } from "../../packages/core/issueStands";
 import { itemKeys } from "../../packages/core/keys";
 import { inactiveStatuses } from "../../packages/core/next";
-import { drawnAsIdea } from "../../packages/core/picture";
+import { drawnAsIdea, pictureId } from "../../packages/core/picture";
 import { agentMark } from "../../packages/core/project";
+import { statusMoves } from "../../packages/core/statusMoves";
 import { takenIn, waitsInTriage } from "../../packages/core/tiers";
 import { awayWords } from "../../packages/core/triagePage";
 import { sentBack } from "../../packages/core/work";
@@ -56,20 +57,12 @@ import { CommitLine } from "./Commits";
 import { forget, useKept } from "./DiscussionForm";
 import { FoldsOf, talkFold, useOpens } from "./Fold";
 import { type CameBy, IdeaView } from "./IdeaView";
+import { useMoves } from "./IssueMoves";
 import { IssueTalk, type TalkAim, type Wrote } from "./IssueTalk";
-import {
-  type Asks,
-  Facts,
-  Folds,
-  type IssueProps,
-  isYou,
-  Part,
-  Rows,
-  Status,
-  Troubles,
-} from "./IssueView";
+import { type Asks, Facts, Folds, type IssueProps, isYou, Part, Rows, Troubles } from "./IssueView";
 import { LeftNote } from "./LeftNote";
 import { Markdown } from "./Markdown";
+import { MoreMenu } from "./MoreMenu";
 import { AnswersHere, useOwnerAsks } from "./OwnerAsks";
 import { BugPictures } from "./Pictures";
 import { firstClick } from "./press";
@@ -87,6 +80,7 @@ import { useNewSteps } from "./useNewSteps";
 import { useNotes } from "./useNotes";
 import { useStands } from "./useNow";
 import type { Topics } from "./useTopics";
+import { InMessages } from "./Waiting";
 import { Line } from "./WhatNext";
 
 /**
@@ -130,6 +124,45 @@ export function KindMark({ project, item }: Pick<IssueProps, "project" | "item">
   return <span>{mark ?? <Mark rows={kinds} id={item.kindId ?? item.kind} />}</span>;
 }
 export const keyOf = (p: Project, id: string) => itemKeys(p).get(id) ?? id.slice(0, 8);
+
+/** The status of an issue. It is only a label: what changes it is the button for what comes next, or Move. */
+function Status({ project, item }: Pick<IssueProps, "project" | "item">) {
+  const { stages } = useContext(Config);
+  const { doing } = useMoves();
+  const to = doing.get(pictureId(project, item.id)) ?? item.stageId ?? item.stage;
+  const color = takenIn(item) ? stages.find(({ id }) => id === to)?.color : undefined;
+  return (
+    <b
+      className="sheet-status"
+      style={color ? ({ "--status": color } as React.CSSProperties) : undefined}
+    >
+      <span className="sr-only">Status: </span>
+      {takenIn(item) ? <Mark rows={stages} id={to} /> : awayWords(item)}
+    </b>
+  );
+}
+/** Everything else the owner can do with the status from here, by what it does. */
+function Move({ project, item, now }: Pick<IssueProps, "project" | "item" | "now">) {
+  const { stages } = useContext(Config);
+  const talk = useContext(InMessages);
+  const { doing, make } = useMoves();
+  const moves = statusMoves(project, item, { now, talk, prefs: { stages } });
+  // It stays while Hub saves one, so that the focus stays on it. A second one waits for the first.
+  const saving = doing.has(pictureId(project, item.id));
+  if (!moves.length) return null;
+  return (
+    <MoreMenu
+      label="Move"
+      says="Move"
+      choices={moves.map((move) => ({
+        id: move.to.id,
+        name: move.name,
+        not: move.not,
+        run: () => void (saving || make(project, item.id, move)),
+      }))}
+    />
+  );
+}
 
 type Props = IssueProps & {
   /** What of it waits, the first thing first, and why that ended while they read it. */
@@ -402,9 +435,7 @@ function Sheet({
   };
   useWorkNote(project, item, ended ? undefined : row && requestOf(row));
   const Icon = sent ? Check : stands.turn === "On hold" ? Pause : icons[stands.tone];
-  const facts = (
-    <Facts {...about} sheet when={false} openClaim={openClaim} toCheck={() => toAnswer()} />
-  );
+  const facts = <Facts {...about} sheet when={false} openClaim={openClaim} />;
   return (
     <div
       className="sheet"
@@ -458,18 +489,7 @@ function Sheet({
         <div className="sheet-main" data-stops>
           <section className="sheet-strip" aria-label="Status" ref={strip}>
             <div className="sheet-state">
-              {takenIn(item) ? (
-                <Status
-                  {...about}
-                  strip
-                  toCheck={(asks) => {
-                    if (asks) answers.open(project.id, { check: id, asks, label: "Open" });
-                    else toAnswer();
-                  }}
-                />
-              ) : (
-                <b className="sheet-status">{awayWords(item)}</b>
-              )}
+              <Status project={project} item={item} />
               <span className="sheet-turn">
                 <Icon size={14} aria-hidden="true" />{" "}
                 <span>
@@ -479,6 +499,7 @@ function Sheet({
               <p className="sheet-says" id={whatId}>
                 <Says is={stands} project={project} select={select} all={() => setDetails(true)} />
               </p>
+              <Move project={project} item={item} now={now} />
             </div>
             {pane === "discuss" && answer?.quote && (
               <p className="sheet-quote">

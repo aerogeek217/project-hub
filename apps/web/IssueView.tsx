@@ -37,15 +37,12 @@ import { agentWrote } from "../../packages/core/newer";
 import { stillAsked } from "../../packages/core/ownerAsks";
 import { doneHere, pictureId, whenName, whenOf } from "../../packages/core/picture";
 import { startLine } from "../../packages/core/planPage";
-import { stageFields } from "../../packages/core/preferences";
 import { agentMark, servedBy, stageText } from "../../packages/core/project";
 import { requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import { sessionRow } from "../../packages/core/sessionBoard";
-import { asksFirst, unsettledSteps } from "../../packages/core/settle";
 import { isQuestion } from "../../packages/core/talkHere";
 import { takenIn } from "../../packages/core/tiers";
-import type { TalkAsk } from "../../packages/core/topics";
 import { trailOf } from "../../packages/core/trail";
 import { backAsIdea, ownerTriage, stranded } from "../../packages/core/triage";
 import {
@@ -94,7 +91,6 @@ import { LastAnswer } from "./Undo";
 import { useNotes } from "./useNotes";
 import { useStands } from "./useNow";
 import type { Topics } from "./useTopics";
-import { InMessages } from "./Waiting";
 import { NextStep } from "./WhatNext";
 import { Role, roleValue, type Send } from "./WorkForm";
 
@@ -230,7 +226,6 @@ export function IssueView({
   const { id } = item;
   const { bugs, issues } = useMemo(() => partsOf(project, item), [project, item]);
   const claim = useRef<HTMLDetailsElement>(null);
-  const answers = useAnswerDesk();
   // Nobody has planned it: what becomes of it comes before its fields.
   const idea = !!entry || item.suggestion === "parked";
   function openClaim() {
@@ -238,9 +233,8 @@ export function IssueView({
     claim.current.open = true;
     claim.current.querySelector("summary")?.focus();
   }
-  const toCheck = (asks?: TalkAsk) => answers.open(project.id, { check: id, asks, label: "Open" });
   const onPage = page !== undefined;
-  const facts = <Facts {...props} openClaim={openClaim} toCheck={toCheck} when={!onPage} />;
+  const facts = <Facts {...props} openClaim={openClaim} when={!onPage} />;
   return (
     <>
       {!onPage && <Troubles {...props} asks={asks} />}
@@ -523,64 +517,6 @@ export function Troubles({
   );
 }
 
-/**
- * The status of an issue, to change right where it stands (B133). Under its own strip it is part of
- * the sentence there (B181), so its name is only read out.
- */
-export function Status({
-  project,
-  item,
-  now,
-  send,
-  select,
-  toCheck,
-  strip = false,
-}: IssueProps & {
-  /** What it waits with, or a question in its messages. */
-  toCheck: (asks?: TalkAsk) => void;
-  strip?: boolean;
-}) {
-  const prefs = useContext(Config);
-  const { id } = item;
-  // They wanted it done while something in it isn't settled, which is said until that is.
-  const [tried, setTried] = useState(false);
-  const talk = useContext(InMessages);
-  const step =
-    tried && item.stage !== "Done" ? unsettledSteps(project, item, now, talk)[0] : undefined;
-  function toStatus(chosen: string) {
-    const fields = stageFields(prefs, chosen);
-    // No status answers what waits for the owner or for a check, and none ends it (B133).
-    const asks = asksFirst(project, item, fields.stage, talk);
-    const stays = fields.stage === "Done" && unsettledSteps(project, item, now, talk).length > 0;
-    setTried(!asks && stays);
-    if (asks) toCheck(asks.talk);
-    // What only the last look finds is said in the bar (B150).
-    else if (!stays) void send({ type: "edit", id, fields: { ...fieldsOf(item), ...fields } });
-  }
-  return (
-    <>
-      <label htmlFor={`${id}-status`} className={strip ? "sr-only" : undefined}>
-        Status
-      </label>
-      <select
-        id={`${id}-status`}
-        className={strip ? "sheet-status" : undefined}
-        value={item.stageId ?? item.stage}
-        onChange={(e) => toStatus(e.target.value)}
-      >
-        <Options rows={prefs.stages} />
-      </select>
-      {step && (
-        <p role="alert" className="panel-first">
-          {nameOf(project, step.id)} {step.why}, so this stays open.{" "}
-          <button type="button" className="text-link" onClick={() => select(step.id)}>
-            Open {nameOf(project, step.id)}
-          </button>
-        </p>
-      )}
-    </>
-  );
-}
 /** The name of a field and what is in it. In the sheet each such pair is a small button of its own. */
 const Pair = ({ on, children }: { on: boolean; children: ReactNode }) =>
   on ? <div className="sheet-fact">{children}</div> : children;
@@ -594,13 +530,10 @@ export function Facts({
   send,
   select,
   openClaim,
-  toCheck,
   when,
   sheet = false,
 }: IssueProps & {
   openClaim: () => void;
-  /** What it waits with, or a question in its messages. */
-  toCheck: (asks?: TalkAsk) => void;
   /** Whether it says when an epic comes, which its page has at the top. */
   when: boolean;
   /** One line of small buttons, without the status, which stands above in the strip (B181). */
@@ -618,11 +551,7 @@ export function Facts({
   return (
     <>
       <div className={sheet ? "sheet-facts" : "panel-facts"}>
-        {sheet ? null : item.kind === "Epic" && takenIn(item) ? (
-          when && <When project={project} item={item} />
-        ) : (
-          <Status {...{ project, item, now, send, select, toCheck }} />
-        )}
+        {!sheet && when && <When project={project} item={item} />}
         <Pair on={sheet}>
           <label htmlFor={`${id}-priority`}>Priority</label>
           <select

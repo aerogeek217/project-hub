@@ -7,9 +7,13 @@ import {
   issue,
   issueRow,
   issuesView,
+  markDone,
+  move,
+  moveButton,
   needYou,
   says,
-  status,
+  strip,
+  sureDone,
   view,
 } from "./fixtures/nav";
 
@@ -19,6 +23,9 @@ const soon = { timeout: 15_000 };
 type Hub = Awaited<ReturnType<typeof openHub>>;
 const grants = [{ name: "Builder" }, { name: "Nav" }];
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
+/** One entry of what can be done with the open issue. */
+const choice = (page: Page, name: string) =>
+  strip(issue(page)).getByRole("button", { name, exact: true });
 const thread = (page: Page, words: string) =>
   issue(page).locator(".sheet-talk .here-list > li").filter({ hasText: words });
 const revision = (hub: Hub) => hub.list().projects[0]?.revision;
@@ -70,10 +77,17 @@ for (const [how, { ask, asked, opened }] of Object.entries(kinds)) {
     await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
     await goTo(page, "Issues");
     await issueRow(page, "Rear cover").click();
-    await status(page).selectOption({ label: "Done" });
-    if (how === "in the messages") await opened(page, "Blue or green?");
-    // The question is on the page already, so the choices take the focus.
-    else await expect(issue(page).getByRole("radio", { name: /^Brass/ })).toBeFocused(soon);
+    // The page has the question at its top. One in the messages is in the way of nothing but Done.
+    if (how === "in the messages") {
+      await moveButton(page).click();
+      await expect(choice(page, "Mark as done")).toHaveAccessibleDescription(
+        "It waits for your answer.",
+      );
+      await expect(choice(page, "Start it myself")).toBeEnabled();
+    } else {
+      await expect(issue(page).getByRole("radio", { name: /^Brass/ })).toBeVisible(soon);
+      await expect(moveButton(page)).toHaveCount(0);
+    }
     expect(stageOf(hub, id)).toBe("To do");
 
     await goTo(page, "Issues");
@@ -107,9 +121,10 @@ for (const [how, { ask, asked, opened }] of Object.entries(kinds)) {
       await view(page).getByRole("checkbox", { name }).check();
     const ticked = page.getByRole("region", { name: "Selected issues" });
     await ticked.getByRole("button", { name: "Status", exact: true }).click();
-    const done = ticked.getByRole("button", { name: /^Done/ });
+    const done = ticked.getByRole("button", { name: /^Mark as done/ });
     await expect(done).toContainText("1 of 2");
     await done.click();
+    await sureDone(page);
     await expect(bar(page)).toContainText(
       "You closed 1 of 2 issues. RA-2 waits for your answer.",
       soon,
@@ -153,7 +168,7 @@ const ways = {
     async press(page: Page) {
       await goTo(page, "Issues");
       await issueRow(page, "Rear cover").click();
-      await status(page).selectOption({ label: "Done" });
+      await markDone(page);
     },
     anyway: "Set to Done anyway",
   },
@@ -164,6 +179,7 @@ const ways = {
       await issuesView(page, "Board");
       const done = view(page).getByRole("region", { name: "Done", exact: true });
       await issueRow(page, "Rear cover").dragTo(done);
+      await sureDone(page);
     },
     anyway: "Set to Done anyway",
   },
@@ -204,8 +220,8 @@ for (const [how, { make, press, anyway }] of Object.entries(ways)) {
     writes(hub, "RA-1", "Blue or green?");
     const before = stageOf(hub, id);
     await press(page);
-    // The board only opens it, as when it knew before.
-    if (how !== "on the board")
+    // A move only opens it, as when it knew before.
+    if (how !== "on the board" && how !== "with its status")
       await expect(bar(page)).toContainText(
         "Nav asked you something about RA-1, so nothing was changed. Answer that first.",
         soon,
@@ -273,7 +289,8 @@ test("several at once and an epic go on anyway too where the messages can't be r
     await view(page).getByRole("checkbox", { name }).check();
   const ticked = page.getByRole("region", { name: "Selected issues" });
   await ticked.getByRole("button", { name: "Status", exact: true }).click();
-  await ticked.getByRole("button", { name: /^Done/ }).click();
+  await ticked.getByRole("button", { name: /^Mark as done/ }).click();
+  await sureDone(page);
   await expect(bar(page)).toContainText(blind("them"), soon);
   expect([rear, front].map((id) => stageOf(hub, id))).toEqual(["To do", "To do"]);
   await bar(page).getByRole("button", { name: "Set to Done anyway" }).click();
@@ -303,12 +320,18 @@ test("a question in the messages holds back nothing but what finishes the work (
   await goTo(page, "Issues");
   await issuesView(page, "Board");
   await issueRow(page, "Rear cover").click();
-  for (const to of ["To do", "Doing", "Review"]) {
-    await status(page).selectOption(to);
+  for (const [does, to] of [
+    ["Reopen", "To do"],
+    ["Start it myself", "Doing"],
+    ["Move to Review", "Review"],
+  ] as const) {
+    await move(page, does);
     await expect.poll(() => stageOf(hub, id), soon).toBe(to);
   }
-  await status(page).selectOption({ label: "Done" });
-  await kinds["in the messages"].opened(page, "It broke again. May I open this?");
+  await moveButton(page).click();
+  await expect(choice(page, "Mark as done")).toHaveAccessibleDescription(
+    "It waits for your answer.",
+  );
   expect(stageOf(hub, id)).toBe("Review");
   hub.close();
 });
@@ -375,7 +398,7 @@ for (const where of ["closed", "on another issue"])
     await goTo(page, "Issues");
     await issueRow(page, "Rear cover").click();
     Object.assign(hub, { waiting: failing });
-    await status(page).selectOption({ label: "Done" });
+    await markDone(page);
     await expect(bar(page)).toContainText("Hub couldn't check", soon);
     await issue(page).getByRole("button", { name: "Close", exact: true }).click();
     if (where !== "closed") await issueRow(page, "Front cover").click();
@@ -384,8 +407,10 @@ for (const where of ["closed", "on another issue"])
     await expect(issueRow(page, "Rear cover")).toContainText("Builder", soon);
     hub.waiting = was;
     await bar(page).getByRole("button", { name: "Try again" }).click();
-    await expect(bar(page)).toContainText("RA-1: Builder just set Status to “In progress”", soon);
-    await expect(bar(page)).toContainText("so nothing was saved");
+    await expect(bar(page)).toContainText(
+      "Someone has moved RA-1 to In progress since, so it stays there.",
+      soon,
+    );
     expect(stageOf(hub, id)).toBe("Doing");
     if (where !== "closed") await expect(issue(page).getByRole("alert")).toHaveCount(0);
     await bar(page).getByRole("button", { name: "Open RA-1" }).click();

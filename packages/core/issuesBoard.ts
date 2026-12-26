@@ -1,12 +1,14 @@
 import type { Project } from "../contracts";
 import type { DiscussionsWaiting } from "../contracts/discussions";
-import type { Definition, Preferences } from "../contracts/preferences";
+import { type Definition, display, type Preferences } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
 import type { Made } from "./becomes";
 import { requestRowId, rowOf } from "./checks";
 import { fieldsOf, refusalText } from "./control";
+import { timeOf } from "./dates";
 import { awaitingDecision, inAgentReview } from "./focus";
 import { type IdeasIn, ideasId } from "./ideasColumn";
+import { claimed, owner, personId } from "./issuePanel";
 import {
   boardType,
   type Filters,
@@ -28,7 +30,7 @@ import { isCheck, listed, openOn, quoted, requests } from "./requests";
 import { requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
-import { asksFirst, stepWhy, type Unseen, unseenWords, unsettledSteps } from "./settle";
+import { asksFirst, heldBy, stepWhy, type Unseen, unseenWords, unsettledSteps } from "./settle";
 import { isAgentTask, takenIn } from "./tiers";
 import type { TalkAsk } from "./topics";
 import { nameOf } from "./triagePage";
@@ -344,4 +346,91 @@ export async function moveIssue(
     return { ok: true, project: then, text, event: eventOf(then, sent.part) };
   const undo = !back && !sure && same;
   return { ok: true, project: then, text, ...(undo ? { undo: from } : {}) };
+}
+/** Work the owner has now, by a claim of their own. */
+const yours = (item: Item | undefined, now: number) =>
+  !!item?.worker && claimed(item, now) && personId(item.worker) === personId(owner);
+/**
+ * The owner starts on an issue themselves (PH-96): the claim that the button in its details makes,
+ * so that agents leave it alone. One that somebody has started since they looked stays with them.
+ * `was` is what Undo brings back.
+ */
+export async function startIssue(
+  sends: Sends,
+  id: string,
+  prefs: Stages,
+  now = Date.now(),
+): Promise<Moved & { was?: Item }> {
+  const itemIn = (p: Project) => facts(p).items.get(id);
+  const waits = (p: Project) => {
+    const item = itemIn(p);
+    return !!item && takenIn(item) && item.stage === "To do" && !heldBy(item, now);
+  };
+  let was: Item | undefined;
+  const sent = await sends.send(
+    (p) => {
+      if (!waits(p)) return undefined;
+      was = itemIn(p);
+      return { action: { type: "claim", id, worker: owner } };
+    },
+    (p) => waits(p) || yours(itemIn(p), now),
+  );
+  const { project: then } = sent;
+  const item = itemIn(then);
+  const name = nameOf(then, id);
+  if (sent.ok && item?.lease && yours(item, now)) {
+    const text = `You're working on ${name} until ${timeOf(item.lease.until)}.`;
+    return { ok: true, project: then, text, ...(was ? { was } : {}) };
+  }
+  const who = item && heldBy(item, now);
+  const why = who
+    ? `${who === "someone" ? "Someone" : who} has started on ${name} since, so it stays with them.`
+    : sent.ok
+      ? `${name} has changed, so Hub didn't start it.`
+      : ((sent.reason && refusalText(then, id, sent.reason, namesOf(prefs))) ?? sent.text);
+  return { ok: false, project: then, text: leftWords(then, id) ?? why };
+}
+/** Takes that back: they let go of it, and it is where it was and with whom it was. */
+export async function undoStart(
+  sends: Sends,
+  id: string,
+  was: Item,
+  prefs: Stages,
+  now = Date.now(),
+): Promise<Made> {
+  const itemIn = (p: Project) => facts(p).items.get(id);
+  const doing = (p: Project) => itemIn(p)?.stage === "Doing";
+  const free = (p: Project) => {
+    const item = itemIn(p);
+    return doing(p) && !!item && !claimed(item, now);
+  };
+  const back = (p: Project) => itemIn(p)?.stage === "To do";
+  const freed = await sends.send(
+    (p) => (yours(itemIn(p), now) ? { action: { type: "release", id } } : undefined),
+    (p) => yours(itemIn(p), now) || free(p),
+  );
+  const sent = freed.ok
+    ? await sends.send(
+        (p) => {
+          const item = itemIn(p);
+          if (!item || !free(p)) return undefined;
+          const { stage, stageId, worker } = fieldsOf(was);
+          return {
+            action: { type: "edit", id, fields: { ...fieldsOf(item), stage, stageId, worker } },
+          };
+        },
+        (p) => free(p) || back(p),
+      )
+    : freed;
+  const { project: then } = sent;
+  const name = nameOf(then, id);
+  if (sent.ok && back(then))
+    return {
+      ok: true,
+      project: then,
+      text: `Undone. ${name} is back in ${display([...prefs.stages], statusOf(was))}.`,
+    };
+  if (!sent.ok && sent.unsure !== undefined)
+    return { ok: false, project: then, ...undoFailed(sent) };
+  return { ok: false, project: then, text: `${name} has changed since, so it stays as it is.` };
 }

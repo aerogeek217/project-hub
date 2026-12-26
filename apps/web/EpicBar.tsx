@@ -5,6 +5,7 @@ import { display } from "../../packages/contracts/preferences";
 import { type Change, fitsOf, leftWords } from "../../packages/core/issueChanges";
 import { owner, people, personId } from "../../packages/core/issuePanel";
 import { facts } from "../../packages/core/rollup";
+import { moveSeveral } from "../../packages/core/statusMoves";
 import { otherEpics } from "./EpicAsk";
 import { Config } from "./Settings";
 import { usePopup } from "./usePopup";
@@ -44,7 +45,10 @@ export function EpicBar({
   const groups: Group[] = [
     {
       ...{ id: "status", name: "Status" },
-      choices: stages.map(({ id, name }) => ({ id, name, change: { to: "status", id } })),
+      choices: stages.map((to) => ({
+        ...{ id: to.id, name: moveSeveral(to) },
+        change: { to: "status", id: to.id },
+      })),
     },
     {
       ...{ id: "priority", name: "Priority" },

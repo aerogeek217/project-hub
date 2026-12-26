@@ -15,7 +15,7 @@ import { docsBridge, searchDocs } from "./Docs";
 import { checksFold, talkFold } from "./Fold";
 import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
 import { InboxPage } from "./InboxPage";
-import { useIssueMoves } from "./IssueMoves";
+import { type IssueMoves, MovesOf, useIssueMoves } from "./IssueMoves";
 import { IssuePanel, Main } from "./IssuePanel";
 import { Issues } from "./Issues";
 import { type IssuesView, issueViews } from "./IssuesHead";
@@ -150,6 +150,7 @@ function Providers({
   answers,
   becoming,
   epics,
+  moves,
   github,
   coordinator,
   there,
@@ -162,6 +163,7 @@ function Providers({
   answers: ReturnType<typeof useAnswers>;
   becoming: Becoming;
   epics: EpicsDesk;
+  moves: IssueMoves;
   github: OpenGitHub;
   coordinator: boolean | undefined;
   there: There | undefined;
@@ -180,7 +182,9 @@ function Providers({
                   <InMessages.Provider value={waiting}>
                     <PictureHost>
                       <BecomingOf value={becoming}>
-                        <EpicsOf value={epics}>{children}</EpicsOf>
+                        <EpicsOf value={epics}>
+                          <MovesOf value={moves}>{children}</MovesOf>
+                        </EpicsOf>
                       </BecomingOf>
                     </PictureHost>
                   </InMessages.Provider>
@@ -854,6 +858,7 @@ function App() {
       answers={answers}
       becoming={becoming}
       epics={epics}
+      moves={moves}
       github={openGitHub}
       coordinator={activity.coordinator}
       there={activity.there}
@@ -1253,9 +1258,7 @@ function App() {
         />
       )}
       {epicDialog}
-      {moves.asks && (
-        <SureDialog {...moves.asks} yes="Reopen" no="Keep closed" key={moves.asks.text} />
-      )}
+      {moves.asks && <SureDialog {...moves.asks} key={moves.asks.text} />}
       {projects && <AnswerBar projects={projects} />}
       {chatLink}
       {palette > 0 && projects && (

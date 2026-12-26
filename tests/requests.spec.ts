@@ -7,6 +7,7 @@ import { moreAbout, openRow, pane, row, rows, title, waits, worthALook } from ".
 import {
   edit,
   expectNeedYou,
+  expectStatus,
   find,
   fold,
   goTo,
@@ -14,13 +15,14 @@ import {
   issue,
   issueRow,
   issuesView,
+  markDone,
   moreFields,
+  newStatus,
   newTask,
   openProject,
   projectCard,
   projectIssues,
   says,
-  status,
   view,
 } from "./fixtures/nav";
 import { suggests } from "./fixtures/suggests";
@@ -721,7 +723,7 @@ test("a request can be answered by keyboard at 360 pixels, with no sideways scro
   await expect(title(page)).toBeFocused();
   await fits(page, 360);
   // Past the top, where Answer waits for a choice, its priority and whoever has it, to the choices.
-  for (const _ of ["Status", "Dismiss", "Priority", "Assignee", "Your choice"])
+  for (const _ of ["Dismiss", "Priority", "Assignee", "Your choice"])
     await page.keyboard.press("Tab");
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowDown");
@@ -796,7 +798,7 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("You approved MP-2. It's closed now.");
   await expect(onItem(page)).toContainText("you approved it");
-  await expect(status(page)).toHaveValue("Done");
+  await expectStatus(page, "Done");
   expect(await verdicts(page, "passed")).toBe(1);
 
   // On a fresh demo, Fail sends the work back with a bug, from the same place.
@@ -818,7 +820,7 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   await newTask(page);
   await issue(page).getByLabel("Title", { exact: true }).fill("Paint the case");
   await moreFields(page);
-  await status(page).selectOption("Review");
+  await newStatus(page).selectOption("Review");
   await issue(page).getByRole("button", { name: "Save", exact: true }).click();
   await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Paint the case");
   await fold(page, "History");
@@ -827,7 +829,7 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
     issue(page).getByRole("button", { name: "Send back to fix…", exact: true }),
   ).toBeVisible();
   await press(page, "Approve and close");
-  await expect(status(page)).toHaveValue("Done");
+  await expectStatus(page, "Done");
 });
 
 test("Require my review is set when filing and switched in the panel (B60)", async ({ page }) => {
@@ -864,7 +866,7 @@ test("Require my review is set when filing and switched in the panel (B60)", asy
   await issue(page).getByRole("button", { name: "Cancel", exact: true }).first().click();
 
   // Finished work has nothing left to check.
-  await status(page).selectOption("Done");
+  await markDone(page);
   await expect(mark).toHaveCount(0);
 });
 
@@ -1072,7 +1074,7 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   await issue(page).getByRole("button", { name: "Save", exact: true }).click();
   // It saves on top of what is true now.
   await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Label the top row");
-  await expect(status(page)).toHaveValue("Done");
+  await expectStatus(page, "Done");
   expect((await last("edit")).map((w) => w.item?.stage)).toEqual(["Done"]);
 
   // The project's own details, on a fresh demo.
@@ -1092,7 +1094,7 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   expect(await verdicts(page, "passed")).toBe(1);
   await projectIssues(page, true);
   await issueRow(page, "Label the function row").click();
-  await expect(status(page)).toHaveValue("Done");
+  await expectStatus(page, "Done");
 });
 
 test("a document's form saves to its document when an answer adds another (B60, B141)", async ({

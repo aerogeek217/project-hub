@@ -381,11 +381,11 @@ test("status, priority and who change right in the row (W21, B152)", async ({ pa
   await open(page, d);
   await openTune(page);
   // The row goes where it belongs, and the focus with it.
-  await pick(page, "Status of SY-5", "In progress");
+  await pick(page, "Status of SY-5", "Start it myself");
   await expect(titles(page, "doing")).toHaveText(["Smooth the knob", "Tune the filter"]);
   await expect(choice(page, "Status of SY-5")).toBeFocused();
-  await expect(bar(page)).toContainText("Moved SY-5 to In progress.");
-  expect(d.item(knob).stage).toBe("Doing");
+  await expect(bar(page)).toContainText(/You're working on SY-5 until \d+:\d+ [AP]M\./);
+  expect(d.item(knob)).toMatchObject({ stage: "Doing", worker: { name: "Owner" } });
   await button(bar(page), "Undo").last().click();
   await expect(titles(page, "next").first()).toHaveText("Smooth the knob");
 
@@ -423,7 +423,7 @@ test("status, priority and who change right in the row (W21, B152)", async ({ pa
 
   // What is done goes back to work here too.
   await part(page, "done").locator("summary").click();
-  await choice(page, "Status of SY-9").selectOption("To do");
+  await choice(page, "Status of SY-9").selectOption({ label: "Reopen" });
   await expect(titles(page, "next")).toContainText(["Draw the panel"]);
 });
 
@@ -619,9 +619,9 @@ test("several issues change at once, and what doesn't fit is named and stays tic
 
   // A check is never answered for several, and a choice that fits none of them says why.
   const status = await forAll(page, "Status");
-  await expect(button(status, "Done")).toHaveAttribute("aria-disabled", "true");
+  await expect(button(status, "Mark as done")).toHaveAttribute("aria-disabled", "true");
   await expect(status).toContainText("SY-3 waits for your review.");
-  await button(status, "Done").press("Enter");
+  await button(status, "Mark as done").press("Enter");
   await expect(status).toBeVisible();
   expect(d.item(trim).stage).toBe("Review");
 });

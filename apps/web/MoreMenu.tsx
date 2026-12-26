@@ -1,4 +1,4 @@
-import { Ellipsis } from "lucide-react";
+import { ChevronDown, Ellipsis } from "lucide-react";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { usePopup } from "./usePopup";
 
@@ -9,11 +9,12 @@ export type MenuChoice = {
   /** Why it can't be done now. It stays in the menu and says so. */
   not?: string | undefined;
 };
-/** The "…" of a card, a row or a page, with what can be done with it. */
+/** The "…" of a card, a row or a page, or a button with a word, with what can be done with it. */
 export function MoreMenu({
   label,
   title = "More",
   heading,
+  says,
   choices,
 }: {
   /** What it is for, for who can't see where it stands. */
@@ -21,6 +22,8 @@ export function MoreMenu({
   title?: string;
   /** What all of the choices do, where their names alone don't say it. */
   heading?: string | undefined;
+  /** What stands on the button in place of "…". */
+  says?: string;
   choices: MenuChoice[];
 }) {
   const { open, setOpen, box, toggle, pick } = usePopup();
@@ -43,17 +46,24 @@ export function MoreMenu({
     setUp(menu.offsetHeight > under && above > under);
   }, [open, toggle]);
   return (
-    <div className="more-menu" ref={box}>
+    <div className="more-menu" data-says={says ? "" : undefined} ref={box}>
       <button
         type="button"
         ref={toggle}
-        aria-label={label}
-        title={title}
+        className={says ? "soft" : undefined}
+        aria-label={says ? undefined : label}
+        title={says ? undefined : title}
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
       >
-        <Ellipsis size={17} aria-hidden="true" />
+        {says ? (
+          <>
+            {says} <ChevronDown size={15} aria-hidden="true" />
+          </>
+        ) : (
+          <Ellipsis size={17} aria-hidden="true" />
+        )}
       </button>
       <ul
         id={id}
