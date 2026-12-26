@@ -14,9 +14,13 @@ export function savedStates(store: Store) {
     look: () => store.compareStates(restMs),
     async answer(input: unknown): Promise<StateResult> {
       const asked = stateRequest.parse(input);
-      if (asked.type === "check") await store.compareStates(0);
-      else for (const id of asked.ids) store.rebuildState(id);
-      return { differs: store.differs() };
+      if (asked.type === "check") {
+        await store.compareStates(0);
+        return { differs: store.differs() };
+      }
+      const made = asked.ids.map(store.rebuildState);
+      const why = (["damaged", "full", "failed"] as const).find((one) => made.includes(one));
+      return { differs: store.differs(), ...(why ? { why } : {}) };
     },
   };
 }

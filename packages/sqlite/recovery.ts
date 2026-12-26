@@ -213,7 +213,7 @@ function copyBlob(source: string, target: string, key: string) {
 export async function saveBackup(
   path: string,
   kind: "manual" | "migration" | "daily" = "manual",
-  differs: (projectId: string, revision: number) => void = () => {},
+  differs: (projectId: string) => unknown = () => {},
 ) {
   if (!lstatSync(path).isFile()) throw Error("Missing local catalog");
   const root = `${path}.backups`;
@@ -231,7 +231,7 @@ export async function saveBackup(
     } finally {
       db.close();
     }
-    for (const { projectId, revision } of await compareIn(dbPath)) differs(projectId, revision);
+    for (const { projectId } of await compareIn(dbPath)) await differs(projectId);
 
     const source = join(dirname(path), "artifacts");
     const dest = join(dir, "artifacts");

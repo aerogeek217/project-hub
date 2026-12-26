@@ -29,6 +29,7 @@ import { namesOf, toolNames } from "../core/names";
 import { noteOn, uncut } from "../core/notes";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
+import { asRead, readAnew } from "../core/readings";
 import { usesOf } from "../core/removedUses";
 import { Talks } from "../core/talks";
 import type { There } from "../core/trail";
@@ -38,7 +39,7 @@ import { readCover, writeCover } from "./covers";
 import { readKept, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
 import { rulesShelf, rulesTable } from "./rules";
-import { buildStates, savedState, wholeHistory } from "./state";
+import { buildStates, mendStates, savedState, unreadable, wholeHistory } from "./state";
 
 /** The draw for a spot check. It leaves no seed or count in the catalog, which agents can read (B63). */
 export const drawn = () => randomInt(spotEvery) === 0;
@@ -48,6 +49,8 @@ const keptMost = 4;
 const entriesAtOnce = 10_000;
 /** Who hears of each write that was saved in a catalog (B141). */
 const listeners = new WeakMap<DatabaseSync, () => void>();
+/** Who hears that a write was taken back again (B160). */
+const takenBack = new WeakMap<DatabaseSync, () => void>();
 const written = (db: DatabaseSync) => db.prepare("SELECT total_changes() n").get()?.n;
 function transaction<T>(db: DatabaseSync, run: () => T) {
   const before = written(db);
@@ -59,6 +62,7 @@ function transaction<T>(db: DatabaseSync, run: () => T) {
   } catch (error) {
     // SQLite has taken some of it back already, as on a full disk, and refuses to do that twice.
     if (db.isTransaction) db.exec("ROLLBACK");
+    takenBack.get(db)?.();
     // 13 is its own number for a disk without room.
     throw (error as { errcode?: number } | undefined)?.errcode === 13
       ? new DiskFull({ cause: error })
@@ -604,6 +608,7 @@ export async function openCatalog(
       // and compared with it. The history stays as it is. A v43 build would add to that alone, and
       // the state would be behind.
       if (typeof v === "number" && v < 44) buildStates(db);
+      else if (v === 44) mendStates(db);
       if (v !== 44) db.exec("PRAGMA user_version=44");
     });
     db.exec("PRAGMA foreign_keys=ON");
@@ -638,10 +643,12 @@ export async function openCatalog(
     const kept = new Map<string, Project["history"]>();
     // Where nothing else is written with it, those who show the projects hear of it by this.
     const state = savedState(db, (projectId) => {
-      // It can have come from there.
+      // It can have come from there, and so can all that was worked out of it.
       kept.delete(projectId);
+      readAnew(projectId);
       if (!db.isTransaction) listeners.get(db)?.();
     });
+    takenBack.set(db, state.takenBack);
     /** Saves a project with what a write added to it, and the lines of that in its saved state. */
     const record = (p: Project, requestId: string | null, command: string | null, had?: number) =>
       persist(db, p, requestId, command, had, state);
@@ -741,13 +748,19 @@ export async function openCatalog(
       if (before?.length === revision) return before;
       const read = saved?.get(id);
       // It has fewer entries only when somebody else brought back an older one.
-      const had = !read && before && before.length < revision ? before : [];
-      const news = read ?? state.read(id, revision, had) ?? state.whole(id, had.length);
+      let had = !read && before && before.length < revision ? before : [];
+      const known = state.isWrong(id);
+      let news = read ?? state.read(id, revision, had);
+      if (!news) {
+        // What was kept can have come from the saved state too, until that was found to differ.
+        if (!known) had = [];
+        news = state.whole(id, had.length);
+      }
       // What is new can take back what was read before (B166).
       const history = standing([...had, ...news]);
       // Every write adds one entry, so this has to fit.
       if (history.length !== revision) throw Error("Missing history");
-      return history;
+      return asRead(id, history);
     }
     function get(id: string): Project | undefined {
       if (removedAt(id) !== undefined) {
@@ -871,6 +884,11 @@ export async function openCatalog(
         .all()
         .map((row) => planningEntry.parse(JSON.parse(String(row.record))));
     }
+    const compareStates = (rest: number, which?: string[]) =>
+      state.compareAll(async () => {
+        await new Promise((done) => setTimeout(done, rest));
+        return db.isOpen;
+      }, which);
     /** Those whose saved state isn't what their history gives, without the ones that are out of Hub. */
     function differs(): { id: string; title: string }[] {
       return state.differs().flatMap(({ projectId: id }) => {
@@ -1083,7 +1101,15 @@ export async function openCatalog(
         barred = whose;
         transaction(db, () => {
           for (const projectId of state.having('"wait":{"kind":"claim"')) {
-            cutWaits(get(projectId));
+            let p: Project | undefined;
+            try {
+              p = get(projectId);
+            } catch (error) {
+              if (!db.isTransaction) throw error;
+              // Nobody goes on with work in a project that can't be read, and the others count.
+              continue;
+            }
+            cutWaits(p);
           }
         });
       },
@@ -1552,23 +1578,27 @@ export async function openCatalog(
         revisions.all().map((row): [string, number] => [String(row.id), Number(row.revision)]),
       /** The projects whose saved state isn't what their history gives. They are read from that (B160). */
       differs,
-      /** Somebody else found one that differs from an entry on, such as in a copy of this catalog. */
+      /** Says that one differs from an entry on. */
       differ: state.differ,
       /**
-       * Compares every saved state with its history, in pieces with `rest` milliseconds between
-       * them, so that Hub goes on with everything else meanwhile.
+       * Compares every saved state with its history, or only those of `which`, in pieces with `rest`
+       * milliseconds between them, so that Hub goes on with everything else meanwhile.
        */
-      compareStates: (rest: number) =>
-        state.compareAll(async () => {
-          await new Promise((done) => setTimeout(done, rest));
-          return db.isOpen;
-        }),
-      /** Whether a project has a saved state again that is what its history gives. */
-      rebuildState(projectId: string) {
+      compareStates,
+      /**
+       * One that differs was found in a copy of this catalog, as a backup makes it. It can have been
+       * rebuilt since, so what is here now is compared too, and only that counts.
+       */
+      doubt: (projectId: string) => compareStates(0, [projectId]).catch(() => {}),
+      /**
+       * Makes a project's saved state anew, and says why that didn't work: there is no room for it,
+       * or a part of the file is damaged, and then only a backup helps.
+       */
+      rebuildState(projectId: string): true | "full" | "damaged" | "failed" {
         try {
           transaction(db, () => state.rebuild(projectId));
-        } catch {
-          return false;
+        } catch (error) {
+          return error instanceof DiskFull ? "full" : unreadable(error) ? "damaged" : "failed";
         }
         state.right(projectId);
         return true;

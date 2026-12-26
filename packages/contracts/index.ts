@@ -152,6 +152,8 @@ export const stateRequest = z.discriminatedUnion("type", [
 export type StateRequest = z.infer<typeof stateRequest>;
 export const stateResult = z.strictObject({
   differs: z.strictObject({ id: z.string(), title: z.string() }).array(),
+  /** Why one couldn't be worked out again: no room, a damaged part of the file, or anything else. */
+  why: z.enum(["full", "damaged", "failed"]).optional(),
 });
 export type StateResult = z.infer<typeof stateResult>;
 /** The whole notes of some entries of a project, of which the window has the start (B160). */

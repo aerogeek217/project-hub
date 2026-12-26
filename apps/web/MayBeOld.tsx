@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { lately } from "../../packages/core/dates";
 import { nameList } from "../../packages/core/runningWork";
-import { rebuildStates } from "./catalog";
+import { type NotRebuilt, rebuildStates } from "./catalog";
 import type { useKeepUp } from "./keepUp";
 import { useNow } from "./useNow";
 
@@ -65,20 +65,25 @@ const names = (of: readonly { title: string }[]) => (
 );
 /** The button that has the saved states of these projects worked out again, and what came of it. */
 export function useRebuild(again: () => Promise<unknown>) {
-  const [state, set] = useState<"" | "busy" | "failed">("");
+  const [state, set] = useState<"" | "busy" | NotRebuilt>("");
   return {
     busy: state === "busy",
-    failed: state === "failed",
+    /** Why it didn't work, if it didn't. */
+    failed: state && state !== "busy" ? notRebuilt[state] : undefined,
     async rebuild(of: readonly Titled[]) {
       set("busy");
-      const done = await rebuildStates(of.map(({ id }) => id)).catch(() => false);
+      const why = await rebuildStates(of.map(({ id }) => id)).catch(() => "failed" as const);
       await again();
-      set(done ? "" : "failed");
+      set(why ?? "");
     },
   };
 }
-export const notRebuilt =
-  "Hub couldn't rebuild it. Check that there's enough free disk space, then try again.";
+const notRebuilt: Record<NotRebuilt, string> = {
+  full: "Hub couldn't rebuild it, because the disk is full. Make some room, then try again.",
+  damaged:
+    "Hub couldn't rebuild it, because part of its file on the disk is damaged. Your projects still work, but Hub can't make new backups. Hub's guide says what to do, under Catalog and recovery.",
+  failed: "Hub couldn't rebuild it. Try again, and restart Hub if that doesn't help.",
+};
 function Differs({ of, again }: { of: readonly Titled[]; again: () => Promise<unknown> }) {
   const { busy, failed, rebuild } = useRebuild(again);
   return (
@@ -89,9 +94,8 @@ function Differs({ of, again }: { of: readonly Titled[]; again: () => Promise<un
         ) : (
           <>The saved states of {names(of)} don't match their histories. </>
         )}
-        {failed
-          ? notRebuilt
-          : "Nothing is lost, because Hub reads the history until you rebuild the saved state."}
+        {failed ??
+          "Nothing is lost, because Hub reads the history until you rebuild the saved state."}
       </p>
       <button type="button" className="primary" disabled={busy} onClick={() => void rebuild(of)}>
         {busy

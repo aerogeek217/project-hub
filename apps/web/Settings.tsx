@@ -25,7 +25,7 @@ import { askProjects, checkStates, demo, demoSettings, load, wholeProjects } fro
 import { Help } from "./Help";
 import { LevelSettings, unsavedLevels } from "./Levels";
 import { LinkSettings } from "./LinkSettings";
-import { notRebuilt, useRebuild } from "./MayBeOld";
+import { useRebuild } from "./MayBeOld";
 import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
 import { SureDialog } from "./SureDialog";
@@ -700,7 +700,7 @@ function SavedStates() {
           </button>
         </div>
       ))}
-      {failed && found.length > 0 && <small role="alert">{notRebuilt}</small>}
+      {failed && found.length > 0 && <small role="alert">{failed}</small>}
     </>
   );
 }

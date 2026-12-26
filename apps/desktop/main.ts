@@ -157,7 +157,7 @@ app
     );
     if (!smoke) {
       const schedule = () =>
-        dailyBackup(path, store.differ).catch(() =>
+        dailyBackup(path, store.doubt).catch(() =>
           dialog.showErrorBox(
             "Hub couldn't make today's backup",
             "Check that there's enough free disk space and that you may write to Hub's folder. Then open Settings and choose Back up now.",
@@ -384,7 +384,8 @@ app
         );
         return { event: saved.revision, at: saved.history.at(-1)?.at ?? "" };
       },
-      fingerprint: () => JSON.stringify([store.revisions(), lists()]),
+      // A page can come from a saved state that was found to differ since, and then it is wrong.
+      fingerprint: () => JSON.stringify([store.revisions(), store.differs(), lists()]),
       pick: async () => {
         const chosen = await dialog.showOpenDialog(win, {
           title: "Choose a folder for the context pages",
@@ -744,7 +745,7 @@ app
       event.authorize();
       if (args.length || smoke) throw Error("Invalid request");
       try {
-        await saveBackup(path, "manual", store.differ);
+        await saveBackup(path, "manual", store.doubt);
         return true;
       } catch {
         return false;

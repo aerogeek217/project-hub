@@ -6,7 +6,7 @@ Accepted for B160 (PH-66), with C06, S03 and W34. Extends ADR 0002 and 0009. The
 
 **Decision.** Beside its history a project has a saved state: one short line for each entry, with only what the lines before it don't say. From the lines Hub gets the same entries again, in the same shape. So the rules in packages/core work as they did, on a project with a `history`, and none of them had to change.
 
-- **Two tables.** `state_block` has the lines, 256 in a row, each row with a SHA-256 of its text. `state` says how many entries they are of, and since when they differ, if they do. A write adds its lines in the same transaction and writes the last row anew. The history stays the source: nothing in it changes, and revisions don't either.
+- **Two tables.** `state_block` has the lines, 256 in a row, each row with a SHA-256 of its text, its project and its place, so that a row that belongs elsewhere is seen too. `state` says how many entries they are of, and since when they differ, if they do. A write adds its lines in the same transaction and writes the last row anew. The history stays the source: nothing in it changes, and revisions don't either.
 - **Long notes of agents are cut.** Of a claim's or a report's note over 350 characters the line has the first 300 and the length. Those are most of a history, and no rule reads them. Notes that ask, answer, return, deliver or decide something are whole, and so is every note of the owner's. A cut note has a type of its own in the contract, so the type checker finds whoever takes one for a string. Whoever needs all of it reads it from the history by its revision: pages of Hub's window and of agents, 50 notes at most at a time, the export, and an agent's search, which goes through all of them and keeps none.
 - **Only new entries are checked** by a write, and the window gets only those back.
 
@@ -21,7 +21,7 @@ Accepted for B160 (PH-66), with C06, S03 and W34. Extends ADR 0002 and 0009. The
 | **Check now** in Settings → Backup | All of it |
 | Tests | All of it, for each catalog that a test closes |
 
-**When they differ,** Hub reads that project from its history from then on, says so at the top of the window and in Settings, and adds nothing to the state. It stays like that after a restart, until the owner presses **Rebuild it**. Nothing is rebuilt by itself, since a difference means that something went wrong, and that should be known. Backups are still made. An upgrade doesn't go on.
+**When they differ,** Hub reads that project from its history from then on, says so at the top of the window and in Settings, and adds nothing to the state. What was read, worked out or told to an agent before that no longer counts, in the window, for agents and in the context folder. It stays like that after a restart, until the owner presses **Rebuild it**. That includes a difference that a refused write found, a mark that can't be read, tables that are gone, and a part of the file that the disk doesn't give: the other projects are read all the same. Nothing is rebuilt by itself, since a difference means that something went wrong, and that should be known. Backups are still made, unless the file itself is damaged. One that finds a difference in its copy has the project in Hub compared before it counts, since that can have been rebuilt meanwhile. An upgrade doesn't go on.
 
 **Limits** for 50,000 entries, on the Linux computer that ran the tests, which has 4 cores and was busy. `pnpm benchmark` fails above them.
 
@@ -35,6 +35,8 @@ Accepted for B160 (PH-66), with C06, S03 and W34. Extends ADR 0002 and 0009. The
 
 **What it doesn't do.** The state still grows with the history, by about 600 bytes an entry. All lines of a project are loaded with it, so of events only what is shown and sent comes a page at a time. The rest of a long note is read when somebody wants it. A state that stays small needs the newest version of each item and what the rules count from older entries, in tables of their own. About a hundred places in packages/core go through the whole history today and would have to change. That is the next step if a project ever gets much larger than this, or if the server needs it.
 
+Hub can't repair a damaged page of its file. It reads the project from its history and says on **Rebuild it** why that doesn't work, but it can't back up such a file, as before. What helps then is the last backup.
+
 **Rejected.**
 
 - **Only the newest version of each item.** See above. For a while there would have been two sets of rules.
@@ -45,4 +47,4 @@ Accepted for B160 (PH-66), with C06, S03 and W34. Extends ADR 0002 and 0009. The
 
 **What it costs.** A tenth to a fifth more disk. An upgrade of 50,000 entries takes 6 to 9 seconds. The day's first start waits for its backup as before, and that now compares the copy too, which takes 2 to 3 seconds for 50,000 entries. A search by an agent reads the long notes each time, and takes about 1 second for so many.
 
-**Migration.** Schema 44, after a checked backup. Two new tables, filled from the history, which isn't touched. A project whose history can't be read doesn't stop the upgrade: it is said to differ, and is as unreadable as it was. The number is there because a build before would add to the history alone, and the state would be behind. To go back, restore that backup with the build before.
+**Migration.** Schema 44, after a checked backup. Two new tables, filled from the history, which isn't touched. A project whose history can't be read doesn't stop the upgrade: it is said to differ, and is as unreadable as it was. Only an entry that isn't JSON any more does, since Hub makes no backup of such a catalog and doesn't upgrade without one. On a full disk the catalog stays at its old number. The number is there because a build before would add to the history alone, and the state would be behind. To go back, restore that backup with the build before.

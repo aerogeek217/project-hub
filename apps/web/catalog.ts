@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  type CatalogNews,
   type Change,
   catalogNews,
   type LocationResult,
@@ -11,6 +12,7 @@ import {
   type Result,
   result,
   type StateRequest,
+  type StateResult,
   snapshot,
   stateResult,
   type WorkResult,
@@ -71,6 +73,7 @@ import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/cor
 import { applyLocation } from "../../packages/core/locations";
 import { notesAtOnce } from "../../packages/core/notes";
 import { InvalidPlan, isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
+import { asRead, readAnew } from "../../packages/core/readings";
 import { usesOf } from "../../packages/core/removedUses";
 import { requests } from "../../packages/core/requests";
 import { afterLook, type Finishing, type Held, lookTwice } from "../../packages/core/settle";
@@ -328,6 +331,37 @@ let unread: { id: string; title: string }[] = [];
 /** Those whose saved state differs from their history, as Hub said last (B160). */
 let differs: { id: string; title: string }[] = [];
 export const differingProjects = () => differs;
+/**
+ * What was read of a project before Hub said that it differs can come from the wrong state. So the
+ * questions for the projects are numbered. `wholeAt` says with which one a project was last read
+ * whole, and `doubted` from which one on that is enough, also once the state was rebuilt.
+ */
+let questions = 0;
+const wholeAt = new WeakMap<Project, number>();
+const doubted = new Map<string, number>();
+/** Hub says which of them differ. What was asked before question `from` doesn't count for a new one. */
+function hear(now: { id: string; title: string }[], from: number) {
+  for (const { id } of now)
+    if (!differs.some((one) => one.id === id)) {
+      doubted.set(id, from);
+      readAnew(id);
+    }
+  differs = now;
+}
+const isSure = (p: Project) => (wholeAt.get(p) ?? 0) >= (doubted.get(p.id) ?? 0);
+/** `joined`, and it keeps with which question each project was last read whole. */
+function fitted(news: CatalogNews, had: readonly Project[], question: number) {
+  const before = new Map(had.map((p) => [p.id, p]));
+  const came = new Set(news.projects);
+  const rows = joined(news, had);
+  for (const p of rows ?? []) {
+    const was = before.get(p.id);
+    if (p === was) continue;
+    // Where only what is new came, the rest of it is as old as before.
+    wholeAt.set(p, was && !came.has(p) ? (wholeAt.get(was) ?? 0) : question);
+  }
+  return rows;
+}
 /** The whole notes of these entries, by revision (B160). The demo has no other. */
 export async function readNotes(projectId: string, revisions: readonly number[]) {
   const read = new Map<number, string>();
@@ -341,39 +375,42 @@ export async function readNotes(projectId: string, revisions: readonly number[])
   return read;
 }
 const askStates = async (input: StateRequest) => {
-  const answer = await window.portfolio?.states?.(input);
-  return answer && stateResult.parse(answer).differs;
+  const answer = stateResult.parse(await window.portfolio?.states?.(input));
+  // What was asked until now can have been answered before Hub knew.
+  hear(answer.differs, questions + 1);
+  return answer;
 };
 /** Compares every saved state with its history, and gives those that differ. */
-export const checkStates = () => askStates({ type: "check" });
-/** Whether these have a saved state again that is what their history gives. */
-export async function rebuildStates(ids: string[]) {
-  const left = await askStates({ type: "rebuild", ids });
-  return !!left && !left.some(({ id }) => ids.includes(id));
+export const checkStates = async () => (await askStates({ type: "check" })).differs;
+/** Nothing once these have a saved state again that is what their history gives, or why they don't. */
+export async function rebuildStates(ids: string[]): Promise<NotRebuilt | undefined> {
+  const { differs: left, why } = await askStates({ type: "rebuild", ids });
+  return left.some(({ id }) => ids.includes(id)) ? (why ?? "failed") : undefined;
 }
+export type NotRebuilt = NonNullable<StateResult["why"]>;
 /** The projects that couldn't be read the last time, and whether they show as they were. */
 export const unreadProjects = () =>
   unread.map(({ id, title }) => ({ title, shows: read.some((p) => p.id === id) }));
 export async function load(heard?: () => void): Promise<Project[]> {
   if (!demo) {
-    const from = async (had: Project[]): Promise<Project[] | undefined> => {
+    const from = async (rows: Project[]): Promise<Project[] | undefined> => {
+      const had = rows.filter(isSure);
+      const question = ++questions;
       const reply = await window.portfolio?.list(revisionsOf(had));
       // A long history takes a second to look through, and it was looked through as it was read.
       const news = reply?.checked
         ? { ...catalogNews.parse({ ...reply, projects: [] }), projects: reply.projects }
         : catalogNews.parse(reply);
-      const rows = joined(news, had);
+      const now = fitted(news, had, question);
       unread = news.unread ?? [];
-      const known = new Set(differs.map(({ id }) => id));
-      const found = new Set((news.differs ?? []).flatMap(({ id }) => (known.has(id) ? [] : [id])));
-      differs = news.differs ?? [];
-      // What was read of these before can come from the saved state, so they are read again whole.
-      if (had.some(({ id }) => found.has(id))) return from(had.filter(({ id }) => !found.has(id)));
+      hear(news.differs ?? [], question);
+      for (const p of now ?? []) if (doubted.has(p.id) && isSure(p)) asRead(p.id, p.history);
+      if (now && !now.every(isSure)) return from(now);
       if (unread.length && unread.length === news.order?.length)
         throw Error("None of the projects can be read");
-      if (!rows || !news.more) return rows;
+      if (!now || !news.more) return now;
       heard?.();
-      return from(rows);
+      return from(now);
     };
     const rows = (await from(read)) ?? (await from([]));
     if (!rows) throw Error("The catalog didn't fit together");
@@ -436,7 +473,8 @@ export async function coverData(id: string, digest: string) {
 async function whole<T extends object>(reply: T, had: Project | undefined): Promise<T> {
   const { project: now } = reply as { project?: Project };
   if (!now || now.history[0]?.revision === 1) return reply;
-  const [p] = (had && joined({ version: 2, projects: [now], order: [now.id] }, [had])) ?? [];
+  const news: CatalogNews = { version: 2, projects: [now], order: [now.id] };
+  const [p] = (had && isSure(had) && joined(news, [had])) || [];
   // What the page has can be behind what it wrote at, as after two writes in a row.
   const project = p ?? (await load()).find(({ id }) => id === now.id);
   if (!project) throw Error("The project didn't fit together");

@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import { glimpse } from "./index";
+import { readingOf } from "./readings";
 
 /*
  * What an agent needn't read twice (B171, ADR 0086).
@@ -39,7 +40,12 @@ export function newIn<T extends object>(now: T, then: { readonly [K in keyof T]?
 }
 
 /** An item as Hub last gave it to a session: from when it is, and the talk as it was then. */
-type Look = { revision: number; at: string | undefined; talk: string | undefined };
+type Look = {
+  revision: number;
+  at: string | undefined;
+  reading: number;
+  talk: string | undefined;
+};
 /** This process keeps them, so after a start of Hub an agent gets everything once. */
 const looks = new Map<string, Look>();
 const looksKept = 2000;
@@ -54,6 +60,7 @@ export function gave(client: string, p: Project, id: string, talk?: string) {
   looks.set(key, {
     revision: p.revision,
     at: p.history.at(-1)?.at,
+    reading: readingOf(p),
     talk: either ? undefined : talk,
   });
   for (const old of looks.keys()) {
@@ -65,12 +72,13 @@ export function gave(client: string, p: Project, id: string, talk?: string) {
  * What a session has of an item when it says it knows it at a revision: from where on the item is
  * new to it, and the talk it was given. Never later than Hub gave it to that session, or a revision
  * from another reply would hide what came in between. Another catalog can have the same revision,
- * but not from the same time.
+ * but not from the same time. Nothing of a project that Hub had to read again counts (B160).
  */
 export function lastLook(client: string, p: Project, id: string, since: number | undefined) {
   const last = looks.get(place(client, p.id, id));
   if (since === undefined || !last || p.history[last.revision - 1]?.at !== last.at)
     return undefined;
+  if (last.reading !== readingOf(p)) return undefined;
   return since < last.revision ? { from: since } : { from: last.revision, talk: last.talk };
 }
 

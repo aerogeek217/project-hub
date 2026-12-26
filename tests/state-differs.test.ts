@@ -1,4 +1,3 @@
-import { hash } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +8,7 @@ import { event, type Project } from "../packages/contracts";
 import { listSince, revisionsOf } from "../packages/core/since";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
-import { perBlock } from "../packages/sqlite/state";
+import { digestOf, perBlock } from "../packages/sqlite/state";
 
 /* A saved state that isn't what the history gives is said, and never used in silence (B160, PH-66). */
 let dir = "";
@@ -30,7 +29,6 @@ function raw<T>(run: (db: DatabaseSync) => T, file = path): T {
     db.close();
   }
 }
-const digest = (lines: string) => hash("sha256", lines, "base64");
 /** Two projects: Shed with an issue that has notes in more than one block, and Radio. */
 async function make(file: string) {
   const store = await openCatalog(file);
@@ -81,7 +79,8 @@ const lines = (id: string, block: number, change: (lines: string) => string, sea
     const now = change(had);
     expect(now).not.toBe(had);
     db.prepare(`UPDATE state_block SET lines=? ${at}`).run(now, id, block);
-    if (sealed) db.prepare(`UPDATE state_block SET digest=? ${at}`).run(digest(now), id, block);
+    if (sealed)
+      db.prepare(`UPDATE state_block SET digest=? ${at}`).run(digestOf(id, block, now), id, block);
   });
 const run = (sql: string) => (id: string) => raw((db) => void db.prepare(sql).run(id));
 const said = (text: string) => text.replace("Note 3", "Note x");
@@ -211,12 +210,12 @@ test("a backup of a catalog with a wrong state is made, says so, and comes back"
   const { id } = made();
   lines(id, 0, said, true);
   const store = await openCatalog(path);
-  const found: [string, number][] = [];
-  const saved = await saveBackup(path, "manual", (...one) => {
+  const found: string[] = [];
+  const saved = await saveBackup(path, "manual", (one) => {
     found.push(one);
-    store.differ(...one);
+    return store.doubt(one);
   });
-  expect(found).toEqual([[id, 6]]);
+  expect(found).toEqual([id]);
   expect(store.differs()).toEqual([{ id, title: "Shed" }]);
   store.close();
   expect(state(id, join(saved, "catalog.sqlite"))).toMatchObject({ wrong: 6 });
@@ -245,6 +244,7 @@ test("a state isn't rebuilt from a history that can't be read, and the others ar
   const stored = raw((db) => db.prepare("SELECT * FROM state_block").all());
   expect(await savedStates(store).answer({ type: "rebuild", ids: [id] })).toEqual({
     differs: [{ id, title: "Shed" }],
+    why: "failed",
   });
   expect(raw((db) => db.prepare("SELECT * FROM state_block").all())).toEqual(stored);
   store.close();

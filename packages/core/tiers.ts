@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
+import { readingOf } from "./readings";
 
 /**
  * Two tiers (ADR 0044, B59). The owner's tier holds the work the owner files
@@ -13,7 +14,8 @@ import type { Item } from "../contracts/work";
  * Cache a pure projection per project object and, because a reload gives every
  * project a new object, by ID and a stamp of the history it came from.
  * Revision alone could repeat after a restore followed by new writes; the last
- * entry's time tells those apart.
+ * entry's time tells those apart. One that Hub had to read again from its
+ * history is another reading (B160).
  */
 export function perProject<T>(compute: (p: Project) => T): (p: Project) => T {
   const cache = new WeakMap<Project, T>();
@@ -21,7 +23,7 @@ export function perProject<T>(compute: (p: Project) => T): (p: Project) => T {
   return (p) => {
     const hit = cache.get(p);
     if (hit !== undefined) return hit;
-    const stamp = `${p.revision}:${p.history.length}:${p.history[p.history.length - 1]?.at ?? ""}`;
+    const stamp = `${p.revision}:${p.history.length}:${p.history[p.history.length - 1]?.at ?? ""}:${readingOf(p)}`;
     const kept = byId.get(p.id);
     if (kept?.stamp === stamp) {
       cache.set(p, kept.value);

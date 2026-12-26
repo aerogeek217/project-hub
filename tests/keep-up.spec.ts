@@ -894,7 +894,7 @@ const states = (hub: () => Hub, full: () => boolean = () => false) => ({
   states(input: unknown) {
     const { type, ids = [] } = input as { type: string; ids?: string[] };
     if (type === "rebuild" && !full()) for (const id of ids) hub().store.rebuildState(id);
-    return { differs: hub().store.differs() };
+    return { differs: hub().store.differs(), ...(full() ? { why: "full" } : {}) };
   },
 });
 
@@ -926,7 +926,7 @@ test("a project whose saved state differs is named until the owner has it rebuil
   hub.issue("Softer attack");
   await expect(issueRow(page, "Softer attack")).toBeVisible(soon);
   await box.getByRole("button", { name: "Rebuild it" }).click();
-  await expect(box).toContainText("Hub couldn't rebuild it. Check that there's enough free disk");
+  await expect(box).toContainText("Hub couldn't rebuild it, because the disk is full.");
   full = false;
   await box.getByRole("button", { name: "Try again" }).click();
   await expect(box).toBeEmpty(soon);
