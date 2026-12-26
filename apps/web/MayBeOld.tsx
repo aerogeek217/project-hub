@@ -11,7 +11,8 @@ const tryingMs = 3000;
  * In the frame of every page: what shows may be old, since Hub can't read what was saved (B141).
  * When that is so for some projects only, it names them. Below that, those whose saved state isn't
  * what their history gives, until the owner has it rebuilt (B160). Details that the computer lost
- * can't be rebuilt, so there is nothing to press (B104).
+ * can't be rebuilt, so there is nothing to press (B104), and neither is there for a history that
+ * can't be read.
  */
 export function MayBeOld({ old, unread, differs, again }: ReturnType<typeof useKeepUp>) {
   const [trying, set] = useState(false);
@@ -22,7 +23,8 @@ export function MayBeOld({ old, unread, differs, again }: ReturnType<typeof useK
     return () => clearTimeout(timer);
   }, [trying]);
   const lost = differs.filter((one) => one.lost);
-  const stale = differs.filter((one) => !one.lost);
+  const damaged = differs.filter((one) => one.damaged);
+  const stale = differs.filter((one) => !one.lost && !one.damaged);
   const [them, are] = unread.length === 1 ? ["it", "isn't"] : ["them", "aren't"];
   return (
     <div className="may-be-old" role="status">
@@ -59,6 +61,11 @@ export function MayBeOld({ old, unread, differs, again }: ReturnType<typeof useK
           <LostDetails of={lost} />
         </p>
       )}
+      {damaged.length > 0 && (
+        <p>
+          <DamagedHistory of={damaged} />
+        </p>
+      )}
     </div>
   );
 }
@@ -78,6 +85,16 @@ export function LostDetails({ of }: { of: readonly Titled[] }) {
     <>
       Some details about the folders or old file checks of {names(of)} are missing or don't match{" "}
       {its}. {them} folders stay linked as they are now. An older backup may still have the details.
+    </>
+  );
+}
+/** Says of which projects Hub can't read the history, so that it can't compare them (B160). */
+export function DamagedHistory({ of }: { of: readonly Titled[] }) {
+  return (
+    <>
+      Hub can't read part of the history of {names(of)}, probably because its file on the disk is
+      damaged. {of.length === 1 ? "The project still works" : "The projects still work"}, but Hub
+      may not be able to make new backups. Hub's guide says what to do, under Catalog and recovery.
     </>
   );
 }

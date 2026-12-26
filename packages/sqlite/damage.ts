@@ -12,6 +12,49 @@ export function unreadable(error: unknown) {
   const code = Number((error as { errcode?: unknown } | undefined)?.errcode);
   return ofSqlite(error) && ((code & 255) === 11 || code === 266 || code === 522);
 }
+/** The databases in which `atOnce` began a transaction, in which nothing is written. */
+const onlyReads = new WeakSet<DatabaseSync>();
+export const inWrite = (db: DatabaseSync) => db.isTransaction && !onlyReads.has(db);
+/**
+ * Runs what reads more than once with nothing written in between, also by another program that has
+ * the file open. Whoever does writes with it, such as a mark, does that after it.
+ */
+export function atOnce<T>(db: DatabaseSync, run: () => T): T {
+  if (db.isTransaction) return run();
+  db.exec("BEGIN");
+  onlyReads.add(db);
+  try {
+    return run();
+  } finally {
+    onlyReads.delete(db);
+    // It wrote nothing, and after a damaged page SQLite refuses to say that all went well.
+    if (db.isTransaction) db.exec("ROLLBACK");
+  }
+}
+/**
+ * The disk failed in the middle of a write, and SQLite took all of that back by itself, as it does
+ * where the disk is full or doesn't give a page. What comes next would be saved by itself, so the
+ * write ends with this. It says what SQLite said.
+ */
+export class WriteGone extends Error {
+  readonly code: unknown;
+  readonly errcode: unknown;
+  constructor(cause: unknown) {
+    super("The disk failed, and the write was taken back", { cause });
+    ({ code: this.code, errcode: this.errcode } = (cause ?? {}) as Partial<WriteGone>);
+  }
+}
+/**
+ * For whoever goes on after an error, which only goes for one that left the write whole that it is
+ * in. It is made before what can fail, and called with the error.
+ */
+export function goOn(db: DatabaseSync) {
+  const was = inWrite(db);
+  return (error: unknown) => {
+    if (error instanceof WriteGone) throw error;
+    if (was && !db.isTransaction) throw new WriteGone(error);
+  };
+}
 /**
  * A statement that gives its rows one at a time. After an error SQLite says the same once more to
  * whoever uses the statement next, for whatever project that is, so then it is made anew.

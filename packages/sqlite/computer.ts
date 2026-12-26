@@ -2,7 +2,7 @@ import { hash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { event } from "../contracts";
 import { apart, type Kind } from "../core/computer";
-import { oneByOne, unreadable } from "./damage";
+import { goOn, inWrite, oneByOne, unreadable } from "./damage";
 
 /**
  * What of the projects' histories belongs to this computer (B104, PH-21, ADR 0092): one row for each
@@ -40,11 +40,17 @@ export function detailIn(row: Row, kind: Kind | undefined): unknown {
 
 /** What the computer keeps of the entries of a project, by revision. */
 export type Details = Map<number, Row>;
+/** The projects of which a read of these rows met damage, by the database. */
+const damaged = new WeakMap<DatabaseSync, Set<string>>();
 /**
  * Reads those rows, up to where the table is damaged. A row that isn't read is as one that isn't
  * there, and the entry's marker tells of it. So damage there says nothing of any other project.
+ * A write doesn't look at what is known to be damaged, since SQLite saves nothing in a transaction
+ * that met it, and the owner has to be able to go on.
  */
 export function details(db: DatabaseSync) {
+  const broken = damaged.get(db) ?? new Set();
+  damaged.set(db, broken);
   const after = oneByOne(
     db,
     `${computerColumns} WHERE projectId=? AND revision>? ORDER BY revision LIMIT ?`,
@@ -52,10 +58,15 @@ export function details(db: DatabaseSync) {
   /** Of the entries after this one, and at most so many. */
   function of(projectId: string, revision = 0, limit = -1): Details {
     const rows: Details = new Map();
+    if (inWrite(db) && broken.has(projectId)) return rows;
+    const without = goOn(db);
     try {
       for (const row of after(projectId, revision, limit)) rows.set(Number(row.revision), row);
+      if (!revision && limit < 0) broken.delete(projectId);
     } catch (error) {
       if (!unreadable(error)) throw error;
+      broken.add(projectId);
+      without(error);
     }
     return rows;
   }
@@ -64,6 +75,8 @@ export function details(db: DatabaseSync) {
     /** Of many projects with one statement, or with one for each where that finds the table damaged. */
     ofAll(projectIds: readonly string[]): (projectId: string) => Details {
       const all = new Map<string, Details>();
+      if (inWrite(db) && projectIds.some((id) => broken.has(id))) return of;
+      const without = goOn(db);
       try {
         for (const row of db
           .prepare(`${computerColumns} WHERE projectId IN (SELECT value FROM json_each(?))`)
@@ -74,6 +87,9 @@ export function details(db: DatabaseSync) {
         }
       } catch (error) {
         if (!unreadable(error)) throw error;
+        // The next write knows then of which not to ask.
+        for (const id of projectIds) of(id);
+        without(error);
         return of;
       }
       return (id) => all.get(id) ?? new Map();

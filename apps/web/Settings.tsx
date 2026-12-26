@@ -25,7 +25,7 @@ import { askProjects, checkStates, demo, demoSettings, load, wholeProjects } fro
 import { Help } from "./Help";
 import { LevelSettings, unsavedLevels } from "./Levels";
 import { LinkSettings } from "./LinkSettings";
-import { LostDetails, useRebuild } from "./MayBeOld";
+import { DamagedHistory, LostDetails, useRebuild } from "./MayBeOld";
 import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
 import { SureDialog } from "./SureDialog";
@@ -669,8 +669,9 @@ function SavedStates() {
   const { busy, failed, rebuild } = useRebuild(check);
   if (!window.portfolio?.states) return null;
   const all = Array.isArray(state) ? state : [];
-  const found = all.filter((one) => !one.lost);
   const lost = all.filter((one) => one.lost);
+  const damaged = all.filter((one) => one.damaged);
+  const found = all.filter((one) => !one.lost && !one.damaged);
   return (
     <>
       <h3>Saved state</h3>
@@ -706,6 +707,11 @@ function SavedStates() {
       {lost.length > 0 && (
         <p>
           <LostDetails of={lost} />
+        </p>
+      )}
+      {damaged.length > 0 && (
+        <p>
+          <DamagedHistory of={damaged} />
         </p>
       )}
     </>

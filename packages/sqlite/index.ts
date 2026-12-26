@@ -918,12 +918,14 @@ export async function openCatalog(
       }, which);
     /**
      * Those whose saved state isn't what their history gives, without the ones that are out of Hub.
-     * `lost` says that details of a folder or a launch are what is missing (B104).
+     * `lost` says that details of a folder or a launch are what is missing (B104), and `damaged`
+     * that it is the history that can't be read.
      */
     function differs(): Differing[] {
-      return state.differs().flatMap(({ projectId: id, lost }) => {
+      return state.differs().flatMap(({ projectId: id, lost, damaged }) => {
         const title = removedAt(id) === undefined && titleOf.get(id)?.title;
-        return typeof title === "string" ? [{ id, title, ...(lost ? { lost } : {}) }] : [];
+        const how = { ...(lost ? { lost } : {}), ...(damaged ? { damaged } : {}) };
+        return typeof title === "string" ? [{ id, title, ...how }] : [];
       });
     }
     return {

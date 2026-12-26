@@ -26,22 +26,32 @@ export interface Since {
   /** Those whose saved state isn't what their history gives (B160), or that lost details (B104). */
   differs(): Differing[];
 }
-/** The revisions that couldn't be read, so that a big project isn't worked through again for each write. */
-const known = new WeakMap<Since, Map<string, number>>();
+/**
+ * The revisions that couldn't be read, so that a big project isn't worked through again for each
+ * write. The disk can have failed only for a while, so one is tried again after 10 seconds, or later
+ * if it takes long, so that Hub is busy with it for a twentieth of the time at most.
+ */
+const known = new WeakMap<Since, Map<string, { revision: number; until: number }>>();
+const restMs = (took: number) => Math.max(10_000, took * 20);
 /**
  * What changed since the window read it. One project that can't be read, such as one that a newer
  * Hub wrote in, is named, and the others come all the same.
  */
 export function listSince(catalog: Since, input: unknown, room?: number): CatalogNews {
-  const bad = known.get(catalog) ?? new Map<string, number>();
-  known.set(catalog, bad);
+  const failed = known.get(catalog) ?? new Map<string, { revision: number; until: number }>();
+  known.set(catalog, failed);
+  const bad = new Map<string, number>();
+  for (const [id, { revision, until }] of failed)
+    if (until > performance.now()) bad.set(id, revision);
   const { projects, unread, order, more } = catalog.since(hadSchema.parse(input), bad, room);
   const all = [...unread];
   const rows = projects.flatMap(({ id, title, revision, read }) => {
+    const began = performance.now();
     try {
       return [read()];
     } catch {
-      bad.set(id, revision);
+      const now = performance.now();
+      failed.set(id, { revision, until: now + restMs(now - began) });
       all.push({ id, title });
       return [];
     }

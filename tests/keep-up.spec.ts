@@ -986,6 +986,31 @@ test("details of a folder that are missing are said, with nothing to press, and 
   hub.close();
 });
 
+test("a history that can't be read is said, with nothing to press, and the project stays (B160)", async ({
+  page,
+}) => {
+  const said =
+    "Hub can't read part of the history of Radio, probably because its file on the disk is damaged. The project still works, but Hub may not be able to make new backups. Hub's guide says what to do, under Catalog and recovery.";
+  const hub: Hub = await openHub(page, { also: states(() => hub), before: alone });
+  await ready(page);
+  const box = page.locator(".may-be-old");
+  await expect(box).toBeEmpty();
+  // As the store says it after it compared them.
+  hub.store.differs = () => [{ id: hub.id, title: "Radio", damaged: true }];
+  hub.issue("Softer attack");
+  await expect(box).toHaveText(said, soon);
+  await expect(box.getByRole("button")).toHaveCount(0);
+  await expect(issueRow(page, "Softer attack")).toBeVisible(soon);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Backup", exact: true }).click();
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog).toContainText(said);
+  await expect(dialog).not.toContainText("Every saved state matches its history.");
+  await expect(dialog.getByRole("button", { name: "Rebuild it" })).toHaveCount(0);
+  hub.close();
+});
+
 test("the owner checks the saved states in Settings, and rebuilds one there (B160)", async ({
   page,
 }) => {

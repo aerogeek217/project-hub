@@ -340,13 +340,23 @@ export const differingProjects = () => differs;
 let questions = 0;
 const wholeAt = new WeakMap<Project, number>();
 const doubted = new Map<string, number>();
-/** Hub says which of them differ. What was asked before question `from` doesn't count for a new one. */
+/** What Hub reads a project from, or that it has only the markers of some details (B104). */
+const readFrom = (id: string, of: readonly Differing[]) => {
+  const one = of.find((p) => p.id === id);
+  return !one || one.damaged ? "state" : one.lost ? "lost" : "history";
+};
+/**
+ * Hub says which of them differ. What was asked before question `from` doesn't count for a new one,
+ * and neither for one that has all of its details again. A state that was rebuilt gives what the
+ * history gave.
+ */
 function hear(now: Differing[], from: number) {
-  for (const { id } of now)
-    if (!differs.some((one) => one.id === id)) {
-      doubted.set(id, from);
-      readAnew(id);
-    }
+  for (const { id } of [...differs, ...now]) {
+    const [before, after] = [readFrom(id, differs), readFrom(id, now)];
+    if (before === after || (before === "history" && after === "state")) continue;
+    doubted.set(id, from);
+    readAnew(id);
+  }
   differs = now;
 }
 const isSure = (p: Project) => (wholeAt.get(p) ?? 0) >= (doubted.get(p.id) ?? 0);
@@ -362,6 +372,15 @@ function fitted(news: CatalogNews, had: readonly Project[], question: number) {
     wholeAt.set(p, was && !came.has(p) ? (wholeAt.get(was) ?? 0) : question);
   }
   return rows;
+}
+/** Those that can't be read stay as they were, at their place in `order` (B141). */
+function withUnread(rows: Project[], news: CatalogNews, before: readonly Project[]) {
+  const old = (news.unread ?? []).flatMap(
+    ({ id }) => (!rows.some((p) => p.id === id) && before.find((p) => p.id === id)) || [],
+  );
+  if (!old.length || !news.order) return rows;
+  const all = new Map([...rows, ...old].map((p) => [p.id, p]));
+  return news.order.flatMap((id) => all.get(id) ?? []);
 }
 /** The whole notes of these entries, by revision (B160). The demo has no other. */
 export async function readNotes(projectId: string, revisions: readonly number[]) {
@@ -403,11 +422,13 @@ export async function load(heard?: () => void): Promise<Project[]> {
       const news = reply?.checked
         ? { ...catalogNews.parse({ ...reply, projects: [] }), projects: reply.projects }
         : catalogNews.parse(reply);
-      const now = fitted(news, had, question);
+      const fits = fitted(news, had, question);
+      const now = fits && withUnread(fits, news, read);
       unread = news.unread ?? [];
+      const settled = (p: Project) => isSure(p) || unread.some(({ id }) => id === p.id);
       hear(news.differs ?? [], question);
       for (const p of now ?? []) if (doubted.has(p.id) && isSure(p)) asRead(p.id, p.history);
-      if (now && !now.every(isSure)) return from(now);
+      if (now && !now.every(settled)) return from(now);
       if (unread.length && unread.length === news.order?.length)
         throw Error("None of the projects can be read");
       if (!now || !news.more) return now;

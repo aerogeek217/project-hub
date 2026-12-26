@@ -228,23 +228,24 @@ test("a backup of a catalog with a wrong state is made, says so, and comes back"
   back.close();
 });
 
-test("a state isn't rebuilt from a history that can't be read, and the others are read", async () => {
+test("a project whose history can't be read goes on from its state, which isn't rebuilt", async () => {
   const { id, other } = made();
+  const history = given(id);
   raw((db) =>
     db.prepare(`UPDATE history SET record='{"broken":1}' WHERE projectId=? AND revision=5`).run(id),
   );
   const store = await openCatalog(path);
   await store.compareStates(0);
-  expect(state(id)).toMatchObject({ wrong: 5 });
-  // It can't be read at all, and that is what is said of it.
+  expect(state(id)).toMatchObject({ wrong: null });
+  const differs = [{ id, title: "Shed", damaged: true }];
   const news = listSince(store, {});
-  expect(news.unread).toEqual([{ id, title: "Shed" }]);
-  expect(news.differs).toBeUndefined();
-  expect(news.projects.map((p) => p.id)).toEqual([other]);
+  expect(news.unread).toBeUndefined();
+  expect(news.differs).toEqual(differs);
+  expect(news.projects.map((p) => p.id)).toEqual([other, id]);
+  expect(news.projects.at(-1)?.history).toEqual(history);
   const stored = raw((db) => db.prepare("SELECT * FROM state_block").all());
   expect(await savedStates(store).answer({ type: "rebuild", ids: [id] })).toEqual({
-    differs: [{ id, title: "Shed" }],
-    why: "failed",
+    ...{ differs, why: "failed" },
   });
   expect(raw((db) => db.prepare("SELECT * FROM state_block").all())).toEqual(stored);
   store.close();
