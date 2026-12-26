@@ -46,7 +46,7 @@ import { lostPriority, undoable, undoWords } from "../core/undo";
 import { applyWork, endClaimWaits, refused, WorkError } from "../core/work";
 import { computerTable, keeper, moveDetails } from "./computer";
 import { readCover, writeCover } from "./covers";
-import { unreadable } from "./damage";
+import { ofSqlite, unreadable } from "./damage";
 import { readKept, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
 import { rulesShelf, rulesTable } from "./rules";
@@ -1128,29 +1128,32 @@ export async function openCatalog(
       },
       /**
        * Agents keep their work no longer than any other claim lasts, whatever they said they wait for:
-       * those whose claims `whose` names, by who holds them (B182). Each project is a write of its
-       * own, so that one that can't be saved doesn't keep the others from it. It is tried again last.
+       * those whose claims `whose` names, by who holds them (B182). It is one write, or one for each
+       * project where that can't be saved, so that a project that is damaged keeps no other from it.
        */
       endWaits(whose: (client: string) => boolean) {
         barred = whose;
-        const end = (projectId: string) => transaction(db, () => void cutWaits(get(projectId)));
-        const again = state.having('"wait":{"kind":"claim"').filter((projectId) => {
+        const all = state.having('"wait":{"kind":"claim"');
+        const end = (ids: readonly string[]) =>
+          transaction(db, () => {
+            for (const projectId of ids) cutWaits(get(projectId));
+          });
+        /** The error, unless the file is busy, which the next one would only wait for again. */
+        const failed = (run: () => unknown): unknown => {
           try {
-            end(projectId);
-            return false;
-          } catch {
-            return true;
+            run();
+            return undefined;
+          } catch (error) {
+            if (ofSqlite(error) && !unreadable(error)) throw error;
+            return error;
           }
-        });
-        for (const projectId of again) {
-          try {
-            get(projectId);
-          } catch {
-            // Nobody goes on with work in a project that can't be read.
-            continue;
-          }
-          end(projectId);
-        }
+        };
+        if (!all.length || !failed(() => end(all))) return;
+        // Nobody goes on with work in a project that can't be read.
+        const those = () => all.filter((projectId) => !failed(() => get(projectId)));
+        const again = those().filter((projectId) => failed(() => end([projectId])));
+        const [error] = again.flatMap((projectId) => failed(() => end([projectId])) ?? []);
+        if (error) throw error;
       },
       /** A project's discussions, each as its entries in order (PH-12), or `only` one of them. */
       discussions(projectId: string, only: string | null = null) {

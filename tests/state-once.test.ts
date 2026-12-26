@@ -296,12 +296,12 @@ test("a project that can be read can be saved too, also where its state can't be
   zero("state_block", () => 2);
   await start();
   const again = (id: string) => {
-    try {
-      act(id, create("Paint"));
-    } catch {
-      act(id, create("Paint"));
-    }
-    return store.get(id)?.revision;
+    // Twice, since the disk can have failed only once.
+    for (let refused = 0; refused < 2; refused++)
+      try {
+        return act(id, create("Paint")).revision;
+      } catch {}
+    return act(id, create("Paint")).revision;
   };
   expect(ids.map(again)).toEqual([27, 27, 27]);
   expect(ids.map((id) => act(id, create("Hinge")).revision)).toEqual([28, 28, 28]);

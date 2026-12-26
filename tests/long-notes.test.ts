@@ -262,10 +262,13 @@ test("a note that is gone from the history isn't made up from its start", () => 
   db.close();
   expect(store.differs()).toEqual([]);
   expect(store.notes(projectId, [at.claim, at.first]).has(at.first)).toBe(false);
-  expect(store.differs()).toEqual([{ id: projectId, title: "Shed" }]);
+  // The state has more of the project than the history now, so it goes on from that.
+  expect(store.differs()).toEqual([{ id: projectId, title: "Shed", damaged: true }]);
+  expect(store.get(projectId)?.revision).toBe(p.revision);
   const entry = p.history[at.first - 1] as Project["history"][number];
   expect(() => wholeNotes(p, [entry], () => new Map())(entry)).toThrow("Only the start");
-  expect(() => ask(projectId, "inspect", { id: issue, revision: at.first })).toThrow();
+  const answer = ask(projectId, "inspect", { id: issue, revision: at.first });
+  expect(answer).toMatchObject({ ok: false, reason: "internal" });
 });
 
 test("a note with spaces around it, as an old history can have, is read as the contract has it", async () => {

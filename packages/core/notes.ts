@@ -40,6 +40,31 @@ export function wholeNotes(p: Pick<Project, "id">, entries: readonly Entry[], no
     return typeof note === "object" ? uncut(read?.get(entry.revision) ?? note) : note;
   };
 }
+/**
+ * What a damaged catalog still gives of these notes, for the export, which is needed most then. The
+ * others get their start and say that the rest is missing.
+ */
+export const whatIsLeft =
+  (p: Project, notes: Notes): Notes =>
+  (id, revisions) => {
+    try {
+      const read = notes(id, revisions);
+      if (revisions.every((revision) => read.has(revision))) return read;
+    } catch {}
+    const one = (revision: number) => {
+      try {
+        return notes(id, [revision]).get(revision);
+      } catch {
+        return undefined;
+      }
+    };
+    const entries = new Map(p.history.map((entry) => [entry.revision, entry]));
+    const start = (revision: number) => {
+      const entry = entries.get(revision);
+      return `${startOf(entry && noteOn(entry))} [Hub couldn't read the rest of this note.]`;
+    };
+    return new Map(revisions.map((revision) => [revision, one(revision) ?? start(revision)]));
+  };
 /** A project with every note whole, for what leaves Hub: the export, and a catalog that is printed. */
 export function withNotes(p: Project, notes: Notes): Project {
   const noteOf = wholeNotes(p, p.history, notes);

@@ -42,9 +42,11 @@ export const perBlock = 256;
 /**
  * A saved state that isn't what the history says: from which entry on, and when that was found. With
  * `lost` it is what belongs to the computer that doesn't fit the history (B104), and the state can
- * be as it should.
+ * be as it should, unless it has `lines` as well.
  */
-export type Wrong = { revision: number; at: string; lost?: true };
+export type Wrong = { revision: number; at: string; lost?: true; lines?: true };
+/** Whether the lines themselves are wrong. Nothing may come from them then, whatever is damaged. */
+const badLines = (one: Wrong | undefined) => !!one && (!one.lost || !!one.lines);
 /** With `damaged` it is the history that can't be read, and the project comes from its state. */
 export type Differs = Wrong & { projectId: string; damaged?: true };
 
@@ -209,9 +211,9 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
    */
   const ungiven = new Set<string>();
   /**
-   * How often the lines of a write couldn't be added. A state can be read and still not be written,
-   * since that goes through other pages of the table too. After a second time, or a first where the
-   * file is damaged, the project goes on without it, or no write to it would be saved any more.
+   * How often in a row the lines of a write couldn't be added. A state can be read and still not be
+   * written, since that goes through other pages of the table too. After a second time the project
+   * goes on without it, or no write to it would be saved any more.
    */
   const unadded = new Map<string, number>();
   const isStuck = (projectId: string) => (unadded.get(projectId) ?? 0) > 1;
@@ -222,12 +224,13 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
   /**
    * Says that a state differs from an entry on. It is kept with the project, for the next time Hub
    * starts. Where that can't be written it is said all the same, and found again after a start. What
-   * was said first stays, unless something turns out to be lost, which no rebuild brings back.
+   * was said first stays, and what turns out to be lost, or to be wrong in the lines, is added.
    */
   function differ(projectId: string, revision: number, lost = false) {
     const had = wrong.get(projectId);
-    if (had && (had.lost || !lost)) return;
-    wrong.set(projectId, { revision, at: at(), ...(lost ? { lost } : {}) });
+    if (had && (lost ? had.lost : badLines(had))) return;
+    const both = had ? { lost: true as const, lines: true as const } : lost ? { lost } : {};
+    wrong.set(projectId, { revision, at: at(), ...both });
     if (db.isTransaction) loose.add(projectId);
     mark(projectId);
     found(projectId);
@@ -368,20 +371,21 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
      */
     ready() {
       // The write says what is wrong, if it needs what can't be read here.
-      const trying = (run: () => void) => {
-        try {
-          run();
-        } catch {}
-      };
-      trying(() => details.again());
+      try {
+        details.again();
+      } catch {}
       for (const projectId of [...ungiven])
-        trying(() => {
+        try {
           ungiven.delete(projectId);
           const revision = Number(revisionOf.get(projectId)?.revision ?? 0);
-          if (isStuck(projectId)) ungiven.add(projectId);
-          else if (!revision || state.read(projectId, revision)) return;
+          if (!revision || (!isStuck(projectId) && state.read(projectId, revision))) continue;
+          ungiven.add(projectId);
           state.whole(projectId, revision);
-        });
+        } catch (error) {
+          // Only while the file is busy. One that can't be read at all isn't read before each write.
+          if (busy(error)) ungiven.add(projectId);
+          else ungiven.delete(projectId);
+        }
     },
     /** What an entry says in the history isn't what the state has it say. */
     differAt(projectId: string, revision: number) {
@@ -414,10 +418,9 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     differs: (): Differs[] => [
       ...[...wrong].map(([projectId, one]) => ({ projectId, ...one })),
       // Of one that lost details both are said, since it goes on from its state too.
-      ...[...torn].flatMap(([projectId, one]) => {
-        const { lost } = wrong.get(projectId) ?? { lost: true };
-        return lost ? [{ projectId, ...one, damaged: true as const }] : [];
-      }),
+      ...[...torn].flatMap(([projectId, one]) =>
+        badLines(wrong.get(projectId)) ? [] : [{ projectId, ...one, damaged: true as const }],
+      ),
     ],
     /**
      * The entries of a project after those in `had`, or nothing where its state can't be used.
@@ -503,7 +506,8 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     /**
      * The entries after those in `had` as the history has them, of the `revision` that the project
      * has. What the computer lost of them is said (B104). Where the history can't be read either,
-     * a project that only lost details goes on from its state, without those.
+     * a project that lost details, and whose lines are right as far as Hub knows, goes on from its
+     * state without those.
      */
     whole(projectId: string, revision: number, had: readonly Entry[] = []): Entry[] {
       let first: Unfit | undefined;
@@ -511,8 +515,9 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         first = one;
       };
       const left = () => atOnce(db, () => fromLines(projectId, revision, had, true));
+      const canGoOn = () => wrong.has(projectId) && !badLines(wrong.get(projectId));
       // SQLite saves nothing in a write that met damage, so one doesn't go where it may still be.
-      if (inWrite(db) && torn.has(projectId) && wrong.get(projectId)?.lost) return left();
+      if (inWrite(db) && torn.has(projectId) && canGoOn()) return left();
       const without = goOn(db);
       const read = () => {
         const entries = atOnce(db, () => wholeHistory(db, projectId, had.length, hear));
@@ -531,7 +536,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         without(error);
         if (busy(error)) throw error;
         tear(projectId, error instanceof Torn ? error.revision : 1);
-        if (!wrong.get(projectId)?.lost) throw error;
+        if (!canGoOn()) throw error;
         return left();
       }
       if (!had.length && torn.delete(projectId)) found(projectId);
@@ -559,9 +564,10 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
       };
       return everyId().filter((projectId) => {
         // One that only lost details has all of its lines.
-        const { lost } = wrong.get(projectId) ?? { lost: true };
-        const has = lost && fitting(projectId, () => atOnce(db, inLines(projectId)));
-        if (typeof has === "boolean") return has;
+        const has =
+          !badLines(wrong.get(projectId)) &&
+          fitting(projectId, () => atOnce(db, inLines(projectId)));
+        if (has !== undefined && !badLines(wrong.get(projectId))) return has;
         try {
           return !!inHistory.get(projectId, text);
         } catch (error) {
@@ -576,7 +582,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
      * only lost details gets them too, so that it can count again once those are back (B104).
      */
     append(projectId: string, had: readonly Entry[], added: readonly Entry[]) {
-      if (wrong.has(projectId) && (isStuck(projectId) || !wrong.get(projectId)?.lost)) return;
+      if (badLines(wrong.get(projectId))) return;
       const adds = () => {
         const has = Number(standing.get(projectId)?.revision ?? 0);
         if (has !== had.length) throw new Unfit(Math.min(has, had.length) + 1);
@@ -597,9 +603,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
       try {
         if (fitting(projectId, adds)) unadded.delete(projectId);
       } catch (error) {
-        const { errcode } = error as { errcode?: number };
-        if (unreadable(error))
-          unadded.set(projectId, (unadded.get(projectId) ?? 0) + (errcode === 266 ? 1 : 2));
+        if (unreadable(error)) unadded.set(projectId, (unadded.get(projectId) ?? 0) + 1);
         throw error;
       }
     },
@@ -641,11 +645,13 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
      * give the entry. Each marker has to have its details as well, and those a marker. It goes on a
      * block at a time, so that whoever has other things to do can do them in between, and gives the
      * first entry that differs, or nothing. What a project gets meanwhile is looked at as well. A
-     * history that can't be read, or has a gap, has nothing to compare with, and is `Torn`.
+     * history that can't be read, or has a gap, has nothing to compare with, and is `Torn`. Details
+     * that are missing are said only where all lines are right.
      */
     *compare(projectId: string): Generator<undefined, Unfit | Torn | undefined> {
       const [writes, lineReads] = [seenNothing(), seenNothing()];
       const without = goOn(db);
+      let lost: Lost | undefined;
       for (let from = 0; ; from += perBlock) {
         const block = from / perBlock;
         let at = from + 1;
@@ -671,7 +677,12 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
             const line = lines[at - from - 1];
             if (!line || !same(line, lineOf(entry, writes))) return new Unfit(at);
             if (!same(entryOf(line, at, lineReads), inLine(entry))) return new Unfit(at);
-            withDetails(entry, kept);
+            try {
+              withDetails(entry, kept);
+            } catch (error) {
+              if (!(error instanceof Lost)) throw error;
+              lost ??= error;
+            }
             at++;
           }
           if (rows.length < perBlock && revisionOf.get(projectId)?.revision !== at - 1)
@@ -683,13 +694,12 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
             // Or it would keep the file from everyone who writes.
             rest.return(undefined);
             if (more || standing.get(projectId)?.revision !== at - 1) return new Unfit(at);
-            return kept.size ? new Lost(Math.min(...kept.keys())) : undefined;
+            return lost ?? (kept.size ? new Lost(Math.min(...kept.keys())) : undefined);
           }
         } catch (error) {
           without(error);
           if (busy(error)) throw error;
-          if (error instanceof Torn || error instanceof Lost) return error;
-          return new Unfit(at, unreadable(error));
+          return error instanceof Torn ? error : new Unfit(at, unreadable(error));
         }
         yield;
       }
@@ -750,17 +760,18 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     /**
      * Compares all of them that count as right, or those of `which`. In between it waits for `pause`,
      * and stops once that says so, which is for a store that is closed. One that lost details is
-     * looked at again, since the disk can have failed to give them only once. When they are all
-     * there, it counts as right, or as one that differs and can be rebuilt (B104). One whose history
-     * can't be read is said to be damaged.
+     * compared too, since its lines can be wrong as well, and the disk can have failed to give the
+     * details only once. When they are all there, it counts as right, or as one that differs and can
+     * be rebuilt (B104). One whose history can't be read is said to be damaged.
      *
-     * What is found counts when it is found again, since the disk can have failed only once. When
-     * another program writes meanwhile, that is done at one go.
+     * What wasn't given counts when it isn't given again, since the disk can have failed only once.
+     * Lines that say something else were given, so they count at once, unless another program wrote
+     * meanwhile. Then the project is compared at one go.
      */
     async compareAll(pause: () => Promise<boolean>, which = everyId()) {
       for (const projectId of which) {
         const before = wrong.get(projectId);
-        if (before && !(before.lost && complete(projectId))) continue;
+        if (before && badLines(before) && !(before.lost && complete(projectId))) continue;
         /** Takes these steps with others in between, and gives nothing if they are of no use any more. */
         const through = async <T>(steps: Generator<undefined, T>) => {
           for (let step = steps.next(); wrong.get(projectId) === before; step = steps.next()) {
@@ -768,12 +779,20 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
             if (!(await pause())) return;
           }
         };
+        const notGiven = (one: Unfit | Torn | undefined) =>
+          one instanceof Torn || !!one?.ungiven || !!one?.lost;
+        const atOneGo = () => atOnce(db, () => compared(projectId));
+        let version = others();
         let answer = await through(state.compare(projectId));
-        if (answer?.value) {
-          const version = others();
+        if (answer && notGiven(answer.value)) {
+          version = others();
           answer = await through(state.compare(projectId));
-          if (answer?.value && others() !== version)
-            answer = { value: atOnce(db, () => compared(projectId)) };
+        }
+        if (answer?.value) {
+          if (others() !== version) {
+            answer = { value: atOneGo() };
+            if (notGiven(answer.value)) answer = { value: atOneGo() };
+          }
           if (answer?.value instanceof Unfit && answer.value.ungiven) {
             // Without the state and the history there is nothing to say of either.
             const history = await through(state.readable(projectId));
@@ -785,7 +804,7 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
           return;
         }
         const { value } = answer;
-        if (before && !(value instanceof Lost)) {
+        if (before && !(value instanceof Lost) && complete(projectId)) {
           if (!(value instanceof Unfit)) clear(projectId);
           state.right(projectId);
         }
@@ -794,12 +813,15 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
         else if (torn.delete(projectId)) found(projectId);
       }
     },
-    /** For test runs, as a store closes: every state is what the history gives, or was said to differ. */
+    /**
+     * For test runs, as a store closes: every state is what the history gives, or was said to differ,
+     * or the disk doesn't give it, so that nobody can use it either.
+     */
     settle() {
       if (!strict) return;
       for (const projectId of everyId()) {
         const unfit = wrong.has(projectId) ? undefined : comparable(projectId);
-        if (unfit) throw Error(`${projectId}: ${unfit.message}`);
+        if (unfit && !unfit.ungiven) throw Error(`${projectId}: ${unfit.message}`);
       }
     },
   };
@@ -808,9 +830,10 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
 /** What a mark says, or nothing where it can't be read any more. */
 function wrongIn(text: string): Wrong | undefined {
   try {
-    const { revision, at, lost } = JSON.parse(text);
+    const { revision, at, lost, lines } = JSON.parse(text);
     if (!Number.isSafeInteger(revision) || typeof at !== "string") return undefined;
-    return { revision, at, ...(lost === true ? { lost } : {}) };
+    const more = lines === true ? { lines } : {};
+    return { revision, at, ...(lost === true ? { lost, ...more } : {}) };
   } catch {
     return undefined;
   }
