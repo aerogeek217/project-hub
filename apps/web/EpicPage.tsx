@@ -225,7 +225,8 @@ function Epic({
     item,
     needs,
     openNeed: (row) => openNeed(row.id),
-    now,
+    ...{ now, topics },
+    marked: () => box.current?.querySelector<HTMLElement>("[data-page-focus]")?.focus(),
   });
   const over = item.stage === "Done";
   /** The longest key, so that every title starts below the one above. */

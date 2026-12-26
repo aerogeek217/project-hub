@@ -50,12 +50,22 @@ describe("a message that asks the owner something (B184, PH-98)", () => {
     const id = t.issue("Rear cover");
     t.say("Nav/a", asks(id, "@Owner, brass or steel?"));
     const [one] = strips(t, id);
-    // Mark as read takes it out of the Inbox for good, and nobody has answered it.
+    // It waits for their answer, and seeing it changes nothing about that.
     const [waits] = waitingForOwner(t.store as never, t.store.discussedProjects());
     t.mine({ type: "acknowledge", message: waits?.message }, waits?.discussion);
-    expect(strips(t, id)).toEqual([]);
+    expect(strips(t, id)).toEqual([one]);
+    expect(one?.why).toBe("asks");
     expect(t.store.discussions(t.p)[0]?.some(({ type }) => type === "resolve")).toBe(false);
     expect(one?.says).not.toContain(without);
+  });
+  it("isn't one for them when it only names them, or something that begins like them", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    for (const body of ["@Ownership of the drill?", "@Owner-bot, brass?", "Brass? @Owner knows."])
+      t.say("Nav/a", asks(id, body));
+    expect(strips(t, id).map(({ why, says }) => [why, says])).toEqual([
+      ["names", "Nav wrote to you. Read it to see if you have to answer."],
+    ]);
   });
   it("is a question also from the agent that has the issue", async () => {
     const t = await talk();

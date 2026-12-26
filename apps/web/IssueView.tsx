@@ -120,6 +120,8 @@ export type Asks = {
   more: string | undefined;
   go: string;
   open: () => void;
+  /** From the text of a message to where it stands, when the button only marks it as read (B184). */
+  there?: (() => void) | undefined;
 };
 export const isYou = (who: { kind: string; name: string } | null | undefined) =>
   !!who && workerName(who) === "you";

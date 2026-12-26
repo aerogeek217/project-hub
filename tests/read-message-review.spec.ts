@@ -143,7 +143,8 @@ test("a question for the owner isn't cleared as if it needed no answer (B184, PH
   });
   await goTo(page, "Inbox");
   await openRow(page, /brass or steel/);
-  await expect(pane(page).locator(".here-stands").first()).toHaveText("Nobody has answered yet");
+  await expect(inbox(page)).toContainText("Nav asked you something here, and you have to answer");
+  await expect(inbox(page).getByRole("button", { name: "Answer", exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/review-question.png" });
   await expect(inbox(page)).not.toContainText("You don't have to answer.");
   hub.close();

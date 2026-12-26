@@ -31,7 +31,7 @@ export function LastAnswer({
   told = "",
   over = false,
   quiet = false,
-  read = false,
+  wrote = [],
 }: {
   project: Project;
   id: string;
@@ -42,8 +42,8 @@ export function LastAnswer({
   over?: boolean;
   /** Whoever began since has gone quiet, so that they began is no longer the news. */
   quiet?: boolean;
-  /** What stands beside it is that a message came, so this doesn't say so again (B184). */
-  read?: boolean;
+  /** Who wrote the message that stands beside it, so this doesn't say so again (B184). */
+  wrote?: readonly string[];
 }) {
   const answers = useAnswerDesk();
   const line = useLastAnswer(project, id);
@@ -92,7 +92,9 @@ export function LastAnswer({
           </button>
         ) : (
           !quiet &&
-          !(read && way.ended.said) && <Named text={` ${way.ended.text}`} name={way.ended.by} />
+          !(way.ended.said && way.ended.by && wrote.includes(way.ended.by)) && (
+            <Named text={` ${way.ended.text}`} name={way.ended.by} />
+          )
         )}
       </p>
       {!way.undo && way.offers.length > 0 && (

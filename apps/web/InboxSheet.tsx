@@ -104,8 +104,10 @@ export function InboxSheet({
         }
         wrote={(topic, what) => {
           if (topic !== waiting?.discussion) return;
-          if (what.is !== "reply")
-            return wrote(what.is === "read" ? readWords : "You closed the topic.", false);
+          if (what.is === "closed") return wrote("You closed the topic.", false);
+          // Another message in the same topic can have its own row.
+          if (what.is === "read")
+            return what.message === waiting.message && wrote(readWords, false);
           const { text, waits } = cameOf({ ...waiting, asks: !!asks }, what);
           wrote(text, waits);
         }}

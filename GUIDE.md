@@ -55,7 +55,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 | **Review** | Finished work to review, or a plan before an agent starts | **Approve and close**, **Approve with follow-ups…** or **Send back to fix…**. For a plan, **Approve and start** or **Send back…** |
 | **Permission** | Something an agent may only do with your yes, such as moving a folder | **Allow…**, then confirm, or **Deny…** with a comment |
 | **New** | A report, an idea, or a note someone left | See [New bugs and ideas](#new-bugs-and-ideas) |
-| **Message** | A question or an answer to you in [Messages](#messages), a question to you on an issue, or how an agent closed a topic of yours | **Answer** or **Reply**, or **Mark as read** if you don't have to answer |
+| **Message** | A question or an answer to you in [Messages](#messages), a question to you on an issue, a message there with `@Owner` in it, or how an agent closed a topic of yours | **Answer** or **Reply**, or **Mark as read** if you don't have to answer |
 | **Session** | A session that waits for you | Answer it where it runs |
 | **Handoff** | Work an agent handed to a person | Open it |
 | **Wake-up** | Work an agent stopped because it has to wait, and you have to wake an agent for it | **Mark as ready** once it can continue, then start an agent on it, see [Waiting work](#waiting-work) |

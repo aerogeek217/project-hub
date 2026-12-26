@@ -15,10 +15,13 @@ import { triageRows } from "../../packages/core/triagePage";
 import { asksIn, type Told, waitsOn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
+import { useMarkRead } from "./IssueTalk";
 import type { Asks } from "./IssueView";
+import { firstClick } from "./press";
 import { Said } from "./Said";
 import { Config, useNames } from "./Settings";
 import { useStandard } from "./useNow";
+import type { Topics } from "./useTopics";
 import { Checked, Connected, InMessages } from "./Waiting";
 import { WhatItIs } from "./WhatNext";
 
@@ -32,20 +35,25 @@ const asksElse = ({ kind }: NeedRow): Told => ({
 });
 const none: InboxRow[] = [];
 /**
- * What was written to the owner on an issue, and the way to it there, with a form to answer (B150).
- * On the issue itself the strip clears what only has to be read instead (B184).
+ * What was written to the owner on an issue, with the way to it there. A question gets a form to
+ * answer (B150). What only has to be read is cleared with the button, and its text leads to it (B184).
  */
-export function writtenOn(
-  answers: ReturnType<typeof useAnswerDesk>,
-  projectId: string,
-  item: string,
-  { discussion: topic, message, event }: Waiting,
-) {
-  const question = asksIn(event);
-  const talk = { topic, message, ...(question ? { reply: true as const } : {}) };
-  return {
-    label: question ? "Answer" : "Read it",
-    go: () => answers.open(projectId, { talk, on: item, label: "Open" }),
+export function useWritten(topics: Topics, marked?: () => void) {
+  const answers = useAnswerDesk();
+  const markRead = useMarkRead(topics);
+  return (project: Project, item: string, waiting: Waiting) => {
+    const { discussion: topic, message, event } = waiting;
+    const question = asksIn(event);
+    const talk = { topic, message, ...(question ? { reply: true as const } : {}) };
+    const there = () => answers.open(project.id, { talk, on: item, label: "Open" });
+    if (question) return { label: "Answer", go: there };
+    return {
+      label: "Mark as read",
+      go: async () => {
+        if (await markRead(project, item, waiting)) marked?.();
+      },
+      quote: { text: quoted(waiting.line), go: there },
+    };
   };
 }
 /** What the way to where the owner answers is called. */
@@ -60,6 +68,8 @@ export function useAsks({
   needs,
   openNeed,
   now,
+  topics,
+  marked,
 }: {
   project: Project | undefined;
   item: Item | undefined;
@@ -67,6 +77,9 @@ export function useAsks({
   needs: readonly NeedRow[];
   openNeed: (row: NeedRow) => void;
   now: number;
+  topics: Topics;
+  /** They marked a message as read here, so the button for that goes. */
+  marked: () => void;
 }) {
   const prefs = useContext(Config);
   const there = useContext(Connected);
@@ -85,7 +98,7 @@ export function useAsks({
   );
   // What a new bug or an idea asks is what the panel itself asks below, so nothing leads away from there.
   const waiting = useContext(InMessages);
-  const answers = useAnswerDesk();
+  const writtenOn = useWritten(topics, marked);
   const own = needs.filter(
     (row) =>
       row.projectId === project?.id && item && row.itemId === item.id && row.kind !== "triage",
@@ -116,7 +129,7 @@ export function useAsks({
   }, [project, item, entry, prefs.review, standard, there, coordinator, now, need?.id, waiting]);
   /** What waits in the messages on it, which they read and answer right there (B150). */
   const written = waiting.find((one) => waitingId(one) === need?.id);
-  const talk = project && item && written && writtenOn(answers, project.id, item.id, written);
+  const talk = project && item && written && writtenOn(project, item.id, written);
   const holds = !!project && !!item?.heldFor && need?.id === requestRowId(project, item.heldFor);
   const asks: Asks | undefined = project &&
     item &&
@@ -138,13 +151,14 @@ export function useAsks({
               : written && quoted(written.line),
       go: talk ? talk.label : (goWords[need.kind] ?? "Open in Inbox"),
       open: talk ? talk.go : () => openNeed(need),
+      there: talk?.quote?.go,
     };
-  return { entry, is, asks, rows: all };
+  return { entry, is, asks, rows: all, writtenOn };
 }
 
 /** That it waits for the owner, said once: what it is, and the way to where they answer it. */
 export const AsksLine = ({
-  asks: { is, more, go, open },
+  asks: { is, more, go, open, there },
   item,
   id,
 }: {
@@ -158,11 +172,22 @@ export const AsksLine = ({
       <WhatItIs is={is} id={id} />
       {more && (
         <p>
-          <Said text={more} />
+          {there ? (
+            <button type="button" className="text-link" onClick={there}>
+              {more}
+            </button>
+          ) : (
+            <Said text={more} />
+          )}
         </p>
       )}
     </div>
-    <button type="button" className="primary" data-nav={`asks:${item}`} onClick={open}>
+    <button
+      type="button"
+      className="primary"
+      data-nav={`asks:${item}`}
+      onClick={firstClick(() => void open())}
+    >
       {go}
     </button>
   </div>

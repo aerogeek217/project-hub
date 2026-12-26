@@ -18,6 +18,8 @@ import { applyWork, workspace } from "./work";
  * then it stands there (B150, ADR 0079).
  */
 
+/** A text that begins with the owner's name in a mention. */
+const toOwnerFirst = /^\s*@owner(?![\p{L}\p{N}_]|-[\p{L}\p{N}_])/iu;
 type Refusal =
   /** Not something this discussion can take, or an ID it does not hold. */
   | "invalid"
@@ -454,7 +456,17 @@ export function nextEntry(
     if (entries.length || (item && !write.items.has(item))) throw new DiscussionError("invalid");
     if (item && kind === "decision") throw new DiscussionError("decide");
     const said = { ...(subject === undefined ? {} : { subject }), ...(item ? { item } : {}) };
-    return { ...entry, type, kind, body, to, audience, ...said };
+    // What an agent asks "@Owner, …" is for the owner, also where it left out `to` (B184).
+    const asksOwner = by.kind === "Agent" && kind !== "update" && !to && toOwnerFirst.test(body);
+    return {
+      ...entry,
+      type,
+      kind,
+      body,
+      to: asksOwner ? { kind: "Owner" } : to,
+      audience,
+      ...said,
+    };
   }
   const whole = readDiscussion(entries);
   // A write can name only what its writer can read.

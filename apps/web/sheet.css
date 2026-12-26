@@ -52,6 +52,8 @@
 .sheet .sheet-strip .last-answer{margin:0;padding:0;border:0;background:none}
 .sheet .sheet-strip .ip-bar{max-height:none;margin:-4px;overflow:visible}
 .sheet .sheet-strip>.sheet-more{margin-top:-7px}
+.sheet .sheet-strip>.sheet-quote{margin:-4px 0 0}
+.sheet .sheet-quote>.text-link{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-align:left;font-size:14px}
 .sheet .sheet-strip .actions{display:flex;flex-wrap:wrap;gap:8px 10px;margin:0}
 .sheet .sheet-strip :is(textarea,select){background-color:white}
 .sheet .sheet-strip :is(.ip-stops,.stop-line:empty){margin:0}
@@ -119,6 +121,8 @@
 .sheet-last em{flex:none;padding:0 7px;border-radius:9px;background:#f2b544;font-size:12px;font-style:normal;font-weight:650;line-height:18px;color:#3b2a00}
 .sheet-last span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sheet-last small{flex:none;font-size:12.5px;color:#55625c}
+.sheet[data-reads]:not([data-side]) .sheet-work{min-height:0}
+.sheet[data-reads]:not([data-side]) .sheet-talk:has(.sheet-said){flex:0 1 auto;grid-template-rows:auto minmax(0,1fr) auto;min-height:230px}
 .sheet-last:hover span{text-decoration:underline;text-underline-offset:3px}
 .sheet .here-step{display:block;justify-self:center;max-width:92%;padding:2px 0;border:0;font-size:12.5px;line-height:1.4;text-align:center;color:#55625c}
 /* The box to write in, on one line until there is more. */

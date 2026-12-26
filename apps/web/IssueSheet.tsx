@@ -157,7 +157,14 @@ type Props = IssueProps & {
   /** Something about it that no row has, such as a session that waits. */
   asks?: Asks | undefined;
   /** The way to what was written to the owner, and the message that it is. */
-  answer?: { label: string; go: () => void } | undefined;
+  answer?:
+    | {
+        label: string;
+        go: () => void;
+        /** Its text, and the way to it, where the conversation can be folded (B184). */
+        quote?: { text: string; go: () => void } | undefined;
+      }
+    | undefined;
   shows?: string | undefined;
   /** How the owner came to an idea. */
   work?: CameBy | undefined;
@@ -406,6 +413,7 @@ function Sheet({
       data-room={room}
       data-side={side || undefined}
       data-details={details || undefined}
+      data-reads={stands.about === "read" || undefined}
     >
       <header className="sheet-head" data-frame>
         {head}
@@ -472,6 +480,13 @@ function Sheet({
                 <Says is={stands} project={project} select={select} all={() => setDetails(true)} />
               </p>
             </div>
+            {pane === "discuss" && answer?.quote && (
+              <p className="sheet-quote">
+                <button type="button" className="text-link" onClick={answer.quote.go}>
+                  {answer.quote.text}
+                </button>
+              </p>
+            )}
             <StopLine stop={stop} />
             {/* These go by what is so now, and not by what they had read. */}
             <div className="sheet-acts" data-free>
@@ -481,7 +496,7 @@ function Sheet({
                 told={stands.says.text}
                 over={!takenIn(item)}
                 quiet={stands.about === "claim"}
-                read={stands.about === "read"}
+                wrote={stands.about === "read" ? stands.says.names : undefined}
               />
               {stands.act === "unhold" && (
                 <button
@@ -537,7 +552,7 @@ function Sheet({
                   className="primary"
                   data-answer
                   data-nav={`asks:${id}`}
-                  onClick={answer.go}
+                  onClick={firstClick(answer.go)}
                 >
                   {answer.label}
                 </button>

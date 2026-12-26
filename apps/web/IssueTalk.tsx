@@ -51,6 +51,7 @@ import { nameOf } from "../../packages/core/triagePage";
 import { useAnswerDesk } from "./Answers";
 import { demo, discuss } from "./catalog";
 import {
+  isUnsure,
   keep,
   keptAs,
   type Refused,
@@ -100,7 +101,9 @@ type Desk = {
 };
 /** What the owner did with a topic. A reply is `about` a message, or the topic's ID for all of it. */
 export type Wrote =
-  { is: "read" | "closed" } | { is: "reply"; about: string; whom: string; answers: boolean };
+  | { is: "read"; message: string }
+  | { is: "closed" }
+  | { is: "reply"; about: string; whom: string; answers: boolean };
 /** Whether the form for a reply to a topic is open on its issue. */
 const openIn = (topic: string) => `${topic}:here`;
 /** Where the text in the box of an issue is kept. */
@@ -724,6 +727,15 @@ function Topic({
   const place = useRef<HTMLLIElement>(null);
   const latest = useRef(d.revision);
   latest.current = d.revision;
+  /** What waits for them here and isn't a question: it goes once they say that they have read it. */
+  const unread = useContext(InMessages).filter(
+    (one) =>
+      one.discussion === id &&
+      waitsFor(one) !== "asks" &&
+      lines.some((line) => line.id === one.message),
+  );
+  // What led here before any other, since that is what the strip is about.
+  const toSee = unread.find((one) => one.message === led) ?? unread[0];
   useSight(
     place,
     at,
@@ -733,7 +745,9 @@ function Topic({
       const { ok } = await discuss({ ...seen, revision: latest.current, entries: [...entries] });
       return ok;
     },
-    (one) => (middle.includes(one) ? undefined : one),
+    // Being in sight doesn't clear it, or it would go while they read it.
+    (one) =>
+      middle.includes(one) || unread.some(({ message }) => message === one) ? undefined : one,
   );
   /** What was new when it came on the page stays marked while the owner is here. */
   const news = useRef(new Set<string>());
@@ -824,18 +838,11 @@ function Topic({
     else turn("reply");
   }, [aim]);
   const stands = told ? "" : standsHere(d, spot);
-  /** What waits for them here and isn't a question: it goes once they say that they have read it. */
-  const toSee = useContext(InMessages).find(
-    (one) =>
-      one.discussion === id &&
-      waitsFor(one) !== "asks" &&
-      d.messages.some((m) => m.id === one.message),
-  );
   const markRead = useMarkRead(topics);
   const readIt = async (one: Waiting) => {
     if (!(await markRead(project, spot.item.id, one))) return;
     tell("Marked as read.");
-    wrote?.(id, { is: "read" });
+    wrote?.(id, { is: "read", message: one.message });
     reveal(one.message);
   };
   const folded = lines.filter((one) => middle.includes(one.id));
@@ -1193,6 +1200,8 @@ function useMissed(project: Project, item: string) {
   return ({ why: text }: Refused) =>
     tell({ about: nameOf(project, item), text, projectId: project.id, item });
 }
+/** What was marked as read, for as long as a page still shows it. Hub would refuse it a second time. */
+const marked = new Set<string>();
 /**
  * Clears what only has to be read, from the strip or from the topic itself (B184). Where that isn't
  * saved the bar says so. True once it is.
@@ -1201,14 +1210,20 @@ export function useMarkRead(topics: Topics) {
   const { tell } = useAnswerDesk();
   const marking = useRef(false);
   return async (project: Project, item: string, { discussion, message, event }: Waiting) => {
-    if (marking.current) return false;
+    if (marking.current || marked.has(message)) return false;
     marking.current = true;
     const refused = await (waitsFor({ event }) === "closed"
       ? readTo(topics, project, discussion, message)
       : write(topics, project, crypto.randomUUID(), discussion, { type: "acknowledge", message }));
     marking.current = false;
-    if (refused)
-      tell({ about: nameOf(project, item), text: refused.why, projectId: project.id, item });
+    // How a question ended can come to wait again under the same ID, and marking it twice is no fault.
+    if (!refused && waitsFor({ event }) !== "closed") marked.add(message);
+    if (refused) {
+      // Nothing was sent here, so the words for that would mislead. A full disk says so itself.
+      const full = refused.reason === "storage" && !isUnsure(refused) && refused.why;
+      const text = full || "Hub couldn't mark this message as read. Try again.";
+      tell({ about: nameOf(project, item), text, projectId: project.id, item });
+    }
     return !refused;
   };
 }
