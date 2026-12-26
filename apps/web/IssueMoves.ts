@@ -48,6 +48,9 @@ export function useMoves(): IssueMoves {
 /** The words of the buttons for work that would be done without a review. */
 export const doneButtons = { yes: "Mark as done", no: "Keep open" };
 export const openButtons = { yes: "Reopen", no: "Keep closed" };
+/** For what an agent waits for, which would be lost (B182). */
+export const waitButtons = (n = 1) =>
+  n > 1 ? { yes: "Move all", no: "Move none" } : { yes: "Move it", no: "Leave it there" };
 
 /** The frame holds them, since the owner can leave the page before all is saved. */
 export function useIssueMoves({
@@ -112,7 +115,8 @@ export function useIssueMoves({
     let sent = await go(first);
     // Something else would be lost by now.
     while (sent?.asks) {
-      if (!(await sureOf(sent.asks, openButtons))) return;
+      const is = workspace(sent.project).items.get(id)?.stage;
+      if (!(await sureOf(sent.asks, is === "Done" ? openButtons : waitButtons()))) return;
       sent = await go(sent.asks);
     }
     if (!sent) return;

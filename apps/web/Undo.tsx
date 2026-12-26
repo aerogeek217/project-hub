@@ -76,7 +76,7 @@ export function LastAnswer({
   const same = told.startsWith(`You ${did}`) || told.includes(atTime(at));
   const again = (over && !!way.undo) || (told.startsWith("You ") && same);
   return (
-    <div {...box}>
+    <div {...box} data-button={again && way.undo ? "" : undefined}>
       <p {...words}>
         <span id={says} className={again ? "sr-only" : undefined}>
           <Said text={`You ${did} ${atTime(at)}.`} />

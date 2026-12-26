@@ -33,7 +33,7 @@ import {
   semanticOf,
   undoMany,
 } from "../../packages/core/issueChanges";
-import { reopenAsks } from "../../packages/core/issuesBoard";
+import { reopenAsks, waitAsks } from "../../packages/core/issuesBoard";
 import {
   type Doing,
   doneWords,
@@ -52,7 +52,7 @@ import { answerEntry, nameOf, readOfEntry, titleShown } from "../../packages/cor
 import { givenBy } from "../../packages/core/undoDesk";
 import type { WentBack } from "./Answers";
 import { askedNow } from "./catalog";
-import { doneButtons, type MoveAsks, openButtons } from "./IssueMoves";
+import { doneButtons, type MoveAsks, openButtons, waitButtons } from "./IssueMoves";
 import { Named } from "./Said";
 import { SureDialog } from "./SureDialog";
 import { showDialog } from "./showDialog";
@@ -214,6 +214,15 @@ export function useEpics({
       if (fits.length && !(await yes(doneAsks(now, fits), doneButtons))) return undefined;
       if (busy()) return undefined;
     }
+    let lost = false;
+    if (to.to === "status") {
+      const now = today(was);
+      const { fits } = fitsOf(now, ids, to, context(now));
+      const asks = waitAsks(now, fits, semanticOf(to.id, { prefs }), Date.now());
+      lost = !!asks;
+      if (asks && !again && !(await yes(asks, waitButtons(fits.length)))) return undefined;
+      if (busy()) return undefined;
+    }
     const p = today(was);
     const [only = ""] = ids;
     const line = ids.length === 1 ? lineOf(p, only) : { id: `several:${p.id}`, projectId: p.id };
@@ -229,7 +238,7 @@ export function useEpics({
     const step = (n: number) => {
       if (ids.length > 1) say({ ...line, text: `${n} of ${ids.length} saved…`, busy: true });
     };
-    const going = changeMany(sendsFor(p), p, ids, to, context(p, anyway), step);
+    const going = changeMany(sendsFor(p), p, ids, to, { ...context(p, anyway), lost }, step);
     waitFor(going.then(({ ok }) => ok));
     let made: Many;
     try {

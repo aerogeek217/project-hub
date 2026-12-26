@@ -452,11 +452,14 @@ export function nextEntry(
   const entry = { id, revision: entries.length + 1, at: write.at.toISOString(), by };
   if (entries.some((e) => e.id === id)) throw new Conflict("replayed");
   if (a.type === "start") {
-    const { type, item, kind = "update", subject, body, to = null, audience = "project" } = a;
+    const { type, item, subject, body, to = null, audience = "project" } = a;
+    const asksOwner =
+      by.kind === "Agent" && a.kind !== "update" && !to && !!write.asksOwner?.(body);
+    // An agent that left out what kind it is and asks the owner means a question (B184).
+    const kind = a.kind ?? (asksOwner ? "question" : "update");
     if (entries.length || (item && !write.items.has(item))) throw new DiscussionError("invalid");
     if (item && kind === "decision") throw new DiscussionError("decide");
     const said = { ...(subject === undefined ? {} : { subject }), ...(item ? { item } : {}) };
-    const asksOwner = by.kind === "Agent" && kind !== "update" && !to && !!write.asksOwner?.(body);
     return {
       ...entry,
       type,

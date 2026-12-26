@@ -5,7 +5,7 @@ import type { Item, Participant, WorkInput } from "../contracts/work";
 import { fieldsOf, refusalText } from "./control";
 import { counted } from "./focus";
 import { claimed, givenTo, holderOf, personId } from "./issuePanel";
-import { moveIssue } from "./issuesBoard";
+import { moveIssue, waitAsks } from "./issuesBoard";
 import { whoWords } from "./issuesPage";
 import { namesOf, type Names as OwnNames } from "./names";
 import { askFor, epicIn } from "./picture";
@@ -53,6 +53,8 @@ export type ChangeContext = {
   talk?: DiscussionsWaiting | undefined;
   /** They go on where the messages of the project can't be read (B150). */
   anyway?: boolean | undefined;
+  /** They said yes to `waitAsks`: what agents wait for is lost by the move (B182). */
+  lost?: boolean | undefined;
   prefs: Pick<Preferences, "stages" | "priorities"> & Partial<Pick<Preferences, "review">>;
 };
 /** What it takes to say whether a change fits. Without the statuses only Hub's own are known. */
@@ -298,7 +300,7 @@ async function changeOne(
   change: Change,
   context: ChangeContext,
 ): Promise<One> {
-  const { now, prefs, talk, anyway } = context;
+  const { now, prefs, talk, anyway, lost } = context;
   const item = itemIn(project, id);
   const no = (p: Project): Stop | undefined => {
     const is = itemIn(p, id);
@@ -310,8 +312,9 @@ async function changeOne(
   if (change.to === "status") {
     const to = prefs.stages.find((one) => one.id === change.id);
     if (!to) return { ok: false, project, why: "wasn't changed: that status is gone" };
+    const sure = lost ? waitAsks(project, [id], to.semantic as Item["stage"], now) : undefined;
     const moved = await moveIssue(sends, project, id, to, prefs, {
-      ...{ from: statusOf(item), now, talk, anyway },
+      ...{ from: statusOf(item), now, talk, anyway, sure },
     });
     const { ok, project: then, held, at } = moved;
     if (!ok) {

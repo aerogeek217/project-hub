@@ -67,9 +67,37 @@ function stands(b: Bench, id: string) {
 }
 const make = (b: Bench, title = "Warn before frost", more: object = {}) =>
   b.act(issue(title, more));
+/** The owner changes something in Edit. */
+const edit = (b: Bench, id: string, more: object) =>
+  b.act({ type: "edit", id, fields: { ...fieldsOf(itemOf(b, id)), ...more } } as WorkInput);
 const hold = (id: string, reason: string) => ({ type: "hold", id, reason }) as WorkInput;
 
 describe("what waits for the owner", () => {
+  it("says that they put it in Review themselves where nobody handed it in (B189)", () => {
+    const b = bench();
+    const id = make(b);
+    claim(b, id, builder);
+    b.act({ type: "release", id, note: "Half of it" } as WorkInput, builder);
+    edit(b, id, { stage: "Review" });
+    const mine = "You put this in Review, and you have to review it.";
+    expect(stands(b, id).says).toBe(mine);
+    edit(b, id, { title: "Warn before the frost" });
+    expect(stands(b, id).says).toBe(mine);
+    b.act(hold(id, "Rain"));
+    expect(stands(b, id).says).toBe(
+      "You put this in Review, but it's on hold, so nobody reviews it until you take it off hold.",
+    );
+  });
+  it("still says who finished it when the owner puts it back from Done (B189)", () => {
+    const b = bench();
+    const id = make(b);
+    send(b, id);
+    const { says } = stands(b, id);
+    expect(says).toBe("Builder finished this, and you have to review it.");
+    edit(b, id, { stage: "Done" });
+    edit(b, id, { stage: "Review" });
+    expect(stands(b, id).says).toBe(says);
+  });
   it("says who finished something and that they have to check it", () => {
     const b = bench();
     const id = make(b);

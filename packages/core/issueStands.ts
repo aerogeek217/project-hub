@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { workerName } from "./agentsPage";
-import { idleWords, letGo, putBack, ranOut } from "./assignments";
+import { type ItemEntry, idleWords, letGo, ownEntries, putBack, ranOut } from "./assignments";
 import { landed } from "./blockers";
 import { agentReviews, nameOf, requestRowId, sentBy } from "./checks";
 import { atTime, lately } from "./dates";
@@ -172,7 +172,10 @@ function waitsWith(opens: Opens, now: StandsNow): Stands | undefined {
         (r
           ? cameWhy(p, item, r, now)
           : waits && ownersWhy({ ...opens.row, item, reviewer: "", waits }, now.standard));
-      return you(!r && item && allDone(p, item) ? everything(item) : finished(by), why?.says);
+      return you(
+        !r && item && allDone(p, item) ? everything(item) : finished(p, item, by, forYou),
+        why?.says,
+      );
     }
     case "agents":
       return withAgents(opens, now);
@@ -260,8 +263,30 @@ function wakes(p: Project, item: Item, now: StandsNow): Stands | undefined {
   };
 }
 const askerOf = (name: string | undefined) => (name ? agentName(name) : "An agent");
-const finished = (by: string | undefined) =>
-  told(`${by ? `${by} finished this` : "This is finished"}, and you have to review it.`, by);
+/**
+ * How it came to be in Review: who finished it, unless the owner put it there themselves, also what
+ * an agent only let go of. `and` is what comes of it.
+ */
+function finished(p: Project, item: Item | undefined, by: string | undefined, and: string) {
+  const mine = item?.stage === "Review" && ownersReview(p, item);
+  const name = mine || by === "you" ? undefined : by;
+  const how = mine ? "You put this in Review" : name ? `${name} finished this` : "This is finished";
+  return told(`${how}, ${and}`, name);
+}
+/**
+ * Whether the owner's change of the status put it in Review, and nobody handed it in. Back from Done
+ * it is as it was before that.
+ */
+function ownersReview(p: Project, item: Item) {
+  let came: ItemEntry | undefined;
+  for (const entry of [...ownEntries(p, item.id)].reverse()) {
+    const { stage } = entry.work.item;
+    if (stage === "Review") came = entry;
+    else if (stage !== "Done") break;
+  }
+  return came?.actor === "Owner" && (came.work.type === "edit" || came.work.type === "create");
+}
+const forYou = "and you have to review it.";
 const everything = ({ kind }: Item) =>
   told(`Everything in this ${kind.toLowerCase()} is done, and you have to review it.`);
 
@@ -282,7 +307,7 @@ function withAgents(
         ),
         "Waiting",
       );
-    return you(whole ? everything(item) : finished(by), says);
+    return you(whole ? everything(item) : finished(p, item, by, forYou), says);
   }
   if (item.hold) return undefined;
   const next = checkerNow(p, item, now);
@@ -297,14 +322,14 @@ function withAgents(
     };
   // It waits for nobody else, so that is no trouble.
   if (why === "yours")
-    return you(whole ? everything(item) : finished(by), told(yoursWords(p, item, now.standard)));
+    return you(
+      whole ? everything(item) : finished(p, item, by, forYou),
+      told(yoursWords(p, item, now.standard)),
+    );
   if (why && !next)
     return {
       ...{ tone: "stuck", turn: "Stuck" },
-      says: told(
-        `${by ? `${by} finished this` : "This is finished"}, but no agent has come to review it, so you can do it.`,
-        by,
-      ),
+      says: finished(p, item, by, "but no agent has come to review it, so you can do it."),
     };
   const name = next?.name ?? (row.reviewer ? agentName(row.reviewer) : undefined);
   if (!name)
@@ -409,18 +434,21 @@ function decided(p: Project, item: Item): Stands {
 /** Work on hold. Finished work waits like that too, and says so (B181). */
 function held(p: Project, item: Item): Stands {
   const question = item.heldFor && heldQuestion(p, item);
-  const by = nameFor(item.worker);
-  const named = item.stage === "Review" && by && by !== "you" ? by : undefined;
-  const done = item.stage === "Review" && (named ? `${named} finished this` : "This is finished");
-  const says = question
-    ? done
-      ? `${done}, but it's on hold until a question about it is answered.`
-      : "This is on hold until a question about it is answered."
-    : done
-      ? `${done}, but it's on hold, so nobody reviews it until you take it off hold.`
-      : "This is on hold, so nobody works on it until you take it off hold.";
+  const done = (and: string) => finished(p, item, nameFor(item.worker), and);
+  const says =
+    item.stage === "Review"
+      ? done(
+          question
+            ? "but it's on hold until a question about it is answered."
+            : "but it's on hold, so nobody reviews it until you take it off hold.",
+        )
+      : told(
+          question
+            ? "This is on hold until a question about it is answered."
+            : "This is on hold, so nobody works on it until you take it off hold.",
+        );
   return {
-    ...idle(told(says, named), "On hold"),
+    ...idle(says, "On hold"),
     about: "hold",
     ...(question ? {} : { more: told(`Why: ${item.hold}`), act: "unhold" as const }),
   };
@@ -627,10 +655,7 @@ export function issueStands(p: Project, item: Item, now: StandsNow, row?: InboxR
     const by = nameFor(item.worker);
     return {
       ...{ tone: "agent", turn: "Waiting", act: "checkSelf" },
-      says: told(
-        `${by && by !== "you" ? `${by} finished this` : "This is finished"}, and an agent has to review it.`,
-        by === "you" ? undefined : by,
-      ),
+      says: finished(p, item, by, "and an agent has to review it."),
     };
   }
   const has = begun(p, item, at);

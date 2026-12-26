@@ -499,7 +499,6 @@ function Sheet({
               <p className="sheet-says" id={whatId}>
                 <Says is={stands} project={project} select={select} all={() => setDetails(true)} />
               </p>
-              <Move project={project} item={item} now={now} />
             </div>
             {pane === "discuss" && answer?.quote && (
               <p className="sheet-quote">
@@ -579,6 +578,7 @@ function Sheet({
                 </button>
               )}
             </div>
+            <Move project={project} item={item} now={now} />
             <div className="ip-bar" ref={setBar} hidden={offers} />
             {holds && <div className="ip-stops">{holds}</div>}
             {stands.more && (

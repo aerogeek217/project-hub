@@ -37,6 +37,7 @@ import { nameOf } from "./triagePage";
 import { eventOf } from "./undo";
 import { undoFailed } from "./undoNews";
 import type { WaitsNow } from "./wakePage";
+import { wakeWait } from "./wakeUps";
 
 /*
  * The board (W21, B133): a column for each status, and what it does when the owner puts a card in
@@ -191,6 +192,27 @@ export function reopenAsks(p: Project, id: string) {
   return lost && `${lost}. Reopen it?`;
 }
 
+/** What an agent let go of it to wait for, where a move to this kind of status ends that (B182). */
+function endsWait(p: Project, id: string, to: Item["stage"], now: number) {
+  const item = facts(p).items.get(id);
+  // Undo of Done brings it back with the rest.
+  const wait = item && to !== "Done" && to !== item.stage ? wakeWait(item, now) : undefined;
+  return wait && !wait.over ? `is waiting for ${quoted(wait.for, 60)}` : undefined;
+}
+/** The same as a question, for one issue or for several at once. */
+export function waitAsks(p: Project, ids: readonly string[], to: Item["stage"], now: number) {
+  const waits = ids.flatMap((id) => {
+    const why = endsWait(p, id, to, now);
+    return why ? [`${nameOf(p, id)} ${why}`] : [];
+  });
+  if (!waits.length) return undefined;
+  const [is, it] =
+    waits.length > 1
+      ? [`${waits.length} of these are waiting for something`, "them"]
+      : [waits[0], "it"];
+  return `${is}. If you move ${it}, nobody hears when that's over. Move ${ids.length > 1 ? "all" : "it"} anyway?`;
+}
+
 type Stages = Pick<Preferences, "stages"> & Partial<Pick<Preferences, "review">>;
 const statusOf = (item: Item) => item.stageId ?? item.stage;
 /** Whether the move changed the status and nothing else, so that moving it back leaves it as it was. */
@@ -264,11 +286,13 @@ export async function moveIssue(
   const itemIn = (p: Project) => facts(p).items.get(id);
   const nameAt = (item: Item) =>
     prefs.stages.find((one) => one.id === statusOf(item))?.name ?? item.stage;
-  const asked = (p: Project, item: Item) => asksFirst(p, item, to.semantic as Item["stage"], talk);
+  const stage = to.semantic as Item["stage"];
+  const asked = (p: Project, item: Item) => asksFirst(p, item, stage, talk);
   /** What is under it goes on when it is done, so that comes first. */
   const step = (p: Project, item: Item) =>
     to.semantic === "Done" ? unsettledSteps(p, item, now, talk)[0] : undefined;
-  const asks = (p: Project) => (to.semantic === "Done" ? undefined : reopenAsks(p, id));
+  const asks = (p: Project) =>
+    stage === "Done" ? undefined : (reopenAsks(p, id) ?? waitAsks(p, [id], stage, now));
   const stands = (p: Project) => {
     const item = itemIn(p);
     if (!item || !takenIn(item)) return false;
@@ -299,7 +323,10 @@ export async function moveIssue(
       return { ...no(`${name} ${why}, so ${name} stays in ${nameAt(item)}.`), why, at: under.id };
     }
     const question = asks(p);
-    if (question && question !== sure) return { ...no(question), asks: question };
+    if (question && question !== sure)
+      return back
+        ? no(changedSince(name))
+        : { ...no(question), asks: question, why: endsWait(p, id, stage, now) };
     const why = reason && refusalText(p, id, reason, namesOf(prefs));
     return no(why || text || `${name} has changed, so Hub didn't move it.`);
   };
@@ -390,7 +417,11 @@ export async function startIssue(
       : ((sent.reason && refusalText(then, id, sent.reason, namesOf(prefs))) ?? sent.text);
   return { ok: false, project: then, text: leftWords(then, id) ?? why };
 }
-/** Takes that back: they let go of it, and it is where it was and with whom it was. */
+const changedSince = (name: string) => `${name} has changed since, so it stays as it is.`;
+/**
+ * Takes that back: they let go of it, and it is where it was and with whom it was. What an agent has
+ * worked on since stays, also when nobody is on it now.
+ */
 export async function undoStart(
   sends: Sends,
   id: string,
@@ -402,7 +433,8 @@ export async function undoStart(
   const doing = (p: Project) => itemIn(p)?.stage === "Doing";
   const free = (p: Project) => {
     const item = itemIn(p);
-    return doing(p) && !!item && !claimed(item, now);
+    const theirs = !!item?.worker && personId(item.worker) === personId(owner);
+    return doing(p) && !!item && theirs && !item.wait && !claimed(item, now);
   };
   const back = (p: Project) => itemIn(p)?.stage === "To do";
   const freed = await sends.send(
@@ -432,5 +464,5 @@ export async function undoStart(
     };
   if (!sent.ok && sent.unsure !== undefined)
     return { ok: false, project: then, ...undoFailed(sent) };
-  return { ok: false, project: then, text: `${name} has changed since, so it stays as it is.` };
+  return { ok: false, project: then, text: changedSince(name) };
 }

@@ -6,7 +6,7 @@ import { itWords, whyNot } from "./issueChanges";
 import { asksFirst, heldBy, notYet } from "./settle";
 import { takenIn } from "./tiers";
 import { nameOf } from "./triagePage";
-import { reservedBy, sharing, workspace } from "./work";
+import { gateOf, reservedBy, sharing, workspace } from "./work";
 
 /*
  * What the owner can do with the status of an issue from where it stands (PH-96, B189, ADR 0093).
@@ -64,9 +64,13 @@ export function statusMoves(
     const is = to.semantic as Stage;
     if (!name || asksFirst(p, item, is) || notYet(p, item, is)) return [];
     if (hubs(to) && item.stage === "To do" && is === "Doing") {
-      // The store refuses a start while other work changes the same files.
-      const taken = reservedBy(item, workspace(p).items, sharing(p, now, true)).length;
-      return taken ? [] : [{ to, name, starts: true }];
+      // The store refuses a start while other work changes the same files, and once the time that a
+      // work session gave it is over.
+      const { items } = workspace(p);
+      const refused =
+        reservedBy(item, items, sharing(p, now, true)).length > 0 ||
+        gateOf(p, item, items, new Date(now)) !== null;
+      return refused ? [] : [{ to, name, starts: true }];
     }
     // Nothing in it is in the way of opening it again.
     const why =

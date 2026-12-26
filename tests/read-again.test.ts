@@ -103,6 +103,18 @@ describe("whom a question that begins with @Owner is for (B184, B150)", () => {
     expect(started(t)).toEqual({ kind: "Owner" });
     expect(sent.to).toEqual({ kind: "Owner" });
   });
+  it("is a question also where the agent left out what kind it is, and not where it says update", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    const text = "@Owner should the front be black or grey?";
+    const { discussion } = t.say("Nav/a", remark(id, text));
+    expect(started(t)).toEqual({ kind: "Owner" });
+    expect(waiting(t).map(({ event }) => event.split("@")[0])).toEqual(["question"]);
+    t.mine(reply("Black", { answer: true, seen: 1 }), discussion as string);
+    expect(waiting(t)).toEqual([]);
+    t.say("Nav/a", remark(id, text, { kind: "update" }));
+    expect(started(t, 1)).toBeFalsy();
+  });
   it("leaves a remark, another `to` and the owner's own question as they are", async () => {
     const t = await talk();
     const id = t.issue("Rear cover");
