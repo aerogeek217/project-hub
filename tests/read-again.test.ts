@@ -224,3 +224,105 @@ describe("which texts ask the owner without `to` (B184, B148)", () => {
   ])
     it(`doesn't: ${text}`, () => expect(asksOwner(text, names)).toBe(false));
 });
+
+describe("which texts without `to` are for the owner, once more (B184, B148)", () => {
+  const names = ["Builder", "Nav"];
+  for (const text of [
+    "@Owner, brass it is. Can @Builder order the screws?",
+    "@Owner, as you said, brass. Builder, did you order the screws?",
+    "@Owner, for your information: brass.\n- @Builder: did you order the screws?",
+    "@Owner, for your information: brass.\n**@Builder**, did you order the screws?",
+  ])
+    it(`asks another agent: ${text}`, () => expect(asksOwner(text, names)).toBe(false));
+  // These still wait to be read, so they are milder.
+  for (const text of [
+    "@Owner\nBrass or steel?",
+    "@Owner I need a decision. Brass or steel?",
+    "@Owner, brass or steel? @Builder says brass.",
+  ])
+    it(`asks the owner: ${text}`, () => expect(asksOwner(text, names)).toBe(true));
+  it("doesn't keep an issue open once the agent that was asked has answered", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    t.ask(t.p, "Builder/a", "claim", { id });
+    const text = "@Owner, brass it is. Can @Builder order the screws?";
+    const { discussion } = t.say("Nav/a", asks(id, text));
+    t.say("Builder/a", reply("Yes, they come on Monday.", { answer: true }), discussion);
+    expect(talkAsks(t.get(t.p) as Project, [id], waiting(t))).toEqual([]);
+  });
+  it("takes no time for 20,000 characters of what makes such patterns slow", () => {
+    const n = 20_000;
+    const fill = (part: string, end = "") => `@Owner, ${part.repeat(n)}`.slice(0, n) + end;
+    const all = [",@a", ", @x ", " ", "?", "? * ", ".)", '."""', "\n", "`", "```\n", "\n> ", "a. "];
+    const began = performance.now();
+    for (const part of all) for (const end of ["", "x"]) asksOwner(fill(part, end), names);
+    expect(performance.now() - began).toBeLessThan(1000);
+  });
+});
+
+describe("a question that was opened again, in any order of what comes after (B184, B148)", () => {
+  type Row = ReturnType<typeof waiting>[number];
+  const kind = ({ event }: Row) => event.split("@")[0];
+  it("can always be cleared, never comes back and stands there once", async () => {
+    for (let run = 0; run < 60; run++) {
+      let seed = run * 7919 + 17;
+      const pick = (n: number) => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return (seed % 7919) % n;
+      };
+      const t = await talk();
+      const id = t.issue("Rear cover");
+      const q = { type: "start", kind: "question", body: "Which hinge?", to: agent("Nav") };
+      const on = run % 3 ? { item: id } : { subject: "Hinge", audience: "project" };
+      const discussion = t.mine({ ...q, ...on });
+      const entries = () => t.store.discussions(t.p)[0] ?? [];
+      const press = (one: Row) => {
+        const message = one.message;
+        if (waitsFor(one) !== "closed")
+          return t.command({ type: "acknowledge", message }, discussion).ok;
+        const seen = { type: "seen", projectId: t.p, discussion, revision: entries().length };
+        return discussionDesk(t.store as never)({ ...seen, entries: [message] }).ok;
+      };
+      const pressed = new Set<string>();
+      const said: string[] = [];
+      const check = () => {
+        const rows = waiting(t);
+        const about = `${run}: ${said.join(", ")}`;
+        expect(rows.filter(({ event }) => pressed.has(event)).map(kind), about).toEqual([]);
+        expect(new Set(rows.map(({ message }) => message)).size, about).toBe(rows.length);
+        return rows;
+      };
+      for (let step = 0; step < 12; step++) {
+        const ended = entries()
+          .filter(({ type }) => type === "resolve")
+          .at(-1);
+        const open = entries()
+          .filter(({ type }) => /^re(solve|open)$/.test(type))
+          .at(-1);
+        const seen = entries().length;
+        const who = pick(2) ? "Nav/a" : "Builder/a";
+        const does = pick(7);
+        if (does === 0) t.say(who, reply("I look for it."), discussion);
+        else if (does === 1) t.say(who, reply("Look, @Owner."), discussion);
+        else if (does === 2) t.say(who, reply("Brass.", { answer: true }), discussion);
+        else if (does < 5 && open?.type !== "resolve") {
+          const end = { type: "resolve", text: "Brass", rationale: "Rust", seen };
+          t.say("Nav/a", end, discussion);
+        } else if (does < 5)
+          t.say("Nav/a", { type: "reopen", resolution: ended?.id, reason: "None" }, discussion);
+        else {
+          const [one] = check();
+          if (!one) continue;
+          expect(press(one), said.join(", ")).toBe(true);
+          pressed.add(one.event);
+        }
+        said.push(["says", "calls", "answers", "turns", "turns"][does] ?? "press");
+        check();
+      }
+      for (let left = check(); left[0]; left = check()) {
+        expect(press(left[0])).toBe(true);
+        pressed.add(left[0].event);
+      }
+    }
+  }, 60_000);
+});

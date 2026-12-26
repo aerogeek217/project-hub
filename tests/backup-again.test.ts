@@ -265,3 +265,27 @@ test("an export has every file whole, also with nothing in the catalog (B185)", 
     }
   expect(readFileSync(join(dir, "full", "projects.json"), "utf8")).toContain('Case \\"one\\"');
 });
+
+test("a backup gets done while another program writes without a pause (B185)", async () => {
+  const { path } = await profile(45);
+  // As fast as it can, so SQLite finds no moment to read in for three seconds.
+  const writes = `const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(process.argv[1]);
+    db.exec("PRAGMA busy_timeout=3000");
+    const write = db.prepare("UPDATE ballast SET body=randomblob(200) WHERE id=1");
+    write.run();
+    console.log("writes");
+    for (const end = Date.now() + 20_000; Date.now() < end; ) write.run();`;
+  const other = spawn(process.execPath, ["-e", writes, path], {
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  try {
+    await new Promise((begun) => other.stdout.once("data", begun));
+    // It is refused with SQLite's "not an error", and the owner is told to look at their disk.
+    await expect(saveBackup(path)).resolves.toContain("manual");
+  } finally {
+    const over = new Promise((done) => other.once("exit", done));
+    other.kill();
+    await over;
+  }
+}, 60_000);
