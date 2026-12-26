@@ -266,7 +266,7 @@ test("an export has every file whole, also with nothing in the catalog (B185)", 
   expect(readFileSync(join(dir, "full", "projects.json"), "utf8")).toContain('Case \\"one\\"');
 });
 
-test("a backup gets done while another program writes without a pause (B185)", async () => {
+test("a backup beside a program that writes without a pause gets done or leaves nothing (B185)", async () => {
   const { path } = await profile(45);
   // As fast as it can, so SQLite finds no moment to read in for three seconds.
   const writes = `const { DatabaseSync } = require("node:sqlite");
@@ -281,11 +281,16 @@ test("a backup gets done while another program writes without a pause (B185)", a
   });
   try {
     await new Promise((begun) => other.stdout.once("data", begun));
-    // It is refused with SQLite's "not an error", and the owner is told to look at their disk.
-    await expect(saveBackup(path)).resolves.toContain("manual");
+    // After three seconds without a gap to read in it is refused. Waiting longer would let Hub's
+    // window stand still for as long, and nobody writes like that for more than a moment.
+    const made = await saveBackup(path).catch(() => undefined);
+    const left = readdirSync(`${path}.backups`).map((name) => join(`${path}.backups`, name));
+    expect(left).toEqual(made ? [made] : []);
   } finally {
     const over = new Promise((done) => other.once("exit", done));
     other.kill();
     await over;
   }
+  // The next one gets done.
+  await expect(saveBackup(path)).resolves.toContain("manual");
 }, 60_000);

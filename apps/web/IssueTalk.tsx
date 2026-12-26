@@ -773,11 +773,10 @@ function Topic({
   const show = (entry: string | undefined, still = false) => {
     const to = place.current?.querySelector<HTMLElement>(`[data-entry="${entry}"]`);
     if (!to) return false;
-    if (!still) to.focus();
+    if (!still) to.focus({ preventScroll: true });
     // Of a message that is higher than its box its start is what they came for.
     const room = to.closest(".sheet-said")?.clientHeight || window.innerHeight;
-    if (to.offsetHeight > room) to.scrollIntoView({ block: "start" });
-    else if (still) to.scrollIntoView({ block: "nearest" });
+    to.scrollIntoView({ block: to.offsetHeight > room ? "start" : "nearest" });
     return true;
   };
   /** The first of the folded ones takes the focus once they are there. */
@@ -865,7 +864,10 @@ function Topic({
     if (!(await markRead(project, spot.item.id, one))) return;
     tell("Marked as read.");
     wrote?.(id, { is: "read", message: one.message });
-    reveal(one.message);
+    // The button is gone, so the message takes the focus. They were just reading it: nothing moves.
+    const read = place.current?.querySelector<HTMLElement>(`[data-entry="${one.message}"]`);
+    if (read) read.focus({ preventScroll: true });
+    else reveal(one.message);
   };
   const folded = lines.filter((one) => middle.includes(one.id));
   const readers = audienceOf(at, project, topics);

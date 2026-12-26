@@ -285,8 +285,9 @@ function noticesIn(
       if (!isMe(last.by) && !knew(last.id))
         add("outcome", last.id, { resolution: last, by: last.by, at: last.at, state });
     } else if (!questioned && !isMe(ended.by) && wroteLast < ended.revision) {
-      // An answer to it says enough. Whatever else came says nothing of whether they read this.
-      const answers = d.messages.filter((m) => m.answer && m.revision > ended.revision);
+      // An answer to it that they pressed away says enough. On an issue an answer doesn't wait for
+      // that, and whatever else came says nothing of whether they read this.
+      const answers = spot ? [] : d.messages.filter((m) => m.answer && m.revision > ended.revision);
       const state = toRead(
         [ended, ...answers].some((one) => given.has(one.id)) ||
           out.some((n) => n.state === "waiting"),

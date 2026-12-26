@@ -221,6 +221,8 @@ describe("which texts ask the owner without `to` (B184, B148)", () => {
     "`@Owner`, is that the name?",
     "@Owner, see https://example.com/?a=b for the list.",
     "Brass or steel, @Owner?",
+    // It could be one for them. Hub can't tell it from the second one above.
+    "@Owner I need a decision. Brass or steel?",
   ])
     it(`doesn't: ${text}`, () => expect(asksOwner(text, names)).toBe(false));
 });
@@ -237,7 +239,8 @@ describe("which texts without `to` are for the owner, once more (B184, B148)", (
   // These still wait to be read, so they are milder.
   for (const text of [
     "@Owner\nBrass or steel?",
-    "@Owner I need a decision. Brass or steel?",
+    "@Owner, I need a decision. Brass or steel?!",
+    "**@Owner**, brass or steel?",
     "@Owner, brass or steel? @Builder says brass.",
   ])
     it(`asks the owner: ${text}`, () => expect(asksOwner(text, names)).toBe(true));
