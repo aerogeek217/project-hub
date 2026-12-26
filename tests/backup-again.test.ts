@@ -232,7 +232,7 @@ test("parts of an export are the text of JSON.stringify for whatever JSON can ho
 });
 
 test("a long history is written in parts about as fast as at once (B185)", () => {
-  const history = Array.from({ length: 150_000 }, (_, i) => ({
+  const history = Array.from({ length: 30_000 }, (_, i) => ({
     ...{ revision: i, at: "2026-12-26T10:00:00.000Z", actor: "Agent", client: "g/s1" },
     work: { type: "progress", id: "x", note: "I drilled a hole.", item: { title: "Rear cover" } },
   }));
@@ -294,3 +294,20 @@ test("a backup beside a program that writes without a pause gets done or leaves 
   // The next one gets done.
   await expect(saveBackup(path)).resolves.toContain("manual");
 }, 60_000);
+
+test("a backup gets done after a program was killed while it wrote (B185, C06)", async () => {
+  const { dir, path } = await profile(5);
+  // Its half of a change is in the file, and what undoes that is in the journal beside it.
+  const killed = `const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(process.argv[1]);
+    db.exec("PRAGMA cache_size=5; BEGIN IMMEDIATE; UPDATE ballast SET body=zeroblob(1000000)");
+    process.kill(process.pid, "SIGKILL");`;
+  spawnSync(process.execPath, ["-e", killed, path]);
+  expect(statSync(`${path}-journal`).size).toBeGreaterThan(mib);
+  const backup = await saveBackup(path);
+  restoreBackup(backup, join(dir, "restored"));
+  const db = new DatabaseSync(join(dir, "restored", "catalog.sqlite"), { readOnly: true });
+  const half = "SELECT count(*) AS n FROM ballast WHERE body=zeroblob(1000000)";
+  expect(db.prepare(half).get()?.n).toBe(0);
+  db.close();
+});

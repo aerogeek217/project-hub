@@ -104,7 +104,29 @@ function* partsOf(file: string) {
 const all = 0x7fffffff;
 const steps = [2_000, 10_000, 50_000, all];
 const startsMost = 5;
+/** SQLITE_READONLY_ROLLBACK: a program was killed as it wrote, and that has to be undone first. */
+const halfWritten = (e: unknown) => (e as { errcode?: unknown } | null)?.errcode === 776;
+/** SQLite undoes it with the first read by whoever may write, as when Hub opens the catalog. */
+function undoHalf(path: string) {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA busy_timeout=3000");
+    db.prepare("PRAGMA user_version").get();
+  } finally {
+    db.close();
+  }
+}
 async function copyCatalog(path: string, copy: string) {
+  try {
+    await copyWhole(path, copy);
+  } catch (e) {
+    if (!halfWritten(e)) throw e;
+    rmSync(copy, { force: true });
+    undoHalf(path);
+    await copyWhole(path, copy);
+  }
+}
+async function copyWhole(path: string, copy: string) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     // A commit locks readers out for a moment. SQLite waits it out, as for the catalog itself;
