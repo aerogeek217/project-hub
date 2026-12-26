@@ -54,7 +54,7 @@ export const sincePattern = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 export const waitEnds = ["no-wait", "other-wait", "over"] as const;
 export type WaitEnds = (typeof waitEnds)[number];
 /**
- * What the command that ends a wait says it is, in the place of a connector (B186). A program runs
+ * What the command that ends a wait says it is, instead of a connector (B186). A program runs
  * it, so its call isn't a word or a look of the agent whose access it has. A Hub from before takes
  * it for an old connector.
  */

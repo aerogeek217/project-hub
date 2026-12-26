@@ -9,6 +9,7 @@ import { changedBy, lastByAgent } from "../../packages/core/newer";
 import { servedBy } from "../../packages/core/project";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
+import { takenIn } from "../../packages/core/tiers";
 import { outOfPlan, ownersAway, trailOf } from "../../packages/core/trail";
 import type { TriageCall } from "../../packages/core/triage";
 import {
@@ -544,6 +545,7 @@ export function DecidedFold({
       <ul ref={list} aria-label="Decided by agents this week">
         {(all ? rows : rows.slice(0, decidedShown)).map((row) => {
           const { said, project, title } = row;
+          const back = takenIn(row.item) ? "Move to New" : "Restore";
           return (
             <li key={row.id} data-keeps>
               <button type="button" className="text-link entry-title" onClick={() => open(row)}>
@@ -575,10 +577,10 @@ export function DecidedFold({
                   <button
                     type="button"
                     className="text-link"
-                    aria-label={`Restore: ${title}`}
+                    aria-label={`${back}: ${title}`}
                     onClick={firstClick(() => undo(row))}
                   >
-                    Restore
+                    {back}
                   </button>
                 ))}
             </li>

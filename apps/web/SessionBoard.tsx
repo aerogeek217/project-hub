@@ -46,18 +46,18 @@ export type Sync = { at: number | null; stale: boolean };
 export type Change = (action: SessionInput, requestId: string) => Promise<Refused | undefined>;
 export type Control = "start" | "pause" | "resume" | "extend" | "finish";
 
-const groupWords = ({ Done }: Names): Record<BoardGroup, string> => ({
+const groupWords = ({ Doing, Done }: Names): Record<BoardGroup, string> => ({
   lapsed: "Stopped reporting",
-  working: "In progress",
+  working: Doing,
   waiting: "Not started",
   free: "Not being worked on",
   review: "In review",
   done: Done,
 });
 /** What a row says that stands in another group than it belongs to by now (B141). */
-const byNow = ({ Done }: Names): Record<BoardGroup, string> => ({
+const byNow = ({ Doing, Done }: Names): Record<BoardGroup, string> => ({
   lapsed: "Has stopped reporting by now",
-  working: "In progress now",
+  working: `${Doing} now`,
   waiting: "Assigned to someone else now",
   free: "Not being worked on now",
   review: "In review now",
@@ -278,7 +278,7 @@ export function OpenSession({
       )}
       {rows.length === 0 && (
         <p className="quiet">
-          Nobody is working in this session yet, and no issues have been given out.
+          Nobody is working in this session yet, and no issues have been assigned.
         </p>
       )}
       <div className="session-groups">

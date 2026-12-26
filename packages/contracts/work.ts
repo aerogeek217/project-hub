@@ -390,7 +390,7 @@ const action = z.discriminatedUnion("type", [
     wait: wantsWaking.optional(),
   }),
   /**
-   * That what released work waits for is over, so that someone can go on with it (B182). `since` is
+   * That what released work waits for is over, so that someone can continue it (B182). `since` is
    * when the one wait began that this is about, and any other is left alone (B186).
    */
   z.strictObject({

@@ -496,7 +496,7 @@ function stillOpen(p: Project, open: readonly Item[]) {
 function insideWords(p: Project, item: Item) {
   if (item.kind !== "Epic" && item.kind !== "Milestone") return undefined;
   const n = openIn(p, item);
-  const what = item.kind === "Epic" ? "An epic of its own" : "A milestone";
+  const what = item.kind === "Epic" ? "A separate epic" : "A milestone";
   return `${what}, ${n ? `with ${n} open ${n === 1 ? "issue" : "issues"}` : "with nothing open in it"}.`;
 }
 const staysWords = (p: Project, stay: readonly { id: string }[]) =>

@@ -87,16 +87,16 @@ export function RunningWork({
         </p>
         {message("coordinator")}
         <Now seen={seen.coordinator} />
-        <p>Then open another chat for the work, with a name of its own, and tell that one this:</p>
+        <p>Then open another chat for the work. Give it a different name, and tell it this:</p>
         {message("worker")}
         <p>
-          And open one for the reviews, with full access and a name of its own as well, such as
-          Reviewer. Tell that one this:
+          And open one for the reviews, with full access and a third name, such as Reviewer. Tell it
+          this:
         </p>
         {message("checker")}
       </Step>
 
-      <Step n={2} title="Give each role its own name">
+      <Step n={2} title="Give each role a different name">
         <p>
           Hub tells agents apart by name, and nobody can review or close their own work. So a
           worker, a reviewer and a coordinator each need a name. Add one for each under {access},
@@ -408,8 +408,8 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
       </div>
       {shared && (
         <p role="alert">
-          The worker has the same name as another role. Give each its own, or nobody can review the
-          work.
+          The worker has the same name as another role. Give each a different one, or nobody can
+          review the work.
         </p>
       )}
       {worker.service === "codex" && (

@@ -349,7 +349,12 @@ function Epic({
     }
     if (!there && !line) return null;
     return (
-      <section key={name} className="epic-part" data-part={name} aria-label={partNames()[name]}>
+      <section
+        key={name}
+        className="epic-part"
+        data-part={name}
+        aria-label={partNames(names)[name]}
+      >
         {there > 0 && (
           <h2>
             <Head id={name} n={countOf(latest.view, name)} />

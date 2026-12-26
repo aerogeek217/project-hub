@@ -327,7 +327,7 @@ export function commitWords(row: CommitRow, tell: Telling = {}): string {
 export const unclearWords = (why: "open" | "loose", waits = true) =>
   why === "open"
     ? `The hand-in speaks of something that isn't committed, so Hub can't tell which commit has all of the work.${again(waits)}`
-    : "The hand-in doesn't say clearly which one commit has the work, so Hub doesn't look for one. An agent names it by its ID alone as the candidate, or as “Commit: ID” on a line of its own.";
+    : "The hand-in doesn't say clearly which one commit has the work, so Hub doesn't look for one. An agent names it by its ID alone as the candidate, or as “Commit: ID” on a separate line.";
 /** What several rows share: only the repository that this one was copied from lacks them, or may. */
 export function sourceWords(row: CommitRow, ago: (from: number) => string) {
   const is = `These are in ${placeOf(row)}`;

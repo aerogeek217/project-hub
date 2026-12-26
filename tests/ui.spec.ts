@@ -544,7 +544,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await d.getByLabel("Note").fill("Tested on fixture");
   await press("Report progress");
   await expect(issue(page)).toContainText("Tested on fixture");
-  await press("Take over");
+  await press("Stop Builder's work");
   await openProject(page, "Pocket Synth");
   await projectLink(page, "Docs");
   await press("New document");
@@ -1393,7 +1393,7 @@ test("folder corrections never add unchecked projects to the import", async ({ p
   await expect(d).toContainText("Review import: 2 projects");
   await expect(d.locator(".summary-line")).toHaveCount(2);
   await expect(d.locator(".assignment-pane")).not.toContainText("Orbit Planner");
-  await click("Exclude Desk Lamp");
+  await click("Exclude folder Desk Lamp");
   await expect(d).toContainText("Review import: 1 project");
   await click("Back to folders");
   await expect(d).toContainText("of 2 projects selected");
@@ -2451,7 +2451,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await expect(waits).toContainText("PS-2, Pocket Synth");
   const quietList = board.getByRole("region", { name: /Inactive for 10\+ minutes/ });
   // A source that cannot report waits shows quiet time, never Needs you.
-  await expect(quietList).toContainText("Working, inactive for 12 min");
+  await expect(quietList).toContainText("Working, no activity for 12 min");
   await expect(quietList).not.toContainText("Needs you");
   await expect(board.locator("img")).toHaveCount(0);
   const table = board.getByRole("table", { name: "All sessions" });

@@ -28,7 +28,7 @@ const hubs = (page: Page) =>
       for (const el of document.querySelectorAll("body *")) {
         if (el.closest("script,style")) continue;
         // What agents are at in an epic is a part of its page, and no status that can be renamed.
-        if (el.matches('[data-part="doing"], [data-part="doing"] > h3')) continue;
+        if (el.matches('[data-part="doing"], [data-part="doing"] > h2')) continue;
         for (const name of ["aria-label", "title", "placeholder", "data-drop"])
           said.push(el.getAttribute(name) ?? "");
         // "Review" is also what the owner is asked to do, in the Inbox and on a button. Any other
@@ -43,7 +43,7 @@ const hubs = (page: Page) =>
     [...Object.keys(own), "In progress"],
   );
 /** Words that only look like one: the next row of the Inbox, a check, and what a project is at. */
-const others = /^(Next( \(J\))?|Review .+|Now: )$/;
+const others = /^(Next( \(J\))?|Review:? .+|Now: )$/;
 /** Opens everything that is folded, so that what it says is there. */
 const unfold = (page: Page) =>
   page.evaluate(() => {

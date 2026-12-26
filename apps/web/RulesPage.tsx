@@ -298,7 +298,7 @@ function Page({
           </>
         )}
         {running && (
-          <ul className="rule-running" aria-label="Running work">
+          <ul className="rule-running" aria-label="Running work with agents">
             {plain(
               runningRow,
               "Running work with agents",

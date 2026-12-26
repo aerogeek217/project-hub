@@ -315,7 +315,7 @@ function PauseAll({
     const ok = await setPaused(!paused, update).catch(() => false);
     setBusy(false);
     if (!ok) say(`Hub couldn't ${paused ? "resume" : "pause"} your agents. Try again.`);
-    else if (paused) say("Your agents can go on.");
+    else if (paused) say("Your agents can continue.");
     else say("Your agents are paused.");
   }
   return (

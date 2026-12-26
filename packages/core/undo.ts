@@ -137,7 +137,8 @@ const trails = perProject((p) => {
       serves.set(need, (serves.get(need) ?? new Set()).add(thing.id));
     if (work.raise) raised.set(work.raise.id, thing.id);
     // A request can be settled by what is written on something else.
-    const settled = new Set(work.resolve?.map(({ id }) => raised.get(id)));
+    if (!work.resolve?.length) continue;
+    const settled = new Set(work.resolve.map(({ id }) => raised.get(id)));
     for (const id of settled) if (id !== undefined && id !== thing.id) add(on, id, e);
   }
   /** What an answer that was taken back had made, by the entry that put it away, and all those entries. */
@@ -517,7 +518,9 @@ function gaveWords(p: Project, work: WorkEvent, it: string, agent = false): stri
       if (outcome === "park") return `kept ${it} for later`;
       if (outcome === "drop") return `decided not to do ${it}`;
       if (outcome === "back")
-        return item.suggestion === "parked" ? `made ${it} an idea again` : `restored ${it}`;
+        return item.suggestion === "parked"
+          ? `made ${it} an idea again`
+          : `moved ${it} back to New`;
       return under ? `added ${it} to ${key(under)}` : plannedWords(it, item, agent);
     }
     case "edit":

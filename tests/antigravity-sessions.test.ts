@@ -254,7 +254,7 @@ test("a session works from its first call of the model, is quiet after its stop,
   expect(works?.model).toBe("another-model");
   if (!works) throw Error();
   expect(presence(works, source, at + 5 * minute)).toEqual({
-    text: "Working, inactive for 2 min",
+    text: "Working, no activity for 2 min",
     needsYou: false,
   });
   // A helper's stop isn't the end of it, and its work is a sign of life.
@@ -271,7 +271,7 @@ test("a session works from its first call of the model, is quiet after its stop,
   const quiet = await seen(at + 12 * minute);
   expect(quiet).toMatchObject({ status: "idle", statusSince: at + 10 * minute });
   if (!quiet) throw Error();
-  expect(presence(quiet, source, at + 12 * minute).text).toBe("Idle, inactive for 2 min");
+  expect(presence(quiet, source, at + 12 * minute).text).toBe("Idle, no activity for 2 min");
   // It goes on: since then, not since the first time.
   await note("PreInvocation", at + 20 * minute);
   expect(await seen(at + 20 * minute)).toMatchObject({

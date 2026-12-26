@@ -667,7 +667,7 @@ const why = {
 /** Why nobody ends the wait of an agent that keeps the work meanwhile, or that has it by now (B182). */
 const whyWaits = ({ worker, wait }: Item) =>
   wait?.kind === "claim"
-    ? `${worker?.name ?? "Someone"} still has this and goes on with it once the wait is over. Only the one who has it says so earlier, with progress.`
+    ? `${worker?.name ?? "Someone"} still has this and continues it once the wait is over. Only the one who has it says so earlier, with progress.`
     : `${worker?.name ?? "Someone"} is working on this, so there is nothing to end.`;
 /** Whether some work was ever let go of to wait from that moment on (B186). */
 const waitedFrom = (p: Pick<Project, "history">, id: string, at: string) =>

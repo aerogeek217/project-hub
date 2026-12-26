@@ -61,12 +61,12 @@ test("the command wakes the coordinator when it's named, when it's time to look 
   goBy(59 * minute);
   expect(await since(told)).toEqual([]);
   goBy(2 * minute);
-  expect(await since(told)).toEqual(["DE-1: time to look whether it can go on"]);
+  expect(await since(told)).toEqual(["DE-1: time to look whether it can continue"]);
   const looked = await place();
   expect(await since(looked)).toEqual([]);
   await b.call("Codex", "c1", "endWait", { id, note: "SECRET all passed" });
   expect(await since(looked)).toEqual([
-    "DE-1: it can go on, and nobody is working on it, by Codex (agent, c1)",
+    "DE-1: it can continue, and nobody is working on it, by Codex (agent, c1)",
   ]);
   expect(await since(await place())).toEqual([]);
 });
@@ -76,7 +76,7 @@ test("the agent that let go of it hears that too, in the session that did (B182)
   await letGo();
   const [first, second] = [await place(mine, "a1"), await place(mine, "a2")];
   await b.call("Codex", "c1", "endWait", { id, note: "Passed" });
-  const line = "DE-1: it can go on, and nobody is working on it, by Codex (agent, c1)";
+  const line = "DE-1: it can continue, and nobody is working on it, by Codex (agent, c1)";
   expect(await since(first, mine, "a1")).toEqual([line]);
   expect(await since(second, mine, "a2")).toEqual([]);
 });

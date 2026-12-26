@@ -310,7 +310,7 @@ export function IdeasColumn<Id extends string>({
             {oldWords(old.length)}.{" "}
             {old.length > 0 && (
               <button type="button" className="text-link" data-nav="ideas:old" onClick={look}>
-                Look
+                {old.length === 1 ? "Show idea" : "Show ideas"}
               </button>
             )}
           </p>

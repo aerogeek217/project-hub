@@ -59,6 +59,9 @@ export function toldOf(p: Project, part: string) {
   return event === undefined ? undefined : saidOf(p, event);
 }
 
+/** The button that ends somebody's work without anybody else taking it over. */
+export const endsWork = (name: string) => `Stop ${name}'s work`;
+
 /** What still works once an answer can no longer be taken back. */
 export type Offer = { does: "take" | "fix" | "open"; item: string; label: string };
 export type Now = {
@@ -85,17 +88,19 @@ const thingIn = ({ entries }: Answer) => {
 /** Only what the owner can do at this moment, so that no button leads nowhere. */
 function offersFor(p: Project, on: string | undefined, ended: Ended, { talk, now }: Now): Offer[] {
   const { items } = workspace(p);
-  const held = (id: string | undefined) => {
+  const holder = (id: string | undefined) => {
     const item = id === undefined ? undefined : items.get(id);
-    return !!item && heldBy(item, now ?? Date.now()) !== undefined;
+    return item && heldBy(item, now ?? Date.now());
   };
   const out: Offer[] = [];
-  const taken = [on, ended.on].find(held);
-  if (taken)
+  const taken = [on, ended.on].find((id) => holder(id) !== undefined);
+  if (taken) {
+    const stops = endsWork(agentName(holder(taken) ?? ""));
     out.push({
       ...{ does: "take", item: taken },
-      label: taken === on ? "Take over" : `Take over ${nameOf(p, taken)}`,
+      label: taken === on ? stops : `${stops} on ${nameOf(p, taken)}`,
     });
+  }
   const item = on === undefined ? undefined : items.get(on);
   if (!item || !takenIn(item)) return out;
   const asks = asking(p, item, talk);
@@ -284,7 +289,7 @@ export async function takeWork(sends: Sends, project: Project, id: string, now =
     who === undefined
       ? `Nobody is working on ${name} now.`
       : sent.ok
-        ? `You took over ${name} from ${agentName(who)}. Nobody is working on it now.`
+        ? `You stopped ${agentName(who)}'s work on ${name}. Nobody is working on it now.`
         : sent.text;
   return { ok: sent.ok, project: sent.project, text };
 }

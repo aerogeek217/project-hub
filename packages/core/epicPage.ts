@@ -32,9 +32,9 @@ import { waitNote } from "./wakePage";
 export const epicParts = ["needs", "doing", "next", "later", "done"] as const;
 export type EpicPart = (typeof epicParts)[number];
 /** What the parts of the page are called. The last one is a status, which the owner can rename. */
-export const partNames = ({ Done }: Names = hubNames): Record<EpicPart, string> => ({
+export const partNames = ({ Doing, Done }: Names = hubNames): Record<EpicPart, string> => ({
   needs: "Needs you",
-  doing: "In progress",
+  doing: Doing,
   next: "Up next",
   later: "Not planned yet",
   done: Done,

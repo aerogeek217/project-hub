@@ -232,7 +232,7 @@ test("Docs lists linked-folder docs by folder with their states, reads one and r
     /Inert notes\s*0001-inert\.md/,
   ]);
   await expect(d.getByRole("region", { name: "synth-notes · Folder" })).toContainText(
-    "Drive offline. Not read.",
+    "The drive isn't connected, so nothing was read.",
   );
   await repo.getByText("Left out (2)").click();
   await expect(repo.locator(".doc-left-out li")).toHaveText([

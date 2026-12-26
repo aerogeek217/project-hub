@@ -1358,7 +1358,7 @@ test("the owner's activity names every answer, and advice as advice (B64)", () =
   const id = h.filed(third, "It ticks");
   h.act({ type: "triage", id, outcome: "park" });
   h.act({ type: "triage", id, outcome: "back" });
-  expect(words()).toBe("You restored this to New");
+  expect(words()).toBe("You moved this back to New");
   h.act({
     type: "requirement",
     fields: { title: "No ticking" },

@@ -84,7 +84,7 @@ test("the command says that a wait is over and how it came out, in one line (B18
   const out = await end(b, other, { since, outcome: "no-result", session: "a1" });
   expect(out).toMatchObject({
     code: 0,
-    text: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can go on, and so does Antigravity.",
+    text: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity.",
     ...{ asked: 1, waited: 0 },
   });
   expect(over()).toMatchObject({
@@ -96,7 +96,7 @@ test("the command says that a wait is over and how it came out, in one line (B18
   await letGo();
   expect(await end(b, file)).toMatchObject({
     code: 0,
-    text: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can go on, and so does Antigravity.",
+    text: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity.",
   });
   expect(over()).not.toHaveProperty("outcome");
 });
@@ -137,14 +137,14 @@ test("a time that names no wait there at all is wrong, and says so (B186)", asyn
   });
 });
 
-test("when somebody works on it again, or has said it already, nothing changes (B186)", async () => {
+test("when someone works on it again, or has said it already, nothing changes (B186)", async () => {
   const { b, id, file, other, letGo, project } = await desk();
   const since = await letGo();
   // Two runs of a queue that end at once.
   const both = await Promise.all([end(b, file, { since }), end(b, other, { since })]);
   expect(both.map(({ code }) => code)).toEqual([0, 0]);
   expect(both.map(({ text }) => text.replace("Claude has", "Antigravity has")).sort()).toEqual([
-    "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can go on, and so does Antigravity.",
+    "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity.",
     "Nothing changed on DE-1. Antigravity has said already that this wait is over.",
   ]);
   expect(project().history.filter(({ work }) => work?.type === "endWait")).toHaveLength(1);
@@ -160,7 +160,7 @@ test("when somebody works on it again, or has said it already, nothing changes (
   await b.call("Claude", "c1", "progress", keeps);
   expect(await end(b, other)).toMatchObject({
     code: 0,
-    text: expect.stringContaining("Claude still has this and goes on with it"),
+    text: expect.stringContaining("Claude still has this and continues it"),
   });
   expect(project().history.length).toBe(was.history.length + 1);
 });
@@ -362,7 +362,7 @@ test("what the command says is news for the agent whose access it has, and uses 
     await end(b, file, { session });
     const who = session ? "Claude (agent, waits)" : "Claude (agent)";
     expect(await since(told, file, "waits")).toEqual([
-      `- DE-1: it can go on, and nobody is working on it, by ${who}`,
+      `- DE-1: it can continue, and nobody is working on it, by ${who}`,
     ]);
   }
   // The same with the tool is what the agent did itself.
@@ -458,7 +458,7 @@ test("the built client ends a wait and shows no grant (B186)", async () => {
   const first = await run(["--grant-file", file, ...what, "--outcome", "result"]);
   expect(first).toEqual({
     code: 0,
-    out: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can go on, and so does Antigravity.\n",
+    out: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity.\n",
   });
   expect(over()).toMatchObject({ outcome: "result", command: true });
   // The access can come with the environment as well.
@@ -483,7 +483,7 @@ test("a program that runs on without its agent doesn't make that agent count as 
   const was = b.hub().there();
   const { text } = await end(b, file);
   // Hub hasn't heard from Claude, so the owner has to wake an agent.
-  expect(text).toContain("The owner sees that it can go on");
+  expect(text).toContain("The owner sees that it can continue");
   expect(b.hub().there()).toEqual(was);
   // An older Hub takes what the command says it is, as that of a connector.
   const client = agentEnvelope.shape.client.safeParse(commandClient);

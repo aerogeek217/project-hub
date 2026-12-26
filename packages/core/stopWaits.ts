@@ -103,7 +103,7 @@ function wordsOf(why: Why, you: boolean, many: boolean): string {
     case "over":
       return "more time";
     case "paused":
-      return "the work session to go on";
+      return "the work session to resume";
     case "hold":
       return `a hold to end: ${quoted(why.because.trim().replace(/\.$/, ""), holdMost)}`;
     case "wake": {
@@ -128,7 +128,7 @@ function wordsOf(why: Why, you: boolean, many: boolean): string {
     case "correct":
       return `someone to correct ${it}`;
     case "goOn":
-      return `someone to go on with ${it}`;
+      return `someone to continue ${it}`;
     case "take":
       return `someone to take ${it}`;
   }

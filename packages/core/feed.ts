@@ -271,7 +271,8 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
     };
     out.push(event);
     if (until) open.push(Object.assign(event, { until }));
-    waiting.set(id, open);
+    if (open.length) waiting.set(id, open);
+    else waiting.delete(id);
   }
   return out;
 });

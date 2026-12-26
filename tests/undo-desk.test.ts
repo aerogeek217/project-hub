@@ -74,7 +74,7 @@ test("each button is there only while it works", () => {
   };
   expect(offers()).toEqual({ undo: true });
   d.claim(id, -14);
-  expect(offers()).toEqual([["take", "Take over"]]);
+  expect(offers()).toEqual([["take", "Stop Builder's work"]]);
   // Its hold is over by then, so there is nobody to take it from.
   expect(wayBack(d.p, event, id, { now: now.getTime() + 60 * 60_000 })).toMatchObject({
     offers: [],
@@ -98,14 +98,14 @@ test("what let something else begin says what that is, with a way to take it bac
   expect(wayBack(d.p, event, id, state)).toMatchObject({
     ended: { text: "Builder has already started on SY-2, which was blocked by this.", on: next },
     offers: [
-      { does: "take", item: next, label: "Take over SY-2" },
+      { does: "take", item: next, label: "Stop Builder's work on SY-2" },
       { does: "open", item: id },
     ],
   });
   const sends = ownerWrites(d);
   expect(await takeWork(sends, d.p, next, state.now)).toMatchObject({
     ok: true,
-    text: "You took over SY-2 from Builder. Nobody is working on it now.",
+    text: "You stopped Builder's work on SY-2. Nobody is working on it now.",
   });
   // Pressed a moment too late it writes nothing, and says so.
   const had = d.p.revision;

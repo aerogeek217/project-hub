@@ -112,7 +112,7 @@ test("anybody who can write says that it's over, and then whoever waits hears it
   const note = "All 6 hours passed, the log is in results/run-7";
   expect(d.call("Nav/n", "endWait", { id: d.id, note })).toMatchObject({
     ok: true,
-    says: "Nobody is working on this now. Lead sees that it can go on, and so does Builder. You can also claim it yourself.",
+    says: "Nobody is working on this now. Lead sees that it can continue, and so does Builder. You can also claim it yourself.",
   });
   const over = { by: "Nav", at: iso(30), note };
   expect(d.inspect().wait).toMatchObject({ for: runs, over });
@@ -257,7 +257,7 @@ test("an agent keeps its work while it waits, without a word in between (B182)",
   // Nobody ends it for the one that has it.
   expect(d.call("Nav/n", "endWait", { id: d.id, note: "x" })).toMatchObject({
     ...{ ok: false, reason: "invalid" },
-    why: "Builder still has this and goes on with it once the wait is over. Only the one who has it says so earlier, with progress.",
+    why: "Builder still has this and continues it once the wait is over. Only the one who has it says so earlier, with progress.",
   });
   // Without a sign of life it is free again once that time is over.
   at(191);

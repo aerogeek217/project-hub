@@ -32,6 +32,7 @@ import type { AgentWork } from "./agentWork";
 import { useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Named, Parts, Said } from "./Said";
+import { useNames } from "./Settings";
 import { AgentWorkSwitch } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { age, lasted } from "./time";
@@ -462,6 +463,7 @@ function Works({
   /** The project named above, which the work then needn't name. */
   mine: string | undefined;
 }) {
+  const names = useNames();
   const all = [
     ...works.map((work) => ({ work, stop: undefined })),
     ...stopped.map((stop) => ({ work: stop, stop })),
@@ -531,7 +533,7 @@ function Works({
                             : task.worker.name}
                         </bdi>
                       ) : (
-                        task.stage
+                        names[task.stage]
                       )}
                     </span>
                   </li>

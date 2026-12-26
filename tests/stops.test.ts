@@ -110,7 +110,7 @@ test("one alert for each stop, whose name stays, and that goes once work goes on
       title: "Tape machine",
       open: 2,
       waits: [
-        { for: "someone to go on with it", issues: ["DE-2"] },
+        { for: "someone to continue it", issues: ["DE-2"] },
         { for: "someone to take it", issues: ["DE-3"] },
       ],
       says: "Nobody has worked on this epic for 30 minutes or more, and 2 issues are still open. See that the work goes on. `waits` says what each issue waits for.",
@@ -217,7 +217,7 @@ test("when all that is left waits for the owner it is still a stop, and says so 
   at(60);
   expect(d.names()).not.toContain(was);
   expect(d.stops()).toMatchObject([
-    { waits: [{ for: "someone to go on with it" }, { for: "the owner's review" }] },
+    { waits: [{ for: "someone to continue it" }, { for: "the owner's review" }] },
   ]);
 });
 

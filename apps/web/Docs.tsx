@@ -45,30 +45,30 @@ export async function searchDocs(query: string, projectId?: string): Promise<Doc
   return r.type === "search" ? r.hits : [];
 }
 
-const notRead = (words: string) => `${words}. Not read.`;
+const notRead = (words: string) => `${words}, so nothing was read.`;
 const stateWords: Record<DocLocation["state"], string> = {
   available: "",
-  missing: notRead("Folder missing"),
-  offline: notRead("Drive offline"),
-  changed: notRead("Identity changed"),
-  inaccessible: notRead("Access unavailable"),
-  unsafe: notRead("Unsafe path"),
-  "invalid-git": notRead("Git root missing"),
+  missing: notRead("Hub can't find this folder"),
+  offline: notRead("The drive isn't connected"),
+  changed: notRead("A different folder is there now"),
+  inaccessible: notRead("Hub can't open this folder"),
+  unsafe: notRead("Hub can't use this path"),
+  "invalid-git": notRead("This is no longer a Git repository"),
   slow: "Reading took too long. Showing what was read in time.",
-  synced: "Left unread until you open Docs, because reading can download files.",
+  synced: "Hub reads this folder only when you open Docs, because reading can download files.",
 };
 const refusalWords: Record<DocRefusal, string> = {
   link: "a link",
   "not-plain": "not a plain file",
   name: "a name Hub won't read",
   "other-device": "on another drive",
-  unreadable: "could not be read",
+  unreadable: "couldn't be read",
 };
 const problemWords: Record<DocProblem, string> = {
   gone: "This document is no longer there, or its folder was relinked. Refresh to list the docs again.",
   "too-large": "Too large to show here. Open it in your editor.",
-  unavailable: "Its linked folder is not available now.",
-  refused: "Hub won't read this file now: it is a link or not a plain file.",
+  unavailable: "Hub can't open its folder right now.",
+  refused: "Hub won't read this file now: it's a link or not a plain file.",
 };
 const bytes = (n: number) => (n < 1024 ? `${n} bytes` : `${Math.round(n / 1024)} KiB`);
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);

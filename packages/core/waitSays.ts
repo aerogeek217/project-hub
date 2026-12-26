@@ -82,10 +82,10 @@ export function waitRow(
   const stops = stopsIt(p, item, items, now);
   const says = stops
     ? over
-      ? `The wait ${ended}, but ${stops}, so nobody can go on with this yet.`
-      : `Nobody can go on with this yet, because ${stops}. If you know that what it waits for is over, say so with endWait.`
+      ? `The wait ${ended}, but ${stops}, so nobody can continue this yet.`
+      : `Nobody can continue this yet, because ${stops}. If you know that what it waits for is over, say so with endWait.`
     : over
-      ? `The wait ${ended} and nobody is working on this. ${mine ? "Start an agent on it, or claim it yourself." : "Claim it to go on with it."}`
+      ? `The wait ${ended} and nobody is working on this. ${mine ? "Start an agent on it, or claim it yourself." : "Claim it to continue it."}`
       : mine
         ? lookDue(wait, now)
           ? "Look now whether that is over. If it is, say so with endWait, and start an agent on this or claim it yourself."
@@ -129,7 +129,7 @@ export function wakeReply(
     return {
       says: mine
         ? "Nobody is working on this now. Start an agent on it, or claim it yourself."
-        : `Nobody is working on this now. ${agent ?? "The owner"} sees that it can go on${from}.${me === undefined ? "" : " You can also claim it yourself."}`,
+        : `Nobody is working on this now. ${agent ?? "The owner"} sees that it can continue${from}.${me === undefined ? "" : " You can also claim it yourself."}`,
     };
   // The owner isn't asked for anything on hold, so it isn't in the Inbox.
   if (item.hold)

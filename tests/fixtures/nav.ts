@@ -147,7 +147,7 @@ export async function details(scope: Locator) {
 }
 /** Back from that to what there is to read and to answer. */
 export async function work(scope: Locator) {
-  const button = scope.getByRole("button", { name: /^Back to the (check|issue)$/ });
+  const button = scope.getByRole("button", { name: /^Back to issue$/ });
   if (await button.isVisible()) await button.click();
 }
 /** What names the open issue above everything: its kind, its key and its project. */

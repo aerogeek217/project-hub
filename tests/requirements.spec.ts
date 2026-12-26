@@ -140,7 +140,7 @@ test("the map shows what is left of each area and folds the finished ones (B62)"
   );
   await expect(map(page).locator(".map-row")).toHaveText([
     /Sound.*1 of 3 met.*SY-R1.*Stay in tune for an hour.*In progress.*Show 2 finished, dropped or kept for later.*1 open issue without a requirement/s,
-    /Power.*0 of 2 met.*SY-R5.*Built, waiting for your review.*SY-R4.*Built, needs your review/s,
+    /Power.*0 of 2 met.*SY-R5.*Built, needs your review.*SY-R4.*Built, needs your review/s,
     /No epic.*Show 1 finished, dropped or kept for later/s,
   ]);
   await expect(chip(page, "SY-R5").getByText("Built, needs your review")).toHaveCSS("color", amber);

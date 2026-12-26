@@ -570,7 +570,7 @@ export function settledWords(r: Request, p?: Project): string {
       if (s.why === "superseded") return "replaced by a newer review";
       if (s.why === "closed") return `${by} closed it`;
       if (isSpot(r)) return `${by} reopened it`;
-      return s.why === "returned" ? "the work was sent back" : "it was taken back";
+      return s.why === "returned" ? "the work was sent back" : "it was withdrawn";
   }
 }
 

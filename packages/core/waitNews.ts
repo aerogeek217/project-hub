@@ -61,7 +61,7 @@ const saysWake = ({ type, work }: FeedEvent) =>
 /** What is news once a wait is over: how it came out, where someone said that (B186). */
 const goesOn = (over: WakeWait["over"]) => {
   const ended = over && outcomeWords(over);
-  return `${ended ? `the wait ${ended}` : "it can go on"}, and nobody is working on it`;
+  return `${ended ? `the wait ${ended}` : "it can continue"}, and nobody is working on it`;
 };
 const overIn = ({ work }: FeedEvent) =>
   "item" in work && work.item.wait?.kind === "wake" ? work.item.wait.over : undefined;
@@ -94,7 +94,7 @@ function workWords(e: FeedEvent): string | undefined {
 function alertWords(a: Alert): string {
   if (a.kind === "stopped") return "nobody has worked on it for 30 minutes";
   if (a.kind === "ready") return "can be started now";
-  if (a.kind === "look") return "time to look whether it can go on";
+  if (a.kind === "look") return "time to look whether it can continue";
   if (a.kind === "late") return "a report on it is late";
   if (a.kind === "reassess") return "time to look at its plan again";
   if (a.kind === "deadline") return "ends soon";
@@ -203,7 +203,7 @@ function waitsIn({ p, now, review, there }: Then, me: Asker, kinds: ReadonlySet<
           cause: at(wake.over.at, id),
         });
     } else if (item && wake && sameName(wakerOf(p, item, items, { review, now }), me.name)) {
-      const look = "time to look whether it can go on";
+      const look = "time to look whether it can continue";
       if (lookDue(wake, now))
         add(`look@${wake.look}/${id}`, { kind: "returned", id, what: look, cause: undefined });
       const what = "released to wait for something, after which you have to wake an agent";
