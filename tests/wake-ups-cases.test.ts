@@ -68,7 +68,7 @@ test("work that was given to the agent stays in the Inbox once its wait is over,
   d.letGo({});
   expect(d.inbox().map(({ word }) => word)).toEqual(["Wake-up"]);
   const said = d.call("Nav/n", "endWait", { id: d.id, note: "Passed" });
-  expect(said.says).toContain("The owner sees that it can go on");
+  expect(said.says).toContain("The owner sees that it can continue");
   expect(d.inbox().map(({ word }) => word)).toEqual(["Wake-up"]);
 });
 test("it is still given to that agent, and says that nobody is working on it (B182)", async () => {

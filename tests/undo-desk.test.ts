@@ -105,7 +105,7 @@ test("what let something else begin says what that is, with a way to take it bac
   const sends = ownerWrites(d);
   expect(await takeWork(sends, d.p, next, state.now)).toMatchObject({
     ok: true,
-    text: "You took over SY-2 from Builder. Nobody is working on it now.",
+    text: "You took SY-2 from Builder. Nobody is working on it now.",
   });
   // Pressed a moment too late it writes nothing, and says so.
   const had = d.p.revision;

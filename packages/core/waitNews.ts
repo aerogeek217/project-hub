@@ -71,7 +71,7 @@ function workWords(e: FeedEvent): string | undefined {
       : type === "unhold"
         ? "no longer on hold"
         : type === "endWait"
-          ? "it can go on, and nobody is working on it"
+          ? "it can continue, and nobody is working on it"
           : saysWake(e)
             ? "released, and it waits for a wake-up"
             : "released before it was finished";
@@ -87,7 +87,7 @@ function workWords(e: FeedEvent): string | undefined {
 function alertWords(a: Alert): string {
   if (a.kind === "stopped") return "nobody has worked on it for 30 minutes";
   if (a.kind === "ready") return "can be started now";
-  if (a.kind === "look") return "time to look whether it can go on";
+  if (a.kind === "look") return "time to look whether it can continue";
   if (a.kind === "late") return "a report on it is late";
   if (a.kind === "reassess") return "time to look at its plan again";
   if (a.kind === "deadline") return "ends soon";
@@ -181,14 +181,14 @@ function waitsIn({ p, now, review, there }: Then, me: Asker, kinds: ReadonlySet<
     } else if (wake?.over) {
       // Whoever let go of it hears it too, and so does whoever it was given to.
       const theirs = wake.from.name === me.name && others(wake.from.session, me, there);
-      const what = "it can go on, and nobody is working on it";
+      const what = "it can continue, and nobody is working on it";
       if (!theirs)
         add(`on@${wake.over.at}/${id}`, {
           ...{ kind: "returned", id, what },
           cause: at(wake.over.at, id),
         });
     } else if (item && wake && sameName(wakerOf(p, item, items, { review, now }), me.name)) {
-      const look = "time to look whether it can go on";
+      const look = "time to look whether it can continue";
       if (lookDue(wake, now))
         add(`look@${wake.look}/${id}`, { kind: "returned", id, what: look, cause: undefined });
       const what = "released to wait for something, after which you have to wake an agent";

@@ -112,7 +112,7 @@ test("anybody who can write says that it's over, and then whoever waits hears it
   const note = "All 6 hours passed, the log is in results/run-7";
   expect(d.call("Nav/n", "endWait", { id: d.id, note })).toMatchObject({
     ok: true,
-    says: "Nobody is working on this now. Lead sees that it can go on, and so does Builder. You can also claim it yourself.",
+    says: "Nobody is working on this now. Lead sees that it can continue, and so does Builder. You can also claim it yourself.",
   });
   const over = { by: "Nav", at: iso(30), note };
   expect(d.inspect().wait).toMatchObject({ for: runs, over });

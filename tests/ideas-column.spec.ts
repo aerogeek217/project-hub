@@ -285,7 +285,7 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   await openBoard(page);
   await expect(ideas(page)).toContainText("3 untouched for a month. Look");
   await shot(page, "old");
-  await button(ideas(page), "Look").click();
+  await button(ideas(page), "Show ideas").click();
   // The one that lies longest comes first, at the question.
   const step = ideaIn(page).getByRole("region", { name: "Work on this?" });
   await expect(step.getByRole("heading", { name: "Work on this?" })).toBeFocused();
@@ -302,7 +302,7 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   await expect(bar(page)).toContainText(/Undone\. SY-\d+ is still an idea\./);
   await expect(ideas(page)).toContainText("3 untouched for a month.");
   await page.keyboard.press("Escape");
-  await button(ideas(page), "Look").click();
+  await button(ideas(page), "Show ideas").click();
   await expect(title(page)).toHaveText("Tape echo");
   await button(step, "Keep for later").click();
   await expect(title(page)).toHaveText("Play it with a breath");
@@ -322,7 +322,7 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   await expect(bar(page)).toContainText("Undone. “A box for the stage” is still an idea.");
   await expect(ideas(page)).toContainText("1 untouched for a month.");
   await page.keyboard.press("Escape");
-  await button(ideas(page), "Look").click();
+  await button(ideas(page), "Show ideas").click();
   await button(ideaIn(page), "Keep for later").click();
   await expect(ideas(page)).not.toContainText("untouched for a month");
   // It is remembered on this computer.
@@ -373,12 +373,12 @@ test("in a narrow window they are offered the same way (B153, W21)", async ({ pa
   await open(page, d, { width: 390, height: 844 });
   await openBoard(page);
   await shot(page, "old-390");
-  await button(ideas(page), "Look").click();
+  await button(ideas(page), "Show ideas").click();
   await expect(title(page)).toHaveText("Tape echo");
   expect(await sideways(page)).toBe(0);
   await shot(page, "old-step-390");
   await button(page, "Back to board").click();
-  await expect(button(ideas(page), "Look")).toBeFocused();
+  await expect(button(ideas(page), "Show ideas")).toBeFocused();
   await goTo(page, "Inbox");
   await page.locator("summary", { hasText: "Worth a look" }).click();
   await page.getByRole("button", { name: /3 ideas untouched for a month/ }).click();

@@ -284,7 +284,7 @@ export async function takeWork(sends: Sends, project: Project, id: string, now =
     who === undefined
       ? `Nobody is working on ${name} now.`
       : sent.ok
-        ? `You took over ${name} from ${agentName(who)}. Nobody is working on it now.`
+        ? `You took ${name} from ${agentName(who)}. Nobody is working on it now.`
         : sent.text;
   return { ok: sent.ok, project: sent.project, text };
 }

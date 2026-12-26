@@ -121,7 +121,7 @@ export function wakeReply(
     return {
       says: mine
         ? "Nobody is working on this now. Start an agent on it, or claim it yourself."
-        : `Nobody is working on this now. ${agent ?? "The owner"} sees that it can go on, and so does ${wait.from.name}. You can also claim it yourself.`,
+        : `Nobody is working on this now. ${agent ?? "The owner"} sees that it can continue, and so does ${wait.from.name}. You can also claim it yourself.`,
     };
   // The owner isn't asked for anything on hold, so it isn't in the Inbox.
   if (item.hold)

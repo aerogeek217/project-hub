@@ -287,7 +287,7 @@ for (const size of sizes)
     const had = await places();
     const text = (await words.innerText()).trim();
     expect(text).toBe(
-      "Pocket Synth: PS-10 waits for someone to go on with it. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12, PS-13 and PS-14 wait for someone to take them. 1 more is open.",
+      "Pocket Synth: PS-10 waits for someone to continue it. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12, PS-13 and PS-14 wait for someone to take them. 1 more is open.",
     );
     // Time passes while they read, and "119 minutes" becomes "2 hours".
     for (const passed of [45_000, 45_000, 35_000]) {
@@ -322,7 +322,7 @@ for (const size of sizes)
     await newer(page).click();
     await expect(line.locator("s")).toHaveCount(0);
     await expect(words).toHaveText(
-      "Pocket Synth: PS-10 waits for someone to go on with it. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-13 waits for PS-10. 3 more are open.",
+      "Pocket Synth: PS-10 waits for someone to continue it. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-13 waits for PS-10. 3 more are open.",
     );
   });
 
@@ -353,8 +353,8 @@ test("the owner reads of stopped work only when no agent hears of it (B163)", as
   });
   const lines = part(page, "Stalled work").getByRole("listitem");
   await expect(lines).toHaveText([
-    /^Issues picked for the work sessionfor 70 minutesPocket Synth: PS-9 waits for someone to go on with it\. Scribe coordinates this, but it isn't connected\.$/,
-    /^MP-\d Parts to printfor 90 minutesMacro Pad: MP-\d waits for someone to go on with it\. Lead coordinates this, but it isn't connected\.$/,
+    /^Issues picked for the work sessionfor 70 minutesPocket Synth: PS-9 waits for someone to continue it\. Scribe coordinates this, but it isn't connected\.$/,
+    /^MP-\d Parts to printfor 90 minutesMacro Pad: MP-\d waits for someone to continue it\. Lead coordinates this, but it isn't connected\.$/,
   ]);
   expect(await fits(page)).toEqual([]);
   // Its coordinator comes back, and hears of it from now on.
@@ -1307,7 +1307,7 @@ test("Pause all agents holds every agent, and says so while it does (B35, H27)",
   await expect(entry(page, "Agents")).toHaveAccessibleName("Agents, paused");
   await goTo(page, "Agents");
   await press(page, "Resume agents");
-  await expect(did(page)).toContainText("Your agents can go on.");
+  await expect(did(page)).toContainText("Your agents can continue.");
   await expect(pane(page)).not.toContainText("Agents are paused.");
 });
 
