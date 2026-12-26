@@ -600,6 +600,33 @@ test("a phone's photo goes in as it comes, made smaller, and one odd file keeps 
   expect(await decoded(page, second)).toEqual(await decoded(page, shotOf.buffer));
 });
 
+test("the focus isn't lost when a picture goes just as the form is drawn for something else (B64)", async ({
+  page,
+}) => {
+  await open(page, await desk());
+  await openProject(page);
+  await start(page);
+  await give(form(page), "drop", [await drawn(page, "one.png", "png")]);
+  await expect(added(page)).toHaveCount(1);
+  // A file that is held over the form colors it. The button is pressed right as that is drawn,
+  // before what React does after it.
+  await form(page).evaluate((dialog) => {
+    const box = dialog.querySelector(".report-pictures") as HTMLElement;
+    const remove = box.querySelector("li button") as HTMLButtonElement;
+    const press = new MutationObserver(() => {
+      press.disconnect();
+      remove.focus();
+      remove.click();
+    });
+    press.observe(box, { attributeFilter: ["data-over"] });
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["x"], "x.png", { type: "image/png" }));
+    box.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  await expect(added(page)).toHaveCount(0);
+  await expect(button(form(page), "Choose a picture")).toBeFocused();
+});
+
 test("pictures are pasted and dropped, text stays text, and no file opens in the window (B64)", async ({
   page,
 }) => {

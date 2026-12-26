@@ -836,7 +836,8 @@ function Topic({
   }, [unsent]);
   const opener = useRef<HTMLButtonElement>(null);
   const into = useRef(false);
-  useEffect(() => {
+  // As part of drawing it: an effect that was still due would run before the form is there.
+  useLayoutEffect(() => {
     if (!into.current) return;
     into.current = false;
     // A closed topic has no such button, and then the last thing said in it takes the focus.

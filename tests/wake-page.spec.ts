@@ -80,7 +80,7 @@ test("work the owner has to wake an agent for says so in the list, on the board,
   await expect(says(issue(page))).toContainText(
     "You have to wake an agent once this can continue.",
   );
-  await expect(top).toContainText(`Builder stopped`);
+  await expect(top).toContainText("Builder (session builder) stopped");
   await expect(top).toContainText(`to wait for “${runs}”.`);
 
   // What they type about it stays while they look at something else.

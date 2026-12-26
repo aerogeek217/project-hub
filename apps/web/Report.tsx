@@ -4,6 +4,7 @@ import {
   type DragEvent,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -602,8 +603,9 @@ function PictureBox({ form, over }: { form: ReportForm<File>; over: boolean }) {
   const full = pictures.length >= reportImages;
   const newest = pictures.at(-1)?.n ?? 0;
   const had = useRef(newest);
-  // After each change, since a file that waited can take the place of the one removed at once.
-  useEffect(() => {
+  // After each change, since a file that waited can take the place of the one removed at once. As
+  // part of drawing it: an effect that was still due would run before the picture is gone.
+  useLayoutEffect(() => {
     // One that is pasted into a field can land below what shows of the form.
     if (newest > had.current) list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
     had.current = newest;
