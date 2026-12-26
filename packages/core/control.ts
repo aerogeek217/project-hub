@@ -127,10 +127,10 @@ export function refusalText(
     // Only while they have it: a claim on a step of it, or one that has ended since, has no name here.
     if (!live(item, now) || !item.worker || item.worker.name === "Owner") return undefined;
     const who = item.worker.name;
-    return `Nothing was saved, because ${who} is working on ${name(item)} right now. Wait until ${who} is done, or open ${name(item)} and take it from ${who} first.`;
+    return `Nothing was saved, because ${who} is working on ${name(item)} right now. Wait until ${who} is done, or open ${name(item)} and take over first.`;
   }
   if (reason === "unscoped")
-    return `Nothing was saved. This project wants to know first which files ${name(item)} changes. Edit ${name(item)} and fill them in under More.`;
+    return `Nothing was saved. This project wants to know first which files ${name(item)} changes. Edit ${name(item)} and fill in Affected files under More.`;
   if (reason === "mismatch")
     return `Nothing was saved, because there's a newer version to review. Open ${name(item)} to see it.`;
   if (reason === "held") {
@@ -153,7 +153,7 @@ export function refusalText(
     const [first] = reservedBy(item, items, sharing(p, now, true));
     const other = first && items.get(first.id);
     if (!first || !other) return undefined;
-    return `Nothing was saved, because ${name(other)} is being worked on and changes ${quoted(first.resource)}, which ${name(item)} changes too. Finish ${name(other)} first, move it back to ${names["To do"]}, or open it and let others change its files.`;
+    return `Nothing was saved, because ${name(other)} is in progress and changes ${quoted(first.resource)}, which ${name(item)} changes too. Finish ${name(other)} first, move it back to ${names["To do"]}, or open it and release its files.`;
   }
   if (reason === "over" || reason === "sessionPaused") {
     // Read when the refusal is shown, so a session changed meanwhile has no words here.

@@ -129,7 +129,7 @@ for (const [width, height] of [
     if (width < 900) {
       expect((await ideas(page).boundingBox())?.height).toBeLessThan(60);
       await strip.click();
-      await expect(button(ideas(page), "Fold the ideas")).toBeFocused();
+      await expect(button(ideas(page), "Collapse ideas")).toBeFocused();
       expect(await sideways(page)).toBe(0);
     } else {
       await expect(strip).toBeHidden();
@@ -137,7 +137,7 @@ for (const [width, height] of [
       expect((await ideas(page).boundingBox())?.x).toBeLessThan(now?.x ?? 0);
     }
 
-    const back = button(issue(page), "Back to the epics");
+    const back = button(issue(page), "Back to epics");
     for (const [name, open] of [
       ["idea", () => button(ideas(page), "A second voice").click()],
       ["loose", () => button(ideas(page), "Plant shelf").click()],
@@ -625,9 +625,9 @@ test("the panel says where an idea came from, and each thing it can become can b
   await button(bar(page), "Undo").last().click();
   await expect(what(page)).toContainText("Coordinator left this to you.");
 
-  await chooseMore(what(page), "Make it an epic…");
+  await chooseMore(what(page), "Convert to epic…");
   await expect(what(page)).toContainText("Nobody works on it until it has issues.");
-  await button(what(page), "Make it an epic under Later").click();
+  await button(what(page), "Convert to epic under Later").click();
   await expect(cards(page, "Later")).toHaveText(["Print the case", "A second voice"]);
   await expect(what(page).getByRole("region", { name: "Work on this?" })).toHaveCount(0);
   await expect(panel.getByRole("heading", { name: "A second voice" })).toBeFocused();
@@ -692,7 +692,7 @@ test("what a coordinator still sorts is one line, and what nobody sorted is coun
   await expect(ideas(page).locator(".idea-note")).toHaveCount(3);
   await expect(idea(page, "Third voice")).toContainText("Builder's idea");
   await button(ideas(page), "Third voice").click();
-  await expect(what(page)).toContainText("your coordinator sorts it first");
+  await expect(what(page)).toContainText("your coordinator decides on it first");
   await expect(what(page)).toContainText("You can also decide yourself.");
   // It stays open for the next visit.
   await page.keyboard.press("Escape");
@@ -842,9 +842,9 @@ test("a project with nothing in it says so, and takes its first idea (B132)", as
   await button(ideas(page), "Tape echo").click();
   // There is no epic to choose, so it would be an issue by itself.
   await expect(what(page).getByLabel(/^Epic/)).toHaveCount(0);
-  await chooseMore(what(page), "Make it an epic…");
-  await button(what(page), "Make it an epic under Now").click();
-  await button(issue(page), "Back to the epics").click();
+  await chooseMore(what(page), "Convert to epic…");
+  await button(what(page), "Convert to epic under Now").click();
+  await button(issue(page), "Back to epics").click();
   await expect(cards(page, "Now")).toHaveText(["Tape echo"]);
   await expect(ideas(page)).toContainText("Nothing here.");
 });

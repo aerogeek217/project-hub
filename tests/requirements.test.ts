@@ -122,7 +122,7 @@ test("a v23 catalog opens at the current schema with nothing converted, notes ma
     }
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(45);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(46);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -146,7 +146,7 @@ test("a backup with requirements restores and inspects clean (B62)", async () =>
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 45 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 46 });
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
     const again = await openCatalog(join(restored, "catalog.sqlite"));
@@ -2054,7 +2054,7 @@ test("a link changes nobody's turn, and history names requirement entries (B62)"
   ]);
   const { items } = workspace(b.state.p);
   expect(b.state.p.history.slice(-6).map((one) => workSaid(one, items))).toEqual([
-    "Builder gave “Trim the oscillator” to Alex",
+    "Builder assigned “Trim the oscillator” to Alex",
     "Coordinator changed which requirements “Trim the oscillator” is for",
     "Builder suggested a change to the requirement “Stay in tune”",
     "You decided on the requirement “Stay in tune”",

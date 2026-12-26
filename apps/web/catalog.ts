@@ -92,6 +92,7 @@ const key = "hub.demo.v2";
 
 import {
   defaults,
+  inProgress,
   type Preferences,
   preferences,
   upgradePreferences,
@@ -111,11 +112,13 @@ const browserData = snapshot.extend({
   away: z.strictObject({ project, at: z.iso.datetime() }).array().default([]),
   /** Whether ideas in Later are kept as such, as the catalog does it once for schema 36 (B65). */
   sorted: z.literal(true).optional(),
+  /** Whether Doing is called In progress, as the catalog does it once for schema 46 (B183). */
+  named: z.literal(true).optional(),
 });
 type BrowserData = z.infer<typeof browserData>;
 /** The demo before its first write, built once so its sample requests keep their times (B60). */
 let fresh: Project[] | undefined;
-/** What an older demo stored, sorted and stored at once, so that later work in Later stays planned. */
+/** What an older demo stored, sorted, so that later work in Later stays planned. */
 function sortDemo(data: BrowserData): BrowserData {
   const linked = new Set(
     data.discussions.flatMap(({ entries }) =>
@@ -124,19 +127,28 @@ function sortDemo(data: BrowserData): BrowserData {
   );
   const now = new Date();
   const projects = data.projects.map((p) => sortLater(p, linked, now));
-  const sorted = { ...data, projects, sorted: true as const };
+  return { ...data, projects, sorted: true };
+}
+/** What the catalog does once in an upgrade, for what an older demo stored, and stored at once. */
+function upgradeDemo(data: BrowserData): BrowserData {
+  const { definitions } = data;
+  const upgraded = {
+    ...(data.sorted ? data : sortDemo(data)),
+    ...(definitions && !data.named ? { definitions: inProgress(definitions) } : {}),
+    named: true as const,
+  };
   try {
-    localStorage.setItem(key, JSON.stringify(sorted));
+    localStorage.setItem(key, JSON.stringify(upgraded));
   } catch {
-    // The browser has no room left. The demo still opens, and sorts again the next time.
+    // The browser has no room left. The demo still opens, and does this again the next time.
   }
-  return sorted;
+  return upgraded;
 }
 function readDemo(): BrowserData {
   const raw = localStorage.getItem(key);
   if (raw) {
     const data = browserData.parse(JSON.parse(raw));
-    return data.sorted ? data : sortDemo(data);
+    return data.sorted && data.named ? data : upgradeDemo(data);
   }
   fresh ??= demoProjects(new Date());
   return {
@@ -146,6 +158,7 @@ function readDemo(): BrowserData {
     discussions: [],
     away: [],
     sorted: true,
+    named: true,
   };
 }
 export function demoSettings(input?: Preferences) {
@@ -153,7 +166,7 @@ export function demoSettings(input?: Preferences) {
   const legacy = localStorage.getItem("hub.definitions.v1");
   const current =
     ("definitions" in data && data.definitions) ||
-    (legacy ? upgradePreferences(JSON.parse(legacy)) : defaults());
+    (legacy ? inProgress(upgradePreferences(JSON.parse(legacy))) : defaults());
   if (!input) return current;
   const updated = new Map<string, Project>();
   const write = (p: Project) => updated.set(p.id, p);

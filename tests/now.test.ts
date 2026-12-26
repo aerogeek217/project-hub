@@ -255,12 +255,12 @@ test("work an agent put back is unclaimed, and no claim that ran out (B58, H27)"
   b.run({ type: "release", id, note: "Not for me" }, { ...opts, min: 5 });
   expect(b.item(id).stage).toBe("Doing");
   expect(moving([b.p], ms(6))).toEqual([]);
-  expect(inHand(b, ms(6))).toEqual([["Filter", "Nobody is working on it", false]]);
+  expect(inHand(b, ms(6))).toEqual([["Filter", "Unassigned", false]]);
   // Given to somebody it is theirs, though nobody has claimed it.
   const fields = { ...fieldsOf(b.item(id)), worker: agent("Tester"), assignee: agent("Tester") };
   b.run({ type: "edit", id, fields }, { min: 7 });
   expect(moving([b.p], ms(8))).toEqual([]);
-  expect(inHand(b, ms(8))).toEqual([["Filter", "Being worked on", false]]);
+  expect(inHand(b, ms(8))).toEqual([["Filter", "In progress", false]]);
   // A claim that ran out stays so, whoever writes on the work.
   b.run({ type: "claim", id, worker: agent("Builder") }, { ...opts, min: 10 });
   b.run({ type: "comment", id, note: "How is it going?" }, { min: 60 });
@@ -361,7 +361,7 @@ test("how work stands reads the same wherever it shows, waiting before blocked (
   expect(standing(b, [review, named, doing, blocked, todo, later], ms(0))).toEqual([
     ["Filter sweep", "waiting", "Waiting for you"],
     ["Wire jack", "waiting", "Waiting for Alex"],
-    ["Tune resonance", "inWork", "Being worked on"],
+    ["Tune resonance", "inWork", "In progress"],
     ["Case", "blocked", "Blocked"],
     ["Pick knobs", "todo", "To do"],
     // Later is planned as well (B65).
@@ -420,7 +420,7 @@ test("work in hand is what agents, sessions and people hold, in their words (B58
   expect(inHand(b, ms(2), holds)).toEqual([
     ["Wire jack", "Waiting for your permission", true],
     ["Tune resonance", "Working", false],
-    ["Paint case", "Being worked on", false],
+    ["Paint case", "In progress", false],
     ["Filter sweep", "Waiting for you", true],
   ]);
   // Only the agent's own task is a task; the owner's subtask the agent works on is not (B59).

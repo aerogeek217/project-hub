@@ -262,7 +262,7 @@ test("the owner's answers and reports wake it too (B180)", async () => {
     });
   const sort = await wait(b, file, placeIn(mine.text), { [minute]: report });
   expect(newsIn(sort.lines)).toEqual([
-    "- DE-2: a report for you to sort, by Antigravity (agent, a1)",
+    "- DE-2: a report for you to decide on, by Antigravity (agent, a1)",
   ]);
 });
 

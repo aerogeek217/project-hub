@@ -225,7 +225,7 @@ function useGoTo(box: RefObject<HTMLElement | null>, attribute: string) {
   return goTo;
 }
 
-/** "12 of 30 met, 1 waiting for you, 2 not reviewed yet, 5 being worked on". */
+/** "12 of 30 met, 1 waiting for you, 2 not reviewed yet, 5 in progress". */
 export function MapCounts({ counts }: { counts: RequirementCounts }) {
   const { verified, total, waiting, unchecked, inWork } = counts;
   const parts = [
@@ -236,7 +236,7 @@ export function MapCounts({ counts }: { counts: RequirementCounts }) {
       </span>
     ),
     unchecked > 0 && `${unchecked} not reviewed yet`,
-    inWork > 0 && `${inWork} being worked on`,
+    inWork > 0 && `${inWork} in progress`,
   ];
   return (
     <small>
@@ -840,7 +840,7 @@ function LinkWork({
               })}
             >
               <span>
-                Add “<bdi>{text}</bdi>” as a new issue
+                Create “<bdi>{text}</bdi>”
               </span>
             </button>
           </li>

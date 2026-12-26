@@ -449,7 +449,7 @@ test("planned work under an entry is told before an answer and after it, with th
     `${c} and 1 more are under this. Nobody can work on them until you plan this or move them somewhere else.`,
   ]);
   expect(await said({ outcome: "drop" })).toContain(
-    `${w} waits for ${key}, and can't go on now. ${c} and 1 more are still under ${key}. Move them somewhere else so that agents can work on them.`,
+    `${w} is blocked by ${key} and can't continue now. ${c} and 1 more are still under ${key}. Move them somewhere else so that agents can work on them.`,
   );
   for (const one of [coil, label]) d.change(one, { parent: null });
   d.change(waits, { dependencies: [] });
@@ -514,7 +514,7 @@ test("a report under another is told as well, before an answer and after it", as
   }
   // Several at once: with both ticked, there is nothing left to say of the lower one.
   const [one, two, three] = [top, below].map((id) => entry(d, id)).concat(entriesOf(d));
-  const word = `${b} is under something you ticked, so you can't plan it until you plan that.`;
+  const word = `${b} is under something you selected, so you can't plan it until you plan that.`;
   expect(stuckByMany([one] as EntryRow[])).toEqual([word]);
   expect(three).toBeDefined();
   const both = [one, two] as EntryRow[];
@@ -644,11 +644,11 @@ test("what of the owner's is in a report is said wherever it can be parked or dr
   const rows = [bug, other, plain].map((id) => entry(d, id));
   expect(ownByMany(rows.slice(2))).toEqual([]);
   expect(ownByMany(rows.slice(0, 1))).toEqual([
-    `What you ticked also covers ${m}, which you reported.`,
+    `What you selected also covers ${m}, which you reported.`,
   ]);
   expect(ownByMany(rows)).toEqual([
     expect.stringMatching(
-      /^What you ticked also covers SY-\d and 1 more, which you reported, and /,
+      /^What you selected also covers SY-\d and 1 more, which you reported, and /,
     ),
   ]);
   // The answer says it too. Merged, it goes along and nothing of theirs is put away.
@@ -977,7 +977,7 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
   expect((await page(d, id)({ outcome: "accept" })).text).toBe(`You added ${key} to the backlog.`);
   owner(d, id, { outcome: "back" });
   const parked = await page(d, id)({ outcome: "park" });
-  expect(parked.text).toContain(`${w} waits for ${key}, and can't go on now.`);
+  expect(parked.text).toContain(`${w} is blocked by ${key} and can't continue now.`);
   owner(d, id, { outcome: "back" });
   expect(await page(d, id)({ outcome: "merge", into: power })).toMatchObject({
     ok: true,
@@ -1017,7 +1017,7 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
   const last = d.issue("Master it", { dependencies: [hiss] });
   d.change(mix, { dependencies: [last] });
   expect((await page(d, hiss)({ outcome: "merge", into: mix })).text).toContain(
-    `${nameOf(d.p, last)} and ${nameOf(d.p, mix)} now wait for each other.`,
+    `${nameOf(d.p, last)} and ${nameOf(d.p, mix)} now block each other.`,
   );
   // By way of something nobody has planned yet, they will once somebody does.
   const buzz = d.bug("Buzz at night");
@@ -1025,7 +1025,7 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
   d.change(lamp, { dependencies: [buzz] });
   const post = d.issue("Post it", { dependencies: [lamp] });
   expect((await page(d, buzz)({ outcome: "merge", into: post })).text).toBe(
-    `You merged ${nameOf(d.p, buzz)} into ${nameOf(d.p, post)}. Once ${nameOf(d.p, lamp)} is planned, it and ${nameOf(d.p, post)} wait for each other.`,
+    `You merged ${nameOf(d.p, buzz)} into ${nameOf(d.p, post)}. Once ${nameOf(d.p, lamp)} is planned, it and ${nameOf(d.p, post)} block each other.`,
   );
 });
 
@@ -1406,7 +1406,7 @@ test("Do what's suggested never accepts, and leaves what nobody advised on", asy
   );
   const [h, w, p, s] = [hum, waits, power, hiss].map((id) => nameOf(d.p, id));
   expect(text).toBe(
-    `You answered both as agents suggested. ${h} was for SY-R1, and ${p} isn't linked to it. ${w} waits for ${s}, and can't go on now.`,
+    `You answered both as agents suggested. ${h} was for SY-R1, and ${p} isn't linked to it. ${w} is blocked by ${s} and can't continue now.`,
   );
   expect([hum, pop, hiss, tick, buzz].map((id) => d.item(id).suggestion)).toEqual([
     "dismissed",
@@ -1425,10 +1425,10 @@ test("many at once say first what they'd leave stuck, and later no more than thr
   const [one, two] = entriesOf(d);
   const first = nameOf(d.p, waits[0] as string);
   expect(stuckByMany([one, two] as EntryRow[])).toEqual([
-    `${first} and 1 more need something you ticked, so nobody can work on them until you plan that.`,
+    `${first} and 1 more need something you selected, so nobody can work on them until you plan that.`,
   ]);
   expect(stuckByMany([one] as EntryRow[])).toEqual([
-    `${first} needs something you ticked, so nobody can work on it until you plan that.`,
+    `${first} needs something you selected, so nobody can work on it until you plan that.`,
   ]);
   const { sends } = writer(d);
   const { text } = await answerMany(
@@ -1439,7 +1439,7 @@ test("many at once say first what they'd leave stuck, and later no more than thr
     () => {},
   );
   expect(text).toMatch(/^You kept all 5 for later\. /);
-  expect(text.match(/can't go on now/g)).toHaveLength(3);
+  expect(text.match(/can't continue now/g)).toHaveLength(3);
   expect(text).toMatch(/ And 2 more left something waiting\.$/);
 });
 
@@ -1451,7 +1451,7 @@ test("what many would leave stuck counts what is under them, and each project ha
   const all = rowsOf(d).filter((r): r is EntryRow => r.kind === "entry");
   expect(all).toHaveLength(2);
   const told = (p: Project, id: string) =>
-    `${nameOf(p, id)} needs something you ticked, so nobody can work on it until you plan that.`;
+    `${nameOf(p, id)} needs something you selected, so nobody can work on it until you plan that.`;
   expect(stuckByMany(all).sort()).toEqual([told(d.p, coil), told(d.other.p, tune)].sort());
 });
 
@@ -1627,7 +1627,7 @@ test("putting something back says what waits for it, before and after, and on th
   expect((await page(d, hum)({ outcome: "back" })).text).toBe(after);
   const way = `Nobody can work on this until you plan ${h} or take that link away.`;
   expect(waitsForWords(d.p, d.item(record))).toEqual([
-    `This waits for ${h}, which isn't planned yet. ${way}`,
+    `This is blocked by ${h}, which isn't planned yet. ${way}`,
   ]);
   // Merged into work that can be done, it is held up by nothing until that is undone.
   owner(d, hum, { outcome: "merge", into: power });
@@ -1637,12 +1637,12 @@ test("putting something back says what waits for it, before and after, and on th
   // What was parked or dropped holds it up already.
   owner(d, hum, { outcome: "park" });
   expect(waitsForWords(d.p, d.item(record))).toEqual([
-    `This waits for ${h}, which is kept for later. Nobody can work on this until you plan ${h} or take that link away.`,
+    `This is blocked by ${h}, which is kept for later. Nobody can work on this until you plan ${h} or take that link away.`,
   ]);
   expect(backLeaves(d.p, d.item(hum))).toBeUndefined();
   owner(d, hum, { outcome: "drop" });
   expect(waitsForWords(d.p, d.item(record))).toEqual([
-    `This waits for ${h}, which won't be done. Nobody can work on this until you restore ${h} or take that link away.`,
+    `This is blocked by ${h}, which won't be done. Nobody can work on this until you restore ${h} or take that link away.`,
   ]);
   owner(d, hum, { outcome: "back" });
   d.act(
@@ -1654,7 +1654,7 @@ test("putting something back says what waits for it, before and after, and on th
     -3,
   );
   expect(waitsForWords(d.p, d.item(record))).toEqual([
-    `This waits for ${h}, which is a requirement now. Nobody can work on this until you take that link away.`,
+    `This is blocked by ${h}, which is a requirement now. Nobody can work on this until you take that link away.`,
   ]);
   d.change(record, { dependencies: [] });
   expect(waitsForWords(d.p, d.item(record))).toEqual([]);

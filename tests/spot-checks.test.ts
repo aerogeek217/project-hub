@@ -391,7 +391,7 @@ test("a Pass leaves the work Done, and a Fail reopens it without taking its file
   // The owner has looked at it since the agent closed it, and that is said before it is reopened.
   expect(row()).toBeUndefined();
   expect(reopenAsks(b.state.p, one.id)).toBe(
-    "You reviewed this after Coordinator closed it, and that won't count any more. Open it again?",
+    "You reviewed this after Coordinator closed it, and that won't count any more. Reopen it?",
   );
 
   const two = picked(b, files);

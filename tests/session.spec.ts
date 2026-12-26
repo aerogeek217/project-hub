@@ -73,11 +73,11 @@ test("an open session shows its time, its workers and what waits, as the items d
     const heads = panel.getByRole("heading", { level: 3 });
     await expect(heads).toHaveText([
       "Stopped reporting (1)",
-      "Being worked on (2)",
+      "In progress (2)",
       "Not started (1)",
       "In review (1)",
     ]);
-    const working = panel.getByRole("region", { name: "Being worked on" });
+    const working = panel.getByRole("region", { name: "In progress" });
     await expect(working).toContainText("Builder has 17 min left of 1 h");
     await expect(working).toContainText(
       "Tester has 1 h 15 min left of 3 h, because the session ends then",

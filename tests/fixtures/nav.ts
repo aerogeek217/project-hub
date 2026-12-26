@@ -116,7 +116,7 @@ export async function projectIssues(page: Page, all = false) {
 /** Takes every filter off the list, those that are there at first included. */
 export async function everyIssue(page: Page) {
   const filter = (name: string) => view(page).getByRole("combobox", { name, exact: true });
-  await filter("Type").selectOption({ label: "Everything" });
+  await filter("Type").selectOption({ label: "All" });
   await filter("Status").selectOption({ label: "Every status" });
 }
 /** An issue in the list, on the board or in the backlog, by some of its words. */
@@ -136,7 +136,7 @@ export async function find(page: Page, key: string) {
 export const ideaIn = (page: Page) => issue(page).locator(".sheet, .idea-view").first();
 /** Where the open issue stands and who has to act, with the answers in it (B181). */
 export const strip = (scope: Page | Locator) =>
-  scope.getByRole("region", { name: "Where it stands", exact: true });
+  scope.getByRole("region", { name: "Status", exact: true });
 /** In one sentence, where it stands or what is open (B139, B181). */
 export const says = (scope: Page | Locator) => scope.locator(".sheet-says, .what-it-is");
 /** What is rarely needed of an issue. An epic and the forms have no such button (B181). */
@@ -187,18 +187,18 @@ export async function newTask(page: Page, project?: string) {
   await expect(issue(page).getByLabel("Title", { exact: true })).toBeFocused();
 }
 type FoldName =
-  | "Agents' own issues"
+  | "Agent subtasks"
   | "Questions and reviews"
   | "Merged into this"
-  | "What this waits for"
-  | "Issues waiting for this"
+  | "Blocked by"
+  | "Blocking"
   | "Sessions"
-  | "Files it changes"
+  | "Affected files"
   | "Files and version"
   | "Version"
   | "Pull requests"
   | "Messages"
-  | "Who's working on this"
+  | "Assignment"
   | "Conversation"
   | "History"
   | "About this issue"

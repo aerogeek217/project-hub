@@ -402,7 +402,7 @@ function Epic({
                 else close(p, id);
               }}
             >
-              {over ? "Open again" : "Close epic"}
+              {over ? "Reopen" : "Close epic"}
             </button>
             <MoreMenu
               label="More for this epic"
@@ -410,7 +410,7 @@ function Epic({
                 { id: "edit", name: "Edit", run: edit },
                 {
                   id: "steps",
-                  name: agentWork ? "Hide agents' own issues" : "Show agents' own issues",
+                  name: agentWork ? "Hide agent subtasks" : "Show agent subtasks",
                   run: () => showAgentWork(!agentWork),
                 },
               ]}
@@ -628,8 +628,8 @@ function About({
             entry={undefined}
             page={
               asked.length > 0 && (
-                <section className="panel-part epic-asked" aria-label="What must be true">
-                  <h3>What must be true</h3>
+                <section className="panel-part epic-asked" aria-label="Requirements">
+                  <h3>Requirements</h3>
                   {asked.map((view) => (
                     <div key={view.record.id}>
                       <button

@@ -135,14 +135,14 @@ export const placesOfIdeas = (
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 /** "4 ideas", for the head of a page. */
 export const ideasWords = (n: number) => many(n, "idea", "ideas");
-/** "2 more from agents aren't sorted yet", which shows them. `more` is whether others stand above. */
+/** "2 more from agents are new", which shows them. `more` is whether others stand above. */
 export function theirsLine(rows: readonly IdeaCard[], more: boolean) {
   if (!rows.length) return "None from agents any more";
   const kept = rows.filter(({ theirs }) => theirs === "kept").length;
   const from = `${rows.length} ${more ? "more " : ""}from agents`;
-  if (!kept) return `${from} ${rows.length === 1 ? "isn't" : "aren't"} sorted yet`;
+  if (!kept) return `${from} ${rows.length === 1 ? "is" : "are"} new`;
   if (kept === rows.length) return `${from} ${kept === 1 ? "was" : "were"} kept for later`;
-  return `${from} aren't sorted yet or were kept for later`;
+  return `${from} are new or were kept for later`;
 }
 /** Whose idea a card is and since when: the words, the agent that is named in them, and the time. */
 export function ideaFrom({ project, item, of, from, at }: IdeaCard) {

@@ -146,7 +146,7 @@ export function standing(p: Project, view: RequirementView): Standing {
   const going = view.status === "inWork" ? "inWork" : "open";
   if (view.failed) return says("Not met", going);
   if (view.reopened.length) return says(done ? "Reopened, then built again" : "Reopened", going);
-  if (going === "inWork") return says("Being worked on", going);
+  if (going === "inWork") return says("In progress", going);
   if (done) return says("Built, not reviewed", "folded");
   if (view.status === "delivered") return says("Built", going);
   return says(view.work.length ? "Not started yet" : "No issues yet", going);

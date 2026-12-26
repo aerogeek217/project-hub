@@ -564,7 +564,7 @@ test("what others did since either has no part in it, or ends it (B166)", () => 
   expect([...ends.keys()]).toEqual(
     expect.arrayContaining([
       "Builder has already started on PS-1.",
-      "Builder has already started on PS-1, which was waiting for PS-1.",
+      "Builder has already started on PS-1, which was blocked by PS-1.",
       "Builder has written about PS-1 since.",
       "You've changed PS-1 since.",
       "You've changed PS-1 since, which had the same answer.",

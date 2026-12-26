@@ -115,7 +115,7 @@ function Changes({
             disabled={work.busy}
             onChange={() => void work.act(() => ({ type: "scope", required: !asked }))}
           />
-          Ask which files an issue changes
+          Require affected files
         </label>
       )}
     </>

@@ -332,7 +332,7 @@ test("finishing comes before starting, and Hub's order is kept (rule 5)", () => 
     "PS-7 worker next",
   ]);
   const why = Object.fromEntries(not.map((n) => [n.key, n.why]));
-  expect(why["PS-9"]).toBe("it waits for PS-8");
+  expect(why["PS-9"]).toBe("it is blocked by PS-8");
   expect(why["PS-10"]).toBe("it is assigned to someone else");
   expect(why["PS-4"]).toContain("a grant of its own");
   expect(why["PS-6"]).toBe("it is on hold");

@@ -73,7 +73,7 @@ function stillBars(p: Project, r: Request): string[] {
       ? [`you've answered the ${on === r.on ? "new plan for it" : `plan for ${nameOf(p, on)}`}`]
       : []),
     ...(first.length > 3
-      ? [`the ${first.length} issues it waits for are done`]
+      ? [`the ${first.length} issues that block it are done`]
       : first.length
         ? [`${listed(first.map((id) => nameOf(p, id)))} ${first.length > 1 ? "are" : "is"} done`]
         : []),
@@ -103,7 +103,7 @@ function deed(was: Item | undefined, is: Item, key: string) {
     return setAside(is) ? `marked ${key} as won't do` : `finished ${key}`;
   }
   if (reworded(was, is)) return `changed ${key}`;
-  return was?.parent !== is.parent ? `moved ${key}` : `changed what ${key} waits for`;
+  return was?.parent !== is.parent ? `moved ${key}` : `changed what blocks ${key}`;
 }
 /** What has ended a go-ahead since its plan was sent: "Builder has changed SY-12". */
 function endedSince(p: Project, r: Request) {
@@ -292,7 +292,7 @@ function canStart(
   const epic = laterFor(p, r, now);
   const later =
     epic &&
-    `the epic ${quoted(epic.title, 60)} is under ${names.Now} or ${names.Next}${first ? "" : ","} or you give ${work} to ${agent} by name`;
+    `the epic ${quoted(epic.title, 60)} is under ${names.Now} or ${names.Next}${first ? "" : ","} or you assign ${work} to ${agent}`;
   const once = [first, later].filter(Boolean).join(", and ");
   return `${agent} can start on ${work}${once ? ` once ${once}` : ""}.`;
 }

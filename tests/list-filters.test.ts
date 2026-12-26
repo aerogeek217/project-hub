@@ -119,7 +119,9 @@ test("a list can be narrowed by stage, epic, who has it and what is ready, all a
   const scout = asks(c.store, c.id, { as: "Scout" });
   try {
     // An agent's own step is there too, and what waits in triage isn't at any stage.
-    expect(titles(ask({ stage: "Doing" }))).toEqual(["Tune the filter"]);
+    // The owner sees Doing as In progress (B183), and an agent can say either.
+    for (const stage of ["Doing", "In progress", "in-progress"])
+      expect(titles(ask({ stage }))).toEqual(["Tune the filter"]);
     const todo = ask({ stage: "To do" });
     expect(titles(todo)).toContain("Measure it");
     expect(titles(todo)).not.toContain("It hums");
@@ -192,7 +194,7 @@ test("a stage or an epic that isn't there is refused with what there is", async 
   try {
     expect(ask({ stage: "Testing" })).toMatchObject({
       ...{ ok: false, reason: "invalid" },
-      why: "There is no stage “Testing”. The stages are To do, Doing, Review and Done, and Triage is for what isn't planned.",
+      why: "There is no stage “Testing”. The stages are To do, In progress (Doing), Review and Done, and Triage is for what isn't planned.",
     });
     const there = "The epics here are PS-1 “Sound”, PS-2 “Keys” and PS-3 “Case”.";
     expect(ask({ epic: "PS-99" })).toMatchObject({
@@ -299,7 +301,7 @@ test("where the owner's own stages are alike, no work in them is left out unseen
     expect(titles(ask({ stage: "doing" }))).toEqual(["With a hyphen", "In small letters"]);
     // Triage is named once, though the owner has one as well.
     expect(ask({ stage: "Nope" }).why).toBe(
-      "There is no stage “Nope”. The stages are To do, Doing, Review, Done, In review, In-review and in review, and Triage is for what isn't planned.",
+      "There is no stage “Nope”. The stages are To do, In progress (Doing), Review, Done, In review, In-review and in review, and Triage is for what isn't planned.",
     );
   } finally {
     c.store.close();

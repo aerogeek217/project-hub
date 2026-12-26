@@ -66,7 +66,7 @@ test("work isn't free to start before the owner has approved its plan (B63, PH-5
   at(10);
   assign(next, session);
   level(b, "hands-on");
-  expect(said(b, next)).toContain("Waiting for DE-1");
+  expect(said(b, next)).toContain("Blocked by DE-1");
   write(p, { type: "close", id: first });
   // What held it back is gone, and still nobody may start it.
   expect(said(b, next)).toContain("Needs a plan that you've approved");
@@ -104,7 +104,7 @@ test("work is free since the later of the owner's yes and what held it back (B63
   plan(b, next);
   at(10);
   answer(b, next);
-  expect(said(b, next)).toContain("Waiting for DE-1");
+  expect(said(b, next)).toContain("Blocked by DE-1");
   expect(ready(b)).toEqual([]);
   at(20);
   write(p, { type: "close", id: first });

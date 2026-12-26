@@ -190,11 +190,11 @@ test("a card says whose idea it is and since when, and the line what agents had 
   );
   const rows = (...all: ("sorting" | "nobody" | "kept")[]) =>
     all.map((theirs) => ({ theirs }) as IdeaCard);
-  expect(theirsLine(rows("sorting", "nobody"), true)).toBe("2 more from agents aren't sorted yet");
-  expect(theirsLine(rows("sorting"), false)).toBe("1 from agents isn't sorted yet");
+  expect(theirsLine(rows("sorting", "nobody"), true)).toBe("2 more from agents are new");
+  expect(theirsLine(rows("sorting"), false)).toBe("1 from agents is new");
   expect(theirsLine(rows("kept"), true)).toBe("1 more from agents was kept for later");
   expect(theirsLine(rows("kept", "sorting"), true)).toBe(
-    "2 more from agents aren't sorted yet or were kept for later",
+    "2 more from agents are new or were kept for later",
   );
 });
 

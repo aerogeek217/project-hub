@@ -147,7 +147,7 @@ export function checkText(p: Project, r: Request): CheckText {
 export function concernSentence(p: Project, r: Request) {
   const { review, tasks } = reportedOn(p, r.on);
   const under = concernText(tasks.flatMap((t) => t.concerns));
-  const from = tasks.length > 1 ? "agents' own issues under it" : "an agent's own issue under it";
+  const from = tasks.length > 1 ? "agent subtasks under it" : "an agent subtask under it";
   const who = sentBy(p, r) ?? "The agent";
   if (review.length)
     return `${who} reported ${concernText(review)}${under ? `, and ${from} reported ${under}` : ""}.`;

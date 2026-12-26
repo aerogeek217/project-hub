@@ -1,6 +1,6 @@
 import type { Project } from "../contracts";
 import { type Item, type WakeWait, waitLimits } from "../contracts/work";
-import { givenSince } from "./assignments";
+import { givenSince, idleWords } from "./assignments";
 import { atTime, lately } from "./dates";
 import type { Standard } from "./levels";
 import { agentName, quoted } from "./requests";
@@ -17,7 +17,9 @@ import { blockedBy, workspace } from "./work";
  */
 
 export const wakeWords = "Waiting for a wake-up";
-export const readyWords = "Ready to go on";
+export const readyWords = "Ready to continue";
+/** That nobody goes on with it, behind that. */
+const readyIdle = (item: Item) => `${readyWords}, ${idleWords(item).toLowerCase()}`;
 /** What says who has to wake an agent: how much the owner checks, and who is there. */
 export type WaitsNow = { standard: Standard; there: There | undefined };
 /** All of what it waits for, on one line. */
@@ -71,7 +73,7 @@ export function keepsNote(item: Item, now: number) {
 /** What is said in passing of work in Doing that nobody has, where it is known without asking who. */
 export function restWords(item: Item, now: number) {
   const wait = wakeWait(item, now);
-  return wait && (wait.over ? `${readyWords}, nobody is working on it` : wakeWords);
+  return wait && (wait.over ? readyIdle(item) : wakeWords);
 }
 /** What the list and the board say of work that waits, in one line. `wait` is for the owner to act on. */
 export function waitNote(
@@ -88,7 +90,7 @@ export function waitNote(
   if (wait.over) {
     if (blocked(p, item)) return undefined;
     const given = givenSince(p, item);
-    const says = given ? readyWords : `${readyWords}, nobody is working on it`;
+    const says = given ? readyWords : readyIdle(item);
     const asks = !agent && wait.over.by.kind === "Agent" && !given;
     return { text: says, ready: true, ...(asks ? { wait: true } : {}) };
   }
@@ -130,7 +132,7 @@ export function wakeSays(
         ? told(`Nobody is working on this, and ${agent} has to start an agent on it.`, agent)
         : told("Nobody is working on this, and you have to start an agent on it."),
       more: told(
-        `${by ?? "You"} said ${atTime(over.at, { now })} that it can go on${over.note ? `: ${over.note}` : "."}`,
+        `${by ?? "You"} said ${atTime(over.at, { now })} that it can continue${over.note ? `: ${over.note}` : "."}`,
         by,
       ),
     };
@@ -141,19 +143,19 @@ export function wakeSays(
   const says = agent
     ? due
       ? told(
-          `It's time for ${agent} to look whether this can go on, and you have nothing to do.`,
+          `It's time for ${agent} to look whether this can continue, and you have nothing to do.`,
           agent,
         )
       : told(
-          `${agent} has to wake an agent once this can go on, and you have nothing to do.`,
+          `${agent} has to wake an agent once this can continue, and you have nothing to do.`,
           agent,
         )
     : due
-      ? told("It's time to look whether this can go on, and to wake an agent if it can.")
+      ? told("It's time to look whether this can continue, and to wake an agent if it can.")
       : told(
           instead && away
-            ? `${whyNot({ ...instead, name: away })}, so you have to wake an agent once this can go on.`
-            : "You have to wake an agent once this can go on.",
+            ? `${whyNot({ ...instead, name: away })}, so you have to wake an agent once this can continue.`
+            : "You have to wake an agent once this can continue.",
           away,
         );
   return {

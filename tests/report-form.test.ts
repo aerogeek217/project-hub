@@ -108,7 +108,7 @@ test("under a title of its own all the owner typed is in the description (B146)"
   const what = "It hums.\nOnly at night.";
   expect(reported("bug", text({ what, title: " The lamp hums at night " }))).toEqual({
     title: "The lamp hums at night",
-    description: `What goes wrong\n${what}`,
+    description: `What happened\n${what}`,
   });
   expect(reported("idea", text({ what, more: "Soon.", title: "Quiet lamp" }))).toEqual({
     title: "Quiet lamp",
@@ -148,7 +148,7 @@ test("the first line is the title, and nothing the owner typed is lost (B64)", (
   const long = reported("bug", text({ what: `${words}\nTwice today.`, should: "It stays open." }));
   expect(long).toEqual({
     title,
-    description: `What goes wrong\n${words}\nTwice today.\n\nWhat should happen\nIt stays open.`,
+    description: `What happened\n${words}\nTwice today.\n\nExpected behavior\nIt stays open.`,
   });
 });
 
@@ -210,7 +210,7 @@ test("the parts of a bug stand under their headings, and what is left empty has 
   expect(reported("bug", text({ what, steps }))).toEqual({
     title: "The app closes",
     description:
-      "What goes wrong\nIt was open for an hour.\n\nHow to see it happen\n1. Pull the cable\n2. Look",
+      "What happened\nIt was open for an hour.\n\nSteps to reproduce\n1. Pull the cable\n2. Look",
   });
   const idea = text({ what: "Dark colours\nFor the night.", more: "Follow the system." });
   expect(reported("idea", idea)).toEqual({
@@ -218,7 +218,7 @@ test("the parts of a bug stand under their headings, and what is left empty has 
     description: "For the night.\n\nFollow the system.",
   });
   // Said before anything is sent, with the headings counted.
-  const room = 8000 - "What should happen\n".length;
+  const room = 8000 - "Expected behavior\n".length;
   expect(tooLong("bug", text({ what: "Hum", should: "x".repeat(room) }))).toBe(0);
   expect(tooLong("bug", text({ what: "Hum", should: "x".repeat(room + 3) }))).toBe(3);
 });
@@ -376,7 +376,7 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
   await hangs("SY-2 is under it", (d, id) => {
     d.issue("Swap the coil", { parent: id, kind: "Subtask" });
   });
-  await hangs("SY-2, SY-3, SY-4 and 1 more wait for it", (d, id) => {
+  await hangs("SY-2, SY-3, SY-4 and 1 more are blocked by it", (d, id) => {
     for (const title of ["Scale", "Label", "Case", "Box"]) d.issue(title, { dependencies: [id] });
   });
   await hangs("work on it has started", (d, id) => d.claim(id, 3));
@@ -527,7 +527,7 @@ test("a picture that is still being read goes with the bug, as the form is by th
   await read(2);
   expect(await saving).toMatchObject({ project: { title: "Synth" } });
   expect(sent()).toMatchObject([
-    { description: "How to see it happen\nSwitch it on", pictures: [anew(2).bytes, anew(3).bytes] },
+    { description: "Steps to reproduce\nSwitch it on", pictures: [anew(2).bytes, anew(3).bytes] },
   ]);
   expect([form.busy, form.paused]).toEqual([undefined, false]);
 });

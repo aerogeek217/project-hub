@@ -22,7 +22,7 @@ export async function openRow(page: Page, text: string | RegExp) {
   await expect(
     row(page, text)
       .and(page.locator('[aria-current="true"]'))
-      .or(pane(page).getByRole("button", { name: "Back to the list" })),
+      .or(pane(page).getByRole("button", { name: "Back to list" })),
   ).toBeVisible();
   return pane(page);
 }

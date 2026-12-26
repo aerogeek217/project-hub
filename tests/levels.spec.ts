@@ -209,7 +209,7 @@ test("the owner sets a level for a project and one area (B63)", async ({ page })
     .getByRole("button", { name: /Tune the filter/ })
     .first()
     .click();
-  await fold(page, "Who's working on this");
+  await fold(page, "Assignment");
   const line = issue(page).locator(".owner-check small");
   await expect(line).toHaveText("Only you can finish issues here.");
   // It is ticked once the desktop has answered.
@@ -490,7 +490,7 @@ test("Settings saves the default with the other definitions, and says how it wen
     .getByRole("button", { name: /Tune the filter/ })
     .first()
     .click();
-  await fold(page, "Who's working on this");
+  await fold(page, "Assignment");
   await expect(issue(page).locator(".owner-check small")).toHaveText(
     "Only you can finish issues here.",
   );
@@ -1111,7 +1111,7 @@ test("the owner reads a plan and says go ahead (B63)", async ({ page }) => {
   const more = await moreAbout(page);
   await expect(written).toContainText("It drifts by a cent when it warms up.");
   await expect(written).toBeVisible();
-  await expect(more).toContainText("Part of SY-1 “Sound”");
+  await expect(more).toContainText("Parent: SY-1 “Sound”");
   await expect(more).toContainText("Needed for SY-R1 “Stay in tune”");
   await expect(more).toContainText("Under it: SY-3 “Cut the trimmer's hole”.");
 
@@ -1443,7 +1443,7 @@ for (const width of [1280, 360])
     await button(pane(page), "Cancel").dblclick();
     await expect(note(page)).toHaveCount(0);
     await expect(button(pane(page), "Approve and start")).toBeVisible();
-    if (width === 360) await button(pane(page), "Back to the list").click();
+    if (width === 360) await button(pane(page), "Back to list").click();
     await openRow(page, "Tune the filter");
     await expect(title(page)).toHaveText(/Tune the filter$/);
     await button(pane(page), "Send back to fix…").dblclick();
@@ -2037,7 +2037,7 @@ test("work that waits for a coordinator is settled in its panel too (B63)", asyn
   await open(page, d);
   const on = await onItem(page, "Trim the oscillator");
   await expect(on).toContainText("waiting for a coordinator");
-  await fold(page, "Who's working on this");
+  await fold(page, "Assignment");
   await expect(issue(page).locator(".owner-check small")).toHaveText(
     "Another agent may close this.",
   );

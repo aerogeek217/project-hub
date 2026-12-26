@@ -67,20 +67,20 @@ test("what an agent has to wake for says so in the list, on the board and on its
     new RegExp(`^Waiting for a wake-up by Lead since (${time}): “${runs}”$`),
   );
   expect(d.note()).not.toHaveProperty("wait");
-  expect(d.who()).toBe("Nobody");
+  expect(d.who()).toBe("Unassigned");
   expect(d.inbox()).toEqual([]);
   expect(d.needs()).toEqual([]);
   const is = d.page();
   expect(is).toMatchObject({ tone: "idle", turn: "Waiting for a wake-up", act: "ready" });
   expect(is.says.text).toBe(
-    "Lead has to wake an agent once this can go on, and you have nothing to do.",
+    "Lead has to wake an agent once this can continue, and you have nothing to do.",
   );
   expect(is.more?.text).toMatch(
     new RegExp(`^Builder stopped at (${time}) to wait for “${runs}”. Look at .+ at the latest.$`),
   );
   at(301);
   expect(d.page().says.text).toBe(
-    "It's time for Lead to look whether this can go on, and you have nothing to do.",
+    "It's time for Lead to look whether this can continue, and you have nothing to do.",
   );
   d.store.close();
 });
@@ -100,13 +100,13 @@ test("what the owner has to wake an agent for is in the Inbox, and hurries once 
   expect(d.needs()).toMatchObject([{ kind: "wake", id: row?.id, itemId: d.id }]);
   expect(d.page()).toMatchObject({
     ...{ tone: "you", turn: "Waiting for a wake-up", act: "ready" },
-    says: { text: "You have to wake an agent once this can go on." },
+    says: { text: "You have to wake an agent once this can continue." },
   });
   at(61);
   expect(d.inbox()[0]?.stops).toBe(true);
   expect(inboxView(d.inbox()).groups[0]?.id).toBe("stops");
   expect(d.page().says.text).toBe(
-    "It's time to look whether this can go on, and to wake an agent if it can.",
+    "It's time to look whether this can continue, and to wake an agent if it can.",
   );
   d.store.close();
 });
@@ -116,7 +116,7 @@ test("in the place of an agent that isn't there it's the owner's, and says why (
   d.letGo();
   expect(d.inbox()).toHaveLength(1);
   expect(d.page().says.text).toBe(
-    "No agent named Lead is connected, so you have to wake an agent once this can go on.",
+    "No agent named Lead is connected, so you have to wake an agent once this can continue.",
   );
   d.store.close();
 });
@@ -126,13 +126,13 @@ test("once it's over it stands out, and says that nobody is working on it (B182)
   d.letGo();
   at(30);
   d.call("Nav/n", "endWait", { id: d.id, note: "All 6 hours passed" });
-  expect(d.note()).toEqual({ text: "Ready to go on, nobody is working on it", ready: true });
+  expect(d.note()).toEqual({ text: "Ready to continue, unassigned", ready: true });
   expect(d.inbox()).toEqual([]);
   expect(d.page()).toMatchObject({
-    ...{ tone: "agent", turn: "Ready to go on", act: "takeOver" },
+    ...{ tone: "agent", turn: "Ready to continue", act: "takeOver" },
     says: { text: "Nobody is working on this, and Lead has to start an agent on it." },
   });
-  expect(d.page().more?.text).toMatch(/^Nav said at .+ that it can go on: All 6 hours passed$/);
+  expect(d.page().more?.text).toMatch(/^Nav said at .+ that it can continue: All 6 hours passed$/);
   d.call("Nav/n", "claim", { id: d.id });
   expect(d.note()).toBeUndefined();
   expect(d.page().says.text).toBe("Nav is working on this, and you have nothing to do.");
@@ -148,7 +148,7 @@ test("the owner's row stays when an agent says it's over, until somebody goes on
   const [row] = d.inbox();
   expect(row).toMatchObject({ id: was?.id, who: "Nav", stops: true, since: nine + 600_000 });
   expect(d.note()).toEqual({
-    text: "Ready to go on, nobody is working on it",
+    text: "Ready to continue, unassigned",
     ready: true,
     wait: true,
   });
@@ -161,7 +161,7 @@ test("the owner's row stays when an agent says it's over, until somebody goes on
   d.edit({ assignee: nav, worker: nav });
   expect(d.inbox()).toEqual([]);
   expect(d.who()).toBe("Nav");
-  expect(d.note()?.text).toBe("Ready to go on");
+  expect(d.note()?.text).toBe("Ready to continue");
   expect(d.page().says.text).toBe(
     "Nav has this but hasn't started on it yet, and you have nothing to do.",
   );
@@ -174,8 +174,8 @@ test("what the owner says is over asks them for nothing more, and still stands o
   d.write(d.p, { type: "endWait", id: d.id });
   expect(d.inbox()).toEqual([]);
   expect(d.needs()).toEqual([]);
-  expect(d.note()).toEqual({ text: "Ready to go on, nobody is working on it", ready: true });
-  expect(d.page().more?.text).toMatch(/^You said at .+ that it can go on\.$/);
+  expect(d.note()).toEqual({ text: "Ready to continue, unassigned", ready: true });
+  expect(d.page().more?.text).toMatch(/^You said at .+ that it can continue\.$/);
   d.store.close();
 });
 
@@ -194,7 +194,7 @@ test("on hold, or after work that isn't done, it's nobody's turn to wake an agen
   d.edit({ stage: "To do" }, other);
   d.call("Nav/n", "endWait", { id: d.id, note: "It passed" });
   expect(d.inbox()).toEqual([]);
-  expect(d.note()?.text).toBe("Waiting for DE-2");
+  expect(d.note()?.text).toBe("Blocked by DE-2");
   expect(d.page().says.text).toContain("This starts when");
   d.store.close();
 });
@@ -232,15 +232,15 @@ test("what was put back without a word of waiting is nobody's in the list, on th
   expect(inWork(d.project(), Date.now()).get(d.id)?.text).toBe("Working");
   d.call("Builder/b", "release", { id: d.id, note: "I can't get at the bench" });
   expect(d.item()).toMatchObject({ stage: "Doing", worker: { name: "Builder" } });
-  expect(d.who()).toBe("Nobody");
-  expect(d.note()).toEqual({ text: "Nobody is working on it" });
-  expect(inWork(d.project(), Date.now()).get(d.id)?.text).toBe("Nobody is working on it");
+  expect(d.who()).toBe("Unassigned");
+  expect(d.note()).toEqual({ text: "Unassigned" });
+  expect(inWork(d.project(), Date.now()).get(d.id)?.text).toBe("Unassigned");
   const view = epicView({
     ...{ project: d.project(), epic, needs: [], triage: [], steps: false, now: Date.now() },
     ...{ priorities: [], standard: undefined, there: d.goesBy().there },
   });
   const rows: Reply[] = view.parts.flatMap((part: Reply) => part.rows);
-  expect(rows.find(({ item }) => item.id === d.id)?.says).toBe("Nobody is working on it now");
+  expect(rows.find(({ item }) => item.id === d.id)?.says).toBe("Unassigned");
   // The filters find it with nobody, and not with the agent that had it.
   const shown = (who: string) => {
     const seen = issuesView({

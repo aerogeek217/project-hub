@@ -103,7 +103,7 @@ export function pictureNow(
     if (is.column === was.column) return row;
     if (is.column === doneHere) return put(row, `${lane(doneHere)} now`);
     const under = `under ${lane(is.column)}`;
-    return put(row, was.column === doneHere ? `Open again, ${under}` : `U${under.slice(1)} now`);
+    return put(row, was.column === doneHere ? `Reopened, ${under}` : `U${under.slice(1)} now`);
   };
 
   const ideas = byId(view.ideas, view.theirs);

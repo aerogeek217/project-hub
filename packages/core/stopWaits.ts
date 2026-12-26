@@ -92,7 +92,7 @@ function wordsOf(why: Why, you: boolean, many: boolean): string {
   switch (why.is) {
     case "sort": {
       const by = { owner: you ? "you" : "the owner", coordinator: "a coordinator", nobody: "" };
-      return `${by[why.by] || "somebody"} to sort ${it}`;
+      return `${by[why.by] || "somebody"} to decide on ${it}`;
     }
     case "answer":
       return you ? "your answer" : "the owner's answer";

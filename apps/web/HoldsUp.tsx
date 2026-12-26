@@ -32,7 +32,7 @@ export function HoldsUp({
         <button type="button" className="text-link ip-held" onClick={() => open(first)}>
           {named(first)}
         </button>{" "}
-        is waiting for this.
+        is blocked by this.
       </>
     );
   return (
@@ -46,8 +46,8 @@ export function HoldsUp({
       >
         {ids.length} other issues
       </button>{" "}
-      are waiting for this.
-      <ul className="popup" aria-label="Waiting for this" hidden={!popup.open}>
+      are blocked by this.
+      <ul className="popup" aria-label="Blocked by this" hidden={!popup.open}>
         {popup.open &&
           ids.map((id) => (
             <li key={id}>

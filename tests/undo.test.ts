@@ -151,11 +151,11 @@ test("work that only the answer let begin ends it, and other work doesn't", () =
   expect(ended()).toBeUndefined();
   claims(b, next);
   expect(ended()).toMatchObject({
-    text: "Builder has already started on PS-2, which was waiting for this.",
+    text: "Builder has already started on PS-2, which was blocked by this.",
     ...{ on: next, owner: false },
   });
   expect(why(() => undo(b, revision))?.words).toBe(
-    "Builder has already started on PS-2, which was waiting for PS-1.",
+    "Builder has already started on PS-2, which was blocked by PS-1.",
   );
 });
 

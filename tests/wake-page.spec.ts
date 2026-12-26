@@ -23,7 +23,7 @@ const shown = (page: Page, title: string) =>
   view(page)
     .locator("[data-row], .issue-card")
     .filter({ has: page.getByRole("button", { name: title, exact: true }) });
-const ready = "Ready to go on, nobody is working on it";
+const ready = "Ready to continue, unassigned";
 
 type Kinds = NonNullable<InboxHub["issues"]>;
 /** Builder let go of the rain gauge to wait, and has to be woken by the owner unless `wait` says whom else. */
@@ -66,31 +66,31 @@ test("work the owner has to wake an agent for says so in the list, on the board,
     await issuesView(page, name);
     const one = shown(page, work.title);
     await expect(one).toContainText(/Waiting for a wake-up by you since .+: “The endurance run/);
-    if (name === "List") await expect(one).toContainText("Nobody");
+    if (name === "List") await expect(one).toContainText("Unassigned");
     await expect(one).not.toContainText("Builder");
     await expect(one.locator("small[data-tone=wait]")).toBeVisible();
   }
   await find(page, work.key);
   const top = strip(issue(page));
   await expect(issue(page).locator(".sheet")).toHaveAttribute("data-tone", "you");
-  await expect(status(page).locator("option:checked")).toHaveText("Doing");
+  await expect(status(page).locator("option:checked")).toHaveText("In progress");
   await expect(top.locator(".sheet-turn")).toHaveText("Waiting for a wake-up");
-  await expect(says(issue(page))).toContainText("You have to wake an agent once this can go on.");
+  await expect(says(issue(page))).toContainText(
+    "You have to wake an agent once this can continue.",
+  );
   await expect(top).toContainText(`Builder stopped`);
   await expect(top).toContainText(`to wait for “${runs}”.`);
 
   // What they type about it stays while they look at something else.
-  const note = top.getByRole("textbox", { name: "How it came out" });
+  const note = top.getByRole("textbox", { name: "Result" });
   await note.fill("All six hours passed");
   await goTo(page, "Inbox");
   await openRow(page, work.title);
   const there = strip(pane(page));
-  await expect(there.getByRole("textbox", { name: "How it came out" })).toHaveValue(
-    "All six hours passed",
-  );
+  await expect(there.getByRole("textbox", { name: "Result" })).toHaveValue("All six hours passed");
   await button(there, "Mark as ready").click();
   await expect(says(pane(page))).toContainText("Nobody is working on this");
-  await expect(pane(page)).toContainText("that it can go on: All six hours passed");
+  await expect(pane(page)).toContainText("that it can continue: All six hours passed");
   await expectNeedYou(page, 3);
   expect(hub.synth.item(work.id)).toMatchObject({
     ...{ stage: "Doing", wait: { over: { by: { kind: "Owner" }, note: "All six hours passed" } } },
@@ -114,11 +114,11 @@ test("what another agent has to be woken for asks the owner for nothing, and the
   const top = strip(issue(page));
   await expect(issue(page).locator(".sheet")).toHaveAttribute("data-tone", "idle");
   await expect(says(issue(page))).toContainText(
-    "Coordinator has to wake an agent once this can go on, and you have nothing to do.",
+    "Coordinator has to wake an agent once this can continue, and you have nothing to do.",
   );
   await button(top, "Mark as ready").click();
-  await expect(top.locator(".sheet-turn")).toHaveText("Ready to go on");
-  await expect(top.getByRole("textbox", { name: "How it came out" })).toHaveCount(0);
+  await expect(top.locator(".sheet-turn")).toHaveText("Ready to continue");
+  await expect(top.getByRole("textbox", { name: "Result" })).toHaveCount(0);
   // Somebody goes on, and it's work like any other.
   hub.synth.act(
     { type: "claim", id: work.id, worker: { kind: "Agent", name: "Scout" } } as never,
@@ -144,10 +144,10 @@ test("an agent that says it can go on puts it back in front of the owner, who gi
   );
   await expect(top).toContainText("Scout said");
   await expectNeedYou(page, 4);
-  await button(top, "Give to somebody else…").click();
+  await button(top, "Reassign…").click();
   // The list of who can have it is open, and says that nobody has it.
-  const who = pane(page).getByRole("combobox", { name: "Who" });
-  await expect(who.locator("option:checked")).toHaveText("Nobody");
+  const who = pane(page).getByRole("combobox", { name: "Assignee" });
+  await expect(who.locator("option:checked")).toHaveText("Unassigned");
   expect(await who.evaluate((one) => one.contains(document.activeElement))).toBe(true);
   await page.keyboard.press("Escape");
   await who.selectOption({ label: "Builder (agent)" });
@@ -189,13 +189,12 @@ test("work that was put back shows nobody in the list and on the board, as on it
   await goTo(page, "Issues");
   for (const name of ["List", "Board"] as const) {
     await issuesView(page, name);
-    await expect(shown(page, work.title)).toContainText("Nobody is working on it");
+    await expect(shown(page, work.title)).toContainText("Unassigned");
     await expect(shown(page, work.title)).not.toContainText("Builder");
   }
 });
 
-const cameOut = (page: Page) =>
-  strip(issue(page)).getByRole("textbox", { name: "How it came out" });
+const cameOut = (page: Page) => strip(issue(page)).getByRole("textbox", { name: "Result" });
 test("what the owner types is about one wait, and says nothing of the next one (W31)", async ({
   page,
 }) => {

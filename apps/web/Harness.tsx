@@ -609,7 +609,7 @@ function Antigravity({
           <details>
             <summary>Remove from Antigravity</summary>
             <p className="note">
-              Untick the box above, and take the project-hub part out of that file again.
+              Clear the checkbox above, and take the project-hub part out of that file again.
             </p>
           </details>
         </>

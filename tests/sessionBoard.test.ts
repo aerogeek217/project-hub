@@ -79,7 +79,7 @@ test("workers with different budgets, and every way work can stand, are each tol
   expect(words(after as string)).toEqual([
     "waiting",
     "Assigned to Builder at 14:00, with 30 min to do it, but not started yet",
-    "Waiting for DE-6",
+    "Blocked by DE-6",
   ]);
   at(10);
   ask(p, "Builder/a", "progress", { id: quick, note: "Half of it" });

@@ -371,7 +371,7 @@ test("the page says why a range has no draft (B68)", async ({ page }) => {
   await open(page, d);
   await day(page).fill("2026-12-06");
   await expect(range(page)).toHaveText(
-    "The only requirement you've reviewed and found met since December 6, 2026 is technical. Tick the box above for a draft of it.",
+    "The only requirement you've reviewed and found met since December 6, 2026 is technical. Select the checkbox above for a draft of it.",
   );
   await expect(text(page)).toHaveCount(0);
   await expect(notes(page).getByRole("button")).toHaveCount(0);

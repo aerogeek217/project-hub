@@ -108,11 +108,7 @@ function ownStop(
   if (item.suggestion === "dismissed") return "won't be done";
   const who = heldBy(item, now);
   if (who && to !== "hold" && to !== "unhold") return `is with ${who}`;
-  const unplanned = waitsInTriage(item)
-    ? "isn't sorted yet"
-    : parked(item)
-      ? "is kept for later"
-      : undefined;
+  const unplanned = waitsInTriage(item) ? "is new" : parked(item) ? "is kept for later" : undefined;
   if (item.stage === "Done" && takenIn(item)) return "is done";
   const asks = asksFirst(p, item, undefined)?.why;
   /**
@@ -347,7 +343,7 @@ async function changeOne(
   }
   const p = sent.project;
   const after = waits.length
-    ? `${listed(waits.map((one) => nameOf(p, one.id)))} ${waits.length === 1 ? "waits" : "wait"} for ${nameOf(p, id)}, and can't go on now.`
+    ? `${listed(waits.map((one) => nameOf(p, one.id)))} ${waits.length === 1 ? "is" : "are"} blocked by ${nameOf(p, id)} and can't continue now.`
     : undefined;
   return {
     ...{ ok: true, project: p },
@@ -391,13 +387,13 @@ function didWords(p: Project, change: Change, ids: readonly string[], of: number
         : `Set the priority of ${what} to ${display([...names.priorities], change.id)}.`;
     case "who":
       return change.who
-        ? `Gave ${what} to ${whoWords(change.who) === "You" ? "you" : change.who.name}.`
-        : `${what} ${is} with nobody now.`;
+        ? `Assigned ${what} to ${whoWords(change.who) === "You" ? "you" : change.who.name}.`
+        : `${what} ${is} unassigned now.`;
     case "epic": {
       const epic = change.epic && itemIn(p, change.epic);
       return epic
         ? `Moved ${what} to ${quoted(epic.title, titleShown)}.`
-        : `Took ${what} out of the epic.`;
+        : `Removed ${what} from the epic.`;
     }
     case "hold":
       return `Put ${what} on hold.`;

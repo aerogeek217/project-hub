@@ -136,11 +136,11 @@ test("the map shows what is left of each area and folds the finished ones (B62)"
   d.underWay();
   await open(page, d);
   await expect(counts(page)).toHaveText(
-    "1 of 5 met, 1 waiting for you, 1 not reviewed yet, 1 being worked on",
+    "1 of 5 met, 1 waiting for you, 1 not reviewed yet, 1 in progress",
   );
   await expect(map(page).locator(".map-row")).toHaveText([
-    /Sound.*1 of 3 met.*SY-R1.*Stay in tune for an hour.*Being worked on.*Show 2 finished, dropped or kept for later.*1 open issue without a requirement/s,
-    /Power.*0 of 2 met.*SY-R5.*Built, needs your review.*SY-R4.*Built, needs your review/s,
+    /Sound.*1 of 3 met.*SY-R1.*Stay in tune for an hour.*In progress.*Show 2 finished, dropped or kept for later.*1 open issue without a requirement/s,
+    /Power.*0 of 2 met.*SY-R5.*Built, waiting for your review.*SY-R4.*Built, needs your review/s,
     /No epic.*Show 1 finished, dropped or kept for later/s,
   ]);
   await expect(chip(page, "SY-R5").getByText("Built, needs your review")).toHaveCSS("color", amber);
@@ -186,9 +186,7 @@ test("the owner reads a requirement and goes into its work and back (B62)", asyn
   await chip(page, "SY-R1").click();
   const tuned = panel(page, "SY-R1");
   await expect(heading(tuned)).toBeFocused();
-  await expect(tuned.locator(".work-stage")).toHaveText(
-    "Being worked on. User requirement in Sound.",
-  );
+  await expect(tuned.locator(".work-stage")).toHaveText("In progress. User requirement in Sound.");
   await expect(tuned).toContainText("It holds its pitch from a cold start");
   const work = tuned.getByRole("list", { name: "Linked issues" }).locator(":scope > li");
   await expect(work).toHaveText([
@@ -489,7 +487,7 @@ test("the owner links work to a requirement, or adds what isn't there yet (B62)"
   await link.fill("sy-9");
   await expect(finds.getByRole("button")).toHaveText([
     /SY-9.*Paint the case.*To do/s,
-    "Add “sy-9” as a new issue",
+    "Create “sy-9”",
   ]);
   await page.keyboard.press("Enter");
   await expect(finds.getByRole("button", { name: /Paint the case/ })).toBeFocused();
@@ -501,7 +499,7 @@ test("the owner links work to a requirement, or adds what isn't there yet (B62)"
   // The owner's own link needs no answer.
   await expect(tuned).not.toContainText("Linked by");
   await link.fill("Measure the drift");
-  await press(tuned, "Add “Measure the drift” as a new issue");
+  await press(tuned, "Create “Measure the drift”");
   await expect(tuned.getByRole("list", { name: "Linked issues" })).toContainText("SY-10");
   expect(d.sent).toEqual([
     { type: "cite", id: paint, add: [tune] },
@@ -1306,7 +1304,7 @@ test("the demo has requirements to try on Macro Pad (B62)", async ({ page }) => 
   await page.goto("/");
   await openProject(page, "Macro Pad");
   await openPart(page, "Requirements");
-  await expect(counts(page)).toHaveText("1 of 3 met, 1 waiting for you, 1 being worked on");
+  await expect(counts(page)).toHaveText("1 of 3 met, 1 waiting for you, 1 in progress");
   await press(map(page), "Show 2 finished, dropped or kept for later");
   await chip(page, "MP-R3").click();
   await press(panel(page, "MP-R3"), "Restore");

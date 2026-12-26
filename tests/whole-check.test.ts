@@ -919,15 +919,13 @@ test("what an agent task under a piece reports while its check waits is said (B6
   const said = (of = read) => changesSince(p(), of).map((c) => [c.text, c.stops]);
   const same = (of = read) => sameRead(readOf(p(), checkNow(p(), of)), of);
   const task = trouble(b, work[1]);
-  const told = "PS-2: An agent's own issue under it reported failed tests.";
+  const told = "PS-2: An agent subtask under it reported failed tests.";
   expect([said(), same()]).toEqual([[[told, "pass"]], false]);
   const next = readOf(p(), checkNow(p(), read));
   expect([said(next), same(next)]).toEqual([[], true]);
   // Another one reports the same, which is news though it reads almost the same.
   const more = trouble(b, work[1]);
-  expect(said(next)).toEqual([
-    ["PS-2: Agents' own issues under it reported failed tests.", "pass"],
-  ]);
+  expect(said(next)).toEqual([["PS-2: Agent subtasks under it reported failed tests.", "pass"]]);
   const both = readOf(p(), checkNow(p(), next));
   const again = (id: string) => {
     b.move(id, { stage: "Doing" }, third);
@@ -1463,7 +1461,7 @@ test("a whole check that wasn't saved for a problem says which when it is read a
   // The page they gave it on, and the one it opens as, both have it as changed.
   const read = { ...(action as Extract<AnswerInput, { type: "verify" }>), concerns };
   expect(changesSince(b.state.p, read)).toEqual([
-    { text: "PS-2: An agent's own issue under it reported failed tests.", stops: "pass" },
+    { text: "PS-2: An agent subtask under it reported failed tests.", stops: "pass" },
   ]);
 });
 
@@ -1759,7 +1757,7 @@ test("a draft that split goes with what is ticked in it (B62)", () => {
   const went = drafts.of(b.state.p, about(quiet));
   expect(went).toEqual({ went: { ticks: { all: true, to: [tune] }, words: tune } });
   expect(splitWords(b.state.p, went.went ?? {})).toBe(
-    "What you ticked and wrote is with PS-R2 now.",
+    "What you selected and wrote is with PS-R2 now.",
   );
   expect(drafts.of(b.state.p, about(tune))).toMatchObject({
     unmet: [`${tune}:1`],
@@ -1811,7 +1809,9 @@ test("a draft that split goes with what is ticked in it (B62)", () => {
   const now = { request: quiet, draft: { form: "fail" as const, unmet: ticks, about: both } };
   const here = kept.of(b.state.p, about(quiet), now);
   expect(here.unmet).toEqual([`${quiet}:1`]);
-  expect(splitWords(b.state.p, here.went ?? {})).toBe("Some of what you ticked is with PS-R2 now.");
+  expect(splitWords(b.state.p, here.went ?? {})).toBe(
+    "Some of what you selected is with PS-R2 now.",
+  );
 });
 
 test("a half read while the whole is on its way says nothing is cleared, and gets its own after Undo", () => {
@@ -1842,22 +1842,22 @@ test("ticks that are cleared and ticks that went elsewhere are told together (B6
   const some = { ticks: { all: false, to: [tune] } };
   expect(said(undefined, undefined, true)).toEqual([]);
   expect(said("all", undefined, true)).toEqual([
-    `What you ticked is cleared, ${changed} What you wrote is kept.`,
+    `What you selected is cleared, ${changed} What you wrote is kept.`,
   ]);
   expect(said("some", { words: tune })).toEqual([
-    `Some of what you ticked is cleared, ${changed}`,
+    `Some of what you selected is cleared, ${changed}`,
     "What you wrote is with PS-R2 now.",
   ]);
-  expect(said(undefined, some, true)).toEqual(["Some of what you ticked is with PS-R2 now."]);
+  expect(said(undefined, some, true)).toEqual(["Some of what you selected is with PS-R2 now."]);
   expect(said("all", some, true)).toEqual([
-    `Some of what you ticked is with PS-R2 now. The rest is cleared, ${changed} What you wrote is kept.`,
+    `Some of what you selected is with PS-R2 now. The rest is cleared, ${changed} What you wrote is kept.`,
   ]);
   expect(said("some", some)).toEqual([
-    `Some of what you ticked is with PS-R2 now, and some is cleared, ${changed}`,
+    `Some of what you selected is with PS-R2 now, and some is cleared, ${changed}`,
   ]);
   // Drafts that came together can have lost ticks beside the one that went whole.
   expect(said("all", { ticks: { all: true, to: [tune] }, words: tune })).toEqual([
-    `Some of what you ticked is with PS-R2 now. The rest is cleared, ${changed}`,
+    `Some of what you selected is with PS-R2 now. The rest is cleared, ${changed}`,
     "What you wrote is with PS-R2 now.",
   ]);
 });

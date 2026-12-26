@@ -209,7 +209,7 @@ test("a yes to a plan under Later promises no start, and no agent or runner take
     return { button: planYes(says.starts), next: says.next, also: says.also };
   };
   const once =
-    "Builder can start on DE-2 once the epic “Print the case” is under This month or Soon, or you give DE-2 to Builder by name.";
+    "Builder can start on DE-2 once the epic “Print the case” is under This month or Soon, or you assign DE-2 to Builder.";
   expect(pane()).toEqual({
     button: "Approve the plan",
     next: `If you approve, ${once} You review the result before it's done.`,
@@ -225,7 +225,7 @@ test("a yes to a plan under Later promises no start, and no agent or runner take
     });
   waits([first]);
   expect(pane().next).toContain(
-    "once DE-4 is done, and the epic “Print the case” is under This month or Soon or you give DE-2 to Builder by name.",
+    "once DE-4 is done, and the epic “Print the case” is under This month or Soon or you assign DE-2 to Builder.",
   );
   waits([]);
 

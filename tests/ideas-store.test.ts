@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vite
 import { planReply } from "../apps/desktop/agents";
 import type { Project } from "../packages/contracts";
 import type { Voice } from "../packages/contracts/discussions";
+import { defaults, type Preferences } from "../packages/contracts/preferences";
 import type { Item, WorkInput } from "../packages/contracts/work";
 import { author, details } from "../packages/core";
 import { dispatch, historySince } from "../packages/core/clients";
@@ -479,7 +480,7 @@ for (const schema of [22, 34, 35])
     const upgraded = await openCatalog(path);
     const after = all(upgraded);
     upgraded.close();
-    expect(version(path)).toBe(45);
+    expect(version(path)).toBe(46);
     const at = after.flatMap((p) => p.history).find((e) => e.actor === "Migration")?.at as string;
     expect(after).toEqual(projects.map((p) => expected(p, ideas[p.id] ?? [], at)));
     // Row for row: only those entries are new, and only the projects' own revision has moved.
@@ -999,6 +1000,29 @@ test("the demo sorts what an older one stored once, and leaves a new one alone",
     const written = (await reopened.demo.load()).find((one) => one.id === sample?.id) as Project;
     expect([...workspace(written).items.values()].at(-1)).toMatchObject({ title: "A clock" });
     expect(written.history.some((e) => e.actor === "Migration")).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("the demo calls Doing In progress once, and what the owner calls it after that stays (B183)", async () => {
+  try {
+    const called = (lists: Preferences, name: string): Preferences => ({
+      ...lists,
+      stages: lists.stages.map((one) => (one.id === "Doing" ? { ...one, name } : one)),
+    });
+    const doing = (lists: Preferences) => lists.stages.find(({ id }) => id === "Doing")?.name;
+    const old = (name: string) => ({
+      ...{ version: 2, projects: [bench().state.p], discussions: [], sorted: true },
+      definitions: called(defaults(), name),
+    });
+    const first = await browser(old("Doing"));
+    expect(doing(first.demo.demoSettings())).toBe("In progress");
+    expect(first.read().definitions).toEqual(first.demo.demoSettings());
+    // The owner can call it Doing again, which stays when the page is opened again.
+    first.demo.demoSettings(called(first.demo.demoSettings(), "Doing"));
+    expect(doing((await browser(first.read())).demo.demoSettings())).toBe("Doing");
+    expect(doing((await browser(old("Building"))).demo.demoSettings())).toBe("Building");
   } finally {
     vi.unstubAllGlobals();
   }

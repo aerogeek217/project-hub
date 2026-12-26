@@ -98,7 +98,7 @@ test("every row keeps its place, and says what has become of it (B141, W21)", ()
     ["The page opens at the bottom", "Fixer has started on it"],
     ...rest.map(says),
   ]);
-  expect(now().finished.map(says)[0]).toEqual(["Light the sun", "Moved to Doing"]);
+  expect(now().finished.map(says)[0]).toEqual(["Light the sun", "Moved to In progress"]);
   // A project that is gone takes its issues with it.
   const is = from(hub);
   const none = aboutNow(had, { ...is, stages, projects: [] });

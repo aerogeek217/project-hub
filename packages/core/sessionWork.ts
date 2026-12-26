@@ -135,7 +135,7 @@ export function cameRows(had: SessionResult, now: SessionResult) {
   return {
     waits,
     held: rows(had.held, (item) => item.hold || "Not on hold any more"),
-    finished: rows(had.finished, (item) => (item.stage === "Done" ? "" : "Open again")),
+    finished: rows(had.finished, (item) => (item.stage === "Done" ? "" : "Reopened")),
   };
 }
 

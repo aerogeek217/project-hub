@@ -260,7 +260,7 @@ export function IssueView({
         </Part>
       )}
       {!onPage && issues.length > 0 && (
-        <Part title={`${item.kind === "Epic" ? "Issues" : "Issues under this"} (${issues.length})`}>
+        <Part title={`${item.kind === "Epic" ? "Issues" : "Child issues"} (${issues.length})`}>
           <Rows project={project} rows={issues} select={select} />
         </Part>
       )}
@@ -322,7 +322,7 @@ export function Folds({
     <>
       {sheet && activity}
       {!onPage && steps.length > 0 && (
-        <Fold name="Agents' own issues" note={`${done} of ${steps.length} done`} start={sheet}>
+        <Fold name="Agent subtasks" note={`${done} of ${steps.length} done`} start={sheet}>
           <Rows project={project} rows={steps} select={select} />
         </Fold>
       )}
@@ -340,7 +340,7 @@ export function Folds({
         </Fold>
       )}
       {item.dependencies.length > 0 && (
-        <Fold name="What this waits for" note={`${item.dependencies.length}`} start={sheet}>
+        <Fold name="Blocked by" note={`${item.dependencies.length}`} start={sheet}>
           <Rows
             project={project}
             rows={item.dependencies.flatMap((one) => items.get(one) ?? [])}
@@ -349,7 +349,7 @@ export function Folds({
         </Fold>
       )}
       {after.length > 0 && (
-        <Fold name="Issues waiting for this" note={`${after.length}`} start={sheet}>
+        <Fold name="Blocking" note={`${after.length}`} start={sheet}>
           <Rows project={project} rows={after} select={select} />
         </Fold>
       )}
@@ -364,7 +364,7 @@ export function Folds({
       {files && (
         <Fold
           name={
-            !item.candidate ? "Files it changes" : item.resources ? "Files and version" : "Version"
+            !item.candidate ? "Affected files" : item.resources ? "Files and version" : "Version"
           }
           start={sheet}
         >
@@ -373,7 +373,7 @@ export function Folds({
       )}
       <Pulls project={project} items={[id]} now={now} fold />
       {(item.stage !== "Done" || claimed(item, now)) && (
-        <Fold name="Who's working on this" at={claim} start={sheet}>
+        <Fold name="Assignment" at={claim} start={sheet}>
           <WhoWorks {...props} stops={stops} />
           {sheet && <OwnerCheck {...props} />}
         </Fold>
@@ -464,7 +464,7 @@ export function Troubles({
           className="text-link"
           onClick={() => void send({ type: "claim", id, worker: owner })}
         >
-          {isYou(item.worker) ? "Go on with it" : "Take over"}
+          {isYou(item.worker) ? "Continue" : "Take over"}
         </button>
       </>,
     ]);
@@ -674,7 +674,7 @@ export function Facts({
         )}
         {!inEpic && parent && (
           <Pair on={sheet}>
-            <span>Part of</span>
+            <span>Parent</span>
             <ItemLink project={project} id={parent.id} select={select} />
           </Pair>
         )}
@@ -728,7 +728,7 @@ export function When({ project, item }: Pick<IssueProps, "project" | "item">) {
     going?.to === "done" ? doneHere : going?.to === "epic" ? going.lane : whenOf(item, lanes);
   return (
     <>
-      <label htmlFor={id}>When</label>
+      <label htmlFor={id}>Roadmap</label>
       <select
         id={id}
         value={when}
@@ -748,7 +748,7 @@ export function When({ project, item }: Pick<IssueProps, "project" | "item">) {
 /** Whom something can be given to, by the names Hub knows from the project. */
 export const People = ({ project }: { project: Project }) => (
   <>
-    <option value="">Nobody</option>
+    <option value="">Unassigned</option>
     <option value={personId(owner)}>You</option>
     {people(project).map((one) => (
       <option key={personId(one)} value={personId(one)}>
@@ -778,7 +778,7 @@ function Who({
     const [words, name] = worksOn(who);
     return (
       <>
-        <span>Who</span>
+        <span>Assignee</span>
         <p className="fact-pair">
           <span>
             {/* The sentence above says that they work on it. */}
@@ -801,7 +801,7 @@ function Who({
   };
   return (
     <>
-      <label htmlFor={`${id}-who`}>Who</label>
+      <label htmlFor={`${id}-who`}>Assignee</label>
       <select
         id={`${id}-who`}
         value={asking ? other : who ? personId(who) : ""}
@@ -829,7 +829,7 @@ function Who({
         >
           <Role name="Their" />
           <div className="actions">
-            <button type="submit">Give it to them</button>
+            <button type="submit">Assign</button>
             <button type="button" onClick={close}>
               Cancel
             </button>
@@ -889,7 +889,7 @@ function Files({ item, now, send }: IssueProps) {
               className="text-link"
               onClick={() => void send({ type: "unreserve", id })}
             >
-              Let others change them
+              Release files
             </button>
           )}
         </p>
@@ -940,11 +940,11 @@ function WhoWorks({ project, item, now, send, stops }: IssueProps & { stops: boo
           </p>
           <div className="actions">
             <button type="button" onClick={() => (transfer ? closeTransfer() : setTransfer(true))}>
-              {transfer ? "Cancel" : "Give to somebody else"}
+              {transfer ? "Cancel" : "Reassign…"}
             </button>
             {!stops && (
               <button type="button" onClick={() => void send({ type: "release", id })}>
-                {yours ? "Stop working on this" : `Take it from ${worker}`}
+                {yours ? "Stop work" : "Take over"}
               </button>
             )}
           </div>
@@ -952,7 +952,7 @@ function WhoWorks({ project, item, now, send, stops }: IssueProps & { stops: boo
       ) : free ? (
         <div className="actions">
           <button type="button" onClick={() => void send({ type: "claim", id, worker: starts })}>
-            Start working on this
+            Start work
           </button>
           <small>
             For <bdi>{workerName(starts)}</bdi>, for 30 minutes
@@ -982,7 +982,7 @@ function WhoWorks({ project, item, now, send, stops }: IssueProps & { stops: boo
           </label>
           {error && <p role="alert">{error}</p>}
           <button className="soft" type="submit">
-            Give it to them
+            Assign
           </button>
         </form>
       )}
@@ -1184,7 +1184,7 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
       })}
       {sheet && entries.length > newest && (
         <button type="button" className="text-link" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${entries.length} steps`}
+          {all ? "Show fewer" : `Show all ${entries.length}`}
         </button>
       )}
       {sheet && (
@@ -1193,7 +1193,7 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
           open={ownOpen}
           onToggle={(e) => setOwnOpen(e.currentTarget.open)}
         >
-          <summary>{notes ? "Report on it yourself, or attach a file" : "Attach a file"}</summary>
+          <summary>{notes ? "Add an update" : "Attach a file"}</summary>
           <div>{own}</div>
         </details>
       )}
@@ -1204,8 +1204,8 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
 const newest = 2;
 
 const roles = [
-  ["assignee", "Given to"],
-  ["worker", "Worked on by"],
+  ["assignee", "Assignee"],
+  ["worker", "Working on it"],
   ["reviewer", "Reviewer"],
 ] as const;
 /** A person or an agent by name, where nothing else says which it is. */
@@ -1219,6 +1219,8 @@ function Details({ project, item, now, send, select }: IssueProps) {
   const { id } = item;
   const { items } = workspace(project);
   const mark = agentMark(project, item);
+  // Who has it goes by the name Assignee further up, also when nobody assigned it to them.
+  const who = { ...item, assignee: item.assignee ?? hasNow(project, item) };
   const time = new Date(now);
   const accepted =
     takenIn(item) &&
@@ -1261,7 +1263,7 @@ function Details({ project, item, now, send, select }: IssueProps) {
       {/* Only an epic has one, and a planned one has it at the top of its page. */}
       {item.kind === "Epic" && !accepted && (
         <label className="panel-lane">
-          When
+          Roadmap
           <select
             value={item.lane}
             onChange={(e) =>
@@ -1289,8 +1291,8 @@ function Details({ project, item, now, send, select }: IssueProps) {
         )}
         {roles.map(([role, words]) => (
           <div key={role}>
-            <dt>{words}</dt>
-            <dd>{named(item[role]) ?? "Nobody"}</dd>
+            <dt>{role === "worker" && !claimed(item, now) ? "Worked on by" : words}</dt>
+            <dd>{named(who[role]) ?? (role === "assignee" ? "Unassigned" : "Nobody")}</dd>
           </div>
         ))}
         {(mark || item.creator) && (
@@ -1307,7 +1309,7 @@ function Details({ project, item, now, send, select }: IssueProps) {
             className="text-link"
             onClick={() => void send({ type: "triage", id, outcome: "park" })}
           >
-            Make it an idea
+            Convert to idea
           </button>{" "}
           <small>Then nobody works on it until you plan it.</small>
         </p>

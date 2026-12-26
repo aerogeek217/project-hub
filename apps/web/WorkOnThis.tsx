@@ -147,10 +147,10 @@ export function WorkOnThis(props: Props) {
       ),
   });
   const menuItems: MoreItem[] = [
-    ...(idea ? [{ label: "Make it an epic…", run: () => setBox("epic") }] : []),
-    { label: "Merge into another issue…", run: () => setBox("merge") },
+    ...(idea ? [{ label: "Convert to epic…", run: () => setBox("epic") }] : []),
+    { label: "Merge into…", run: () => setBox("merge") },
     // These two are written from what is stored, which one with no project isn't yet.
-    ...(within ? [] : [about("Make it a requirement…", "requirementFrom")]),
+    ...(within ? [] : [about("Convert to requirement…", "requirementFrom")]),
     ...(!within && (demo || window.portfolio?.discuss)
       ? [about("Ask a question…", "askAbout")]
       : []),
@@ -324,7 +324,7 @@ function EpicBox({
       }}
     >
       <p id={id}>
-        <b>When is this epic's turn?</b> {wrong ?? noIssuesYet}
+        <b>Roadmap column.</b> {wrong ?? noIssuesYet}
       </p>
       <div className="actions">
         {!wrong &&
@@ -334,7 +334,7 @@ function EpicBox({
               type="button"
               className="soft"
               data-gives
-              aria-label={`Make it an epic under ${display(lanes, lane)}`}
+              aria-label={`Convert to epic under ${display(lanes, lane)}`}
               onClick={firstClick(() => make(lane))}
             >
               {display(lanes, lane)}

@@ -1,11 +1,13 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
+import type { Project } from "../packages/contracts";
 import {
   type Definition,
   defaults,
+  definitions,
   type Group,
   leftAlone,
   type Preferences,
@@ -20,7 +22,7 @@ import { readyToDispatch, refusalText, restingWork } from "../packages/core/cont
 import { partNames } from "../packages/core/epicPage";
 import { levelWords } from "../packages/core/levels";
 import { clash, newClash, roleOf, worksLike } from "../packages/core/listNames";
-import { namesOf } from "../packages/core/names";
+import { hubNames, namesOf, toolNames } from "../packages/core/names";
 import { inactiveStatuses, rankBy } from "../packages/core/next";
 import { stageText } from "../packages/core/project";
 import { alikeWords } from "../packages/core/triagePage";
@@ -234,9 +236,9 @@ test("agents read the owner's names, with the ones that the tools take beside th
     return [...pages].find(([name]) => name.endsWith("context.md"))?.[1] ?? "";
   };
   const heads = () => [...page().matchAll(/^## (.*)$/gm)].map(([, head]) => head).slice(4, 7);
-  // Until the owner renames any they are the same, and nothing is said twice.
-  expect(agent("claim", { id: filter })).toMatch(/ask them to move it to Doing\./);
-  expect(heads()).toEqual(["Doing", "Review", "To do"]);
+  // Until the owner renames any they are the same but for one (B183), and nothing is said twice.
+  expect(agent("claim", { id: filter })).toMatch(/ask them to move it to In progress \(Doing\)\./);
+  expect(heads()).toEqual(["In progress (Doing)", "Review", "To do"]);
 
   for (const [group, id, name] of [
     ["stages", "To do", "Open"],
@@ -434,7 +436,7 @@ test("a catalog of schema 38 is backed up for rollback, and its lists stay as th
     db.close();
     const upgraded = await openCatalog(path);
     expect(upgraded.preferences()).toEqual(before);
-    expect(version(path)).toBe(45);
+    expect(version(path)).toBe(46);
     const [name = ""] = readdirSync(`${path}.backups`);
     const manifest = readFileSync(join(`${path}.backups`, name, "manifest.json"), "utf8");
     expect(JSON.parse(manifest)).toMatchObject({ schema: 38 });
@@ -457,4 +459,141 @@ test("a catalog of schema 38 is backed up for rollback, and its lists stay as th
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/** What a catalog has in each table, but for the lists in Settings and the number of its format. */
+function rest(file: string) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  const tables = db.prepare(
+    "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'project_search%' ORDER BY name",
+  );
+  const all = tables.all().map(({ name }) => [name, db.prepare(`SELECT * FROM ${name}`).all()]);
+  db.close();
+  return Object.fromEntries(all.filter(([name]) => name !== "definitions"));
+}
+/** The lists as they are stored, letter for letter, and with `text` others in their place. */
+function stored(file: string, text?: string) {
+  const db = new DatabaseSync(file);
+  if (text) db.prepare("UPDATE definitions SET record=?").run(text);
+  const row = db.prepare("SELECT record FROM definitions").get();
+  const version = db.prepare("PRAGMA user_version").get()?.user_version;
+  db.close();
+  return { text: String(row?.record), version };
+}
+const old = (format: number, path: string) =>
+  copyFileSync(join(__dirname, `fixtures/format-${format}.sqlite`), path);
+const doing = (p: Preferences) => p.stages.find(({ id }) => id === "Doing")?.name;
+
+for (const format of [40, 42, 43, 44, 45])
+  test(`format ${format}: Doing is called In progress once, after a checked backup, and goes back (B183)`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hub-doing-"));
+    const path = join(dir, "catalog.sqlite");
+    try {
+      old(format, path);
+      const [had, before] = [stored(path), rest(path)];
+      const lists = JSON.parse(had.text);
+      expect([had.version, doing(lists)]).toEqual([format, "Doing"]);
+      const store = await openCatalog(path);
+      // Its ID, its place, its color and all the others stay, and so does what the work is in.
+      const next = { ...named(lists, "stages", "Doing", "In progress"), revision: 1 };
+      expect(store.preferences()).toEqual(next);
+      const [{ id } = { id: "" }] = before.project as { id: string }[];
+      const items = [...workspace(store.get(id) as Project).items.values()];
+      expect(items.some((item) => item.stage === "Doing")).toBe(true);
+      store.close();
+      expect(stored(path).version).toBe(46);
+      // From 45 on that is the only thing that changes in the whole file.
+      if (format > 44) expect(rest(path)).toEqual(before);
+
+      // From now on the name is the owner's, also when it is Doing, and in a backup of it.
+      const again = await openCatalog(path);
+      expect(again.preferences()).toEqual(next);
+      expect(write(again, (p) => named(p, "stages", "Doing", "Doing"))).toBe("saved");
+      again.close();
+      const third = await openCatalog(path);
+      expect(doing(third.preferences())).toBe("Doing");
+      third.close();
+      const [own, back] = [join(dir, "own"), join(dir, "back")];
+      restoreBackup(await saveBackup(path), own);
+      const restored = await openCatalog(join(own, "catalog.sqlite"));
+      expect(doing(restored.preferences())).toBe("Doing");
+      restored.close();
+
+      // The backup from before the upgrade is what it was, for the build from then.
+      const backups = readdirSync(`${path}.backups`).filter((name) => name.includes("-migration-"));
+      expect(backups).toHaveLength(1);
+      restoreBackup(join(`${path}.backups`, String(backups[0])), back);
+      const file = join(back, "catalog.sqlite");
+      expect([stored(file), rest(file)]).toEqual([had, before]);
+      // This build upgrades it as it did the first time.
+      const newer = await openCatalog(file);
+      expect(newer.preferences()).toEqual(next);
+      newer.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+test("a name that the owner gave Doing stays, and so does another status called In progress (B183)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-doing-"));
+  try {
+    for (const format of [40, 42, 45]) {
+      const path = join(dir, `${format}.sqlite`);
+      old(format, path);
+      const { text } = stored(path);
+      const lists: Preferences = JSON.parse(text);
+      const like = own("in Progress", { semantic: "Review" });
+      const all: Preferences[] = [
+        named(lists, "stages", "Doing", "Building"),
+        // A capital more or less is a name of theirs as well.
+        named(lists, "stages", "Doing", "doing"),
+        { ...lists, stages: [...lists.stages, like] },
+        named(lists, "stages", "Review", "IN PROGRESS"),
+      ];
+      for (const [n, one] of all.entries()) {
+        const file = join(dir, `${format}-${n}.sqlite`);
+        copyFileSync(path, file);
+        const was = stored(file, JSON.stringify(one));
+        const store = await openCatalog(file);
+        expect(store.preferences()).toEqual(one);
+        store.close();
+        expect(stored(file)).toEqual({ ...was, version: 46 });
+      }
+      // The same word in another list is something else.
+      const file = join(dir, `${format}-tag.sqlite`);
+      copyFileSync(path, file);
+      const tag = { ...own("In progress"), id: "In progress" };
+      stored(file, JSON.stringify({ ...lists, tags: [tag] }));
+      const store = await openCatalog(file);
+      expect(doing(store.preferences())).toBe("In progress");
+      store.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a new Hub starts with In progress, and only that status can have either name (B183)", async () => {
+  const { store } = await bench();
+  expect(doing(store.preferences())).toBe("In progress");
+  expect(defaults().stages.map(({ id }) => id)).toEqual(["To do", "Doing", "Review", "Done"]);
+  // A tag or a category is called what somebody called it.
+  expect(definitions(["Doing"])[0]?.name).toBe("Doing");
+  expect([namesOf().Doing, hubNames.Doing, toolNames().Doing]).toEqual([
+    ...["In progress", "In progress"],
+    "In progress (Doing)",
+  ]);
+  const add = (name: string) => (p: Preferences) => ({
+    ...p,
+    stages: [...p.stages, own(name, { semantic: "Review" })],
+  });
+  const taken = (name: string) =>
+    `Hub uses the name “${name}” for issues somebody is working on. Choose another name.`;
+  expect(write(store, add("Doing"))).toBe(taken("Doing"));
+  // Another one that works like it can have the new name once it's free, and no other can.
+  expect(write(store, (p) => named(p, "stages", "Doing", "Doing"))).toBe("saved");
+  for (const name of ["In progress", "in Progress"])
+    expect(write(store, add(name))).toBe(taken(name));
+  const like = own("In progress", { semantic: "Doing" });
+  expect(write(store, (p) => ({ ...p, stages: [...p.stages, like] }))).toBe("saved");
 });

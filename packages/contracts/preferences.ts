@@ -10,7 +10,7 @@ export const groups = {
   tags: "Tags",
   kinds: "Issue types",
   stages: "Issue statuses",
-  lanes: "When epics are planned",
+  lanes: "Roadmap columns",
 };
 export type Group = keyof typeof groups;
 export const keys = Object.keys(groups) as Group[];
@@ -118,10 +118,13 @@ export type ProjectStatus = Pick<Definition, "id" | "completed" | "resting"> &
 export const leftAlone = ({ id, completed, resting }: ProjectStatus) =>
   !!completed || (resting ?? id === "Paused");
 const colors = ["#218467", "#4775af", "#bc7919", "#7862a9"];
+/** What Hub calls a type, a status or a column of its own before the owner renames it. */
+export const startName = (id: string) => (id === "Doing" ? "In progress" : id);
+/** `map` is for Hub's own types and statuses of issues. */
 export function definitions(names: readonly string[], map = false): Definition[] {
   return names.map((id, i) => ({
     id,
-    name: id,
+    name: map ? startName(id) : id,
     color: colors[i % 4] ?? "#218467",
     ...(map ? { semantic: id } : {}),
   }));
@@ -163,6 +166,20 @@ export function upgradePreferences(raw: unknown) {
       completed: r.completed ?? semantic === "Completed",
     })),
   });
+}
+/**
+ * Schema 46: the status that Hub started with as Doing is called In progress (B183). Its ID stays,
+ * and so does a name that the owner gave it, or another status that has the new one. Called once for
+ * each catalog, since the owner can call it Doing again after that.
+ */
+export function inProgress(p: Preferences): Preferences {
+  const name = startName("Doing");
+  if (p.stages.some((r) => r.name.toLowerCase() === name.toLowerCase())) return p;
+  const named = (r: Definition) => r.id === "Doing" && r.name === "Doing";
+  if (!p.stages.some(named)) return p;
+  // Whoever read them before has to read them again to change them.
+  const stages = p.stages.map((r) => (named(r) ? { ...r, name } : r));
+  return { ...p, revision: p.revision + 1, stages };
 }
 export function historical(p: Preferences, group: "statuses" | "priorities", id: string) {
   return p.retired.find((r) => r.group === group && r.id === id)?.name ?? display(p[group], id);

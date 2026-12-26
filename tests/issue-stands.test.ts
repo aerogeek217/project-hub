@@ -112,7 +112,7 @@ describe("what waits for the owner", () => {
     const idea = b.act(issue("Show the moon", {}, { suggest: true, origin: "idea" }), asBuilder);
     expect(stands(b, idea)).toEqual({
       ...{ tone: "agent", turn: "With your coordinator" },
-      says: "Builder had this idea, your coordinator sorts it first, and you have nothing to do.",
+      says: "Builder had this idea, your coordinator decides on it first, and you have nothing to do.",
       more: "You can also decide yourself.",
     });
   });
@@ -134,7 +134,7 @@ describe("what agents have", () => {
     b.state.now = later(2);
     expect(stands(b, id)).toEqual({
       ...{ tone: "stuck", turn: "Stuck", act: "takeOver", about: "claim" },
-      says: "Builder went quiet 2 hours ago, and you can give this to somebody else.",
+      says: "Builder went quiet 2 hours ago, and you can reassign this.",
     });
   });
   it("says who checks it, with a way to do that themselves", () => {
@@ -263,7 +263,7 @@ describe("what the tester found that wasn't so (B181)", () => {
     b.act({ type: "claim", id, worker: { kind: "Human", name: "Owner" } } as WorkInput);
     expect(says(b, id)).toMatch(/^You're working on this until /);
     b.act({ type: "release", id });
-    expect(says(b, id)).toBe("You stopped working on this, and an agent can go on with it.");
+    expect(says(b, id)).toBe("You stopped working on this, and an agent can continue.");
   });
   it("says that work comes to the owner after an agent that may not close it (PH-86)", () => {
     const b = bench();
@@ -387,7 +387,7 @@ describe("what the tester found that wasn't so (B181)", () => {
     const other = found("Gusts are missing");
     const twice = found("No gusts");
     into(twice, other);
-    expect(says(b, twice)).toBe("This went into PS-3, which nobody has decided about yet.");
+    expect(says(b, twice)).toBe("This went into PS-3, which nobody has decided on yet.");
     b.act({ type: "triage", id: other, outcome: "drop" } as WorkInput);
     expect(says(b, twice)).toBe("This went into PS-3, which won't be done.");
     b.act({ type: "triage", id: other, outcome: "back" } as WorkInput);
@@ -422,9 +422,7 @@ describe("what the tester found that wasn't so (B181)", () => {
     b.state.now = later(1);
     expect(stands(b, id)).toMatchObject({
       act: "goOn",
-      says: expect.stringMatching(
-        /^Your half hour for this ended at .+, and you can go on with it/,
-      ),
+      says: expect.stringMatching(/^Your half hour for this ended at .+, and you can continue/),
     });
   });
   it("says that something was opened again, and that all of a milestone is done", () => {
@@ -439,15 +437,11 @@ describe("what the tester found that wasn't so (B181)", () => {
       "Everything in this milestone is done, and you can mark it as done.",
     );
     change(b, id, { stage: "To do" });
-    expect(says(b, id)).toMatch(
-      /^You opened this again at .+, and nobody has started on it since\.$/,
-    );
+    expect(says(b, id)).toMatch(/^You reopened this at .+, and nobody has started on it since\.$/);
     expect(says(b, under)).toBe("Nobody has started on this yet, and you have nothing to do.");
     claim(b, id, builder);
     b.act({ type: "release", id }, builder);
-    expect(says(b, id)).toBe(
-      "Builder stopped working on this, and another agent can go on with it.",
-    );
+    expect(says(b, id)).toBe("Builder stopped working on this, and another agent can continue.");
   });
   it("names what is on hold above an agent's own part of it (B59)", () => {
     const b = bench();

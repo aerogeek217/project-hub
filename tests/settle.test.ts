@@ -148,7 +148,7 @@ test("what becomes of a step while the epic closes is said, and Undo has all of 
   const then = await closeEpic(racing.asOne(second), d.p, tune, none, [knob, panel], context);
   expect(then).toMatchObject({
     ok: false,
-    text: "Took 2 issues out of the epic. SY-5 is open in “Play a tune” by now, so that stays open. Have a look first.",
+    text: "Removed 2 issues from the epic. SY-5 is open in “Play a tune” by now, so that stays open. Have a look first.",
   });
   // Tried again under the same answer it closes, and Undo brings back what each try did (B150).
   const again = await closeEpic(writes(d).asOne(second), d.p, tune, none, [late], context);
@@ -404,7 +404,7 @@ test("an epic isn't closed past a question in its messages or in those of what i
   const late = await closeEpic(last, d.p, tune, none, [knob], { ...context, look: async () => [] });
   expect(late).toMatchObject({ ok: false, at: tune });
   expect(late.text).toBe(
-    "Took SY-2 out of the epic. SY-1 waits for your answer, so “Play a tune” stays open.",
+    "Removed SY-2 from the epic. SY-1 waits for your answer, so “Play a tune” stays open.",
   );
   expect(d.item(tune).stage).toBe("To do");
 });

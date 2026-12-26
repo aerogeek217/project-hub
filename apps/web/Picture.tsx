@@ -367,13 +367,9 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
               }}
               // The menu does what a drop on a column does. One with no project has no epic yet.
               places={({ item }) =>
-                item
-                  ? lanesHere.map((lane) => ({
-                      id: lane,
-                      name: `Make it an epic under ${laneName(lane)}`,
-                    }))
-                  : []
+                item ? lanesHere.map((lane) => ({ id: lane, name: laneName(lane) })) : []
               }
+              heading="Convert to epic"
               move={(idea, lane) => {
                 show();
                 setMoved(idea.id);
@@ -603,7 +599,7 @@ function EpicCard({
                 .filter(({ id }) => id !== laneOf(card))
                 .map(({ id, name }) => ({
                   id,
-                  name: closed ? `Open again under ${name}` : `Move to ${name}`,
+                  name: closed ? `Reopen under ${name}` : `Move to ${name}`,
                   run: () => move(id, ".more-menu>button"),
                 })),
               ...(closed ? [] : [{ id: "close", name: "Close epic", run: close }]),

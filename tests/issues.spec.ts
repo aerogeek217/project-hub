@@ -22,10 +22,10 @@ import {
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
 const button = (scope: Locator, name: string | RegExp) =>
   scope.getByRole("button", { name, exact: true });
-const filter = (page: Page, name: "Type" | "Status" | "Who" | "Order") =>
+const filter = (page: Page, name: "Type" | "Status" | "Assignee" | "Order") =>
   view(page).getByRole("combobox", { name, exact: true });
 const words = (page: Page) => view(page).getByRole("searchbox", { name: "Find in issues" });
-const own = (page: Page) => view(page).getByRole("checkbox", { name: "Show agents' own issues" });
+const own = (page: Page) => view(page).getByRole("checkbox", { name: "Show agent subtasks" });
 const head = (page: Page) => view(page).locator(".issues-head");
 const rows = (page: Page) => view(page).locator("[data-row]");
 const row = (page: Page, title: string) =>
@@ -76,13 +76,13 @@ test("the list shows tasks and bugs that aren't done, and filters narrow it down
   await expect(button(view(page), "Clear filters")).toHaveCount(0);
   await expect(filter(page, "Type").locator("option")).toHaveText([
     ...["Tasks and bugs", "Tasks", "Bugs", "Epics", "Milestones", "Subtasks", "Ideas"],
-    "Everything",
+    "All",
   ]);
   const panel = row(page, "Draw the panel");
-  for (const said of ["SY-3", "To do", "Normal", "Nobody", "Was due"])
+  for (const said of ["SY-3", "To do", "Normal", "Unassigned", "Was due"])
     await expect(panel).toContainText(said);
   await expect(row(page, "Tune the filter")).toContainText("Builder");
-  await expect(row(page, "Wire the jack")).toContainText("Waiting for SY-2");
+  await expect(row(page, "Wire the jack")).toContainText("Blocked by SY-2");
   await expect(row(page, "Print the case")).toContainText("Waiting for you");
   // One that nobody has sorted yet says so in the words the filter has for it.
   const fresh = await filter(page, "Status").locator("option[value=triage]").innerText();
@@ -92,14 +92,14 @@ test("the list shows tasks and bugs that aren't done, and filters narrow it down
   await filter(page, "Type").selectOption({ label: "Bugs" });
   await expect(titles(page)).toHaveText(["The cable is loose", "The knob squeaks"]);
   await expect(head(page)).toContainText("2 bugs");
-  await filter(page, "Type").selectOption({ label: "Everything" });
+  await filter(page, "Type").selectOption({ label: "All" });
   await filter(page, "Status").selectOption({ label: "Done" });
   await expect(titles(page)).toHaveText(["Order the knobs"]);
   await button(view(page), "Clear filters").click();
   await expect(words(page)).toBeFocused();
   await expect(rows(page)).toHaveCount(7);
   await expect(button(view(page), "Clear filters")).toHaveCount(0);
-  await filter(page, "Who").selectOption({ label: "Builder" });
+  await filter(page, "Assignee").selectOption({ label: "Builder" });
   await expect(titles(page)).toHaveText(["Tune the filter", "Print the case"]);
   await words(page).fill("CASE the");
   await expect(titles(page)).toHaveText(["Print the case"]);
@@ -109,12 +109,12 @@ test("the list shows tasks and bugs that aren't done, and filters narrow it down
   // The filters and the view are as they were when the owner comes back, and the board has them too.
   await words(page).fill("");
   await issuesView(page, "Board");
-  await expect(cards(page, "Doing")).toHaveText(["Tune the filter"]);
+  await expect(cards(page, "In progress")).toHaveText(["Tune the filter"]);
   await expect(cards(page, "To do")).toHaveCount(0);
   await goTo(page, "Projects");
   await goTo(page, "Issues");
   await expect(button(view(page), "Board")).toHaveAttribute("aria-pressed", "true");
-  await expect(filter(page, "Who").locator("option:checked")).toHaveText("Builder");
+  await expect(filter(page, "Assignee").locator("option:checked")).toHaveText("Builder");
 });
 
 test("the choice of projects narrows the list down, and the head says what it leaves out (W21, B133)", async ({
@@ -227,11 +227,11 @@ for (const [width, height] of [
       await expect(issue(page)).toHaveCount(0);
     };
     await turns(async () => {});
-    await turns(() => filter(page, "Status").selectOption({ label: "Waiting for another issue" }));
+    await turns(() => filter(page, "Status").selectOption({ label: "Blocked" }));
     await turns(async () => {
       await filter(page, "Status").selectOption({ label: "Not done" });
-      await filter(page, "Type").selectOption({ label: "Everything" });
-      await filter(page, "Who").selectOption({ label: "Builder" });
+      await filter(page, "Type").selectOption({ label: "All" });
+      await filter(page, "Assignee").selectOption({ label: "Builder" });
       await own(page).check();
     });
   });
@@ -300,10 +300,10 @@ test("an agent's own issue stands under the owner's once its switch is on (H34, 
   await expect(own(page)).not.toBeChecked();
   await expect(row(page, "Read the datasheet")).toHaveCount(0);
   await own(page).check();
-  await expect(head(page)).toContainText("7 issues, 1 of them agents' own");
+  await expect(head(page)).toContainText("7 issues, 1 of them an agent subtask");
   const all = await titles(page).allTextContents();
   expect(all[all.indexOf("Tune the filter") + 1]).toBe("Read the datasheet");
-  await expect(row(page, "Read the datasheet").getByText("An agent's own issue")).toBeAttached();
+  await expect(row(page, "Read the datasheet").getByText("Subtask by an agent")).toBeAttached();
   // The same switch holds on the board. The backlog has none of them.
   await issuesView(page, "Board");
   await expect(cards(page, "To do")).toContainText(["Read the datasheet"]);
@@ -425,9 +425,9 @@ test("a card goes to another status by dragging it or by its menu, with Undo (H3
   for (const said of ["SY-3", "Was due"]) await expect(card).toContainText(said);
   await expect(row(page, "Tune the filter")).toContainText("Builder");
 
-  await card.dragTo(column(page, "Doing"));
-  await expect(cards(page, "Doing")).toContainText(["Draw the panel"]);
-  await expect(bar(page)).toContainText("Moved SY-3 to Doing.");
+  await card.dragTo(column(page, "In progress"));
+  await expect(cards(page, "In progress")).toContainText(["Draw the panel"]);
+  await expect(bar(page)).toContainText("Moved SY-3 to In progress.");
   expect(d.item(panel).stage).toBe("Doing");
   expect(d.sent.at(-1)).toMatchObject({ type: "edit", id: panel, fields: { stage: "Doing" } });
   await button(bar(page), "Undo").click();
@@ -439,9 +439,9 @@ test("a card goes to another status by dragging it or by its menu, with Undo (H3
   await button(card, "Move Draw the panel").focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
-  await expect(button(card, "Move to Doing")).toBeFocused();
+  await expect(button(card, "Move to In progress")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(cards(page, "Doing")).toContainText(["Draw the panel"]);
+  await expect(cards(page, "In progress")).toContainText(["Draw the panel"]);
   await expect(button(card, "Move Draw the panel")).toBeFocused();
   expect(d.item(panel).stage).toBe("Doing");
 });
@@ -469,13 +469,13 @@ test("nothing is approved by a drag, and no work is taken from an agent (H33, B1
   // What an agent has stays with it, and the bar says why and opens it.
   await row(page, "Tune the filter").dragTo(column(page, "To do"));
   await expect(bar(page)).toContainText(
-    "Nothing was saved, because Builder is working on SY-2 right now. Wait until Builder is done, or open SY-2 and take it from Builder first.",
+    "Nothing was saved, because Builder is working on SY-2 right now. Wait until Builder is done, or open SY-2 and take over first.",
   );
   await expect(button(bar(page), "Open SY-2")).toBeVisible();
-  await expect(cards(page, "Doing")).toHaveText(["Tune the filter"]);
+  await expect(cards(page, "In progress")).toHaveText(["Tune the filter"]);
   expect(d.item(tune)).toMatchObject({ stage: "Doing", worker: { name: "Builder" } });
   // Neither can one start that waits for another.
-  await row(page, "Wire the jack").dragTo(column(page, "Doing"));
+  await row(page, "Wire the jack").dragTo(column(page, "In progress"));
   await expect(button(bar(page), "Open SY-4")).toBeVisible();
   await expect(cards(page, "To do")).toContainText(["Wire the jack"]);
   expect(d.item(jack).stage).toBe("To do");
@@ -506,7 +506,7 @@ test("what waits for a review opens it, wherever it is dropped and whatever its 
   await open(page, d, { width: 1440, height: 900 });
   const writes = d.sent.length;
   for (const title of ["Print the case", "Tune the filter"])
-    for (const to of ["To do", "Doing", "Done"]) {
+    for (const to of ["To do", "In progress", "Done"]) {
       await openIssues(page, "Board");
       await row(page, title).dragTo(column(page, to));
       await expectCheck(page, title);
@@ -514,7 +514,7 @@ test("what waits for a review opens it, wherever it is dropped and whatever its 
   for (const title of ["Print the case", "Tune the filter"]) {
     await openIssues(page, "List");
     await button(view(page), title).click();
-    await status(page).selectOption({ label: "Doing" });
+    await status(page).selectOption({ label: "In progress" });
     await expectAnswers(page, title, "Approve and close");
   }
   expect(d.sent).toHaveLength(writes);
@@ -624,7 +624,7 @@ test("a check under a hold opens in the panel (B70, B133)", async ({ page }) => 
   await open(page, d, { width: 1440, height: 900 });
   await openIssues(page, "Board");
   const writes = d.sent.length;
-  await row(page, "Print the case").dragTo(column(page, "Doing"));
+  await row(page, "Print the case").dragTo(column(page, "In progress"));
   // It stands on hold, which comes before the check (B181).
   const lift = button(strip(issue(page)), "Take off hold");
   await expect(issue(page).getByRole("heading", { name: "Print the case" })).toBeVisible();
@@ -656,13 +656,13 @@ test("what can't be put back as it was asks first, and offers no Undo (H33, B133
   await open(page, d);
   await openIssues(page, "Board");
   const asks = page.getByRole("alertdialog", {
-    name: "Coordinator closed this, and you haven't looked at it yet. Open it again?",
+    name: "Coordinator closed this, and you haven't looked at it yet. Reopen it?",
   });
   const writes = d.sent.length;
-  await row(page, "Label the jack").dragTo(column(page, "Doing"));
+  await row(page, "Label the jack").dragTo(column(page, "In progress"));
   await expect(asks).toBeVisible();
   await expect(cards(page, "Done")).toContainText(["Label the jack"]);
-  await expect(button(asks, "Leave it done")).toBeFocused();
+  await expect(button(asks, "Keep closed")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(asks).toHaveCount(0);
   expect(d.sent).toHaveLength(writes);
@@ -670,18 +670,18 @@ test("what can't be put back as it was asks first, and offers no Undo (H33, B133
   // By its menu the focus comes back to it, also after Escape.
   const menu = button(row(page, "Label the jack"), "Move Label the jack");
   await menu.click();
-  await button(row(page, "Label the jack"), "Move to Doing").click();
+  await button(row(page, "Label the jack"), "Move to In progress").click();
   await expect(asks).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(asks).toHaveCount(0);
   await expect(menu).toBeFocused();
   expect(d.sent).toHaveLength(writes);
   await menu.click();
-  await button(row(page, "Label the jack"), "Move to Doing").click();
-  await button(asks, "Open it again").click();
-  await expect(cards(page, "Doing")).toHaveText(["Label the jack"]);
+  await button(row(page, "Label the jack"), "Move to In progress").click();
+  await button(asks, "Reopen").click();
+  await expect(cards(page, "In progress")).toHaveText(["Label the jack"]);
   await expect(menu).toBeFocused();
-  await expect(bar(page)).toContainText(/Moved SY-\d+ to Doing\./);
+  await expect(bar(page)).toContainText(/Moved SY-\d+ to In progress\./);
   await expect(button(bar(page), "Undo")).toHaveCount(0);
   expect(d.item(id).stage).toBe("Doing");
 
@@ -707,7 +707,7 @@ test("a card that somebody has dropped meanwhile goes, and the bar says so (B133
   await row(page, "Draw the panel").hover();
   d.act({ type: "dismiss", id }, 1, "Coordinator");
   await hears(page);
-  await row(page, "Draw the panel").dragTo(column(page, "Doing"));
+  await row(page, "Draw the panel").dragTo(column(page, "In progress"));
   await expect(bar(page)).toContainText("It was just decided that SY-1 won't be done.");
   await expect(row(page, "Draw the panel")).toHaveCount(0);
 });
@@ -726,23 +726,23 @@ test("the board counts what it has no card for, and leads to the list of it (B13
   await openIssues(page, "Board");
   await expect(cards(page, "Done")).toHaveText(["Order the knobs"]);
   await expect(column(page, "Done")).toContainText("1 more was done over 7 days ago.");
-  await button(column(page, "Done"), "Show everything that's done").click();
+  await button(column(page, "Done"), "Show all done").click();
   await expect(button(view(page), "List")).toHaveAttribute("aria-pressed", "true");
   await expect(titles(page)).toHaveText(["Order the knobs", "Buy the wood"]);
   await expect(titles(page).first()).toBeFocused();
   await issuesView(page, "Board");
-  await expect(column(page, "To do")).toContainText("1 new bug isn't sorted yet.");
-  await button(column(page, "To do"), "Show in the list").click();
+  await expect(column(page, "To do")).toContainText("1 new bug");
+  await button(column(page, "To do"), "Show in list").click();
   await expect(titles(page)).toHaveText(["The cable is loose"]);
   await expect(titles(page).first()).toBeFocused();
   // It counts what the words leave, as the list does.
   await issuesView(page, "Board");
   await button(view(page), "Clear filters").click();
   await words(page).fill("cable");
-  await expect(column(page, "To do")).toContainText("1 new bug isn't sorted yet.");
+  await expect(column(page, "To do")).toContainText("1 new bug");
   await words(page).fill("jack");
   await expect(cards(page, "To do")).toHaveText(["Wire the jack"]);
-  await expect(column(page, "To do")).not.toContainText("sorted yet");
+  await expect(column(page, "To do")).not.toContainText("new bug");
 });
 
 test("words say when a filter hides an issue that has them, and show it (B133)", async ({
@@ -867,7 +867,7 @@ for (const name of ["List", "Board", "Backlog"] as const)
       button(view(page), "Epics"),
       topBar(page).getByRole("button", { name: "All projects" }),
       topBar(page).getByRole("button", { name: "New issue" }),
-      ...(name === "Backlog" ? [] : [words(page), filter(page, "Who")]),
+      ...(name === "Backlog" ? [] : [words(page), filter(page, "Assignee")]),
       ...(name === "List" ? [button(view(page), "Title")] : []),
     ];
     for (const one of above) expect(await focus(one)).toBe(from);
@@ -989,7 +989,7 @@ test("ideas that belong to no project are counted below the list, and lead to th
   await issuesView(page, "Board");
   await expect(loose).toHaveCount(0);
   await issuesView(page, "List");
-  await button(loose, "Show on the board").click();
+  await button(loose, "Show on board").click();
   await expect(button(view(page), "Board")).toHaveAttribute("aria-pressed", "true");
   await expect(row(page, "A drum machine")).toContainText("No project yet");
 });
@@ -1008,7 +1008,7 @@ test("the backlog has what agents take next, in their order, and the owner chang
   const first = ["Draw the panel", "Wire the jack", "The knob squeaks"];
   const order = () => view(page).locator("ol .pick");
   await expect(order()).toHaveText(first);
-  await expect(row(page, "Wire the jack")).toContainText("Waiting for SY-2");
+  await expect(row(page, "Wire the jack")).toContainText("Blocked by SY-2");
 
   // By its arrows, with the focus on the same row after it.
   await expect(button(view(page), "Move Draw the panel up")).toBeDisabled();
@@ -1070,13 +1070,13 @@ test("a view the owner saved brings its filters back, also after a restart (W21,
   await expect(button(view(page), "Your views")).toHaveCount(0);
   await filter(page, "Type").selectOption({ label: "Bugs" });
   await own(page).check();
-  await button(view(page), "Save this view").click();
+  await button(view(page), "Save view").click();
   const name = view(page).getByLabel("Name of the view");
   await expect(name).toBeFocused();
   await name.fill("What squeaks");
   await page.keyboard.press("Enter");
   await expect(view(page).getByText("Saved. What squeaks is under Your views.")).toBeVisible();
-  await expect(button(view(page), "Save this view")).toBeFocused();
+  await expect(button(view(page), "Save view")).toBeFocused();
 
   await page.reload();
   await openIssues(page, "Board");
@@ -1090,7 +1090,7 @@ test("a view the owner saved brings its filters back, also after a restart (W21,
   await button(view(page), "Your views").click();
   await button(view(page), "Delete What squeaks").click();
   await expect(button(view(page), "Your views")).toHaveCount(0);
-  await expect(button(view(page), "Save this view")).toBeFocused();
+  await expect(button(view(page), "Save view")).toBeFocused();
 });
 
 test("the search at the top opens each view of Issues (B133)", async ({ page }) => {
@@ -1134,7 +1134,7 @@ for (const [width, height] of [
       // The panel covers the page.
       await button(view(page), "Draw the panel").click();
       expect((await issue(page).boundingBox())?.width).toBe(width);
-      await button(issue(page), "Back to the list").click();
+      await button(issue(page), "Back to list").click();
       await expect(button(view(page), "Draw the panel")).toBeFocused();
     } else await expect(filter(page, "Order")).toBeHidden();
 
@@ -1143,15 +1143,15 @@ for (const [width, height] of [
     const one = view(page).getByRole("navigation", { name: "Status to show" });
     if (narrow) {
       await expect(column(page, "Review")).toBeVisible();
-      await expect(column(page, "Doing")).toBeHidden();
-      await button(one, /^Doing/).click();
+      await expect(column(page, "In progress")).toBeHidden();
+      await button(one, /^In progress/).click();
       await expect(column(page, "Review")).toBeHidden();
       await button(view(page), "Tune the filter").click();
-      await button(issue(page), "Back to the board").click();
-      await expect(cards(page, "Doing")).toHaveText(["Tune the filter"]);
+      await button(issue(page), "Back to board").click();
+      await expect(cards(page, "In progress")).toHaveText(["Tune the filter"]);
     } else {
       await expect(one).toBeHidden();
-      for (const name of ["To do", "Doing", "Review", "Done"])
+      for (const name of ["To do", "In progress", "Review", "Done"])
         await expect(column(page, name)).toBeVisible();
     }
     await issuesView(page, "Backlog");
@@ -1181,7 +1181,7 @@ test("in a narrow window the board opens on what waits for the owner, and stays 
   // It stays there when they move the last one out of it.
   const card = row(page, "Draw the panel");
   await button(card, "Move Draw the panel").click();
-  await button(card, "Move to Doing").click();
+  await button(card, "Move to In progress").click();
   await expect.poll(() => d.item(panel).stage).toBe("Doing");
   await shown("To do");
   await expect(column(page, "To do")).toContainText("Nothing here.");

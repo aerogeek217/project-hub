@@ -434,7 +434,7 @@ for (const width of [1280, 390])
     await page.waitForTimeout(2500);
     await expect(pane).toContainText("In knots");
     await page.screenshot({ path: `test-results/for-you-closed-${width}.png` });
-    if (width < 900) await view(page).getByRole("button", { name: "Back to the list" }).click();
+    if (width < 900) await view(page).getByRole("button", { name: "Back to list" }).click();
     else await inboxRow(page, /Which pin/).click();
     await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox, 1 waiting for you", soon);
     await expect(inboxRow(page, /Which unit/)).toHaveCount(0);

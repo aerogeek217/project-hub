@@ -57,7 +57,7 @@ export function EpicBar({
       ],
     },
     {
-      ...{ id: "who", name: "Assign to" },
+      ...{ id: "who", name: "Assignee" },
       choices: [
         { id: "you", name: "You", change: { to: "who", who: owner } },
         ...people(p).map(
@@ -72,7 +72,7 @@ export function EpicBar({
             change: { to: "who", who },
           }),
         ),
-        { id: "nobody", name: "Nobody", change: { to: "who", who: null } },
+        { id: "nobody", name: "Unassigned", change: { to: "who", who: null } },
       ],
     },
     {
@@ -107,16 +107,16 @@ export function EpicBar({
     />
   );
   return (
-    <section className="epic-several" aria-label="What is ticked">
+    <section className="epic-several" aria-label="Selected issues">
       <div>
-        <b role="status">{ids.length} ticked</b>
+        <b role="status">{ids.length} selected</b>
         {groups.map(({ id, name, choices }) => (
           <BarMenu key={id} name={name} wide={id !== "status"}>
             {(pick) => choices.map((choice) => draw(choice, pick))}
           </BarMenu>
         ))}
         <MoreOf groups={groups.slice(1)} more={more} draw={draw} />
-        <button type="button" className="epic-x" aria-label="Take off all ticks" onClick={clear}>
+        <button type="button" className="epic-x" aria-label="Clear selection" onClick={clear}>
           <X size={16} aria-hidden="true" />
         </button>
       </div>

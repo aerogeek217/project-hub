@@ -193,7 +193,7 @@ export function rangeWords(notes: ReleaseNotes, since: string, day: Day, mine?: 
     : technical
       ? [
           `The only ${one ? "requirement" : "requirements"} you've reviewed and found met since ${day(since)} ${one ? "is" : "are"} technical.`,
-          `Tick the box above for a draft of ${one ? "it" : "them"}.`,
+          `Select the checkbox above for a draft of ${one ? "it" : "them"}.`,
         ]
       : checked
         ? [`Nothing ${from} counts as met now.`, last]

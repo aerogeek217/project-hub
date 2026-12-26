@@ -49,7 +49,7 @@ test("the line on an issue has Undo while nobody acted on the answer, and then s
   const wrote = [{ on: id, agent: "Builder", at: new Date(now.getTime() - 1000).toISOString() }];
   expect(answerLine(d.p, id, { ...state, wrote })?.way).toMatchObject({
     ended: { text: "Builder has written about this since." },
-    offers: [{ does: "open", item: id, label: "Open the issue again" }],
+    offers: [{ does: "open", item: id, label: "Reopen" }],
   });
   const fields = { ...fieldsOf(d.item(id)), title: "Smooth both knobs" };
   d.act({ type: "edit", id, fields }, -8, "Builder");
@@ -74,7 +74,7 @@ test("each button is there only while it works", () => {
   };
   expect(offers()).toEqual({ undo: true });
   d.claim(id, -14);
-  expect(offers()).toEqual([["take", "Take the work back"]]);
+  expect(offers()).toEqual([["take", "Take over"]]);
   // Its hold is over by then, so there is nobody to take it from.
   expect(wayBack(d.p, event, id, { now: now.getTime() + 60 * 60_000 })).toMatchObject({
     offers: [],
@@ -82,7 +82,7 @@ test("each button is there only while it works", () => {
   const check = d.act({ type: "review", id, note: "Ready", release: true }, -5, "Builder");
   expect(offers()).toEqual([["fix", fixWords]]);
   d.act({ type: "close", id, request: check }, -4);
-  expect(offers()).toEqual([["open", "Open the issue again"]]);
+  expect(offers()).toEqual([["open", "Reopen"]]);
   // Nothing is said of what isn't an answer, or was taken back.
   expect(wayBack(d.p, 1, id, state)).toBeUndefined();
   expect(wayBack(d.p, last(d) + 5, id, state)).toBeUndefined();
@@ -96,16 +96,16 @@ test("what let something else begin says what that is, with a way to take it bac
   expect(wayBack(d.p, event, id, state)).toEqual({ undo: true });
   d.claim(next, -5);
   expect(wayBack(d.p, event, id, state)).toMatchObject({
-    ended: { text: "Builder has already started on SY-2, which was waiting for this.", on: next },
+    ended: { text: "Builder has already started on SY-2, which was blocked by this.", on: next },
     offers: [
-      { does: "take", item: next, label: "Take SY-2 back" },
+      { does: "take", item: next, label: "Take over SY-2" },
       { does: "open", item: id },
     ],
   });
   const sends = ownerWrites(d);
   expect(await takeWork(sends, d.p, next, state.now)).toMatchObject({
     ok: true,
-    text: "You took SY-2 back from Builder. Nobody is working on it now.",
+    text: "You took over SY-2 from Builder. Nobody is working on it now.",
   });
   // Pressed a moment too late it writes nothing, and says so.
   const had = d.p.revision;

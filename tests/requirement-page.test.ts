@@ -71,7 +71,7 @@ describe("where a requirement stands", () => {
     expect(stands(b, own)).toMatchObject({ text: "Not started yet", state: "open" });
     expect(stands(b, own)).not.toHaveProperty("mayCheck");
     const other = work(b, "Tune the oscillator", [own], "Doing");
-    expect(stands(b, own)).toMatchObject({ text: "Being worked on", state: "inWork" });
+    expect(stands(b, own)).toMatchObject({ text: "In progress", state: "inWork" });
     b.deliver(piece);
     b.move(other, { stage: "Done" });
     // Every piece is Done or has its check open: one check answers all of it.

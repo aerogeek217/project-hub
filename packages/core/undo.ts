@@ -328,7 +328,7 @@ export function endedBy(
     if (!starts && !wider) return undefined;
     const open = new Set(blockedBy(item, now));
     if (starts && blockedBy(item, without).some((id) => !open.has(id)))
-      return `which was waiting for ${it}`;
+      return `which was blocked by ${it}`;
     const share = sharing(p, Date.parse(e.at), !agent);
     const taken = new Set(reservedBy(item, now, share).map(({ id }) => id));
     if (
@@ -448,7 +448,7 @@ function didWords(p: Project, { work, actor, agent }: Entry, it: string) {
     case "endWait":
       return onlyCuts(work)
         ? `${has} changed ${it} since`
-        : `${has} said since that ${it} can go on`;
+        : `${has} said since that ${it} can continue`;
     case "writes":
       return `${has} changed the files of ${it} since`;
     case "release":
@@ -507,7 +507,7 @@ function gaveWords(p: Project, work: WorkEvent, it: string, agent = false): stri
     case "dismiss":
       return `decided not to do ${it}`;
     case "endWait":
-      return `said that ${it} can go on`;
+      return `said that ${it} can continue`;
     case "triage": {
       const { outcome, into, under } = triage ?? {};
       const key = (id: string) => itemKeys(p).get(id) ?? "another issue";

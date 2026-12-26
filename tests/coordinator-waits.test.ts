@@ -146,7 +146,7 @@ test("a finished epic that waits for other work is nobody's until that is done",
     count: 0,
     rows: [
       {
-        ...{ pane: "agents", look: true, note: "Waiting for PS-1" },
+        ...{ pane: "agents", look: true, note: "Blocked by PS-1" },
         says: "Everything in this epic is done. It can't be finished before PS-1 is.",
       },
     ],
@@ -176,13 +176,13 @@ test("a finished epic that waits for other work is nobody's until that is done",
   b.move(left, { dependencies: [first, second] });
   expect(inbox(b, left).rows).toMatchObject([
     {
-      note: "Waiting for PS-1 and PS-6",
+      note: "Blocked by PS-1 and PS-6",
       says: "Everything in this epic is done. It can't be finished before PS-1 and PS-6 are.",
     },
   ]);
   const more = ["Unpack", "Sort"].map((title) => b.act(issue(title)));
   b.move(left, { dependencies: [first, second, ...more] });
-  expect(inbox(b, left).rows).toMatchObject([{ note: "Waiting for 4 other issues" }]);
+  expect(inbox(b, left).rows).toMatchObject([{ note: "Blocked by 4 other issues" }]);
   b.move(left, { dependencies: [first] });
 
   b.state.there = here("Planner");

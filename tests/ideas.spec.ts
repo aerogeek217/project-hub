@@ -161,7 +161,7 @@ test("an idea goes into a project once the owner knows who can read it there (B6
 
   // A message that comes while the owner makes a project of it shows above what they changed.
   const more = { type: "turn", ideaId: lamp, kind: "Note", source: "" } as const;
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   await panel.getByLabel("Project title").fill("Bright lamp");
   await d.tell({ ...more, text: "It flickers" }, "You");
   await button(panel, "Create project").click();
@@ -189,7 +189,7 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await expect(news).toContainText("It hums too");
   await button(panel, "Cancel").click();
   // Cancelled, it starts from the conversation again.
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   await expect(panel.getByLabel("Project title")).toHaveValue("Desk lamp");
   await expect(news).toHaveCount(0);
   await button(panel, "Cancel").click();
@@ -209,7 +209,7 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   // Without a yes it is an idea there, and the panel goes on with it.
   await button(what(page), "More to do with this").click();
   await shot(page, "put-menu");
-  await button(what(page), "Put it there as an idea").click();
+  await button(what(page), "Add as idea").click();
   await expect(panel.getByRole("heading", { name: "Desk lamp" })).toBeFocused();
   await expect(head(page).locator(".key")).toHaveText("SY-1");
   await expect(bar(page)).toContainText("You put this idea in Synth. It's SY-1 there.");
@@ -244,7 +244,7 @@ test("words of an agent say whose they are when options are compared and in a ne
   await expect(options.last().getByRole("heading")).toHaveCount(0);
   await shot(page, "compared");
 
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   await expect(panel).toContainText(
     "Scout wrote the idea and messages 3 and 4. In the project all of this is recorded as yours, so read it first.",
   );
@@ -319,7 +319,7 @@ test("a message that isn't sent marks its idea, and is never cut (B91)", async (
   const yes = button(what(page), "Add to backlog");
   await yes.press("Enter");
   await expect(yes).toBeFocused();
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   const create = button(panel, "Create project");
   await create.press("Enter");
   await expect(panel.getByRole("alert")).toContainText("The disk is full");
@@ -448,7 +448,7 @@ test("Hub asks before it ends while a new project has changes nobody saved (B91)
   await openPicture(page);
   await button(ideas(page), "Desk lamp").click();
   const panel = issue(page);
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   const mark = row(page, "Desk lamp").getByText("Project not created yet");
   await expect(mark).toHaveCount(0);
   expect(await held(page)).toEqual([lost({}), false]);
@@ -489,7 +489,7 @@ test("Hub asks nothing before it ends once the project is cancelled (B91)", asyn
   await open(page, d);
   await openPicture(page);
   await button(ideas(page), "Desk lamp").click();
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   await issue(page).getByLabel("Milestone").fill("It glows");
   await expect.poll(() => held(page)).toEqual([lost({ typed: true }), undefined]);
   await button(issue(page), "Cancel").click();
@@ -517,7 +517,7 @@ test("a message that isn't sent keeps all of it, and Hub asks before it ends (B9
   await message.fill("In brass");
   await expect(mark).toBeVisible();
   await button(ideas(page), "Desk clock").click();
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   await panel.getByLabel("Project title").fill("Loud clock");
   await button(ideas(page), "Desk lamp").click();
   await expect(kind).toHaveValue("Research");
@@ -674,7 +674,7 @@ test("a workflow and a source that are too long say by how much, and nothing is 
   await button(panel, "Send message").click();
   await expect(field("Message")).toHaveValue("");
 
-  await button(what(page), "Make it a project…").click();
+  await button(what(page), "Convert to project…").click();
   const steps = { Description: 4000, "What to do in step 1": 4000 };
   for (const [name, most] of Object.entries({ ...steps, "Done when, step 1": 1000 })) {
     await long(name, most, "save");
@@ -742,12 +742,12 @@ test("an idea in no project becomes work in one step, and Undo leaves it in the 
     "Scout",
   );
   await button(step, "More to do with this").click();
-  await expect(button(step, "Make it a requirement…")).toHaveCount(0);
-  await button(step, "Make it an epic…").click();
-  await button(step, "Make it an epic under Next").click();
+  await expect(button(step, "Convert to requirement…")).toHaveCount(0);
+  await button(step, "Convert to epic…").click();
+  await button(step, "Convert to epic under Next").click();
   await expect(panel.getByRole("alert")).toContainText("changed since you read it");
   await expect(panel.getByText("It ticks")).toBeVisible();
-  await button(step, "Make it an epic under Next").click();
+  await button(step, "Convert to epic under Next").click();
   await expect(bar(page)).toContainText("You made SY-4 an epic under Next.");
   await expect(head(page).locator(".key")).toHaveText("SY-4");
 });
@@ -965,14 +965,14 @@ test("the owner makes an idea of planned work nobody has started (B65)", async (
   await issueRow(page, "Wire the jack").click();
   await expect(panel.getByRole("heading", { name: "Wire the jack" })).toBeVisible();
   await details(panel);
-  await expect(button(panel, "Make it an idea")).toHaveCount(0);
+  await expect(button(panel, "Convert to idea")).toHaveCount(0);
   await issueRow(page, "Order the case").click();
   await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();
   await details(panel);
   await shot(page, "make");
-  await button(panel, "Make it an idea").click();
+  await button(panel, "Convert to idea").click();
   await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();
-  await expect(button(panel, "Make it an idea")).toHaveCount(0);
+  await expect(button(panel, "Convert to idea")).toHaveCount(0);
   expect(d.sent).toMatchObject([{ type: "triage", outcome: "park" }]);
   await issuesView(page, "Backlog");
   await expect(issueRow(page, "Order the case")).toHaveCount(0);

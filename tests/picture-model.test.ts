@@ -299,15 +299,15 @@ test("the owner's ideas show, and those of agents are told in one line (W23, B12
     ["Paint it red", "kept"],
   ]);
   expect(theirsWords(page.theirs)).toBe(
-    "Show 3 from agents: 1 your coordinator hasn't sorted yet, 1 nobody has sorted yet and 1 your coordinator kept for later",
+    "Show 3 from agents: 1 your coordinator hasn't decided on yet, 1 nobody has decided on yet and 1 your coordinator kept for later",
   );
   // With no coordinator, nobody sorts it, and it is counted in the same line.
   const alone = look(d);
   expect(theirsWords(alone.theirs.filter(({ theirs }) => theirs !== "kept"))).toBe(
-    "Show 1 from agents that nobody has sorted yet",
+    "Show 1 from agents that nobody has decided on yet",
   );
   expect(theirsWords(page.theirs.filter(({ theirs }) => theirs === "sorting"))).toBe(
-    "Show 1 from agents that your coordinator hasn't sorted yet",
+    "Show 1 from agents that your coordinator hasn't decided on yet",
   );
   expect(theirsWords([])).toBeUndefined();
   // Ideas with no project are left out with a choice of projects.

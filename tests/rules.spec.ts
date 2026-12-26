@@ -556,7 +556,7 @@ test("everything works by keyboard and at 390 pixels (B156)", async ({ page }) =
   await expect(title(page)).toBeFocused();
   await shot(page, "390-shared");
   await page.keyboard.press("Tab");
-  // Back to the list comes before the title, so Edit is next.
+  // Back to list comes before the title, so Edit is next.
   await expect(pane(page).getByRole("button", { name: "Edit" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(pane(page).getByLabel("Never")).toBeFocused();

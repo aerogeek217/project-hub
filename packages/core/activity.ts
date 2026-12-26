@@ -51,12 +51,12 @@ function sorted(entry: ItemEntry, it: string, name: (id: string) => string): str
         merge: `merging ${it}${to}`,
         park: `keeping ${it} for later`,
         drop: `not doing ${it}`,
-        back: `sorting ${it} again`,
+        back: `deciding on ${it} again`,
       }[outcome];
     if (left) return `left ${it} to you${what ? ` and suggests ${what.replace(it, "it")}` : ""}`;
     return what ? `suggests ${what}` : `can't tell what to do with ${it}`;
   }
-  if (!outcome) return `sorted ${it}`;
+  if (!outcome) return `decided on ${it}`;
   return {
     accept: `added ${it} to the plan${as}${to}`,
     merge: `merged ${it}${to}`,
@@ -114,7 +114,7 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
     case "review":
       return `finished ${it}, and it's ready for review`;
     case "handoff":
-      return `gave ${it} to ${item.worker ? workerName(item.worker) : "somebody else"}`;
+      return `assigned ${it} to ${item.worker ? workerName(item.worker) : "somebody else"}`;
     // The one who works on it, or the owner who takes it from them: it is free either way.
     case "release":
       return item.wait
@@ -122,7 +122,7 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
         : `made ${it} free again`;
     case "endWait":
       return item.wait?.kind === "wake" && item.wait.over
-        ? `said that ${it} can go on`
+        ? `said that ${it} can continue`
         : `ended the time an agent had to wait on ${it}`;
     case "return":
       return `sent ${it} back`;
@@ -137,7 +137,7 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
     case "unhold":
       return `took ${it} off hold`;
     case "unreserve":
-      return `let others change the files of ${it}`;
+      return `released the files of ${it}`;
     case "attach":
       return `attached a file to ${it}`;
     case "ask":
@@ -255,8 +255,8 @@ export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Proje
       return `${who} changed the order of the backlog`;
     case "scope":
       return work.required
-        ? `${who} asked agents to say which files an issue changes before they start`
-        : `${who} let agents start without saying which files an issue changes`;
+        ? `${who} asked agents to name an issue's affected files before they start`
+        : `${who} let agents start without naming an issue's affected files`;
     case "session":
       return `${who} ${sessionDid(work)}`;
     case "requirement":

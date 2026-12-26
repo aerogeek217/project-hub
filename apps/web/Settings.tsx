@@ -424,7 +424,7 @@ export function Settings({
                 {groups[tab]}{" "}
                 {tab === "stages" && (
                   <Help label="About this list">
-                    {`An agent can start on an issue once everything it waits for is in ${names.Review} or ${names.Done}. That moves the issue to ${names.Doing}, and your approval moves it to ${names.Done}.`}
+                    {`An agent can start on an issue once everything that blocks it is in ${names.Done}. That moves the issue to ${names.Doing}. Finished work goes to ${names.Review}, and to ${names.Done} once it's approved. Depending on your review level, an agent can approve it too.`}
                   </Help>
                 )}
               </h3>

@@ -262,7 +262,7 @@ export function useEpics({
     },
     dialog: (
       <>
-        {sure && <SureDialog {...sure} yes="Open it again" no="Leave it done" key={sure.text} />}
+        {sure && <SureDialog {...sure} yes="Reopen" no="Keep closed" key={sure.text} />}
         {closing && p && (
           <CloseEpic
             key={closing.id}
@@ -422,7 +422,7 @@ function CloseEpic({
                     </select>
                   ),
                 )}
-              {way("none", "Leave without an epic")}
+              {way("none", "Remove from epic")}
               {way("drop", "Won't do")}
             </fieldset>
           </>

@@ -293,7 +293,7 @@ test("talk about a step or about merged work leads to the issue that has it (B15
   await open(page, "Rear cover");
   await showAll(page).click();
   await expect(thread(page, "It bends in the middle.")).toBeVisible();
-  await (await fold(page, "Agents' own issues")).getByRole("button", { name: "Hinge" }).click();
+  await (await fold(page, "Agent subtasks")).getByRole("button", { name: "Hinge" }).click();
   await expect(issue(page).getByRole("heading", { name: "Hinge" })).toBeVisible();
   await allSaid(issue(page));
   await expect(talk(page)).toContainText("Messages about this are on RA-1 Rear cover");

@@ -122,7 +122,9 @@ test("pages summarize the catalog, leave out opted-out projects and harness sess
     expect(ps).toContain("Key PS · Status Planned");
     expect(ps).toContain("###### Not a top heading");
     expect(ps).toContain("- Use ESP32: Cheaper and has Wi-Fi.");
-    expect(ps).toMatch(/## Doing\n\n- \*\*PS-1\*\* Filter sweep · held by agent Builder/);
+    expect(ps).toMatch(
+      /## In progress \(Doing\)\n\n- \*\*PS-1\*\* Filter sweep · held by agent Builder/,
+    );
     expect(ps).toContain("→ Owner: Pick a cap colour");
     expect(ps).toMatch(/## Next up\n\n- \*\*PS-3\*\* Case drawing\n/);
     // Its own lane says nothing. Only an epic under Later keeps work out of here (B153).

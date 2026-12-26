@@ -386,7 +386,7 @@ test("on a phone a topic opens in the place of the list (W21)", async ({ page })
   await view(page).getByRole("button", { name: "New topic" }).click();
   await expect(topics(page)).toHaveCount(0);
   expect(await tooWide(page)).toBeLessThanOrEqual(0);
-  await view(page).getByRole("button", { name: "Back to the list" }).click();
+  await view(page).getByRole("button", { name: "Back to list" }).click();
   await expect(topics(page)).toHaveCount(2);
   hub.close();
 });

@@ -1122,7 +1122,7 @@ test("the owner takes over an agent's issue or task over its files, and a hold n
     // The owner reads who works on it, but only while that claim runs.
     const names = (id: string) => refusalText(db.get(p.id) as Project, id, "claimed");
     expect(names(gate)).toBe(
-      "Nothing was saved, because g1 is working on PS-3 right now. Wait until g1 is done, or open PS-3 and take it from g1 first.",
+      "Nothing was saved, because g1 is working on PS-3 right now. Wait until g1 is done, or open PS-3 and take over first.",
     );
     expect(names(wire)).toBeUndefined();
 
@@ -1160,7 +1160,7 @@ test("the owner takes over an agent's issue or task over its files, and a hold n
     owner({ type: "edit", id: late, fields: { kind: "Issue", title: "Late", resources: ["src"] } });
     expect(takeOver(late)).toMatchObject({ ok: false, reason: "reserved" });
     expect(refusalText(db.get(p.id) as Project, late, "reserved")).toBe(
-      "Nothing was saved, because PS-1 is being worked on and changes “src”, which PS-9 changes too. Finish PS-1 first, move it back to To do, or open it and let others change its files.",
+      "Nothing was saved, because PS-1 is in progress and changes “src”, which PS-9 changes too. Finish PS-1 first, move it back to To do, or open it and release its files.",
     );
   } finally {
     db.close();

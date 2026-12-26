@@ -139,15 +139,15 @@ test("the issue has it as well, and says who has started and what still works (B
   hub.changed();
   hub.orbit.claim(next, 0);
   hub.changed();
-  const says = "Builder has already started on OS-6, which was waiting for this.";
+  const says = "Builder has already started on OS-6, which was blocked by this.";
   await expect(last(page)).toContainText(says, soon);
   await expect(answers(page)).toContainText(`You approved OS-5. ${says}`);
   await expect(undo(page)).toHaveCount(0);
-  await last(page).getByRole("button", { name: "Take OS-6 back" }).click();
-  await expect(answers(page)).toContainText("You took OS-6 back from Builder.");
+  await last(page).getByRole("button", { name: "Take over OS-6" }).click();
+  await expect(answers(page)).toContainText("You took over OS-6 from Builder.");
   expect(hub.orbit.item(next).lease ?? null).toBeNull();
-  await last(page).getByRole("button", { name: "Open the issue again" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Open it again" }).click();
+  await last(page).getByRole("button", { name: "Reopen" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Reopen" }).click();
   await expect.poll(() => item().stage).toBe("To do");
 });
 
@@ -167,8 +167,8 @@ test("an agent that was a moment faster is named, and nothing is half done (B166
   );
   await expect(undo(page)).toHaveCount(0);
   expect(hub.pad.item(id).stage).toBe("Doing");
-  await answers(page).getByRole("button", { name: "Take the work back" }).click();
-  await expect(answers(page)).toContainText("You took MP-1 back from Builder.");
+  await answers(page).getByRole("button", { name: "Take over" }).click();
+  await expect(answers(page)).toContainText("You took over MP-1 from Builder.");
 });
 
 test("a requirement, a note and several at once go back the same way (B166)", async ({ page }) => {
@@ -310,7 +310,7 @@ for (const size of sizes)
     await expect(answers(page)).toContainText("Builder has already started on OS-6", soon);
     await expect(undo(page)).toHaveCount(0);
     expect((await places(page)).undo).toEqual(before.undo);
-    for (const one of ["Take OS-6 back", "Open the issue again"]) {
+    for (const one of ["Take over OS-6", "Reopen"]) {
       const at = await box(answers(page).getByRole("button", { name: one }));
       const clear = at.x + at.width <= before.undo.x || at.y + at.height <= before.undo.y;
       expect(clear, one).toBe(true);
@@ -483,7 +483,7 @@ test("the focus is never lost when an agent acts while Undo has it (B166)", asyn
   await page.keyboard.press("Enter");
   expect(types(hub.orbit)).toEqual(["close"]);
   await page.keyboard.press("Tab");
-  await expect(answers(page).getByRole("button", { name: "Take OS-6 back" })).toBeFocused();
+  await expect(answers(page).getByRole("button", { name: "Take over OS-6" })).toBeFocused();
 });
 
 test("after agents went on, the bar says how things stand now (B166)", async ({ page }) => {

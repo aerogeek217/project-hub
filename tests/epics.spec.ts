@@ -231,9 +231,9 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await expect(cards(page, done)).toHaveText(["Follow a clock", "Etch the board"]);
   await expect(button(view(page), "More for Follow a clock")).toBeVisible();
   await button(view(page), "More for Follow a clock").click();
-  await button(card(page, "Follow a clock"), "Open again under Later").click();
+  await button(card(page, "Follow a clock"), "Reopen under Later").click();
   await expect(cards(page, "Later")).toHaveText(["Follow a clock", "Print the case"]);
-  await expect(bar(page)).toContainText("You opened SY-2 again, under Later.");
+  await expect(bar(page)).toContainText("You reopened SY-2, under Later.");
   expect(d.item(clock)).toMatchObject({ stage: "To do", lane: "Later" });
   await button(bar(page), "Undo").last().click();
   await expect(cards(page, done)).toHaveText(["Follow a clock", "Etch the board"]);
@@ -328,7 +328,7 @@ test("everywhere else an epic says when it comes, and it has no place on the boa
   await choose(page, "Synth");
   // On its page its lane stands where an issue has its status.
   await button(card(page, "Play a tune"), "Play a tune").click();
-  const when = view(page).getByRole("combobox", { name: "When", exact: true });
+  const when = view(page).getByRole("combobox", { name: "Roadmap", exact: true });
   await expect(when).toHaveValue("Now");
   await expect(when.locator("option")).toHaveText(["Now", "Next", "Later", "Done"]);
   await expect(view(page).getByRole("combobox", { name: "Status", exact: true })).toHaveCount(0);
@@ -345,8 +345,8 @@ test("everywhere else an epic says when it comes, and it has no place on the boa
   await issuesView(page, "List");
   const type = view(page).getByRole("combobox", { name: "Type" });
   await type.selectOption("Epics");
-  const status = view(page).getByRole("combobox", { name: "When" });
-  await expect(status.locator("option")).toContainText(["Not done", "All of them", "Now", "Next"]);
+  const status = view(page).getByRole("combobox", { name: "Roadmap" });
+  await expect(status.locator("option")).toContainText(["Not done", "All", "Now", "Next"]);
   await expect(issueRow(page, "Play a tune").locator(".issue-state")).toHaveText("Next");
   await status.selectOption("Later");
   await expect(view(page).locator("[data-row]")).toHaveCount(1);

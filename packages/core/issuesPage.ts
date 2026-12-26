@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import { type Definition, display } from "../contracts/preferences";
 import type { Item, Participant } from "../contracts/work";
-import { hasNow, putBack, stepLeft, workedLast } from "./assignments";
+import { hasNow, idleWords, putBack, stepLeft, workedLast } from "./assignments";
 import { type Choice, chosenOnly, type LeftOut } from "./choice";
 import { awaitingDecision, onHold, returnedWords, waiting } from "./focus";
 import { isBug, owner, personId } from "./issuePanel";
@@ -152,7 +152,7 @@ export const issueRows = perProject((p): ReadonlyMap<string, IssueRow> => {
 const isOwner = (who: Participant | undefined) => !!who && personId(who) === personId(owner);
 /** What somebody is called in a row. */
 export const whoWords = (who: Participant | undefined) =>
-  !who ? "Nobody" : isOwner(who) ? "You" : who.name;
+  !who ? "Unassigned" : isOwner(who) ? "You" : who.name;
 /** Everybody who has something, for choosing one. The owner comes on their own. */
 export function whoIn(projects: readonly Project[]) {
   const all = new Map<string, Participant>();
@@ -305,23 +305,20 @@ function whyAway(row: IssueRow, input: IssuesInput, board: boolean) {
   if (row.gone) return leaves("went away with an answer that you undid");
   if (item.suggestion === "dismissed" && (board || !ofStatus(row, filters.status, input)))
     return leaves(item.into ? "was merged into something else" : "won't be done");
-  if (row.under && !steps) return `${name} is one of the agents' own issues, and those are hidden.`;
+  if (row.under && !steps) return `${name} is an agent subtask, and those are hidden.`;
   const kinds: Record<IssueRow["sign"], string> = {
     ...{ task: "a task", bug: "a bug", idea: "an idea", epic: "an epic" },
     ...{ milestone: "a milestone", subtask: "a subtask" },
   };
   if (!ofType(row, filters.type)) return leaves(`is ${kinds[row.sign]}`);
-  if (row.away)
-    return leaves(item.suggestion === "open" ? "isn't sorted yet" : "is kept for later");
+  if (row.away) return leaves(item.suggestion === "open" ? "is new" : "is kept for later");
   if (!board && !ofStatus(row, filters.status, input)) {
     const at = placeName(row, input);
     const stands = row.sign === "epic" ? `is under ${at}` : `has the status ${at}`;
     return leaves(item.stage === "Done" ? "is done" : stands);
   }
   if (!ofWho(row, filters.who))
-    return leaves(
-      row.who ? `is with ${isOwner(row.who) ? "you" : row.who.name}` : "is with nobody",
-    );
+    return leaves(row.who ? `is with ${isOwner(row.who) ? "you" : row.who.name}` : "is unassigned");
   if (!ofEpic(row, filters.epic))
     return leaves(row.epic ? `is in ${quoted(row.epic.title, 60)}` : "isn't in an epic");
   return undefined;
@@ -518,7 +515,7 @@ export function issueList(input: IssuesInput, sort: Sort): IssueList {
 
 /** What a type is called in the filter: "Tasks", and one of the owner's own by the name they gave. */
 export const typeOption = (kind: Definition) => (ownName(kind) ? kind.name : `${kind.name}s`);
-/** "12 issues", "1 bug", "5 issues, 2 of them agents' own". */
+/** "12 issues", "1 bug", "5 issues, 2 of them agent subtasks". */
 export function countWords(
   count: number,
   steps: number,
@@ -531,8 +528,8 @@ export function countWords(
   const all = `${count} ${called}${count === 1 ? "" : "s"}`;
   if (!steps) return all;
   if (steps === count)
-    return `${all}, ${count === 1 ? "an agent's own" : "all of them agents' own"}`;
-  return `${all}, ${steps} of them agents' own`;
+    return `${all}, ${count === 1 ? "an agent subtask" : "all of them agent subtasks"}`;
+  return `${all}, ${steps} of them ${steps === 1 ? "an agent subtask" : "agent subtasks"}`;
 }
 
 /**
@@ -556,14 +553,13 @@ export function noteOf(
   const blocked = waitsForText(blockersOf(row).map((id) => facts(project).keys.get(id) ?? id));
   if (blocked) return { text: blocked };
   if (facts(project).returned.has(item.id)) return { text: returnedWords };
-  return !row.onStep && putBack(project, item) ? { text: nobodyWords } : undefined;
+  return !row.onStep && putBack(project, item) ? { text: idleWords(item) } : undefined;
 }
-export const nobodyWords = "Nobody is working on it";
-/** "Waiting for PS-3 and PS-4", and of more than that the first. */
+/** "Blocked by PS-3 and PS-4", and of more than that the first. */
 export function waitsForText(names: readonly string[]) {
   const [first, ...more] = names;
   if (!first) return undefined;
-  return `Waiting for ${listed(more.length > 1 ? [first, `${more.length} more`] : [...names])}`;
+  return `Blocked by ${listed(more.length > 1 ? [first, `${more.length} more`] : [...names])}`;
 }
 export const overdue = isOverdue;
 

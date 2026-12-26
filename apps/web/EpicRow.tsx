@@ -184,11 +184,11 @@ export function EpicLine({
       : []),
     {
       id: "epic",
-      name: "Move to another epic…",
+      name: "Change epic…",
       run: () => ask("epic", row),
       not: not(epic) ?? (others ? undefined : "There's no other open epic."),
     },
-    { id: "none", name: "Take out of this epic", run: () => make(none, "more"), not: not(none) },
+    { id: "none", name: "Remove from epic", run: () => make(none, "more"), not: not(none) },
     item.hold && !item.heldFor
       ? { id: "unhold", name: "Take off hold", run: () => make({ to: "unhold" }, "more") }
       : {
@@ -234,10 +234,10 @@ export function EpicLine({
         }}
       >
         {tick && (
-          <label className="epic-tick" title="Tick this (X)">
+          <label className="epic-tick" title="Select (X)">
             <input
               type="checkbox"
-              aria-label={`Tick ${key} ${item.title}`}
+              aria-label={`Select ${key} ${item.title}`}
               checked={tick.on}
               onChange={(e) => tick.press((e.nativeEvent as MouseEvent).shiftKey === true)}
             />
@@ -282,7 +282,7 @@ export function EpicLine({
             </span>
           ) : (
             <Pick
-              name={`Who has ${key}`}
+              name={`Assignee of ${key}`}
               says={<Who who={has} />}
               value={holder ? personId(holder) : ""}
               choose={(id) => {

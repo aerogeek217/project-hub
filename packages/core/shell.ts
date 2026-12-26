@@ -124,7 +124,7 @@ export const statusWords: Record<RequirementStatus, string> = {
 const statusSaid: Record<RequirementStatus, string> = {
   proposed: "Suggested by an agent",
   accepted: "Not started yet",
-  inWork: "Being worked on",
+  inWork: "In progress",
   delivered: "Built",
   verified: "Met",
   deferred: "Kept for later",

@@ -340,6 +340,8 @@ export function givenSince(p: Project, item: Item) {
  * What the owner has given to somebody since is theirs (B182).
  */
 export const putBack = (p: Project, item: Item) => !!released(p, item) && !givenSince(p, item);
+/** What is said of begun work that nobody has. Somebody it is still given to has let go of it. */
+export const idleWords = ({ assignee }: Item) => (assignee ? "Not being worked on" : "Unassigned");
 /**
  * Whose some work is now. Whoever put it back has it no more, but whom it is given to still has it
  * to do.

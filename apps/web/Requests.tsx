@@ -422,7 +422,7 @@ export function CheckBody({
     [
       ["Evidence", text.evidence],
       ["What was tested", text.checks],
-      ["What's left", text.remaining],
+      ["Remaining work", text.remaining],
       ["Version", text.candidate],
     ] as const
   ).filter(([, said]) => said);
@@ -442,7 +442,7 @@ export function CheckBody({
         </Section>
       )}
       {text.expected && (
-        <Section title="What you should see">
+        <Section title="Expected result">
           <PlainText text={text.expected} />
         </Section>
       )}
@@ -1446,7 +1446,7 @@ export function ItemRequests({
       </ul>
       {settled.length > settledShown && (
         <button type="button" className="text-link" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${settled.length} that are done`}
+          {all ? "Show fewer" : `Show all ${settled.length}`}
         </button>
       )}
     </section>

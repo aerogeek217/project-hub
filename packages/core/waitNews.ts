@@ -156,7 +156,7 @@ function waitsIn({ p, now, review, there }: Then, me: Asker, kinds: ReadonlySet<
       add(`check@${check.request ?? dispatched}/${id}`, { kind: "checks", id, what, cause });
     }
     if (triage?.decides === "coordinator") {
-      const what = `${item?.origin === "idea" ? "an idea" : "a report"} for you to sort`;
+      const what = `${item?.origin === "idea" ? "an idea" : "a report"} for you to decide on`;
       const by = trailOf(p, id);
       const cause = p.history.find(
         (h) => h.at === by?.at && !!h.work && "item" in h.work && h.work.item.id === id,

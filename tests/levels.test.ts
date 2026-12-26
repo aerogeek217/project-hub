@@ -1295,7 +1295,7 @@ test("work gets to Review in Hands-on only with a review, and the words say how 
         b.move(id, { stage: "Done" });
         return id;
       },
-      "Move it back to Doing and claim it, then send it with review.",
+      "Move it back to In progress and claim it, then send it with review.",
       [(b, id) => b.move(id, { stage: "Doing" }, asBuilder), claim, send],
     ],
   ];
@@ -1304,7 +1304,7 @@ test("work gets to Review in Hands-on only with a review, and the words say how 
     [
       "no plan",
       (b) => b.act(issue("Trim it")),
-      "The owner approves plans here first. Send yours for PS-1 with decide and plan: true, and claim it once they say go ahead. If they've already told you to start, ask them to move it to Doing. If your decide has no plan, restart your Hub connector.",
+      "The owner approves plans here first. Send yours for PS-1 with decide and plan: true, and claim it once they say go ahead. If they've already told you to start, ask them to move it to In progress. If your decide has no plan, restart your Hub connector.",
       [ready, claim, send],
     ],
     [
@@ -1314,7 +1314,7 @@ test("work gets to Review in Hands-on only with a review, and the words say how 
         b.act({ ...hold, id });
         return id;
       },
-      "The owner approves plans here first. Send yours for PS-1 with decide and plan: true, and claim it once they say go ahead. If they've already told you to start, ask them to move it to Doing. If your decide has no plan, restart your Hub connector. It is on hold too, so that has to be lifted first.",
+      "The owner approves plans here first. Send yours for PS-1 with decide and plan: true, and claim it once they say go ahead. If they've already told you to start, ask them to move it to In progress. If your decide has no plan, restart your Hub connector. It is on hold too, so that has to be lifted first.",
       [free, ready, claim, send],
     ],
     [
@@ -1728,7 +1728,7 @@ test("closing in Delegated needs a note", () => {
 
 const planned = {
   needed: (key: string) =>
-    `The owner approves plans here first. Send yours for ${key} with decide and plan: true, and claim it once they say go ahead. If they've already told you to start, ask them to move it to Doing. If your decide has no plan, restart your Hub connector.`,
+    `The owner approves plans here first. Send yours for ${key} with decide and plan: true, and claim it once they say go ahead. If they've already told you to start, ask them to move it to In progress. If your decide has no plan, restart your Hub connector.`,
   lapsed: (key: string) =>
     `The owner said go ahead for ${key}, but it has been changed, moved or finished since. Send a new plan with decide and plan: true, and claim it once they say go ahead.`,
   uncovered: (key: string, on: string) =>

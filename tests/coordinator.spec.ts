@@ -420,7 +420,7 @@ test("an epic in Review is one row, one that waits is none of yours yet, and a m
 
   await view(page).getByText("Worth a look (1)").click();
   const waits = rows(page).filter({ hasText: "Gift wrap" });
-  await expect(waits).toContainText("Waiting for SY-14");
+  await expect(waits).toContainText("Blocked by SY-14");
   await waits.click();
   const later = "Everything in this epic is done. It can't be finished before SY-14 is.";
   await expect(is(page)).toHaveText(later);

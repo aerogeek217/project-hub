@@ -142,7 +142,7 @@ export const opensOn = (
 export const olderWords = (n: number) =>
   `${n} more ${n === 1 ? "was" : "were"} done over ${doneDays} days ago`;
 export const freshWords = (n: number) =>
-  n ? `${n} new ${n === 1 ? "bug isn't" : "bugs aren't"} sorted yet` : "Every new bug is sorted";
+  n ? `${n} new ${n === 1 ? "bug" : "bugs"}` : "No new bugs";
 
 /**
  * The row of the Inbox with the plan, the question or the check that some work waits with. Undefined
@@ -186,7 +186,7 @@ export function reopenAsks(p: Project, id: string) {
         : answered
           ? `You approved this, ${gone}`
           : agent && `${agent} finished this`;
-  return lost && `${lost}. Open it again?`;
+  return lost && `${lost}. Reopen it?`;
 }
 
 type Stages = Pick<Preferences, "stages"> & Partial<Pick<Preferences, "review">>;
@@ -206,7 +206,7 @@ export function leftWords(p: Project, id: string) {
   const item = facts(p).items.get(id);
   if (!item || takenIn(item)) return undefined;
   const name = nameOf(p, id);
-  if (item.suggestion === "open") return `${name} isn't sorted yet, so it can't be moved.`;
+  if (item.suggestion === "open") return `Nobody has decided on ${name} yet, so it can't be moved.`;
   if (item.suggestion === "parked") return `${name} was kept for later a moment ago.`;
   if (item.into?.type === "item")
     return `${name} was merged into ${nameOf(p, item.into.id)} a moment ago.`;

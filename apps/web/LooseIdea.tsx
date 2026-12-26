@@ -355,7 +355,7 @@ export function LooseIdea(props: Props) {
                   })
                 }
               >
-                Make it a project…
+                Convert to project…
               </button>
             </p>
           </>
@@ -529,7 +529,7 @@ function WorkOnFree({ id, entries, projects, now, busy, notes, put, keep, drop }
           give={(to) =>
             to.to === "idea" ? keep() : to.to === "drop" ? drop() : put(project.id, to)
           }
-          more={[{ label: "Put it there as an idea", run: () => put(project.id) }]}
+          more={[{ label: "Add as idea", run: () => put(project.id) }]}
         />
       ) : (
         <div className="actions work-answers">

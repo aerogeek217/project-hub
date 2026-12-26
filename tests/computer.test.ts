@@ -175,7 +175,7 @@ async function failsAt(sql: string, why: string) {
   ]).toEqual(before);
   raw((db) => db.exec("DROP TRIGGER stop"));
   expect(has((await opened())[0])).toHaveLength(11);
-  expect(version()).toBe(45);
+  expect(version()).toBe(46);
 }
 test("an upgrade that stops in the middle leaves the catalog as it was", () =>
   failsAt(

@@ -365,7 +365,7 @@ test("the page says what is in the range, and why nothing is (B68)", () => {
   expect(page(d, 9).says).toBe(`Nothing you've reviewed since day 9 counts as met now. ${last}`);
   expect(page(d, 10).says).toBe(`You haven't reviewed any requirements since day 10. ${last}`);
   d.check([apart], on(12, 12));
-  const technical = "technical. Tick the box above for a draft of";
+  const technical = "technical. Select the checkbox above for a draft of";
   expect(page(d, 10).says).toBe(
     `The only requirement you've reviewed and found met since day 10 is ${technical} it.`,
   );

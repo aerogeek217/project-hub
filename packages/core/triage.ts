@@ -160,7 +160,7 @@ export const triageWords = {
   gone: "This was planned when it was dropped, so there's nothing left to decide.",
   parkGone: "This won't be done, so it can't become an idea. Restore it first.",
   parkHolds: "Only an issue can become an idea, not an epic or a milestone.",
-  parkStep: "This is one of the agents' own issues, so it can't become an idea.",
+  parkStep: "This is an agent subtask, so it can't become an idea.",
   parkStarted: "Somebody has started this, so it can't become an idea.",
   parkUnder: "Somebody has started on an issue under this, so it can't become an idea.",
   started: "Somebody has started this, so it can't go back to the new bugs and ideas.",
@@ -257,8 +257,7 @@ function targetWrong(
   const kinds = merges ? ["Issue", "Subtask"] : ["Epic", "Issue", "Subtask"];
   if (!kinds.includes(on.kind))
     return `${key} is ${on.kind === "Epic" ? "an epic" : "a milestone"}, so nothing can go ${merges ? "into" : "under"} it here. Name an issue or a subtask${merges ? "" : ", or an epic"}.`;
-  if (agentTasks(p).has(id))
-    return `${key} is one of the agents' own issues. Name the issue above it.`;
+  if (agentTasks(p).has(id)) return `${key} is an agent subtask. Name the issue above it.`;
   if (waitsInTriage(on))
     return merges ? undefined : `${key} isn't planned itself yet. Name an issue that is.`;
   if (!takenIn(on)) return `${key} isn't planned. Name another issue, or accept this.`;

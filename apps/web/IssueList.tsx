@@ -45,7 +45,7 @@ const heads: { by: SortBy; name: string }[] = [
   { by: "title", name: "Title" },
   { by: "status", name: "Status" },
   { by: "priority", name: "Priority" },
-  { by: "who", name: "Who" },
+  { by: "who", name: "Assignee" },
   { by: "changed", name: "Changed" },
 ];
 /** A date at noon, so no time zone moves it to another day. */

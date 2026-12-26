@@ -69,7 +69,7 @@ trial(
     expect(said(person)).toContain("assigned to someone else");
     expect(said(agent)).toContain("assigned to someone else");
     expect(said(onHold)).toContain("on hold");
-    expect(said(blocked)).toContain(`waits for ${w.key(ready)}`);
+    expect(said(blocked)).toContain(`is blocked by ${w.key(ready)}`);
     expect(said(elsewhere, w.other)).toContain("isn't in your settings");
     expect(w.db.get(w.id)?.revision).toBe(revision);
     expect(w.reports.runs()).toEqual([]);

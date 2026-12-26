@@ -48,7 +48,7 @@ export type Control = "start" | "pause" | "resume" | "extend" | "finish";
 
 const groupWords = ({ Done }: Names): Record<BoardGroup, string> => ({
   lapsed: "Stopped reporting",
-  working: "Being worked on",
+  working: "In progress",
   waiting: "Not started",
   free: "Not being worked on",
   review: "In review",
@@ -57,7 +57,7 @@ const groupWords = ({ Done }: Names): Record<BoardGroup, string> => ({
 /** What a row says that stands in another group than it belongs to by now (B141). */
 const byNow = ({ Done }: Names): Record<BoardGroup, string> => ({
   lapsed: "Has stopped reporting by now",
-  working: "Being worked on now",
+  working: "In progress now",
   waiting: "Assigned to someone else now",
   free: "Not being worked on now",
   review: "In review now",

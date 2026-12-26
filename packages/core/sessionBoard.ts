@@ -233,7 +233,7 @@ export function startWords(
     return `${item.worker?.name ?? "Somebody"} is working on this`;
   if (item.hold) return `${holdWords}: ${item.hold}`;
   const unmet = blockedBy(item, items);
-  if (unmet.length) return `Waiting for ${names(unmet)}`;
+  if (unmet.length) return `Blocked by ${names(unmet)}`;
   const taken = reservedBy(item, items, sharing(p, now.getTime()));
   if (taken.length) {
     const others = [...new Set(taken.map((t) => t.id))];

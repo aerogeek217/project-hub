@@ -282,7 +282,7 @@ test("a question that names nobody comes to the owner once they have the issue (
   await expect(thread(page, "Which hinge?")).toContainText("Nobody has answered yet");
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0));
   await issue(page)
-    .getByRole("combobox", { name: "Who", exact: true })
+    .getByRole("combobox", { name: "Assignee", exact: true })
     .selectOption({ label: "You" });
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
   await expect(says(issue(page))).toContainText("Nav asked you something here");

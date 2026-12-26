@@ -83,9 +83,9 @@ export function reported(
       ? [rest, text.more.trim(), !free && asks(text) && `Opening question: ${asks(text)}`]
       : (
           [
-            ["What goes wrong", rest],
-            ["What should happen", text.should.trim()],
-            ["How to see it happen", text.steps.trim()],
+            ["What happened", rest],
+            ["Expected behavior", text.should.trim()],
+            ["Steps to reproduce", text.steps.trim()],
           ] as const
         ).map(([heading, said]) => said && `${heading}\n${said}`);
   return { title, description: parts.filter(Boolean).join("\n\n") };
@@ -262,7 +262,7 @@ function stays(p: Project, id: string): string | undefined {
   for (const [others, one, more] of [
     [mergedInto(id, items), "was merged into it", "were merged into it"],
     [below, "is under it", "are under it"],
-    [stranded(item, items), "waits for it", "wait for it"],
+    [stranded(item, items), "is blocked by it", "are blocked by it"],
   ] as const) {
     if (!others.length) continue;
     const names = others.slice(0, 3).map((other) => nameOf(p, other.id));

@@ -251,7 +251,7 @@ const aside: [string, string, string | RegExp][] = [
   ],
   [
     "A second filter",
-    "Builder had this idea, your coordinator sorts it first, and you have nothing to do.",
+    "Builder had this idea, your coordinator decides on it first, and you have nothing to do.",
     /^It'll be .* in the backlog\. /,
   ],
 ];
@@ -280,7 +280,7 @@ for (const size of [
       expect.soft(await fits(page), part).toEqual([]);
       await expect(pane(page).getByText("Reading…")).toHaveCount(0);
       await shot(page, `next-${part.replace(/\W+/g, "-").toLowerCase()}-${size.width}`);
-      if (size.width < 700) await press(page, "Back to the list");
+      if (size.width < 700) await press(page, "Back to list");
     }
     await shot(page, `next-list-${size.width}`);
     // What is only worth a look says so, and nothing in it stands out as if it had to be answered.
@@ -293,7 +293,7 @@ for (const size of [
       await expect.soft(bar(page).locator(".primary"), part).toHaveCount(0);
       expect.soft(await fits(page), part).toEqual([]);
       await shot(page, `next-${part.replace(/\W+/g, "-").toLowerCase()}-${size.width}`);
-      if (size.width < 700) await press(page, "Back to the list");
+      if (size.width < 700) await press(page, "Back to list");
     }
   });
 
@@ -385,7 +385,7 @@ for (const size of [
       },
     });
     await openRow(page, "Glue the case");
-    await expect(bar(page)).toContainText(/MS-\d+ Pack the first ten is waiting for this\./);
+    await expect(bar(page)).toContainText(/MS-\d+ Pack the first ten is blocked by this\./);
     await bar(page)
       .getByRole("button", { name: /Pack the first ten/ })
       .click();
@@ -394,13 +394,12 @@ for (const size of [
     await page.keyboard.press("Escape");
     await expect(issue(page)).toHaveCount(0);
     await expect(bar(page).getByRole("button", { name: /Pack the first ten/ })).toBeFocused();
-    if (size.width < 900)
-      await pane(page).getByRole("button", { name: "Back to the list" }).click();
+    if (size.width < 900) await pane(page).getByRole("button", { name: "Back to list" }).click();
 
     await openRow(page, "Save a sky");
     const several = bar(page).getByRole("button", { name: "3 other issues" });
-    await expect(bar(page)).toContainText("3 other issues are waiting for this.");
-    const list = page.getByRole("list", { name: "Waiting for this" });
+    await expect(bar(page)).toContainText("3 other issues are blocked by this.");
+    const list = page.getByRole("list", { name: "Blocked by this" });
     await expect(list).toBeHidden();
     await several.click();
     await expect(list.getByRole("button")).toHaveText([
@@ -426,7 +425,7 @@ for (const size of [
     // The other way round, the issue names them as well.
     await is(issue(page)).getByRole("button").click();
     await expect(issue(page)).toContainText("Save a sky");
-    const after = await fold(page, "Issues waiting for this");
+    const after = await fold(page, "Blocking");
     await expect(after.getByRole("button")).toHaveCount(3);
     await shot(page, `after-${size.width}`);
   });
@@ -489,8 +488,7 @@ for (const size of [
     await expect(asks).toHaveCount(0);
     await expect(approve).toHaveAttribute("aria-disabled", "false");
     await shot(page, `asks-answered-${size.width}`);
-    if (size.width < 900)
-      await pane(page).getByRole("button", { name: "Back to the list" }).click();
+    if (size.width < 900) await pane(page).getByRole("button", { name: "Back to list" }).click();
 
     // One in the text: they write an answer first, and it goes along with the yes.
     await openRow(page, "Show a legend");
@@ -552,7 +550,7 @@ test("what stops an agent comes first, and what is only worth a look is folded a
   await ideas.locator("summary").click();
   await openRow(page, "A second filter");
   await expect(is(pane(page))).toHaveText(
-    "Builder had this idea, your coordinator sorts it first, and you have nothing to do.",
+    "Builder had this idea, your coordinator decides on it first, and you have nothing to do.",
   );
   await expect(strip(pane(page))).toContainText("You can also decide yourself.");
   await expect(waits(page)).toHaveText(count ?? "");
@@ -658,7 +656,7 @@ test("many entries of one project are one row, which unfolds to answer one or se
   await expect(entries).toHaveCount(4);
   for (const name of ["Moon drifts", "Labels overlap"])
     await view(page)
-      .getByRole("checkbox", { name: `Tick ${name}` })
+      .getByRole("checkbox", { name: `Select ${name}` })
       .check();
   await shot(page, "ticked");
   await view(page).getByRole("button", { name: "Won't do (2)" }).click();
@@ -758,7 +756,7 @@ test("the keys move, reach the answer and the no, and never answer (W22)", async
   await row(page, "Moon drifts").or(row(page, "4 bugs")).first().click();
   await row(page, "Labels overlap").focus();
   await page.keyboard.press("x");
-  await expect(view(page).getByRole("checkbox", { name: "Tick Labels overlap" })).toBeChecked();
+  await expect(view(page).getByRole("checkbox", { name: "Select Labels overlap" })).toBeChecked();
   expect(Object.values([hub.synth, hub.pad, hub.orbit]).flatMap((d) => d.sent)).toEqual([]);
   await expect(waits(page)).toHaveText("15 waiting for you");
   // The page doesn't list them. The two that step through say theirs, and the guide has the rest.
@@ -805,7 +803,7 @@ test("on a narrow page the list and what is open take turns, and nothing is too 
   await open(page, { size: { width: 360, height: 740 } });
   await expect(pane(page)).toHaveCount(0);
   expect(await fits(page)).toEqual([]);
-  const back = () => press(page, "Back to the list");
+  const back = () => press(page, "Back to list");
   for (const [part, word, name] of each) {
     const one = row(page, part).filter({ hasText: word }).first();
     await one.click();
@@ -1060,8 +1058,8 @@ test("the open row stays in sight, and a hand-off keeps what was typed (W21, W22
   await expect(current).toBeInViewport({ ratio: 1 });
 
   await details(pane(page));
-  const claim = pane(page).locator("details.fold", { hasText: "Who's working on this" });
-  await claim.getByRole("button", { name: "Give to somebody else", exact: true }).click();
+  const claim = pane(page).locator("details.fold", { hasText: "Assignment" });
+  await claim.getByRole("button", { name: "Reassign…", exact: true }).click();
   await claim.getByLabel("What they need to know").fill("The red wire is loose.");
   await claim.getByLabel("Name").fill("Sam");
   await openRow(page, "Should 52 be");
@@ -1071,10 +1069,10 @@ test("the open row stays in sight, and a hand-off keeps what was typed (W21, W22
   await expect(claim.getByLabel("Name")).toHaveValue("Sam");
   // What is typed there is the same in the panel.
   await find(page, (await pane(page).locator(".key").innerText()).toLowerCase());
-  await fold(page, "Who's working on this");
+  await fold(page, "Assignment");
   await expect(issue(page).getByLabel("Name")).toHaveValue("Sam");
   await issue(page).getByRole("button", { name: "Cancel" }).click();
-  await issue(page).getByRole("button", { name: "Give to somebody else", exact: true }).click();
+  await issue(page).getByRole("button", { name: "Reassign…", exact: true }).click();
   await expect(issue(page).getByLabel("What they need to know")).toHaveValue("");
 });
 

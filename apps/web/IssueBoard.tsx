@@ -185,7 +185,7 @@ export function IssueBoard({
                   {freshWords(fresh)}.{" "}
                   {fresh > 0 && (
                     <button type="button" className="text-link" onClick={toFresh}>
-                      Show in the list
+                      Show in list
                     </button>
                   )}
                 </p>
@@ -275,7 +275,7 @@ export function IssueBoard({
                 <p className="dim">
                   {olderWords(older)}.{" "}
                   <button type="button" className="text-link" onClick={() => toOlder(id)}>
-                    Show everything that's done
+                    Show all done
                   </button>
                 </p>
               )}
