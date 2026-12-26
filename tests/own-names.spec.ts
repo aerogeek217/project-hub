@@ -43,7 +43,7 @@ const hubs = (page: Page) =>
     [...Object.keys(own), "In progress"],
   );
 /** Words that only look like one: the next row of the Inbox, a check, and what a project is at. */
-const others = /^(Next( \(J\))?|Review .+|Now: )$/;
+const others = /^(Next( \(J\))?|Review:? .+|Now: )$/;
 /** Opens everything that is folded, so that what it says is there. */
 const unfold = (page: Page) =>
   page.evaluate(() => {
