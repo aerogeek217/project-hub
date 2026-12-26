@@ -60,10 +60,11 @@ const keptMost = 4;
 const entriesAtOnce = 10_000;
 /** Who hears of each write that was saved in a catalog (B141). */
 const listeners = new WeakMap<DatabaseSync, () => void>();
-/** Who hears that a write was taken back again (B160). */
-const takenBack = new WeakMap<DatabaseSync, () => void>();
+/** Who hears that a write begins, and that it was taken back again (B160). */
+const around = new WeakMap<DatabaseSync, { ready(): void; takenBack(): void }>();
 const written = (db: DatabaseSync) => db.prepare("SELECT total_changes() n").get()?.n;
 function transaction<T>(db: DatabaseSync, run: () => T) {
+  around.get(db)?.ready();
   const before = written(db);
   db.exec("BEGIN IMMEDIATE");
   let result: T;
@@ -73,7 +74,7 @@ function transaction<T>(db: DatabaseSync, run: () => T) {
   } catch (error) {
     // SQLite has taken some of it back already, as on a full disk, and refuses to do that twice.
     if (db.isTransaction) db.exec("ROLLBACK");
-    takenBack.get(db)?.();
+    around.get(db)?.takenBack();
     // 13 is its own number for a disk without room.
     throw (error as { errcode?: number } | undefined)?.errcode === 13
       ? new DiskFull({ cause: error })
@@ -672,7 +673,7 @@ export async function openCatalog(
       readAnew(projectId);
       if (!db.isTransaction) listeners.get(db)?.();
     });
-    takenBack.set(db, state.takenBack);
+    around.set(db, state);
     /** Saves a project with what a write added to it, and the lines of that in its saved state. */
     const record = (p: Project, requestId: string | null, command: string | null, had?: number) =>
       persist(db, p, requestId, command, had, state);
@@ -778,7 +779,7 @@ export async function openCatalog(
       if (!news) {
         // What was kept can have come from the saved state too, until that was found to differ.
         if (!known) had = [];
-        news = state.whole(id, had.length);
+        news = state.whole(id, revision, had);
       }
       // What is new can take back what was read before (B166).
       const history = standing([...had, ...news]);
@@ -835,7 +836,7 @@ export async function openCatalog(
         const note = out.get(revision);
         return note?.length !== start.length || !note.startsWith(start.start);
       });
-      if (off) state.differ(projectId, off);
+      if (off) state.differAt(projectId, off);
       return out;
     }
     /** All projects of a statement, whose saved states are read together. */
@@ -1127,23 +1128,29 @@ export async function openCatalog(
       },
       /**
        * Agents keep their work no longer than any other claim lasts, whatever they said they wait for:
-       * those whose claims `whose` names, by who holds them (B182).
+       * those whose claims `whose` names, by who holds them (B182). Each project is a write of its
+       * own, so that one that can't be saved doesn't keep the others from it. It is tried again last.
        */
       endWaits(whose: (client: string) => boolean) {
         barred = whose;
-        transaction(db, () => {
-          for (const projectId of state.having('"wait":{"kind":"claim"')) {
-            let p: Project | undefined;
-            try {
-              p = get(projectId);
-            } catch (error) {
-              if (!db.isTransaction) throw error;
-              // Nobody goes on with work in a project that can't be read, and the others count.
-              continue;
-            }
-            cutWaits(p);
+        const end = (projectId: string) => transaction(db, () => void cutWaits(get(projectId)));
+        const again = state.having('"wait":{"kind":"claim"').filter((projectId) => {
+          try {
+            end(projectId);
+            return false;
+          } catch {
+            return true;
           }
         });
+        for (const projectId of again) {
+          try {
+            get(projectId);
+          } catch {
+            // Nobody goes on with work in a project that can't be read.
+            continue;
+          }
+          end(projectId);
+        }
       },
       /** A project's discussions, each as its entries in order (PH-12), or `only` one of them. */
       discussions(projectId: string, only: string | null = null) {

@@ -2,7 +2,7 @@ import { hash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { event } from "../contracts";
 import { apart, type Kind } from "../core/computer";
-import { goOn, inWrite, oneByOne, unreadable } from "./damage";
+import { goOn, inWrite, oneByOne, twice, unreadable } from "./damage";
 
 /**
  * What of the projects' histories belongs to this computer (B104, PH-21, ADR 0092): one row for each
@@ -46,7 +46,8 @@ const damaged = new WeakMap<DatabaseSync, Set<string>>();
  * Reads those rows, up to where the table is damaged. A row that isn't read is as one that isn't
  * there, and the entry's marker tells of it. So damage there says nothing of any other project.
  * A write doesn't look at what is known to be damaged, since SQLite saves nothing in a transaction
- * that met it, and the owner has to be able to go on.
+ * that met it, and the owner has to be able to go on. `again` comes before each write, so that this
+ * lasts no longer than the damage.
  */
 export function details(db: DatabaseSync) {
   const broken = damaged.get(db) ?? new Set();
@@ -60,9 +61,12 @@ export function details(db: DatabaseSync) {
     const rows: Details = new Map();
     if (inWrite(db) && broken.has(projectId)) return rows;
     const without = goOn(db);
-    try {
+    const read = () => {
       for (const row of after(projectId, revision, limit)) rows.set(Number(row.revision), row);
       if (!revision && limit < 0) broken.delete(projectId);
+    };
+    try {
+      twice(db, read);
     } catch (error) {
       if (!unreadable(error)) throw error;
       broken.add(projectId);
@@ -72,6 +76,10 @@ export function details(db: DatabaseSync) {
   }
   return {
     of,
+    /** Asks for the rows once more that the disk didn't give. */
+    again() {
+      for (const projectId of broken) of(projectId);
+    },
     /** Of many projects with one statement, or with one for each where that finds the table damaged. */
     ofAll(projectIds: readonly string[]): (projectId: string) => Details {
       const all = new Map<string, Details>();

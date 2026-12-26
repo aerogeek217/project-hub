@@ -56,6 +56,19 @@ export function goOn(db: DatabaseSync) {
   };
 }
 /**
+ * Reads once more where the disk didn't give something, since it can have failed only this once. A
+ * write can't do that, since it is lost already.
+ */
+export function twice<T>(db: DatabaseSync, read: () => T): T {
+  const only = inWrite(db);
+  try {
+    return read();
+  } catch (error) {
+    if (only || !unreadable(error)) throw error;
+    return read();
+  }
+}
+/**
  * A statement that gives its rows one at a time. After an error SQLite says the same once more to
  * whoever uses the statement next, for whatever project that is, so then it is made anew.
  */

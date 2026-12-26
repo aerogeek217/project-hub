@@ -993,6 +993,7 @@ test("a history that can't be read is said, with nothing to press, and the proje
     "Hub can't read part of the history of Radio, probably because its file on the disk is damaged. The project still works, but Hub may not be able to make new backups. Hub's guide says what to do, under Catalog and recovery.";
   const hub: Hub = await openHub(page, { also: states(() => hub), before: alone });
   await ready(page);
+  await goTo(page, "Issues");
   const box = page.locator(".may-be-old");
   await expect(box).toBeEmpty();
   // As the store says it after it compared them.
