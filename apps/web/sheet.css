@@ -54,7 +54,8 @@
 .sheet[data-room=pairs] .sheet-strip:has(>.sheet-acts>:only-child):not(:has(>.sheet-acts>:is(.wake-over,.last-answer:not([data-button])))),
 .sheet[data-room=pairs] .sheet-strip:not(:has(>.more-menu)):has(>.sheet-acts>*):not(:has(>.sheet-acts>:is(.wake-over,.last-answer:not([data-button])))){--labels:3;--acts:1/3/2/var(--corner,4)}
 .sheet-strip:not(:has(>.more-menu)){--corner:5}
-.sheet-strip:not(:has(>.more-menu,>.sheet-acts>*)){--first:0px}
+/* What nobody has decided on never has buttons in the first line, and needs the room below it. */
+.sheet-strip:has(.work-on){--first:0px}
 /* Beside the sentence. */
 .sheet[data-room=pairs] .sheet-strip:has(>.more-menu):has(>.sheet-acts>:nth-child(2)):not(:has(>.sheet-acts>:is(.wake-over,.last-answer:not([data-button])))),
 .sheet[data-room=small] .sheet-strip:has(>.more-menu):has(>.sheet-acts>:only-child):not(:has(>.sheet-acts>:is(.wake-over,.last-answer:not([data-button])))),
