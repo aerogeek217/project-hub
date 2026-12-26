@@ -144,7 +144,7 @@ test("an agent that says it can go on puts it back in front of the owner, who gi
   );
   await expect(top).toContainText("Scout said");
   await expectNeedYou(page, 4);
-  await button(top, "Reassign…").click();
+  await button(top, "Assign…").click();
   // The list of who can have it is open, and says that nobody has it.
   const who = pane(page).getByRole("combobox", { name: "Assignee" });
   await expect(who.locator("option:checked")).toHaveText("Unassigned");

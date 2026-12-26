@@ -25,6 +25,7 @@ import {
 } from "react";
 import type { Project } from "../../packages/contracts";
 import { waitLimits } from "../../packages/contracts/work";
+import { hasNow } from "../../packages/core/assignments";
 import { nameOf } from "../../packages/core/checks";
 import { changesRequested } from "../../packages/core/control";
 import { atTime } from "../../packages/core/dates";
@@ -497,10 +498,10 @@ function Sheet({
                     data-answer
                     onClick={give}
                   >
-                    Reassign…
+                    {hasNow(project, item) ? "Reassign…" : "Assign…"}
                   </button>
                   <button type="button" className="soft" onClick={claims}>
-                    Take over
+                    {hasNow(project, item) ? "Take over" : "Start work"}
                   </button>
                 </>
               )}

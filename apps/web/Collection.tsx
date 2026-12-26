@@ -325,7 +325,7 @@ export function Collection({
                   <button
                     className="text-link"
                     type="button"
-                    aria-label={`Exclude ${item.title}`}
+                    aria-label={`Exclude folder ${item.title}`}
                     onClick={() =>
                       void adjust({
                         action: "arrange",

@@ -25,6 +25,7 @@ import {
   awayWords,
   backEntry,
   backLeaves,
+  backWords,
   bugPictures,
   canGoBack,
   changedWords,
@@ -1609,8 +1610,10 @@ test("putting an accepted one back says what under it would be stuck, before and
   owner(d, hum, { outcome: "accept" });
   expect(heldWords(d.p, d.item(coil))).toBeUndefined();
   d.issue("Print the label", { parent: hum });
+  // It was kept for later in between, so its button says that it becomes an idea, and so does this.
+  expect(backWords(d.p, d.item(hum))).toBe("Restore as idea");
   expect(backLeaves(d.p, d.item(hum))).toBe(
-    `If you move this to New, nobody can work on ${c} and 1 more, which are under it, until you plan this again or move them somewhere else.`,
+    `If you make this an idea again, nobody can work on ${c} and 1 more, which are under it, until you plan this again or move them somewhere else.`,
   );
 });
 

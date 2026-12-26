@@ -6,8 +6,7 @@ import { lastAnswerOn } from "../packages/core/undo";
 import { TriageDesk } from "./fixtures/triage-desk";
 import { bench } from "./timed";
 
-/* Where the new words of B183 are wrong (PH-88). Each of these fails until that is put right.
-   Synthetic projects only. */
+/* What a fresh reader found wrong in the new words (PH-88, B183). Synthetic projects only. */
 const at = new Date(2026, 11, 22, 12);
 
 test("the styles of the Inbox know its words (B183)", () => {

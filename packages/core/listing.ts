@@ -48,11 +48,14 @@ const plain = (text: string) => fold(text).replace(/[\s_-]+/g, "");
 
 export type Refusal = { reason: "invalid" | "unavailable"; why: string };
 type Test = (item: Item) => boolean;
+/** The owner's name for a stage with the one the tools take. */
+const bothNames = (name: string, id: string) => `${name} (${id})`;
 
 /**
- * The test for a stage, by Hub's name or the owner's own. The owner can call one like another, but
- * for a capital or a hyphen, or like one of Hub's. The name as it is written comes first, and where
- * several fit all of them count, so that no work is left out unseen.
+ * The test for a stage, by Hub's name or the owner's own, or by both as the refusal writes them. The
+ * owner can call one like another, but for a capital or a hyphen, or like one of Hub's. The name as
+ * it is written comes first, and where several fit all of them count, so that no work is left out
+ * unseen.
  */
 function ofStage(asked: string, own: readonly Stage[] = []): Test | Refusal {
   const all = [
@@ -60,7 +63,9 @@ function ofStage(asked: string, own: readonly Stage[] = []): Test | Refusal {
     ...own.map(({ id, name }) => ({ id, name })),
   ];
   const those = (fits: (text: string) => boolean) =>
-    all.filter(({ id, name }) => fits(name) || fits(id)).map(({ id }) => id);
+    all
+      .filter(({ id, name }) => fits(name) || fits(id) || fits(bothNames(name, id)))
+      .map(({ id }) => id);
   const exact = those((text) => text === asked);
   const found = new Set(exact.length ? exact : those((text) => plain(text) === plain(asked)));
   if (found.size)
@@ -68,7 +73,7 @@ function ofStage(asked: string, own: readonly Stage[] = []): Test | Refusal {
       takenIn(item) ? found.has(item.stage) || found.has(item.stageId ?? "") : found.has(triage);
   const names = namesOf({ stages: own });
   const said = new Set([
-    ...stages.map((id) => (names[id] === id ? id : `${names[id]} (${id})`)),
+    ...stages.map((id) => (names[id] === id ? id : bothNames(names[id], id))),
     ...own.filter(({ id }) => !stages.some((one) => one === id)).map(({ name }) => name),
   ]);
   said.delete(triage);

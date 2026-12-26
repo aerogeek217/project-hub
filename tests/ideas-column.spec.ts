@@ -322,7 +322,7 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   await expect(bar(page)).toContainText("Undone. “A box for the stage” is still an idea.");
   await expect(ideas(page)).toContainText("1 untouched for a month.");
   await page.keyboard.press("Escape");
-  await button(ideas(page), "Show ideas").click();
+  await button(ideas(page), "Show idea").click();
   await button(ideaIn(page), "Keep for later").click();
   await expect(ideas(page)).not.toContainText("untouched for a month");
   // It is remembered on this computer.

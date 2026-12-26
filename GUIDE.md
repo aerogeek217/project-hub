@@ -303,7 +303,7 @@ An agent can say that its work has to wait, for example for a test that runs for
 
 - **The agent keeps the work.** The issue says until when, at most four hours at a time, and what for. Nobody else can take it until then. If the agent says nothing by that time, others can. **Put on hold**, a pause and the end of its access count at once.
 - **The agent stopped, and someone has to wake one.** The issue stays **In progress** and says **Waiting for a wake-up** in the list, on the board and on its page, with what for, who has to do it and since when. That is the agent it named, or your coordinator, or you. If it's you, it's in your Inbox. If the agent named a time to look and that has come, the row goes to the top.
-- **When it can continue,** choose **Mark as ready**. You can say in a line how it came out. An agent can say so too. The issue then says **Ready to continue** and that it's unassigned or not being worked on, until someone starts on it. Tell an agent, or give it to one with **Reassign…**.
+- **When it can continue,** choose **Mark as ready**. You can say in a line how it came out. An agent can say so too. The issue then says **Ready to continue** and that it's unassigned or not being worked on, until someone starts on it. Tell an agent, or give it to one with **Assign…**, which is **Reassign…** while it's still assigned to someone. To do it yourself, choose **Start work** or **Take over**.
 
 If an agent stopped without saying why, the issue says **Unassigned**. If you had assigned it to that agent, it says **Not being worked on** instead, and other agents leave it alone until you assign it to one of them.
 

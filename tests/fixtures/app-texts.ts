@@ -10,7 +10,7 @@ import { parseSync } from "vite";
  */
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
-const places = ["apps/web", "apps/desktop", "packages/core", "packages/contracts"];
+const places = ["apps", "packages"];
 
 type Node = { type: string; start: number; [key: string]: unknown };
 export type Text = { at: number; text: string };

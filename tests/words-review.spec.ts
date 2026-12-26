@@ -4,7 +4,7 @@ import { row } from "./fixtures/inbox";
 import { openInbox } from "./fixtures/inbox-page";
 import { view } from "./fixtures/nav";
 
-/* What the new words left behind on the screen (PH-88, B183). Made-up projects only. */
+/* What a fresh reader found wrong with the new words on the screen (PH-88, B183). Made up. */
 
 test("a kind that waits has its color in the Inbox, and its word has room (B183)", async ({
   page,

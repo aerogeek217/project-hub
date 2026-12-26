@@ -1393,7 +1393,7 @@ test("folder corrections never add unchecked projects to the import", async ({ p
   await expect(d).toContainText("Review import: 2 projects");
   await expect(d.locator(".summary-line")).toHaveCount(2);
   await expect(d.locator(".assignment-pane")).not.toContainText("Orbit Planner");
-  await click("Exclude Desk Lamp");
+  await click("Exclude folder Desk Lamp");
   await expect(d).toContainText("Review import: 1 project");
   await click("Back to folders");
   await expect(d).toContainText("of 2 projects selected");

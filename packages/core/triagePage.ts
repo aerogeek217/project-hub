@@ -524,7 +524,11 @@ export function backLeaves(p: Project, item: Item) {
   // Work that waited for what this was merged into waits for this again.
   const waiting = stranded(back, new Map(items).set(item.id, back));
   const under = planned ? stuckUnder(p, item) : { planned: [], waiting: [] };
-  const what = planned ? "If you move this to New" : "If you restore this";
+  const what = backAsIdea(p, item)
+    ? "If you make this an idea again"
+    : planned
+      ? "If you move this to New"
+      : "If you restore this";
   const below = (some: readonly Item[], cant: string) => {
     if (!some.length) return [];
     const [is, them] = some.length === 1 ? ["is", nameOf(p, some[0]?.id ?? "")] : ["are", "them"];
