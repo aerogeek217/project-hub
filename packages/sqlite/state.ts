@@ -249,7 +249,13 @@ export function savedState(db: DatabaseSync, found: (projectId: string) => void 
     takenBack() {
       for (const projectId of loose) {
         loose.delete(projectId);
-        if (!wrong.has(projectId) || said.get(projectId)) continue;
+        let stands = !wrong.has(projectId);
+        try {
+          stands ||= !!said.get(projectId);
+        } catch {
+          // Whoever made the write hears why that was taken back, and not of this.
+        }
+        if (stands) continue;
         mark(projectId);
         found(projectId);
       }
