@@ -9,6 +9,7 @@ import { type Change, itWords, whyNot } from "../../packages/core/issueChanges";
 import { owner, people, personId } from "../../packages/core/issuePanel";
 import { goneWords, placeName, whoWords } from "../../packages/core/issuesPage";
 import type { NeedKind } from "../../packages/core/now";
+import { statusMoves } from "../../packages/core/statusMoves";
 import { goesInto } from "../../packages/core/triagePage";
 import { goWords } from "./Asks";
 import { keep } from "./DiscussionForm";
@@ -133,6 +134,7 @@ export function EpicLine({
   const into = row.unplanned ? goesInto(p, item, {}, now) : "backlog";
   const stage = moves.doing.get(row.id) ?? item.stageId ?? item.stage;
   const noStatus = item.stage === "Done" ? undefined : not({ to: "status", id: another });
+  const goes = statusMoves(p, item, { now, talk, prefs });
   const status: ReactNode =
     waits && !row.moved ? (
       <WaitsButton {...waits} of={`${key} ${item.title}`} />
@@ -145,7 +147,7 @@ export function EpicLine({
       >
         {addWords[into]}
       </button>
-    ) : out || noStatus ? (
+    ) : out || noStatus || !goes.length ? (
       <span title={out ? undefined : noStatus}>
         {row.gone ? "" : placeName(row, { stages, lanes })}
       </span>
@@ -155,14 +157,21 @@ export function EpicLine({
         says={display(stages, stage)}
         value={stage}
         choose={(id) => {
-          const to = stages.find((one) => one.id === id);
-          if (to)
+          const move = goes.find((one) => one.to.id === id);
+          if (move)
             act(row, ["[data-does=status] select", ".epic-go", ".pick"], () =>
-              moves.move(p, item.id, to, stage),
+              moves.make(p, item.id, move),
             );
         }}
       >
-        <Options rows={stages} />
+        <option value={stage}>{display(stages, stage)}</option>
+        {goes
+          .filter(({ to }) => to.id !== stage)
+          .map(({ to, name, not }) => (
+            <option key={to.id} value={to.id} disabled={!!not}>
+              {not ? `${name}: ${not}` : name}
+            </option>
+          ))}
       </Pick>
     );
 

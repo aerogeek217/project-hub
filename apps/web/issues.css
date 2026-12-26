@@ -20,6 +20,7 @@ main:has(>.issues-page){max-width:none;padding:0}
 .more-menu:has([aria-expanded=true]){z-index:3}
 .more-menu>button{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#55625c}
 .more-menu>button:is(:hover,[aria-expanded=true]){background:#edf1ee;color:#16211d}
+.more-menu[data-says]>button{display:inline-flex;align-items:center;gap:5px;width:auto}
 .more-menu .popup{top:100%;right:0;left:auto;min-width:160px}
 .more-menu .popup[data-up]{top:auto;bottom:100%}
 .more-menu .popup small{display:block;max-width:260px;padding:0 10px 8px;font-size:13px;line-height:1.4;color:#55625c}

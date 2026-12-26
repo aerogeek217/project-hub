@@ -9,6 +9,7 @@ import {
   details,
   entry,
   expectNeedYou,
+  expectStatus,
   find,
   fold,
   goTo,
@@ -16,13 +17,14 @@ import {
   issue,
   issueRow,
   moreFields,
+  moveButton,
   newButton,
+  newStatus,
   newTask,
   openPart,
   openProject,
   projectIssues,
   ready,
-  status,
   strip,
   topBar,
   view,
@@ -241,10 +243,12 @@ test("status, priority, who has it and its epic change in place (B127)", async (
   await button(issue(page), "Save").click();
   await expect(heading(page)).toHaveText("Cutoff knob");
 
-  await status(page).focus();
-  await status(page).selectOption("Doing");
-  await expect(status(page)).toHaveValue("Doing");
-  await expect(status(page)).toBeFocused();
+  await moveButton(page).focus();
+  await page.keyboard.press("Enter");
+  await button(strip(page), "Start it myself").press("Enter");
+  await expectStatus(page, "Doing");
+  await expect(moveButton(page)).toBeFocused();
+  await button(strip(page), "Stop working on this").click();
   await field(page, "Priority").selectOption({ label: "High" });
   await field(page, "Epic").selectOption({ label: "Filter" });
   await expect(button(issue(page), "Open PS-1")).toBeVisible();
@@ -268,7 +272,7 @@ test("status, priority, who has it and its epic change in place (B127)", async (
   await page.reload();
   await ready(page);
   await find(page, "ps-2");
-  await expect(status(page)).toHaveValue("Doing");
+  await expectStatus(page, "Doing");
   await expect(field(page, "Priority").locator("option:checked")).toHaveText("High");
   await expect(field(page, "Epic").locator("option:checked")).toHaveText("Filter");
   await expect(who.locator("option:checked")).toHaveText("You");
@@ -502,7 +506,7 @@ test("the panel works from the keyboard, and Escape closes one thing at a time (
   await expect(heading(page)).toBeFocused();
   // From the heading it goes to what is asked at the top, then on below, and all shows the focus.
   const seen: (string | null | undefined)[] = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 7; i++) {
     await page.keyboard.press("Tab");
     seen.push(
       await page.evaluate(() => {
@@ -520,7 +524,6 @@ test("the panel works from the keyboard, and Escape closes one thing at a time (
     );
   }
   expect(seen).toEqual([
-    "Status",
     "Dismiss",
     "Priority",
     "Who",
@@ -570,7 +573,7 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   await expect(where.locator("option:checked")).toHaveText("None");
   await where.selectOption({ label: "RA-1: Filter" });
   await button(idea, "Add to backlog").click();
-  await expect(status(page)).toHaveValue("To do");
+  await expectStatus(page, "To do");
   await expect(field(page, "Epic").locator("option:checked")).toHaveText("Filter");
   await page.keyboard.press("Escape");
   await find(page, "ra-3");
@@ -742,7 +745,7 @@ test("an error in a folded field opens the fold and goes to the field (B127)", a
   await start.fill("2027-02-03");
   // And what Hub refuses, here work that starts while something it needs isn't done.
   await moreFields(page);
-  await status(page).selectOption("Doing");
+  await newStatus(page).selectOption("Doing");
   const needs = issue(page).getByRole("group", { name: "Waits for" });
   await needs.getByRole("checkbox", { name: "Label the function row" }).check();
   await more.locator("summary").click();
@@ -762,7 +765,7 @@ test("an error in a folded field opens the fold and goes to the field (B127)", a
   await expect(field(page, "Due date")).toBeFocused();
   await field(page, "Due date").fill("");
   // A subtask can't do without the work it is part of, so that moves up beside its type.
-  await status(page).selectOption({ label: "To do" });
+  await newStatus(page).selectOption({ label: "To do" });
   await more.locator("summary").click();
   await pick(page, "Type").selectOption("Subtask");
   await save.click();

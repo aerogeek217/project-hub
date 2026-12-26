@@ -4,7 +4,7 @@ import { bar, openRow, pane, row, title } from "./fixtures/inbox";
 import type { InboxHub } from "./fixtures/inbox-hub";
 import { openInbox } from "./fixtures/inbox-page";
 import { openTopic, topic } from "./fixtures/messages";
-import { fold, goTo, issue, issuesView, ready, status, strip, work } from "./fixtures/nav";
+import { fold, goTo, issue, issuesView, markDone, ready, strip, work } from "./fixtures/nav";
 
 /* Undo after every decision of the owner (B166, W29): in the bar and on the issue, for as long as
    nobody has acted on the answer, and after that what happened and what still works. */
@@ -147,7 +147,7 @@ test("the issue has it as well, and says who has started and what still works (B
   await expect(answers(page)).toContainText("You took OS-6 back from Builder.");
   expect(hub.orbit.item(next).lease ?? null).toBeNull();
   await last(page).getByRole("button", { name: "Open the issue again" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Open it again" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Reopen", exact: true }).click();
   await expect.poll(() => item().stage).toBe("To do");
 });
 
@@ -516,7 +516,7 @@ test("the older answer of an issue doesn't come up under the pointer (B166)", as
   await expect.poll(() => types(hub.pad), soon).toHaveLength(1);
   await openIssue(page, "MP-2");
   await expect(last(page)).toContainText("You added this to the backlog");
-  await status(page).selectOption("Done");
+  await markDone(page);
   await expect(last(page)).toContainText("You closed this", soon);
   await last(page).getByRole("button", { name: "Undo" }).click();
   await expect(last(page)).toHaveText(/^Undone\./);

@@ -146,8 +146,8 @@ for (const place of places)
     ).toHaveText("Doing 1");
     // Its menu goes by where it is now.
     await button(card, `Move ${long}`).click();
-    await expect(card.getByRole("button", { name: "Move to To do" })).toBeVisible();
-    await expect(card.getByRole("button", { name: "Move to Doing" })).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Open its question" })).toBeVisible();
+    await expect(card.getByRole("button", { name: /Doing|myself/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await newer(page).click();
     await expect(

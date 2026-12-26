@@ -31,6 +31,7 @@ import {
   entry,
   everyIssue,
   expectNeedYou,
+  expectStatus,
   findProjects,
   fold,
   goTo,
@@ -38,10 +39,13 @@ import {
   issue,
   issueRow,
   issuesView,
+  markDone,
   menu,
   moreFields,
+  moveButton,
   needYou,
   newButton,
+  newStatus,
   newTask,
   openPart,
   openProject,
@@ -54,7 +58,7 @@ import {
   report,
   says,
   settingsButton,
-  status,
+  strip,
   topBar,
   unfold,
   view,
@@ -307,11 +311,9 @@ test("a hold removes Claim and refuses Done until the owner lifts it (B70)", asy
   );
   await expect(issue(page).locator(".sheet-strip")).toContainText("Wait for the board");
   await expect(claim).toHaveCount(0);
-  await status(page).selectOption("Done");
-  await expect(
-    d.getByText("Nothing was saved, because this issue is on hold. Take it off hold first."),
-  ).toBeVisible();
-  await expect(status(page)).toHaveValue("To do");
+  // Hub would refuse to start or finish it, so nothing offers that.
+  await expect(moveButton(page)).toHaveCount(0);
+  await expectStatus(page, "To do");
   // An edit that does not start the item keeps the hold.
   await work(issue(page));
   await d.getByRole("combobox", { name: "Priority", exact: true }).selectOption("High");
@@ -320,7 +322,7 @@ test("a hold removes Claim and refuses Done until the owner lifts it (B70)", asy
   await unfold(page);
   await expect(d.getByLabel("Why this has to wait")).toBeVisible();
   await press("Start working on this");
-  await expect(status(page)).toHaveValue("Doing");
+  await expectStatus(page, "Doing");
 });
 
 test("an issue keeps the files it changes until they are free again (B72)", async ({ page }) => {
@@ -355,11 +357,11 @@ test("an issue keeps the files it changes until they are free again (B72)", asyn
     "This starts when PS-1 is done, because they change the same files, and you have nothing to do.",
   );
   await expect(claim).toHaveCount(0);
-  await status(page).selectOption("Doing");
-  await expect(
-    d.getByText("Nothing was saved, because PS-1 is being worked on and changes “firmware/filter”"),
-  ).toBeVisible();
-  await expect(status(page)).toHaveValue("To do");
+  await moveButton(page).click();
+  await expect(strip(inspector).getByRole("button", { name: "Mark as done" })).toBeVisible();
+  await expect(strip(inspector).getByRole("button", { name: "Start it myself" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expectStatus(page, "To do");
   await page.screenshot({ path: "test-results/reserved.png", fullPage: true });
 
   // The owner lets others change the files of the first one.
@@ -371,7 +373,7 @@ test("an issue keeps the files it changes until they are free again (B72)", asyn
   await issueRow(page, "Tune the cutoff").click();
   await unfold(page);
   await press("Start working on this");
-  await expect(status(page)).toHaveValue("Doing");
+  await expectStatus(page, "Doing");
 
   // With the project rule on, work says what it writes before it starts.
   await issuesView(page, "Backlog");
@@ -388,7 +390,7 @@ test("an issue keeps the files it changes until they are free again (B72)", asyn
   await unfold(page);
   await expect(inspector).toContainText("None.");
   await press("Start working on this");
-  await expect(status(page)).toHaveValue("Doing");
+  await expectStatus(page, "Doing");
 });
 
 test("a review is returned for corrections or accepted in one step (B73)", async ({ page }) => {
@@ -397,7 +399,6 @@ test("a review is returned for corrections or accepted in one step (B73)", async
   const d = both(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
   const inspector = issue(page);
-  const stage = status(page);
   await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Wire the jack");
   await moreFields(page);
@@ -408,13 +409,13 @@ test("a review is returned for corrections or accepted in one step (B73)", async
   await report(page);
   await d.getByLabel("Note").fill("Soldered and tested");
   await press("Ready to check");
-  await expect(stage).toHaveValue("Review");
+  await expectStatus(page, "Review");
 
   // Sent back with a reason: Doing again, nobody holds it, and it says so.
   await press("Send back to fix…");
   await d.getByLabel("What has to change").fill("The left channel is silent");
   await press("Send back");
-  await expect(stage).toHaveValue("Doing");
+  await expectStatus(page, "Doing");
   await expect(says(inspector)).toContainText("You sent this back, and");
   await expect(inspector).toContainText("The left channel is silent");
   const kept = "No other issue can change them until this is done.";
@@ -428,7 +429,7 @@ test("a review is returned for corrections or accepted in one step (B73)", async
 
   // Accepted without opening the edit form. What it writes is kept.
   await press("Approve and close");
-  await expect(stage).toHaveValue("Done");
+  await expectStatus(page, "Done");
   await expect(inspector).toContainText("board/jack");
   await expect(inspector).not.toContainText(kept);
 });
@@ -497,7 +498,7 @@ test("a retest is tied to the candidate its prerequisite's review delivered (B74
   await expect(inspector).not.toContainText("Check again");
   await expect(says(inspector)).not.toContainText("This starts when");
   await press("Start working on this");
-  await expect(status(page)).toHaveValue("Doing");
+  await expectStatus(page, "Doing");
 });
 
 test("work views share selection and claims, notes and sources survive reload", async ({
@@ -525,7 +526,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   // Only an epic says when its turn is (B153).
   await expect(issue(page).getByLabel("When")).toHaveCount(0);
   await press("Start working on this");
-  await expect(status(page)).toHaveValue("Doing");
+  await expectStatus(page, "Doing");
   // The list, the board and the backlog mark the issue that is open in the panel.
   await openProject(page, "Pocket Synth");
   await projectIssues(page);
@@ -597,10 +598,7 @@ test("dependency controls and inert attachments in a narrow window", async ({ pa
   await expect(says(issue(page))).toHaveText(
     "This starts when PS-2 is done, and you have nothing to do.",
   );
-  await status(page).selectOption("Done");
-  await expect(d.getByRole("alert")).toContainText(
-    "this issue waits for others that aren't done yet. Finish those first.",
-  );
+  await expect(moveButton(page)).toHaveCount(0);
   await says(issue(page)).getByRole("button", { name: "PS-2", exact: true }).click();
   await details(issue(page));
   await press("Edit");
@@ -612,8 +610,8 @@ test("dependency controls and inert attachments in a narrow window", async ({ pa
   );
   await d.getByRole("checkbox", { name: "Verify" }).uncheck();
   await press("Save");
-  await status(page).selectOption("Done");
-  await expect(status(page)).toHaveValue("Done");
+  await markDone(page);
+  await expectStatus(page, "Done");
   await projectIssues(page);
   await issueRow(page, "Verify").click();
   await unfold(page);
@@ -999,7 +997,7 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
       .getByRole("combobox", { name: "Type", exact: true })
       .selectOption({ label: "Repair" });
     await moreFields(page);
-    await status(page).selectOption({ label: index % 2 ? "To do" : "Inspection" });
+    await newStatus(page).selectOption({ label: index % 2 ? "To do" : "Inspection" });
     await form
       .getByRole("combobox", { name: "Priority", exact: true })
       .selectOption(index % 2 ? "Normal" : "High");
@@ -1026,8 +1024,8 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
   await moreFields(page);
   await issue(page).getByLabel("Given to (name)").fill("Sam");
   await click("Save");
-  await status(page).selectOption("Done");
-  await expect(status(page)).toHaveValue("Done");
+  await markDone(page);
+  await expectStatus(page, "Done");
   // A project's name leads to its epics.
   await click("Open Pocket Synth");
   await expect(issues).toHaveAccessibleName("Issues");

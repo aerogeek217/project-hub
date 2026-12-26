@@ -19,6 +19,7 @@ import {
   chooseMore,
   everyIssue,
   expectNeedYou,
+  expectStatus,
   find,
   fold,
   goTo,
@@ -33,7 +34,6 @@ import {
   projectLink,
   ready,
   says,
-  status,
   topBar,
   view,
 } from "./fixtures/nav";
@@ -1579,7 +1579,7 @@ test("a parked idea opens from above the epics, and is planned there (B64, B132)
   await idea.click();
   await button(stands, "Add to backlog").click();
   await expect(button(stands, "Add to backlog")).toHaveCount(0);
-  await expect(status(page)).toHaveValue("To do");
+  await expectStatus(page, "To do");
   await expect(issue(page).locator(".last-answer")).toContainText(
     "You added this to the backlog at ",
   );

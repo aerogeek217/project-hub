@@ -38,8 +38,12 @@
 /* Where it stands and who has to act now, with what the owner can do about it. */
 .sheet .sheet-strip{grid-area:strip;position:relative;z-index:2;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:12px 22px 13px;border-top:1px solid #dde3de;border-bottom:3px solid var(--line);background:var(--tint)}
 .sheet-state{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;min-width:0}
-.sheet .sheet-status{display:inline-flex;align-items:center;min-height:32px;margin:0;padding:0 12px;border:1px solid var(--line);border-radius:7px;background-color:white;font-size:14px;font-weight:700;color:#16211d}
-.sheet select.sheet-status{width:auto;max-width:180px;padding:0 28px 0 11px;cursor:pointer}
+/* A label in the color of the status, and not a field: Move at the end of the line changes it.
+   With its margin it is as high as Move, so nothing shifts when that comes or goes. */
+.sheet .sheet-status{display:inline-flex;align-items:center;max-width:220px;min-height:28px;margin:2px 0;padding:2px 11px 2px 9px;border-radius:5px;background:color-mix(in srgb,var(--status,#5c6d67) 20%,white);font-size:14px;font-weight:700;line-height:1.3;color:#16211d}
+.sheet .sheet-status .dot{flex:none}
+.sheet .sheet-state>.more-menu{margin:0 0 0 auto}
+.sheet .sheet-strip .sheet-state>.more-menu>.soft{min-height:32px;padding:0 11px}
 .sheet-turn{display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:28px;padding:3px 11px 3px 9px;border-radius:14px;background:var(--deep);font-size:13px;font-weight:650;line-height:18px;color:white}
 .sheet-turn svg{flex:none}
 .sheet .sheet-says{flex:1 1 250px;min-width:0;font-size:15px;font-weight:600;line-height:1.4;text-wrap:pretty}
@@ -66,7 +70,7 @@
 .sheet:not([data-room=small]) .work-on .work-rows label{grid-template-columns:auto minmax(0,1fr)}
 .sheet:not([data-room=small]) .work-on .work-answers>:is(:first-child,.entry-suggested){flex:0 1 auto}
 /* In a narrow one the sentence has a line to itself. */
-.sheet:is([data-room=small],[data-room=pairs]) .sheet-says{flex-basis:100%}
+.sheet:is([data-room=small],[data-room=pairs]) .sheet-says{flex-basis:100%;order:1}
 /* Only the icon in the head of a small one. The Inbox has the way to the next one there as well. */
 .sheet[data-room=small] .sheet-wide>span,.inbox-detail .sheet[data-room=pairs] .sheet-wide>span{display:none}
 /* Its long third button goes to a second line and not the short one after it. */

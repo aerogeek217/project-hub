@@ -403,6 +403,10 @@ function Views({
             showNew();
             await moves.move(latestOf(project), item.id, to, item.stageId ?? item.stage);
           }}
+          make={async ({ project, item }, move) => {
+            showNew();
+            await moves.make(latestOf(project), item.id, move);
+          }}
           toOlder={(status) => toList({ ...filters, type: boardType(filters.type, kinds), status })}
           toFresh={() => toList(freshFilters(filters))}
           today={today}

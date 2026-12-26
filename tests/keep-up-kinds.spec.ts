@@ -144,12 +144,12 @@ const kinds: Kind[] = [
   },
   {
     ...{ what: "progress", where: "the issue", open: panel, happens: works },
-    shows: (page) => status(page).locator("option:checked", { hasText: "Doing" }),
+    shows: (page) => status(page).filter({ hasText: "Doing" }),
   },
   { what: "a check", where: "Inbox", open: inbox, happens: sends, shows: inList("Filter sweep") },
   {
     ...{ what: "a check", where: "the issue", open: panel, happens: sends },
-    shows: (page) => status(page).locator("option:checked", { hasText: "Review" }),
+    shows: (page) => status(page).filter({ hasText: "Review" }),
   },
   {
     ...{ what: "a question", where: "Inbox", open: inbox, happens: asks },

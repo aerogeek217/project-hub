@@ -5,14 +5,18 @@ import {
   choose,
   command,
   details,
+  expectStatus,
   goTo,
   issue,
   issuesView,
+  markDone,
+  move,
+  moveButton,
   openProject,
   projectLinks,
   says,
-  status,
   strip,
+  sureDone,
   topBar,
   view,
 } from "./fixtures/nav";
@@ -333,7 +337,7 @@ test("a click opens the panel beside the list, and no row leaves its place (W21,
 
   // Done in the panel, it stays where it is while the owner is there, with its new status.
   const order = await titles(page).allTextContents();
-  await status(page).selectOption({ label: "Done" });
+  await markDone(page);
   await expect(row(page, "Draw the panel").locator(".issue-state")).toHaveText("Done");
   await expect(titles(page)).toHaveText(order);
   await expect(head(page)).toContainText("6 issues");
@@ -439,7 +443,7 @@ test("a card goes to another status by dragging it or by its menu, with Undo (H3
   await button(card, "Move Draw the panel").focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
-  await expect(button(card, "Move to Doing")).toBeFocused();
+  await expect(button(card, "Start it myself")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(cards(page, "Doing")).toContainText(["Draw the panel"]);
   await expect(button(card, "Move Draw the panel")).toBeFocused();
@@ -487,13 +491,19 @@ async function expectCheck(page: Page, title: string) {
   await expect(view(page).getByRole("heading", { name: title }).first()).toBeVisible();
 }
 
+/** Opens the issue, whose panel answers what waits and has no way around that (PH-96). */
+async function expectNoMove(page: Page, title: string) {
+  await button(view(page), title).click();
+  await expect(issue(page).getByRole("heading", { name: title })).toBeVisible();
+  await expect(moveButton(page)).toHaveCount(0);
+}
 /** The panel of the issue, with what it waits for at the top and the keys on the first answer (B181). */
 async function expectAnswers(page: Page, title: string, answer: string) {
   await expect(issue(page).getByRole("heading", { name: title })).toBeVisible();
   await expect(button(strip(issue(page)), answer)).toBeFocused();
 }
 
-test("what waits for a check opens it, wherever it is dropped and whatever its panel is told (H33, B133)", async ({
+test("what waits for a check opens it, wherever it is dropped, and its panel offers no other move (H33, B133, PH-96)", async ({
   page,
 }) => {
   const d = await desk();
@@ -513,10 +523,11 @@ test("what waits for a check opens it, wherever it is dropped and whatever its p
     }
   for (const title of ["Print the case", "Tune the filter"]) {
     await openIssues(page, "List");
-    await button(view(page), title).click();
-    await status(page).selectOption({ label: "Doing" });
-    await expectAnswers(page, title, "Approve and close");
+    await expectNoMove(page, title);
   }
+  // A coordinator has that one, and the owner can take it over.
+  await button(strip(issue(page)), "Check it myself").click();
+  await expectAnswers(page, "Tune the filter", "Approve and close");
   expect(d.sent).toHaveLength(writes);
   expect([mine, theirs].map((id) => d.item(id).stage)).toEqual(["Review", "Review"]);
 
@@ -558,13 +569,9 @@ test("a plan or a question on a card opens instead of the move, and a step an ag
     await row(page, title).dragTo(column(page, "Done"));
     await expectCheck(page, title);
     await openIssues(page, "Board");
-    await button(view(page), title).click();
-    await status(page).selectOption({ label: "Done" });
-    // To the first choice of a question, for there is nothing to send before one is picked.
-    if (asks === "Answer") {
-      await expect(issue(page).getByRole("heading", { name: title })).toBeVisible();
-      await expect(issue(page).getByRole("radio").first()).toBeFocused();
-    } else await expectAnswers(page, title, asks);
+    await expectNoMove(page, title);
+    if (asks === "Answer") await expect(issue(page).getByRole("radio").first()).toBeVisible();
+    else await expect(button(strip(issue(page)), asks)).toBeVisible();
     await openIssues(page, "Board");
   }
   // The one above a step that an agent has stays, and both say what comes first and lead there.
@@ -573,11 +580,12 @@ test("a plan or a question on a card opens instead of the move, and a step an ag
     "SY-3 has SY-4 in it, which is with Builder, so SY-3 stays in To do.",
   );
   await button(view(page), "Print the case").click();
-  await status(page).selectOption({ label: "Done" });
-  await expect(issue(page).getByRole("alert")).toHaveText(
-    "SY-4 is with Builder, so this stays open. Open SY-4",
-  );
-  await expect(status(page)).toHaveValue("To do");
+  await moveButton(page).click();
+  const done = button(strip(issue(page)), "Mark as done");
+  await expect(done).toHaveAccessibleDescription("It has SY-4 in it, which is with Builder.");
+  await done.press("Enter");
+  await expect(done).toBeVisible();
+  await expectStatus(page, "To do");
   await page.screenshot({ path: "test-results/panel-step-first.png" });
   await button(bar(page), "Open SY-4").click();
   await expect(issue(page).getByRole("heading", { name: "Sand the case" })).toBeVisible();
@@ -603,14 +611,21 @@ test("what an agent put in Review by hand opens its check, and what the owner pu
 
   await openIssues(page, "Board");
   await row(page, "Print the case").dragTo(column(page, "Done"));
+  await sureDone(page);
   await expect(cards(page, "Done")).toHaveText(["Print the case"]);
   await expect(bar(page)).toContainText("You closed SY-2.");
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText("Undone. SY-2 is back in Review.");
   await expect(cards(page, "Review")).toContainText(["Print the case"]);
   await button(view(page), "Print the case").click();
-  for (const to of ["To do", "Review", "Done"]) {
-    await status(page).selectOption({ label: to });
+  for (const [does, to] of [
+    ["Move back to To do", "To do"],
+    ["Start it myself", "Doing"],
+    ["Move to Review", "Review"],
+    ["Mark as done", "Done"],
+  ] as const) {
+    await move(page, does);
+    if (to === "Done") await sureDone(page);
     await expect(cards(page, to)).toContainText(["Print the case"]);
     await expect.poll(() => d.item(mine).stage).toBe(to);
   }
@@ -630,7 +645,7 @@ test("a check under a hold opens in the panel (B70, B133)", async ({ page }) => 
   await expect(issue(page).getByRole("heading", { name: "Print the case" })).toBeVisible();
   await expect(says(issue(page))).toContainText("on hold");
   await expect(button(issue(page), "Approve and close")).toHaveCount(0);
-  // It does so again while the panel is there, and the panel does the same with its status.
+  // It does so again while the panel is there, which offers no other status either.
   await details(issue(page));
   await expect(lift).not.toBeFocused();
   // The panel covers most of the board, so the window is wider here.
@@ -639,9 +654,8 @@ test("a check under a hold opens in the panel (B70, B133)", async ({ page }) => 
     sourcePosition: { x: 8, y: 60 },
   });
   await expect(lift).toBeVisible();
-  await status(page).selectOption({ label: "To do" });
-  await expect(lift).toBeFocused();
-  await expect(status(page)).toHaveValue("Review");
+  await expect(moveButton(page)).toHaveCount(0);
+  await expectStatus(page, "Review");
   expect(d.sent).toHaveLength(writes);
 });
 
@@ -662,7 +676,7 @@ test("what can't be put back as it was asks first, and offers no Undo (H33, B133
   await row(page, "Label the jack").dragTo(column(page, "Doing"));
   await expect(asks).toBeVisible();
   await expect(cards(page, "Done")).toContainText(["Label the jack"]);
-  await expect(button(asks, "Leave it done")).toBeFocused();
+  await expect(button(asks, "Keep closed")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(asks).toHaveCount(0);
   expect(d.sent).toHaveLength(writes);
@@ -670,20 +684,20 @@ test("what can't be put back as it was asks first, and offers no Undo (H33, B133
   // By its menu the focus comes back to it, also after Escape.
   const menu = button(row(page, "Label the jack"), "Move Label the jack");
   await menu.click();
-  await button(row(page, "Label the jack"), "Move to Doing").click();
+  await button(row(page, "Label the jack"), "Reopen").click();
   await expect(asks).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(asks).toHaveCount(0);
   await expect(menu).toBeFocused();
   expect(d.sent).toHaveLength(writes);
   await menu.click();
-  await button(row(page, "Label the jack"), "Move to Doing").click();
-  await button(asks, "Open it again").click();
-  await expect(cards(page, "Doing")).toHaveText(["Label the jack"]);
+  await button(row(page, "Label the jack"), "Reopen").click();
+  await button(asks, "Reopen").click();
+  await expect(cards(page, "To do")).toHaveText(["Label the jack"]);
   await expect(menu).toBeFocused();
-  await expect(bar(page)).toContainText(/Moved SY-\d+ to Doing\./);
+  await expect(bar(page)).toContainText(/Moved SY-\d+ to To do\./);
   await expect(button(bar(page), "Undo")).toHaveCount(0);
-  expect(d.item(id).stage).toBe("Doing");
+  expect(d.item(id).stage).toBe("To do");
 
   // What the owner closed themselves goes back, also out of Review.
   await row(page, "Order the knobs").dragTo(column(page, "Review"));
@@ -1181,7 +1195,7 @@ test("in a narrow window the board opens on what waits for the owner, and stays 
   // It stays there when they move the last one out of it.
   const card = row(page, "Draw the panel");
   await button(card, "Move Draw the panel").click();
-  await button(card, "Move to Doing").click();
+  await button(card, "Start it myself").click();
   await expect.poll(() => d.item(panel).stage).toBe("Doing");
   await shown("To do");
   await expect(column(page, "To do")).toContainText("Nothing here.");

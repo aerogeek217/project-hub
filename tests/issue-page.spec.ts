@@ -2,7 +2,17 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openRow, pane } from "./fixtures/inbox";
 import type { InboxHub } from "./fixtures/inbox-hub";
 import { openInbox } from "./fixtures/inbox-page";
-import { allSaid, details, find, goTo, issue, says, status, strip, work } from "./fixtures/nav";
+import {
+  allSaid,
+  details,
+  expectStatus,
+  find,
+  goTo,
+  issue,
+  says,
+  strip,
+  work,
+} from "./fixtures/nav";
 
 /* One page for an issue (B181, W30, ADR 0088), on one made-up issue of each kind. */
 
@@ -58,8 +68,7 @@ test("each kind of issue says in color, by its status and in a sentence who has 
     const top = strip(issue(page));
     await expect(issue(page).getByRole("heading", { name: title })).toBeVisible();
     await expect(issue(page).locator(".sheet")).toHaveAttribute("data-tone", tone);
-    if (stage === "New") await expect(top.locator(".sheet-status")).toHaveText(stage);
-    else await expect(status(page).locator("option:checked")).toHaveText(stage);
+    await expectStatus(page, stage);
     await expect(top.locator(".sheet-turn")).toHaveText(turn);
     await expect(says(issue(page))).toContainText(sentence);
     // Nobody has to scroll or open anything to see that or to write something.
@@ -96,7 +105,7 @@ test("what waits looks the same and is answered in both places (W22, W30)", asyn
   await button(strip(issue(page)), "Approve and close").click();
   await expect(strip(issue(page))).toContainText("Your answer is being saved.");
   await expect(strip(issue(page))).toContainText("You approved this", { timeout: 15_000 });
-  await expect(status(page).locator("option:checked")).toHaveText("Done");
+  await expectStatus(page, "Done");
   await expect(button(issue(page), "Undo").first()).toBeVisible();
 });
 
@@ -687,7 +696,7 @@ test("Tab goes from the title to the top, and the focus is never lost (W30)", as
   const name = issue(page).getByRole("heading", { name: check.title });
   await expect(name).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(status(page)).toBeFocused();
+  await expect(button(strip(issue(page)), "Approve and close")).toBeFocused();
   // A window this narrow has no room for the button that has the focus.
   await button(issue(page), "Full width").focus();
   await page.setViewportSize({ width: 740, height: 900 });

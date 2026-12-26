@@ -171,9 +171,31 @@ export async function chooseMore(scope: Locator, name: string) {
 }
 /** The page together with the panel, for a test that goes from one to the other. */
 export const both = (page: Page) => page.locator("main > :is(.page, .issues-page), .issue-panel");
-/** What stage the open issue is in, and the way to change it. */
-export const status = (page: Page) =>
+/** The status of the open issue, which is only a label (PH-96). */
+export const status = (page: Page) => issue(page).locator(".sheet-status");
+export const expectStatus = (page: Page, name: string, o?: { timeout: number }) =>
+  expect(status(page)).toHaveText(`Status: ${name}`, o);
+/** The status that a new issue gets, in its form. */
+export const newStatus = (page: Page) =>
   issue(page).getByRole("combobox", { name: "Status", exact: true });
+/** What else can be done with the status of the open issue. */
+export const moveButton = (page: Page) =>
+  strip(issue(page)).getByRole("button", { name: "Move", exact: true });
+/** Does one of those. */
+export async function move(page: Page, name: string) {
+  await moveButton(page).click();
+  await strip(issue(page)).getByRole("button", { name, exact: true }).click();
+}
+/** The question before work is done that nobody has reviewed. */
+export const unchecked = (page: Page) =>
+  page.getByRole("alertdialog", { name: /^Nobody has reviewed .+ yet\. Mark (it|them) as done/ });
+export const sureDone = (page: Page) =>
+  unchecked(page).getByRole("button", { name: "Mark as done", exact: true }).click();
+/** Marks the open issue as done, and says yes to that nobody has reviewed it. */
+export async function markDone(page: Page) {
+  await move(page, "Mark as done");
+  await sureDone(page);
+}
 /** New issue › Task, for the project that is open or chosen, or else for the one named. */
 export async function newTask(page: Page, project?: string) {
   await topBar(page).getByRole("button", { name: "New issue" }).click();

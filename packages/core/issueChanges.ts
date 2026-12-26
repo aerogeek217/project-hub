@@ -13,7 +13,15 @@ import { listed, quoted } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends, Sent } from "./sends";
-import { asksFirst, heldBy, stepWhy, type Unseen, unseenWords, unsettledSteps } from "./settle";
+import {
+  asksFirst,
+  heldBy,
+  notYet,
+  stepWhy,
+  type Unseen,
+  unseenWords,
+  unsettledSteps,
+} from "./settle";
 import { takenIn, waitsInTriage } from "./tiers";
 import { ownerTriage, stranded } from "./triage";
 import { answerEntry, nameOf, ofAll, readOfEntry, titleShown } from "./triagePage";
@@ -79,7 +87,7 @@ export function isThere(item: Item, change: Change, now: number): boolean {
   }
 }
 /** What Hub's own status one of the owner's stands for. */
-const semanticOf = (id: string, { prefs }: Fitting) =>
+export const semanticOf = (id: string, { prefs }: Pick<Fitting, "prefs">) =>
   (prefs?.stages.find((one) => one.id === id)?.semantic ?? id) as Item["stage"];
 /**
  * Why something can't be changed like this, as the end of a sentence that starts with its key, such
@@ -129,7 +137,10 @@ function ownStop(
     case "status": {
       const is = semanticOf(change.id, context);
       return (
-        unplanned ?? asksFirst(p, item, is, talk)?.why ?? (is === "Done" ? step(talk) : undefined)
+        unplanned ??
+        asksFirst(p, item, is, talk)?.why ??
+        notYet(p, item, is) ??
+        (is === "Done" ? step(talk) : undefined)
       );
     }
     case "who":
