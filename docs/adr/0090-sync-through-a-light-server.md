@@ -16,6 +16,7 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 | 24 December 2026 | Who has the last word on a synced project? | The server. Each computer keeps a full copy |
 | 24 December 2026 | Which host? | Cloudflare's free plan, if B101 shows that it works there. Otherwise Render, their choice of 22 December |
 | 26 December 2026 | Is Hub on a phone in the first version? | No, as the plan recommends. It comes later (B111) |
+| 26 December 2026 | A ready-made sync tool, or a small server of our own? | Our own, after the comparison below |
 | 26 December 2026 | What happens to whole paths that agents type into `build` or `resources`? | Hub keeps them back, and says so where they'd show |
 | 26 December 2026 | Does the ID of an agent's access go to the server? | No. A random UUID goes in its place, and only the computer that made it knows which access it stands for |
 | 26 December 2026 | What if a synced project is removed from Hub? | Hub asks to move it to the computer first |
@@ -53,6 +54,11 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 - *A key that only the owner has, to lock what is synced.* Agents in the cloud have to read it.
 - *A web page to sign in to.* It was the largest target in the first draft of the plan. Hub on a phone would need one, with a passkey, and that is why it waits.
 - *Vercel and DigitalOcean App Platform,* since neither keeps a SQLite file. The plan compares the seven others.
+- *A ready-made sync tool,* as their pages described them on 26 December 2026. Copying is the easy part here: a project's history only grows and every entry has a number, so a computer asks for what comes after the last one it has. The server takes one change at a time, so nothing has to be merged. What is hard stays ours with any tool: who may do what, keys, what stays on a computer, and working offline.
+  - [Turso Sync](https://docs.turso.tech/sync) copies a SQLite database both ways, and the last to send wins. Two agents could then hold the same item.
+  - [PowerSync](https://docs.powersync.com/architecture/client-architecture) needs a database such as Postgres beside it, and sends every change through a server that the app's maker writes. That server would be this one.
+  - [Electric](https://electric.ax/docs/intro) needs Postgres and covers reading only.
+  - [LiveStore](https://docs.livestore.dev/misc/state-of-the-project) is closest to this design. It is in beta, has desktop apps and shorter histories still ahead of it, and nothing read there says whether its server can apply an app's rules. Two of its ideas are taken over: only the server decides the order, and a computer has to catch up before it can send.
 - *More than one owner,* joining two copies of a project that were never synced, notifications on a phone, paid AI from the server and a second server in reserve. None of these is needed for what the owner asked.
 
 **What changes in earlier records once it is built.** ADR 0003 and 0032 hold as they are.
@@ -64,7 +70,7 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 
 **Left open,** for the row that needs each. What B101 has to find out about the connector and Cloudflare is in section 15 of the plan.
 
-- **The owner's lists and defaults** (B106). Statuses, stages and types have IDs that belong to one catalog (ADR 0018). The default level with its coordinator and the limit on returns (ADR 0065) aren't in a project either, and the server's rules need all of them. Recommended: they go up as the rules for agents do, and Hub shows what differs before a second computer takes a copy. The owner put this on hold on 26 December 2026, to talk about the server first.
+- **The owner's lists and defaults** (B106). Statuses, stages and types have IDs that belong to one catalog (ADR 0018). The default level with its coordinator and the limit on returns (ADR 0065) aren't in a project either, and the server's rules need all of them. Recommended: they go up as the rules for agents do, and Hub shows what differs before a second computer takes a copy. The owner hasn't answered this yet.
 - **Names** (B105). The owner chooses a coordinator by the name of its access (ADR 0068), and two computers and a key can each have the same one. Recommended: a key can't take a name that another access to its projects has.
 - **Versions** (B102). When Hub and the server know different kinds of entries, the older one has to refuse them and say so, as an older build refuses a newer catalog.
 - **Waiting for news** (B105). The command of ADR 0087 needs Hub on the same computer, so an agent in the cloud has to look by itself.
