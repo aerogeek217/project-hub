@@ -113,7 +113,8 @@ export async function ending(o: EndOptions, w: Omit<World, "wanted">): Promise<E
 function cameOf(reply: Reply, issue: string): Ending {
   const { reason, why = "", cause, key, says } = reply;
   if (reply.ok)
-    return { code: 0, text: `${key ?? issue} no longer waits.${says ? ` ${says}` : ""}` };
+    // It may be the answer to an earlier try, and wait for something else by now.
+    return { code: 0, text: `${key ?? issue}: that wait is over.${says ? ` ${says}` : ""}` };
   // For the program all of it is as it should be: it has nothing left to do, and nothing to repeat.
   if (settled.includes(cause)) return { code: 0, text: `Nothing changed on ${issue}. ${why}` };
   if (reason === "forbidden") return { code: 3, text: why };
@@ -122,6 +123,7 @@ function cameOf(reply: Reply, issue: string): Ending {
       code: 2,
       text: "This Hub is older than this command and doesn't know it. Restart Hub if it was just updated, or use the tool endWait.",
     };
+  if (cause === "unknown") return { code: 5, text: `There's no issue ${issue} in this project.` };
   if (reason === "invalid") return { code: 2, text: why || "Hub can't take this." };
   return { code: 5, text: why || "Hub couldn't do this." };
 }
@@ -159,5 +161,7 @@ export async function main() {
           sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         });
   process.exitCode = code;
+  // Whoever read this may be gone. What it came to stands in the code.
+  process.stdout.on("error", () => {});
   process.stdout.write(`${text}\n`);
 }

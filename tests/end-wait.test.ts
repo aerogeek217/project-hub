@@ -84,7 +84,7 @@ test("the command says that a wait is over and how it came out, in one line (B18
   const out = await end(b, other, { since, outcome: "no-result", session: "a1" });
   expect(out).toMatchObject({
     code: 0,
-    text: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).",
+    text: "DE-1: that wait is over. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).",
     ...{ asked: 1, waited: 0 },
   });
   expect(over()).toMatchObject({
@@ -96,7 +96,7 @@ test("the command says that a wait is over and how it came out, in one line (B18
   await letGo();
   expect(await end(b, file)).toMatchObject({
     code: 0,
-    text: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).",
+    text: "DE-1: that wait is over. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).",
   });
   expect(over()).not.toHaveProperty("outcome");
 });
@@ -113,9 +113,7 @@ test("a queue that is late never ends the next wait (B186)", async () => {
     asked: 1,
   });
   expect([over(), project()]).toEqual([undefined, was]);
-  expect((await end(b, file, { since: next, outcome: "result" })).text).toContain(
-    "no longer waits",
-  );
+  expect((await end(b, file, { since: next, outcome: "result" })).text).toContain("is over");
   expect(over()).toMatchObject({ outcome: "result" });
 });
 
@@ -144,7 +142,7 @@ test("when someone works on it again, or has said it already, nothing changes (B
   const both = await Promise.all([end(b, file, { since }), end(b, other, { since })]);
   expect(both.map(({ code }) => code)).toEqual([0, 0]);
   expect(both.map(({ text }) => text.replace("Claude has", "Antigravity has")).sort()).toEqual([
-    "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).",
+    "DE-1: that wait is over. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).",
     "Nothing changed on DE-1. Antigravity has said already that this wait is over.",
   ]);
   expect(project().history.filter(({ work }) => work?.type === "endWait")).toHaveLength(1);
@@ -190,7 +188,7 @@ test("over a restart of Hub it asks again, and Hub does it once (B186)", async (
     },
     (reply, nth) => (nth === 1 ? unreached : reply),
   );
-  expect(lost).toMatchObject({ code: 0, text: "DE-1 no longer waits." });
+  expect(lost).toMatchObject({ code: 0, text: "DE-1: that wait is over." });
   expect([lost.asked, ends()]).toEqual([3, 2]);
   expect(new Set(lost.calls.map(({ requestId }) => requestId)).size).toBe(1);
   expect(over()).toBeUndefined();
@@ -205,7 +203,7 @@ test("over a restart of Hub it asks again, and Hub does it once (B186)", async (
     },
     (reply, nth) => (nth === 1 ? unreached : reply),
   );
-  expect(next).toMatchObject({ code: 0, text: "DE-1 no longer waits." });
+  expect(next).toMatchObject({ code: 0, text: "DE-1: that wait is over." });
   expect(over()).toBeUndefined();
 });
 
@@ -302,7 +300,7 @@ test("work on hold can have its wait ended, and the line says why nobody goes on
   const held = b.revision();
   expect(await end(b, file, { since, outcome: "result" })).toMatchObject({
     code: 0,
-    text: "DE-1 no longer waits. Nobody is working on this now, and nobody can yet, because it's on hold.",
+    text: "DE-1: that wait is over. Nobody is working on this now, and nobody can yet, because it's on hold.",
   });
   // The owner lifts the hold, and what was said meanwhile stays.
   expect(() => b.owner({ type: "undo", event: held })).toThrow();
@@ -458,7 +456,7 @@ test("the built client ends a wait and shows no grant (B186)", async () => {
   const first = await run(["--grant-file", file, ...what, "--outcome", "result"]);
   expect(first).toEqual({
     code: 0,
-    out: "DE-1 no longer waits. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).\n",
+    out: "DE-1: that wait is over. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).\n",
   });
   expect(over()).toMatchObject({ outcome: "result", command: true });
   // The access can come with the environment as well.

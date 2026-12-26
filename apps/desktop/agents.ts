@@ -1015,6 +1015,9 @@ export class Sessions {
       if (method === "work" && namesImages(value))
         return fail("invalid", { why: refusalWords.imagesInWork });
       const { data, error } = inputs[method].safeParse(value);
+      // Hub says it itself, of the command that ends a wait (B186).
+      if (method === "work" && field(field(data, "action"), "command") !== undefined)
+        return fail("invalid", { why: refusalWords.notCommand });
       if (error) {
         const why = hiddenIn(error) ?? (method === "work" ? keyForId(value, error) : undefined);
         return fail("invalid", { why: why ?? `${wrongInput(error, value)} ${lookUp}` });

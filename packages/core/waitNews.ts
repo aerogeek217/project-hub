@@ -201,8 +201,13 @@ function waitsIn({ p, now, review, there }: Then, me: Asker, kinds: ReadonlySet<
     if (stops) {
       // Nothing to do yet.
     } else if (wake?.over) {
-      // Whoever let go of it hears it too, and so does whoever it was given to.
-      const theirs = wake.from.name === me.name && others(wake.from.session, me, there);
+      // Whoever let go of it hears it too, and so does whoever it was given to. Another session of
+      // its name only does if it has to wake an agent.
+      const theirs =
+        !!item &&
+        wake.from.name === me.name &&
+        others(wake.from.session, me, there) &&
+        !sameName(wakerOf(p, item, items, { review, now }), me.name);
       const what = goesOn(wake);
       if (!theirs)
         add(`on@${wake.over.at}/${id}`, {
@@ -306,7 +311,14 @@ function workNews(
       // What happened to work that it coordinates. Without a place there is no saying what is new.
       const waited = saysWake(e);
       // The one that has to wake someone hears it as that, and what is over by now isn't news.
-      const known = waited && (e.state !== "waiting" || (mine && kinds.has("returned")));
+      // So does whoever let go of it, once it's over.
+      const letGo =
+        e.type === "endWait" &&
+        waited &&
+        wakeIn(e)?.from.name === me.name &&
+        !others(wakeIn(e)?.from.session, me, there);
+      const hears = (mine || letGo) && kinds.has("returned");
+      const known = waited && (e.state !== "waiting" || hears);
       if (me.full && then && !known && leads(now, items.get(e.about), me)) {
         if (kinds.has("notes") && e.type === "progress")
           tell("notes", e.about, "a progress note", entry);

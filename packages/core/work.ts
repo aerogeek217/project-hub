@@ -669,12 +669,12 @@ const whyWaits = ({ worker, wait }: Item) =>
   wait?.kind === "claim"
     ? `${worker?.name ?? "Someone"} still has this and continues it once the wait is over. Only the one who has it says so earlier, with progress.`
     : `${worker?.name ?? "Someone"} is working on this, so there is nothing to end.`;
-/** Whether some work was ever let go of to wait from that moment on (B186). */
+/** Whether some work ever waited from that moment on, also while an agent kept it (B186). */
 const waitedFrom = (p: Pick<Project, "history">, id: string, at: string) =>
   p.history.some(({ work: now, undone }) => {
     const work = undone?.work ?? now;
     if (!work || !("item" in work) || work.item.id !== id) return false;
-    return work.item.wait?.kind === "wake" && work.item.wait.at === at;
+    return work.item.wait?.at === at;
   });
 /** That there is no wait to end, or not the one that was meant. A program goes by `cause` (B186). */
 const nothingEnds = (cause: WaitEnds, why: string) =>

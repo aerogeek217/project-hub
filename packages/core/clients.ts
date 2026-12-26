@@ -317,6 +317,9 @@ export const refusalWords = {
     "Name images in one list beside the question, not inside an option. Use the option's title, or a short form of it, as pair.",
   noDefault: "Say in default what happens if the owner doesn't answer.",
   imagesElsewhere: "Only review and decide take images.",
+  whichWait:
+    "Say which wait is over. Send since, as queue, inspect and the reply to release give it, or expectedRevision.",
+  notCommand: "command is Hub's own. Leave it out.",
   imagesInWork: "Name images with the review or decide tool, which checks them.",
   requirementList:
     "Give requirements as a list of up to 8, each by its key, such as PS-R3, or by its external ID.",
@@ -432,8 +435,14 @@ export function resolveItem(db: Owner, projectId: string, ref: string) {
 }
 function itemIn(db: Owner, projectId: string, ref: string) {
   const key = parseKey(ref);
-  if (!key) return ref;
   const p = db.get(projectId);
+  if (!key) {
+    const small = ref.toLowerCase();
+    // An ID can come from a program that writes it in capitals.
+    return small !== ref && p && !workspace(p).items.has(ref) && workspace(p).items.has(small)
+      ? small
+      : ref;
+  }
   const owner = db.keyOwner
     ? db.keyOwner(key.prefix)
     : p?.key === key.prefix
@@ -2494,6 +2503,10 @@ function answerTo(
       action = { type: operation, id, note, ...(wait ? { wait: { ...wait, ...ends } } : {}) };
     } else if (operation === "endWait") {
       const { note, outcome, since } = operations.endWait.parse(payload);
+      // An agent read about one wait, and another one can have begun since. A program was told which
+      // run it is about, and says so in its command where that matters (B186).
+      if (!since && read === undefined && !grant.command)
+        return fail("invalid", refusalWords.whichWait);
       action = {
         ...{ type: operation, id, note },
         ...(outcome ? { outcome } : {}),
