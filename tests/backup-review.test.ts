@@ -1,0 +1,290 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { buildSync } from "esbuild";
+import { afterEach, expect, test, vi } from "vitest";
+import { list } from "../packages/core";
+import { openCatalog } from "../packages/sqlite/index";
+import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+
+/*
+ * A second look at backups that are read, hashed and copied in parts (B185, PH-102, C06): damaged
+ * and swapped files, a full disk, other work meanwhile, and Hub closing in the middle.
+ */
+
+/** What happens to a file as it is opened, after a part was read, or in place of a write. */
+const on: {
+  open?: (path: string) => void;
+  read?: () => void;
+  write?: (bytes: Uint8Array) => void;
+} = {};
+vi.mock("node:fs", async (original) => {
+  const real = await original<typeof import("node:fs")>();
+  return {
+    ...real,
+    openSync: (...of: Parameters<typeof real.openSync>) => {
+      on.open?.(String(of[0]));
+      return real.openSync(...of);
+    },
+    readSync: (fd: number, bytes: Uint8Array) => {
+      const n = real.readSync(fd, bytes);
+      on.read?.();
+      return n;
+    },
+    writeFileSync: (...of: Parameters<typeof real.writeFileSync>) => {
+      if (typeof of[0] === "number") on.write?.(of[1] as Uint8Array);
+      return real.writeFileSync(...of);
+    },
+  };
+});
+
+const dirs: string[] = [];
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const what of ["open", "read", "write"] as const) delete on[what];
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+const digestOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const mib = 1024 * 1024;
+
+/** A profile with so many MiB in its catalog, beside an empty and an ordinary picture. */
+async function profile(size: number) {
+  const dir = mkdtempSync(join(tmpdir(), "hub-review-"));
+  dirs.push(dir);
+  const path = join(dir, "catalog.sqlite");
+  (await openCatalog(path)).close();
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA synchronous=OFF; CREATE TABLE ballast(id INTEGER PRIMARY KEY,body BLOB); BEGIN");
+  const put = db.prepare("INSERT INTO ballast(body) VALUES(randomblob(?))");
+  for (let i = 0; i < size; i++) put.run(mib);
+  db.exec("COMMIT");
+  db.close();
+  mkdirSync(join(dir, "artifacts"));
+  for (const bytes of [Buffer.alloc(0), Buffer.from("a made-up picture")])
+    writeFileSync(join(dir, "artifacts", digestOf(bytes)), bytes);
+  return { dir, path };
+}
+const picture = digestOf(Buffer.from("a made-up picture"));
+/** Files of these tests that are still open, where the system can say it. */
+const open = () =>
+  process.platform === "linux"
+    ? readdirSync("/proc/self/fd").flatMap((fd) => {
+        try {
+          return dirs.filter((dir) => readlinkSync(`/proc/self/fd/${fd}`).startsWith(dir));
+        } catch {
+          return [];
+        }
+      })
+    : [];
+const partial = (path: string) =>
+  readdirSync(`${path}.backups`).filter((name) => name.startsWith(".partial-"));
+
+const fifo = (file: string) => {
+  rmSync(file);
+  expect(spawnSync("mkfifo", [file]).status).toBe(0);
+};
+const folder = (file: string) => {
+  rmSync(file);
+  mkdirSync(file);
+};
+const link = (file: string) => {
+  renameSync(file, `${file}-elsewhere`);
+  symlinkSync(`${file}-elsewhere`, file);
+};
+test.skipIf(process.platform === "win32")(
+  "a damaged file in a backup is refused, and leaves no folder and no open file (B185)",
+  async () => {
+    const { dir, path } = await profile(5);
+    const image = join("artifacts", picture);
+    for (const [file, harm] of [
+      ["catalog.sqlite", (at: string) => truncateSync(at, 4 * mib)],
+      ["catalog.sqlite", (at: string) => truncateSync(at, 0)],
+      ["catalog.sqlite", (at: string) => appendFileSync(at, "\0")],
+      ["catalog.sqlite", rmSync],
+      ["catalog.sqlite", folder],
+      ["catalog.sqlite", fifo],
+      ["manifest.json", fifo],
+      ["manifest.json", rmSync],
+      [image, (at: string) => appendFileSync(at, "!")],
+      [image, (at: string) => truncateSync(at, 0)],
+      [image, rmSync],
+      [image, folder],
+      [image, fifo],
+      [image, link],
+      [image, (at: string) => renameSync(at, join(at, "..", "0".repeat(64)))],
+      ["artifacts", link],
+    ] as const) {
+      const backup = await saveBackup(path);
+      harm(join(backup, file));
+      expect(() => restoreBackup(backup, join(dir, "restored")), file).toThrow();
+      expect(readdirSync(dir).sort()).toEqual([
+        "artifacts",
+        "catalog.sqlite",
+        "catalog.sqlite.backups",
+      ]);
+      expect(open()).toEqual([]);
+    }
+  },
+);
+
+test("a picture whose name isn't its digest stops a backup, and leaves nothing (B185)", async () => {
+  const { dir, path } = await profile(1);
+  appendFileSync(join(dir, "artifacts", picture), "!");
+  await expect(saveBackup(path)).rejects.toThrow("Artifact checksum mismatch");
+  expect(readdirSync(`${path}.backups`)).toEqual([]);
+  expect(open()).toEqual([]);
+});
+
+test("a file that is swapped or cut off while it is read is refused (B185)", async () => {
+  const { dir, path } = await profile(5);
+  const backup = await saveBackup(path);
+  const target = join(dir, "restored");
+  const file = join(backup, "catalog.sqlite");
+  const { size } = statSync(file);
+
+  if (process.platform !== "win32") {
+    // A link to the same bytes, put there after Hub looked at what it is.
+    on.open = (at) => {
+      if (at !== file) return;
+      delete on.open;
+      link(file);
+    };
+    expect(() => restoreBackup(backup, target)).toThrow("ELOOP");
+    rmSync(file);
+    renameSync(`${file}-elsewhere`, file);
+  }
+  on.read = () => {
+    delete on.read;
+    truncateSync(file, 4 * mib);
+  };
+  expect(() => restoreBackup(backup, target)).toThrow("Database checksum mismatch");
+  expect(size).toBeGreaterThan(5 * mib);
+  expect(existsSync(target)).toBe(false);
+  expect(readdirSync(dir).filter((name) => name.startsWith(".restore-"))).toEqual([]);
+  expect(open()).toEqual([]);
+});
+
+test("a disk that is full after the first part leaves nothing behind (B185)", async () => {
+  const { dir, path } = await profile(5);
+  const backup = await saveBackup(path);
+  let writes = 0;
+  on.write = () => {
+    if (++writes === 2) throw Object.assign(Error("no space left"), { code: "ENOSPC" });
+  };
+  expect(() => restoreBackup(backup, join(dir, "restored"))).toThrow("no space left");
+  expect(readdirSync(dir).filter((name) => name.startsWith(".restore-"))).toEqual([]);
+  writes = 1;
+  await expect(saveBackup(path)).rejects.toThrow("no space left");
+  expect(partial(path)).toEqual([]);
+  expect(open()).toEqual([]);
+});
+
+test("two backups at once, with writes between their parts, both restore whole (B185)", async () => {
+  const { dir, path } = await profile(12);
+  const store = await openCatalog(path);
+  const add = (title: string) =>
+    store.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title },
+    });
+  add("Shed");
+  let going = true;
+  let written = 0;
+  const both = Promise.all([saveBackup(path), saveBackup(path, "daily")]).finally(() => {
+    going = false;
+  });
+  // Once the copy is made, a write falls between the parts of each hash.
+  for (; going; written++) {
+    await new Promise((done) => setTimeout(done, 40));
+    add(`Hinge ${written}`);
+  }
+  store.close();
+  for (const [i, backup] of (await both).entries()) {
+    const target = join(dir, `restored-${i}`);
+    restoreBackup(backup, target);
+    const again = await openCatalog(join(target, "catalog.sqlite"));
+    expect(again.differs()).toEqual([]);
+    // All of one moment: no project is missing before the last one that is in it.
+    const titles = list(again).projects.map(({ title }) => title);
+    expect(titles.sort()).toEqual(["Shed", ...titles.slice(1).map((_, n) => `Hinge ${n}`)].sort());
+    again.close();
+  }
+  expect(partial(path)).toEqual([]);
+});
+
+test("a backup of a catalog that others write to gets done (B185)", async () => {
+  const { path } = await profile(40);
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA synchronous=OFF; PRAGMA busy_timeout=3000");
+  const write = db.prepare("UPDATE ballast SET body=randomblob(9) WHERE id=1");
+  // Often, as the catalog is small. One of 770 MiB is held up by a write every half a second.
+  const timer = setInterval(() => write.run(), 4);
+  const saved = saveBackup(path).then(() => "done");
+  const late = new Promise((done) => setTimeout(done, 3000, "still copying"));
+  const first = await Promise.race([saved, late]);
+  clearInterval(timer);
+  await saved;
+  db.close();
+  expect(first).toBe("done");
+}, 20_000);
+
+test("what is left when Hub closes while it hashes goes with the next backup (B185)", async () => {
+  const { dir, path } = await profile(12);
+  const outfile = join(dir, "closing.cjs");
+  const contents = `
+    import { existsSync, readdirSync } from "node:fs";
+    import { saveBackup } from "./packages/sqlite/recovery";
+    const root = ${JSON.stringify(`${path}.backups`)};
+    // The folder for the pictures is there from just before the hash.
+    const close = () => {
+      const names = existsSync(root) ? readdirSync(root) : [];
+      if (names.some((name) => name.startsWith(".partial-") && existsSync(root + "/" + name + "/artifacts")))
+        process.exit(7);
+      setImmediate(close);
+    };
+    saveBackup(${JSON.stringify(path)}).then(() => process.exit(0));
+    close();`;
+  buildSync({
+    stdin: { contents, resolveDir: process.cwd(), loader: "ts" },
+    ...{ bundle: true, platform: "node", outfile },
+  });
+  const { status } = spawnSync(process.execPath, [outfile]);
+  // 0 if the backup was done first, which is as good.
+  expect([0, 7]).toContain(status);
+  await saveBackup(path);
+  expect(partial(path)).toEqual([]);
+}, 20_000);
+
+test("a small picture doesn't take the memory of a large catalog (B185)", async () => {
+  const { dir, path } = await profile(1);
+  for (let i = 0; i < 50; i++) {
+    const bytes = Buffer.from(`made-up picture ${i}`);
+    writeFileSync(join(dir, "artifacts", digestOf(bytes)), bytes);
+  }
+  const taken = vi.spyOn(Buffer, "allocUnsafe");
+  const backup = await saveBackup(path);
+  const bytes = taken.mock.calls.reduce((sum, [size]) => sum + size, 0);
+  expect(readdirSync(join(backup, "artifacts"))).toHaveLength(52);
+  expect(readFileSync(join(backup, "artifacts", picture), "utf8")).toBe("a made-up picture");
+  // One buffer for the pictures and one for the catalog would do. It is a new one for each file now.
+  expect(bytes / mib).toBeLessThanOrEqual(16);
+});
