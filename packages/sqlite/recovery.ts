@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { rulesColumns } from "./rules";
+import { stateColumns } from "./state";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const manifest = z.strictObject({
@@ -62,6 +63,7 @@ const manifest = z.strictObject({
     z.literal(41),
     z.literal(42),
     z.literal(43),
+    z.literal(44),
   ]),
   database: digest,
   artifacts: digest.array().max(10000),
@@ -125,12 +127,14 @@ function inspect(file: string, keys: string[]) {
         version !== 40 &&
         version !== 41 &&
         version !== 42 &&
-        version !== 43) ||
+        version !== 43 &&
+        version !== 44) ||
       db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
       db.prepare("PRAGMA foreign_key_check").get()
     )
       throw Error("Invalid catalog");
     db.prepare("SELECT id,title,status,brief FROM project").get();
+    if (version >= 44) for (const columns of stateColumns) db.prepare(columns).get();
     if (version >= 40) db.prepare(rulesColumns).get();
     if (version >= 38) db.prepare("SELECT projectId,at FROM removed_project").get();
     if (version >= 32) {

@@ -19,6 +19,7 @@ import {
   now,
   temp,
 } from "./fixtures/requirements";
+import { resaved } from "./fixtures/saved";
 
 /*
  * What triage keeps in the history (B64, schema 35). No action writes any of it yet, so these
@@ -84,7 +85,7 @@ test("an update backs up schema 34 for rollback, and converts nothing it had of 
     // Only the number moved.
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(version(after)).toBe(43);
+      expect(version(after)).toBe(44);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -253,6 +254,7 @@ test("a backup and a restore keep a parked item, a merged one, advice and the ow
   );
   db.prepare("UPDATE project SET revision=? WHERE id=?").run(revision, c.id);
   db.close();
+  resaved(path);
 
   try {
     const store = await openCatalog(path);
@@ -261,7 +263,7 @@ test("a backup and a restore keep a parked item, a merged one, advice and the ow
     const saved = await saveBackup(path);
     const manifest = JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"));
     // The files are in `_hub`, so the backup has the names of the pictures and not the pictures.
-    expect(manifest).toMatchObject({ schema: 43, artifacts: [] });
+    expect(manifest).toMatchObject({ schema: 44, artifacts: [] });
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
     const again = await openCatalog(join(restored, "catalog.sqlite"));

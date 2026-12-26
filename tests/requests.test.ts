@@ -38,6 +38,7 @@ import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { noDefault } from "./fixtures/levels";
 import { bench as triageBench, asCoordinator as withFullAccess } from "./fixtures/requirements";
 import { said } from "./fixtures/said";
+import { resaved } from "./fixtures/saved";
 
 const now = new Date(2026, 11, 21, 12);
 const builder = { kind: "Agent", name: "Builder" } as const;
@@ -1627,7 +1628,7 @@ test("a v22 catalog opens at the current schema with nothing converted (B60)", a
     // Only the version moved. The v22 catalog was saved first.
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(43);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(44);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -1651,7 +1652,7 @@ test("a backup with answered requests restores and inspects clean (B60)", async 
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 43 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 44 });
     // Restoring inspects the copy: its schema, integrity and every artifact it names.
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
@@ -1744,6 +1745,7 @@ test("inspect flags a missing kept artifact (B60)", async () => {
     writeFileSync(join(artifacts, shown.key), shown.bytes);
     restoreBackup(await saveBackup(path), join(dir, "restored"));
     sql.close();
+    resaved(path);
     // The catalog reads both entries.
     const store = await openCatalog(path);
     try {

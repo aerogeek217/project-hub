@@ -363,7 +363,7 @@ test("schema 38 backs up schema 37 for rollback, and converts nothing (B145)", a
       db.close();
       return n;
     };
-    expect(version(path)).toBe(43);
+    expect(version(path)).toBe(44);
     const [name = "", ...more] = readdirSync(`${path}.backups`);
     expect([name.includes("-migration-"), more]).toEqual([true, []]);
     const backup = join(`${path}.backups`, name);

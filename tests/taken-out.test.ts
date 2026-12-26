@@ -12,6 +12,7 @@ import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { bench, issue } from "./fixtures/requirements";
+import { resaved } from "./fixtures/saved";
 import left from "./fixtures/taken-out.json";
 
 /*
@@ -76,6 +77,7 @@ async function catalog() {
   for (const e of all.history.slice(made.revision)) entry.run(id, e.revision, JSON.stringify(e));
   raw.prepare("UPDATE project SET revision=? WHERE id=?").run(all.revision, id);
   raw.close();
+  resaved(file);
   return { dir, file, id, older, all };
 }
 /** Every row that they left, as it is on disk. */

@@ -1,0 +1,101 @@
+import { hash } from "node:crypto";
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { event, type Project } from "../packages/contracts";
+import { openCatalog } from "../packages/sqlite";
+import { restoreBackup } from "../packages/sqlite/recovery";
+import { fromLines } from "./fixtures/saved";
+
+/* The saved state of each project: its tables, the upgrade and the way back (B160, PH-66). */
+let dir = "";
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "state-"));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+type Row = Record<string, unknown>;
+/** Reads or changes a catalog as it lies there. */
+function raw<T>(path: string, run: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(path);
+  try {
+    return run(db);
+  } finally {
+    db.close();
+  }
+}
+const version = (path: string) =>
+  raw(path, (db) => db.prepare("PRAGMA user_version").get()?.user_version);
+const rows = (path: string, sql: string): Row[] => raw(path, (db) => db.prepare(sql).all());
+const history = (path: string) =>
+  rows(path, "SELECT * FROM history ORDER BY projectId,revision").concat(
+    rows(path, "SELECT * FROM project ORDER BY id"),
+  );
+/** The lines of a catalog with one project. */
+const lines = (path: string) =>
+  rows(path, "SELECT lines FROM state_block ORDER BY block").map((row) => String(row.lines));
+
+/** A catalog of an older format, which the build that wrote it left. */
+function old(format: number) {
+  const path = join(dir, "catalog.sqlite");
+  copyFileSync(join(__dirname, `fixtures/format-${format === 40 ? 40 : 42}.sqlite`), path);
+  // 43 is 42 with entries that this catalog doesn't have.
+  if (format === 43) raw(path, (db) => db.exec("PRAGMA user_version=43"));
+  return path;
+}
+
+for (const format of [40, 42, 43])
+  test(`format ${format} gets the saved states after a checked backup, and goes back to it`, async () => {
+    const path = old(format);
+    const before = history(path);
+    const [project] = rows(path, "SELECT id,revision FROM project");
+    const entries = rows(path, "SELECT record FROM history ORDER BY revision").map((row) =>
+      event.parse(JSON.parse(String(row.record))),
+    );
+    const store = await openCatalog(path);
+    const read = store.get(String(project?.id)) as Project;
+    expect(read.history).toEqual(entries);
+    store.close();
+    expect(version(path)).toBe(44);
+    // What was there stays, letter for letter, and the lines give it.
+    expect(history(path)).toEqual(before);
+    expect(rows(path, "SELECT * FROM state")).toEqual([
+      { projectId: project?.id, revision: project?.revision, wrong: null },
+    ]);
+    expect(lines(path).join("\n").split("\n")).toHaveLength(Number(project?.revision));
+    expect(fromLines(read)).toEqual(read);
+    // A second start has nothing left to do.
+    (await openCatalog(path)).close();
+    const backups = readdirSync(`${path}.backups`).filter((name) => name.includes("-migration-"));
+    expect(backups).toHaveLength(1);
+    const back = join(dir, "back");
+    restoreBackup(join(`${path}.backups`, String(backups[0])), back);
+    const restored = join(back, "catalog.sqlite");
+    expect(version(restored)).toBe(format);
+    expect(history(restored)).toEqual(before);
+    expect(rows(restored, "SELECT name FROM sqlite_master WHERE name LIKE 'state%'")).toEqual([]);
+    // From there the upgrade gives the same once more.
+    (await openCatalog(restored)).close();
+    expect(lines(restored)).toEqual(lines(path));
+  });
+
+/*
+ * The lines come from what the contract makes of an old entry, with what it adds by itself. When a
+ * change to the contract makes something else of it, the saved states of everyone's catalog are no
+ * longer what their histories give. Such a change needs a format of its own that builds them anew,
+ * and only then new digests here.
+ */
+test("what an old entry becomes hasn't changed since the states were saved", async () => {
+  const saved = [40, 42].map(async (format) => {
+    const path = join(dir, `${format}.sqlite`);
+    copyFileSync(join(__dirname, `fixtures/format-${format}.sqlite`), path);
+    (await openCatalog(path)).close();
+    return hash("sha256", lines(path).join("\n"), "hex");
+  });
+  expect(await Promise.all(saved)).toEqual([
+    "c55c6e8dc052bbdf7ea0d1e7e16d2286d2e08664841222dc03c0c29ce3abacb0",
+    "c7570ef9496b7133c64222181f0a48443cd94a8e4697d271fe88bd5f30e5a8f0",
+  ]);
+});

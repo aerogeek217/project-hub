@@ -36,6 +36,7 @@ import { readCover, writeCover } from "./covers";
 import { readKept, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
 import { rulesShelf, rulesTable } from "./rules";
+import { buildStates, savedState } from "./state";
 
 /** The draw for a spot check. It leaves no seed or count in the catalog, which agents can read (B63). */
 export const drawn = () => randomInt(spotEvery) === 0;
@@ -185,6 +186,8 @@ function persist(
   requestId: string | null,
   command: string | null,
   previous = p.revision - 1,
+  /** Takes the lines of what is added (B160). Without it, as in an upgrade, they are worked out later. */
+  state?: ReturnType<typeof savedState>,
 ) {
   db.prepare(`INSERT INTO project(id,revision,title,status,brief,priority,nextAction,resumeConditions,revisitDate,cover)
  VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,title=excluded.title,
@@ -230,6 +233,7 @@ function persist(
       last ? command : null,
     );
   }
+  state?.append(p.id, p.history.slice(0, previous), added);
 }
 function migrate(db: DatabaseSync, version: number) {
   const legacy =
@@ -464,10 +468,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 43)
+    if (typeof initial === "number" && initial >= 1 && initial < 44)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 43)
+    if (typeof initial !== "number" || initial < 13 || initial > 44)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -511,7 +515,8 @@ export async function openCatalog(
         v !== 40 &&
         v !== 41 &&
         v !== 42 &&
-        v !== 43
+        v !== 43 &&
+        v !== 44
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -591,7 +596,11 @@ export async function openCatalog(
       // no table change. A v41 build can't read either, and would go on with the answer if it could.
       // Schema 43: what some work waits for, and that this is over (B182, ADR 0089), no table change.
       // A v42 build can't read such an entry, and would fail on the first project that has one.
-      if (v !== 43) db.exec("PRAGMA user_version=43");
+      // Schema 44 adds the saved state of each project (B160, ADR 0091), worked out from its history
+      // and compared with it. The history stays as it is. A v43 build would add to that alone, and
+      // the state would be behind.
+      if (typeof v === "number" && v < 44) buildStates(db);
+      if (v !== 44) db.exec("PRAGMA user_version=44");
     });
     db.exec("PRAGMA foreign_keys=ON");
     // What a session was given matters while it runs. Its name keeps it for good (B150).
@@ -618,6 +627,10 @@ export async function openCatalog(
       for (const [i, r] of locations.entries())
         add.run(r.id, id, i, r.kind, r.path, r.platform, r.rootDevice, r.device, r.fileId);
     }
+    const state = savedState(db);
+    /** Saves a project with what a write added to it, and the lines of that in its saved state. */
+    const record = (p: Project, requestId: string | null, command: string | null, had?: number) =>
+      persist(db, p, requestId, command, had, state);
     // Read only the four identity columns once per review. No project history crosses IPC.
     function insertCandidate(
       r: Location,
@@ -636,8 +649,8 @@ export async function openCatalog(
         new Date().toISOString(),
       );
       checkFields(prefs, initial);
-      persist(db, initial, null, null);
-      persist(db, next, null, null);
+      record(initial, null, null);
+      record(next, null, null);
       placeAt(next);
       if (input.cover) writeCover(path, next.cover, input.cover.jpeg);
       return get(next.id) ?? next;
@@ -734,7 +747,7 @@ export async function openCatalog(
     /** Ends each wait in a project that no longer holds. Undefined when all of them do. */
     function cutWaits(p: Project | undefined) {
       const next = p && endClaimWaits(p, new Date(), barred);
-      if (next) persist(db, next, null, null, p.revision);
+      if (next) record(next, null, null, p.revision);
       return next;
     }
     /** `comparable` reduces a stored or new payload to what must match for a replay. */
@@ -826,7 +839,7 @@ export async function openCatalog(
             input,
             // A removed project's labels go on with the rest, so that it fits when it is put back.
             everything.all().map((row) => project.parse(unpack(row))),
-            (p) => persist(db, p, null, null),
+            (p) => record(p, null, null),
             agent,
           );
           db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(next));
@@ -872,7 +885,7 @@ export async function openCatalog(
             const current = get(cmd.action.projectId);
             const { entry, fields, project: next } = putIn(latest, cmd, current, new Date());
             checkItem(readPreferences(), fields);
-            persist(db, next, null, null, current?.revision);
+            record(next, null, null, current?.revision);
             return store(entry, cmd.action.ideaId);
           });
         }
@@ -890,7 +903,7 @@ export async function openCatalog(
           if (replayed) return replayed;
           if (entry.projectId && exists.get(entry.projectId)) throw new Conflict();
           if (versions[0]) checkFields(readPreferences(), versions[0]);
-          for (const p of versions) persist(db, p, null, null);
+          for (const p of versions) record(p, null, null);
           return store(entry, cmd.action.type === "promote" ? cmd.action.ideaId : null);
         });
       },
@@ -928,7 +941,7 @@ export async function openCatalog(
       recordRemote(id: string, revision: number, value: Remote | null) {
         return transaction(db, () => {
           const next = recordRemote(get(id), revision, value, new Date().toISOString());
-          persist(db, next, null, null);
+          record(next, null, null);
           return next;
         });
       },
@@ -987,7 +1000,7 @@ export async function openCatalog(
             .slice(current.history.length, -1)
             .flatMap(({ work }) => (work?.type === "create" ? [work.item] : []));
           for (const item of created) checkItem(prefs, item);
-          persist(db, next, cmd.requestId, payload, current.revision);
+          record(next, cmd.requestId, payload, current.revision);
           // What it brings back can be the wait of an agent that may not go on with its work (B182).
           return (cmd.action.type === "undo" && cutWaits(get(next.id))) || next;
         });
@@ -1168,7 +1181,7 @@ export async function openCatalog(
           );
           if (next)
             // The same ID and command, so no other work write can take the ID.
-            persist(db, next, cmd.requestId, payload, current.revision);
+            record(next, cmd.requestId, payload, current.revision);
           talks.changed(home);
           if (cmd.action.type === "share") talks.changed(cmd.action.guest.project);
           return written;
@@ -1449,7 +1462,7 @@ export async function openCatalog(
             return current;
           }
           const next = applyWork(current, cmd, client, new Date());
-          persist(db, next, cmd.requestId, payload, current.revision);
+          record(next, cmd.requestId, payload, current.revision);
           writeKept(path, action.kept, bytes);
           return next;
         });
@@ -1462,7 +1475,7 @@ export async function openCatalog(
           const current = get(action.projectId);
           if (!current) throw new Conflict();
           const next = applyLocation(current, action, candidate, new Date().toISOString());
-          persist(db, next, null, null);
+          record(next, null, null);
           placeAt(next);
           return next;
         });
@@ -1628,7 +1641,7 @@ export async function openCatalog(
             const link = { action: "attach", kind: folder.kind, projectId: saved.id } as const;
             next = applyLocation(saved, { ...link, expectedRevision: 1 }, freshLink(folder), at);
           }
-          persist(db, next, command.requestId, payload, saved.revision - 1);
+          record(next, command.requestId, payload, saved.revision - 1);
           if (folder) placeAt(next);
           if (jpeg !== undefined) writeCover(path, next.cover, jpeg);
           else if (saved.cover && saved.history.at(-1)?.before?.cover !== saved.cover)
@@ -1637,7 +1650,13 @@ export async function openCatalog(
           return get(next.id) ?? next;
         });
       },
-      close: () => db.close(),
+      close() {
+        try {
+          state.settle();
+        } finally {
+          db.close();
+        }
+      },
     };
   } catch (error) {
     db.close();

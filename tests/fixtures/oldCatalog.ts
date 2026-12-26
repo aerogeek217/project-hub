@@ -1,0 +1,90 @@
+import { rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import type { Location } from "../../packages/contracts/locations";
+import { openCatalog } from "../../packages/sqlite";
+import { launches } from "./taken-out.json";
+
+/*
+ * Made `format-40.sqlite` with the build of 5d39281a and `format-42.sqlite` with that of cf80382c,
+ * the last ones that wrote those formats, for the tests of an upgrade. This file was put there in
+ * the same place, bundled with esbuild and run with Node and the name of the file to write. A later
+ * format can be kept in the same way before it is left behind. Everything in it is made up.
+ */
+const file = process.argv[2] ?? "";
+const uuid = () => crypto.randomUUID();
+const place = (path: string, fileId: string, kind: Location["kind"] = "folder"): Location => ({
+  ...{ id: uuid(), kind, path, platform: "win32", fileId },
+  ...{ rootDevice: "77001", device: "77001" },
+});
+const long = "The hinge is on and moves without a sound. ".repeat(20).trim();
+
+async function make() {
+  rmSync(file, { force: true });
+  const store = await openCatalog(file);
+  const fields = { title: "Garden shed", key: "GS", brief: "A made-up project" };
+  const { id } = store.save(
+    { version: 2, requestId: uuid(), expectedRevision: 0, fields },
+    ...[undefined, undefined, place("C:\\Users\\Pat Example\\Garden shed", "88001")],
+  );
+  const now = () => store.get(id) ?? fail();
+  const work = (action: object, agent?: string) => {
+    const requestId = uuid();
+    const cmd = { projectId: id, requestId, expectedRevision: now().revision, action };
+    store.work(cmd, agent ? "grant-1/session-1" : "desktop-owner", agent);
+    return requestId;
+  };
+  const move = (action: object, to: Location | null) =>
+    store.setLocation({ projectId: id, expectedRevision: now().revision, ...action }, to);
+  const folder = (n: number) => ({ locationId: now().locations[n]?.id });
+  move({ action: "relink", ...folder(0) }, place("D:\\Moved here\\Garden shed", "88002"));
+  move({ action: "attach", kind: "git" }, place("E:\\Repos\\Garden shed", "88003", "git"));
+  move({ action: "detach", ...folder(1) }, null);
+  const epic = work({ type: "create", fields: { kind: "Epic", title: "The door", lane: "Now" } });
+  const worker = { kind: "Agent", name: "Builder" };
+  for (let i = 0; i < 4; i++) {
+    const about = { title: `Hinge ${i + 1}`, description: long, resources: [`src/hinge-${i}`] };
+    const one = work({ type: "create", fields: { kind: "Issue", parent: epic, ...about } });
+    if (!i) continue;
+    const says = (type: string, note: string, more = {}) =>
+      work({ type, id: one, note, ...more }, "Builder");
+    says("claim", long, { worker });
+    for (let n = 0; n < 3; n++) says("progress", `${n}: ${long}`);
+    if (i === 1) {
+      says("release", long);
+      continue;
+    }
+    const verify = { test: "Open and close it", expected: "No sound" };
+    says("review", long, { release: true, verify });
+    const works = now().history.flatMap(({ work }) => (work && "raise" in work ? [work] : []));
+    const request = works.at(-1)?.raise?.id;
+    if (i === 2) work({ type: "close", id: one, ...(request ? { request } : {}) });
+    work({ type: "comment", id: one, note: `Thanks. ${long}` });
+  }
+  const decision = { kind: "Decision", title: "Two hinges", body: long, source: now().revision };
+  work({ type: "document", fields: decision });
+  work({ type: "attach", id: epic, attachment: { name: "list.txt", content: long } });
+  const { id: _i, locations: _l, history: _h, revision, ...stands } = now();
+  const next = { ...stands, brief: "Another brief" };
+  store.save({ version: 2, requestId: uuid(), id, expectedRevision: revision, fields: next });
+  store.close();
+  leaveLaunches();
+}
+/** What a named launch left, as the build that had them wrote it (ADR 0067). */
+function leaveLaunches() {
+  const db = new DatabaseSync(file);
+  const add = db.prepare("INSERT INTO history VALUES(?,?,?,NULL,NULL)");
+  const last = db.prepare("SELECT * FROM history ORDER BY revision DESC LIMIT 1").get();
+  const { at, after } = JSON.parse(String(last?.record));
+  let revision = Number(last?.revision);
+  for (const launch of launches) {
+    const entry = { revision: ++revision, at, actor: "Owner", launch, before: after, after };
+    add.run(String(last?.projectId), revision, JSON.stringify(entry));
+  }
+  db.prepare("UPDATE project SET revision=?").run(revision);
+  db.exec("VACUUM");
+  db.close();
+}
+const fail = () => {
+  throw Error("The project isn't there");
+};
+await make();

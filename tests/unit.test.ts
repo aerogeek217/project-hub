@@ -9,6 +9,7 @@ import { indexPortfolio, list } from "../packages/core";
 import { dispatch } from "../packages/core/clients";
 import { discussionDesk } from "../packages/core/discussionDesk";
 import { openCatalog } from "../packages/sqlite";
+import { resaved } from "./fixtures/saved";
 
 test("catalog rejects unexpected fields including local paths", () => {
   expect(() => list({ all: () => [{ ...samples[0], path: "private" }] })).toThrow();
@@ -27,6 +28,11 @@ test("reopen, index changes and reject future schema", async () => {
       db.exec(
         "INSERT INTO project(id,title,status,brief,revision,priority,nextAction,resumeConditions) VALUES('p','Radio','Active','antenna',1,'Normal','','')",
       );
+      const all = { title: "Radio", status: "Active", brief: "antenna" };
+      const at = new Date().toISOString();
+      const entry = { actor: "Owner", at, before: null, after: all, revision: 1 };
+      db.prepare("INSERT INTO history VALUES('p',1,?,NULL,NULL)").run(JSON.stringify(entry));
+      resaved(path);
       const matches = () =>
         db.prepare("SELECT rowid FROM project_search WHERE project_search MATCH ?").all("antenna");
       expect(matches()).toHaveLength(1);
@@ -38,9 +44,10 @@ test("reopen, index changes and reject future schema", async () => {
       }
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
-      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=44");
+      db.exec("DELETE FROM state_block; DELETE FROM state; DELETE FROM history");
+      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=45");
       await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(44);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(45);
     } finally {
       db.close();
     }
@@ -180,7 +187,7 @@ test("v1 migration keeps the original and rebuilds search; a failed migration ro
       } else await expect(openCatalog(path)).rejects.toThrow();
       const check = new DatabaseSync(path);
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 43 : 1);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 44 : 1);
         if (valid)
           expect(
             check
