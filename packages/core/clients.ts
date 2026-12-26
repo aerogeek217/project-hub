@@ -217,6 +217,12 @@ export interface Owner extends DiscussionShelf {
     client: string,
     agent: string,
   ): AlertAcknowledgement;
+  /** Records several at once, and gives how many. A retry gives the same (B188). */
+  acknowledgeMentions?(
+    input: { requestId: string; projectId: string; all: readonly { id: string; event: string }[] },
+    client: string,
+    agent: string,
+  ): number;
   /** With `full` access an agent moves any topic to an issue or back (B150). */
   discuss?(
     command: DiscussionCommand,
@@ -317,6 +323,12 @@ export const refusalWords = {
     "Name images in one list beside the question, not inside an option. Use the option's title, or a short form of it, as pair.",
   noDefault: "Say in default what happens if the owner doesn't answer.",
   imagesElsewhere: "Only review and decide take images.",
+  oneOrMentions:
+    "Name one thing by its id and event, or pass mentionsUntil alone for all messages that name you up to that time.",
+  mentionsLater:
+    "That time hasn't come yet. Pass at of the newest message you know of, or an earlier time.",
+  ownersMentions: (n: number) =>
+    `${n === 1 ? "One message from the owner that you haven't been given yet stays" : `${n} messages from the owner that you haven't been given yet stay`} in your queue. Read ${n === 1 ? "it" : "them"} there.`,
   whichWait:
     "Say which wait is over. Send since, as queue, inspect and the reply to release give it, or expectedRevision.",
   notCommand: "command is Hub's own. Leave it out.",
@@ -2183,7 +2195,44 @@ function answerTo(
     }
     if (operation === "acknowledge") {
       if (!grant.write) return readOnly();
-      const { id: ref, event } = operations.acknowledge.parse(payload);
+      const { id: ref, event, mentionsUntil } = operations.acknowledge.parse(payload);
+      if (mentionsUntil !== undefined) {
+        if (ref !== undefined || event !== undefined)
+          return fail("invalid", refusalWords.oneOrMentions);
+        const p = db.get(projectId);
+        if (!p || !db.acknowledgeMentions) return fail("unavailable");
+        const until = Date.parse(mentionsUntil);
+        if (until > Date.now()) return fail("invalid", refusalWords.mentionsLater);
+        // Only what names it. A question, and an answer to its own, wait until they are settled, and
+        // what the owner wrote until Hub has given it to an agent of this name (B188).
+        const about = talk(db, p, reader, open, place);
+        const own = ({ by }: Discussion) => by.kind === "Agent" && sameName(by.name, creator.name);
+        const named = about.notices().filter(
+          (n) =>
+            n.kind === "mention" &&
+            n.mine &&
+            Date.parse(n.at) <= until &&
+            // One that answers its question and names it as well.
+            !(n.message?.answer && own(n.discussion)),
+        );
+        const unread = named.filter((n) => n.by.kind === "Owner" && about.isNew(n));
+        const all = named
+          .filter((n) => !unread.includes(n))
+          .map((n) => ({ id: n.discussion.id, event: n.event }));
+        const input = { requestId, projectId, all };
+        const marked = db.acknowledgeMentions(input, client, creator.name);
+        return {
+          ok: true,
+          requestId,
+          ...{ mentionsUntil, marked },
+          ...(unread.length
+            ? { left: unread.length, says: refusalWords.ownersMentions(unread.length) }
+            : {}),
+          revision: p.revision,
+        };
+      }
+      if (ref === undefined || event === undefined)
+        return fail("invalid", refusalWords.oneOrMentions);
       const id = resolveItem(db, projectId, ref);
       const p = db.get(projectId);
       const noticed = noticeName.safeParse(event).data;
@@ -2265,7 +2314,7 @@ function answerTo(
       };
     }
     if (!grant.write) return readOnly();
-    if (!("id" in data) || !("expectedRevision" in data || operation === "endWait"))
+    if (!("id" in data) || !data.id || !("expectedRevision" in data || operation === "endWait"))
       return fail("invalid");
     const id = resolveItem(db, projectId, data.id);
     subject = id;

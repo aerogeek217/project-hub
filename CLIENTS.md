@@ -153,7 +153,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 36 | `inspect` takes `since`, and `project` a `revision` (ADR 0086). An older app refuses both as `invalid`. An older connector gets the shorter notes and `toCorrect` too, but in `project` a note that `inspect` doesn't give stays as long as it was |
 | 37 | `standard` takes `topic: "waiting"`, and the client has the command `wait` (ADR 0087). An older app refuses both as `invalid`, and the command says so |
 | 38 | `wait` in `progress` and `release`, the tool `endWait`, and the alert `look` (ADR 0089). An older connector gets `wait` in its replies and the alert too, but can't start or end one. An older app refuses all three as `invalid` |
-| 39 | `outcome` and `since` in `endWait`, which goes without `expectedRevision` too, `since` in the reply to `release`, and the command `end-wait` (ADR 0089). An older app refuses them as `invalid`, and the command says so |
+| 39 | `outcome` and `since` in `endWait`, which goes without `expectedRevision` too, `since` in the reply to `release`, and the command `end-wait` (ADR 0089). `mentionsUntil` in `acknowledge`, and a wait from this moment on. An older app refuses them as `invalid`, and the command says so |
 
 ## Tools
 
@@ -185,7 +185,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `requirements` | id, offset | What the product must do. Any grant for the list, a work grant for one in full |
 | `propose` | expectedRevision, why, of, title, statement, criteria, for, capability | Propose a requirement or a change to one |
 | `feed` | after, waiting, mine, progress, lead | What happened to the work. Work grant |
-| `acknowledge` | id, event | Mark a row of the feed as dealt with. It changes nothing about the work |
+| `acknowledge` | id, event, or mentionsUntil | Mark a row of the feed as dealt with, or all mentions of you up to a time. It changes nothing about the work |
 | `closing` | session, offset | What came of a work session that has ended. Work grant |
 | `discussions` | id, from, after, text, show, kind, item, to, waiting, offset | Find, read and follow discussions. Any grant |
 | `discuss` | discussion, action | Start one, reply and settle. Work grant, no claim |
@@ -380,6 +380,7 @@ ELECTRON_RUN_AS_NODE=1 '/Applications/Project Hub.app/Contents/MacOS/Project Hub
 ```
 
 - It takes `--project`, `--session` and `--grant-file` as [`wait`](#waiting-for-news) does, and prints one line. Without `--since` it ends the wait that is there.
+- The line is for a shell such as bash or zsh. In PowerShell set `$env:ELECTRON_RUN_AS_NODE = 1` first, and begin the rest with `&`.
 - Exit code 0 means that nothing is left to do: the wait is over now, or there was none to end, and the line says which. 2 is a wrong option, a time at which no wait of that issue began, text that Hub doesn't take or an older Hub, 3 an access that is gone or only reads, and 5 anything else, such as an issue that isn't there.
 - While Hub is closed or the owner has paused all agents it asks again for two minutes. Then it ends with 4, and the queue can run it again later. With `--since` that does no harm.
 - What it says is news for you, though it has your access, and you don't count as there because of it.
@@ -705,7 +706,7 @@ A grant that isn't remembered has no file. Leave `--grant-file` out, and have `P
 |---|---|
 | `--project` | The project's ID. One command waits for one project |
 | `--session` | Which session waits. Without it `PROJECT_HUB_SESSION` or Claude Code's own ID, and without those every write under the grant's name counts as yours |
-| `--after`, `--message` | Where you have read to: the `cursor` of `feed` and that of `discussions`, or what the command printed last. What came since ends it at once. Without them it first tells what waits for you now |
+| `--after`, `--message` | Where you have read to: the `cursor` of `feed` and that of `discussions`, or what the command printed last. What came since ends it at once. Without them it first tells what waits for you now. `--after now` stands alone and tells only what comes from this moment on (B188). If Hub doesn't answer, the command prints that moment in milliseconds, to go on from there |
 | `--looked` | When you read that, in milliseconds, as the command printed it. For what comes with the time and has no entry, such as work that stops |
 | `--for` | What ends it, with commas between. `checks`, `returned`, `reports`, `answers` and `messages` are what you get without it. `work` is what is handed in, finished, released or put on hold in the work you coordinate, what can start, runs late or out of time, and that it stopped, if the owner named you its coordinator. `notes` is each progress note there. These two, `checks` and `reports` take full access. What you leave out isn't told later either, but for messages |
 | `--minutes` | The most that it waits, 240 without it and up to 1440 |
@@ -797,6 +798,7 @@ Agents and the owner can ask each other things without a claim (ADR 0052, 0058).
 | `shared` | Another project shares it with yours | You got a message of it, or write in it |
 
 - Any row goes when you `acknowledge` it with the discussion's ID and the row's `event`, or mark the message as seen. With a piece of news, the older news in that discussion goes too, even what you haven't read. That settles nothing.
+- **All old mentions at once (B188).** `acknowledge` with `mentionsUntil` alone, a time such as `2026-12-26T09:00:00Z`, clears every `mention` of your name up to then in this project, also in later sessions. `marked` says how many. A question, a request, an answer to your own question and anything newer stay. So does a mention by the owner that Hub hasn't given to an agent of your name yet: `left` says how many. A time that hasn't come is `invalid`.
 - It goes by name, so a new session of your name finds what the last one left.
 - **Follow or mute** with `action: {type: "watch", how: "follow"}`, `"mute"` or `null`. Muting leaves what is put to you and what mentions you.
 - **Mention** with `@Systems` or `@Owner`. When two names fit, the longer one is meant. In code or in a line that begins with `>` it calls nobody.

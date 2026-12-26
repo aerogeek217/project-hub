@@ -10,6 +10,9 @@ export const placePattern = /^\d{1,15}:\d{1,15}$/;
 /** A place in its discussions, as `discussions` gives it: an entry, or `start` where there is none. */
 export const messagePattern = /^(?:start|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
+/** A moment in milliseconds, to begin there without a place (B188). */
+export const momentPattern = /^\d{13}$/;
+
 export const newsKinds = [
   /** Finished work that waits for this agent to check it. */
   "checks",
@@ -71,7 +74,16 @@ export type NewsPlace = {
   looked: number;
 };
 export type WaitReply =
-  | { ok: true; requestId: string; title: string; news: News[]; more: number; place: NewsPlace }
+  | {
+      ok: true;
+      requestId: string;
+      title: string;
+      news: News[];
+      more: number;
+      place: NewsPlace;
+      /** The place at the moment that the call named, to ask from the next time (B188). */
+      began?: NewsPlace;
+    }
   /** The owner has paused the agents, so nothing is news until they go on. */
   | { ok: true; requestId: string; paused: true }
   | { ok: false; reason: string; why?: string; requestId?: string };

@@ -37,6 +37,6 @@ Accepted for B182 (PH-90, PH-79), B186 (PH-99) and B187 (PH-100), with W31, W03,
 
 **Agents that don't know it** work as before. An older connector shows them the wait in every reply, can't start or end one from before tools level 38, and can't say an outcome from before 39. An older app refuses the fields as `invalid`, and `end-wait` then says that this Hub is older.
 
-**What can still go wrong.** An agent that starts the run before it lets go can be too late: the run ends, there is no wait yet, and nobody says it again. The guide says to release first. Without `since` the command ends the wait that is there. And where the owner takes back what someone said of a wait, a program that heard "nothing to end" in between doesn't say it again.
+**What can still go wrong.** An agent that starts the run before it lets go can be too late: the run ends, there is no wait yet, and nobody says it again. The guide says to release first. Without `since` the command ends the wait that is there. And where the owner takes back their own word that a wait is over, a program that heard "nothing to end" in between doesn't say it again.
 
 **Migration.** Schema 43 for the wait and 47 for its outcome, each after a checked backup. No table changes, and no entry is converted. The numbers are there so that an older build refuses a catalog whose entries it can't read. To go back, restore that backup with the build before. Tools level 38, and 39 for the outcome, `since` and an `endWait` without a revision.

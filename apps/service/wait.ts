@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   messagePattern,
+  momentPattern,
   type News,
   type NewsKind,
   type NewsPlace,
@@ -35,6 +36,8 @@ export type Options = {
   after?: string;
   message?: string;
   looked?: number;
+  /** The moment to begin at, for whoever knows no place (B188). */
+  since?: number;
   kinds: readonly NewsKind[];
   minutes: number;
 };
@@ -42,7 +45,7 @@ const flags = [
   ...["grant-file", "project", "session", "after", "message", "looked"],
   ...["for", "minutes"],
 ];
-const usage = `Use it like this: wait --project ID [--grant-file FILE] [--session NAME] [--after PLACE] [--message ID] [--looked TIME] [--for ${newsKinds.join(",")}] [--minutes N]`;
+const usage = `Use it like this: wait --project ID [--grant-file FILE] [--session NAME] [--after PLACE|now] [--message ID] [--looked TIME] [--for ${newsKinds.join(",")}] [--minutes N]`;
 
 export type Env = Readonly<Record<string, string | undefined>>;
 /**
@@ -81,12 +84,20 @@ export const noAccess =
 export const accessGone = "Your access to Project Hub has ended, or its file isn't there.";
 
 /** What the command line says, or what is wrong with it. */
-export function optionsFrom(args: readonly string[], env: Env): Options | string {
+export function optionsFrom(
+  args: readonly string[],
+  env: Env,
+  now: () => number = Date.now,
+): Options | string {
   const said = given(args, flags, usage);
   if (typeof said === "string") return said;
   const [after, message] = [said.get("after"), said.get("message")?.toLowerCase()];
-  if (after !== undefined && !placePattern.test(after))
-    return "--after takes the place that this command or feed gave, such as 420:1766680000000.";
+  const from =
+    after === "now" ? now() : momentPattern.test(after ?? "") ? Number(after) : undefined;
+  if (after !== undefined && from === undefined && !placePattern.test(after))
+    return "--after takes the place that this command or feed gave, such as 420:1766680000000, or now.";
+  if (from !== undefined && (message !== undefined || said.has("looked")))
+    return "--after now begins at this moment, so it goes without --message and --looked.";
   if (message !== undefined && !messagePattern.test(message))
     return "--message takes the place that this command or discussions gave: an ID, or start.";
   const looked = Number(said.get("looked") ?? 0);
@@ -102,7 +113,7 @@ export function optionsFrom(args: readonly string[], env: Env): Options | string
   return {
     ...{ kinds: known, minutes },
     ...whose(said, env),
-    ...(after ? { after } : {}),
+    ...(from !== undefined ? { since: from } : after ? { after } : {}),
     ...(message ? { message } : {}),
     ...(looked ? { looked } : {}),
   };
@@ -111,10 +122,10 @@ export function optionsFrom(args: readonly string[], env: Env): Options | string
 export const clock = (at: number) =>
   new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 /** How to start it the next time. */
-const again = ({ after, message, looked }: Partial<NewsPlace>) =>
-  after || message
+const again = ({ after, message, looked, since }: Partial<NewsPlace> & { since?: number }) =>
+  after || message || since !== undefined
     ? `To go on from here, start it again with: ${[
-        ...(after ? [`--after ${after}`] : []),
+        ...(after ? [`--after ${after}`] : since !== undefined ? [`--after ${since}`] : []),
         ...(message ? [`--message ${message}`] : []),
         ...(looked ? [`--looked ${looked}`] : []),
       ].join(" ")}`
@@ -153,6 +164,9 @@ export async function waiting(o: Options, w: World): Promise<Ending | undefined>
     ...(o.message ? { message: o.message } : {}),
     ...(o.looked ? { looked: o.looked } : {}),
   };
+  /** Only until Hub has named the place there, since it knows what came first and what later. */
+  const since = () =>
+    place.after === undefined && o.since !== undefined ? { since: o.since } : {};
   /** When it first got no answer, of those that it is getting none now. */
   let lost: number | undefined;
   let answered = false;
@@ -161,7 +175,7 @@ export async function waiting(o: Options, w: World): Promise<Ending | undefined>
   let found: { news: Extract<WaitReply, { title: string }>; until: number } | undefined;
   const end = (code: Ending["code"], text: string): Ending => ({
     code,
-    text: `${text}\n${again(place)}`,
+    text: `${text}\n${again({ ...place, ...since() })}`,
   });
   for (;;) {
     if (!w.wanted()) return undefined;
@@ -177,6 +191,7 @@ export async function waiting(o: Options, w: World): Promise<Ending | undefined>
             payload: {
               ...(o.project ? { projectId: o.project } : {}),
               ...place,
+              ...since(),
               kinds: o.kinds,
             },
             ...(o.session ? { session: o.session } : {}),
@@ -196,15 +211,17 @@ export async function waiting(o: Options, w: World): Promise<Ending | undefined>
       } else if ("title" in reply) {
         const { news } = reply;
         // It was there before the wait began, so there is nothing to collect.
-        if (news.length && (!answered || (found && w.now() >= found.until)))
+        const before = !answered && o.since === undefined;
+        if (news.length && (before || (found && w.now() >= found.until)))
           return { code: 0, text: summary(reply) };
         if (news.length) found = { news: reply, until: found?.until ?? w.now() + pace.collect };
         // Settled in the meantime, by someone else.
         else found = undefined;
         answered = true;
-        place.after ??= reply.place.after;
-        if (reply.place.message) place.message ??= reply.place.message;
-        place.looked ??= reply.place.looked;
+        const from = reply.began ?? reply.place;
+        place.after ??= from.after;
+        if (from.message) place.message ??= from.message;
+        place.looked ??= from.looked;
       } else {
         // In a pause it could do nothing about it. All of it is still there afterwards.
         found = undefined;

@@ -1581,6 +1581,44 @@ export async function openCatalog(
         });
       },
       /**
+       * The same for several at once, all or none (B188). The first has the ID of the request, by
+       * which a retry finds them: they are what this agent marked at that very moment.
+       */
+      acknowledgeMentions(
+        input: {
+          requestId: string;
+          projectId: string;
+          all: readonly { id: string; event: string }[];
+        },
+        client: string,
+        agent: string,
+      ) {
+        const { requestId, projectId, all } = input;
+        return transaction(db, () => {
+          const sent = db
+            .prepare("SELECT projectId,event,agent,at FROM alert_acknowledgement WHERE requestId=?")
+            .get(requestId);
+          if (sent) {
+            const same = sent.projectId === projectId && sent.agent === agent;
+            if (!same || !String(sent.event).startsWith("mention@")) throw new Conflict("replayed");
+            const { n } = db
+              .prepare(
+                "SELECT count(*) n FROM alert_acknowledgement WHERE projectId=? AND agent=? AND at=? AND event LIKE 'mention@%'",
+              )
+              .get(projectId, agent, String(sent.at)) as { n: number };
+            return n;
+          }
+          if (removedAt(projectId) !== undefined) throw new Conflict("unknown");
+          refuseUsed(requestId, "history", "discussion", "acknowledgement");
+          const at = new Date().toISOString();
+          const write = db.prepare("INSERT INTO alert_acknowledgement VALUES(?,?,?,?,?,?,?)");
+          for (const [i, { id, event }] of all.entries())
+            write.run(i ? randomUUID() : requestId, projectId, id, event, agent, client, at);
+          if (all.length) talks.changed(projectId);
+          return all.length;
+        });
+      },
+      /**
        * Keeps an image a request names (B61), or a bug the owner reported (B64), for
        * the owner: its entry and its bytes in one write. A retry returns the first
        * result and looks at no bytes. Keeping the same bytes again adds no entry, and

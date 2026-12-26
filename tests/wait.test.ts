@@ -70,6 +70,73 @@ test("news from just before the wait ends it at once, and nothing in between is 
   expect([anew.waited, newsIn(anew.lines).length]).toEqual([0, 2]);
 });
 
+/** A write in the next millisecond, since one in the same counts as before that moment. */
+const tick = () => new Promise((resolve) => setTimeout(resolve, 3));
+
+test("a wait that begins now tells nothing older, and all that comes after (B188)", async () => {
+  const b = await bench();
+  const file = (await b.app("Claude")).grantFile;
+  await b.app("Antigravity");
+  delegate(b);
+  // What a coordinator that starts anew would be told first: work and a message that wait for it.
+  await b.deliver("Antigravity", "a1", b.issue("One"));
+  const body = "@Claude SECRET WORDS";
+  const topic = { kind: "update", subject: "Bus", body, to: null, audience: "project" };
+  await b.call("Antigravity", "a1", "discuss", { action: { type: "start", ...topic } });
+  expect(newsIn((await wait(b, file, { minutes: 1 })).lines)).toHaveLength(2);
+  await tick();
+  const since = Date.now();
+  const quiet = await wait(b, file, { since, minutes: 10 });
+  expect([quiet.code, quiet.waited, newsIn(quiet.lines)]).toEqual([0, 10 * minute, []]);
+  // The place it was at, and no longer the moment.
+  const feed = String((await b.call("Claude", "waits", "feed")).cursor);
+  expect(placeIn(quiet.text)).toMatchObject({ after: feed, looked: since });
+  expect(placeIn(quiet.text).message).toMatch(/^[0-9a-f-]{36}$/);
+  await tick();
+  const second = b.issue("Two");
+  const later = {
+    [3 * minute]: () => b.deliver("Antigravity", "a1", second),
+    [3 * minute + 1]: () =>
+      b.call("Antigravity", "a1", "discuss", { action: { type: "start", ...topic } }),
+  };
+  const out = await wait(b, file, { since, minutes: 10 }, later);
+  expect(newsIn(out.lines)).toEqual([
+    "- DE-2: finished work for you to review, by Antigravity (agent, a1)",
+    expect.stringMatching(/^- Discussion: a message that names you .*by Antigravity/),
+  ]);
+  expect(newsIn((await wait(b, file, { ...placeIn(out.text), minutes: 1 })).lines)).toEqual([]);
+});
+
+test("what comes before Hub first answers isn't lost to a wait that begins now (B188)", async () => {
+  const b = await bench();
+  const file = (await b.app("Claude")).grantFile;
+  await b.app("Antigravity");
+  delegate(b);
+  const ids = [b.issue("One"), b.issue("Two")] as const;
+  await b.deliver("Antigravity", "a1", ids[0]);
+  await tick();
+  const since = Date.now();
+  await tick();
+  b.restart.stop();
+  const back = async () => {
+    await b.restart.start();
+    await b.deliver("Antigravity", "a1", ids[1]);
+  };
+  const out = await wait(b, file, { since }, { [10 * 1000]: back });
+  expect(newsIn(out.lines)).toEqual([
+    "- DE-2: finished work for you to review, by Antigravity (agent, a1)",
+  ]);
+  // It came while it waited, so it collects for a minute as always.
+  expect(out.waited).toBe(pace.ask + pace.collect);
+  // Hub never answers: the next one begins at that same moment.
+  b.restart.stop();
+  const none = await wait(b, file, { since, minutes: 2 });
+  expect([none.code, none.lines.at(-1)]).toEqual([
+    4,
+    `To go on from here, start it again with: --after ${since}`,
+  ]);
+});
+
 test("ten notes in a minute wake it once, in one line (B180)", async () => {
   const b = await bench();
   const file = (await b.app("Claude")).grantFile;
@@ -396,6 +463,9 @@ test("the command line says what is wrong with it, and never repeats what was ty
   expect(wrong("--project", "a", "--project", "b")).toContain("twice");
   expect(wrong("--after", secret)).toContain("--after takes");
   expect(wrong("--message", secret)).toContain("--message takes");
+  // The moment is one place for all of it (B188).
+  expect(wrong("--after", "now", "--message", "start")).toContain("without --message");
+  expect(wrong("--after", "now", "--looked", "9")).toContain("without --message and --looked");
   expect(wrong("--for", secret)).toContain("--for takes");
   expect(wrong("--looked", secret)).toContain("--looked takes");
   expect(wrong("--minutes", "0")).toContain("--minutes takes");
@@ -409,6 +479,11 @@ test("the command line says what is wrong with it, and never repeats what was ty
     ...{ project: "p", session: "s", kinds: ["checks", "work"], minutes: 5 },
     ...{ after: "4:5", message: "start", looked: 9 },
   });
+  const usual = { kinds: usualKinds, minutes: 240 };
+  const now = () => 1766680000000;
+  expect(optionsFrom(["--after", "now"], {}, now)).toEqual({ ...usual, since: now() });
+  // As the command prints it where Hub never named a place.
+  expect(optionsFrom(["--after", `${now()}`], {})).toEqual({ ...usual, since: now() });
 });
 
 test("standard gives the command for whoever asks, with the file and never the grant (B180)", async () => {

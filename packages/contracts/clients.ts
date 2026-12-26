@@ -304,12 +304,14 @@ export const operations = {
   /**
    * Record that the caller has dealt with one event on an item (PH-7), or with
    * one alert, by its name (PH-8), or with one thing in a discussion, whose ID is
-   * then `id` (PH-15). It takes no project revision and changes nothing about the
-   * work or the discussion.
+   * then `id` (PH-15). `mentionsUntil`, alone, is every message up to that time that
+   * names the caller (B188). It takes no project revision and changes nothing about
+   * the work or the discussion.
    */
   acknowledge: z.strictObject({
-    id: ref,
-    event: z.union([z.int().positive(), alertName, noticeName]),
+    id: ref.optional(),
+    event: z.union([z.int().positive(), alertName, noticeName]).optional(),
+    mentionsUntil: z.iso.datetime().optional(),
   }),
   /**
    * The closing handoff of a work session that has ended (PH-9, ADR 0057): the

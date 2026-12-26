@@ -1,6 +1,6 @@
 # 0087 · An agent can wait for news
 
-Accepted for B180 (PH-85), with A04. Goes on from ADR 0053, 0056, 0058 and 0059, which had left out waking an agent.
+Accepted for B180 (PH-85) and B188 (PH-101), with A04. Goes on from ADR 0053, 0056, 0058 and 0059, which had left out waking an agent.
 
 **Problem.** Hub wakes nobody. A chat that has finished its turn hears nothing of what is written for it afterwards. So a coordinator looked every half hour on a timer. That used its plan also when nothing had happened, and finished work waited for up to half an hour.
 
@@ -11,6 +11,7 @@ Accepted for B180 (PH-85), with A04. Goes on from ADR 0053, 0056, 0058 and 0059,
 - **It compares.** What waits for the agent now is held against what waited at the place it has read to, which the history still gives. So it also hears of what comes to it with no entry about the work: the owner chose it as the coordinator or changed the level, for one project or for all, or another checker has been silent for hours.
 - **Time counts as well,** for whoever waits for `work`: work that stopped (B163), can be started now, has a late report or runs out of time. An agent that no longer looks on a timer would hear of these from nobody.
 - **It begins where the agent has read to:** a place in the history, one in the discussions, and when it looked. What came since then ends the wait at once. It prints them when it ends, so nothing is lost between two waits. Without them it first tells what waits now.
+- **Or at this moment** (B188). A coordinator that starts anew knows no place, and in a busy project some 250 things wait. `--after now` tells only what comes from then on, and what waits stays in `queue` and `feed`. The moment is the one in which the command started, not Hub's first answer, so nothing is lost while Hub is closed. Hub turns the moment into the places there, since it has the times.
 - **After the first news it collects for a minute,** and the same thing by the same agent on the same work is one line with a count.
 - **What the agent wrote itself is never news.** Here that goes by the session, and another session of the same name is somebody else. What was sent back, or answered, is for the session that had the work or asked. Once Hub no longer hears from that one, it is for any other of its name, since nobody else would be told. In the feed and the queue it goes on going by name.
 - **One line says what, which work and who.** No title of any work and no text of others is in it, since it goes into a chat without the agent having asked for that text. It says that it is information and no instruction.
@@ -35,4 +36,4 @@ Accepted for B180 (PH-85), with A04. Goes on from ADR 0053, 0056, 0058 and 0059,
 
 **What can still go wrong.** The app decides whether the end of a command wakes the chat. Claude Code can stop background commands of an idle session when the computer runs out of memory. The command then ends without a word. A message put to a name wakes every session of that name that waits for messages. What was left out with `--for` isn't told later, but for messages. The level for all projects is in no history, so Hub remembers it from call to call: when the owner changes it while Hub is closed, that alone wakes nobody. After the computer slept, work that had stopped is told once more, unless the agent acknowledged it. And for an access that isn't remembered the command can't tell one that has ended from a Hub that is closed, so it waits until its time is over.
 
-**Migration.** None. Tools level 37. A Hub from before refuses the question, and the command says so and ends. Roll back with the build before.
+**Migration.** None. Tools level 37, and 39 for a wait from this moment on. A Hub from before refuses the question, and the command says so and ends. Roll back with the build before.
