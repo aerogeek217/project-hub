@@ -1,4 +1,4 @@
-import { type Project, project } from "../contracts";
+import { extended, type Project } from "../contracts";
 import type { PlanningEntry } from "../contracts/planning";
 import type { Item, WorkEvent } from "../contracts/work";
 import { details } from "./index";
@@ -163,11 +163,7 @@ export function sortLater(
       revision,
     };
   });
-  return project.parse({
-    ...p,
-    revision: p.revision + entries.length,
-    history: [...p.history, ...entries],
-  });
+  return extended(p.history, { ...p, revision: p.revision + entries.length }, entries);
 }
 
 /** An idea in the list, wherever it is. */

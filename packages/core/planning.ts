@@ -1,4 +1,4 @@
-import { change, type Project, project } from "../contracts";
+import { change, extended, type Project } from "../contracts";
 import {
   type Action,
   type Command,
@@ -494,10 +494,6 @@ export function putIn(entries: PlanningEntry[], cmd: Move, p: Project | undefine
     entry: planningEntry.parse(entry),
     /** What the item was made of, for the definitions to look at as for any other. */
     fields,
-    project: project.parse({
-      ...made,
-      revision: made.revision + said.length,
-      history: [...made.history, ...said],
-    }),
+    project: extended(made.history, { ...made, revision: made.revision + said.length }, said),
   };
 }

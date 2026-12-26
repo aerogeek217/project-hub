@@ -1,4 +1,4 @@
-import { type Project, project } from "../contracts";
+import { extended, type Project } from "../contracts";
 import {
   type Location,
   type LocationAction,
@@ -60,12 +60,8 @@ export function applyLocation(
   const revision = current.revision + 1;
   const data = details(current);
   const item = { revision, at, actor: "Owner", before: data, after: data, location: delta };
-  return project.parse({
-    ...current,
-    revision,
-    locations: updateList(current.locations, delta),
-    history: [...current.history, item],
-  });
+  const locations = updateList(current.locations, delta);
+  return extended(current.history, { ...current, revision, locations }, [item]);
 }
 
 export function locationKeys(r: Pick<Location, "platform" | "path" | "device" | "fileId">) {

@@ -1,4 +1,4 @@
-import { type Project, project } from "../contracts";
+import { extended, type Project } from "../contracts";
 import {
   type CriterionReport,
   drawsNothing,
@@ -2759,12 +2759,8 @@ export function applyWork(
     if (day !== undefined) after = { ...before, revisitDate: day };
     return { ...author, at: now.toISOString(), before, after, work, revision: p.revision + 1 + i };
   });
-  const next = project.parse({
-    ...p,
-    ...after,
-    revision: p.revision + entries.length,
-    history: [...p.history, ...entries],
-  });
+  const changed = { ...p, ...after, revision: p.revision + entries.length };
+  const next = extended(p.history, changed, entries);
   // Whatever an agent wrote, it may not leave a user requirement with all its work done when it
   // wasn't. The writes that would are refused above, each with its own reason. This looks only
   // at the outcome, so one nobody thought of is refused as well (B62).
@@ -2829,7 +2825,7 @@ export function endClaimWaits(p: Project, now: Date, whose: (client: string) => 
     ...{ actor: "Migration" as const, at: now.toISOString() },
     ...{ before: state, after: state, work, revision: work.item.revision },
   }));
-  return project.parse({ ...p, revision, history: [...p.history, ...entries] });
+  return extended(p.history, { ...p, revision }, entries);
 }
 
 export function localDay(date: Date, offset = 0) {

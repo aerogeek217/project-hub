@@ -1,4 +1,4 @@
-import { type Change, type Project, project, type Snapshot, snapshot } from "../contracts";
+import { type Change, extended, type Project, type Snapshot, snapshot } from "../contracts";
 import { session as sessionId } from "../contracts/clients";
 import { display, type Preferences } from "../contracts/preferences";
 import { itemNumbers, prefixesOf } from "./keys";
@@ -127,13 +127,9 @@ export function applyChange(
   const revision = command.expectedRevision + 1;
   const before = existing ? details(existing) : null;
   const item = { revision, at, ...by(agent), before, after: command.fields };
-  return project.parse({
-    ...command.fields,
-    locations: existing?.locations ?? [],
-    id: existing?.id ?? newId,
-    revision,
-    history: [...(existing?.history ?? []), item],
-  });
+  const locations = existing?.locations ?? [];
+  const next = { ...command.fields, locations, id: existing?.id ?? newId, revision };
+  return extended(existing?.history ?? [], next, [item]);
 }
 export function details({
   id: _id,

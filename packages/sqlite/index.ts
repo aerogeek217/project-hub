@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { change, fields, type Had, type Project, project } from "../contracts";
+import { change, extended, fields, type Had, type Project, project } from "../contracts";
 import type { Remote, Selection } from "../contracts/discovery";
 import {
   type DiscussionCommand,
@@ -751,19 +751,13 @@ export async function openCatalog(
         const revision = Number(previous.revision);
         const item = p?.history[revision - 1];
         if (!p || !item) throw Error("Missing history");
-        return project.parse({
-          ...item.after,
-          key: item.after.key ?? p.key,
-          id: p.id,
-          revision,
-          history: p.history.slice(0, revision),
-          locations: p.history
-            .slice(0, revision)
-            .reduce<Location[]>(
-              (items, e) => (e.location ? updateList(items, e.location) : items),
-              [],
-            ),
-        });
+        const history = p.history.slice(0, revision);
+        const locations = history.reduce<Location[]>(
+          (items, e) => (e.location ? updateList(items, e.location) : items),
+          [],
+        );
+        const then = { ...item.after, key: item.after.key ?? p.key, id: p.id, revision, locations };
+        return extended(history, then, []);
       }
       refuseUsed(requestId, "discussion", "acknowledgement", "alert_acknowledgement");
     }

@@ -111,6 +111,14 @@ export const project = fields.extend({
   history: event.array().transform((all) => standing(all)),
 });
 export type Project = z.infer<typeof project>;
+/**
+ * `next` with the entries it adds to what it `had`. Only those are checked, since the others were as
+ * they were read or written (B160). What is new can take back what is old, so that is worked out anew.
+ */
+export function extended(had: Project["history"], next: object, added: unknown[]): Project {
+  const p = project.parse({ ...next, history: added });
+  return { ...p, history: standing([...had, ...p.history]) };
+}
 export const snapshot = z.strictObject({ version: z.literal(2), projects: project.array() });
 export type Snapshot = z.infer<typeof snapshot>;
 /** Which projects a window has, each by its ID with the revision it has of it (B141). */
