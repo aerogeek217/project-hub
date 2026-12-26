@@ -900,6 +900,7 @@ The owner can take a project out of Hub (B145, [ADR 0072](docs/adr/0072-projects
 Hub reads a project from a saved state beside its history, one line for each entry (B160, [ADR 0091](docs/adr/0091-saved-state-of-a-project.md)). The rules for claims, reviews and closing work from it, so a line that says something else than the history could let an agent do what the history forbids.
 
 - **What each read sees:** damage, a row that is missing, was put back from before or belongs to another project, and a state that has fewer or more entries than the project. Hub then uses the history, says so, and never uses the state of that project until the owner has it rebuilt. Nothing that was worked out from it goes on counting, and an agent gets again what it had read. When Hub ends what agents wait for at its start, it looks at the rows in the same way.
+- **What belongs to the computer** has to fit the history in the same way: each entry with a marker has its row, and each row its entry (B104). A row has a digest too, so one that was damaged or moved counts as missing. What is missing is said and not made up. No rebuild brings it back, so it goes on being said.
 - **What it can't see:** a line that was changed together with its digest, and a change to the history itself. Only the comparison of both finds those: in an upgrade, 10 seconds after each start, with each daily or manual backup, and when the owner asks. Until then Hub works from the line.
 - **What nothing sees:** a program that runs as the owner can change the history and the state together, as it could change the history before. The digests are no signature.
 - **A new way to add to a history** has to go through `record` in packages/sqlite, which writes both in one transaction. Each test run compares the state of every catalog that a test closes, and fails when an entry in memory is changed.
@@ -954,7 +955,7 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 
 1. **No computer listens for the server, or for anybody outside it.** For sync Hub opens every connection itself, over HTTPS, and only to the one address it was joined to. The channel for agents and the address for [links from a chat](#links-from-a-chat) stay as they are, and only the same computer reaches those.
 2. **The server can't ask a computer for anything.** It only answers, with the history of projects and with which keys and computers there are. It has no way to send a command, a question or a rule for agents. Hub checks each entry against the same contracts as its other data and refuses the rest. When a past entry has changed, that project stops syncing and Hub asks the owner.
-3. **Folder locations never sync,** in either direction, since each holds a full path. What named launches left in a history (ADR 0067) stays on the computer too.
+3. **Folder locations never sync,** in either direction, since each holds a full path. What named launches left (ADR 0067) stays on the computer too. The history has neither of them any more (B104).
 4. **No agent key carries the owner's rights,** at any level.
 5. **Agents on a computer don't take work handed out from the cloud** until the owner allows it, for that project on that computer. Handed out means what an agent in the cloud assigned or put in the backlog. The runner keeps to that as well.
 6. **Hub's text is untrusted,** wherever it was written.
@@ -981,7 +982,8 @@ Before anything is sent, Hub shows what will go, and in how many texts something
 | The name of the linked GitHub repository, also of a private one | Permission to read it, and every saved key |
 | The owner's rules and documents for agents | Sessions and runs of agents, grants, the context folder and everything else in the profile |
 
-- **Where a location or a launch stood in the history,** the synced copy says only that something changed on a computer. So revision numbers still match. The details belong in a table of the computer (B104).
+- **Where a folder changed or a launch did something,** the history says only that, with the time and who it was. So revision numbers still match. The details are in a table of the computer ([ADR 0092](docs/adr/0092-what-belongs-to-the-computer.md)). **What is sent has to come from `wouldSend`** in packages/sqlite/send.ts and from nowhere else: it names what goes, refuses the rest, and a test searches it for every path.
+- **`build` of a check** says where to get what is to be tried, and is often a whole path. It isn't covered by that, and the owner decides about it before the first sync.
 - **The owner's rules for agents only go up,** as the owner last sent them. Nothing from the server is ever a rule on a computer.
 - **Whoever runs the host can read what is synced.** So can the service that runs an agent in the cloud, for whatever that agent reads, and it keeps the agent's key. Agents have to read the text, so it can't be locked with a key that only the owner has. Keep secrets out of it, as everywhere in Hub.
 - **Moving a project to a computer** takes it back out, and has to be done online. The owner chooses what the server keeps: a copy that agents in the cloud can read and not change, or nothing. What was deleted there is gone from the host's backups within 30 days.

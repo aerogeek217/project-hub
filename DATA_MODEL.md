@@ -1,6 +1,6 @@
 # Data model
 
-The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 44. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
+The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 45. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
 
 | Read | For |
 |---|---|
@@ -18,8 +18,9 @@ The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at
 | label, membership | Unique kind and name, joined to a project with a display position. Categories and tags are two kinds |
 | project_key | Upper-case `key` as primary key, `projectId`, and `current`, at most one for a project. An old prefix stays with current 0, so earlier keys still work and no other project can take them |
 | project_location | Up to 64 ordered folders or Git roots for a project: UUID, path, platform, device IDs and file ID. Whether one can be reached isn't stored |
+| computer_entry | What of the history belongs to this computer and never leaves with a project, by `projectId` and `revision` (ADR 0092). `kind` is `location` or `launch`, as the entry's marker `computer` says, and `record` is where a folder was and is, or what a named launch left. `digest` is a SHA-256 of the other four, and a row that doesn't fit it counts as missing |
 | history | One row for each project revision: a JSON record with time, actor, what was there before and what is new. A unique request ID and its command make a retry safe. A migration has neither. Work, documents and requirements are read back from these in order |
-| state, state_block | The saved state of each project, worked out from its history (ADR 0091). `state` has how many entries it is of, and in `wrong` the first entry from which it differs and since when, or null. `state_block` has the lines, 256 in a row as one JSON list, with a SHA-256 of that text, the project and the number of the row |
+| state, state_block | The saved state of each project, worked out from its history (ADR 0091). `state` has how many entries it is of, and in `wrong` the first entry from which it differs and since when, or null. `lost` in it says that an entry and computer_entry don't fit. `state_block` has the lines, 256 in a row as one JSON list, with a SHA-256 of that text, the project and the number of the row |
 | planning | The planning journal: position, unique request ID and a record. `promotedIdea` is the idea a promotion or a move ended, and `projectId` the new project of a promotion. Both are unique (ADR 0011, 0064) |
 | rules | The owner's rules and documents for agents, only added: position, unique request ID and a record. A trigger refuses to change or delete a row (ADR 0080) |
 | definitions | One row with a revision: statuses, each with whether it counts as completed and whether agents leave its projects alone (`resting`), priorities, stages, kinds, lanes, categories and tags, and how much the owner checks by default with the agent that coordinates, if they named one (ADR 0018, 0021, 0078) |
@@ -38,7 +39,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 
 **Every entry** has the next revision and an `actor`. One of an agent has the actor `Agent`, the `agent` name of its grant, and the `session` its client named, if any (ADR 0041, 0043). One write can add several entries, all or none, with the request ID and command on the last. An answer writes the Decision document first, a Fail its bug, a Pass its follow-ups and bug closes, and a check of a requirement one entry for each requirement at the end.
 
-**A project's fields and links.** An old history can have `launch` entries, what named launches left. Nothing writes them any more, and they stay as they are (ADR 0067). A location change holds before and after. `github` holds a snapshot of a public repository, or null when the link was removed (ADR 0012).
+**A project's fields and links.** Where a folder was linked, moved or unlinked, or a named launch did something, the entry has `computer`, with `location` or `launch`. The rest is in computer_entry, and the store gives an entry with both together: `location` with before and after, or `launch`, which nothing writes any more (ADR 0067). `github` holds a snapshot of a public repository, or null when the link was removed (ADR 0012).
 
 **An item** has the ID of the request that created it. Parents and dependencies each form no circle. Stage and lane are independent, and only an epic's lane means anything (ADR 0077). Dates are local calendar days, and assignee, worker and reviewer are a kind and a name. A live `lease` has its owner and a UTC end. Beside its plain fields:
 
@@ -131,8 +132,9 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | 42 | `undo` and `part` in the history, and `undo` in the rules (B166, ADR 0082). No table change, and nothing is converted |
 | 43 | `wait` on an item, and the entry `endWait` (B182, ADR 0089). No table change, and nothing is converted |
 | 44 | state and state_block (B160, ADR 0091), worked out from the history and compared with it. The history stays as it is |
+| 45 | computer_entry (B104, ADR 0092). Folders and launches leave the history, which has a marker there. No other entry changes |
 
-Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, and 36 adds a `triage` entry for each plain idea in Later. Those entries aren't in the feed and don't count as activity. B59 and B61 needed no step.
+Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, 36 adds a `triage` entry for each plain idea in Later, and 45 is the only one that writes entries of the history anew. The entries of 36 aren't in the feed and don't count as activity. B59 and B61 needed no step.
 
 ## Upgrading and going back
 
@@ -145,7 +147,7 @@ Few steps rewrite anything that was stored. Those up to 13 rebuild the project t
 ## Backups and exports
 
 - **A backup** (format 1) is catalog.sqlite, the managed files named by their SHA-256, and a manifest with the schema version, the database's digest and the ordered list of files. The manifest is written last (ADR 0003, 0004).
-- With each backup Hub compares the saved states in the copy with their histories. One that differs is said in the copy and in Hub, and the backup counts all the same.
+- With each backup Hub compares the saved states and computer_entry in the copy with the histories. What differs is said in the copy and in Hub, and the backup counts all the same.
 - Covers and kept pictures are managed files, for old revisions too. Snapshot and restore check that each one that is named is there. Removing a cover only clears the reference.
 - **A restore** goes into a new directory, refuses links, paths that lead out, sizes that are too large and missing files, checks the database, and upgrades the copy. The old one is kept. Folders that aren't there are reported, to be linked again. README has the steps.
 - **An export** has everything as JSON, with all revisions and every note whole: projects, planning.json, rules.json, definitions.json, keys.json, operations.json, discussions.json and acknowledgements.json, which has the alerts too. The `rules` folder has each text that counts as Markdown. Removed projects are in all of them, and removed.json says which they are and since when. projects.md has the current state in words, with levels, requests, requirements and discussions. Pictures are named and not included.
