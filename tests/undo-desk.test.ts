@@ -133,7 +133,7 @@ test("Undo goes by the newest state, and an agent that was faster is named", asy
   const other = ownerWrites(d);
   expect(await takeBack(other, read, event, view)).toMatchObject({
     ok: true,
-    text: "You've taken that back already.",
+    text: "You've undone that already.",
   });
   expect(d.p.revision).toBe(revision);
 
@@ -252,7 +252,7 @@ test("the bar says how things stand now, and goes when there is nothing left to 
     -1,
     "Builder",
   );
-  expect(says(...both)).toEqual({ more: "They can't be taken back any more." });
+  expect(says(...both)).toEqual({ more: "They can no longer be undone." });
 });
 
 test("a newer plan or a question is what the bar leads to", () => {

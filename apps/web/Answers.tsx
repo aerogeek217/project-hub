@@ -358,7 +358,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   /** Takes back something that is no answer. */
   function goBack(...[line, run, about = [line.id]]: Parameters<GoBack>) {
     const { id, projectId } = line;
-    say({ id, projectId, text: "Taking it back…", busy: true, undone: true });
+    say({ id, projectId, text: "Undoing…", busy: true, undone: true });
     const going = run().catch((): WentBack => ({ ok: false, text: undoUnsure, again: run }));
     outbox.waitFor(going.then(({ ok }) => ok));
     void going.then(({ ok, text, again }) => {
@@ -410,7 +410,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
     const gone: { text: string; many: HowMany; rows: string[]; ids: string[] }[] = [];
     const run = async () => {
       for (const [i, one] of all.entries()) {
-        const text = many ? `Taking them back, ${i + 1} of ${all.length}…` : "Taking it back…";
+        const text = many ? `Undoing ${i + 1} of ${all.length}…` : "Undoing…";
         say({ id, projectId, text, busy: true, undone: true });
         mark(one, true);
         const p = latest.current.project(one.projectId);

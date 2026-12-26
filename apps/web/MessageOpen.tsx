@@ -406,7 +406,13 @@ export function MessageOpen({
                       field.current?.focus({ preventScroll: true });
                     }}
                   >
-                    Make it a reply to <bdi>{who === whom ? "this message" : who}</bdi>
+                    {who === whom ? (
+                      "Reply here"
+                    ) : (
+                      <>
+                        Reply to <bdi>{who}</bdi>
+                      </>
+                    )}
                   </button>
                 </p>
               )}

@@ -312,7 +312,7 @@ function Loose({
         </p>
         <CloseButton close={close} />
       </header>
-      {children || <h2 tabIndex={-1}>This idea isn't here any more.</h2>}
+      {children || <h2 tabIndex={-1}>This idea is no longer available.</h2>}
     </>
   );
 }

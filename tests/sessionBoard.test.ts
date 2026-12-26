@@ -78,7 +78,7 @@ test("workers with different budgets, and every way work can stand, are each tol
   claim(extra, "Helper/f");
   expect(words(after as string)).toEqual([
     "waiting",
-    "Given to Builder at 14:00, with 30 min to do it, but not started yet",
+    "Assigned to Builder at 14:00, with 30 min to do it, but not started yet",
     "Waiting for DE-6",
   ]);
   at(10);
@@ -239,7 +239,7 @@ test("questions, corrections, handoffs and a pause read as what they are (PH-5)"
   expect(handoff?.rows.map((r) => r.item.id).sort()).toEqual(ids.sort());
   const { items } = workspace(b.get(p));
   expect(startWords(b.get(p), items.get(back) as never, new Date(), () => "", undefined)).toBe(
-    "Needs a new work session, and has to be given out again",
+    "Needs a new work session, and has to be assigned again",
   );
   b.store.close();
 });
@@ -294,7 +294,7 @@ test("steps, agent reviews, holds and files read as they do elsewhere (PH-5)", a
   // Work that hasn't started says it once, as what keeps it from starting.
   expect(words(waits)).toEqual([
     "waiting",
-    "Given to Builder at 14:00, with 1 h to do it, but not started yet",
+    "Assigned to Builder at 14:00, with 1 h to do it, but not started yet",
     "On hold: After the show",
   ]);
   expect(words(files)?.at(-1)).toBe("DE-1 is changing the same files");

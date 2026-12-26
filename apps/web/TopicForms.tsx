@@ -369,8 +369,8 @@ export function MakeForm({
   );
   return (
     <WriteForm
-      label="Make an issue from this"
-      button="Make issue"
+      label="Create an issue from this"
+      button="Create issue"
       {...{ draft, cancel, missed }}
       save={async (data, requestId) => {
         if (gone || !project) return gone;
@@ -535,7 +535,7 @@ export function ShareForm({
                   From {nameIn(m.by)}: {quoted(m.body, 60)}
                 </option>
               ))}
-            <option value="now">Only what's written from now on</option>
+            <option value="now">New messages only</option>
           </select>
         </label>
         <p className="hint">
@@ -651,7 +651,7 @@ export function NewTopic({
             <select name="kind" defaultValue="question">
               <option value="question">An answer</option>
               <option value="decision">A decision</option>
-              <option value="update">Nothing, it's just news</option>
+              <option value="update">No reply needed</option>
             </select>
           </label>
         </div>

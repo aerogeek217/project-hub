@@ -44,7 +44,7 @@ export const planNo = "Send back for changes…";
 /** A requirement an agent suggests, or a change to one. */
 export const needYes = (isNew: boolean) =>
   isNew ? "Approve the requirement" : "Approve the change";
-export const needNo = (isNew: boolean) => (isNew ? "Drop" : "Keep the old text");
+export const needNo = (isNew: boolean) => (isNew ? "Drop" : "Keep current text");
 
 /** A new bug or an idea to work on, on every page, by where it goes (B153). */
 export const addWords = {

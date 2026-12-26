@@ -181,7 +181,7 @@ test("a requirement, a note and several at once go back the same way (B166)", as
   await expect(answers(page)).toContainText("Undone.");
 
   await openRow(page, "from-the-train.txt");
-  await press(page, "Make it an issue");
+  await press(page, "Create issue");
   await expect(answers(page)).toContainText("You added the note as an issue.");
   await undo(page).click();
   await expect(title(page)).toHaveText("from-the-train.txt");
@@ -406,20 +406,20 @@ test("the page of what went with its answer says so (B166)", async ({ page }) =>
   await expect.poll(() => types(hub.orbit), soon).toEqual(["close"]);
   await undo(page).click();
   await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
-  const why = "This came from an answer that you took back, so nobody works on it.";
+  const why = "This came from an answer that you undid, so nobody works on it.";
   await openIssue(page, "OS-7");
   await expect(issue(page)).toContainText("Slow it down more");
   await expect(issue(page)).toContainText(why);
   await expect(issue(page)).not.toContainText("You decided not to do this.");
   await fold(page, "History");
-  await expect(issue(page)).toContainText("You took that back");
+  await expect(issue(page)).toContainText("You undid this");
   await expect(issue(page)).not.toContainText("won't do");
   // It stays like that when it was brought back and that is undone.
   await work(issue(page));
-  await issue(page).getByRole("button", { name: "Bring back" }).click();
+  await issue(page).getByRole("button", { name: "Restore" }).click();
   await expect(issue(page)).not.toContainText(why);
   await last(page).getByRole("button", { name: "Undo" }).click();
-  await expect(last(page)).toContainText("Undone. OS-7 is put away again.");
+  await expect(last(page)).toContainText("Undone. OS-7 is dropped again.");
   await expect(issue(page)).toContainText(why);
   await openIssue(page, "OS-6");
   await expect(issue(page)).toContainText("Glow in the dark");

@@ -57,7 +57,7 @@ export function EpicBar({
       ],
     },
     {
-      ...{ id: "who", name: "Give to" },
+      ...{ id: "who", name: "Assign to" },
       choices: [
         { id: "you", name: "You", change: { to: "who", who: owner } },
         ...people(p).map(

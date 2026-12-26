@@ -58,7 +58,7 @@ const groupWords = ({ Done }: Names): Record<BoardGroup, string> => ({
 const byNow = ({ Done }: Names): Record<BoardGroup, string> => ({
   lapsed: "Has stopped reporting by now",
   working: "Being worked on now",
-  waiting: "Given to somebody else now",
+  waiting: "Assigned to someone else now",
   free: "Nobody has it now",
   review: "In review now",
   done: `${Done} now`,

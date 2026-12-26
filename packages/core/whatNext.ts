@@ -508,7 +508,7 @@ export const noteNext = ({ key }: Pick<DroppedNote, "key">): Told =>
   told(
     key
       ? `If you add it, the note becomes a comment on ${key}.`
-      : "If you make it an issue, its title comes from the first line of the note.",
+      : "If you create an issue, its title comes from the first line of the note.",
   );
 /** Work that was handed to a person. There is nothing to answer. */
 export const handoffNext = (p: Project, on: string): Told =>
@@ -567,7 +567,7 @@ export function proposalNext(
           : "Nobody starts before there's an issue for it.";
     return told(`If you approve it, ${key} counts as agreed. ${there}`);
   }
-  if (nothing) return told(`If you keep the old text, nothing about ${key} changes.`);
+  if (nothing) return told(`If you keep the current text, nothing about ${key} changes.`);
   const again = !!view.checked && !same && !sameText(record, withChange(view));
   return told(
     `If you approve it, ${key} changes as shown.${again ? " You have to check it again then." : ""}`,

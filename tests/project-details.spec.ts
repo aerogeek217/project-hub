@@ -151,11 +151,11 @@ test("a requirement that an agent suggests isn't none, and leads to the Inbox (B
   await expect(wanted.locator("summary").first()).toHaveText(
     "Requirements (1 suggested, waiting in your Inbox)",
   );
-  await button(wanted, "Go to your Inbox").click();
+  await button(wanted, "Open Inbox").click();
   await expect(view(page).getByRole("heading", { name: "Inbox", level: 1 })).toBeVisible();
   await expect(pane(page)).toContainText("Shelves open from chat");
   await button(view(page), "Back").click();
-  await expect(button(wanted, "Go to your Inbox")).toBeFocused();
+  await expect(button(wanted, "Open Inbox")).toBeFocused();
 });
 
 test("the status is set right in Details, and Undo puts it back (B134)", async ({ page }) => {

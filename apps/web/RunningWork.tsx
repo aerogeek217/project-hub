@@ -100,9 +100,9 @@ export function RunningWork({
         <p>
           Hub tells agents apart by name, and nobody can check or close their own work. So a worker,
           a checker and a coordinator each need a name. The runner in step 5 calls the checker a
-          reviewer. Add one for each under {access}, and let it stay connected. In its setup, choose{" "}
-          <b>One folder</b> or <b>One run</b> when the same app has more than one of them. With{" "}
-          <b>This app</b>, every session of the app has that name.
+          reviewer. Add one for each under {access}, with permanent full access. In its setup,
+          choose <b>One folder</b> or <b>One run</b> when the same app has more than one of them.
+          With <b>This app</b>, every session of the app has that name.
         </p>
         <Now seen={seen.names} />
       </Step>
@@ -111,14 +111,14 @@ export function RunningWork({
         <p>
           Agents take the first issue in the <b>Backlog</b> that's ready. You set the order there,
           under Issues, for each project, and the priority of a project says which one comes first.
-          Agents leave alone what's on hold, waits for something else, is given to somebody or
+          Agents leave alone what's on hold, waits for something else, is assigned to someone or
           belongs to an epic that comes later.
         </p>
         <p>
           A coordinator may move issues in the backlog. It may also change an issue's priority, its
           due date, what it belongs to and what it waits for, and when an epic comes. It gives a
-          reason for each change. You find the changes in the backlog, where <b>Put back</b> undoes
-          one. If you'd rather keep the order to yourself, tell the coordinator to leave it.
+          reason for each change. You find the changes in the backlog, where <b>Undo</b> takes one
+          back. If you'd rather keep the order to yourself, tell the coordinator to leave it.
         </p>
       </Step>
 
@@ -335,7 +335,7 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
     return (
       <p className="note">
         {projects.length
-          ? "First add a name for the worker that stays connected, in step 2. Then its settings file appears here."
+          ? "First add an agent with permanent full access for the worker, as in step 2. Then its settings file appears here."
           : "Add a project first. Then its settings file appears here."}
       </p>
     );

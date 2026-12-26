@@ -358,7 +358,7 @@ test("work under something in triage says what it waits for, before anything abo
     }
     h.act({ type: "triage", id, outcome: "drop" });
     expect(h.says(builder, under)).toBe(
-      `PS-2 above this was put away from triage, so nobody works on it. ${triageSays.under("PS-2")}`,
+      `PS-2 above this isn't planned, so nobody works on it. ${triageSays.under("PS-2")}`,
     );
     h.store.close();
   }
@@ -816,7 +816,7 @@ test("a step for work that has begun is told nothing of what is above that", () 
   expect(h.says(builder, own) ?? "").not.toContain("put PS-1");
   claim(own);
   // What the owner planned there is no step of an agent's, and Hub says so before it is tried.
-  const why = "The owner put PS-1 above this away, so leave it.";
+  const why = "The owner dropped PS-1 above this, so leave it.";
   expect(h.says(builder, planned)).toBe(`${why} ${triageSays.under("PS-1")}`);
   expect(h.write(builder, "claim", { id: planned })).toMatchObject({ ok: false, why });
   // A bug they find in what was begun is in its worker's queue, to be fixed.
@@ -840,13 +840,13 @@ test("planned work the owner put away says to leave it, and nothing else", () =>
     } as WorkInput);
     h.act({ type: "dismiss", id: h.target });
     for (const as of [lead, builder]) {
-      expect(h.says(as, h.target)).toBe("The owner put this away, so leave it.");
+      expect(h.says(as, h.target)).toBe("The owner dropped this, so leave it.");
       expect(h.says(as, part)).toBe(
-        `The owner put PS-1 above this away, so leave it. ${triageSays.under("PS-1")}`,
+        `The owner dropped PS-1 above this, so leave it. ${triageSays.under("PS-1")}`,
       );
       expect(h.write(as, "claim", { id: h.target })).toMatchObject({
         ok: false,
-        why: "The owner put this away, so leave it.",
+        why: "The owner dropped this, so leave it.",
       });
     }
   }
@@ -1358,7 +1358,7 @@ test("the owner's activity names every answer, and advice as advice (B64)", () =
   const id = h.filed(third, "It ticks");
   h.act({ type: "triage", id, outcome: "park" });
   h.act({ type: "triage", id, outcome: "back" });
-  expect(words()).toBe("You put this back with the new ones");
+  expect(words()).toBe("You restored this to New");
   h.act({
     type: "requirement",
     fields: { title: "No ticking" },

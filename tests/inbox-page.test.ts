@@ -175,21 +175,29 @@ test("every kind has a row with its word, what it opens, where it is and who ask
   const { d, rows, input } = everything();
   const table = rows.map((r) => [r.opens.pane, r.word, r.title, r.key, r.project, r.who, !!r.look]);
   expect(table).toEqual([
-    ["approve", "Allow", "Run the tests", undefined, "Synth", "Builder", false],
+    ["approve", "Permission", "Run the tests", undefined, "Synth", "Builder", false],
     ["session", "Session", "asking", "SY-6", "Synth", "Claude Code", false],
     ["plan", "Check", "Plan: Swap the tuner", "RA-1", "Radio", "Builder", false],
-    ["decide", "Decide", "Mono or stereo?", "SY-7", "Synth", "Builder", false],
-    ["decide", "Decide", "Metal or plastic?", "SY-6", "Synth", "Builder", false],
+    ["decide", "Decision", "Mono or stereo?", "SY-7", "Synth", "Builder", false],
+    ["decide", "Decision", "Metal or plastic?", "SY-6", "Synth", "Builder", false],
     ["discuss", "Message", "Which case fits?", undefined, "Synth", "Planner", false],
     ["verify", "Check", "Quiet when idle", "SY-R1", "Synth", "Builder", false],
     ["verify", "Check", "Trim the oscillator", "SY-3", "Synth", "Builder", false],
     ["review", "Check", "Check the dial", "RA-2", "Radio", null, false],
-    ["proposal", "Decide", "New requirement: Play in the rain", "RA-R1", "Radio", "Builder", false],
+    [
+      "proposal",
+      "Decision",
+      "New requirement: Play in the rain",
+      "RA-R1",
+      "Radio",
+      "Builder",
+      false,
+    ],
     ["entry", "New", "Idea: Tape echo", "RA-5", "Radio", "Builder", false],
     ["handoff", "Handoff", "Order the glass", "RA-3", "Radio", "Builder", false],
     ["wake", "Wake-up", "Leave it on overnight", "RA-6", "Radio", "Builder", false],
     ["note", "New", "Note: solder.md", undefined, "Synth", "unknown sender", false],
-    ["revisit", "Decide", "Look at Radio again", undefined, "Radio", null, false],
+    ["revisit", "Decision", "Revisit Radio", undefined, "Radio", null, false],
     ["agents", "Check", "Warm up in the box", "SY-4", "Synth", "Builder", true],
     ["spot", "Check", "Label the jack", "SY-1", "Synth", "Coordinator", true],
     ["entry", "New", "Loud hum", "RA-4", "Radio", "Builder", true],
@@ -210,7 +218,7 @@ test("every kind has a row with its word, what it opens, where it is and who ask
   // A check of a requirement has that one's key, so it names no item for it.
   expect(named(rows, "Quiet when idle")).not.toHaveProperty("itemId");
   expect(named(rows, "Trim the oscillator").itemId).toBeDefined();
-  expect(named(rows, "Look at Radio again").since).toBe(new Date(2026, 11, 20).getTime());
+  expect(named(rows, "Revisit Radio").since).toBe(new Date(2026, 11, 20).getTime());
   expect(named(rows, "Run the tests")).toMatchObject({ since: ms(-3), expires: ms(7) });
   expect(rows.filter((r) => r.expires).map((r) => r.opens.pane)).toEqual(["approve"]);
   // The pane gets what it shows, without looking for it.
@@ -275,7 +283,7 @@ test("an answer takes one off every count, also where several share a row (W22)"
         inboxCount(rows),
         view.count,
         view.groups.reduce((n, g) => n + g.count, 0),
-        inboxView(rows, { kind: "Allow" }).outside.kind,
+        inboxView(rows, { kind: "Permission" }).outside.kind,
         inboxView(rows, { projects: ["another"] }).outside.projects,
         amount(needs),
         needsByProject(needs).get(d.p.id) ?? 0,
@@ -519,7 +527,7 @@ test("what stops work is found through work that waits for an epic under Later",
 const made = (id: string, since: number | null, more: Partial<InboxRow> = {}): InboxRow => ({
   id,
   opens: { pane: "approve", request: approval(id, 0) },
-  word: "Decide",
+  word: "Decision",
   title: id,
   projectId: "a",
   project: "A",

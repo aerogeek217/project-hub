@@ -342,8 +342,8 @@ export function EntryPane({
       </More>
       <AlsoShown project={project} rows={also} on={item.id} />
       {near.length > 0 && (
-        <Section title="This looks like">
-          <ul className="entry-near" aria-label="This looks like">
+        <Section title="Possible duplicates">
+          <ul className="entry-near" aria-label="Possible duplicates">
             {near.map((one) => (
               <li key={one.id}>
                 <span>
@@ -544,7 +544,6 @@ export function DecidedFold({
       <ul ref={list} aria-label="Decided by agents this week">
         {(all ? rows : rows.slice(0, decidedShown)).map((row) => {
           const { said, project, title } = row;
-          const back = row.undo === "restore" ? "Bring back" : "Put back";
           return (
             <li key={row.id} data-keeps>
               <button type="button" className="text-link entry-title" onClick={() => open(row)}>
@@ -576,10 +575,10 @@ export function DecidedFold({
                   <button
                     type="button"
                     className="text-link"
-                    aria-label={`${back}: ${title}`}
+                    aria-label={`Restore: ${title}`}
                     onClick={firstClick(() => undo(row))}
                   >
-                    {back}
+                    Restore
                   </button>
                 ))}
             </li>
@@ -623,7 +622,7 @@ export function ManyBar({
   // Said before the owner presses, since the list shows no more than the first line of each.
   const told = [...ownByMany(ticked), ...stuckByMany(ticked)];
   return (
-    <fieldset className="many" aria-label="Several at once">
+    <fieldset className="many" aria-label="Bulk actions">
       <label>
         <input
           type="checkbox"
@@ -757,7 +756,7 @@ export function EntryStanding({
         {putAwayHolds(project, item).map(line)}
         {!undoes && (
           <div className="actions">
-            {press("Bring back", () => void send({ type: "accept", id: item.id }))}
+            {press("Restore", () => void send({ type: "accept", id: item.id }))}
           </div>
         )}
       </div>

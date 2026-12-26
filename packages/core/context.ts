@@ -100,17 +100,17 @@ ${rules}
 
 ## If you do not
 
-Suggest the tools to the person you are working with, once, when you start: Project Hub can serve them to you as an MCP server. In Hub they open **Settings → Agent access**, choose **Full access, remembered** for you and copy its setup into your app's MCP config, then restart you. No Node install or token is needed. With the tools you claim and report work directly and the owner sees it as it happens, instead of approving notes one by one. Never ask them to paste the access token into the conversation.
+Suggest the tools to the person you are working with, once, when you start: Project Hub can serve them to you as an MCP server. In Hub they open **Settings → Agent access**, choose **Permanent full access (desktop apps)** for you and copy its setup into your app's MCP config, then restart you. No Node install or token is needed. With the tools you claim and report work directly and the owner sees it as it happens, instead of approving notes one by one. Never ask them to paste the access token into the conversation.
 
 Until then you can still read this folder and hand work back with a note. Write one Markdown or text file of at most 64 KiB into the project's \`handoffs/\` folder, creating the folder if it is not there yet, with a plain name such as \`PS-12 filter sweep.md\`.
 
-- Name the item key in the file name or the first line. A note that names no item of that project becomes a new issue if the owner accepts it, titled from its first line.
+- Name the item key in the file name or the first line. From a note that names no item of that project, the owner can create a new issue, titled from its first line.
 - Say what you did, how you checked it, what remains and any blockers.
 - Keep credentials and private data out of notes.
 
 If you coordinate other agents, checking their work takes these tools with full access. Until you have them, write what you found in a note.
 
-The note waits in the owner's inbox, marked as written by an unverified author, until they accept or dismiss it. Nothing counts until they do. Hub then moves the file to \`handoffs/done/\`.
+The note waits in the owner's inbox, marked as written by an unverified author, until they add it to its item, create an issue from it or dismiss it. Nothing counts until they do. Hub then moves the file to \`handoffs/done/\`.
 
 ${ownerSees}
 

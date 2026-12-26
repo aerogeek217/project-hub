@@ -899,7 +899,7 @@ describe("the form", () => {
       "H33 was kept for later while you had it open.",
     );
     expect(moved(() => b.set(id, "dropped"))).toBe("H33 was dropped while you had it open.");
-    expect(moved(() => b.set(id, "accepted"))).toBe("H33 was brought back while you had it open.");
+    expect(moved(() => b.set(id, "accepted"))).toBe("H33 was restored while you had it open.");
     // Only the text: the form shows what of it changed.
     expect(moved(() => b.change(id, { title: "Hold the pitch" }))).toBeUndefined();
     b.propose({ title: "Hold it all day" }, id);

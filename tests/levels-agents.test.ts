@@ -653,7 +653,7 @@ test("a step's concern that the owner wouldn't see is refused, and filing it wor
     remaining: "None",
   };
   for (const which of ["scoped", "full"] as const)
-    for (const how of ["is already done", "was put away"]) {
+    for (const how of ["is already done", "was taken out of the plan"]) {
       const c = await catalog();
       const { send, ...grants } = readers(c);
       const reader = grants[which];
@@ -705,7 +705,7 @@ test("a step's concern that the owner wouldn't see is refused, and filing it wor
         expect(review([])).toMatchObject({ ok: true });
         expect(c.item(task).stage).toBe("Done");
         // Under work that is still open it reaches them, as before.
-        if (how === "was put away") c.act({ type: "accept", id: inner });
+        if (how === "was taken out of the plan") c.act({ type: "accept", id: inner });
         else c.move(inner, { stage: "Doing" });
         const other = nest("Measure it again", inner);
         send(reader, "claim", { id: other, expectedRevision: expectedRevision() });

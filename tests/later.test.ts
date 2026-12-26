@@ -121,11 +121,11 @@ test("the page of an epic under Later says what agents still do there, and nothi
   );
   change(hinge, { assignee: { kind: "Agent", name: "Builder" } });
   expect(says()).toBe(
-    "Agents finish what has been started here and work on what you've given them. They start nothing else while the epic is under Later.",
+    "Agents finish what has been started here and work on what you've assigned to them. They start nothing else while the epic is under Later.",
   );
   change(lid, { stage: "Done" });
   expect(says()).toBe(
-    "Agents work on what you've given them here, and on nothing else while the epic is under Later.",
+    "Agents work on what you've assigned to them here, and on nothing else while the epic is under Later.",
   );
   change(hinge, { assignee: null });
   expect(says()).toBe(alone);

@@ -455,7 +455,7 @@ test("Undo that comes while an answer is saved stops it, or is kept for what is 
   void d.outbox.flush();
   expect(d.state(first)).toBe("sending");
   expect(d.outbox.undo(first)).toBe(false);
-  expect(d.words(first)?.text).toBe("Taking it back…");
+  expect(d.words(first)?.text).toBe("Undoing…");
   await settle();
   expect([d.outbox.list().length, d.sent.length, d.verdicts(first)]).toEqual([0, 0, 0]);
   // It was sent, and its answer comes later. Until then nobody can say what there is to take back.

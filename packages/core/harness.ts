@@ -202,7 +202,7 @@ export function presence(
     s.status as "working"
   ];
   if (!source?.reportsWaits && (s.status === "working" || s.status === "idle") && last !== null)
-    return { text: `${label}, quiet for ${duration(now - last)}`, needsYou: false };
+    return { text: `${label}, inactive for ${duration(now - last)}`, needsYou: false };
   if (!label) return { text: "Status unknown", needsYou: false };
   const ago = since === null ? "" : duration(now - since);
   const over = s.status === "finished" || s.status === "failed";

@@ -61,10 +61,7 @@ function sorted(entry: ItemEntry, it: string, name: (id: string) => string): str
     merge: `merged ${it}${to}`,
     park: `kept ${it} for later`,
     drop: `marked ${it} as won't do`,
-    back:
-      item.suggestion === "parked"
-        ? `made ${it} an idea again`
-        : `put ${it} back with the new ones`,
+    back: item.suggestion === "parked" ? `made ${it} an idea again` : `restored ${it} to New`,
   }[outcome];
 }
 
@@ -157,7 +154,7 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
       return `said which files ${it} changes`;
     case "assign":
       return item.assignment
-        ? `gave ${it} out in a work session`
+        ? `assigned ${it} in a work session`
         : `took ${it} out of ${actor === "Owner" ? "the" : "its"} work session`;
     case "cite":
       return `changed which requirements ${it} is for`;
@@ -245,7 +242,7 @@ export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Proje
   };
   if (p && putsAway(p, one)) {
     const named = ofItem(entry) ? entry.work.item : work.type === "requirement" && work.requirement;
-    return `${who} put ${named ? quoted(named.title) : "something"} away with the answer it came from`;
+    return `${who} removed ${named ? quoted(named.title) : "something"} with the answer it came from`;
   }
   if (ofItem(entry)) {
     const { item, type } = entry.work;
@@ -258,7 +255,7 @@ export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Proje
     case "document":
       return `${who} saved ${quoted(work.document.title)} in Docs`;
     case "snooze":
-      return `${who} put this project off until ${dayOf(`${work.date}T00:00:00`)}`;
+      return `${who} snoozed this project until ${dayOf(`${work.date}T00:00:00`)}`;
     case "order":
       return `${who} changed the order of the backlog`;
     case "scope":

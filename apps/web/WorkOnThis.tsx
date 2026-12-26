@@ -152,7 +152,7 @@ export function WorkOnThis(props: Props) {
     // These two are written from what is stored, which one with no project isn't yet.
     ...(within ? [] : [about("Make it a requirement…", "requirementFrom")]),
     ...(!within && (demo || window.portfolio?.discuss)
-      ? [about("Ask something first…", "askAbout")]
+      ? [about("Ask a question…", "askAbout")]
       : []),
     ...more,
   ];

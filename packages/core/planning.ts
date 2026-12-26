@@ -412,7 +412,7 @@ export async function preparePlan(
   return { entry: planningEntry.parse(entry), versions };
 }
 /** What stands for an idea that an agent has no part in any more. */
-const gone = "This idea isn't here any more.";
+const gone = "This idea is no longer available.";
 /**
  * The journal as agents read it once an idea in it became a project that is out of Hub, or went
  * into one (B145): that idea reads as a dropped one with nothing in it, and no project is named.

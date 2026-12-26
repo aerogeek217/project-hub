@@ -139,12 +139,12 @@ test("the owner reads what a coordinator changed, and puts one back (B115)", asy
   await expect(next).toContainText("Coordinator moved it to the top of the backlog, 30 min ago");
   await expect(next).toContainText(why);
   await shot(page, "groomed");
-  await next.getByRole("button", { name: /^Put back .*priority/ }).click();
-  // It stays in the list as something that was done, with nothing more to put back.
-  await expect(next.getByRole("button", { name: /^Put back/ })).toHaveCount(1);
+  await next.getByRole("button", { name: /^Undo .*priority/ }).click();
+  // It stays in the list as something that was done, with nothing more to undo.
+  await expect(next.getByRole("button", { name: /^Undo/ })).toHaveCount(1);
   await expect(next.getByRole("listitem").first()).toContainText("Write the manual");
-  await next.getByRole("button", { name: /^Put back .*moved it to the top/ }).click();
-  await expect(next.getByRole("button", { name: /^Put back/ })).toHaveCount(0);
+  await next.getByRole("button", { name: /^Undo .*moved it to the top/ }).click();
+  await expect(next.getByRole("button", { name: /^Undo/ })).toHaveCount(0);
   await expect(next.getByText("Changed since")).toHaveCount(2);
   await expect(next.getByRole("listitem").first()).toContainText("Trim the oscillator");
   await expect(next).toContainText("Coordinator changed 2 issues today");
@@ -283,7 +283,7 @@ test("the page says how to run work with agents, and its settings are off at fir
   );
   await shot(page, "page");
   await guide.getByRole("button", { name: "Agent access", exact: true }).first().click();
-  await expect(page.getByText("Agents that can get into Hub")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Agents with access/ })).toBeVisible();
 });
 
 test("settings from before the page moved are as they were (B156, PH-67)", async ({ page }) => {

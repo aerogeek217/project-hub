@@ -1036,7 +1036,7 @@ test("the owner makes an idea of planned work at every level, and only they plan
       expect(awayWords(item())).toBe("Won't do");
       // Put back it is the idea it was, and still nothing for triage. No agent can do that.
       expect(canGoBack(b.state.p, item(), now), what).toBe(true);
-      expect(backWords(b.state.p, item())).toBe("Put back as an idea");
+      expect(backWords(b.state.p, item())).toBe("Restore as idea");
       const call = { type: "triage", id, outcome: "back", note: "Needed" } as const;
       expect(refusal(() => b.act(call, asCoordinator)).reason, what).toBe("forbidden");
       b.act({ type: "triage", id, outcome: "back" });
@@ -1382,8 +1382,8 @@ test("every plan for a part ends, however many there are, and a new one can be s
   // The same once the owner has said that the whole of it won't be done.
   b.act({ type: "dismiss", id });
   for (const [one, why] of [
-    [part, "The owner put PS-1 above this away, so leave it."],
-    [id, "The owner put this away, so leave it."],
+    [part, "The owner dropped PS-1 above this, so leave it."],
+    [id, "The owner dropped this, so leave it."],
   ] as const)
     expect(refusal(() => sent(b, one))).toEqual({ reason: "invalid", why });
   b.act({ type: "accept", id });
@@ -1492,7 +1492,7 @@ test("agents are told whom Later keeps waiting, and that an idea isn't planned",
     if (typeof words === "string") expect(words).not.toMatch(/for later/);
   expect(told.triage).toContain("park (keep it as an idea, which isn't planned)");
   // The schema of `plan` has all four decisions, and the tool says whose they are.
-  expect(told.schema).toContain("only the owner can promote, move, drop or bring back an idea");
+  expect(told.schema).toContain("only the owner can promote, move, drop or restore an idea");
 });
 
 test("words about what is parked don't say that it was put away", () => {

@@ -56,17 +56,22 @@ const soon = { timeout: 15_000 };
 
 /** Each kind: a part of its row, its word, its title, and what only its pane says. */
 const each: [string, string, string, string][] = [
-  ["Fixer wants to install", "Allow", "Fixer wants to install the test tools", "Command: npm ci"],
+  [
+    "Fixer wants to install",
+    "Permission",
+    "Fixer wants to install the test tools",
+    "Command: npm ci",
+  ],
   ["Plan:", "Check", "Add a second key layer", "The knob turns blue."],
-  ["Which filter", "Decide", "Choose the filter", "Which filter should the synth start with?"],
+  ["Which filter", "Decision", "Choose the filter", "Which filter should the synth start with?"],
   ["Sweep agent", "Session", "Sweep agent", "Run: npm test"],
   ["from-the-train.txt", "New", "from-the-train.txt", "<b>Check</b> the numbers."],
   ["Volume jumps", "New", "Volume jumps", "Turning the knob quickly skips from 20 to 80."],
-  ["Shelves open", "Decide", "Shelves open from chat", "One click opens the shelf."],
+  ["Shelves open", "Decision", "Shelves open from chat", "One click opens the shelf."],
   ["Speed control", "Check", "Speed control", "You can now slow time down and stop it."],
   ["Cut the legs", "Handoff", "Cut the legs", "Needs a saw"],
   ["The case colour", "Message", "The case colour", "Is dark green fine?"],
-  ["Look at Modular", "Decide", "Look at Modular Shelving again", "Order the oak"],
+  ["Revisit Modular", "Decision", "Revisit Modular Shelving", "Order the oak"],
 ];
 
 test("every kind has a row with its word, and opens beside the list with its answer (W22)", async ({
@@ -142,7 +147,7 @@ function more(hub: InboxHub) {
 const told: [string, string, string, string | RegExp][] = [
   [
     "Fixer wants to install",
-    "Allow",
+    "Permission",
     "Fixer wants to do something that needs your permission.",
     "If you allow it, Hub asks you again in a separate window. Nothing runs before that. You can't undo either answer.",
   ],
@@ -154,7 +159,7 @@ const told: [string, string, string, string | RegExp][] = [
   ],
   [
     "Which filter",
-    "Decide",
+    "Decision",
     "Builder asked you a question, and this waits for your answer.",
     "Builder gets your answer, and Hub keeps it in Docs. If you dismiss the question, the agent hears that instead.",
   ],
@@ -168,7 +173,7 @@ const told: [string, string, string, string | RegExp][] = [
     "from-the-train.txt",
     "New",
     "A note someone left for you. Hub doesn't know who wrote it.",
-    "If you make it an issue, its title comes from the first line of the note.",
+    "If you create an issue, its title comes from the first line of the note.",
   ],
   [
     "Volume jumps",
@@ -190,7 +195,7 @@ const told: [string, string, string, string | RegExp][] = [
   ],
   [
     "Shelves open",
-    "Decide",
+    "Decision",
     "The wording of a new requirement, from Builder. Nobody works on it yet.",
     "If you approve it, MS-R1 counts as agreed. Nobody starts before there's an issue for it.",
   ],
@@ -225,8 +230,8 @@ const told: [string, string, string, string | RegExp][] = [
     "Builder gets your reply. A reply doesn't approve any work.",
   ],
   [
-    "Look at Modular",
-    "Decide",
+    "Revisit Modular",
+    "Decision",
     "A reminder you set for January 5.",
     "Modular Shelving stays in the Inbox until you set another date.",
   ],
@@ -491,7 +496,7 @@ for (const size of [
     await openRow(page, "Show a legend");
     const text = pane(page).getByRole("region", { name: "Builder asks you something here" });
     await expect(text.locator("blockquote")).toHaveText(["Should it show on phones too?"]);
-    const answer = text.getByRole("textbox", { name: "Your answer (needed)" });
+    const answer = text.getByRole("textbox", { name: "Your answer (required)" });
     await approve.click({ force: true });
     await expect(answer).toBeFocused();
     expect(last(ids.legend)?.item.stage).toBe("Review");
@@ -517,11 +522,11 @@ test("what stops an agent comes first, and what is only worth a look is folded a
   page,
 }) => {
   await open(page);
-  const stops = view(page).getByRole("list", { name: /^Holding up work/ });
+  const stops = view(page).getByRole("list", { name: /^Blocking work/ });
   await expect(stops.getByRole("button")).toHaveText([
-    /Allow.*Fixer wants to install/s,
+    /Permission.*Fixer wants to install/s,
     /Check.*Plan: Add a second key layer/s,
-    /Decide.*Which filter should/s,
+    /Decision.*Which filter should/s,
     /Session.*Sweep agent/s,
   ]);
   // It opens on the first, and says what it stops, which is all that is amber beside it.
@@ -558,12 +563,8 @@ test("the owner filters by kind and project, and sees what that leaves out (W22)
   page,
 }) => {
   await open(page);
-  await kinds(page).selectOption("Decide");
-  await expect(rows(page)).toHaveText([
-    /Which filter/,
-    /Look at Modular Shelving again/,
-    /Shelves open/,
-  ]);
+  await kinds(page).selectOption("Decision");
+  await expect(rows(page)).toHaveText([/Which filter/, /Revisit Modular Shelving/, /Shelves open/]);
   await expect(waits(page)).toHaveText("3 of 15 waiting for you");
   await expect(view(page)).toContainText("12 more of another kind");
   // What was open isn't among them, so the first of these is.
@@ -576,7 +577,7 @@ test("the owner filters by kind and project, and sees what that leaves out (W22)
   await expect(rows(page)).toHaveCount(0);
   await expectNeedYou(page, 15);
   await shot(page, "filtered-empty");
-  await empty(page).getByRole("button", { name: "Show the rest" }).click();
+  await empty(page).getByRole("button", { name: "Show all" }).click();
   await expect(waits(page)).toHaveText("15 waiting for you");
   await expect(kinds(page)).toHaveValue("");
   // The other order has the newest first, and both stay when the owner has been elsewhere.
@@ -633,7 +634,7 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await expect(did(page)).toContainText("You replied to Builder.");
   await expect(row(page, "The case colour")).toHaveCount(0);
   await openRow(page, "from-the-train.txt");
-  await press(page, "Make it an issue");
+  await press(page, "Create issue");
   await expect(row(page, "from-the-train.txt")).toHaveCount(0);
   await expectNeedYou(page, 10);
 });
@@ -710,7 +711,7 @@ test("the owner can ask something first, and the question stays with the row (W2
 }) => {
   await open(page);
   await openRow(page, "Which filter");
-  await press(page, "Ask something first");
+  await press(page, "Ask a question…");
   await expect(pane(page).getByLabel(/What do you want to ask/)).toBeFocused();
   await page.keyboard.type("Can both fit later?");
   await strip(page).getByRole("button", { name: "Send", exact: true }).click();
@@ -938,7 +939,7 @@ test("what the owner was writing is there to copy when what it was for ends (W22
   });
   const { filter, question } = hub.ids;
   await openRow(page, "Which filter");
-  await press(page, "Ask something first");
+  await press(page, "Ask a question…");
   await page.keyboard.type("Can both fit later?");
   hub.synth.act(
     { type: "answer", id: filter, request: question, outcome: "dismissed", note: "x" } as never,

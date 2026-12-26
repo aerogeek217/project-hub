@@ -106,7 +106,7 @@ export function RemovedProjects({
         </button>
       </div>
       <p>
-        Hub keeps everything these projects had, and left their files alone. Put one back and it's
+        Hub keeps everything these projects had, and left their files alone. Restore one and it's
         here again as you left it. Agents need new access to it.
       </p>
       {error && (
@@ -137,7 +137,7 @@ export function RemovedProjects({
             <button
               type="button"
               className="soft"
-              aria-label={`Put back ${row.title}`}
+              aria-label={`Restore ${row.title}`}
               disabled={busy}
               onClick={async () => {
                 pressed.current = i;
@@ -149,7 +149,7 @@ export function RemovedProjects({
                 (ok ? setBack : setError)(text);
               }}
             >
-              Put back
+              Restore
             </button>
           </li>
         ))}

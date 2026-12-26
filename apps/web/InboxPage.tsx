@@ -702,7 +702,7 @@ export function InboxPage({
       const text = ok
         ? "Undone. The note is waiting for you again."
         : result
-          ? "Hub couldn't bring the note back. Its file is in the folder “done”."
+          ? "Hub couldn't restore the note. Its file is in the folder “done”."
           : undoUnsure;
       return { ok, text, ...(result ? {} : { again: true }) };
     });
@@ -712,7 +712,7 @@ export function InboxPage({
     const today = localDay(new Date());
     const from =
       p.revisitDate && p.revisitDate > today ? new Date(`${p.revisitDate}T12:00:00`) : new Date();
-    const words = `You put ${quoted(p.title)} off. Hub asks you about it again in 7 days.`;
+    const words = `${quoted(p.title)} is snoozed for 7 days.`;
     void settleWork(one, p, { type: "snooze", date: localDay(from, 7) }, words);
   };
 
@@ -743,7 +743,7 @@ export function InboxPage({
     return sent;
   }
   /**
-   * Answers all that is ticked. What was refused, and what Do what's suggested skips, stays ticked,
+   * Answers all that is ticked. What was refused, and what Apply suggestions skips, stays ticked,
    * but for what has changed: that is read again before it is ticked again.
    */
   async function answerAll(ticked: EntryRow[], what: Many) {
@@ -1050,8 +1050,13 @@ export function InboxPage({
             {view.outside.kind > 0 && view.count > 0 && (
               <p className="left-out">
                 {view.outside.kind} more of another kind{" "}
-                <button type="button" className="text-link" onClick={() => setKind(undefined)}>
-                  Show every kind
+                <button
+                  type="button"
+                  className="text-link"
+                  aria-label="Show all kinds"
+                  onClick={() => setKind(undefined)}
+                >
+                  Show all
                 </button>
               </p>
             )}
@@ -1103,7 +1108,7 @@ export function InboxPage({
         text: goneWords(row),
         ...(at && {
           show: () => answers.open(at.project.id, placeOf(at.d, at.on?.spot.item)),
-          label: "Go to your reply",
+          label: "Open draft",
         }),
       };
     }
@@ -1530,8 +1535,8 @@ export function InboxPage({
         )}
         {inbox.error && (
           <p role="alert">
-            Hub couldn't load what agents want your permission for. They stay open until their time
-            runs out, so try again in a moment.
+            Hub couldn't load what agents want your permission for. They stay open until they
+            expire, so try again in a moment.
           </p>
         )}
         <AfterLine after={told} />
@@ -1563,7 +1568,7 @@ function Empty({
         <h2>{removed ? "You have no projects in Hub" : "No projects yet"}</h2>
         <p>
           {removed
-            ? "Start one, or put a removed one back."
+            ? "Start one, or restore a removed one."
             : "A title is all a project needs. What your agents ask you will show up here."}
         </p>
         <div className="actions">
@@ -1590,11 +1595,11 @@ function Empty({
       <div className="actions">
         {outside > 0 && (
           <button type="button" className="primary" onClick={showAll}>
-            Show the rest
+            Show all
           </button>
         )}
         <button type="button" className="soft" onClick={openAgents}>
-          See what agents do
+          Open Agents
         </button>
       </div>
     </div>
@@ -1861,7 +1866,7 @@ function Gone({
   const topic = topicWith(topics.talks, project, event.split("@")[1]);
   return (
     <>
-      <h2 tabIndex={-1}>{row ? <Said text={row.title} /> : "This isn't here any more"}</h2>
+      <h2 tabIndex={-1}>{row ? <Said text={row.title} /> : "No longer available"}</h2>
       <p>{goneWords(row)}</p>
       <YourNote text={note || (topic && typedText(replyIn(topic)))} />
     </>

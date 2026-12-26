@@ -313,7 +313,7 @@ test("the owner checks a technical requirement and finds it isn't met (B62)", as
   await expect(asked.locator(".work-stage")).toContainText("Built, not checked by you");
   await press(asked, "I've checked it");
   await press(asked, "Not met…");
-  await box(asked, "What went wrong (needed)").fill("The mixer still reads the knobs");
+  await box(asked, "What went wrong (required)").fill("The mixer still reads the knobs");
   await press(asked, "Add a bug");
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5000);
@@ -453,7 +453,7 @@ test("the owner drops a proposal and can bring it back (B62)", async ({ page }) 
     .getByRole("button", { name: /finished, dropped or kept for later$/ })
     .click();
   await chip(page, "SY-R7").click();
-  await press(panel(page, "SY-R7"), "Bring back");
+  await press(panel(page, "SY-R7"), "Restore");
   await expect(panel(page, "SY-R7").locator(".work-stage")).toContainText("No issues yet");
   await expect(heading(panel(page, "SY-R7"))).toBeFocused();
 });
@@ -605,8 +605,8 @@ test("a change that changes nothing any more can only be let go (B62)", async ({
   await press(change, "Show it");
   await expect(change).toContainText("SY-R2 already says this.");
   await expect(button(change, "Approve the change")).toHaveCount(0);
-  await press(change, "Keep the old text");
-  await expect(bar(page)).toContainText("You kept the old text of SY-R2.");
+  await press(change, "Keep current text");
+  await expect(bar(page)).toContainText("You kept the current text of SY-R2.");
 });
 
 test("a change of wording alone keeps the owner's check (B62)", async ({ page }) => {
@@ -1055,8 +1055,8 @@ test("a change answered in the Inbox after its form was begun ends that form's d
   await press(await proposal(page, "Stay in tune for an hour"), "Edit…");
   const accept = form(page, "Edit and approve the change to SY-R1");
   await box(accept, "Title").fill("Hold the pitch");
-  await press(await proposal(page, "Stay in tune for an hour"), "Keep the old text");
-  await expect(bar(page)).toContainText("You kept the old text of SY-R1.");
+  await press(await proposal(page, "Stay in tune for an hour"), "Keep current text");
+  await expect(bar(page)).toContainText("You kept the current text of SY-R1.");
   await requirements(page);
   await chip(page, "SY-R1").click();
   await press(panel(page, "SY-R1"), "Edit");
@@ -1312,6 +1312,6 @@ test("the demo has requirements to try on Macro Pad (B62)", async ({ page }) => 
   await expect(counts(page)).toHaveText("1 of 3 met, 1 waiting for you, 1 being worked on");
   await press(map(page), "Show 2 finished, dropped or kept for later");
   await chip(page, "MP-R3").click();
-  await press(panel(page, "MP-R3"), "Bring back");
+  await press(panel(page, "MP-R3"), "Restore");
   await expect(counts(page)).toContainText("1 of 4 met");
 });

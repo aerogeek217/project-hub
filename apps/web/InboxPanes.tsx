@@ -186,7 +186,7 @@ function useAsking(r: Request) {
   }, [asking]);
   const button = canAsk(r) && (
     <button type="button" className="soft" ref={opener} onClick={onePress(() => ask(true))}>
-      Ask something first
+      Ask a question…
     </button>
   );
   return { asking: asking && canAsk(r), close: () => ask(false), button };
@@ -272,7 +272,7 @@ export function DecideOpen({
                   (side) =>
                     o[side] && (
                       <span key={side} className="ip-side">
-                        <b>{side === "for" ? "For" : "Against"}</b>
+                        <b>{side === "for" ? "Pros" : "Cons"}</b>
                         <PlainText text={o[side]} max={caseShown} />
                       </span>
                     ),
@@ -914,7 +914,7 @@ export function ProposalOpen({
         ...givenBy(sent.project, sent.requestId),
       });
     if (outcome === "drop") return say(`You dropped ${key}.`);
-    if (outcome === "keep") return say(`You kept the old text of ${key}.`);
+    if (outcome === "keep") return say(`You kept the current text of ${key}.`);
     say(acceptedWords(sent.project, record.id, isNew ? "accepted" : "changed"));
   }
   return (
@@ -1136,13 +1136,13 @@ export function ApproveOpen({
       <Facts
         rows={[
           [
-            "Runs out",
+            "Expires",
             left < 1 ? "in less than a minute" : `in ${left} ${left === 1 ? "minute" : "minutes"}`,
           ],
         ]}
       />
       <section className="ip-wording" aria-labelledby={id}>
-        <h3 id={id}>What it would do</h3>
+        <h3 id={id}>Request details</h3>
         <pre className="ip-pre">{r.detail || "No details."}</pre>
       </section>
       <InBar>
@@ -1259,7 +1259,7 @@ export function NoteOpen({
               aria-describedby={id}
               onClick={firstClick(() => answer(true))}
             >
-              {note.key ? `Add it to ${note.key}` : "Make it an issue"}
+              {note.key ? `Add to ${note.key}` : "Create issue"}
             </button>
             <button
               type="button"
@@ -1411,7 +1411,7 @@ export function RevisitOpen({
   return (
     <>
       <Title>
-        Look at <bdi>{p.title}</bdi> again
+        Revisit <bdi>{p.title}</bdi>
       </Title>
       <Facts
         rows={[
@@ -1434,7 +1434,7 @@ export function RevisitOpen({
               disabled={busy}
               onClick={firstClick(snooze)}
             >
-              Ask me again in 7 days
+              Snooze 7 days
             </button>
           </div>
         </div>

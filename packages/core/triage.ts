@@ -146,19 +146,19 @@ export const triageWords = {
   epicStarted: "Somebody has started this, so it can't become an epic.",
   epicLinked: "This is linked to a requirement, and an epic can't be. Take that link away first.",
   epicHolds:
-    "A bug was merged into this, and nobody would fix it in an epic. Put that bug back first.",
-  leaveBack: "leave is for something that waits in triage. Leave it out to put this back.",
+    "A bug was merged into this, and nobody would fix it in an epic. Restore that bug first.",
+  leaveBack: "leave is for something that waits in triage. Leave it out to restore this.",
   note: "Say why in note. The owner and whoever reported it will read it.",
   mine: "This is yours to answer, so leave out leave and doneBy.",
-  never: "Nobody has decided anything on this, so there's nothing to take back.",
+  never: "Nobody has decided anything on this, so there's nothing to undo.",
   waiting: "This is waiting for a decision already.",
   planned: "This is planned already, so there's nothing left to decide.",
-  putAway: "This was planned when it was put away, so it can't go back to the new bugs and ideas.",
+  putAway: "This was planned when it was dropped, so it can't go back to the new bugs and ideas.",
   wasPlanned:
     "This was planned when it was kept for later, so it can't go back to the new bugs and ideas.",
   sorted: "Hub kept this as an idea when it was updated",
-  gone: "This was planned when it was put away, so there's nothing left to decide.",
-  parkGone: "This won't be done, so it can't become an idea. Bring it back first.",
+  gone: "This was planned when it was dropped, so there's nothing left to decide.",
+  parkGone: "This won't be done, so it can't become an idea. Restore it first.",
   parkHolds: "Only an issue can become an idea, not an epic or a milestone.",
   parkStep: "This is one of the agents' own issues, so it can't become an idea.",
   parkStarted: "Somebody has started this, so it can't become an idea.",
@@ -166,8 +166,8 @@ export const triageWords = {
   started: "Somebody has started this, so it can't go back to the new bugs and ideas.",
   instead:
     "Use triage for this, and say why in note: accept, merge, park or drop. Drop also takes back what you reported.",
-  back: "This was put away from triage, so it only goes back there. Use triage with back.",
-  ownersAway: "The owner put this away, so only they bring it back.",
+  back: "This was decided on in triage, so it only goes back there. Use triage with back.",
+  ownersAway: "The owner took this out of the plan, so only they restore it.",
   limit: `${triageLimit} of your reports already wait here. Withdraw what isn't needed any more before you report another.`,
   limitIdeas: `${ideasLimit} of your ideas already wait here. Look through those first, and take back with triage and drop what isn't needed any more, before you suggest another.`,
   own: "This was reported from your session or under your name. If a helper reported it, pass its name as doneBy and say in note what you checked. If you reported it yourself, leave it to another agent, or to the owner with leave: true.",
@@ -182,16 +182,16 @@ export const triageWords = {
   helperSelf: "doneBy names the helper that reported this, not you.",
   helperTaken:
     "Give the helper a name that nobody could take for the owner, for Hub, for a coordinator or for you.",
-  ownersBack: "Only the owner puts this back in triage.",
-  fullBack: "Only the owner or an agent with full access puts this back in triage.",
+  ownersBack: "Only the owner restores this to triage.",
+  fullBack: "Only the owner or an agent with full access restores this to triage.",
   ownBack:
-    "This was reported from your session, so another agent or the owner puts it back. If a helper reported it, pass its name as doneBy.",
+    "This was reported from your session, so another agent or the owner restores it. If a helper reported it, pass its name as doneBy.",
   holdsBack:
-    "Other work is in this, under it or waits for it, so only the owner puts it back in triage.",
+    "Other work is in this, under it or waits for it, so only the owner restores it to triage.",
   ownersAnswer: "The owner decided on this or has written on it since, so only they change it.",
   text: "Only the agent that reported this changes its text while it waits. Add what you know with comment.",
   textAway:
-    "This was put away from triage, so its text stays as it was. Add what you know with comment.",
+    "This was decided on in triage, so its text stays as it was. Add what you know with comment.",
   textParked: "This is parked, so its text stays as it is. Add what you know with comment.",
   textTheirs: "The owner has this now, so its text stays as it is. Add what you know with comment.",
   claimed:
@@ -205,13 +205,13 @@ export const ownersWords = {
   looser: "The owner checks less there than where this is, so only they put it there.",
   closer: "Who may close work is different there, so only the owner puts this there.",
   place: "The owner decides there, so only they put this there.",
-  begun: "Somebody has begun on this, so only the owner puts it away.",
-  marked: "The owner wants to check this themselves, so only they put it away.",
-  under: "There is other work under this, so only the owner puts it away.",
-  reported: "The owner reported this, so only they put it away.",
-  accepted: "The owner accepted this, so only they put it away.",
-  merged: "Something the owner reported or merged is in this, so only they put it away.",
-  holds: "Something was merged into this, so only the owner puts it away.",
+  begun: "Somebody has begun on this, so only the owner drops, parks or merges it.",
+  marked: "The owner wants to check this themselves, so only they drop, park or merge it.",
+  under: "There is other work under this, so only the owner drops, parks or merges it.",
+  reported: "The owner reported this, so only they drop or park it.",
+  accepted: "The owner accepted this, so only they drop it.",
+  merged: "Something the owner reported or merged is in this, so only they drop it.",
+  holds: "Something was merged into this, so only the owner drops or parks it.",
 } as const;
 /** The Merge box asks for one place after another, so the keys are worked out once for a project. */
 const keysIn = new WeakMap<Project, ReadonlyMap<string, string>>();
@@ -227,9 +227,9 @@ export function untakenWords(p: Project, { item, at, added }: Untaken) {
   if (!waits && !outOfPlan(p, at))
     return item.id === at.id
       ? levelWords.ownersAway
-      : `The owner put ${keyOf(p, at.id)} above this away, so leave it.`;
+      : `The owner dropped ${keyOf(p, at.id)} above this, so leave it.`;
   const parked = at.suggestion === "parked";
-  const how = waits ? "is still in triage" : parked ? "is parked" : "was put away from triage";
+  const how = waits ? "is still in triage" : parked ? "is parked" : "isn't planned";
   const then = waits ? " yet. Wait until it's accepted." : ".";
   return `${what} ${how}, so ${added ? "no work goes under it" : "nobody works on it"}${then}`;
 }

@@ -199,7 +199,7 @@ test("a question about an idea goes to whoever had it, with its number, and it s
   });
   await ready(page);
   await find(page, "ra-1");
-  await chooseMore(ideaIn(page), "Ask something first…");
+  await chooseMore(ideaIn(page), "Ask a question…");
   // It is written on the idea itself, to the agent that had it (B150).
   const talk = issue(page).locator(".sheet-talk");
   const form = talk.getByRole("form", { name: "Write about this issue" });

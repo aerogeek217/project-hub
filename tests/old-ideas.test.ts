@@ -200,7 +200,7 @@ test("the Inbox has one row for them all, which nothing counts (B153, W22)", asy
   expect(row).toMatchObject({
     title: oldTitle(2),
     look: true,
-    word: "Decide",
+    word: "Decision",
     project: d.p.title,
     projectId: d.p.id,
     since: now.getTime() - 45 * 86_400_000,

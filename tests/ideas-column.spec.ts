@@ -355,7 +355,7 @@ test("the Inbox has one row for them that nothing counts, and closing the panel 
   await page.keyboard.press("Escape");
   await expect(pane.getByRole("heading", { level: 2 })).toHaveText("2 ideas untouched for a month");
   await expect(inbox.locator(".ip-title [role=status]")).toHaveText(count ?? "");
-  await button(pane, "Look at them one by one").click();
+  await button(pane, "Show ideas").click();
   await button(ideaIn(page), "Keep for later").click();
   await expect(title(page)).toHaveText("A box for the stage");
   // The last one gets a project first, and the panel goes on with it there.
@@ -382,7 +382,7 @@ test("in a narrow window they are offered the same way (B153, W21)", async ({ pa
   await goTo(page, "Inbox");
   await page.locator("summary", { hasText: "Worth a look" }).click();
   await page.getByRole("button", { name: /3 ideas untouched for a month/ }).click();
-  await expect(button(page, "Look at them one by one")).toBeVisible();
+  await expect(button(page, "Show ideas")).toBeVisible();
   expect(await sideways(page)).toBe(0);
   await shot(page, "old-inbox-390");
 });

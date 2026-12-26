@@ -80,7 +80,7 @@ for (const size of sizes) {
     await agentsPage(page, "Agent sessions");
     await expect(view(page)).toContainText("To see sessions in Antigravity too");
     await shot(page, "off");
-    await view(page).getByRole("button", { name: "Choose where sessions come from" }).click();
+    await view(page).getByRole("button", { name: "Session sources" }).click();
     const part = view(page).getByRole("region", { name: "Antigravity" });
     const box = part.getByRole("checkbox", { name: "Show sessions from Antigravity" });
     await expect(box).not.toBeChecked();
@@ -93,15 +93,16 @@ for (const size of sizes) {
     );
     await expect(part).toContainText("Hub has heard nothing from Antigravity in the last day.");
     await expect(part).toContainText("~/.gemini/config/hooks.json");
-    await expect(part).toContainText("Nobody has tried them in Antigravity itself yet.");
+    await expect(part).toContainText("These steps follow Google's documentation.");
+    await expect(part).not.toContainText("Nobody has tried");
     await expect(part).toContainText(
       "Hub can't see a session's title in Antigravity, or when it waits for you.",
     );
     const lines = part.getByRole("figure", { name: "Lines for Antigravity's settings" });
     await expect(lines).toContainText('"PreInvocation"');
-    await part.getByRole("button", { name: "Copy the lines" }).click();
+    await part.getByRole("button", { name: "Copy setup" }).click();
     await expect(part.getByRole("status")).toHaveText(
-      "The lines are copied. There's nothing secret in them.",
+      "The setup is copied. There's nothing secret in it.",
     );
     expect(await wide(page)).toEqual([]);
     await part.scrollIntoViewIfNeeded();
@@ -112,9 +113,9 @@ for (const size of sizes) {
     await tell("Stop", "tide-table", 25);
     await tell("SessionStart", "star-map", 20);
     await tell("PreInvocation", "star-map", 14);
-    await view(page).getByRole("button", { name: "Read now" }).click();
+    await view(page).getByRole("button", { name: "Refresh" }).click();
     await expect(part).toContainText("Antigravity tells Hub about its sessions.");
-    const seen = view(page).getByRole("table", { name: "What Hub can see of each program" });
+    const seen = view(page).getByRole("table", { name: "What each program reports" });
     await expect(seen.getByRole("row", { name: /^Antigravity/ })).toContainText(
       "Antigravity doesn't tell Hub when it waits for you",
     );
@@ -122,12 +123,12 @@ for (const size of sizes) {
 
     // Its sessions, by folder, with the model and without a guess at what they wait for.
     await view(page).getByRole("button", { name: "Back", exact: true }).click();
-    const quiet = view(page).getByRole("region", { name: "Quiet for 10 minutes or more" });
+    const quiet = view(page).getByRole("region", { name: "Inactive for 10+ minutes" });
     await expect(quiet).toContainText("star-map");
-    await expect(quiet).toContainText("Working, quiet for 14 min");
+    await expect(quiet).toContainText("Working, inactive for 14 min");
     const table = view(page).getByRole("table", { name: "All sessions" });
     await expect(table.getByRole("row", { name: /tide-table/ })).toContainText(
-      "Idle, quiet for 25 min",
+      "Idle, inactive for 25 min",
     );
     await expect(view(page)).not.toContainText("SECRET");
     await table.getByRole("button", { name: "star-map" }).click();
@@ -151,7 +152,7 @@ for (const size of sizes) {
     expect(await wide(page)).toEqual([]);
     await shot(page, "agent");
 
-    await agentsPage(page, "Where sessions come from");
+    await agentsPage(page, "Session sources");
     await shot(page, "heard");
     // The tick follows what Hub did, not the click.
     await box.click();
@@ -195,9 +196,10 @@ for (const size of sizes) {
     await expect(setup).toContainText("gravity.grant");
     await expect(d).toContainText("Add this to ~/.gemini/config/mcp_config.json");
     await expect(d).toContainText("Antigravity asks you before it uses a tool, so allow Hub's.");
-    await expect(d).toContainText("Nobody has tried them in Antigravity itself yet.");
+    await expect(d).toContainText("These steps follow Google's documentation.");
+    await expect(d).not.toContainText("Nobody has tried");
     expect(await wide(page)).toEqual([]);
-    // On a phone it has the whole width, and "Take away" is under it.
+    // On a phone it has the whole width, and "Revoke" is under it.
     const [text, form] = [
       await setup.boundingBox(),
       await d.getByLabel("Agent name").boundingBox(),

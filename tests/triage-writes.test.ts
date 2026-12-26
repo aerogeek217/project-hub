@@ -227,7 +227,7 @@ test("no agent begins or adds anything on what nobody accepted, by any way", () 
     ] as const) {
       triage(b, id, call, owner);
       expect(b.item(id).suggestion).toBe(word);
-      const how = word === "parked" ? "is parked" : "was put away from triage";
+      const how = word === "parked" ? "is parked" : "isn't planned";
       expect(tries(b, id)).toEqual(
         refused(
           `This ${how}, so nobody works on it.`,
@@ -245,7 +245,7 @@ test("no agent begins or adds anything on what nobody accepted, by any way", () 
   // Where the owner approves plans they are told that first.
   const b = at("hands-on");
   const id = report(b, "Hum");
-  expect(tries(b, id).claim).toMatch(/^Only the owner takes in or puts away work here/);
+  expect(tries(b, id).claim).toMatch(/^Only the owner takes in or drops work here/);
   expect(tries(b, id)["a step"]).toMatch(/PS-1 above this is still in triage/);
 });
 
@@ -290,8 +290,8 @@ test("nor on planned work the owner put away, until they bring it back", () => {
     const own = b.act(step("Look up the font", id), asBuilder);
     b.act({ type: "dismiss", id });
     const [here, below] = [
-      "The owner put this away, so leave it.",
-      "The owner put PS-1 above this away, so leave it.",
+      "The owner dropped this, so leave it.",
+      "The owner dropped PS-1 above this, so leave it.",
     ];
     for (const [work, why] of [
       [id, here],
@@ -368,8 +368,8 @@ test("nor does an agent take planned work out from under any of these, to begin 
         for (const as of [asBuilder, asCoordinator])
           expect(refusal(() => b.move(work, fields, as)).why, where).toMatch(
             how === "dismiss"
-              ? /^The owner put PS-2 above this away, so leave it\.$/
-              : /^PS-2 above this (is still in triage|is parked|was put away from triage), so nobody works/,
+              ? /^The owner dropped PS-2 above this, so leave it\.$/
+              : /^PS-2 above this (is still in triage|is parked|isn't planned), so nobody works/,
           );
       expect(b.state.p).toBe(before);
       // Under it things can still move, and there nobody begins them.
@@ -391,7 +391,7 @@ test("nor by way of triage, where a coordinator decides, while what waits there 
   const part = b.act(step("Measure it", waits as string));
   b.act({ type: "dismiss", id });
   // Back in triage it could be accepted somewhere else.
-  const why = "The owner put PS-2 above this away, so leave it.";
+  const why = "The owner dropped PS-2 above this, so leave it.";
   expect(refusal(() => triage(b, taken as string, { outcome: "back" }))).toEqual(no(why));
   expect(b.item(taken as string).suggestion).toBe("accepted");
   triage(b, waits as string, { outcome: "accept", under: other });
@@ -847,7 +847,7 @@ test("a requirement made from something in triage is its answer", () => {
     });
     expect(b.view(need).status).toBe("accepted");
     // It is no work any more, and the owner can still put it back: in triage, or as the idea it was.
-    expect(refusal(() => claim(b, id)).why).toMatch(/^This was put away from triage/);
+    expect(refusal(() => claim(b, id)).why).toMatch(/^This isn't planned/);
     triage(b, id, { outcome: "back" }, owner);
     expect(b.item(id).suggestion).toBe(parked ? "parked" : "open");
   }
@@ -1141,7 +1141,7 @@ test("a plan and a go-ahead end when the work goes back to triage", () => {
     );
     if (answered)
       expect(planSettled(b.state.p, b.request(plan))).toBe(
-        "You approved this plan, but you've put PS-1 back with the new ones since.",
+        "You approved this plan, but you've restored PS-1 to New since.",
       );
   }
 });

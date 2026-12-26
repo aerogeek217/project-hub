@@ -164,7 +164,7 @@ export function StartSession({
                   ? noLeads
                   : some
                     ? gone(lead, there)
-                    : "The agent that gives out the work."}
+                    : "The agent that assigns the work."}
               </small>
             </div>
             {some && (

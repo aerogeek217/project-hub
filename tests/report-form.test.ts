@@ -338,7 +338,7 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
   desk.submit = async () => ({ ok: false, reason: "limited", why: "The project is full." });
   expect(await undo(other)).toEqual({
     ok: false,
-    text: "SY-5 wasn't taken back. The project is full.",
+    text: "SY-5 is still there. The project is full.",
     again: true,
   });
 });
@@ -415,11 +415,11 @@ test("the bar has one line, the last thing the owner did, and a late word never 
   };
   const first = { id: "a", text: "Reported A" };
   const second = { id: "b", text: "Reported B" };
-  const taking = { id: "a", text: "Taking it back…", busy: true as const };
+  const taking = { id: "a", text: "Undoing…", busy: true as const };
   const dropped = { id: "a", text: "Undone. A" };
   expect(says(first, second)).toEqual({ says: "Reported B", turn: 2, late: [] });
   // What comes of the same thing is no other thing that they did.
-  expect(says(first, taking)).toEqual({ says: "Taking it back…", turn: 2, late: [] });
+  expect(says(first, taking)).toEqual({ says: "Undoing…", turn: 2, late: [] });
   expect(says(first, taking, dropped)).toEqual({ says: "Undone. A", turn: 2, late: [] });
   expect(says(first, taking, second)).toEqual({ says: "Reported B", turn: 3, late: [] });
   expect(says(first, taking, second, dropped)).toEqual({

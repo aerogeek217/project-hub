@@ -132,7 +132,7 @@ const asksFirst =
 export const agentViews = {
   access: "Agent access",
   sessions: "Agent sessions",
-  sources: "Where sessions come from",
+  sources: "Session sources",
 } as const;
 export type AgentView = keyof typeof agentViews;
 export function ClientAccess({
@@ -170,7 +170,7 @@ export function ClientAccess({
       activity.update(next);
       if (input.type === "revoke") {
         const gone = grants.find((g) => g.id === input.id);
-        tell(`${gone ? gone.name : "No agent"} can${gone ? "'t" : ""} get into Hub any more.`);
+        tell(gone ? `${gone.name} no longer has access.` : "No agent has access now.");
       } else if (input.type === "setup")
         tell(
           input.reach && input.reach !== "app"
@@ -182,7 +182,7 @@ export function ClientAccess({
         if (created) {
           tell(
             input.type === "remember"
-              ? `${input.name} stays connected from now on. Copy its setup below into the app, then restart the app.`
+              ? `${input.name} has permanent full access now. Copy its setup below into the app, then restart the app.`
               : "The access key is copied. Keep it to yourself, and clear the clipboard once the agent is set up.",
           );
           rename("");
@@ -216,10 +216,11 @@ export function ClientAccess({
         <section>
           <div className="row">
             <h3>
-              Agents that can get into Hub{" "}
+              Agents with access{" "}
               <Help label="About agent access">
-                Give each agent its own access key. Put it in the agent's setup, never in a chat.
-                Agents stay connected when you close this window.
+                Give each agent a separate access key. Put it in the agent's setup, never in a chat.
+                When you close Hub's window, Hub quits and agents lose their connection, unless you
+                turned on "Keep running in the background" under Running work with agents.
               </Help>
             </h3>
             {grants.length > 1 && (
@@ -229,7 +230,7 @@ export function ClientAccess({
                 className="text-link"
                 onClick={() => send({ type: "revoke" })}
               >
-                Take access away from all
+                Revoke all
               </button>
             )}
           </div>
@@ -241,7 +242,7 @@ export function ClientAccess({
                   {g.scope
                     ? `Can ${g.scope.write ? "change issues and write" : "read issues and"} messages in ${titles.get(g.scope.projectId) ?? "one project"} until ${lately(g.scope.expires)}`
                     : g.grantFile
-                      ? "Full access, stays connected"
+                      ? "Permanent full access"
                       : "Full access until you quit Hub"}
                 </small>
                 {g.grantFile && runtime && script && (
@@ -268,11 +269,11 @@ export function ClientAccess({
                 type="button"
                 className="soft"
                 disabled={busy}
-                aria-label={`Take away access for ${g.name}`}
-                title={g.grantFile ? "Take the access away and forget this app" : undefined}
+                aria-label={`Revoke access for ${g.name}`}
+                title={g.grantFile ? "Revoke the access and forget this app" : undefined}
                 onClick={() => send({ type: "revoke", id: g.id })}
               >
-                Take away
+                Revoke
               </button>
             </div>
           ))}
@@ -300,12 +301,12 @@ export function ClientAccess({
             <label>
               Access
               <select value={mode} onChange={(e) => choose(e.target.value)}>
-                <option value="session">Full access while Hub is open</option>
-                <option value="remember">Full access that stays connected, for desktop apps</option>
+                <option value="session">Full access until you quit Hub</option>
+                <option value="remember">Permanent full access (desktop apps)</option>
                 {projects.length > 0 && (
                   <>
-                    <option value="read">Read issues and messages for 1 hour</option>
-                    <option value="write">Change issues and write messages for 1 hour</option>
+                    <option value="read">Read one project for 1 hour</option>
+                    <option value="write">Edit one project for 1 hour</option>
                   </>
                 )}
               </select>
@@ -323,7 +324,7 @@ export function ClientAccess({
               </label>
             )}
             <button className="primary" type="submit" disabled={busy || duplicate || !name.trim()}>
-              Give access…
+              Add agent…
             </button>
           </form>
           {mode === "session" && (
@@ -334,20 +335,19 @@ export function ClientAccess({
           {mode === "remember" && (
             <small>
               For Claude, Codex, Antigravity and other desktop apps. Hub keeps the access key in a
-              private file and lets the app back in each time Hub starts, until you take the access
-              away. You don't need to install Node or paste a key. {asksFirst}
+              private file and lets the app back in each time Hub starts, until you revoke the
+              access. You don't need to install Node or paste a key. {asksFirst}
             </small>
           )}
           {script && (
             <details>
-              <summary>Set up another program</summary>
+              <summary>Connect another program</summary>
               <code>{script}</code>
               <p>
                 Give a program you trust the access key as PROJECT_HUB_GRANT. Then run this script
                 with Node 24, or with Hub's own program and ELECTRON_RUN_AS_NODE=1. Add{" "}
                 <code>mcp</code> to connect an agent, or a command such as <code>projects</code>,
-                which needs full access. For a desktop app, choose access that stays connected
-                instead.
+                which needs full access. For a desktop app, choose permanent full access instead.
               </p>
             </details>
           )}
@@ -359,13 +359,13 @@ export function ClientAccess({
                 : message}
           </div>
           <h3>
-            What agents asked Hub for{" "}
-            <Help label="About what agents asked for">
+            Recent activity{" "}
+            <Help label="About recent activity">
               The last 100 requests from all agents with access. The list is cleared when you quit
-              Hub. What agents do in their own folders isn't in it.
+              Hub. What agents do outside Hub isn't in it.
             </Help>
           </h3>
-          {!events.length && <p>No agent has asked Hub for anything yet.</p>}
+          {!events.length && <p>No activity since Hub started.</p>}
           {events.map((e) => (
             <div key={e.id} className="agent-item">
               <time>{lately(e.started)}</time>
@@ -407,7 +407,7 @@ function AppSetup({
     <details className="app-setup">
       <summary>Set up {name}</summary>
       <fieldset>
-        <legend>Use this name for</legend>
+        <legend>Applies to</legend>
         {reaches.map((r) => (
           <label key={r.id} className="check">
             <input

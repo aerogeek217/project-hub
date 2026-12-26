@@ -1447,7 +1447,7 @@ test("an accept that would change nothing is refused, and the text can be kept (
   const before = b.state.p;
   const nothing = {
     reason: "invalid",
-    why: "Approving this changes nothing about PS-R1 any more. Keep the old text instead.",
+    why: "Approving this changes nothing about PS-R1 any more. Keep the current text instead.",
   };
   expect(refusal(() => b.settle(id, "accept"))).toEqual(nothing);
   expect(refusal(() => b.settle(id, "accept", { fields: { title: "Stay in tune" } }))).toEqual(

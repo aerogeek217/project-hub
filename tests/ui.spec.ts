@@ -2174,8 +2174,8 @@ test("Agents shows live session requests and supports individual and total revoc
   const d = page.getByRole("region", { name: "Agent access", exact: true });
   async function add(name: string) {
     await d.getByLabel("Agent name").fill(name);
-    await d.getByRole("button", { name: "Give access…" }).click();
-    await expect(d.getByRole("button", { name: `Take away access for ${name}` })).toBeVisible();
+    await d.getByRole("button", { name: "Add agent…" }).click();
+    await expect(d.getByRole("button", { name: `Revoke access for ${name}` })).toBeVisible();
   }
   await add("Planner");
   await expect(d.locator("[data-result=Completed]")).toHaveText("Done");
@@ -2189,12 +2189,12 @@ test("Agents shows live session requests and supports individual and total revoc
   await expect(entry(page, "Agents")).toHaveAccessibleName("Agents, 1 working");
   await expect(settingsButton(page)).toBeFocused();
   await agentsPage(page, "Agent access");
-  await d.getByRole("button", { name: "Take away access for Planner" }).click();
-  await expect(d.getByRole("button", { name: "Take away access for Reviewer" })).toBeVisible();
-  await expect(d.getByRole("button", { name: "Take away access for Planner" })).toHaveCount(0);
+  await d.getByRole("button", { name: "Revoke access for Planner" }).click();
+  await expect(d.getByRole("button", { name: "Revoke access for Reviewer" })).toBeVisible();
+  await expect(d.getByRole("button", { name: "Revoke access for Planner" })).toHaveCount(0);
   await add("Assistant");
-  await d.getByRole("button", { name: "Take access away from all" }).click();
-  await expect(d.getByRole("button", { name: /^Take a/ })).toHaveCount(0);
+  await d.getByRole("button", { name: "Revoke all" }).click();
+  await expect(d.getByRole("button", { name: /^Revoke/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(d).toHaveCount(0);
 });
@@ -2400,19 +2400,19 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await notice.getByRole("button", { name: "Not now" }).click();
   await expect(d).toContainText("This is off. Hub reads nothing until you switch it on.");
   await expect(notice).toHaveCount(0);
-  await d.getByRole("button", { name: "Choose where sessions come from" }).click();
+  await d.getByRole("button", { name: "Session sources" }).click();
 
-  // B31 Sources: port, version, Read now, machine cards, capability reasons and link rules.
-  const sources = d.getByRole("region", { name: "Sources" });
+  // B31 Session sources: port, version, Refresh, machine cards, capability reasons and link rules.
+  const sources = d.getByRole("region", { name: "Session sources" });
   await sources.getByRole("checkbox", { name: "Show sessions from Agent Lookout" }).check();
   await expect(sources).toContainText("Agent Lookout 0.2.32 answers on port 4777.");
-  await sources.getByRole("button", { name: "Read now" }).click();
+  await sources.getByRole("button", { name: "Refresh" }).click();
   await expect(sources.getByText("This is up to date.")).toBeVisible();
   const box = sources.getByRole("article", { name: "build-box, Codex" });
   await expect(box).toContainText("stale");
   await expect(box).toContainText("Read over SSH at 10:02");
   await expect(box).toContainText("Add the SSH key to keep reading");
-  const caps = sources.getByRole("table", { name: "What Hub can see of each program" });
+  const caps = sources.getByRole("table", { name: "What each program reports" });
   const codex = caps.getByRole("row").filter({ hasText: "build-box" });
   await expect(codex.getByRole("cell").nth(1)).toHaveText("NoNot recorded");
   await expect(codex.getByRole("cell").nth(2)).toHaveText("PartlyOnly while the log grows");
@@ -2451,9 +2451,9 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await expect(waits).toContainText("Waiting for your permission");
   await expect(waits).toContainText("Run: npm test");
   await expect(waits).toContainText("PS-2, Pocket Synth");
-  const quietList = board.getByRole("region", { name: /Quiet for 10 minutes/ });
+  const quietList = board.getByRole("region", { name: /Inactive for 10\+ minutes/ });
   // A source that cannot report waits shows quiet time, never Needs you.
-  await expect(quietList).toContainText("Working, quiet for 12 min");
+  await expect(quietList).toContainText("Working, inactive for 12 min");
   await expect(quietList).not.toContainText("Needs you");
   await expect(board.locator("img")).toHaveCount(0);
   const table = board.getByRole("table", { name: "All sessions" });
@@ -2469,7 +2469,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
     .selectOption({ label: "FDL-1 Hinge" });
   await expect(details).toContainText("Yes, because you linked it");
   await page.screenshot({ path: "test-results/harness.png" });
-  await details.getByRole("button", { name: `Remove the link of ${name}` }).click();
+  await details.getByRole("button", { name: `Unlink ${name}` }).click();
   await expect(details.getByRole("combobox")).toBeVisible();
   expect(await page.evaluate(() => (window as { pwned?: number }).pwned)).toBeUndefined();
 
@@ -2994,9 +2994,9 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await expect(waits(page)).toHaveText("6 waiting for you");
   // What stops an agent comes first, then the rest, oldest first.
   await expect(rows(page)).toHaveText([
-    /Allow.*Move this folder to Archive\?.*Lamp.*3 min/s,
-    /Allow.*Run this file check once\?.*1 min/s,
-    /Decide.*Desk.*Desk/s,
+    /Permission.*Move this folder to Archive\?.*Lamp.*3 min/s,
+    /Permission.*Run this file check once\?.*1 min/s,
+    /Decision.*Desk.*Desk/s,
     /Handoff.*Wire switch.*Lamp/s,
     /Check.*Filter sweep.*Synth/s,
     /Check.*Bulb socket.*Desk/s,
@@ -3066,10 +3066,10 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await expect(row(page, "Bulb socket")).toBeFocused();
   await expect(pane(page)).toContainText("Socket wired");
   for (let i = 0; i < 3; i++) await page.keyboard.press("k");
-  await expect(title(page)).toHaveText("Look at Desk again");
+  await expect(title(page)).toHaveText("Revisit Desk");
   await expect(pane(page)).toContainText("Order bulbs");
   await page.keyboard.press("e");
-  await expect(told("You put “Desk” off. Hub asks you about it again in 7 days.")).toBeVisible();
+  await expect(told("“Desk” is snoozed for 7 days.")).toBeVisible();
   await expect(row(page, "Order bulbs")).toHaveCount(0);
   expect(
     (await calls())
@@ -3254,7 +3254,7 @@ test("notes dropped in the context folder wait on the Inbox as unverified handof
   await expect(detail).toContainText("Hub doesn't know who wrote it.");
   await moreAbout(page);
   await expect(detail).toContainText(
-    "If you make it an issue, its title comes from the first line of the note.",
+    "If you create an issue, its title comes from the first line of the note.",
   );
   await expect(detail).toContainText("Whatever you choose, the file moves to the folder “done”.");
   // What it says is text as it was written, and nothing of it is an element (W22).
@@ -3264,7 +3264,7 @@ test("notes dropped in the context folder wait on the Inbox as unverified handof
   await expect(note).toContainText('<img src=x onerror="window.hacked=1">');
   await expect(note.locator("img")).toHaveCount(0);
   expect(await page.evaluate(() => (window as { hacked?: number }).hacked)).toBeUndefined();
-  await detail.getByRole("button", { name: "Make it an issue", exact: true }).click();
+  await detail.getByRole("button", { name: "Create issue", exact: true }).click();
   await expect(
     page
       .getByRole("status")
@@ -3332,9 +3332,9 @@ test("a remembered desktop app shows its setup, which holds no secret, and revok
   await d.getByLabel("Agent name").fill("Claude");
   await d.getByRole("combobox", { name: "Access" }).selectOption("remember");
   await expect(d).toContainText("You don't need to install Node or paste a key.");
-  await d.getByRole("button", { name: "Give access…" }).click();
-  await expect(d).toContainText("Claude stays connected from now on.");
-  await expect(d).toContainText("Full access, stays connected");
+  await d.getByRole("button", { name: "Add agent…" }).click();
+  await expect(d).toContainText("Claude has permanent full access now.");
+  await expect(d).toContainText("Permanent full access");
   await d.getByText("Set up Claude").click();
   const claude = d.getByRole("figure", { name: "Setup for Claude desktop app" });
   await expect(claude).toContainText(
@@ -3349,8 +3349,8 @@ test("a remembered desktop app shows its setup, which holds no secret, and revok
   await d.getByRole("button", { name: "Copy setup" }).click();
   await expect(d).toContainText("The setup is copied. There's nothing secret in it.");
   await page.screenshot({ path: "test-results/remembered-app.png" });
-  await d.getByRole("button", { name: "Take away access for Claude" }).click();
-  await expect(d.getByRole("button", { name: "Take away access for Claude" })).toHaveCount(0);
+  await d.getByRole("button", { name: "Revoke access for Claude" }).click();
+  await expect(d.getByRole("button", { name: "Revoke access for Claude" })).toHaveCount(0);
   const calls = await page.evaluate(
     () => (window as unknown as { accessCalls: unknown[] }).accessCalls,
   );
@@ -3571,15 +3571,15 @@ test("the Inbox shows what needs you, and Agents who works on what and who is st
   // Every kind in one list, with a filter that names the kinds there are.
   await expect(inboxKind(page).locator("option")).toHaveText([
     "Every kind",
-    "Decide",
+    "Decision",
     "Check",
     "New",
-    "Allow",
+    "Permission",
     "Handoff",
   ]);
   await expect(rows(page)).toHaveText([
-    /Allow.*Move this folder to Archive\?.*Lamp.*3 min/s,
-    /Decide.*Lamp.*Lamp/s,
+    /Permission.*Move this folder to Archive\?.*Lamp.*3 min/s,
+    /Decision.*Lamp.*Lamp/s,
     /Handoff.*Order bulbs.*Lamp.*30 min/s,
     /New.*Ladder variant.*Synth.*30 min/s,
     /Check.*Filter sweep.*Synth.*10 min/s,

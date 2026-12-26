@@ -1483,7 +1483,7 @@ test("the Inbox shows checks and proposals, and Agents what came of them (B62)",
   await expectNeedYou(page, 3);
   await expect(rows(page)).toHaveText([
     /Check.*Stay in tune for an hour.*Synth/s,
-    /Decide.*New requirement: Start below freezing.*Synth/s,
+    /Decision.*New requirement: Start below freezing.*Synth/s,
     /Check.*Sleep when idle.*Synth/s,
   ]);
   expect(await strays(view(page))).toEqual([]);
@@ -1691,7 +1691,7 @@ test("an answer counts only for the questions it was written for (B144)", async 
   await openRow(page, "Stay in tune");
   const yes = button(pane(page), approve);
   const none = pane(page).getByRole("checkbox", { name: "This needs no answer" });
-  const answer = pane(page).getByRole("textbox", { name: "Your answer (needed)" });
+  const answer = pane(page).getByRole("textbox", { name: "Your answer (required)" });
   await none.check();
   await expect(yes).toHaveAttribute("aria-disabled", "false");
   await none.uncheck();

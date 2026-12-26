@@ -29,7 +29,7 @@ export const connectHosts: { id: ConnectHost; label: string; where: string; note
     label: "Antigravity",
     where:
       "Add this to ~/.gemini/config/mcp_config.json, then restart Antigravity. If the file lists other servers, add only the project-hub part, under mcpServers.",
-    note: "Antigravity asks you before it uses a tool, so allow Hub's. These steps follow Google's documentation. Nobody has tried them in Antigravity itself yet.",
+    note: "Antigravity asks you before it uses a tool, so allow Hub's. These steps follow Google's documentation.",
   },
 ];
 export const serverName = "project-hub";

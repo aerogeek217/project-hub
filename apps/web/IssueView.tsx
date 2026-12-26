@@ -1151,7 +1151,7 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
           const { at, revision } = entry.back;
           return (
             <article key={revision}>
-              <small>You took that back, {moment(at, { now })}</small>
+              <small>You undid this, {moment(at, { now })}</small>
             </article>
           );
         }

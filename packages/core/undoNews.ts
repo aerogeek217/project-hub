@@ -82,7 +82,7 @@ function standsNow(p: Project, id: string, { whose, status, sorts, checker }: Re
     const { pending, state } = need.record;
     if (pending) return { ...answer, the: "the change to" };
     if (state === "proposed") return answer;
-    if (putAway(p).has(id)) return both("is put away again", "are put away again");
+    if (putAway(p).has(id)) return both("is dropped again");
     if (state === "dropped") return both("is dropped again");
     if (state === "deferred") return both("is kept for later again");
     const [check] = need.work.flatMap((on) => checks(on) ?? []);
@@ -110,7 +110,7 @@ function standsNow(p: Project, id: string, { whose, status, sorts, checker }: Re
   }
   if (item.suggestion === "parked")
     return owner ? both("is an idea again", "are ideas again") : both("is kept for later again");
-  if (putAway(p).has(id)) return both("is put away again", "are put away again");
+  if (putAway(p).has(id)) return both("is dropped again");
   if (item.suggestion === "dismissed") return both("is marked as won't do again");
   if (item.hold) return both("is on hold again");
   if (item.kind === "Epic" && item.stage !== "Done") return both("is open again");
@@ -124,7 +124,7 @@ function holds(p: Project, id: string, it: string, reader: Reader): string {
 }
 /** Until when a project is put off, as the end of a sentence about it. */
 const offUntil = (p: Pick<Project, "revisitDate">) =>
-  p.revisitDate ? `off until ${dayOf(`${p.revisitDate}T00:00:00`)}` : "on";
+  p.revisitDate ? `snoozed until ${dayOf(`${p.revisitDate}T00:00:00`)}` : "on";
 /** Three things by name, and how many more there are. */
 const most = 3;
 /** What an `undo` entry took back, as the start of a sentence for an agent. */
@@ -152,9 +152,9 @@ export function undoSays(p: Project, entry: Entry) {
   if (back.wrote) return `${start}.`;
   if (id === undefined) return `${start}, so it's ${offUntil(entry.after)} again.`;
   const left = putAwayBy(p, entry, id)
-    ? "it's put away"
+    ? "it's dropped"
     : awayAt(p, id, entry.revision)
-      ? "it's put away again"
+      ? "it's dropped again"
       : back.still
         ? "it's kept for later as before"
         : holds(asOf(p, entry.revision, id), id, "it", agents);
@@ -168,7 +168,7 @@ function isNow(p: Project, id: string) {
   if (suggestion === "open") return "It has changed since, and is in triage now.";
   if (suggestion === "parked") return "It has changed since, and is kept for later now.";
   if (suggestion === "dismissed")
-    return `It has changed since, and is ${putAway(p).has(id) ? "put away" : "marked as won't do"} now.`;
+    return `It has changed since, and is ${putAway(p).has(id) ? "dropped" : "marked as won't do"} now.`;
   return `It has changed since, and is ${hold ? "on hold" : `in ${stage}`} now.`;
 }
 /**
@@ -202,7 +202,7 @@ function givenBack(p: Project, entry: Entry, view: OwnersView) {
       ? both("is waiting for you again")
       : both(`is ${offUntil(p)} again`, "are as they were before");
   if (wrote) return undefined;
-  if (putAwayBy(p, entry, id)) return both("is put away");
+  if (putAwayBy(p, entry, id)) return both("is dropped");
   if (still && workspace(p).items.get(id)?.suggestion === "parked")
     return both("is still an idea", "are still ideas");
   return standsNow(p, id, { whose: "your", ...view });

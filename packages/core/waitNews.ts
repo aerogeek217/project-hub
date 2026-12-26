@@ -75,7 +75,7 @@ function workWords(e: FeedEvent): string | undefined {
           : saysWake(e)
             ? "released, and it waits for a wake-up"
             : "released before it was finished";
-  if (kind === "handoff") return type === "return" ? "sent back" : "given to somebody else";
+  if (kind === "handoff") return type === "return" ? "sent back" : "assigned to someone else";
   if (kind !== "decision") return undefined;
   if (type === "answer") return "a question about it was answered";
   // What comes into triage waits for the owner too, but it is no question about work.
@@ -201,7 +201,7 @@ function waitsIn({ p, now, review, there }: Then, me: Asker, kinds: ReadonlySet<
     const taken = !!item?.lease && Date.parse(item.lease.until) > now;
     if (only && !taken && item?.stage !== "Review") {
       const cause = at(dispatched, id);
-      add(`given@${dispatched}/${id}`, { kind: "returned", id, what: "given to you", cause });
+      add(`given@${dispatched}/${id}`, { kind: "returned", id, what: "assigned to you", cause });
     }
   }
   return out;
@@ -258,7 +258,7 @@ function workNews(
         const to = back.get(e.about);
         // Which session had it is known only for what came back.
         const theirs = to?.revision === e.event && others(to.to.session, me, there);
-        if (e.type !== "return") tell("returned", e.about, "given to you", entry);
+        if (e.type !== "return") tell("returned", e.about, "assigned to you", entry);
         else if (!theirs) tell("returned", e.about, "sent back to you", entry);
       }
       if (kinds.has("answers") && mine && e.kind === "decision" && e.type === "answer") {

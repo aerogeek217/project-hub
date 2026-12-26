@@ -404,7 +404,7 @@ export function AgentPane({
       {!shows && agent.state === "idle" && !finished.length && !sorted.length && (
         <Last rows={lastOf(chosen, row.mark ? who : { name: agent.name })} now={now} />
       )}
-      <Part title="Comes next">
+      <Part title="Up next">
         {next.length > 0 ? (
           <Rows name={`${agent.id}:next`} rows={next}>
             {(work) => (
@@ -548,7 +548,7 @@ function Works({
 function Last({ rows, now }: { rows: LastReport[]; now: number }) {
   return (
     rows.length > 0 && (
-      <Part title="What it did last">
+      <Part title="Latest reports">
         <Log rows={rows} now={now} />
       </Part>
     )
@@ -619,7 +619,7 @@ export function GonePane({
     <>
       <header className="agents-head">
         <div>
-          <h2 tabIndex={-1}>{name ? <bdi>{name}</bdi> : "Not here any more"}</h2>
+          <h2 tabIndex={-1}>{name ? <bdi>{name}</bdi> : "No longer available"}</h2>
           <p>
             {session
               ? "This session isn't in the list any more. Either it ended, or it isn't working or asking anything right now."

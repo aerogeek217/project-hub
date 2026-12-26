@@ -129,7 +129,7 @@ export function AskFirst({
   }
   return (
     <>
-      <WriteForm label={`Ask ${agent} something first`} button="Send" draft={draft} save={save}>
+      <WriteForm label={`Ask ${agent} a question`} button="Send" draft={draft} save={save}>
         <label className="req-field">
           <span>
             What do you want to ask <bdi>{agent}</bdi>?
