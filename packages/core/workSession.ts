@@ -42,10 +42,15 @@ export function workSessions(events: Iterable<SessionEvent>) {
   for (const { session } of events) sessions.set(session.id, session);
   return sessions;
 }
-/** The work sessions in a project's history. */
-export function projectSessions(p: Project) {
-  return workSessions(p.history.flatMap(({ work }) => (work?.type === "session" ? [work] : [])));
-}
+/**
+ * The work sessions in a project's history. Many ask for them again and again, so they are worked
+ * out once, and without a list for each entry (B190).
+ */
+export const projectSessions = perProject((p): ReadonlyMap<string, WorkSession> => {
+  const events: SessionEvent[] = [];
+  for (const { work } of p.history) if (work?.type === "session") events.push(work);
+  return workSessions(events);
+});
 export type SessionClock = {
   /** `over` once the deadline passes, paused or not, unless it was finished first. */
   phase: "running" | "paused" | "finished" | "over";
@@ -70,7 +75,7 @@ const ended = (s: WorkSession, now: Date) => {
   return phase === "finished" || phase === "over";
 };
 /** The session that is running or paused. A project has at most one. */
-export function openSession(sessions: Map<string, WorkSession>, now: Date) {
+export function openSession(sessions: ReadonlyMap<string, WorkSession>, now: Date) {
   for (const s of sessions.values()) if (!ended(s, now)) return s;
   return null;
 }
@@ -130,7 +135,7 @@ export function extension(s: WorkSession, end: string, now: Date) {
  * becomes a new session's, and `revision` the one the entry will have.
  */
 export function nextSession(
-  sessions: Map<string, WorkSession>,
+  sessions: ReadonlyMap<string, WorkSession>,
   a: SessionAction,
   write: { id: string; revision: number; now: Date; owner: boolean },
 ): SessionEvent {

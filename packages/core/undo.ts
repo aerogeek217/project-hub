@@ -137,7 +137,8 @@ const trails = perProject((p) => {
       serves.set(need, (serves.get(need) ?? new Set()).add(thing.id));
     if (work.raise) raised.set(work.raise.id, thing.id);
     // A request can be settled by what is written on something else.
-    const settled = new Set(work.resolve?.map(({ id }) => raised.get(id)));
+    if (!work.resolve?.length) continue;
+    const settled = new Set(work.resolve.map(({ id }) => raised.get(id)));
     for (const id of settled) if (id !== undefined && id !== thing.id) add(on, id, e);
   }
   /** What an answer that was taken back had made, by the entry that put it away, and all those entries. */

@@ -105,8 +105,9 @@ const byItem = perProject((p) => {
     return one;
   };
   for (const r of requests(p).values()) of(r.on).asked.push(r);
-  for (const { work, ...entry } of p.history)
-    if (work && "item" in work) of(work.item.id).entries.push({ ...entry, work });
+  // The entry itself and no copy: this runs over all of the history after every write (B190).
+  for (const entry of p.history)
+    if (entry.work && "item" in entry.work) of(entry.work.item.id).entries.push(entry as ItemEntry);
   return all;
 });
 type Entry = Project["history"][number];

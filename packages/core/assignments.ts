@@ -139,12 +139,13 @@ export type ItemEntry = Project["history"][number] & { work: ItemWork };
 export const entriesOf = perProject((p): ReadonlyMap<string, readonly ItemEntry[]> => {
   const out = new Map<string, ItemEntry[]>();
   const parents = new Map<string, string | null>();
+  const seen = new Set<string>();
   for (const entry of p.history) {
     const { work } = entry;
     if (!work || !("item" in work)) continue;
     parents.set(work.item.id, work.item.parent);
     // Two that changed places are above each other where only the history of one of them is read.
-    const seen = new Set<string>();
+    seen.clear();
     for (let up: string | null = work.item.id; up && !seen.has(up); up = parents.get(up) ?? null) {
       seen.add(up);
       const entries = out.get(up);
