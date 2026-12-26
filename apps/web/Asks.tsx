@@ -31,7 +31,10 @@ const asksElse = ({ kind }: NeedRow): Told => ({
   names: [],
 });
 const none: InboxRow[] = [];
-/** What was written to the owner on an issue, and the way to it there, with a form to answer (B150). */
+/**
+ * What was written to the owner on an issue, and the way to it there, with a form to answer (B150).
+ * On the issue itself the strip clears what only has to be read instead (B184).
+ */
 export function writtenOn(
   answers: ReturnType<typeof useAnswerDesk>,
   projectId: string,

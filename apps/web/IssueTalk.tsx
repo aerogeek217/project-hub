@@ -45,7 +45,7 @@ import {
   talkStands,
 } from "../../packages/core/talkHere";
 import { toAgents, toOwner } from "../../packages/core/toOwner";
-import { nameIn, standsWords, topicIn, waitsFor } from "../../packages/core/topics";
+import { nameIn, standsWords, topicIn, type Waiting, waitsFor } from "../../packages/core/topics";
 import { trailOf } from "../../packages/core/trail";
 import { nameOf } from "../../packages/core/triagePage";
 import { useAnswerDesk } from "./Answers";
@@ -95,12 +95,12 @@ type Desk = {
   tell: (text: string) => void;
   /** The issue is open in the Inbox, which then says where a reply is that wasn't sent. */
   inbox?: boolean | undefined;
-  /** Told once the owner has written to a topic here, seen what is in it for them, or closed it. */
+  /** Told once the owner has written to a topic here, read what is in it for them, or closed it. */
   wrote?: ((topic: string, what: Wrote) => void) | undefined;
 };
 /** What the owner did with a topic. A reply is `about` a message, or the topic's ID for all of it. */
 export type Wrote =
-  { is: "seen" | "closed" } | { is: "reply"; about: string; whom: string; answers: boolean };
+  { is: "read" | "closed" } | { is: "reply"; about: string; whom: string; answers: boolean };
 /** Whether the form for a reply to a topic is open on its issue. */
 const openIn = (topic: string) => `${topic}:here`;
 /** Where the text in the box of an issue is kept. */
@@ -160,7 +160,8 @@ function lastSaid(rows: readonly TalkRow[], asked: string | undefined): LastLine
 }
 
 /** What led here: a topic, or the box for a question. A new turn shows it once more. */
-export type TalkAim = TalkAt & { turn: number };
+/** `still` shows it and leaves the focus where it is. */
+export type TalkAim = TalkAt & { turn: number; still?: boolean };
 
 export function IssueTalk({
   project,
@@ -706,7 +707,7 @@ function Topic({
 }: Desk & {
   at: Here;
   /** What led here is this topic. */
-  aim: Extract<TalkAt, { topic: string }> | undefined;
+  aim: Extract<TalkAim, { topic: string }> | undefined;
   /** The message that led to the issue, in this topic or in another. What they write next is for it. */
   led: string | undefined;
   /** That it waits for their answer stands above the title. */
@@ -737,20 +738,21 @@ function Topic({
   /** What was new when it came on the page stays marked while the owner is here. */
   const news = useRef(new Set<string>());
   for (const one of fresh) news.current.add(one);
-  const show = (entry: string | undefined) => {
+  const show = (entry: string | undefined, still = false) => {
     const to = place.current?.querySelector<HTMLElement>(`[data-entry="${entry}"]`);
-    to?.focus();
+    if (still) to?.scrollIntoView({ block: "nearest" });
+    else to?.focus();
     return !!to;
   };
   /** The first of the folded ones takes the focus once they are there. */
-  const goes = useRef<string>(undefined);
+  const goes = useRef<{ entry: string; still: boolean }>(undefined);
   useLayoutEffect(() => {
-    if (goes.current && show(goes.current)) goes.current = undefined;
+    if (goes.current && show(goes.current.entry, goes.current.still)) goes.current = undefined;
   });
-  const reveal = (entry: string | undefined) => {
-    if (middle.length) goes.current = entry;
+  const reveal = (entry: string | undefined, still = false) => {
+    if (middle.length && entry) goes.current = { entry, still };
     if (middle.length) setMiddle([]);
-    else show(entry);
+    else show(entry, still);
   };
   const live: Live = {
     find: (topic, message) => {
@@ -816,31 +818,25 @@ function Topic({
   useEffect(() => {
     if (!aim) return;
     place.current?.scrollIntoView({ block: "nearest" });
-    if (!aim.reply || d.state === "resolved") return reveal(aim.message ?? id);
+    if (!aim.reply || d.state === "resolved") return reveal(aim.message ?? id, aim.still);
     // Where the form is open already, nothing is drawn again for it.
     if (form === "reply") place.current?.querySelector("textarea")?.focus();
     else turn("reply");
   }, [aim]);
   const stands = told ? "" : standsHere(d, spot);
-  /** What waits for them here and isn't a question: it goes once they say that they have seen it. */
+  /** What waits for them here and isn't a question: it goes once they say that they have read it. */
   const toSee = useContext(InMessages).find(
     (one) =>
       one.discussion === id &&
       waitsFor(one) !== "asks" &&
       d.messages.some((m) => m.id === one.message),
-  )?.message;
-  const missed = useMissed(project, spot.item.id);
-  const marking = useRef(false);
-  const seenIt = async (message: string) => {
-    if (marking.current) return;
-    marking.current = true;
-    const action = { type: "acknowledge", message } as const;
-    const refused = await write(topics, project, crypto.randomUUID(), id, action);
-    marking.current = false;
-    if (refused) return missed(refused);
-    tell("Marked as seen.");
-    wrote?.(id, { is: "seen" });
-    reveal(message);
+  );
+  const markRead = useMarkRead(topics);
+  const readIt = async (one: Waiting) => {
+    if (!(await markRead(project, spot.item.id, one))) return;
+    tell("Marked as read.");
+    wrote?.(id, { is: "read" });
+    reveal(one.message);
   };
   const folded = lines.filter((one) => middle.includes(one.id));
   const readers = audienceOf(at, project, topics);
@@ -898,10 +894,10 @@ function Topic({
             <button
               type="button"
               className="soft"
-              aria-label={forTopic("Mark as seen", at)}
-              onClick={firstClick(() => void seenIt(toSee))}
+              aria-label={forTopic("Mark as read", at)}
+              onClick={firstClick(() => void readIt(toSee))}
             >
-              Mark as seen
+              Mark as read
             </button>
           )}
           {at.open && <ShutLink at={at} open={() => turn("shut")} />}
@@ -1196,4 +1192,35 @@ function useMissed(project: Project, item: string) {
   const { tell } = useAnswerDesk();
   return ({ why: text }: Refused) =>
     tell({ about: nameOf(project, item), text, projectId: project.id, item });
+}
+/**
+ * Clears what only has to be read, from the strip or from the topic itself (B184). Where that isn't
+ * saved the bar says so. True once it is.
+ */
+export function useMarkRead(topics: Topics) {
+  const { tell } = useAnswerDesk();
+  const marking = useRef(false);
+  return async (project: Project, item: string, { discussion, message, event }: Waiting) => {
+    if (marking.current) return false;
+    marking.current = true;
+    const refused = await (waitsFor({ event }) === "closed"
+      ? readTo(topics, project, discussion, message)
+      : write(topics, project, crypto.randomUUID(), discussion, { type: "acknowledge", message }));
+    marking.current = false;
+    if (refused)
+      tell({ about: nameOf(project, item), text: refused.why, projectId: project.id, item });
+    return !refused;
+  };
+}
+/** How a topic ended isn't a message that one can mark. It has been read, like all that was in sight. */
+async function readTo(
+  topics: Topics,
+  { id: projectId }: Project,
+  discussion: string,
+  entry: string,
+): Promise<Refused | undefined> {
+  const at = topics.talks && topicIn(topics.talks, projectId, discussion);
+  const seen = { type: "seen", projectId, discussion, revision: at?.revision ?? 1 } as const;
+  const { ok } = await discuss({ ...seen, entries: [entry] });
+  return ok ? undefined : { reason: "storage", why: refusals.storage ?? "" };
 }

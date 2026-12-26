@@ -341,7 +341,6 @@ test("a reply from the Inbox goes to whoever wrote what is open there, and says 
   await expect(rows(page)).toHaveCount(2, soon);
   // Both are about the same issue, and the conversation shows the one whose row it is.
   await openNth(page, cam);
-  await strip(pane(page)).getByRole("button", { name: "Read it" }).click();
   const here = threadIn(page, "matte");
   await here.getByRole("button", { name: /^Reply/ }).click();
   await expect(here.getByRole("button", { name: `To Cam: “${camsText}”` })).toBeVisible();
@@ -588,7 +587,6 @@ test("messages that the owner folded away say that a reply there isn't sent (B15
   await issue(page).getByRole("button", { name: "Close", exact: true }).click();
   await goTo(page, "Inbox");
   await openRow(page, /Which hinge/);
-  await strip(pane(page)).getByRole("button", { name: "Read it" }).click();
   await threadIn(page, "Which hinge?")
     .getByRole("button", { name: /^Reply/ })
     .click();

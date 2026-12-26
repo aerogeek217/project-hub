@@ -437,9 +437,9 @@ test("what an agent answered the owner waits until they have seen it (PH-15)", a
   hub.agent("App", "discuss", says(id, "It is", { answer: true }));
   await expect(topicRow(page, /Which bus/)).toContainText("Answered you", soon);
   await topicRow(page, /Which bus/).click();
-  await reply(page).getByRole("button", { name: "Mark as seen" }).click();
+  await reply(page).getByRole("button", { name: "Mark as read" }).click();
   await expect(topicRow(page, /Which bus/)).not.toContainText("Answered you");
-  await expect(reply(page).getByRole("button", { name: "Mark as seen" })).toHaveCount(0);
+  await expect(reply(page).getByRole("button", { name: "Mark as read" })).toHaveCount(0);
   hub.close();
 });
 

@@ -448,7 +448,7 @@ export function MessageOpen({
                   className="soft"
                   data-refuse="focus"
                   onClick={firstClick(() => {
-                    const seen = () => done(`You've seen ${quoted(waiting.subject)}.`);
+                    const seen = () => done(`You've read ${quoted(waiting.subject)}.`);
                     if (stands)
                       void goOn().then((kept) => (kept ? seen() : setError(refusals.storage)));
                     else
@@ -457,7 +457,7 @@ export function MessageOpen({
                       );
                   })}
                 >
-                  Mark as seen
+                  Mark as read
                 </button>
               )}
               {button}

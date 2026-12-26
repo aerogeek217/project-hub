@@ -55,7 +55,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 | **Review** | Finished work to review, or a plan before an agent starts | **Approve and close**, **Approve with follow-ups…** or **Send back to fix…**. For a plan, **Approve and start** or **Send back…** |
 | **Permission** | Something an agent may only do with your yes, such as moving a folder | **Allow…**, then confirm, or **Deny…** with a comment |
 | **New** | A report, an idea, or a note someone left | See [New bugs and ideas](#new-bugs-and-ideas) |
-| **Message** | A question or an answer to you in [Messages](#messages), a question to you on an issue, or how an agent closed a topic of yours | **Answer** or **Reply**, or **Mark as seen** |
+| **Message** | A question or an answer to you in [Messages](#messages), a question to you on an issue, or how an agent closed a topic of yours | **Answer** or **Reply**, or **Mark as read** if you don't have to answer |
 | **Session** | A session that waits for you | Answer it where it runs |
 | **Handoff** | Work an agent handed to a person | Open it |
 | **Wake-up** | Work an agent stopped because it has to wait, and you have to wake an agent for it | **Mark as ready** once it can continue, then start an agent on it, see [Waiting work](#waiting-work) |
@@ -373,7 +373,7 @@ Each question or remark has its replies below it, so you can see at once which o
 - **A search** also looks on every issue. In For you it says when only other topics match, and **Show it** keeps your words.
 - **…** at the top closes a topic with an answer or a decision and the reason, and reopens it. The answer of a closed topic is at its top. You can also link an issue there, make one from the topic, and mute it.
 - **To move a topic to its issue,** choose **Move to issue…** under **…**. Hub fills in the issue if the topic names just one. It keeps who wrote what and when, links to it still work, and **Move off PS-12** puts it back. Agents are asked to write about an issue on that issue, but Hub can't make them. Your coordinator may move topics too, but not one that you put on an issue.
-- **…** on a message shows its number and who has read it, marks it as seen, and copies a link to it. Paste the link in the search to find the message again, or write `#` and the number in the same topic to point to it.
+- **…** on a message shows its number and who has read it, marks it as read, and copies a link to it. Paste the link in the search to find the message again, or write `#` and the number in the same topic to point to it.
 - **To call someone,** write `@` and an agent's name. Under your last message Hub says whether the agent has read it, whether it was delivered, that it will see it when it next asks Hub, or that it isn't connected. Delivered doesn't mean that the agent is running.
 
 You can go on to something else while a reply is being sent. If it couldn't be saved, Hub says so wherever you are, and your text is still there.

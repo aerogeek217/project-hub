@@ -8,7 +8,7 @@ import { useAnswerDesk } from "./Answers";
 import type { Stop } from "./asRead";
 import { useKept } from "./DiscussionForm";
 import { IssueSheet } from "./IssueSheet";
-import type { TalkAim } from "./IssueTalk";
+import { type TalkAim, useMarkRead } from "./IssueTalk";
 import { cameOf } from "./ownReply";
 import { onItsWay } from "./RowOpen";
 import { useIssueSend } from "./useIssueSend";
@@ -17,6 +17,8 @@ import { whatId } from "./WhatNext";
 
 /** Whether an issue takes the place of the list as well (B181). */
 export const wideInbox = "wide:inbox";
+
+const readWords = "You marked it as read.";
 
 /** What is open in the Inbox when that is an issue: the same sheet as in the panel (B181). */
 export function InboxSheet({
@@ -66,7 +68,15 @@ export function InboxSheet({
   const asks = waiting && asksIn(waiting.event);
   const { again } = onItsWay(useAnswerDesk().list, project, item.id);
   const rows = withHeld(rowsOf(every, item.id), project, item).filter((one) => !again(one));
-  useEffect(() => setAim(undefined), [here]);
+  const markRead = useMarkRead(rest.topics);
+  // What only has to be read shows at once, and the focus stays where it is (B184).
+  useEffect(() => {
+    turns.current += 1;
+    const { discussion: topic, message } = waiting ?? {};
+    setAim(
+      topic && message && !asks ? { topic, message, turn: turns.current, still: true } : undefined,
+    );
+  }, [here]);
   return (
     <aside className="inbox-detail" aria-label="Details" data-nav={here} data-sheet>
       <IssueSheet
@@ -82,22 +92,20 @@ export function InboxSheet({
         shows={waiting?.message}
         answer={
           waiting && {
-            label: asks ? "Answer" : "Read it",
-            go: () => {
-              turns.current += 1;
+            label: asks ? "Answer" : "Mark as read",
+            go: async () => {
               const { discussion: topic, message } = waiting;
-              const at = { topic, message, turn: turns.current };
-              setAim(asks ? { ...at, reply: true } : at);
+              if (asks) {
+                turns.current += 1;
+                setAim({ topic, message, turn: turns.current, reply: true });
+              } else if (await markRead(project, item.id, waiting)) wrote(readWords, false);
             },
           }
         }
         wrote={(topic, what) => {
           if (topic !== waiting?.discussion) return;
           if (what.is !== "reply")
-            return wrote(
-              what.is === "seen" ? "You marked it as seen." : "You closed the topic.",
-              false,
-            );
+            return wrote(what.is === "read" ? readWords : "You closed the topic.", false);
           const { text, waits } = cameOf({ ...waiting, asks: !!asks }, what);
           wrote(text, waits);
         }}

@@ -12,7 +12,8 @@ import { useNow } from "./useNow";
 export function useLastAnswer(project: Project, id: string) {
   const answers = useAnswerDesk();
   const now = useNow();
-  // The desk is made anew with each thing it says, and what agents wrote comes with the project's page.
+  // The desk is made anew with each thing it says and each message, and what else agents did comes
+  // with the project's page.
   return useMemo(() => answers.line(project, id), [project, id, now, answers]);
 }
 /**
@@ -30,6 +31,7 @@ export function LastAnswer({
   told = "",
   over = false,
   quiet = false,
+  read = false,
 }: {
   project: Project;
   id: string;
@@ -40,6 +42,8 @@ export function LastAnswer({
   over?: boolean;
   /** Whoever began since has gone quiet, so that they began is no longer the news. */
   quiet?: boolean;
+  /** What stands beside it is that a message came, so this doesn't say so again (B184). */
+  read?: boolean;
 }) {
   const answers = useAnswerDesk();
   const line = useLastAnswer(project, id);
@@ -87,7 +91,8 @@ export function LastAnswer({
             Undo
           </button>
         ) : (
-          !quiet && <Named text={` ${way.ended.text}`} name={way.ended.by} />
+          !quiet &&
+          !(read && way.ended.said) && <Named text={` ${way.ended.text}`} name={way.ended.by} />
         )}
       </p>
       {!way.undo && way.offers.length > 0 && (

@@ -498,7 +498,7 @@ test("the answer to the owner's question goes when they say they've seen it, or 
   close("Is it sealed?");
   await goTo(page, "Inbox");
   await expect(inbox(page)).toContainText("Is it wired? Yes", soon);
-  await page.getByRole("button", { name: "Mark as seen" }).click();
+  await page.getByRole("button", { name: "Mark as read" }).click();
   await expect(inbox(page)).toContainText("Is it sealed? Yes", soon);
   await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox, 1 waiting for you", soon);
   await page.getByRole("button", { name: "Open the topic" }).click();
@@ -510,7 +510,7 @@ test("the answer to the owner's question goes when they say they've seen it, or 
   hub.close();
 });
 
-test("marked as seen or answered in the Inbox, it isn't new in Messages (B148)", async ({
+test("marked as read or answered in the Inbox, it isn't new in Messages (B148)", async ({
   page,
 }) => {
   const hub = await openHub(page);
@@ -522,7 +522,7 @@ test("marked as seen or answered in the Inbox, it isn't new in Messages (B148)",
   }
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 2 for you", soon);
   await goTo(page, "Inbox");
-  await page.getByRole("button", { name: "Mark as seen" }).click();
+  await page.getByRole("button", { name: "Mark as read" }).click();
   await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox, 1 waiting for you", soon);
   await expect(inbox(page)).toContainText("Which map?");
   await inbox(page).getByRole("textbox", { name: "Reply to Nav" }).fill("I did");

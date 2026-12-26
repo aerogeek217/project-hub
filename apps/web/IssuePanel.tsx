@@ -13,6 +13,8 @@ import { fieldsOf } from "../../packages/core/control";
 import { hasPage } from "../../packages/core/epicPage";
 import type { NeedRow } from "../../packages/core/now";
 import type { IdeaAt } from "../../packages/core/oldIdeas";
+import type { Waiting } from "../../packages/core/topics";
+import { asksIn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { AsksLine, useAsks, writtenOn } from "./Asks";
@@ -22,6 +24,7 @@ import { Divider } from "./Divider";
 import { FoldsOf } from "./Fold";
 import { type CameBy, whoseId } from "./IdeaView";
 import { IssueSheet, KindMark, keyOf } from "./IssueSheet";
+import { useMarkRead } from "./IssueTalk";
 import { IssueView } from "./IssueView";
 import { type KeyPlace, Keys } from "./KeyText";
 import { RowOpen, useOpenRow } from "./RowOpen";
@@ -359,6 +362,7 @@ function Content({
   const { entry, is, asks, rows } = useAsks({ project, item, needs, openNeed, now });
   const open = useOpenRow(project, item, rows);
   const answers = useAnswerDesk();
+  const markRead = useMarkRead(topics);
   const { busy, error, send } = useIssueSend({
     ...{ project, item: item?.id, put, within: body },
     refuse: (action, sent) => {
@@ -420,6 +424,18 @@ function Content({
     const { row, stop, ended, pick } = open;
     const work = shown.work && { epic: shown.work.epic, left: shown.work.rest?.length, done };
     const to = (topic: string, message?: string) => openTopic(p.id, topic, message);
+    /** To what was asked there, with a form, or clears what only has to be read (B184). */
+    const toWritten = (waiting: Waiting) =>
+      asksIn(waiting.event)
+        ? writtenOn(answers, p.id, item.id, waiting)
+        : {
+            label: "Mark as read",
+            go: async () => {
+              if (await markRead(p, item.id, waiting))
+                // The button is gone, and the title says where the issue stands now.
+                body.current?.querySelector("h2")?.focus({ preventScroll: true });
+            },
+          };
     return (
       <IssueSheet
         project={p}
@@ -450,11 +466,7 @@ function Content({
         busy={busy}
         error={error}
         asks={asks && !open.given(asks.id) ? asks : undefined}
-        answer={
-          row?.opens.pane === "discuss"
-            ? writtenOn(answers, p.id, item.id, row.opens.waiting)
-            : undefined
-        }
+        answer={row?.opens.pane === "discuss" ? toWritten(row.opens.waiting) : undefined}
         work={work}
         topics={topics}
         openTopic={to}

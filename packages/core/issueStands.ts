@@ -55,7 +55,8 @@ export type Stands = {
   /** What of its troubles the sentence tells already, so that no line below says it again. */
   about?: About;
 };
-export type About = "hold" | "blocked" | "claim" | "back" | "taken" | "plan" | "away" | "again";
+export type About =
+  "hold" | "blocked" | "claim" | "back" | "taken" | "plan" | "away" | "again" | "read";
 /** What decides who can start on it. `names` and `inactive` are from the owner's own lists (B154). */
 export type StandsNow = Now & { inactive?: Inactive; names?: Names };
 
@@ -212,12 +213,13 @@ function waitsWith(opens: Opens, now: StandsNow): Stands | undefined {
       const { event, who } = opens.waiting;
       if (asksIn(event))
         return you(told(`${who} asked you something here, and you have to answer it.`, who));
-      const did = event.startsWith("reopened@")
-        ? "reopened what you asked"
+      // It waits for nothing but to be read, and the strip has the button for that (B184).
+      const says = event.startsWith("reopened@")
+        ? `${who} reopened what you asked. You only have to read it.`
         : event.startsWith("outcome@")
-          ? "answered what you asked"
-          : "wrote to you about this";
-      return you(told(`${who} ${did}, and you only have to read it.`, who));
+          ? `${who} answered what you asked. You only have to read it.`
+          : `${who} wrote to you. You don't have to answer.`;
+      return { ...you(told(says, who)), turn: "New message", about: "read" };
     }
     case "entry":
       return entry(opens.row);
