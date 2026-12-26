@@ -220,6 +220,7 @@ export const discoveryResult = z.discriminatedUnion("kind", [
     kind: z.literal("error"),
     reason: z.enum([
       "provider",
+      "cut",
       "credential",
       "quota",
       "disabled",

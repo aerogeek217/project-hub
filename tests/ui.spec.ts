@@ -1201,7 +1201,9 @@ test("desktop settings manage watch scope and provider permissions with a synthe
   await expect(claude.getByText("Your key is saved")).toBeVisible();
   await claude.getByText("Test connection").click();
   await expect(
-    page.getByText("The connection works, and your key can use this model."),
+    page.getByText(
+      "Your key works, and the provider has this model. Hub didn't ask for a suggestion.",
+    ),
   ).toBeVisible();
   await page.screenshot({ path: "test-results/providers.png" });
   await click("Remove key");

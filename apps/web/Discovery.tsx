@@ -19,6 +19,7 @@ import { Artwork, type DraftCover, prepareCover } from "./Artwork";
 import { type Assignment, Attributes, Collection, metadata } from "./Collection";
 import { demo, discover } from "./catalog";
 import { useKept } from "./DiscussionForm";
+import { failure } from "./discoveryWords";
 import { useFold } from "./Fold";
 import { PullSettings, useGitHub } from "./PullSettings";
 import { Config } from "./Settings";
@@ -26,20 +27,6 @@ import { SureDialog } from "./SureDialog";
 import { saveFields } from "./saveFields";
 import { holdsUnsaved, showDialog } from "./showDialog";
 
-const messages = {
-  disabled: "Switch this on first, in Settings under AI providers.",
-  quota: "You've reached the limit for today. The next day starts at midnight UTC.",
-  provider:
-    "The AI provider refused this. Check your key, whether it can use this model, and your balance there.",
-  credential: "Copy the API key or a fine-grained GitHub token first, then try again.",
-  cancelled: "Nothing was changed.",
-  denied: "GitHub won't show this repository. Only public ones work here.",
-  limited: "Hub has asked GitHub too often. Try again later.",
-  offline: "Hub can't reach GitHub. Check your connection, then try again.",
-  unsafe: "Hub couldn't check or save this. Check the folder or file, then open this page again.",
-  changed: "This has changed in the meantime. Look through the folder or open the project again.",
-  invalid: "Hub can't use this. Check what you entered.",
-};
 /** How a folder with Git stands. */
 const stateWords: Record<Status["state"], string> = {
   Clean: "with no changes",
@@ -52,11 +39,6 @@ const resultWords = {
   "Out of sync": "Not the same as on GitHub",
   Unavailable: "GitHub didn't show this branch",
 } as const;
-function failure(result: DiscoveryResult) {
-  return result.kind === "error"
-    ? messages[result.reason]
-    : "That didn't work, and Hub can't tell why. Try again.";
-}
 export function DiscoveryView({
   close,
   add,

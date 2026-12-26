@@ -11,6 +11,7 @@ import {
 import { display, labelIds, type Preferences } from "../../packages/contracts/preferences";
 import { classify } from "../../packages/core/discovery";
 import { demo, discover } from "./catalog";
+import { failure } from "./discoveryWords";
 import { Help } from "./Help";
 import { ImportTree, retainedChecks } from "./ImportTree";
 import { Labels } from "./Labels";
@@ -270,12 +271,7 @@ export function Collection({
                         categories: display(p.categories, result.categories[i] ?? ""),
                       }));
                       message("Review AI suggestions before importing.");
-                    } else
-                      message(
-                        result.kind === "error"
-                          ? `AI request · ${result.reason}`
-                          : "No suggestions.",
-                      );
+                    } else message(failure(result));
                     busy(false);
                   })
                 ) : (

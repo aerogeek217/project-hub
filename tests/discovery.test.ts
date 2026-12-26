@@ -665,7 +665,8 @@ test("housekeeping stores only sealed keys, enforces permissions and accounts fo
     prefs.OpenAI.model = "model-1";
     prefs.OpenAI.input = 1;
     prefs.OpenAI.output = 1;
-    prefs.dailyCents = 1;
+    // Room for one request at its highest cost, which is 8,192 + 4,096 millionths, and not for two.
+    prefs.dailyCents = 2;
     await restarted({ action: "saveAI", settings: prefs }, p);
     expect(await restarted(design, p)).toMatchObject({ reason: "disabled" });
     expect(calls).toBe(0);
@@ -736,6 +737,129 @@ test("organization suggestions require their own permission and cannot race the 
   expect(both).toContainEqual({ kind: "tags", tags: ["Studio"] });
   expect(both).toContainEqual({ kind: "error", reason: "quota" });
   expect(calls).toBe(1);
+});
+
+test("a model that thinks first has room for its answer, and one that is cut off says so (B200)", async () => {
+  const { ask, askTitle, saveSetting } = await import("../apps/desktop/housekeeping");
+  const profile = temp();
+  const file = join(profile, "housekeeping.json");
+  const keys = { OpenAI: `sk-${"o".repeat(28)}`, Claude: `sk-ant-${"c".repeat(28)}` } as const;
+  const vault = {
+    encrypt: async (plain: string) => Buffer.from(plain).reverse(),
+    decrypt: async (bytes: Buffer) => Buffer.from(bytes).reverse().toString(),
+  };
+  const asked: string[] = [];
+  const p = {
+    authorize() {},
+    confirm: async (message: string, detail: string) => !!asked.push(`${message}\n${detail}`),
+  };
+  const settings = { ...initialAI(), enabled: true, titles: true, attempts: 100, dailyCents: 1000 };
+  const bodies: Record<string, unknown>[] = [];
+  let reply: unknown;
+  const send: typeof fetch = async (_url, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json(reply);
+  };
+  const used = () => JSON.parse(readFileSync(join(profile, "requests-v1.json"), "utf8"));
+  const thought = {
+    OpenAI: { type: "reasoning", summary: [], encrypted_content: "x".repeat(20_000) },
+    Claude: { type: "thinking", thinking: "", signature: "x".repeat(20_000) },
+  };
+  /** What a provider sends back: its thinking first, then the text if there is any. */
+  const said = (provider: "OpenAI" | "Claude", text?: string, cut = false) =>
+    provider === "OpenAI"
+      ? {
+          status: cut ? "incomplete" : "completed",
+          incomplete_details: cut ? { reason: "max_output_tokens" } : null,
+          output: [
+            thought.OpenAI,
+            ...(text ? [{ type: "message", content: [{ type: "output_text", text }] }] : []),
+          ],
+          usage: { input_tokens: 200, output_tokens: 900 },
+        }
+      : {
+          stop_reason: cut ? "max_tokens" : "end_turn",
+          content: [thought.Claude, ...(text ? [{ type: "text", text }] : [])],
+          usage: { input_tokens: 200, output_tokens: 900 },
+        };
+  const cutOff = { kind: "error", reason: "cut" };
+  for (const provider of ["OpenAI", "Claude"] as const) {
+    const model = provider === "OpenAI" ? "gpt-6-luna" : "claude-haiku-5-5";
+    const rates = { model, input: 1, output: 10 };
+    saveSetting(file, { ...settings, preferred: provider, [provider]: rates });
+    saveSetting(
+      join(profile, `${provider}.sealed.json`),
+      (await vault.encrypt(keys[provider])).toString("base64"),
+    );
+    const options = { profile, vault };
+    const title = () =>
+      askTitle({ action: "title", of: "bug", text: "It hums." }, options, p, send);
+    const labels = (feature: "categories" | "tags") =>
+      ask(provider, [{ title: "Lamp", signals: [] }], options, p, send, feature);
+
+    reply = said(provider, '{"title":"The lamp hums"}');
+    expect(await title()).toEqual({ kind: "title", title: "The lamp hums" });
+    reply = said(provider, '["Studio"]');
+    asked.length = 0;
+    expect(await labels("tags")).toEqual({ kind: "tags", tags: ["Studio"] });
+    expect(await labels("categories")).toEqual({ kind: "group", categories: ["Studio"] });
+    // What the owner is told it can cost is what the request allows: 8,192 in and 4,096 out.
+    expect(asked[0]).toContain("up to 4,096 tokens");
+    expect(asked[0]).toContain("up to 0.049152 US dollars");
+    const body = bodies.at(-1);
+    expect(body).toMatchObject(
+      provider === "OpenAI"
+        ? { max_output_tokens: 4096, reasoning: { effort: "low" } }
+        : { max_tokens: 4096, output_config: { effort: "low" } },
+    );
+
+    // Cut off in its thinking or in its text, it counts with what the provider reports.
+    for (const text of [undefined, '{"title":"The la', '{"title":"The lamp hums"}']) {
+      const before = used();
+      reply = said(provider, text, true);
+      expect(await title()).toEqual(cutOff);
+      expect(used()).toEqual({
+        ...before,
+        count: before.count + 1,
+        micros: before.micros + 200 + 9000,
+        input: before.input + 200,
+        output: before.output + 900,
+      });
+    }
+    // Without a report the highest cost stays set aside.
+    const before = used();
+    reply = { ...said(provider, undefined, true), usage: undefined };
+    expect(await title()).toEqual(cutOff);
+    expect(used().micros).toBe(before.micros + 8192 + 40960);
+    expect(used().unconfirmed).toBe(before.unconfirmed + 1);
+    // One that only thought and says that it's done gave no answer.
+    reply = said(provider);
+    await expect(title()).rejects.toThrow();
+  }
+});
+
+test("only models that take it are asked to think little (B200)", async () => {
+  const { thinksLittle } = await import("../apps/desktop/housekeeping");
+  const all = (provider: "OpenAI" | "Claude", models: string, yes: boolean) => {
+    for (const model of models.split(" "))
+      expect([model, thinksLittle(provider, model)]).toEqual([model, yes]);
+  };
+  all("OpenAI", "gpt-5.1 gpt-5.4-mini gpt-6-luna gpt-6-luna-2026-11-01 gpt-6.3-astra gpt-10", true);
+  all(
+    "OpenAI",
+    "gpt-4.1-mini gpt-4o gpt-4o-mini gpt-5-pro gpt-5-chat-latest o4-mini gpt-500 model-1",
+    false,
+  );
+  all(
+    "Claude",
+    "claude-haiku-5-5 claude-sonnet-4-6 claude-sonnet-5 claude-sonnet-5-6 claude-opus-4-5-20251101 claude-opus-4-8 claude-fable-5-2 claude-opus-10",
+    true,
+  );
+  all(
+    "Claude",
+    "claude-haiku-4-5 claude-haiku-4-5-20251001 claude-sonnet-4-5-20250929 claude-sonnet-4-20250514 claude-3-5-haiku-20241022 claude-mythos-preview other",
+    false,
+  );
 });
 
 test("a title is suggested once the owner turned titles on and saved a key, and only from what they typed (B146)", async () => {
