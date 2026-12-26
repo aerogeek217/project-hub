@@ -22,7 +22,7 @@ Accepted for B180 (PH-85), with A04. Goes on from ADR 0053, 0056, 0058 and 0059,
 
 **It is no tool.** An MCP host waits for a tool's answer and gives up after minutes, and the agent's turn would go on for as long. So the command isn't in the list of tools, and `standard` with `topic: "waiting"` gives it ready to use, for whoever asks. Hub doesn't show these questions in the list of what agents asked for, where each one that waits would fill three rows a minute.
 
-**Memory.** It runs for hours, several at a time. So `client.cjs` loads either the connector or this command, and the command uses no library. One takes 16 MB of its own in Hub's runtime on a Mac, and would take 26 with the connector's.
+**Memory.** It runs for hours, several at a time. So `client.cjs` loads only what was asked for, the connector or one command, and this one uses no library. One takes 16 MB of its own in Hub's runtime on a Mac, and would take 26 with the connector's.
 
 **What was looked at instead,** in December 2026:
 

@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -143,7 +143,7 @@ for (const old of [40, 42])
       db.exec(`PRAGMA user_version=${old}`);
       db.close();
       const next = await catalog(path);
-      expect(version(path)).toBe(46);
+      expect(version(path)).toBe(47);
       // Nothing that was there changes, and what was let go of before waits for nobody.
       expect(next.get(p)).toEqual(before);
       expect(next.ask(p, "Nav/one", "inspect", { id })).not.toHaveProperty("wait");
@@ -161,6 +161,62 @@ for (const old of [40, 42])
       const from = await catalog(join(back, "catalog.sqlite"));
       expect(from.get(p)).toEqual(before);
       from.store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+/** The histories of an older catalog, letter for letter, with what the computer keeps of them. */
+const kept = (path: string) => {
+  const db = new DatabaseSync(path, { readOnly: true });
+  const all = ["history", "computer_entry", "state", "state_block"].map((name) => {
+    const there = db.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(name);
+    return there && db.prepare(`SELECT * FROM ${name} ORDER BY 1,2`).all();
+  });
+  db.close();
+  return all;
+};
+for (const old of [40, 42, 43, 46])
+  test(`a format ${old} catalog takes how a wait came out after a checked backup, and goes back (B186)`, async () => {
+    vi.useRealTimers();
+    const dir = mkdtempSync(join(tmpdir(), "outcomes-"));
+    const path = join(dir, "catalog.sqlite");
+    try {
+      copyFileSync(join(__dirname, `fixtures/format-${old}.sqlite`), path);
+      const before = kept(path);
+      expect(version(path)).toBe(old);
+      const { store, p, ask, issue, item, get } = await catalog(path);
+      expect(version(path)).toBe(47);
+      // From 46 on nothing changes in it but the number.
+      if (old === 46) expect(kept(path)).toEqual(before);
+      const was = get(p).history;
+      // What waited before then has no outcome, and what was said of it neither.
+      const ends = was.flatMap(({ work }) => (work?.type === "endWait" ? [work.item.wait] : []));
+      expect(ends.length > 0).toBe(old > 42);
+      for (const wait of ends) expect(wait).not.toHaveProperty("over.outcome");
+      const id = issue("Pump housing");
+      ask(p, "Builder/one", "claim", { id });
+      const { since } = ask(p, "Builder/one", "release", { id, wait: { for: "x" } }).wait;
+      const said = { id, note: "Out of memory", outcome: "no-result", since };
+      expect(ask(p, "Nav/one", "endWait", said, { command: true }).ok).toBe(true);
+      const over = { outcome: "no-result", command: true, note: "Out of memory" };
+      expect(item(id)?.wait).toMatchObject({ over });
+      const now = get(p);
+      store.close();
+      // The saved state and the history give the same after a restart.
+      const again = await catalog(path);
+      expect(again.store.differs()).toEqual([]);
+      expect(again.get(p)).toEqual(now);
+      expect(again.get(p).history.slice(0, was.length)).toEqual(was);
+      expect(again.store.rebuildState(p)).toBe(true);
+      expect(again.item(id)?.wait).toMatchObject({ over });
+      again.store.close();
+      const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
+      expect(backups).toHaveLength(1);
+      const back = join(dir, "back");
+      restoreBackup(join(`${path}.backups`, String(backups[0])), back);
+      const restored = join(back, "catalog.sqlite");
+      expect([version(restored), kept(restored)]).toEqual([old, before]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

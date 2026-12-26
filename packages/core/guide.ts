@@ -24,7 +24,7 @@ export const tools = `- \`list\` finds work by \`stage\`, by \`epic\`, by \`who\
 - \`discussions\` finds and reads what was written there: look with \`waiting: true\` when you start.
 - In a discussion that is shared with another project, write nothing that is only for yours.
 - \`takenBack\` in a reply is an answer that the owner took back. Go on as if it had never been given.
-- Hub starts no agent, but it can wake you: \`standard\` with \`topic: "waiting"\` gives a command that ends when something new is there for you. Run it in the background instead of looking again and again.`;
+- Hub starts no agent, but it can wake you: \`standard\` with \`topic: "waiting"\` gives a command that ends when there is news for you. Run it in the background instead of looking on a timer.`;
 
 export const ownerSees = `## What the owner sees
 

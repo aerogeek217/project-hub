@@ -23,6 +23,7 @@ import { agentsWorking, sessionWork } from "./now";
 import { agentName, listed, optionTitle, requests, spelled } from "./requests";
 import { facts, tasksOf } from "./rollup";
 import { perProject } from "./tiers";
+import { outcomeWords } from "./wakeUps";
 import { workspace } from "./work";
 
 /*
@@ -552,8 +553,10 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       const again = had && had.client === item.lease?.client && had.until > at;
       return again || step ? undefined : said("Started on it");
     }
-    case "endWait":
-      return said("Said that it can continue", note);
+    case "endWait": {
+      const ended = item.wait?.kind === "wake" && item.wait.over && outcomeWords(item.wait.over);
+      return said(`Said that ${ended ? `the wait ${ended}` : "it can continue"}`, note);
+    }
     case "progress":
     case "comment": {
       const wrote = quoteOf(note);

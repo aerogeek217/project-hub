@@ -153,6 +153,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 36 | `inspect` takes `since`, and `project` a `revision` (ADR 0086). An older app refuses both as `invalid`. An older connector gets the shorter notes and `toCorrect` too, but in `project` a note that `inspect` doesn't give stays as long as it was |
 | 37 | `standard` takes `topic: "waiting"`, and the client has the command `wait` (ADR 0087). An older app refuses both as `invalid`, and the command says so |
 | 38 | `wait` in `progress` and `release`, the tool `endWait`, and the alert `look` (ADR 0089). An older connector gets `wait` in its replies and the alert too, but can't start or end one. An older app refuses all three as `invalid` |
+| 39 | `outcome` and `since` in `endWait`, which goes without `expectedRevision` too, `since` in the reply to `release`, and the command `end-wait` (ADR 0089). An older app refuses them as `invalid`, and the command says so |
 
 ## Tools
 
@@ -177,7 +178,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `review` | expectedRevision, id, note, evidence, verification, remaining, release, candidate, test, expected, build, concerns, criteria, images | Deliver work to be checked |
 | `handoff` | expectedRevision, id, kind, recipient, note | Give the item to a `Human` or an `Agent`, and release it |
 | `release` | expectedRevision, id, note, wait | End the claim. The stage stays, and `note` is a checkpoint. `wait` says that somebody has to wake an agent |
-| `endWait` | expectedRevision, id, note | Say that what released work waits for is over. Work grant, no claim |
+| `endWait` | id, note, outcome, since, expectedRevision | Say that what released work waits for is over. `expectedRevision` may be left out. Work grant, no claim |
 | `decide` | expectedRevision, id, question, default, why, options, recommend, blocks, plan, images | Ask the owner, or send a plan |
 | `requests` | id, offset | Questions and checks in the project, or one in full |
 | `images` | None | The folder for pictures, and the limits. Work grant |
@@ -369,7 +370,21 @@ For a long test, a build or something outside Hub (ADR 0089). Hub needs to know 
 
 **It is over.** Whoever can write in the project says so with `endWait` and a note on how it came out. Then start an agent on it, or claim it. A claim ends the wait too, and so does every stage but Doing. A second `endWait` is `invalid`, and `why` says who was first.
 
-`wait` in `queue`, `list` and `inspect` has `for`, `since` and `says`, and for work you keep `until`. For released work it has `from`, `by`, `look` and, once it is over, `over` with `by`, `at` and `note`. With `short`, `list` gives `waits`: `wake-up`, or `over` once somebody can go on. Whoever has to wake an agent finds the item at the top of `queue`, and an alert `look` once it is time. If an answer would let you go on, ask with `decide`. For other work in Hub use `dependencies`.
+- `outcome` says how it came out: `result`, also when a test run found faults, or `no-result` when it was stopped, ran out of memory or never started. Leave it out if neither fits.
+- `since` is the wait you mean, as the reply to `release` gave it in `wait`. If that one is over and another began, nothing changes. `cause` is then `other-wait`, and it is `no-wait` when nothing waits here and `over` when someone said it before you.
+
+**A program can say it,** such as a queue that runs your tests. Release first, then start the run with `since` from the reply, and let the queue run this when the run has ended. `standard` with `topic: "waiting"` gives it with your paths:
+
+```sh
+ELECTRON_RUN_AS_NODE=1 '/Applications/Project Hub.app/Contents/MacOS/Project Hub' '/Applications/Project Hub.app/Contents/Resources/client.cjs' end-wait --grant-file '/path/agents/claude-0123abcd.grant' --project PROJECT-ID --issue PS-12 --since 2026-12-26T14:05:09.120Z --outcome no-result --note 'Out of memory after 2 hours'
+```
+
+- It takes `--project`, `--session` and `--grant-file` as [`wait`](#waiting-for-news) does, and prints one line. Without `--since` it ends the wait that is there.
+- Exit code 0 means that nothing is left to do: the wait is over now, or there was none to end, and the line says which. 2 is a wrong option, a time at which no wait of that issue began, text that Hub doesn't take or an older Hub, 3 an access that is gone or only reads, and 5 anything else, such as an issue that isn't there.
+- While Hub is closed or the owner has paused all agents it asks again for two minutes. Then it ends with 4, and the queue can run it again later. With `--since` that does no harm.
+- What it says is news for you, though it has your access, and you don't count as there because of it.
+
+`wait` in `queue`, `list` and `inspect` has `for`, `since` and `says`, and for work you keep `until`. For released work it has `from`, `by`, `look` and, once it is over, `over` with `by`, `at`, `note` and `outcome`. With `short`, `list` gives `waits`: `wake-up`, or `over` once somebody can go on. Whoever has to wake an agent finds the item at the top of `queue`, and an alert `look` once it is time. If an answer would let you go on, ask with `decide`. For other work in Hub use `dependencies`.
 
 ## Delivering work
 

@@ -39,6 +39,7 @@ import { type Away, awayOf, type There } from "./trail";
 import { answered, ownerTriage, type TriageCall } from "./triage";
 import { droppedAt, entriesWords, keptAt } from "./triagePage";
 import { keptSince } from "./waits";
+import { outcomeWords } from "./wakeUps";
 import { checksLeft, staysWords } from "./wholeCheck";
 import { blockedBy, reservedBy, sharing, workspace } from "./work";
 
@@ -339,7 +340,9 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
     case "wake": {
       const { from, over } = opens.row.wait;
       const by = agentName(from.name);
-      return told(`Work ${by} stopped, ${over ? "ready to continue" : "to continue later"}.`, by);
+      const ended = over && outcomeWords(over);
+      const now = over ? "ready to continue" : "to continue later";
+      return told(`Work ${by} stopped, ${ended ? `and the wait ${ended}` : now}.`, by);
     }
     case "revisit": {
       const { revisitDate } = opens.row.project;

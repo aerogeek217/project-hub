@@ -10,7 +10,7 @@ import {
   watching,
 } from "./discussionActions";
 import { groomFields } from "./groom";
-import { sessionPattern } from "./news";
+import { commandClient, sessionPattern, waitOutcomes } from "./news";
 import {
   concernList,
   helperNamed,
@@ -29,6 +29,7 @@ import {
   keepsWaiting,
   resources,
   triageOutcomes,
+  waitBegan,
   waitLimits,
   wantsWaking,
 } from "./work";
@@ -214,8 +215,18 @@ export const operations = {
    * someone can go on, and who wakes an agent then (B182).
    */
   release: z.strictObject({ ...write, note: note.optional(), wait: wantsWaking.optional() }),
-  /** What some released work waits for is over (B182, ADR 0089). */
-  endWait: z.strictObject({ ...write, note: visible(waitLimits.note) }),
+  /**
+   * What some released work waits for is over (B182, ADR 0089), and with `outcome` how it came out.
+   * `since` is the one wait that is meant. The revision may be left out, since what else changed in
+   * the project doesn't matter here (B186).
+   */
+  endWait: z.strictObject({
+    id: ref,
+    expectedRevision: write.expectedRevision.optional(),
+    note: visible(waitLimits.note),
+    outcome: z.enum(waitOutcomes).optional(),
+    since: waitBegan.optional(),
+  }),
   /**
    * Planned work in the order of the backlog (B153), each with whether it can start and
    * what is in the way (B114). One project, or every project the grant reads. Read-only.
@@ -482,7 +493,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 38;
+export const toolsLevel = 39;
 /** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
 export const stageLevel = 32;
 /** From this level on `project` takes a `revision`, to read a note whole that it cut (B171). */
@@ -496,6 +507,9 @@ const runnerMark = "+runner";
 export const runnerClient = { version: `${release}${runnerMark}`, tools: toolsLevel };
 export const isRunner = (client: { version: string } | undefined) =>
   !!client?.version.endsWith(runnerMark);
+/** Whether a program calls with the command that ends a wait, and no agent with its connector (B186). */
+export const isCommand = (client: { version: string } | undefined) =>
+  client?.version === commandClient.version;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
@@ -541,6 +555,8 @@ export type Grant = {
   name?: string;
   full?: boolean;
   tools?: number;
+  /** A program calls and not the agent, so what only that would do or hear is left out (B186). */
+  command?: true;
   /** When the access ends, in milliseconds, where it does. */
   ends?: number;
 };

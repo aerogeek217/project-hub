@@ -436,7 +436,7 @@ test("a catalog of schema 38 is backed up for rollback, and its lists stay as th
     db.close();
     const upgraded = await openCatalog(path);
     expect(upgraded.preferences()).toEqual(before);
-    expect(version(path)).toBe(46);
+    expect(version(path)).toBe(47);
     const [name = ""] = readdirSync(`${path}.backups`);
     const manifest = readFileSync(join(`${path}.backups`, name, "manifest.json"), "utf8");
     expect(JSON.parse(manifest)).toMatchObject({ schema: 38 });
@@ -501,7 +501,7 @@ for (const format of [40, 42, 43, 44, 45])
       const items = [...workspace(store.get(id) as Project).items.values()];
       expect(items.some((item) => item.stage === "Doing")).toBe(true);
       store.close();
-      expect(stored(path).version).toBe(46);
+      expect(stored(path).version).toBe(47);
       // From 45 on that is the only thing that changes in the whole file.
       if (format > 44) expect(rest(path)).toEqual(before);
 
@@ -557,7 +557,7 @@ test("a name that the owner gave Doing stays, and so does another status called 
         const store = await openCatalog(file);
         expect(store.preferences()).toEqual(one);
         store.close();
-        expect(stored(file)).toEqual({ ...was, version: 46 });
+        expect(stored(file)).toEqual({ ...was, version: 47 });
       }
       // The same word in another list is something else.
       const file = join(dir, `${format}-tag.sqlite`);

@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import type { WaitOutcome } from "../contracts/news";
 import type { Item, WakeWait } from "../contracts/work";
 import { timeGate } from "./assignments";
 import type { Standard } from "./levels";
@@ -7,6 +8,7 @@ import {
   claimWait,
   isOwnerName,
   lookDue,
+  outcomeWords,
   ownerName,
   sameName,
   type Wakes,
@@ -32,7 +34,7 @@ export type WaitRow = {
   by?: string;
   /** When to look at the latest. */
   look?: string;
-  over?: { by: string; at: string; note?: string };
+  over?: { by: string; at: string; note?: string; outcome?: WaitOutcome };
   says: string;
 };
 const overBy = ({ over }: WakeWait) =>
@@ -46,6 +48,7 @@ const overBy = ({ over }: WakeWait) =>
           : over.by.name,
     at: over.at,
     ...(over.note ? { note: over.note } : {}),
+    ...(over.outcome ? { outcome: over.outcome } : {}),
   };
 /** Why nobody can go on with some work, whatever it waits for: Hub would refuse the claim. */
 function stopsIt(p: Project, item: Item, items: ReadonlyMap<string, Item>, now: number) {
@@ -74,14 +77,15 @@ export function waitRow(
   if (!wait) return undefined;
   const { agent } = wakes(p, item, items, standard, there);
   const over = overBy(wait);
+  const ended = (wait.over && outcomeWords(wait.over)) ?? "is over";
   const mine = sameName(agent, me);
   const stops = stopsIt(p, item, items, now);
   const says = stops
     ? over
-      ? `The wait is over, but ${stops}, so nobody can go on with this yet.`
+      ? `The wait ${ended}, but ${stops}, so nobody can go on with this yet.`
       : `Nobody can go on with this yet, because ${stops}. If you know that what it waits for is over, say so with endWait.`
     : over
-      ? `The wait is over and nobody is working on this. ${mine ? "Start an agent on it, or claim it yourself." : "Claim it to go on with it."}`
+      ? `The wait ${ended} and nobody is working on this. ${mine ? "Start an agent on it, or claim it yourself." : "Claim it to go on with it."}`
       : mine
         ? lookDue(wait, now)
           ? "Look now whether that is over. If it is, say so with endWait, and start an agent on this or claim it yourself."
@@ -101,19 +105,23 @@ export function whyNot({ name, away }: NonNullable<Wakes["instead"]>) {
     ? `${name} can't change anything in this project`
     : `Hub hasn't heard from ${name} lately`;
 }
-/** What the agent hears that has just let go of some work which waits, or that said it is over. */
+/**
+ * What the agent hears that has just let go of some work which waits, or that said it is over. A
+ * program that said it has no name here, and hears only who sees that (B186).
+ */
 export function wakeReply(
   p: Project,
   item: Item | undefined,
   items: ReadonlyMap<string, Item>,
   standard: Standard,
   there: There | undefined,
-  me: string,
+  me: string | undefined,
 ): { says: string } | undefined {
   const wait = item && wakeWait(item, standard.now);
   if (!wait) return undefined;
   const { agent, instead } = wakes(p, item, items, standard, there);
   const mine = sameName(agent, me);
+  const from = sameName(agent, wait.from.name) ? "" : `, and so does ${wait.from.name}`;
   const stops = stopsIt(p, item, items, standard.now);
   if (wait.over && stops)
     return { says: `Nobody is working on this now, and nobody can yet, because ${stops}.` };
@@ -121,7 +129,7 @@ export function wakeReply(
     return {
       says: mine
         ? "Nobody is working on this now. Start an agent on it, or claim it yourself."
-        : `Nobody is working on this now. ${agent ?? "The owner"} sees that it can go on, and so does ${wait.from.name}. You can also claim it yourself.`,
+        : `Nobody is working on this now. ${agent ?? "The owner"} sees that it can go on${from}.${me === undefined ? "" : " You can also claim it yourself."}`,
     };
   // The owner isn't asked for anything on hold, so it isn't in the Inbox.
   if (item.hold)

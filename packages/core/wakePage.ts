@@ -7,7 +7,7 @@ import { agentName, quoted } from "./requests";
 import { facts } from "./rollup";
 import type { There } from "./trail";
 import { whyNot } from "./waitSays";
-import { claimWait, lookDue, wakes, wakeWait } from "./wakeUps";
+import { claimWait, lookDue, outcomeWords, wakes, wakeWait } from "./wakeUps";
 import { type Told, told } from "./whatNext";
 import { blockedBy, workspace } from "./work";
 
@@ -126,13 +126,14 @@ export function wakeSays(
   const whose = agent ? { agent } : {};
   if (over) {
     const by = over.by.kind === "Agent" ? agentName(over.by.name) : undefined;
+    const ended = outcomeWords(over);
     return {
       ...{ ...whose, over: true },
       says: agent
         ? told(`Nobody is working on this, and ${agent} has to start an agent on it.`, agent)
         : told("Nobody is working on this, and you have to start an agent on it."),
       more: told(
-        `${by ?? "You"} said ${atTime(over.at, { now })} that it can continue${over.note ? `: ${over.note}` : "."}`,
+        `${by ?? "You"} said ${atTime(over.at, { now })} that ${ended ? `the wait ${ended}` : "it can continue"}${over.note ? `: ${over.note}` : "."}`,
         by,
       ),
     };

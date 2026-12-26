@@ -85,6 +85,9 @@ export function wakes(
   const away = awayOf(there, name);
   return { instead: { name, ...(away ? { away } : {}) } };
 }
+/** How a wait came out, to go on from "The wait", or undefined where nobody said that (B186). */
+export const outcomeWords = ({ outcome }: Pick<NonNullable<WakeWait["over"]>, "outcome">) =>
+  outcome && (outcome === "result" ? "ended with a result" : "ended without a result");
 /** Whether it is time to look, though nobody has said yet that the wait is over. */
 export const lookDue = ({ look, over }: WakeWait, now: number) =>
   !over && !!look && Date.parse(look) <= now;

@@ -988,6 +988,7 @@ function itemRow(
             for: waited.for,
             ...(waited.look ? { look: waited.look } : {}),
             ...(waited.over ? { over: true } : {}),
+            ...(waited.over?.outcome ? { outcome: waited.over.outcome } : {}),
           },
         }
       : {}),
@@ -1304,7 +1305,12 @@ function answerTo(
       standard: kept.review,
       inactive: inactive(),
     });
-  const there = () => withAsker(db.there?.(), { agent: creator.name, client, full: !!grant.full });
+  // A program that calls says nothing of whether the agent is there (B186).
+  const there = () =>
+    withAsker(db.there?.(), {
+      ...{ agent: creator.name, client },
+      full: !!grant.full && !grant.command,
+    });
   /** Who checks an item once it's finished, for the replies to what files, claims and reads it (B155). */
   const checksIt = (p: Project, id: string) => {
     const { items } = workspace(p);
@@ -1637,6 +1643,8 @@ function answerTo(
       ) => {
         const { revision, at, work } = entry;
         const note = noteOf(entry);
+        const ended = work?.type === "endWait" && work.item.wait?.kind === "wake" && work.item.wait;
+        const outcome = ended ? ended.over?.outcome : undefined;
         return {
           revision,
           at,
@@ -1644,6 +1652,7 @@ function answerTo(
           ...(entry.session ? { session: entry.session } : {}),
           type: work?.type,
           ...(work ? triagedIn(p, work) : {}),
+          ...(outcome ? { outcome } : {}),
           ...(note ? cut(note) : {}),
         };
       };
@@ -2245,11 +2254,14 @@ function answerTo(
       };
     }
     if (!grant.write) return readOnly();
-    if (!("id" in data) || !("expectedRevision" in data)) return fail("invalid");
+    if (!("id" in data) || !("expectedRevision" in data || operation === "endWait"))
+      return fail("invalid");
     const id = resolveItem(db, projectId, data.id);
     subject = id;
     near = id;
-    const { expectedRevision } = data;
+    // Only the end of a wait goes without one: it is about that wait, whatever else changed (B186).
+    const read = "expectedRevision" in data ? data.expectedRevision : undefined;
+    const expectedRevision = read ?? db.get(projectId)?.revision ?? 1;
     // Only as Hub read them: the call names files, and Hub adds the folder and the digest (B61).
     let images: Image[] | undefined;
     if ("images" in data && data.images?.length) {
@@ -2478,9 +2490,15 @@ function answerTo(
       // Hub takes the work back once its access ends, so it keeps it no longer than that (B182).
       const ends = grant.ends ? { ends: new Date(grant.ends).toISOString() } : {};
       action = { type: operation, id, note, ...(wait ? { wait: { ...wait, ...ends } } : {}) };
-    } else if (operation === "endWait")
-      action = { type: operation, id, note: operations.endWait.parse(payload).note };
-    else if (operation === "claim") {
+    } else if (operation === "endWait") {
+      const { note, outcome, since } = operations.endWait.parse(payload);
+      action = {
+        ...{ type: operation, id, note },
+        ...(outcome ? { outcome } : {}),
+        ...(since ? { since } : {}),
+        ...(grant.command ? { command: true as const } : {}),
+      };
+    } else if (operation === "claim") {
       const { resources, note } = operations.claim.parse(payload);
       action = {
         type: "claim",
@@ -2526,9 +2544,14 @@ function answerTo(
     const { items: held } = workspace(now);
     const keeps =
       lease?.client === client && current ? claimWait(current, standard.now) : undefined;
+    // The wait that this began or ended. What was sent again may be about an earlier one than the
+    // work has now, of which it says nothing (B186).
+    const lets = operation === "release" || operation === "endWait";
+    const about = lets && sent?.wait?.kind === "wake" ? sent.wait : undefined;
+    const me = grant.command ? undefined : creator.name;
     const wakesUp =
-      operation === "release" || operation === "endWait"
-        ? wakeReply(now, current, held, standard, there(), creator.name)
+      about && current?.wait?.at === about.at
+        ? wakeReply(now, current, held, standard, there(), me)
         : undefined;
     return {
       ok: true,
@@ -2536,6 +2559,7 @@ function answerTo(
       ...written(result, id),
       claimedUntil: lease?.client === client ? lease.until : null,
       ...(keeps ? { wait: { for: keeps.for, until: keeps.until } } : {}),
+      ...(about && operation === "release" ? { wait: { since: about.at } } : {}),
       ...wakesUp,
       ...(operation === "claim" ? checksIt(now, id) : {}),
       // Why this write renewed nothing, when its time is over or paused (PH-4).
@@ -2593,6 +2617,7 @@ function answerTo(
       error.hold && items && near ? decisionHolding(items.get(near), items, error.hold) : undefined;
     return {
       ...fail(error.reason, whyNot(error.reason, error.why)),
+      ...(typeof error.cause === "string" ? { cause: error.cause } : {}),
       ...(error.unmet && p && items && numbers
         ? {
             blockedBy: error.unmet.map((id) =>

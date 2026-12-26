@@ -4,7 +4,7 @@ import type { Voice } from "../contracts/discussions";
 import type { News, NewsKind, WaitReply } from "../contracts/news";
 import { defaults } from "../contracts/preferences";
 import type { WaitCall } from "../contracts/wait";
-import type { Item, ReviewSetting } from "../contracts/work";
+import type { Item, ReviewSetting, WakeWait } from "../contracts/work";
 import { type Alert, alertsFor, alertsOf } from "./alerts";
 import { givenSince } from "./assignments";
 import { type Owner, type Reach, refusalWords } from "./clients";
@@ -26,7 +26,7 @@ import type { Dealt } from "./stops";
 import { presentIn, type There, trailOf, withAsker } from "./trail";
 import { asRead } from "./undo";
 import { thereMs } from "./waits";
-import { lookDue, sameName, wakerOf, wakeWait } from "./wakeUps";
+import { lookDue, outcomeWords, sameName, wakerOf, wakeWait } from "./wakeUps";
 import { blockedBy, returned, workspace } from "./work";
 
 /**
@@ -58,6 +58,13 @@ const talkWords: Record<Notice["kind"], string> = {
 /** Whether an entry says that released work waits for a wake-up, or that this is over (B182). */
 const saysWake = ({ type, work }: FeedEvent) =>
   (type === "release" || type === "endWait") && "item" in work && work.item.wait?.kind === "wake";
+/** What is news once a wait is over: how it came out, where someone said that (B186). */
+const goesOn = (over: WakeWait["over"]) => {
+  const ended = over && outcomeWords(over);
+  return `${ended ? `the wait ${ended}` : "it can go on"}, and nobody is working on it`;
+};
+const overIn = ({ work }: FeedEvent) =>
+  "item" in work && work.item.wait?.kind === "wake" ? work.item.wait.over : undefined;
 /** What happened to work that the agent coordinates, or nothing for what is routine there. */
 function workWords(e: FeedEvent): string | undefined {
   const { kind, type, state, to } = e;
@@ -71,7 +78,7 @@ function workWords(e: FeedEvent): string | undefined {
       : type === "unhold"
         ? "no longer on hold"
         : type === "endWait"
-          ? "it can go on, and nobody is working on it"
+          ? goesOn(overIn(e))
           : saysWake(e)
             ? "released, and it waits for a wake-up"
             : "released before it was finished";
@@ -106,9 +113,17 @@ type Asker = {
 /** A project and what counts for it, now or at the time the agent looked. */
 type Then = { p: Project; now: number; review: ReviewSetting | undefined; there: There };
 
+/** A program that has an agent's access said that a wait is over, which the agent may not know (B186). */
+const byCommand = (work: Entry["work"]) =>
+  work?.type === "endWait" && work.item.wait?.kind === "wake" && !!work.item.wait.over?.command;
 /** Whether this very agent wrote an entry. Without a session all that has its name is its own. */
-const wroteIt = (entry: Pick<Entry, "agent" | "session"> | undefined, { name, session }: Asker) =>
-  entry?.agent === name && (!session || !entry.session || entry.session === session);
+const wroteIt = (
+  entry: Pick<Entry, "agent" | "session" | "work"> | undefined,
+  { name, session }: Asker,
+) =>
+  entry?.agent === name &&
+  (!session || !entry.session || entry.session === session) &&
+  !byCommand(entry.work);
 /**
  * Whether something that is for a session of this name is for another one than this, which Hub still
  * hears from. Once that one is gone nobody else would hear of it.
@@ -181,7 +196,7 @@ function waitsIn({ p, now, review, there }: Then, me: Asker, kinds: ReadonlySet<
     } else if (wake?.over) {
       // Whoever let go of it hears it too, and so does whoever it was given to.
       const theirs = wake.from.name === me.name && others(wake.from.session, me, there);
-      const what = "it can go on, and nobody is working on it";
+      const what = goesOn(wake.over);
       if (!theirs)
         add(`on@${wake.over.at}/${id}`, {
           ...{ kind: "returned", id, what },

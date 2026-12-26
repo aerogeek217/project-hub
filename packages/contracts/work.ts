@@ -2,6 +2,7 @@ import { z } from "zod";
 import { allowance, assignment, assignmentTerms } from "./assignment";
 import { groomAction } from "./groom";
 import { levelAction } from "./levels";
+import { sincePattern, waitOutcomes } from "./news";
 import {
   agentNamed,
   check,
@@ -160,6 +161,10 @@ export const waitLimits = {
   look: 10_080,
 } as const;
 const waitsFor = visible(waitLimits.text);
+/** The time by which one wait is told from the next, as `release`, `queue` and `inspect` give it (B186). */
+export const waitBegan = z
+  .string()
+  .regex(sincePattern, "since takes the time a wait began, exactly as Hub gives it.");
 /** Whoever has to wake an agent, by the name it goes by, or the owner (B182). */
 const waker = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("Agent"), name: agentNamed }),
@@ -170,7 +175,7 @@ const waker = z.discriminatedUnion("kind", [
  * of life in between. `wake`: it was let go of, and someone has to wake an agent once that is over.
  * `by` is who. Left out, it is the coordinator the owner chose for the work, or else the owner, as it
  * stands when someone reads it. `look` is when they look at the latest, `from` who let go of it, and
- * `over` who said that the wait is over.
+ * `over` who said that the wait is over, and how it came out if they said that.
  */
 const waiting = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -191,6 +196,9 @@ const waiting = z.discriminatedUnion("kind", [
         at: z.iso.datetime(),
         by: waker,
         note: visible(waitLimits.note).optional(),
+        outcome: z.enum(waitOutcomes).optional(),
+        /** A program said it with the command, which the agent whose access it has may not know (B186). */
+        command: z.literal(true).optional(),
       })
       .optional(),
   }),
@@ -381,11 +389,17 @@ const action = z.discriminatedUnion("type", [
     note: text.optional(),
     wait: wantsWaking.optional(),
   }),
-  /** That what released work waits for is over, so that someone can go on with it (B182). */
+  /**
+   * That what released work waits for is over, so that someone can go on with it (B182). `since` is
+   * when the one wait began that this is about, and any other is left alone (B186).
+   */
   z.strictObject({
     type: z.literal("endWait"),
     id,
     note: visible(waitLimits.note).optional(),
+    outcome: z.enum(waitOutcomes).optional(),
+    since: waitBegan.optional(),
+    command: z.literal(true).optional().describe("Not for agents."),
   }),
   /**
    * Move one retest of an item that has not started to another candidate. `was`

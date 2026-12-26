@@ -3,6 +3,7 @@ import { row as inboxRow, openRow, pane } from "./fixtures/inbox";
 import type { InboxHub } from "./fixtures/inbox-hub";
 import { openInbox } from "./fixtures/inbox-page";
 import {
+  details,
   expectNeedYou,
   find,
   goTo,
@@ -24,6 +25,7 @@ const shown = (page: Page, title: string) =>
     .locator("[data-row], .issue-card")
     .filter({ has: page.getByRole("button", { name: title, exact: true }) });
 const ready = "Ready to continue, unassigned";
+const cameOut = (page: Page) => strip(issue(page)).getByRole("textbox", { name: "Result" });
 
 type Kinds = NonNullable<InboxHub["issues"]>;
 /** Builder let go of the rain gauge to wait, and has to be woken by the owner unless `wait` says whom else. */
@@ -155,6 +157,28 @@ test("an agent that says it can go on puts it back in front of the owner, who gi
   expect(hub.synth.item(work.id).assignee).toEqual({ kind: "Agent", name: "Builder" });
 });
 
+test("the Inbox, the page of the issue and its history say how the wait came out (B186, W31)", async ({
+  page,
+}) => {
+  const { hub, work, errors } = await open(page);
+  await openRow(page, work.title);
+  const said = { type: "endWait", id: work.id, note: "Out of memory", outcome: "no-result" };
+  hub.synth.act(said as never, 0, "Scout");
+  hub.changed();
+  await expect(strip(pane(page))).toContainText(
+    /Scout said .+ that the wait ended without a result: Out of memory/,
+  );
+  await expect(inboxRow(page, work.title)).toBeVisible();
+  await find(page, work.key);
+  await expect(strip(issue(page))).toContainText("that the wait ended without a result");
+  await expect(cameOut(page)).toHaveCount(0);
+  await details(issue(page));
+  await expect(issue(page)).toContainText(
+    "Scout said that the wait on this ended without a result",
+  );
+  expect(errors).toEqual([]);
+});
+
 test("an agent that keeps its work while it waits is at work, and says until when (W31)", async ({
   page,
 }) => {
@@ -194,7 +218,6 @@ test("work that was put back shows nobody in the list and on the board, as on it
   }
 });
 
-const cameOut = (page: Page) => strip(issue(page)).getByRole("textbox", { name: "Result" });
 test("what the owner types is about one wait, and says nothing of the next one (W31)", async ({
   page,
 }) => {

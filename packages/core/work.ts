@@ -1,4 +1,5 @@
 import { extended, type Project } from "../contracts";
+import type { WaitEnds } from "../contracts/news";
 import {
   type CriterionReport,
   drawsNothing,
@@ -657,12 +658,27 @@ const why = {
   waitStage:
     "Only work in Doing waits for a wake-up. Release this without wait, and whoever has it next goes on.",
   noWait: "This doesn't wait for a wake-up, so there is nothing to end.",
+  otherWait: "That wait is over, and this waits for something else by now.",
+  noSuchWait:
+    "No wait here began at that time. The reply to release gives it as since, and so do queue and inspect.",
   claimBug:
     "Claim this bug first. It goes to the owner for review, which needs your claim on the bug itself, not on the work above it.",
 } as const;
-/** Why nobody ends the wait of an agent that keeps the work meanwhile (B182). */
-const whyWaits = ({ worker }: Item) =>
-  `${worker?.name ?? "Someone"} still has this and goes on with it once the wait is over. Only the one who has it says so earlier, with progress.`;
+/** Why nobody ends the wait of an agent that keeps the work meanwhile, or that has it by now (B182). */
+const whyWaits = ({ worker, wait }: Item) =>
+  wait?.kind === "claim"
+    ? `${worker?.name ?? "Someone"} still has this and goes on with it once the wait is over. Only the one who has it says so earlier, with progress.`
+    : `${worker?.name ?? "Someone"} is working on this, so there is nothing to end.`;
+/** Whether some work was ever let go of to wait from that moment on (B186). */
+const waitedFrom = (p: Pick<Project, "history">, id: string, at: string) =>
+  p.history.some(({ work: now, undone }) => {
+    const work = undone?.work ?? now;
+    if (!work || !("item" in work) || work.item.id !== id) return false;
+    return work.item.wait?.kind === "wake" && work.item.wait.at === at;
+  });
+/** That there is no wait to end, or not the one that was meant. A program goes by `cause` (B186). */
+const nothingEnds = (cause: WaitEnds, why: string) =>
+  Object.assign(refused("invalid", why), { cause });
 /** That the owner took some work, or what is above it, from whoever held it (B151). */
 export const takenBack = (
   p: Project,
@@ -1767,20 +1783,25 @@ function update(
     case "endWait": {
       // Hub can't look at what it waits for, so whoever knows says it (B182).
       const wait = wakeWait(current, now.getTime());
-      const { wait: other } = current;
-      if (!wait)
-        throw refused(
-          "invalid",
-          active && other?.kind === "claim" ? whyWaits(current) : why.noWait,
-        );
+      // A time that names no wait at all is a mistake, which whoever made it has to hear of (B186).
+      if (a.since && a.since !== wait?.at && !waitedFrom(p, current.id, a.since))
+        throw refused("invalid", why.noSuchWait);
+      if (!wait) throw nothingEnds("no-wait", active ? whyWaits(current) : why.noWait);
+      // Whoever is late would end the next one, which nobody has seen the end of (B186).
+      if (a.since && a.since !== wait.at) throw nothingEnds("other-wait", why.otherWait);
       if (wait.over) {
         const by = wait.over.by.kind === "Agent" ? wait.over.by.name : "The owner";
-        throw refused("invalid", `${by} has said already that this wait is over.`);
+        throw nothingEnds("over", `${by} has said already that this wait is over.`);
       }
       plainText(a.note);
       const by =
         agent === undefined ? { kind: "Owner" as const } : { kind: "Agent" as const, name: agent };
-      const over = { at: now.toISOString(), by, ...(a.note ? { note: a.note } : {}) };
+      const over = {
+        ...{ at: now.toISOString(), by },
+        ...(a.note ? { note: a.note } : {}),
+        ...(a.outcome ? { outcome: a.outcome } : {}),
+        ...(a.command ? { command: a.command } : {}),
+      };
       return [{ type: a.type, item: { ...item, wait: { ...wait, over } }, note: a.note }];
     }
     case "ownerCheck": {

@@ -26,7 +26,7 @@ const minute = 60 * second;
 /** How often it asks, how long it collects after the first news, and how long one answer may take. */
 export const pace = { ask: 20 * second, collect: 60 * second, answer: 30 * second };
 /** As for every other call: 0 news or time over, 2 wrong, 3 no access, 4 no Hub, 5 anything else. */
-type Ending = { code: 0 | 2 | 3 | 4 | 5; text: string };
+export type Ending = { code: 0 | 2 | 3 | 4 | 5; text: string };
 
 export type Options = {
   grantFile?: string;
@@ -39,57 +39,76 @@ export type Options = {
   minutes: number;
 };
 const flags = [
-  ...(["grant-file", "project", "session", "after", "message", "looked"] as const),
-  ...(["for", "minutes"] as const),
+  ...["grant-file", "project", "session", "after", "message", "looked"],
+  ...["for", "minutes"],
 ];
 const usage = `Use it like this: wait --project ID [--grant-file FILE] [--session NAME] [--after PLACE] [--message ID] [--looked TIME] [--for ${newsKinds.join(",")}] [--minutes N]`;
 
-/** What the command line says, or what is wrong with it. */
-export function optionsFrom(
-  args: readonly string[],
-  env: Readonly<Record<string, string | undefined>>,
-): Options | string {
-  const given = new Map<string, string>();
+export type Env = Readonly<Record<string, string | undefined>>;
+/**
+ * The words after a command by their names, or what is wrong with them. `any` names the one whose
+ * value can begin like a name does, such as a line from a log.
+ */
+export function given(args: readonly string[], flags: readonly string[], usage: string, any = "") {
+  const out = new Map<string, string>();
+  const isFlag = (word: string | undefined) =>
+    !!word?.startsWith("--") && flags.includes(word.slice(2));
   for (let i = 0; i < args.length; i += 2) {
     const name = args[i]?.replace(/^--/, "") ?? "";
     const value = args[i + 1];
     // What was typed isn't repeated: someone may have put a secret there.
-    if (!args[i]?.startsWith("--") || !flags.some((flag) => flag === name))
-      return `Word ${i + 1} isn't one that it takes. ${usage}`;
-    if (value === undefined || value.startsWith("--")) return `--${name} needs a value. ${usage}`;
-    if (given.has(name)) return `--${name} is there twice. ${usage}`;
-    given.set(name, value);
+    if (!isFlag(args[i])) return `Word ${i + 1} isn't one that it takes. ${usage}`;
+    if (value === undefined || (name === any ? isFlag(value) : value.startsWith("--")))
+      return `--${name} needs a value. ${usage}`;
+    if (out.has(name)) return `--${name} is there twice. ${usage}`;
+    out.set(name, value);
   }
-  const [after, message] = [given.get("after"), given.get("message")?.toLowerCase()];
-  if (after !== undefined && !placePattern.test(after))
-    return "--after takes the place that this command or feed gave, such as 420:1766680000000.";
-  if (message !== undefined && !messagePattern.test(message))
-    return "--message takes the place that this command or discussions gave: an ID, or start.";
-  const looked = Number(given.get("looked") ?? 0);
-  if (!Number.isSafeInteger(looked) || looked < 0)
-    return "--looked takes the time that this command gave, such as 1766680000000.";
-  const kinds = given.get("for")?.split(",") ?? usualKinds;
-  const known = newsKinds.filter((kind) => kinds.includes(kind));
-  if (!known.length || kinds.some((kind) => !newsKinds.some((one) => one === kind)))
-    return `--for takes ${newsKinds.join(", ")}, with commas and no spaces between.`;
-  const minutes = Number(given.get("minutes") ?? waitMinutes.usual);
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > waitMinutes.most)
-    return `--minutes takes a whole number from 1 to ${waitMinutes.most}.`;
+  return out;
+}
+/** Whose access it is, in which project and for which session, as each command takes it. */
+export function whose(given: ReadonlyMap<string, string>, env: Env) {
   const session =
     given.get("session") || env.PROJECT_HUB_SESSION || env.CLAUDE_CODE_SESSION_ID || undefined;
   const [grantFile, project] = [given.get("grant-file"), given.get("project")];
   return {
-    ...{ kinds: known, minutes },
     ...(grantFile ? { grantFile } : {}),
     ...(project ? { project } : {}),
     ...(session ? { session: sessionName(session) } : {}),
+  };
+}
+export const noAccess =
+  "It has no access to ask Hub with: give --grant-file, or have PROJECT_HUB_GRANT in the environment.";
+export const accessGone = "Your access to Project Hub has ended, or its file isn't there.";
+
+/** What the command line says, or what is wrong with it. */
+export function optionsFrom(args: readonly string[], env: Env): Options | string {
+  const said = given(args, flags, usage);
+  if (typeof said === "string") return said;
+  const [after, message] = [said.get("after"), said.get("message")?.toLowerCase()];
+  if (after !== undefined && !placePattern.test(after))
+    return "--after takes the place that this command or feed gave, such as 420:1766680000000.";
+  if (message !== undefined && !messagePattern.test(message))
+    return "--message takes the place that this command or discussions gave: an ID, or start.";
+  const looked = Number(said.get("looked") ?? 0);
+  if (!Number.isSafeInteger(looked) || looked < 0)
+    return "--looked takes the time that this command gave, such as 1766680000000.";
+  const kinds = said.get("for")?.split(",") ?? usualKinds;
+  const known = newsKinds.filter((kind) => kinds.includes(kind));
+  if (!known.length || kinds.some((kind) => !newsKinds.some((one) => one === kind)))
+    return `--for takes ${newsKinds.join(", ")}, with commas and no spaces between.`;
+  const minutes = Number(said.get("minutes") ?? waitMinutes.usual);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > waitMinutes.most)
+    return `--minutes takes a whole number from 1 to ${waitMinutes.most}.`;
+  return {
+    ...{ kinds: known, minutes },
+    ...whose(said, env),
     ...(after ? { after } : {}),
     ...(message ? { message } : {}),
     ...(looked ? { looked } : {}),
   };
 }
 
-const clock = (at: number) =>
+export const clock = (at: number) =>
   new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 /** How to start it the next time. */
 const again = ({ after, message, looked }: Partial<NewsPlace>) =>
@@ -114,7 +133,7 @@ function summary({ title, news, more, place }: Extract<WaitReply, { title: strin
   ].join("\n");
 }
 
-type World = {
+export type World = {
   /** The grant as it is now, or undefined when its file is gone. */
   grant: () => string | undefined;
   ask: (secret: string, call: object) => Promise<unknown>;
@@ -149,8 +168,7 @@ export async function waiting(o: Options, w: World): Promise<Ending | undefined>
     const secret = w.grant();
     // Hub takes the file away with the access. Asked twice, since it may just be writing it.
     missing = secret === undefined ? missing + 1 : 0;
-    if (missing > 1)
-      return { code: 3, text: "Your access to Project Hub has ended, or its file isn't there." };
+    if (missing > 1) return { code: 3, text: accessGone };
     const reply =
       secret === undefined
         ? unreached
@@ -238,7 +256,8 @@ function starters() {
     }
   return () => process.ppid === parent && all.every(runs);
 }
-function grantOf(file: string | undefined) {
+/** The access as it is at each look, with the one from the environment taken out of there. */
+export function grantOf(file: string | undefined) {
   const given = process.env.PROJECT_HUB_GRANT;
   delete process.env.PROJECT_HUB_GRANT;
   return () => {
@@ -253,8 +272,7 @@ function grantOf(file: string | undefined) {
 export async function main() {
   let options = optionsFrom(process.argv.slice(3), process.env);
   if (typeof options !== "string" && !options.grantFile && !process.env.PROJECT_HUB_GRANT)
-    options =
-      "It has no access to ask Hub with: give --grant-file, or have PROJECT_HUB_GRANT in the environment.";
+    options = noAccess;
   const ending: Ending | undefined =
     typeof options === "string"
       ? { code: 2, text: options }

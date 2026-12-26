@@ -10,6 +10,7 @@ import { quoted, whoDid } from "./requests";
 import { requirements } from "./requirements";
 import { sortedByHub } from "./tiers";
 import { putAwayBy, putsAway, tookBack } from "./undo";
+import { outcomeWords } from "./wakeUps";
 
 /**
  * What the owner reads of the history of some work or of a project: a sentence for each entry that
@@ -120,10 +121,12 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
       return item.wait
         ? `made ${it} free until ${quoted(item.wait.for, waitMost)} is over`
         : `made ${it} free again`;
-    case "endWait":
-      return item.wait?.kind === "wake" && item.wait.over
-        ? `said that ${it} can continue`
-        : `ended the time an agent had to wait on ${it}`;
+    case "endWait": {
+      const over = item.wait?.kind === "wake" ? item.wait.over : undefined;
+      if (!over) return `ended the time an agent had to wait on ${it}`;
+      const ended = outcomeWords(over);
+      return ended ? `said that the wait on ${it} ${ended}` : `said that ${it} can continue`;
+    }
     case "return":
       return `sent ${it} back`;
     case "close": {

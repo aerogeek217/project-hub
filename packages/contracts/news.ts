@@ -39,6 +39,27 @@ export const usualKinds: readonly NewsKind[] = [
 /** How long the command waits, without being told and at the most. */
 export const waitMinutes = { usual: 240, most: 1440 };
 
+/**
+ * How a wait came out, where whoever ends it says so (B186). A run that finished has a result, also
+ * when it found faults. One that was stopped, ran out of memory or never started has none.
+ */
+export const waitOutcomes = ["result", "no-result"] as const;
+export type WaitOutcome = (typeof waitOutcomes)[number];
+/** When a wait began, as Hub writes it, which is the name of that one wait (B186). */
+export const sincePattern = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+/**
+ * Why a call that ends a wait changed nothing, though nothing was wrong with it: nothing waits here,
+ * the wait that was meant is over and another one began, or someone has said it already (B186).
+ */
+export const waitEnds = ["no-wait", "other-wait", "over"] as const;
+export type WaitEnds = (typeof waitEnds)[number];
+/**
+ * What the command that ends a wait says it is, in the place of a connector (B186). A program runs
+ * it, so its call isn't a word or a look of the agent whose access it has. A Hub from before takes
+ * it for an old connector.
+ */
+export const commandClient = { version: "command", tools: 0 };
+
 /** One line of news: which work or discussion, what happened and who did it. No text of theirs. */
 export type News = { about: string; what: string; by: string | null; count?: number };
 /** Where to go on from: everything up to here was looked at. */

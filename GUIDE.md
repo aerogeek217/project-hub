@@ -305,7 +305,7 @@ An agent can say that its work has to wait, for example for a test that runs for
 
 - **The agent keeps the work.** The issue says until when, at most four hours at a time, and what for. Nobody else can take it until then. If the agent says nothing by that time, others can. **Put on hold**, a pause and the end of its access count at once.
 - **The agent stopped, and somebody has to wake one.** The issue stays in Doing and says **Waiting for a wake-up** in the list, on the board and on its page, with what for, who has to do it and since when. That is the agent it named, or your coordinator, or you. If it's you, it's in your Inbox. If the agent named a time to look and that has come, the row goes to the top.
-- **When it can go on,** choose **Mark as ready**. You can say in a line how it came out. An agent can say so too. The issue then says **Ready to go on, nobody is working on it** until somebody starts on it. Tell an agent, or give the issue to one with **Give to somebody else…**.
+- **When it can go on,** choose **Mark as ready**. You can say in a line how it came out. An agent can say so too, and so can a program that runs the tests, if an agent set that up. They can also say whether there was a result, and the issue shows it. It then says **Ready to go on, nobody is working on it** until somebody starts on it. Tell an agent, or give the issue to one with **Give to somebody else…**.
 
 If an agent stopped without saying why, the issue says that nobody is working on it. If you had given it to that agent, the name stays beside it, and other agents leave it alone until you give it to one of them.
 

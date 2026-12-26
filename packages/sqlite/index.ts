@@ -501,10 +501,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 46)
+    if (typeof initial === "number" && initial >= 1 && initial < 47)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 46)
+    if (typeof initial !== "number" || initial < 13 || initial > 47)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -513,7 +513,7 @@ export async function openCatalog(
       if (typeof v === "number" && v < 28) db.exec(acknowledgementTable);
       if (typeof v === "number" && v < 30) db.exec(alertTable);
       // Also in a catalog that lost the table, so that it opens and says of which projects that is.
-      if (typeof v === "number" && v <= 46) db.exec(computerTable);
+      if (typeof v === "number" && v <= 47) db.exec(computerTable);
       if (typeof v === "number" && v >= 0 && v < 13 && v === initial) migrate(db, v);
       else if (v === 13 && v === initial) {
         const prefs = upgradePreferences(
@@ -553,7 +553,8 @@ export async function openCatalog(
         v !== 43 &&
         v !== 44 &&
         v !== 45 &&
-        v !== 46
+        v !== 46 &&
+        v !== 47
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -641,14 +642,16 @@ export async function openCatalog(
       // would write folders into the history again, and can't read an entry with the marker.
       if (typeof v === "number" && v < 45) moveDetails(db);
       if (typeof v === "number" && v < 44) buildStates(db);
-      else if (v === 44 || v === 45 || v === 46) mendStates(db);
+      else if (v === 44 || v === 45 || v === 46 || v === 47) mendStates(db);
       if (v === 44) markStates(db);
       // Schema 46: the status Doing is called In progress, where the owner has given it no name of
       // their own (B183). Its ID and every history stay. The number is what makes it happen once: a
       // name they choose after that is theirs, also Doing. A v45 build could read it, and would call
       // it by the new name too.
       if (typeof v === "number" && v < 46) nameInProgress(db);
-      if (v !== 46) db.exec("PRAGMA user_version=46");
+      // Schema 47: the end of a wait can say how it came out, and that a program said it (B186, ADR
+      // 0089). No table changes and nothing to convert. A v46 build can't read such an entry.
+      if (v !== 47) db.exec("PRAGMA user_version=47");
     });
     db.exec("PRAGMA foreign_keys=ON");
     // What a session was given matters while it runs. Its name keeps it for good (B150).

@@ -7,6 +7,7 @@ import {
   type Activity,
   type AgentPause,
   agentEnvelope,
+  isCommand,
   isRunner,
   longMethods,
   type Method,
@@ -68,7 +69,7 @@ import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { searchesMost, searchWords } from "../../packages/core/searchReply";
 import { thereIn, withAsker } from "../../packages/core/trail";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
-import { waitCommand, waitingGuide } from "../../packages/core/waiting";
+import { endCommand, waitCommand, waitingGuide } from "../../packages/core/waiting";
 import { waitReply } from "../../packages/core/waitNews";
 import { thereMs } from "../../packages/core/waits";
 import { whoChecks } from "../../packages/core/whoChecks";
@@ -671,7 +672,7 @@ export class Sessions {
       ...reply,
       ...this.rules?.with(info, parsed.data, reply),
       ...(operation === "claim" && reply.ok && !session ? { noSession: true } : {}),
-      ...(!client || client.tools < toolsLevel
+      ...(!client || (client.tools < toolsLevel && !isCommand(client))
         ? { outdated: true, hub: release, connector: client?.version ?? null }
         : {}),
     };
@@ -716,21 +717,24 @@ export class Sessions {
   private waitingPage(info: SessionInfo, session: string | undefined, project: string) {
     if (!this.client) return waitingGuide();
     const { grantFile } = info;
-    const about = { ...this.client, grantFile, session, project: project || undefined };
-    return waitingGuide({ command: waitCommand(about), file: !!grantFile });
+    const about = { ...this.client, grantFile, project: project || undefined };
+    return waitingGuide({
+      command: waitCommand({ ...about, session }),
+      ...{ end: endCommand(about), file: !!grantFile },
+    });
   }
   /** When the owner gave a remembered access, which is before Hub opened it now. */
   private given = new WeakMap<SessionInfo, number>();
   /**
    * What the sessions of an access were told of answers the owner took back, also before a restart
-   * (B166). Null for the runner: what it looks at under an agent's session wasn't given to that
-   * agent, which would miss it otherwise (B156).
+   * (B166). Null for the runner and for the command that ends a wait: what a program is told under
+   * an agent's session wasn't given to that agent, which would miss it otherwise (B156, B186).
    */
   private heardBack(
     info: SessionInfo,
     client: Parameters<typeof isRunner>[0],
   ): HeardBack | null | undefined {
-    if (isRunner(client)) return null;
+    if (isRunner(client) || isCommand(client)) return null;
     const { workflow } = this;
     if (!workflow) return undefined;
     return {
@@ -798,7 +802,9 @@ export class Sessions {
       const { operation, payload, requestId } = request;
       // Sessions on one grant hold their own claims; the grant still authorizes (ADR 0043).
       const holder = session ? `${info.id}/${session}` : info.id;
-      this.hear(info, session);
+      // A program that says when a test run is over runs on without its agent (B186).
+      const command = operation === "endWait" && isCommand(client);
+      if (!command) this.hear(info, session);
       const heard = this.heardBack(info, client);
       if (Object.hasOwn(operations, operation)) {
         const { projectId: target, ...args } = payload;
@@ -838,6 +844,7 @@ export class Sessions {
           full: !info.scope,
           // One from before it said so is older still.
           tools: client?.tools ?? 0,
+          ...(command ? { command: true as const } : {}),
           ...(info.scope ? { ends: info.scope.expires } : {}),
         };
         const issued = { ...request, payload: args };

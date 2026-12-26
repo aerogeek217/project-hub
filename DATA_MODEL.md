@@ -1,6 +1,6 @@
 # Data model
 
-The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 45. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
+The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 47. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
 
 | Read | For |
 |---|---|
@@ -52,7 +52,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | `creator`, `suggestion`, `into`, `origin` | The agent that created it. `open`, `accepted`, `dismissed` or `parked`. What it was merged into or which requirement it became, and then it is `dismissed` too. `report` or `idea`, which older items don't have (ADR 0027, 0063) |
 | `check`, `found`, `ownerCheck` | The open Verify or Reviews, the Verify that filed it as a bug, and the owner's mark |
 | `cites` | Up to 16 requirement IDs. An edit keeps them |
-| `wait` | What the work waits for (ADR 0089). `claim`: `for`, `at` and `until`, kept by whoever holds it. `wake`: `for`, `at`, `from`, `by` if somebody was named, `look`, and `over` with who said so, when and `note`. A claim and every stage but Doing take a `wake` away |
+| `wait` | What the work waits for (ADR 0089). `claim`: `for`, `at` and `until`, kept by whoever holds it. `wake`: `for`, `at`, `from`, `by` if somebody was named, `look`, and `over` with who said so, when, `note`, `outcome` and `command` when a program said it. A claim and every stage but Doing take a `wake` away |
 | `assignment` | `id`, `session`, `objective`, `verification`, `minutes`, `checkpoint` and `reassess` in minutes or null, `followUp`, `assigned` and `started`, which the first claim sets (ADR 0054) |
 | `ref` | Its ID in the owner's documents. Reserved for B69, and nothing writes it |
 
@@ -133,6 +133,8 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | 43 | `wait` on an item, and the entry `endWait` (B182, ADR 0089). No table change, and nothing is converted |
 | 44 | state and state_block (B160, ADR 0091), worked out from the history and compared with it. The history stays as it is |
 | 45 | computer_entry (B104, ADR 0092). Folders and launches leave the history, which has a marker there. No other entry changes |
+| 46 | The status Doing is called In progress, unless the owner gave it another name (B183). No table change |
+| 47 | `outcome` and `command` in the end of a wait (B186, ADR 0089). No table change, and nothing is converted |
 
 Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, 36 adds a `triage` entry for each plain idea in Later, and 45 is the only one that writes entries of the history anew. The entries of 36 aren't in the feed and don't count as activity. B59 and B61 needed no step.
 
