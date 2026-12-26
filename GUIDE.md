@@ -614,6 +614,7 @@ Hub keeps everything in one file, catalog.sqlite, in `%APPDATA%\Project Hub` on 
 
 - **Backups.** Hub makes one a day while it runs, and one before each update that changes the catalog. **Settings → Backup → Back up** makes one now. They are in catalog.sqlite.backups beside the catalog. They aren't encrypted, and Hub never deletes one, so watch your disk space.
 - **Copy a whole backup folder to another disk** now and then, with its `artifacts` folder. Your project files aren't in it.
+- **If the saved state of a project doesn't match its history,** Hub says so at the top of the window. Hub keeps every change of a project, and beside that a shorter copy, the saved state, so that a project with a long history opens quickly. It compares the two after each start and with each backup, and **Settings → Backup → Check now** does it at once. When they differ, nothing is lost: Hub reads that project from its history, which only takes longer. **Rebuild it** makes the saved state anew from the history. If the same project comes up again, the disk may be failing, so copy your backups to another one.
 
 ### Recovery drill
 
@@ -695,7 +696,7 @@ To change a dependency use pnpm, review versions and install scripts, and commit
 | pnpm test | Vitest, with temporary files and made-up data |
 | pnpm e2e | Playwright, which starts Vite itself |
 | pnpm check | Biome, TypeScript, Vitest, the build and Playwright |
-| pnpm benchmark | Measures search with 10,000 made-up projects ([ADR 0005](docs/adr/0005-portfolio.md)) |
+| pnpm benchmark | Measures search with 10,000 made-up projects ([ADR 0005](docs/adr/0005-portfolio.md)), and a project of 50,000 entries ([ADR 0091](docs/adr/0091-saved-state-of-a-project.md)) |
 | pnpm exec biome check --write . | Formats and fixes |
 
 **Try a branch without touching your catalog.** Run `pnpm desktop --profile=preview`, or set `PROJECT_HUB_PROFILE=preview`. Hub then keeps everything in a folder of its own, says so in the title, and can run beside the installed app. Connect agents to it separately, and leave Claude Code approvals off. Don't install a branch build, since it replaces the installed app. Delete the preview folder to start over ([ADR 0045](docs/adr/0045-named-profiles.md)).

@@ -20,7 +20,7 @@ Read this first part, then the sections your change concerns:
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
 | [Harness sessions](#harness-sessions) | Sessions of Claude Code, Codex and Antigravity, answering Claude Code, and the context folder |
 | [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
-| [Project moves](#user-approved-project-moves), [Removed projects](#removed-projects) | Moving folders between disks, and taking a project out of Hub |
+| [Project moves](#user-approved-project-moves), [Removed projects](#removed-projects), [Saved state](#saved-state-of-a-project) | Moving folders between disks, taking a project out of Hub, and what Hub reads in place of a long history |
 | [Hosted sync](#hosted-sync) | **Decided and not built.** Projects the owner chooses, on a small server: what may leave a computer, keys for agents in the cloud, working offline, and what could go wrong |
 
 | Attack | What holds today | Before going further |
@@ -28,7 +28,7 @@ Read this first part, then the sections your change concerns:
 | Renderer compromise | Bundled page, sandbox and isolation, no Node. Navigation, permissions and popups are denied | Review every new preload method and test malicious frames. Tighten the development exceptions in the content policy before any remote content |
 | Confused deputy | Exact main-frame and file URL checks, and strict parsing of reads and saves. Backup takes no path | Authenticate every caller, whatever its text says. Limit by actor, project, action and duration |
 | Content injection | React text, inert Markdown (ADR 0040) and fixed SVGs. No raw HTML, remote viewer or general command runner | Isolate decoders, limit bytes and decompression, and never fetch external resources automatically |
-| Data corruption | Version gate, snapshot before an upgrade, verified staged restore, transactional writes | Stress concurrent recovery before bulk writes. Check Windows junctions, UNC paths, streams, links, case and swapped paths at the moment of use |
+| Data corruption | Version gate, snapshot before an upgrade, verified staged restore, transactional writes, and a [saved state](#saved-state-of-a-project) that is compared with its history | Stress concurrent recovery before bulk writes. Check Windows junctions, UNC paths, streams, links, case and swapped paths at the moment of use |
 | Exfiltration or spending | Nothing needs a provider, a secret or telemetry. Saved keys are sealed by the system. The browser demo uses made-up data | Keep secrets out of logs and exports. Show the context before sending it, reserve its cost and grant each connection |
 | Untrusted dependencies | Frozen lockfile, explicit build policy, read-only CI permission, no checkout credential kept | Review lockfile changes. Pin actions by SHA before a trusted release, keep signing apart from pull request builds and check licenses |
 
@@ -894,6 +894,17 @@ The owner can take a project out of Hub (B145, [ADR 0072](docs/adr/0072-projects
 - **Only the window** removes one, puts one back, lists them or asks what they still use in Settings, over `portfolio:projects`, from the exact bundled page. It is no client method.
 - **What ends with it:** grants for it alone, and what agents had asked the owner to confirm there. Notes that wait in the Inbox and rows under What agents asked Hub for are hidden with it, and come back with it. A permission question of a Claude Code or Codex session goes on waiting, without the project's name. Permission to read its pull requests waits for it, and nothing is read meanwhile.
 - **What can still be noticed.** Its prefix of issue keys stays taken, as a retired one does, and a label that only it uses can't be deleted. Its folder in a watched folder reads as one the owner left out. Text elsewhere that names it or one of its issues stays as it was written. In a discussion another project shared with it, the others see that a project is gone. What an agent read before, it has.
+
+## Saved state of a project
+
+Hub reads a project from a saved state beside its history, one line for each entry (B160, [ADR 0091](docs/adr/0091-saved-state-of-a-project.md)). The rules for claims, reviews and closing work from it, so a line that says something else than the history could let an agent do what the history forbids.
+
+- **What each read sees:** damage, a row that is missing or was put back from before, and a state that has fewer or more entries than the project. Hub then uses the history, says so, and never uses the state of that project until the owner has it rebuilt.
+- **What it can't see:** a line that was changed together with its digest, and a change to the history itself. Only the comparison of both finds those: in an upgrade, 10 seconds after each start, with each daily or manual backup, and when the owner asks. Until then Hub works from the line.
+- **What nothing sees:** a program that runs as the owner can change the history and the state together, as it could change the history before. The digests are no signature.
+- **A new way to add to a history** has to go through `record` in packages/sqlite, which writes both in one transaction. Each test run compares the state of every catalog that a test closes, and fails when an entry in memory is changed.
+- **Only the window** asks for a comparison or a rebuild, over `portfolio:states`, from the exact bundled page. It is no client method. The answer has IDs and titles of projects in Hub.
+- **Long notes of agents** are in the state with their start only. `portfolio:notes` gives the window the rest, for up to 50 entries of one project in Hub at a time. Agents get it from the tools that gave it before, after the same check of what their grant may read, and a search keeps none of them.
 
 ## Working with a runner
 

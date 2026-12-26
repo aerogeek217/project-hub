@@ -1,6 +1,6 @@
 # Data model
 
-The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 43. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
+The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 44. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
 
 | Read | For |
 |---|---|
@@ -19,6 +19,7 @@ The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at
 | project_key | Upper-case `key` as primary key, `projectId`, and `current`, at most one for a project. An old prefix stays with current 0, so earlier keys still work and no other project can take them |
 | project_location | Up to 64 ordered folders or Git roots for a project: UUID, path, platform, device IDs and file ID. Whether one can be reached isn't stored |
 | history | One row for each project revision: a JSON record with time, actor, what was there before and what is new. A unique request ID and its command make a retry safe. A migration has neither. Work, documents and requirements are read back from these in order |
+| state, state_block | The saved state of each project, worked out from its history (ADR 0091). `state` has how many entries it is of, and in `wrong` the first entry from which it differs and since when, or null. `state_block` has the lines, 256 in a row as one JSON list, with a SHA-256 of that text |
 | planning | The planning journal: position, unique request ID and a record. `promotedIdea` is the idea a promotion or a move ended, and `projectId` the new project of a promotion. Both are unique (ADR 0011, 0064) |
 | rules | The owner's rules and documents for agents, only added: position, unique request ID and a record. A trigger refuses to change or delete a row (ADR 0080) |
 | definitions | One row with a revision: statuses, each with whether it counts as completed and whether agents leave its projects alone (`resting`), priorities, stages, kinds, lanes, categories and tags, and how much the owner checks by default with the agent that coordinates, if they named one (ADR 0018, 0021, 0078) |
@@ -91,6 +92,8 @@ A request ID is used once across history, discussions and acknowledgements. An a
 
 **A rules entry** is a `version` (what it is `about`, its number `n`, the whole text, and `from` or `again` where it came from a suggestion or an earlier version), a `shelf` for a document that was put away or brought back, a `role`, the document that is the owner's message for a coordinator, a worker or a checker, or none, a `suggestion` of an agent with the version it read, its text as it came and its reason, an `answer` to one, or an `undo` with the ID of the answer it takes back. An answer that was taken back, and the version it made, count as never written, but no version number is used twice. Every ID is used once, and the command beside a row makes a retry safe. Only a suggestion is by an agent. What counts is worked out from them.
 
+**A line of the saved state** says what its entry changed: `fields` and `item` with what was `set` and what is `gone`, `before` where that isn't what the last entry left, and the rest of the entry as it is. An agent's `claim` or `progress` whose note is over 350 characters, and that raises, settles and doubts nothing, has `{start, length}` in place of the note. The history always has it whole.
+
 ## What is worked out and never stored
 
 - **Numbers.** An item's number is its place among the project's create entries, and a requirement's its place among the first requirement entries, with an R in its key.
@@ -127,6 +130,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | 41 | `item` in a discussion's `start`, and `move` (B150, ADR 0079). No table change, and nothing is converted |
 | 42 | `undo` and `part` in the history, and `undo` in the rules (B166, ADR 0082). No table change, and nothing is converted |
 | 43 | `wait` on an item, and the entry `endWait` (B182, ADR 0089). No table change, and nothing is converted |
+| 44 | state and state_block (B160, ADR 0091), worked out from the history and compared with it. The history stays as it is |
 
 Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, and 36 adds a `triage` entry for each plain idea in Later. Those entries aren't in the feed and don't count as activity. B59 and B61 needed no step.
 
@@ -136,13 +140,15 @@ Few steps rewrite anything that was stored. Those up to 13 rebuild the project t
 - A step without a new table still has a number, so that an older build refuses the catalog instead of failing on it later. Every build refuses a newer or unknown version and leaves it alone.
 - **To go back,** restore the snapshot from before the upgrade with the build that matches it. What was written since is lost. A folder that was moved on disk doesn't move back.
 - A backup from an older schema is upgraded when it is restored and opened.
+- **What the contract makes of an old entry must not change** without a new schema that works the saved states out again, or they no longer are what their histories give. tests/state-store.test.ts fails on such a change.
 
 ## Backups and exports
 
 - **A backup** (format 1) is catalog.sqlite, the managed files named by their SHA-256, and a manifest with the schema version, the database's digest and the ordered list of files. The manifest is written last (ADR 0003, 0004).
+- With each backup Hub compares the saved states in the copy with their histories. One that differs is said in the copy and in Hub, and the backup counts all the same.
 - Covers and kept pictures are managed files, for old revisions too. Snapshot and restore check that each one that is named is there. Removing a cover only clears the reference.
 - **A restore** goes into a new directory, refuses links, paths that lead out, sizes that are too large and missing files, checks the database, and upgrades the copy. The old one is kept. Folders that aren't there are reported, to be linked again. README has the steps.
-- **An export** has everything as JSON, with all revisions: projects, planning.json, rules.json, definitions.json, keys.json, operations.json, discussions.json and acknowledgements.json, which has the alerts too. The `rules` folder has each text that counts as Markdown. Removed projects are in all of them, and removed.json says which they are and since when. projects.md has the current state in words, with levels, requests, requirements and discussions. Pictures are named and not included.
+- **An export** has everything as JSON, with all revisions and every note whole: projects, planning.json, rules.json, definitions.json, keys.json, operations.json, discussions.json and acknowledgements.json, which has the alerts too. The `rules` folder has each text that counts as Markdown. Removed projects are in all of them, and removed.json says which they are and since when. projects.md has the current state in words, with levels, requests, requirements and discussions. Pictures are named and not included.
 - Neither has originals from linked folders, pictures in `_hub`, passwords, keys or grants.
 
 ## Files beside the catalog
