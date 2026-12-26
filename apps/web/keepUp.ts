@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { changedEvent } from "../../packages/contracts";
+import { changedEvent, type Differing } from "../../packages/contracts";
 
 /* The display keeps up with what is saved, whoever saves it (B141, W21). */
 
@@ -158,11 +158,11 @@ export function useKeepUp(
   { saved, at, asked }: { saved: number; at: number | null; asked: number | null },
   unreadNow: () => Unread[],
   /** Those whose saved state isn't what their history gives (B160). */
-  differsNow: () => { id: string; title: string }[],
+  differsNow: () => Differing[],
 ) {
   const [kept, tell] = useState<Kept>({ failed: false });
   const [unread, setUnread] = useState<Unread[]>([]);
-  const [differs, setDiffers] = useState<{ id: string; title: string }[]>([]);
+  const [differs, setDiffers] = useState<Differing[]>([]);
   const latest = useRef(read);
   latest.current = read;
   const catchUp = useRef<CatchUp>(undefined);

@@ -648,7 +648,7 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
     <section className="project-history" aria-labelledby="project-history">
       <h2 id="project-history">Change history ({project.history.length})</h2>
       {entries.slice(0, limit).map((entry) => {
-        const { github, location } = entry;
+        const { github, location, computer } = entry;
         const paths = [location?.before?.path, location?.after?.path].filter((path) => !!path);
         return (
           <article key={entry.revision}>
@@ -669,6 +669,7 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
                 <bdi>{paths.join(" → ")}</bdi>
               </p>
             )}
+            {computer && <p>This computer doesn't have the details.</p>}
             {changedFields(entry, prefs).map(({ name, now, was }) => (
               <p key={name}>
                 {name}: <bdi>{now || "nothing any more"}</bdi>

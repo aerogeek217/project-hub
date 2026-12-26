@@ -36,11 +36,11 @@ function launchLine(e: LaunchEvent) {
 export function entryLine(e: Entry, items: ReadonlyMap<string, Item>, project?: Project) {
   const said = workSaid(e, items, project);
   if (said) return said;
-  return e.launch
-    ? launchLine(e.launch)
-    : e.location
-      ? `${whoDid(e)} changed a folder or repository of this project`
-      : `${whoDid(e)} changed the details of this project`;
+  if (e.launch) return launchLine(e.launch);
+  if (e.computer === "launch") return `${whoDid(e)} changed or ran a file check`;
+  if (e.location || e.computer)
+    return `${whoDid(e)} changed a folder or repository of this project`;
+  return `${whoDid(e)} changed the details of this project`;
 }
 function Source({ entry, project }: { entry?: Entry; project: Project }) {
   const row = entry && { revision: entry.revision, note: noteOn(entry) };

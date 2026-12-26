@@ -10,7 +10,8 @@ const tryingMs = 3000;
 /**
  * In the frame of every page: what shows may be old, since Hub can't read what was saved (B141).
  * When that is so for some projects only, it names them. Below that, those whose saved state isn't
- * what their history gives, until the owner has it rebuilt (B160).
+ * what their history gives, until the owner has it rebuilt (B160). Details that the computer lost
+ * can't be rebuilt, so there is nothing to press (B104).
  */
 export function MayBeOld({ old, unread, differs, again }: ReturnType<typeof useKeepUp>) {
   const [trying, set] = useState(false);
@@ -20,6 +21,8 @@ export function MayBeOld({ old, unread, differs, again }: ReturnType<typeof useK
     const timer = setTimeout(() => set(false), tryingMs);
     return () => clearTimeout(timer);
   }, [trying]);
+  const lost = differs.filter((one) => one.lost);
+  const stale = differs.filter((one) => !one.lost);
   const [them, are] = unread.length === 1 ? ["it", "isn't"] : ["them", "aren't"];
   return (
     <div className="may-be-old" role="status">
@@ -50,7 +53,12 @@ export function MayBeOld({ old, unread, differs, again }: ReturnType<typeof useK
           </button>
         </>
       )}
-      {differs.length > 0 && <Differs of={differs} again={again} />}
+      {stale.length > 0 && <Differs of={stale} again={again} />}
+      {lost.length > 0 && (
+        <p>
+          <LostDetails of={lost} />
+        </p>
+      )}
     </div>
   );
 }
@@ -63,6 +71,16 @@ const names = (of: readonly { title: string }[]) => (
     )}
   </bdi>
 );
+/** Says of whose folders and old file checks Hub lost something, and what that means (B104). */
+export function LostDetails({ of }: { of: readonly Titled[] }) {
+  const [its, them] = of.length === 1 ? ["its history", "Its"] : ["their histories", "Their"];
+  return (
+    <>
+      Some details about the folders or old file checks of {names(of)} are missing or don't match{" "}
+      {its}. {them} folders stay linked as they are now. An older backup may still have the details.
+    </>
+  );
+}
 /** The button that has the saved states of these projects worked out again, and what came of it. */
 export function useRebuild(again: () => Promise<unknown>) {
   const [state, set] = useState<"" | "busy" | NotRebuilt>("");

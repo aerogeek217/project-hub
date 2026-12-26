@@ -3,6 +3,7 @@ import {
   type CatalogNews,
   type Change,
   catalogNews,
+  type Differing,
   type LocationResult,
   locationResult,
   notesResult,
@@ -329,7 +330,7 @@ let read: Project[] = [];
  */
 let unread: { id: string; title: string }[] = [];
 /** Those whose saved state differs from their history, as Hub said last (B160). */
-let differs: { id: string; title: string }[] = [];
+let differs: Differing[] = [];
 export const differingProjects = () => differs;
 /**
  * What was read of a project before Hub said that it differs can come from the wrong state. So the
@@ -340,7 +341,7 @@ let questions = 0;
 const wholeAt = new WeakMap<Project, number>();
 const doubted = new Map<string, number>();
 /** Hub says which of them differ. What was asked before question `from` doesn't count for a new one. */
-function hear(now: { id: string; title: string }[], from: number) {
+function hear(now: Differing[], from: number) {
   for (const { id } of now)
     if (!differs.some((one) => one.id === id)) {
       doubted.set(id, from);
@@ -385,7 +386,8 @@ export const checkStates = async () => (await askStates({ type: "check" })).diff
 /** Nothing once these have a saved state again that is what their history gives, or why they don't. */
 export async function rebuildStates(ids: string[]): Promise<NotRebuilt | undefined> {
   const { differs: left, why } = await askStates({ type: "rebuild", ids });
-  return left.some(({ id }) => ids.includes(id)) ? (why ?? "failed") : undefined;
+  // Of one that lost details no rebuild helps, and the page says so (B104).
+  return left.some(({ id, lost }) => !lost && ids.includes(id)) ? (why ?? "failed") : undefined;
 }
 export type NotRebuilt = NonNullable<StateResult["why"]>;
 /** The projects that couldn't be read the last time, and whether they show as they were. */

@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Lock, Plus, Trash2, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { Project } from "../../packages/contracts";
+import type { Differing, Project } from "../../packages/contracts";
 import {
   type Definition,
   defaults,
@@ -25,7 +25,7 @@ import { askProjects, checkStates, demo, demoSettings, load, wholeProjects } fro
 import { Help } from "./Help";
 import { LevelSettings, unsavedLevels } from "./Levels";
 import { LinkSettings } from "./LinkSettings";
-import { useRebuild } from "./MayBeOld";
+import { LostDetails, useRebuild } from "./MayBeOld";
 import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
 import { SureDialog } from "./SureDialog";
@@ -661,14 +661,16 @@ function Backup() {
 }
 /** Whether what Hub saved of each project is what its history gives (B160). Not in the demo. */
 function SavedStates() {
-  const [state, set] = useState<"" | "busy" | "failed" | { id: string; title: string }[]>("");
+  const [state, set] = useState<"" | "busy" | "failed" | Differing[]>("");
   async function check() {
     set("busy");
     set((await checkStates().catch(() => undefined)) ?? "failed");
   }
   const { busy, failed, rebuild } = useRebuild(check);
   if (!window.portfolio?.states) return null;
-  const found = Array.isArray(state) ? state : [];
+  const all = Array.isArray(state) ? state : [];
+  const found = all.filter((one) => !one.lost);
+  const lost = all.filter((one) => one.lost);
   return (
     <>
       <h3>Saved state</h3>
@@ -685,7 +687,7 @@ function SavedStates() {
             ? "Checking…"
             : state === "failed"
               ? "Hub couldn't check it. Try again."
-              : state && !found.length
+              : state && !all.length
                 ? "Every saved state matches its history."
                 : ""}
         </small>
@@ -701,6 +703,11 @@ function SavedStates() {
         </div>
       ))}
       {failed && found.length > 0 && <small role="alert">{failed}</small>}
+      {lost.length > 0 && (
+        <p>
+          <LostDetails of={lost} />
+        </p>
+      )}
     </>
   );
 }

@@ -934,6 +934,58 @@ test("a project whose saved state differs is named until the owner has it rebuil
   hub.close();
 });
 
+test("details of a folder that are missing are said, with nothing to press, and not made up (B104)", async ({
+  page,
+}) => {
+  const said =
+    "Some details about the folders or old file checks of Radio are missing or don't match its history. Its folders stay linked as they are now. An older backup may still have the details.";
+  const hub: Hub = await openHub(page, {
+    also: states(() => hub),
+    before(hub) {
+      alone(hub);
+      const place = { kind: "folder" as const, path: "D:\\Quince Lane\\Radio", platform: "win32" };
+      const at = { projectId: hub.id, expectedRevision: hub.store.get(hub.id)?.revision };
+      hub.store.setLocation(
+        { ...at, action: "attach", kind: "folder" },
+        { ...place, id: crypto.randomUUID(), rootDevice: "1", device: "1", fileId: "2" },
+      );
+      hub.store.differ(hub.id, 1, true);
+      // As the store gives such an entry when its details aren't there.
+      const { list } = hub;
+      hub.list = (had) => {
+        const news = list(had);
+        const projects = news.projects.map((p) => ({
+          ...p,
+          history: p.history.map(({ location, ...e }) =>
+            location ? { ...e, computer: "location" as const } : e,
+          ),
+        }));
+        return { ...news, projects };
+      };
+    },
+  });
+  await ready(page);
+  const box = page.locator(".may-be-old");
+  await expect(box).toHaveText(said);
+  await expect(box.getByRole("button")).toHaveCount(0);
+  await openProject(page, "Radio");
+  await projectLink(page, "History");
+  const change = view(page).locator(".project-history article").first();
+  await expect(change).toContainText("You changed a folder or repository of this project");
+  await expect(change).toContainText("This computer doesn't have the details.");
+  await projectLink(page, "Details");
+  const folders = await openPart(page, "Folders and repositories");
+  await expect(folders).toContainText("D:\\Quince Lane\\Radio");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Backup", exact: true }).click();
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog).toContainText(said);
+  await expect(dialog).not.toContainText("Every saved state matches its history.");
+  await expect(dialog.getByRole("button", { name: "Rebuild it" })).toHaveCount(0);
+  hub.close();
+});
+
 test("the owner checks the saved states in Settings, and rebuilds one there (B160)", async ({
   page,
 }) => {
