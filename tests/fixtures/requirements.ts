@@ -11,6 +11,7 @@ import type { There } from "../../packages/core/trail";
 import { applyWork, WorkError, workspace } from "../../packages/core/work";
 import { openCatalog } from "../../packages/sqlite";
 import { noDefault } from "./levels";
+import { fromLines } from "./saved";
 
 /* Synthetic projects with requirements, in memory or in temporary catalogs only (B62). */
 export const now = new Date(2026, 11, 22, 12);
@@ -136,7 +137,8 @@ export function bench(key?: string) {
     });
     const { standard, pick, coordinator, there } = state;
     const judged = { standard, pick, coordinator, there, full: !!as.full };
-    state.p = applyWork(state.p, cmd, as.client, state.now, as.agent, judged);
+    // The next one goes by what Hub saved of it, as in the catalog (B160).
+    state.p = fromLines(applyWork(state.p, cmd, as.client, state.now, as.agent, judged));
     state.sent.push({ action, as, requestId, now: state.now });
     return cmd.requestId;
   };
