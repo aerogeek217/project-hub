@@ -3042,7 +3042,7 @@ test("a request and its entries read in the owner's words (B60)", () => {
   const replaced = deliver(id);
   act({ type: "claim", id, worker: builder }, asBuilder);
   expect(words(failed)).toBe("you sent it back");
-  expect(words(replaced)).toBe("it was taken back");
+  expect(words(replaced)).toBe("it was withdrawn");
   const one = act({ type: "review", id, note: "Ready" }, asBuilder);
   const two = act({ type: "review", id, note: "Ready, really", release: true }, asBuilder);
   expect(words(one)).toBe("replaced by a newer review");
