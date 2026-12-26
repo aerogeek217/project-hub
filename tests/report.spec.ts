@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
@@ -188,8 +188,19 @@ const drawing: Made = {
   mimeType: "image/png",
   buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
 };
-const choose = (page: Page, ...files: Made[]) =>
+const choose = (page: Page, ...files: Made[] | string[]) =>
   page.getByLabel("Pictures of the bug").setInputFiles(files);
+/**
+ * The same files on the disk, for where one has many megabytes. The browser reads those there by
+ * itself. Given as bytes they go to it in a message, which took 7 seconds for 32 MB on a busy
+ * computer. What type each has is told by its name.
+ */
+const onDisk = (...files: Made[]) =>
+  files.map(({ name, buffer }) => {
+    const path = test.info().outputPath(name);
+    writeFileSync(path, buffer);
+    return path;
+  });
 /** What a picture is once it is decoded, the colour near its lower edge, and a digest of every pixel. */
 const decoded = (page: Page, bytes: Uint8Array) =>
   page.evaluate(async (encoded) => {
@@ -509,13 +520,13 @@ test("each picture is saved anew before it is sent, with nothing else that was i
     "“drawing.png” wasn't added. Hub takes PNG, JPEG and WebP pictures that don't move.",
   );
   await expect(left).toContainText(`“huge.png” wasn't added. ${tooLarge}`);
-  await choose(page, web, heavy());
+  await choose(page, ...onDisk(web, heavy()));
   await expect(added(page).nth(2).getByRole("img")).toBeVisible();
   await expect(left).toHaveText(`“heavy.png” wasn't added. ${tooLarge}`);
   // One that would be too large as a PNG goes as a JPEG, and a fifth has no room.
   const noise = await drawn(page, "noise.png", "png", true);
   expect(noise.buffer.length).toBeGreaterThan(4 * 1024 * 1024);
-  await choose(page, noise, shotOf);
+  await choose(page, ...onDisk(noise, shotOf));
   await expect(added(page)).toHaveCount(4);
   await expect(added(page).nth(3).getByRole("img")).toHaveAccessibleName("1600 × 1000 pixels");
   await expect(left).toHaveText("“shot.png” wasn't added. A bug can have up to 4 pictures.");
