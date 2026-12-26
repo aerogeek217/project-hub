@@ -417,7 +417,8 @@ test("a project is read once for as long as it stays as it is", () => {
   expect(reads).toEqual({});
   expect(later.map((r) => [r.name, r.state])).toContainEqual(["Agent 0", "silent"]);
   expect(later.map((r) => r.name)).toContain("Newcomer");
-  // Nor has a new load, which only looks at the last entry of each. One that changed is read.
+  // Nor has a new load, which only looks at the last entry of each, and by the first whether Hub had
+  // to read the project again (B160). One that changed is read.
   const [, changed] = desks as [Desk, Desk, Desk];
   changed.send(
     [...workspace(changed.state.p).items.keys()][0] ?? "",
@@ -428,7 +429,7 @@ test("a project is read once for as long as it stays as it is", () => {
   const [one, two, three] = desks.map(({ state: { p } }) => p.history.length) as number[];
   expect(reads.two?.size).toBe(two);
   expect([...(reads.one ?? []), ...(reads.three ?? [])]).toEqual(
-    [one, three].map((n = 0) => n - 1),
+    [one, three].flatMap((n = 0) => [n - 1, 0]),
   );
   expect(next.map((r) => [r.name, keys(r.finished)])).toContainEqual(["Agent 1", ["TW-1"]]);
   // What it says is of the projects as they were given.
