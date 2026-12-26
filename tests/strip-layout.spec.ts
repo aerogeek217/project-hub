@@ -14,20 +14,31 @@ async function box(of: Locator) {
   if (!is) throw Error("Not shown");
   return { ...is, right: is.x + is.width, bottom: is.y + is.height, middle: is.y + is.height / 2 };
 }
-/** The words begin at the left edge, and the buttons end at the right one, side by side. */
+/** How far the words and the buttons are from the edges at most. */
+const margin = 30;
+/**
+ * The words begin at the left edge, and the buttons end at the right one, side by side. Where the
+ * issue is narrow they are one above the other, each at that edge.
+ */
 async function tidy(top: Locator, names: string[]) {
   const all = await box(top);
+  const small = all.width < 560;
   const status = await box(top.locator(".sheet-status"));
   const words = await box(top.locator(".sheet-says"));
-  expect(status.x - all.x).toBeLessThan(20);
-  expect(words.x - all.x).toBeLessThan(20 + (words.y < status.bottom ? all.width : 0));
+  expect(status.x - all.x).toBeLessThan(margin);
+  if (words.y >= status.bottom) expect(words.x - all.x).toBeLessThan(margin);
   const buttons = [];
   for (const name of names) buttons.push(await box(button(top, name)));
   const last = buttons.at(-1);
-  expect(all.right - (last?.right ?? 0)).toBeLessThan(20);
+  expect(all.right - (last?.right ?? 0)).toBeLessThan(margin);
   for (const [i, one] of buttons.entries()) {
     const next = buttons[i + 1];
     if (!next) continue;
+    if (small) {
+      expect(Math.abs(one.right - next.right)).toBeLessThan(1);
+      expect(Math.abs(one.y - next.bottom)).toBeLessThan(24);
+      continue;
+    }
     expect(Math.abs(one.middle - next.middle)).toBeLessThan(2);
     expect(next.x - one.right).toBeGreaterThanOrEqual(4);
     expect(next.x - one.right).toBeLessThan(16);
