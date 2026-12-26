@@ -1,0 +1,198 @@
+import { describe, expect, it } from "vitest";
+import type { Project } from "../packages/contracts";
+import type { Item } from "../packages/contracts/work";
+import { discussionDesk, waitingForOwner } from "../packages/core/discussionDesk";
+import { inboxRows } from "../packages/core/inboxPage";
+import { issueStands, rowsOf } from "../packages/core/issueStands";
+import { talkAsks, waitsFor } from "../packages/core/topics";
+import { workspace } from "../packages/core/work";
+import { agent, asks, remark, reply, talk, topic } from "./fixtures/issue-talk";
+import { uuid } from "./timed";
+
+/*
+ * Whom a question is for that begins with "@Owner", and what the strip says of a message that only
+ * has to be read (B184, PH-98): a third look.
+ */
+type Talk = Awaited<ReturnType<typeof talk>>;
+const now = 0;
+const waiting = (t: Talk) => waitingForOwner(t.store as never, t.store.discussedProjects());
+/** What waits on an issue, each with why, and what the strip says while it is open. */
+function strips(t: Talk, id: string) {
+  const p = t.get(t.p) as Project;
+  const given = { projects: [p], triage: [], left: [], owners: [], discussions: waiting(t) };
+  const at = { standard: undefined, there: undefined, now };
+  const rows = rowsOf(inboxRows({ ...given, ...at } as never), id);
+  const item = workspace(p).items.get(id) as Item;
+  return rows.map((row) => {
+    const { says } = issueStands(
+      p,
+      item,
+      { standard: { review: undefined, now }, there: undefined },
+      row,
+    );
+    return [row.opens.pane === "discuss" ? waitsFor(row.opens.waiting) : row.opens.pane, says.text];
+  });
+}
+const started = (t: Talk, n = 0) => {
+  const first = t.store.discussions(t.p)[n]?.[0];
+  return first?.type === "start" ? first.to : undefined;
+};
+const without = /You don't have to answer|You only have to read it/;
+
+describe("whom a question that begins with @Owner is for (B184, B150)", () => {
+  it("isn't the owner when it only begins with something of theirs", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    t.ask(t.p, "Builder/a", "claim", { id });
+    t.say("Nav/a", asks(id, "@Owner's plan says brass. Where are the brass screws?"));
+    // The rule for whom a text is written to leaves this out too (toOwner.ts).
+    expect(started(t)).toBeNull();
+    expect(strips(t, id).map(([why]) => why)).not.toContain("asks");
+    // Otherwise nobody can close the issue until the owner has answered what was asked of Builder.
+    expect(talkAsks(t.get(t.p) as Project, [id], waiting(t))).toEqual([]);
+  });
+  it("isn't the owner when it begins with the name of a package", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    t.ask(t.p, "Builder/a", "claim", { id });
+    t.say("Nav/a", asks(id, "@owner/case or @radio/case, which one do you build with?"));
+    expect(started(t)).toBeNull();
+  });
+  it("is the other agent when the text tells of the owner and then asks that one", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    t.ask(t.p, "Builder/a", "claim", { id });
+    const { discussion } = t.say(
+      "Nav/a",
+      asks(id, "@Owner chose brass. @Builder, did you order the screws?"),
+    );
+    t.say("Builder/a", reply("Yes, they come on Monday.", { answer: true }), discussion);
+    // Builder was asked and has answered, so nothing is left for the owner to answer.
+    expect(strips(t, id).map(([why]) => why)).not.toContain("asks");
+  });
+  it("gives a request that is sent again the same answer", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    const again = { requestId: uuid() };
+    const one = t.say("Nav/a", asks(id, "@Owner, brass or steel?"), undefined, again);
+    expect(t.say("Nav/a", asks(id, "@Owner, brass or steel?"), undefined, again)).toEqual(one);
+    expect(one.to).toEqual({ kind: "Owner" });
+    t.mine(reply("Brass", { answer: true, seen: 1 }), one.discussion as string);
+    expect(t.say("Nav/a", asks(id, "@Owner, brass or steel?"), undefined, again).discussion).toBe(
+      one.discussion,
+    );
+    expect(waiting(t)).toEqual([]);
+  });
+  it("is the owner in a decision and in a topic on no issue, counted once until answered", async () => {
+    const t = await talk();
+    for (const kind of ["question", "decision"]) {
+      const { discussion } = t.say("Nav/a", asks(null, "@Owner, brass or steel?", { kind }));
+      expect(waiting(t).map(({ event }) => event.split("@")[0])).toEqual([kind]);
+      t.say("Builder/a", reply("Steel", { answer: true }), discussion);
+      const closes = { type: "resolve", text: "Steel", rationale: "It holds", seen: 2 };
+      expect(t.say("Nav/a", closes, discussion).ok).toBe(false);
+      expect(waiting(t)).toHaveLength(1);
+      t.mine(reply("Brass", { answer: true, seen: 2 }), discussion as string);
+      expect(waiting(t)).toEqual([]);
+    }
+  });
+  it("tells the agent so, also in a topic on no issue where it said nobody in particular", async () => {
+    const t = await talk();
+    const sent = t.say("Nav/a", asks(null, "@Owner, brass or steel?"));
+    expect(started(t)).toEqual({ kind: "Owner" });
+    expect(sent.to).toEqual({ kind: "Owner" });
+  });
+  it("leaves a remark, another `to` and the owner's own question as they are", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    t.say("Nav/a", remark(id, "@Owner, it fits."));
+    t.say("Nav/a", asks(id, "@Owner, brass?", { to: agent("Builder") }));
+    t.mine({ type: "start", kind: "question", item: id, body: "@Owner is me. Brass?" });
+    expect([0, 1, 2].map((n) => started(t, n)).filter((to) => to?.kind === "Owner")).toEqual([]);
+  });
+});
+
+describe("what the strip says of a text that asks (B184, PH-98)", () => {
+  const says = async (body: string) => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    t.say("Nav/a", remark(id, body));
+    return strips(t, id)[0]?.[1];
+  };
+  for (const body of [
+    "@Owner, _brass or steel?_",
+    "@Owner 真鍮と鋼のどちらにしますか？",
+    "@Owner, tell me whether you want brass or steel. I can't go on without that.",
+  ])
+    it(`doesn't say that they don't have to answer: ${body}`, async () => {
+      expect(await says(body)).not.toMatch(without);
+    });
+  it("doesn't say so where the end of their question asks something back", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    const q = { type: "start", kind: "question", item: id, body: "Which hinge?", to: agent("Nav") };
+    const discussion = t.mine(q);
+    const text = "It depends. Do you want brass or steel?";
+    t.say("Nav/a", { type: "resolve", text, rationale: "Both fit", seen: 1 }, discussion);
+    expect(strips(t, id)).toHaveLength(1);
+    expect(strips(t, id)[0]?.[1]).not.toMatch(without);
+  });
+  it("doesn't say so where a question of theirs is opened again with one for them", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    const q = { type: "start", kind: "question", item: id, body: "Which hinge?", to: agent("Nav") };
+    const discussion = t.mine(q);
+    t.say("Nav/a", { type: "resolve", text: "Brass", rationale: "Rust", seen: 1 }, discussion);
+    const resolution = t.store.discussions(t.p)[0]?.at(-1)?.id;
+    const reason = "Do you mean the front hinge or the rear one?";
+    t.say("Nav/a", { type: "reopen", resolution, reason }, discussion);
+    expect(strips(t, id)).toHaveLength(1);
+    expect(strips(t, id)[0]?.[1]).not.toMatch(without);
+  });
+});
+
+describe("what only has to be read stays until they say so (B184, B148)", () => {
+  it("also when something else in the topic was in sight", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    const q = { type: "start", kind: "question", item: id, body: "Which hinge?", to: agent("Nav") };
+    const discussion = t.mine(q);
+    t.say("Nav/a", { type: "resolve", text: "Brass", rationale: "Rust", seen: 1 }, discussion);
+    const resolution = t.store.discussions(t.p)[0]?.at(-1)?.id;
+    t.say("Nav/a", { type: "reopen", resolution, reason: "It's out of stock." }, discussion);
+    t.say("Nav/a", reply("I look for another one."), discussion);
+    expect(waiting(t).map(({ event }) => event.split("@")[0])).toEqual(["reopened"]);
+    // The page marks the last message by itself once it was in sight, and not the reopening.
+    const entries = [t.store.discussions(t.p)[0]?.at(-1)?.id];
+    const seen = { type: "seen", projectId: t.p, discussion, revision: 4, entries };
+    expect(discussionDesk(t.store as never)(seen).ok).toBe(true);
+    expect(waiting(t).map(({ event }) => event.split("@")[0])).toEqual(["reopened"]);
+  });
+  it("and one press is enough, for each kind and with two outcomes in one topic", async () => {
+    const t = await talk();
+    const id = t.issue("Rear cover");
+    const q = { type: "start", kind: "question", item: id, body: "Which hinge?", to: agent("Nav") };
+    const discussion = t.mine(q);
+    const read = () => {
+      const [one] = waiting(t);
+      const seen = { type: "seen", projectId: t.p, discussion, revision: 99 };
+      discussionDesk(t.store as never)({ ...seen, entries: [one?.message] });
+      return waiting(t).length;
+    };
+    t.say("Nav/a", { type: "resolve", text: "Brass", rationale: "Rust", seen: 1 }, discussion);
+    expect(read()).toBe(0);
+    const resolution = t.store.discussions(t.p)[0]?.at(-1)?.id;
+    t.say("Nav/a", { type: "reopen", resolution, reason: "Out of stock." }, discussion);
+    expect(waiting(t)).toHaveLength(1);
+    expect(read()).toBe(0);
+    t.say("Nav/a", { type: "resolve", text: "Steel", rationale: "There", seen: 3 }, discussion);
+    expect(waiting(t)).toHaveLength(1);
+    expect(read()).toBe(0);
+  });
+  it("a reminder in a topic of its own is in the Inbox once", async () => {
+    const t = await talk();
+    const { discussion } = t.say("Nav/a", topic("How I drill"));
+    t.say("Nav/a", reply("@Owner, shall I go on?"), discussion);
+    expect(waiting(t).map(({ mayAsk }) => mayAsk)).toEqual([true]);
+  });
+});
