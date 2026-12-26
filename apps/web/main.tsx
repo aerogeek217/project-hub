@@ -611,7 +611,8 @@ function App() {
     const p = latest.current.find((one) => one.id === into?.projectId);
     if (!into) return done;
     if (!p || !workspace(p).items.has(into.item)) {
-      const text = "It's in the project now, but Hub couldn't read it back. Load the page again.";
+      const text =
+        "It's in the project now, but Hub couldn't read it back. Press Ctrl+R, or Cmd+R on a Mac, to reload Hub.";
       return { ok: false as const, entries: done.entries, text };
     }
     sendsFor(p).see(p);
@@ -807,8 +808,8 @@ function App() {
           run: () => showAgentWork(!agentWork),
         },
         {
-          label: "Find projects on this computer",
-          also: "discover import",
+          label: "Import projects…",
+          also: "discover find projects on this computer",
           run: () => showDiscovery(true),
         },
         ...(removed.length

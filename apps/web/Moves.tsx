@@ -8,19 +8,23 @@ import { showDialog } from "./showDialog";
 import "./moves.css";
 
 const messages: Record<MoveError, string> = {
-  cancelled: "Cancelled. No folder moved.",
-  invalid: "Check the location name and selected statuses.",
-  busy: "Another location change is in progress.",
-  changed: "The project or location changed. Reload and check both paths.",
-  duplicate: "Use a unique name and folder. You can save up to 64 locations.",
-  storage: "Could not complete the operation. Check permissions and disk space.",
-  unavailable: "A drive is offline or the folder identity changed. Check both locations.",
-  overlap: "Another linked folder, watch or saved location overlaps this move. Resolve it first.",
+  cancelled: "No folder was moved.",
+  invalid: "Check the name and the statuses you selected.",
+  busy: "Hub is still busy with another location. Try again when it's done.",
+  changed:
+    "The project or the location has changed in the meantime. Close this, open it again and check both folders.",
+  duplicate: "Each location needs a different name and folder, and you can save up to 64.",
+  storage:
+    "That didn't work. Check that Hub may change these folders and that there's enough free disk space.",
+  unavailable: "A drive isn't connected, or a different folder is there now. Check both folders.",
+  overlap:
+    "This move overlaps with another linked folder, a watched folder or a project location. Change that one first.",
   unsafe:
-    "Choose an ordinary project folder without links, junctions, special files or nested mounts.",
-  collision: "That folder name already exists at the destination. Nothing was overwritten.",
-  space: "There is insufficient free space on the destination disk.",
-  recovery: "Review an unfinished move in Settings → Project locations before moving more files.",
+    "Hub can't use this folder. It has to be an ordinary project folder, with no links, junctions, special files or other drives in it.",
+  collision: "The destination already has a folder with this name. Nothing was overwritten.",
+  space: "There isn't enough free space on the destination disk.",
+  recovery:
+    "An earlier move wasn't finished. Look at it in Settings, under Project locations, before you move anything else.",
 };
 async function request(input: MoveCommand): Promise<MoveResult> {
   try {
@@ -89,7 +93,7 @@ function PlaceForm({
           ))}
         </div>
       </fieldset>
-      <small>Leave all statuses unchecked for manual moves only.</small>
+      <small>If you select no status, Hub never suggests this location.</small>
       <footer>
         <button type="button" onClick={close}>
           Cancel
@@ -132,24 +136,25 @@ export function PlaceSettings() {
         </button>
       </div>
       <p>
-        Choose parent folders for your projects. Several locations can share a status. Each move
-        needs your confirmation.
+        Choose the folders you keep projects in. When a project's status changes, Hub can suggest
+        moving its folder to one of them. It moves nothing until you confirm.
       </p>
       {notice && (
         <article role="alert">
-          <b>Check an unfinished move</b>
-          <p>Original · {notice.source}</p>
-          <p>Destination · {notice.destination}</p>
+          <b>Unfinished move</b>
+          <p>From: {notice.source}</p>
+          <p>To: {notice.destination}</p>
           <p>
-            Compare both folders and check the project link. Relink to the complete folder if
-            needed. Dismissing this notice leaves files untouched.
+            Compare the two folders, and check which one the project is linked to. If that one isn't
+            complete, choose Change link in the project's Details. Dismiss only removes this notice
+            and leaves your files as they are.
           </p>
           <button
             type="button"
             className="soft"
             onClick={() => void run({ action: "dismiss", id: notice.id })}
           >
-            I checked both paths
+            Dismiss
           </button>
         </article>
       )}
@@ -182,7 +187,7 @@ export function PlaceSettings() {
                     </span>
                   ))}
                 {!prefs.statuses.some((s) => place.statuses.includes(s.id)) && (
-                  <small>Manual moves only</small>
+                  <small>Not suggested for any status</small>
                 )}
               </div>
               <footer>
@@ -204,8 +209,8 @@ export function PlaceSettings() {
       {data && (
         <p>
           <small>
-            Use Move under a project’s linked locations to move it at any time. Removing a location
-            here only forgets the destination.
+            You can move a project's folder at any time with Move, under Folders and repositories in
+            the project's Details. Removing a location here moves and deletes nothing.
           </small>
         </p>
       )}
@@ -295,7 +300,7 @@ export function MoveDialog({
       complete(path);
       if (result.cleanupPending)
         say(
-          "The project link was updated. Check both folders in Settings → Project locations. Cleanup is incomplete.",
+          "The project is linked to the new folder, but Hub couldn't finish cleaning up. Compare both folders in Settings, under Project locations.",
         );
     } else if (result.kind === "error") say(messages[result.reason]);
     wait(false);
@@ -315,7 +320,7 @@ export function MoveDialog({
     >
       <section>
         <small>
-          {project.title} · {status}
+          {project.title}, {status}
         </small>
         <h2>
           {done
@@ -328,7 +333,7 @@ export function MoveDialog({
           <p>{done}</p>
         ) : (
           <>
-            {suggested && <p>Status saved. You can keep the folder where it is.</p>}
+            {suggested && <p>The status is saved. You can also keep the folder where it is.</p>}
             {source && (
               <div className="move-route">
                 <label>
@@ -368,7 +373,7 @@ export function MoveDialog({
                             value={p.location.id}
                             disabled={p.free === null}
                           >
-                            {p.name} · {capacity(p)}
+                            {p.name} ({capacity(p)})
                           </option>
                         ))}
                       </select>
@@ -376,12 +381,12 @@ export function MoveDialog({
                     <bdi>{path}</bdi>
                     <small>
                       {source.device === target.location.device
-                        ? "Same disk · Rename folder"
-                        : "Different disks · Copy, verify and remove original files"}
+                        ? "Same disk. Hub renames the folder."
+                        : "Different disks. Hub copies the folder, checks the copy and then deletes the original files."}
                     </small>
                   </>
                 ) : (
-                  <p>Set up another destination in Settings → Project locations.</p>
+                  <p>Add another location in Settings, under Project locations.</p>
                 )}
               </div>
             )}

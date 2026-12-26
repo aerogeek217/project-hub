@@ -201,7 +201,7 @@ test("Edit project saves what the owner changed, whatever else was written meanw
   await button(view(page), "Edit project").click();
   const form = page.getByRole("dialog", { name: "Edit project" });
   await form.getByLabel("Status").selectOption("Paused");
-  await form.getByLabel("What it's for").fill("A synth that fits in a coat pocket");
+  await form.getByLabel("Description").fill("A synth that fits in a coat pocket");
   // An agent reports, and another field is changed in another window.
   reports(d, id, "Measured it");
   changes(d, { nextAction: "Order the knobs" });
@@ -225,7 +225,7 @@ test("the form asks only when the same field has changed, and shows both (B60, B
   const form = page.getByRole("dialog", { name: "Edit project" });
   const next = form.getByLabel("Next action");
   await next.fill("Order the caps");
-  await form.getByLabel("When to continue").fill("When they are here");
+  await form.getByLabel("Resume when").fill("When they are here");
   changes(d, { nextAction: "Sand the case" });
   await button(form, "Save changes").click();
   const asks = form.getByRole("alert");
@@ -239,7 +239,7 @@ test("the form asks only when the same field has changed, and shows both (B60, B
   await expect(next).toHaveValue("Order the caps");
   await button(asks, "Take what's there now").click();
   await expect(next).toHaveValue("Sand the case");
-  await expect(form.getByLabel("When to continue")).toHaveValue("When they are here");
+  await expect(form.getByLabel("Resume when")).toHaveValue("When they are here");
   await expect(asks).toHaveCount(0);
   await expect(button(form, "Save changes")).toBeFocused();
   // Theirs can replace it as well, and then it is asked no more.
@@ -266,10 +266,10 @@ test("closing a form with something typed asks once, and an untouched one just c
   await page.keyboard.press("Escape");
   await expect(form).toHaveCount(0);
   await button(view(page), "Edit project").click();
-  const what = form.getByLabel("What it's for");
+  const what = form.getByLabel("Description");
   await what.fill("Two hours of thought.");
   await page.keyboard.press("Escape");
-  await expect(sure).toContainText("Close this without saving what you changed?");
+  await expect(sure).toContainText("Discard unsaved changes?");
   // Escape says no, however often it is pressed.
   for (let i = 0; i < 2; i++) {
     await page.keyboard.press("Escape");
@@ -278,7 +278,7 @@ test("closing a form with something typed asks once, and an untouched one just c
     await page.keyboard.press("Escape");
     await expect(sure).toBeVisible();
   }
-  await button(sure, "Close without saving").click();
+  await button(sure, "Discard changes").click();
   await expect(form).toHaveCount(0);
   expect(d.p.brief).not.toContain("Two hours");
 
@@ -286,10 +286,10 @@ test("closing a form with something typed asks once, and an untouched one just c
   await goTo(page, "Projects");
   await button(projects(page), "New project").click();
   const made = page.getByRole("dialog", { name: "New project" });
-  await made.getByLabel("What it's for").fill("A kite with a camera");
+  await made.getByLabel("Description").fill("A kite with a camera");
   await button(made, "Cancel").click();
   await button(sure, "Keep editing").click();
-  await expect(made.getByLabel("What it's for")).toHaveValue("A kite with a camera");
+  await expect(made.getByLabel("Description")).toHaveValue("A kite with a camera");
 });
 
 test("Escape asks again although the browser tells of the last answer late (B134)", async ({
@@ -312,7 +312,7 @@ test("Escape asks again although the browser tells of the last answer late (B134
   const form = page.getByRole("dialog", { name: "Edit project" });
   const sure = page.getByRole("alertdialog");
   await button(view(page), "Edit project").click();
-  const what = form.getByLabel("What it's for");
+  const what = form.getByLabel("Description");
   await what.fill("Two hours of thought.");
   for (let i = 0; i < 4; i++) {
     await page.keyboard.press("Escape");
@@ -360,12 +360,12 @@ test("details an AI model suggests stand beside the form until the owner uses th
     ...{ brief: "A synth.", nextAction: "" },
   });
   // The form goes on meanwhile, and what comes back changes nothing in it.
-  await form.getByLabel("When to continue").fill("When the parts are here");
+  await form.getByLabel("Resume when").fill("When the parts are here");
   ai.answer();
   const box = form.getByRole("region", { name: "Suggested by Claude" });
   await expect(box).toContainText("A synth that fits in a coat pocket");
   const field = (name: string) => form.getByRole("textbox", { name, exact: true });
-  const [brief, next] = [field("What it's for"), field("Next action")];
+  const [brief, next] = [field("Description"), field("Next action")];
   await expect(brief).toHaveValue("A synth.");
   await expect(next).toHaveValue("");
   await form.locator(".suggest-details").scrollIntoViewIfNeeded();
@@ -377,10 +377,10 @@ test("details an AI model suggests stand beside the form until the owner uses th
 
   await button(box, "Use this: Next action").click();
   await expect(next).toHaveValue("Order the board");
-  await button(box, "Replace mine: What it's for").click();
+  await button(box, "Replace mine: Description").click();
   await expect(brief).toHaveValue(details.brief);
   // Undo gives back what was there. What they changed since stays.
-  await button(box, "Undo: What it's for").click();
+  await button(box, "Undo: Description").click();
   await expect(brief).toHaveValue("A synth.");
   await next.fill("Order two boards");
   await button(box, "Undo: Next action").click();

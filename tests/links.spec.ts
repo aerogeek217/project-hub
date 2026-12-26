@@ -181,10 +181,10 @@ test("Settings has one switch for links, and says when another program has the a
   await ready(page);
   await settingsButton(page).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
-  const panel = settings.getByRole("region", { name: "Links from chats" });
-  const open = () => settings.getByRole("button", { name: "Links from chats" }).click();
+  const panel = settings.getByRole("region", { name: "Chat links" });
+  const open = () => settings.getByRole("button", { name: "Chat links" }).click();
   const box = panel.getByRole("checkbox", { name: "Open issues from links in a chat" });
-  const taken = "Another program uses the address for links, so links from chats don't open here.";
+  const taken = "Another program uses the address for links, so chat links don't open here.";
   await open();
   await expect(box).toBeChecked();
   await expect(panel).toContainText("It works while Hub is open.");
@@ -215,7 +215,7 @@ test("Settings has one switch for links, and says when another program has the a
   );
 });
 
-test("the browser demo has no links from chats (W24)", async ({ page }) => {
+test("the browser demo has no chat links (W24)", async ({ page }) => {
   await page.goto("/");
   await ready(page);
   await link(page, "PS-1");
@@ -225,9 +225,7 @@ test("the browser demo has no links from chats (W24)", async ({ page }) => {
   await ready(page);
   await settingsButton(page).click();
   await expect(
-    page
-      .getByRole("dialog", { name: "Settings" })
-      .getByRole("button", { name: "Links from chats" }),
+    page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Chat links" }),
   ).toHaveCount(0);
 });
 

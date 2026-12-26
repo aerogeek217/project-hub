@@ -61,8 +61,8 @@ function Ask({
       {children(close)}
       {sure && (
         <SureDialog
-          text="Close this without saving what you typed?"
-          yes="Close without saving"
+          text="Discard unsaved changes?"
+          yes="Discard changes"
           no="Keep writing"
           answer={(yes) => {
             ask(false);

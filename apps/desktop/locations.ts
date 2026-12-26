@@ -26,7 +26,7 @@ function describe({ before, after }: LocationDelta) {
   if (!before)
     return `${after.path}\n\nHub only remembers where it is. It copies nothing and changes nothing in it.`;
   const identity = sameDirectory(before, after)
-    ? "It's the same folder in another place."
+    ? "It's the same folder in another location."
     : "This isn't the folder that was linked before. Only go on if you know it's the right one.";
   return `Linked until now\n${before.path}\n\nLinked from now on\n${after.path}\n\n${identity} Your files stay where they are.`;
 }
@@ -61,7 +61,7 @@ export async function manageLocation(
     const [question, yes] = {
       attach: [`Link this ${name} to ${titled(current.title)}?`, "Link"],
       relink: [`Link ${titled(current.title)} to another ${name}?`, "Change link"],
-      detach: [`Remove the link from ${titled(current.title)} to this ${name}?`, "Remove link"],
+      detach: [`Unlink this ${name} from ${titled(current.title)}?`, "Unlink"],
     }[action.action] as [string, string];
     if (!(await prompts.confirm(question, describe(delta), yes)))
       return { ok: false, reason: "cancelled" };

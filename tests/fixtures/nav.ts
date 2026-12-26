@@ -65,10 +65,10 @@ export async function projectCard(page: Page, name: string) {
     .locator(".project-card")
     .filter({ has: page.getByRole("button", { name, exact: true }) });
 }
-/** The window that finds projects on this computer, from Projects. */
+/** The window that imports projects from this computer, from Projects. */
 export async function findProjects(page: Page) {
   await projects(page).getByRole("button", { name: "More for projects" }).click();
-  await projects(page).getByRole("button", { name: "Find projects on this computer" }).click();
+  await projects(page).getByRole("button", { name: "Import projects…" }).click();
 }
 /** Opens the Details of a project from its card, from any page. */
 export async function openProject(page: Page, name = "Synth") {

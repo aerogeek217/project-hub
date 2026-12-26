@@ -37,7 +37,7 @@ export const keySteps = (account: string) => [
   "Choose “Only select repositories” and pick the private ones you want to see in Hub.",
   "Check the permissions: pull requests, Actions and commit statuses, all set to read. Add nothing else.",
   "Click “Generate token” and copy the key.",
-  "Come back here and save it.",
+  "Come back here and press “Paste key”. Hub takes the key from the clipboard.",
 ];
 /** What to know before making one. */
 export const keyNotes = [

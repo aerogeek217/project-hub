@@ -11,7 +11,7 @@ const folder = /Mac/.test(navigator.platform) ? "Finder" : "folder";
 const problems: Record<NonNullable<PlaceResult["problem"]>, string> = {
   gone: "There's nothing there any more. The agent may have moved it, or worked on another computer.",
   kind: "Hub opens only web pages, PDFs and pictures. You can open this one from its folder.",
-  elsewhere: "That isn't a place on this computer.",
+  elsewhere: "That isn't on this computer.",
   failed: `Your computer couldn't open it. Try Show in ${folder}.`,
 };
 const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;

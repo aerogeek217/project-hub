@@ -328,7 +328,7 @@ export function Projects(props: Props) {
           </button>
           <div className="popup" hidden={!menu.open}>
             <button type="button" onClick={() => menu.pick(props.find)}>
-              Find projects on this computer
+              Import projects…
             </button>
             {props.removed && (
               <button type="button" onClick={() => props.removed && menu.pick(props.removed)}>
@@ -340,7 +340,7 @@ export function Projects(props: Props) {
                 type="button"
                 onClick={() => menu.pick(() => state.tick(ticked ? undefined : new Set()))}
               >
-                {ticked ? "Stop changing several" : "Change several projects"}
+                {ticked ? "Stop bulk edit" : "Bulk edit…"}
               </button>
             )}
           </div>
@@ -409,7 +409,7 @@ export function Projects(props: Props) {
                 input.current?.focus();
               }}
             >
-              Clear the search and filters
+              Clear filters
             </button>
           </p>
         )}
@@ -434,7 +434,7 @@ export function Projects(props: Props) {
           <p>
             {props.removed
               ? "Start one, or put a removed one back from the three dots."
-              : "Start one with just a name, or let Hub find those on this computer."}
+              : "Start one with just a name, or import those you have on this computer."}
           </p>
         </div>
       ) : !cards.length ? (
@@ -536,7 +536,7 @@ function OneCard({
   status: boolean;
   /** That Hub can't find its folders. */
   gone: string | undefined;
-  /** Whether it is ticked, while several are changed. */
+  /** Whether it is selected, while several are changed. */
   ticked: boolean | undefined;
   select: () => void;
   open: () => void;
@@ -583,7 +583,7 @@ function OneCard({
         ) : (
           <input
             type="checkbox"
-            aria-label={`Change ${title}`}
+            aria-label={`Select ${title}`}
             checked={ticked && !card.gone}
             disabled={card.gone}
             onChange={select}
@@ -598,7 +598,7 @@ function OneCard({
           ) : goal ? (
             <bdi>{goal}</bdi>
           ) : (
-            "Nothing here yet about what it's for."
+            "No description yet."
           )}
         </p>
         {gone && (

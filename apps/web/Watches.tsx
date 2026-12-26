@@ -6,11 +6,11 @@ import { Help } from "./Help";
 
 function summary(root: WatchRoot) {
   const last = root.last;
-  if (!last) return "Hub hasn't looked through it yet.";
+  if (!last) return "Hub hasn't scanned it yet.";
   const at = atTime(last.at);
   if (!last.available) return `Hub couldn't open it ${at}.`;
   const count = `${last.count} new ${last.count === 1 ? "folder" : "folders"} that may be a project`;
-  return `${last.count ? count : "Nothing new"} ${at}.${last.limited ? " There's more in it than Hub can look through at once." : ""}`;
+  return `${last.count ? count : "Nothing new"} ${at}.${last.limited ? " There's more in it than Hub can scan at once." : ""}`;
 }
 /** Polls watched folders while Hub is open, and lists them on Projects with their new matches. */
 export function Watch({ open }: { open: (id: string) => void }) {
@@ -50,7 +50,7 @@ export function Watch({ open }: { open: (id: string) => void }) {
             Hub watches {r.location.path}. {summary(r)}
           </small>
           <button type="button" onClick={() => open(r.location.id)}>
-            Look at them
+            Show projects
           </button>
         </div>
       ))}
@@ -69,7 +69,7 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
       say(
         result.reason === "cancelled"
           ? "Nothing was changed."
-          : "Hub couldn't change this. Check that it can open the folder, that you don't watch it already, and which names to skip.",
+          : "Hub couldn't change this. Check that it can open the folder, that you don't watch it already, and the excluded folder names.",
       );
     if (result.kind === "watches" && cmd.action === "configureWatch") say("Saved.");
     if (result.kind === "scan") await discover({ action: "discard" });
@@ -87,8 +87,8 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
         <h3>
           Watched folders{" "}
           <Help label="About watched folders">
-            While Hub is open, it looks through these folders for new projects, and you choose which
-            ones to add. When you tell Hub what a folder is, it can remember that for next time.
+            While Hub is open, it scans these folders for new projects, and you choose which ones to
+            add. When you correct what a folder is, Hub can remember that for next time.
           </Help>
         </h3>
         <button className="soft" type="button" onClick={() => run({ action: "watch" })}>
@@ -123,10 +123,10 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
               <div className="pair">
                 <label className="gate">
                   <input type="checkbox" name="enabled" defaultChecked={r.enabled} />
-                  Look through it by itself
+                  Scan automatically
                 </label>
                 <label>
-                  Every how many minutes
+                  Scan every (minutes)
                   <input
                     type="number"
                     name="minutes"
@@ -138,7 +138,7 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
                 </label>
               </div>
               <label>
-                Folders to skip wherever they are, one name on each line
+                Excluded folder names, one per line
                 <textarea
                   name="exclude"
                   placeholder={"Archive\nCache"}
@@ -148,7 +148,7 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
               <div className="actions">
                 <button type="submit">Save</button>
                 <button type="button" onClick={() => review(id)}>
-                  Look through it now
+                  Scan now
                 </button>
                 <button type="button" onClick={() => run({ action: "unwatch", id })}>
                   Stop watching

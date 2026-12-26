@@ -267,7 +267,9 @@ export function LooseIdea(props: Props) {
               if (made) setDraft(undefined);
               if (made?.projectId)
                 await openMade(made.projectId).catch(() =>
-                  setError("Hub made the project, but can't open it. Load the page again."),
+                  setError(
+                    "Hub made the project, but can't open it. Press Ctrl+R, or Cmd+R on a Mac, to reload Hub.",
+                  ),
                 );
             }}
           />

@@ -116,7 +116,7 @@ export function worktrees(state: string, make = true) {
         throw new WorktreeError(
           here
             ? `The worktree of ${key} is on another branch than ${branchOf(key)}.`
-            : `A folder that isn't a worktree of the project is in the place of ${key}.`,
+            : `A folder that isn't a worktree of the project is where the worktree of ${key} should be.`,
         );
       }
       if (all.some((w) => w.branch === branch && w !== here))
@@ -143,7 +143,9 @@ export function worktrees(state: string, make = true) {
       if (existsSync(path)) {
         const at = here && (await commitOf(path, "HEAD"));
         if (at) return { path, at };
-        throw new WorktreeError(`A folder is in the place of the check of ${key}.`);
+        throw new WorktreeError(
+          `Another folder is where the worktree for the review of ${key} should be.`,
+        );
       }
       const at =
         (await commitOf(folder, head(branchOf(key)))) ?? (await commitOf(folder, head(base)));

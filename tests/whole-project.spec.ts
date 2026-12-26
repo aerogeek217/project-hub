@@ -34,8 +34,7 @@ const folder = (page: Page) => form(page).getByRole("region", { name: "The proje
 const field = (page: Page, name: string) => form(page).getByRole("textbox", { name, exact: true });
 /** The categories as they would be saved, which show as chips. */
 const categories = (page: Page) => form(page).locator("input[name=categories]");
-const start = (page: Page) =>
-  form(page).getByRole("button", { name: "Start from a folder on this computer" });
+const start = (page: Page) => form(page).getByRole("button", { name: "Start from folder…" });
 const create = (page: Page) => form(page).getByRole("button", { name: "Create project" });
 const press = (page: Page, name: string) => folder(page).getByRole("button", { name, exact: true });
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
@@ -207,7 +206,7 @@ for (const size of sizes)
     );
     expect(await folder(page).getByRole("button").allInnerTexts()).toEqual([
       "Put “Desk Lamp” back",
-      "Start a new project with it",
+      "Create new project",
       "Choose another folder",
       "Don't use it",
     ]);
@@ -217,7 +216,7 @@ for (const size of sizes)
     await create(page).focus();
     await page.keyboard.press("Enter");
     await expect(press(page, "Put “Desk Lamp” back")).toBeFocused();
-    await press(page, "Start a new project with it").click();
+    await press(page, "Create new project").click();
     await expect(field(page, "Title")).toHaveValue("Desk Lamp");
     await field(page, "Title").fill("Desk Lamp two");
     await create(page).click();
@@ -234,8 +233,8 @@ for (const size of sizes)
       "You removed “Desk Lamp two” and “Desk Lamp” from Hub, and they have this folder.",
     );
     await press(page, "Put “Desk Lamp” back").click();
-    await expect(sure(page)).toContainText("Close this without saving what you changed?");
-    await sure(page).getByRole("button", { name: "Close without saving" }).click();
+    await expect(sure(page)).toContainText("Discard unsaved changes?");
+    await sure(page).getByRole("button", { name: "Discard changes" }).click();
     await expect(form(page)).toHaveCount(0);
     await expect(view(page).getByRole("heading", { level: 1 })).toHaveText("Desk Lamp");
     await expect(bar(page)).toContainText("“Desk Lamp” is back in Hub.");
@@ -402,14 +401,14 @@ test("a folder that can't be used, or that is gone by then, keeps what the owner
   await start(page).click();
   await expect(form(page).getByRole("alert")).toHaveCount(0);
   await expect(categories(page)).toHaveValue("Electronics");
-  await field(page, "What it's for").fill("A light that knows the time");
+  await field(page, "Description").fill("A light that knows the time");
   desk.gone(path);
   await create(page).click();
   await expect(form(page).getByRole("alert")).toHaveText(
     "Hub can't find that folder. Nothing was saved. Choose the folder again, or create the project without it.",
   );
   await shot(page, "folder-gone");
-  await expect(field(page, "What it's for")).toHaveValue("A light that knows the time");
+  await expect(field(page, "Description")).toHaveValue("A light that knows the time");
   expect(hub.store.all()).toHaveLength(1);
   desk.folder("Garden light", "light.ino");
   await press(page, "Choose another folder").click();
@@ -445,7 +444,7 @@ test("a title and labels the owner typed stay, whatever folder they choose", asy
   await expect(field(page, "Title")).toHaveValue("Workbench");
   // Closing asks, since that would be lost.
   await page.keyboard.press("Escape");
-  await expect(sure(page)).toContainText("Close this without saving what you changed?");
+  await expect(sure(page)).toContainText("Discard unsaved changes?");
 });
 
 test("what came from a folder goes with it, suggestions and what they left behind included (B145, B146)", async ({
@@ -472,12 +471,12 @@ test("what came from a folder goes with it, suggestions and what they left behin
   };
   desk.choose(light);
   await newProject(page);
-  await field(page, "What it's for").fill("Something with light");
+  await field(page, "Description").fill("Something with light");
   await start(page).click();
   await expect(categories(page)).toHaveValue("Electronics");
   await asks(1);
   ai.answer();
-  await does("Replace mine: What it's for").click();
+  await does("Replace mine: Description").click();
   await does("Add: Categories").click();
   await does("Add: Tags").click();
   await expect(categories(page)).toHaveValue("Electronics, Lighting");
@@ -496,7 +495,7 @@ test("what came from a folder goes with it, suggestions and what they left behin
   );
   await expect(categories(page)).toHaveValue("Software");
   await expect(tags).toHaveValue("Gift");
-  await expect(field(page, "What it's for")).toHaveValue("Something with light");
+  await expect(field(page, "Description")).toHaveValue("Something with light");
   await shot(page, "folder-suggestions-gone");
 
   // An answer about a folder they have left by then isn't shown.
@@ -734,7 +733,7 @@ test("with every project removed, the pages say where they are, and whose letter
   await form(page).locator("input[name=key]").fill("RA");
   await create(page).click();
   await expect(form(page).getByRole("alert")).toHaveText(
-    "Another project has those letters, or had them before. It may be one you removed. Choose different ones.",
+    "Another project has this issue prefix, or had it before. It may be a project you removed. Choose a different prefix.",
   );
   await form(page).locator("input[name=key]").fill("RT");
   await create(page).click();
@@ -750,7 +749,7 @@ test("with every project removed, the pages say where they are, and whose letter
   await (await leaves(page)).getByRole("button", { name: "Remove from Hub" }).click();
   await newProject(page);
   await start(page).click();
-  await press(page, "Start a new project with it").click();
+  await press(page, "Create new project").click();
   await field(page, "Title").fill("Radio three");
   await create(page).click();
   await expect(form(page)).toHaveCount(0);

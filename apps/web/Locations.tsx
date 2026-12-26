@@ -189,7 +189,7 @@ export function Locations({ project, update }: Props) {
                 disabled={busy || !!pending}
                 onClick={() => begin({ ...target, action: "detach", locationId: r.id })}
               >
-                Remove link
+                Unlink
               </button>
             </div>
           </div>
@@ -199,7 +199,7 @@ export function Locations({ project, update }: Props) {
         <div className="sample-picker">
           <b>
             {pending.action === "detach"
-              ? "Remove this link?"
+              ? "Unlink this folder?"
               : pending.action === "relink"
                 ? "Link a different folder"
                 : "Link a sample folder"}
@@ -245,7 +245,7 @@ export function Locations({ project, update }: Props) {
               disabled={busy || (pending.action !== "detach" && !choice)}
               onClick={confirmSample}
             >
-              {pending.action === "detach" ? "Remove link" : "Link this folder"}
+              {pending.action === "detach" ? "Unlink" : "Link this folder"}
             </button>
           </footer>
         </div>

@@ -19,8 +19,8 @@ export function LinkSettings() {
   }
   useEffect(() => void send({ type: "status" }), []);
   return (
-    <section className="reading link-settings" aria-label="Links from chats">
-      <h3>Links from chats</h3>
+    <section className="reading link-settings" aria-label="Chat links">
+      <h3>Chat links</h3>
       {state && (
         <>
           <label className="check">
@@ -40,7 +40,7 @@ export function LinkSettings() {
       )}
       <div role="status">
         {state?.state === "taken" && (
-          <p>Another program uses the address for links, so links from chats don't open here.</p>
+          <p>Another program uses the address for links, so chat links don't open here.</p>
         )}
         {state?.state === "elsewhere" && (
           <p>Links open in the Hub you use every day, and this is another copy.</p>

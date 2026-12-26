@@ -580,9 +580,7 @@ function About({
         {project.brief ? (
           <Markdown className="brief" text={project.brief} />
         ) : (
-          <p className="quiet">
-            Nothing here yet about what this project is for. You can write that with Edit project.
-          </p>
+          <p className="quiet">No description yet. You can add one with Edit project.</p>
         )}
         <dl>
           {facts
@@ -603,14 +601,14 @@ function About({
                 if (promotion.action.type === "promote") openIdea(promotion.action.ideaId);
               }}
             >
-              The idea it came from
+              Original idea
             </button>
             <button
               type="button"
               className="text-link"
               onClick={() => openWorkflow(promotion.requestId)}
             >
-              Its workflow
+              Workflow
             </button>
           </p>
         )}
@@ -663,7 +661,7 @@ function History({ project, drawn }: { project: Project; drawn: Project }) {
               <p>
                 {location.before
                   ? location.after
-                    ? "Linked to another place: "
+                    ? "Linked folder changed: "
                     : "No longer linked: "
                   : "Linked: "}
                 <bdi>{paths.join(" → ")}</bdi>

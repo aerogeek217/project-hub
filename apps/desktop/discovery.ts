@@ -88,12 +88,12 @@ export function inspectTask(workerData: Task) {
     });
   });
 }
-/** What Hub does with a folder it was told about, after "The next time Hub looks here," */
+/** What Hub does with a folder it was told about, after "From the next scan on, Hub" */
 const roleWords: Record<Role, string> = {
-  Auto: "it works out by itself what this folder is",
-  Container: "it takes this as a folder with projects in it",
-  Project: "it takes this folder as a project",
-  Ignore: "it leaves this folder out",
+  Auto: "works out by itself what this folder is",
+  Container: "treats this as a folder with projects in it",
+  Project: "treats this folder as a project",
+  Ignore: "excludes this folder",
 };
 interface Prompts {
   choose(): Promise<string | undefined>;
@@ -263,17 +263,19 @@ export function discoverySession(
           if (
             !(await p.confirm(
               reset
-                ? "Forget what Hub remembers about this folder?"
-                : "Remember what this folder is?",
+                ? "Clear the corrections for this folder?"
+                : cmd.role === "Auto"
+                  ? "Clear the correction for this folder?"
+                  : "Remember this correction?",
               [
                 location.path,
                 "",
                 reset
-                  ? "Hub also forgets what it remembers about the folders in it."
-                  : `The next time Hub looks here, ${roleWords[cmd.role]}.`,
+                  ? "This also clears the corrections for the folders in it."
+                  : `From the next scan on, Hub ${roleWords[cmd.role]}.`,
                 "This changes nothing in your folders.",
               ].join("\n"),
-              reset ? "Forget" : "Remember",
+              reset || cmd.role === "Auto" ? "Clear" : "Remember",
             ))
           )
             return cancel;
@@ -316,7 +318,7 @@ export function discoverySession(
               !watchFile ||
               !(await p.confirm(
                 "Watch this folder while Hub is open?",
-                `${root}\n\nHub looks through it every five minutes, up to ten levels deep. It adds no project by itself and sends nothing over the network.`,
+                `${root}\n\nHub scans it every five minutes, up to ten levels deep. It adds no project by itself and sends nothing over the network.`,
                 "Watch",
               ))
             )
@@ -343,14 +345,14 @@ export function discoverySession(
             if (
               enabled &&
               !(await p.confirm(
-                "Look through this folder by itself?",
+                "Scan this folder automatically?",
                 [
                   root,
                   "",
-                  `Hub looks through it every ${minutes} minutes while it's open.`,
+                  `Hub scans it ${minutes === 1 ? "every minute" : `every ${minutes} minutes`} while Hub is open.`,
                   exclusions.length
-                    ? `It skips every folder with one of these names: ${exclusions.join(", ")}.`
-                    : "It skips no folder.",
+                    ? `It excludes every folder with one of these names: ${exclusions.join(", ")}.`
+                    : "It excludes no folder.",
                 ].join("\n"),
                 "Allow",
               ))
@@ -578,11 +580,11 @@ export function discoverySession(
       const sync = cmd.action === "sync";
       if (
         !(await p.confirm(
-          sync ? `Read ${cmd.repo} from GitHub?` : "Remove the link to this GitHub repository?",
+          sync ? `Read ${cmd.repo} from GitHub?` : "Unlink this GitHub repository?",
           sync
             ? `Hub asks https://api.github.com/repos/${cmd.repo} and sends nothing but that name: no key and no files. It links the repository to ${titled(project.title)} and keeps the public numbers it gets in the project's history.`
             : `${titled(project.title)}\n\nWhat Hub has read from GitHub stays in the project's history.`,
-          sync ? "Read" : "Remove link",
+          sync ? "Read" : "Unlink",
         ))
       )
         return cancel;
