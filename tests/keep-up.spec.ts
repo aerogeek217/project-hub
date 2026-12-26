@@ -430,9 +430,9 @@ test("what the owner presses in a list goes on the newest one, box by box (B142)
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
   const save = issue(page).getByRole("button", { name: "Save", exact: true });
-  const waits = issue(page).getByRole("group", { name: "Waits for" });
+  const waits = issue(page).getByRole("group", { name: "Blocked by" });
   const box = (name: string) => waits.getByRole("checkbox", { name });
-  const files = issue(page).getByRole("textbox", { name: "Files it changes" });
+  const files = issue(page).getByRole("textbox", { name: "Affected files" });
   const none = issue(page).getByRole("checkbox", { name: "Changes no files" });
   const asks = issue(page).getByRole("alert");
   const open = async () => {
@@ -530,7 +530,7 @@ test("the list that Hub asks about is the owner's only once they say so (B142)",
   const row = issueRow(page, "Filter sweep");
   const save = issue(page).getByRole("button", { name: "Save", exact: true });
   const mine = issue(page).getByRole("button", { name: "Save mine" });
-  const waits = issue(page).getByRole("group", { name: "Waits for" });
+  const waits = issue(page).getByRole("group", { name: "Blocked by" });
   const box = (name: string) => waits.getByRole("checkbox", { name });
   const version = issue(page).getByRole("textbox", { name: "Version to check of Knob" });
   const question = issue(page).locator(".editor-clash");
@@ -621,7 +621,7 @@ test("naming a file says that the work changes some (B72)", async ({ page }) => 
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
   const save = issue(page).getByRole("button", { name: "Save", exact: true });
-  const named = issue(page).getByRole("textbox", { name: "Files it changes" });
+  const named = issue(page).getByRole("textbox", { name: "Affected files" });
   const none = issue(page).getByRole("checkbox", { name: "Changes no files" });
   await edit(page);
   await moreFields(page);
@@ -789,7 +789,7 @@ test("nothing the owner reads in a long list of issues moves, nor in the panel b
   await goTo(page, "Issues");
   await issueRow(page, "Part 60").click();
   const activity = await fold(page, "History");
-  await activity.getByRole("button", { name: /^Show all \d+ steps$/ }).click();
+  await activity.getByRole("button", { name: /^Show all \d+$/ }).click();
   const entryAt = activity.locator("article", { hasText: "Step 6" });
   const rowAt = issueRow(page, "Part 30");
   await entryAt.evaluate((e) => e.scrollIntoView({ block: "center" }));
@@ -872,11 +872,11 @@ test("the window reads the rest of an agent's long notes where they show (B160)"
   await ready(page);
   await goTo(page, "Issues");
   await issueRow(page, "Oak case").click();
-  const howFar = page.locator("section.sheet-text", { hasText: "How far it is" });
+  const howFar = page.locator("section.sheet-text", { hasText: "Progress" });
   await howFar.getByRole("button", { name: "Show all" }).click();
   await expect(howFar).toContainText("Done 55.");
   const activity = await fold(page, "History");
-  await activity.getByRole("button", { name: /^Show all \d+ steps$/ }).click();
+  await activity.getByRole("button", { name: /^Show all \d+$/ }).click();
   await expect(activity.locator("article", { hasText: "Step 1." })).toContainText("Done 1.");
   for (const n of [2, 30, 54]) await expect(activity).toContainText(`Done ${n}.`);
   expect(asked).toBe(50);

@@ -103,7 +103,7 @@ test("what an epic asks for itself, what is stuck in it and what is in it beside
   const { view } = look(d, tune);
   const says = view.parts.flatMap(({ rows }) => rows).map(({ item, says }) => [item.id, says]);
   expect(Object.fromEntries(says)).toEqual({
-    ...{ [jack]: undefined, [knob]: "On hold: Waiting for parts", [trim]: "Waiting for SY-2" },
+    ...{ [jack]: undefined, [knob]: "On hold: Waiting for parts", [trim]: "Blocked by SY-2" },
   });
   // Another epic in it has its own issues, and stands below the parts.
   expect(view.inside.map(({ title }) => title)).toEqual(["Follow a clock"]);

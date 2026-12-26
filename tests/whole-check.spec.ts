@@ -262,7 +262,7 @@ test("the owner says what isn't met, and only the piece it is about goes back (B
   // With nothing ticked, Send back… leads to the first box and can't be sent yet.
   await press(pane(page), "Send back to fix…");
   await expect(unmet(page, "A cold start settles within two minutes")).toBeFocused();
-  await expect(pane(page)).toContainText("Tick what isn't met.");
+  await expect(pane(page)).toContainText("Select what isn't met.");
   await expect(button(pane(page), "Send back")).toBeDisabled();
   await press(pane(page), "Cancel");
   await expect(button(pane(page), "Send back to fix…")).toBeFocused();
@@ -524,7 +524,7 @@ test("a new round while the owner is on the last one is said, and only their not
   await expect(pane(page)).toContainText("It sleeps deeper.");
   // The tick was about the round before. What they wrote waits in the form.
   await expect(changed(page)).toContainText(
-    "What you ticked is cleared, since it was about something that changed. What you wrote is kept.",
+    "What you selected is cleared, since it was about something that changed. What you wrote is kept.",
   );
   await expect(unmet(page, "A week switched off")).not.toBeChecked();
   await press(pane(page), "Send back to fix…");
@@ -547,7 +547,7 @@ test("a new round that came while the owner was elsewhere takes no old tick (B62
   await meanwhile(page, () => d.send(sleep, "Builder", 1, { changed: "It sleeps deeper." }));
   await openRow(page, "Last a day on one charge");
   await expect(changed(page)).toContainText("Builder finished SY-5 again.");
-  await expect(changed(page)).toContainText("What you ticked is cleared");
+  await expect(changed(page)).toContainText("What you selected is cleared");
   await expect(unmet(page, "A week switched off")).not.toBeChecked();
   await expect(button(pane(page), approve)).toBeEnabled();
   await press(pane(page), "Send back to fix…");
@@ -600,7 +600,7 @@ test("a check that splits keeps each half's ticks, and says where the note went 
   await meanwhile(page, () => d.unlink(trim, quiet));
   await expect(moved(page)).toHaveText("SY-1 isn't part of SY-R2 any more.");
   await press(pane(page), "Show what changed");
-  await expect(changed(page)).toContainText("Some of what you ticked is with SY-R2 now.");
+  await expect(changed(page)).toContainText("Some of what you selected is with SY-R2 now.");
   await expect(unmet(page, "All day")).toBeChecked();
   await expect(note).toHaveValue("Flat, and it hums");
   await openRow(page, "Quiet when idle");
@@ -615,7 +615,7 @@ test("a check that splits keeps each half's ticks, and says where the note went 
   await expect(note).toHaveValue("Flat, and it hums");
   await openRow(page, "Quiet when idle");
   await expect(note).toHaveValue("It hums");
-  await expect(pane(page)).not.toContainText(/(ticked|wrote) is with/);
+  await expect(pane(page)).not.toContainText(/(selected|wrote) is with/);
   await expect(unmet(page, "No hum")).toBeChecked();
 });
 
@@ -650,7 +650,7 @@ test("an answer taken back after its check split leaves each half its tick (B62)
   await expect(row(page, "Stay in tune")).toHaveCount(0);
   await press(bar(page), "Undo");
   await expect(title(page)).toHaveText("Stay in tune");
-  await expect(changed(page)).toContainText("Some of what you ticked is with SY-R2 now.");
+  await expect(changed(page)).toContainText("Some of what you selected is with SY-R2 now.");
   await expect(unmet(page, "All day")).toBeChecked();
   await note.fill("Flat, and it hums a lot");
   await openRow(page, "Quiet when idle");
@@ -694,7 +694,7 @@ test("an answer that isn't saved after its check split says at once what went wh
   // It is theirs to say again, so nothing waits for the first letter typed here.
   await openRow(page, "Stay in tune");
   await expect(unmet(page, "No hum")).toHaveCount(0);
-  await expect(changed(page)).toContainText("Some of what you ticked is with SY-R2 now.");
+  await expect(changed(page)).toContainText("Some of what you selected is with SY-R2 now.");
   await expect(unmet(page, "All day")).toBeChecked();
   await openRow(page, "Quiet when idle");
   await expect(unmet(page, "No hum")).toBeChecked();
@@ -716,7 +716,7 @@ test("nothing fails that the owner didn't say, when what they ticked leaves the 
   // The form is closed, or it would be about the requirement that is left.
   await expect(pane(page).getByLabel("What went wrong")).toHaveCount(0);
   await expect(changed(page)).toContainText(
-    "What you ticked is cleared, since it was about something that changed. What you wrote is kept.",
+    "What you selected is cleared, since it was about something that changed. What you wrote is kept.",
   );
   await shot(page, "cleared");
   await press(pane(page), approve);
@@ -995,19 +995,17 @@ test("a problem reported on a piece is read before the Pass that would close it 
   );
   await expect(button(bar(page), "Try again")).toHaveCount(0);
   await press(bar(page), "Read it again");
-  const told = "SY-2: An agent's own issue under it reported failed tests.";
+  const told = "SY-2: An agent subtask under it reported failed tests.";
   await expect(pane(page)).toContainText(told);
   await expect(pane(page)).toContainText("What changed since you read this");
   // And while they have it open.
   await meanwhile(page, () => d.trouble(trim, "Builder", 3));
-  await expect(moved(page)).toContainText(
-    "SY-1: An agent's own issue under it reported failed tests.",
-  );
+  await expect(moved(page)).toContainText("SY-1: An agent subtask under it reported failed tests.");
   await expect(pane(page).locator(".req-concerns")).toHaveText(told);
   await expect(button(pane(page), approve)).toHaveAttribute("aria-disabled", "true");
   await press(pane(page), "Show what changed");
   await expect(changed(page)).toContainText(
-    "SY-1: An agent's own issue under it reported failed tests.",
+    "SY-1: An agent subtask under it reported failed tests.",
   );
   await press(pane(page), approve);
   await wait(page);
@@ -1036,7 +1034,7 @@ test("a problem reported on work is read before its Pass, on its own page and on
     "Third reported a problem with SY-1 in the meantime, so your answer wasn't saved. What you wrote is kept.",
   );
   await press(bar(page), "Read it again");
-  await expect(changed(page)).toContainText("An agent's own issue under it reported failed tests.");
+  await expect(changed(page)).toContainText("An agent subtask under it reported failed tests.");
   await expect(ups).toHaveValue("Sand the edge");
   await shot(page, "problem");
   // Another one arrives under their hands. What they read stays, and so does the focus.
@@ -1044,10 +1042,10 @@ test("a problem reported on work is read before its Pass, on its own page and on
   await expect(add).toHaveAttribute("aria-disabled", "false");
   await add.focus();
   await meanwhile(page, () => d.trouble(jack, "Builder", 3));
-  const news = "Agents' own issues under it reported failed tests.";
+  const news = "Agent subtasks under it reported failed tests.";
   await expect(add).toBeFocused();
   await expect(add).toHaveAccessibleDescription(news);
-  await expect(changed(page)).toContainText("An agent's own issue under it reported failed tests.");
+  await expect(changed(page)).toContainText("An agent subtask under it reported failed tests.");
   await shot(page, "problem-comes");
   await page.keyboard.press("Enter");
   await expect(bar(page)).not.toContainText("Hub saves this in 5 seconds.");
@@ -1576,7 +1574,7 @@ test("a new item finds the requirement it is for among many (B62)", async ({ pag
   const form = issue(page).locator(".work-form");
   await form.getByLabel("Title", { exact: true }).fill("Print the tuning card");
   await moreFields(page);
-  const list = form.getByRole("group", { name: "Requirements this is for" });
+  const list = form.getByRole("group", { name: "Requirements" });
   await expect(list.getByRole("checkbox")).toHaveCount(13);
   const find = list.getByRole("searchbox", { name: "Find a requirement" });
   await find.fill("tune h33");

@@ -41,7 +41,7 @@ for (const [where, size] of [
       },
     });
     const list = async () => {
-      const back = view(page).getByRole("button", { name: "Back to the list" });
+      const back = view(page).getByRole("button", { name: "Back to list" });
       if (await back.isVisible()) await back.click();
     };
     await goTo(page, "Inbox");

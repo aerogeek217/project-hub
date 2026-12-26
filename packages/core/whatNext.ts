@@ -129,7 +129,7 @@ export function ownersWhy(
     const first =
       all.length > 3 ? `${all.length} other issues` : listed(all.map((id) => nameOf(p, id)));
     const says = `It can't be finished before ${first} ${all.length === 1 ? "is" : "are"}.`;
-    return { note: `Waiting for ${first}`, says: told(says) };
+    return { note: `Blocked by ${first}`, says: told(says) };
   }
   // Work they check themselves is theirs whether that agent is there or not (PH-86).
   if (item.ownerCheck) return { note: "Yours to check", says: told(yoursWords(p, item, standard)) };
@@ -335,7 +335,7 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
     case "wake": {
       const { from, over } = opens.row.wait;
       const by = agentName(from.name);
-      return told(`Work ${by} stopped, ${over ? "ready to go on" : "to go on later"}.`, by);
+      return told(`Work ${by} stopped, ${over ? "ready to continue" : "to continue later"}.`, by);
     }
     case "revisit": {
       const { revisitDate } = opens.row.project;
@@ -599,7 +599,7 @@ function whoStarts(
   if (first.length)
     return `Nobody starts on it until ${
       first.length > 3
-        ? `the ${first.length} issues it waits for are`
+        ? `the ${first.length} issues that block it are`
         : `${listed(first.map((id) => nameOf(p, id)))} ${first.length === 1 ? "is" : "are"}`
     } done.`;
   if (reservedBy(then, items, sharing(p, now.getTime())).length) return undefined;

@@ -78,8 +78,8 @@ test("workers with different budgets, and every way work can stand, are each tol
   claim(extra, "Helper/f");
   expect(words(after as string)).toEqual([
     "waiting",
-    "Given to Builder at 14:00, with 30 min to do it, but not started yet",
-    "Waiting for DE-6",
+    "Assigned to Builder at 14:00, with 30 min to do it, but not started yet",
+    "Blocked by DE-6",
   ]);
   at(10);
   ask(p, "Builder/a", "progress", { id: quick, note: "Half of it" });
@@ -294,7 +294,7 @@ test("steps, agent reviews, holds and files read as they do elsewhere (PH-5)", a
   // Work that hasn't started says it once, as what keeps it from starting.
   expect(words(waits)).toEqual([
     "waiting",
-    "Given to Builder at 14:00, with 1 h to do it, but not started yet",
+    "Assigned to Builder at 14:00, with 1 h to do it, but not started yet",
     "On hold: After the show",
   ]);
   expect(words(files)?.at(-1)).toBe("DE-1 is changing the same files");

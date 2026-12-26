@@ -363,7 +363,7 @@ export function ReportDialog({
             </div>
           )}
           <div>
-            {field("what", bug ? "What goes wrong?" : "What's the idea?", 3, {
+            {field("what", bug ? "What happened?" : "What's the idea?", 3, {
               ref: start,
               required: true,
               "aria-invalid": form.empty || undefined,
@@ -372,7 +372,7 @@ export function ReportDialog({
             <p className="hint" id={`${id}-first`}>
               {form.empty ? (
                 <span role="alert">
-                  {bug ? "Say what goes wrong first." : "Say what the idea is first."}
+                  {bug ? "Say what happened first." : "Say what the idea is first."}
                 </span>
               ) : text.title?.trim() ? (
                 "All of this goes into the description."
@@ -400,12 +400,12 @@ export function ReportDialog({
           </div>
           {bug ? (
             <>
-              {field("should", "What should happen instead? (optional)", 2)}
-              {field("steps", "How can someone see it happen? (optional)", 3)}
+              {field("should", "Expected behavior (optional)", 2)}
+              {field("steps", "Steps to reproduce (optional)", 3)}
             </>
           ) : (
             <>
-              {field("more", "More about it (optional)", 4)}
+              {field("more", "More details (optional)", 4)}
               {projects.length > 0 && (
                 <label>
                   Project
@@ -460,7 +460,7 @@ export function ReportDialog({
               </p>
               {failed.without && (
                 <button type="button" className="soft" onClick={firstClick(() => void save(true))}>
-                  Report it without the pictures
+                  Save without pictures
                 </button>
               )}
               {failed.earlier && (
@@ -496,7 +496,7 @@ export function ReportDialog({
               {busy === "answer"
                 ? "Saving…"
                 : busy === "pictures"
-                  ? "Waiting for a picture…"
+                  ? "Adding picture…"
                   : saveLabel[kind]}
             </button>
           </footer>

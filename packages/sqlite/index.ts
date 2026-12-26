@@ -19,7 +19,7 @@ import {
 } from "../contracts/discussions";
 import { type Location, location, locationAction } from "../contracts/locations";
 import { type PlanningEntry, planningCommand, planningEntry } from "../contracts/planning";
-import { defaults, preferences, upgradePreferences } from "../contracts/preferences";
+import { defaults, inProgress, preferences, upgradePreferences } from "../contracts/preferences";
 import type { Image } from "../contracts/requests";
 import { standing } from "../contracts/takenBack";
 import { wholeNote, workCommand } from "../contracts/work";
@@ -406,6 +406,14 @@ function sortIdeas(db: DatabaseSync) {
     if (sorted !== p) persist(db, sorted, null, null, p.revision);
   }
 }
+/** Schema 46, for the lists in Settings. Hub keeps no earlier ones, so there are no others to change. */
+function nameInProgress(db: DatabaseSync) {
+  const { record } = db.prepare("SELECT record FROM definitions WHERE id=1").get() ?? {};
+  const had = preferences.parse(JSON.parse(String(record)));
+  const next = inProgress(had);
+  if (next !== had)
+    db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(next));
+}
 /**
  * On macOS, fsync leaves writes in the drive's cache; F_FULLFSYNC flushes them
  * (ADR 0034). Other platforms keep SQLite's defaults.
@@ -493,10 +501,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 45)
+    if (typeof initial === "number" && initial >= 1 && initial < 46)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 45)
+    if (typeof initial !== "number" || initial < 13 || initial > 46)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -505,7 +513,7 @@ export async function openCatalog(
       if (typeof v === "number" && v < 28) db.exec(acknowledgementTable);
       if (typeof v === "number" && v < 30) db.exec(alertTable);
       // Also in a catalog that lost the table, so that it opens and says of which projects that is.
-      if (typeof v === "number" && v <= 45) db.exec(computerTable);
+      if (typeof v === "number" && v <= 46) db.exec(computerTable);
       if (typeof v === "number" && v >= 0 && v < 13 && v === initial) migrate(db, v);
       else if (v === 13 && v === initial) {
         const prefs = upgradePreferences(
@@ -544,7 +552,8 @@ export async function openCatalog(
         v !== 42 &&
         v !== 43 &&
         v !== 44 &&
-        v !== 45
+        v !== 45 &&
+        v !== 46
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -632,9 +641,14 @@ export async function openCatalog(
       // would write folders into the history again, and can't read an entry with the marker.
       if (typeof v === "number" && v < 45) moveDetails(db);
       if (typeof v === "number" && v < 44) buildStates(db);
-      else if (v === 44 || v === 45) mendStates(db);
+      else if (v === 44 || v === 45 || v === 46) mendStates(db);
       if (v === 44) markStates(db);
-      if (v !== 45) db.exec("PRAGMA user_version=45");
+      // Schema 46: the status Doing is called In progress, where the owner has given it no name of
+      // their own (B183). Its ID and every history stay. The number is what makes it happen once: a
+      // name they choose after that is theirs, also Doing. A v45 build could read it, and would call
+      // it by the new name too.
+      if (typeof v === "number" && v < 46) nameInProgress(db);
+      if (v !== 46) db.exec("PRAGMA user_version=46");
     });
     db.exec("PRAGMA foreign_keys=ON");
     // What a session was given matters while it runs. Its name keeps it for good (B150).

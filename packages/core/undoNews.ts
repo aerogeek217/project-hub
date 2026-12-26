@@ -105,7 +105,7 @@ function standsNow(p: Project, id: string, { whose, status, sorts, checker }: Re
   if (item.suggestion === "open") {
     if (!owner) return both("is in triage again");
     return sorts?.(item) === false
-      ? both("isn't sorted yet, as before", "aren't sorted yet, as before")
+      ? both("is new, as before", "are new, as before")
       : both("is waiting for you again");
   }
   if (item.suggestion === "parked")

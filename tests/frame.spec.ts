@@ -313,7 +313,7 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
     "Messages",
     "Settings",
     "All projects",
-    expect.stringContaining("Find an issue, such as PH-"),
+    expect.stringContaining("Search…"),
     "New issue",
   ]);
   await goTo(page, "Projects");

@@ -30,7 +30,7 @@ const button = (scope: Locator, name: string | RegExp) =>
 const form = (page: Page) =>
   page.getByRole("dialog", { name: /^(Report a bug in .|Add an idea$)/ });
 const box = (page: Page, name: string) => form(page).getByRole("textbox", { name, exact: true });
-const what = (page: Page) => box(page, "What goes wrong?");
+const what = (page: Page) => box(page, "What happened?");
 const priority = (page: Page) => form(page).getByRole("checkbox", { name: "This is a priority" });
 const added = (page: Page) =>
   form(page).getByRole("list", { name: "Pictures added" }).getByRole("listitem");
@@ -421,13 +421,13 @@ test("the owner reports a bug for the open project, and can take it back (B64)",
 
   // Nothing is sent without words, and the form says what is missing.
   await save(page);
-  await expect(form(page).getByRole("alert")).toHaveText("Say what goes wrong first.");
+  await expect(form(page).getByRole("alert")).toHaveText("Say what happened first.");
   await expect(what(page)).toBeFocused();
   await expect(what(page)).toHaveAttribute("aria-invalid", "true");
   await what(page).fill("The lamp hums\nOnly at night.");
   await expect(form(page).getByRole("alert")).toHaveCount(0);
-  await box(page, "What should happen instead? (optional)").fill("It is quiet.");
-  await box(page, "How can someone see it happen? (optional)").fill("1. Switch it on\n2. Wait");
+  await box(page, "Expected behavior (optional)").fill("It is quiet.");
+  await box(page, "Steps to reproduce (optional)").fill("1. Switch it on\n2. Wait");
 
   // The line under the box is true for who is connected, also when that changes meanwhile.
   await meanwhile(page, () => d.connect());
@@ -446,7 +446,7 @@ test("the owner reports a bug for the open project, and can take it back (B64)",
       fields: {
         title: "The lamp hums",
         description:
-          "What goes wrong\nOnly at night.\n\nWhat should happen\nIt is quiet.\n\nHow to see it happen\n1. Switch it on\n2. Wait",
+          "What happened\nOnly at night.\n\nExpected behavior\nIt is quiet.\n\nSteps to reproduce\n1. Switch it on\n2. Wait",
       },
       suggest: true,
       origin: "report",
@@ -657,9 +657,9 @@ test("what was typed and the pictures are still there when the form was closed (
   await expect(form(page)).not.toContainText("This is what you had here before.");
   await what(page).fill("The lamp hums");
   // More than Hub can keep is said and never cut, and isn't sent.
-  const steps = box(page, "How can someone see it happen? (optional)");
+  const steps = box(page, "Steps to reproduce (optional)");
   await steps.fill("x".repeat(8001));
-  const long = form(page).getByText("That's 22 characters more than Hub can keep.");
+  const long = form(page).getByText("That's 20 characters more than Hub can keep.");
   await expect(long).toBeVisible();
   await save(page);
   await expect(long).toBeVisible();
@@ -758,7 +758,7 @@ test("a taken name gets another one, and without a picture folder the bug goes w
   );
   await expect(added(page)).toHaveCount(1);
   await shots(page, "refused");
-  await button(form(page), "Report it without the pictures").click();
+  await button(form(page), "Save without pictures").click();
   await expect(bar(page)).toContainText("Reported as SY-2.");
   expect(d.sent).toMatchObject([{ fields: { title: "The dial sticks" }, origin: "report" }]);
   expect(created(d)).toEqual(["The lamp hums", "The dial sticks"]);
@@ -777,7 +777,7 @@ test("a picture that is still being read is waited for, and never left out unsai
   await choose(page, one);
   await expect(added(page)).toHaveText(/Reading…/);
   await save(page);
-  await expect(button(form(page), "Waiting for a picture…")).toBeVisible();
+  await expect(button(form(page), "Adding picture…")).toBeVisible();
   expect(d.reports).toHaveLength(0);
   await hub(page, "go");
   await expect(bar(page)).toContainText("Reported as SY-1.");
@@ -789,7 +789,7 @@ test("a picture that is still being read is waited for, and never left out unsai
   await hub(page, "hold");
   await choose(page, one);
   await save(page);
-  await expect(button(form(page), "Waiting for a picture…")).toBeVisible();
+  await expect(button(form(page), "Adding picture…")).toBeVisible();
   await hub(page, "go", true);
   await expect(form(page).getByRole("alert")).toHaveText([
     "“one.png” wasn't added. It can't be opened. The file may be damaged.",
@@ -813,7 +813,7 @@ test("a bug the owner goes on with while a picture is read waits for another pre
   await choose(page, one);
   await expect(added(page)).toHaveText(/Reading…/);
   await save(page);
-  await expect(button(form(page), "Waiting for a picture…")).toBeVisible();
+  await expect(button(form(page), "Adding picture…")).toBeVisible();
   const words =
     "You changed something, so nothing is sent yet. Press Report bug when you're ready.";
   await expect(form(page)).not.toContainText(words);
@@ -843,7 +843,7 @@ test("a picture that never finishes reading doesn't trap the owner (B64)", async
   // The one after it is read all the same.
   await expect(added(page)).toHaveText([/Reading…/, /^Picture 2/]);
   await expect(added(page).nth(1).getByRole("img")).toBeVisible();
-  const waiting = button(form(page), "Waiting for a picture…");
+  const waiting = button(form(page), "Adding picture…");
   for (const how of ["Escape", "Close"]) {
     await save(page);
     await expect(waiting).toBeVisible();
@@ -1027,7 +1027,7 @@ test("a title is suggested for a bug, and stays the owner's to change or take ba
   await suggest.click({ force: true });
   await what(page).fill("It hums.\nOnly at night.");
   await expect(line).toHaveText("Sends this text to Claude.");
-  await box(page, "What should happen instead? (optional)").fill("Quiet.");
+  await box(page, "Expected behavior (optional)").fill("Quiet.");
   await shots(page, "suggest");
   expect(ai.asked).toEqual([]);
   await suggest.click();
@@ -1069,7 +1069,7 @@ test("a title is suggested for a bug, and stays the owner's to change or take ba
     {
       fields: {
         title: "Hum at night",
-        description: "What goes wrong\nIt hums.\nOnly at night.\n\nWhat should happen\nQuiet.",
+        description: "What happened\nIt hums.\nOnly at night.\n\nExpected behavior\nQuiet.",
       },
     },
   ]);
@@ -1090,7 +1090,7 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
   await expect(priority(page)).toHaveCount(0);
   await shots(page, "idea");
   await box(page, "What's the idea?").fill("A second voice");
-  await box(page, "More about it (optional)").fill("An octave up.");
+  await box(page, "More details (optional)").fill("An octave up.");
   await save(page, "Add idea");
   await expect(bar(page)).toContainText("Added SY-1 to Ideas.");
   await expect(newIssue(page)).toBeFocused();

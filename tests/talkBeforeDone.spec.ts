@@ -105,7 +105,7 @@ for (const [how, { ask, asked, opened }] of Object.entries(kinds)) {
     await view(page).getByRole("button", { name: "Cover", exact: true }).click();
     for (const name of ["RA-2 Rear cover", "RA-3 Front cover"])
       await view(page).getByRole("checkbox", { name }).check();
-    const ticked = page.getByRole("region", { name: "What is ticked" });
+    const ticked = page.getByRole("region", { name: "Selected issues" });
     await ticked.getByRole("button", { name: "Status", exact: true }).click();
     const done = ticked.getByRole("button", { name: /^Done/ });
     await expect(done).toContainText("1 of 2");
@@ -271,7 +271,7 @@ test("several at once and an epic go on anyway too where the messages can't be r
   Object.assign(hub, { waiting: never });
   for (const name of ["RA-2 Rear cover", "RA-3 Front cover"])
     await view(page).getByRole("checkbox", { name }).check();
-  const ticked = page.getByRole("region", { name: "What is ticked" });
+  const ticked = page.getByRole("region", { name: "Selected issues" });
   await ticked.getByRole("button", { name: "Status", exact: true }).click();
   await ticked.getByRole("button", { name: /^Done/ }).click();
   await expect(bar(page)).toContainText(blind("them"), soon);
@@ -304,7 +304,7 @@ test("a question in the messages holds back nothing but what finishes the work (
   await issuesView(page, "Board");
   await issueRow(page, "Rear cover").click();
   for (const to of ["To do", "Doing", "Review"]) {
-    await status(page).selectOption({ label: to });
+    await status(page).selectOption(to);
     await expect.poll(() => stageOf(hub, id), soon).toBe(to);
   }
   await status(page).selectOption({ label: "Done" });
@@ -384,7 +384,7 @@ for (const where of ["closed", "on another issue"])
     await expect(issueRow(page, "Rear cover")).toContainText("Builder", soon);
     hub.waiting = was;
     await bar(page).getByRole("button", { name: "Try again" }).click();
-    await expect(bar(page)).toContainText("RA-1: Builder just set Status to “Doing”", soon);
+    await expect(bar(page)).toContainText("RA-1: Builder just set Status to “In progress”", soon);
     await expect(bar(page)).toContainText("so nothing was saved");
     expect(stageOf(hub, id)).toBe("Doing");
     if (where !== "closed") await expect(issue(page).getByRole("alert")).toHaveCount(0);

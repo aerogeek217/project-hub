@@ -62,7 +62,7 @@ const taken: Partial<Record<Group, Taken[]>> = {
   ],
   stages: [
     { names: ["to do", "todo"], of: "To do", is: "issues nobody has started on" },
-    { names: ["doing"], of: "Doing", is: "issues somebody is working on" },
+    { names: ["in progress", "doing"], of: "Doing", is: "issues somebody is working on" },
     { names: ["review"], of: "Review", is: "finished work that has to be checked" },
     { names: ["done"], of: "Done", is: "issues that are closed" },
   ],

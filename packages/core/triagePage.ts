@@ -181,7 +181,7 @@ export function entriesWords(rows: readonly EntryRow[]) {
   return `${n} ${one ? "bug" : "bugs"}${ideas ? " and ideas" : ""}`;
 }
 /**
- * The one line for what nobody has put to the owner yet, such as "3 ideas aren't sorted yet" or
+ * The one line for what nobody has put to the owner yet, such as "3 ideas are new" or
  * "2 bugs are waiting for your coordinator, 1 of them for over a day" (B129). `late` is what
  * `waitedLong` gives of them. Undefined when there is none.
  */
@@ -197,7 +197,7 @@ export function unsortedWords(rows: readonly TriageRow[], late: readonly EntryRo
     const one = some.length === 1;
     const what = parts.join(" and ");
     if (!what) return [];
-    if (who === "nobody") return [`${what} ${one ? "isn't" : "aren't"} sorted yet`];
+    if (who === "nobody") return [`${what} ${one ? "is" : "are"} new`];
     if (long === some.length)
       return [`${what} ${one ? "has" : "have"} been waiting for your coordinator for over a day`];
     const which = long ? `, ${long} of them for over a day` : "";
@@ -278,7 +278,7 @@ export function waitsWords(
   if (waits === "coordinator")
     return { words: "This is waiting for your coordinator. You can also decide yourself." };
   if (waits === "nobody")
-    return { words: "Nobody has sorted this yet. You can also decide yourself." };
+    return { words: "Nobody has decided on this yet. You can do that yourself." };
   const kept = withOwner(p, item);
   if (!kept) return undefined;
   if (kept.why === "back") return { words: "You put this back, so agents leave it to you." };
@@ -563,7 +563,7 @@ export function linksStop(p: Project, item: Item): Stopped[] {
           : ["won't be done", `bring ${name} back or `];
     return {
       on: id,
-      why: `This waits for ${name}, which ${is}.`,
+      why: `This is blocked by ${name}, which ${is}.`,
       until: `Nobody can work on this until you ${way}take that link away.`,
     };
   });
@@ -619,7 +619,7 @@ export function stuckByMany(rows: readonly EntryRow[]): string[] {
       cant: string,
     ) =>
       some.size
-        ? `${several(p, [...some])} ${some.size === 1 ? one : more} something you ticked, so ${cant} ${some.size === 1 ? "it" : "them"} until you plan that.`
+        ? `${several(p, [...some])} ${some.size === 1 ? one : more} something you selected, so ${cant} ${some.size === 1 ? "it" : "them"} until you plan that.`
         : [];
     return [
       words(left, ["needs", "need"], "nobody can work on"),
@@ -657,7 +657,7 @@ export function ownWords(p: Project, item: Item) {
 /** The same for all the owner ticked, in one sentence for each project. */
 export function ownByMany(
   rows: readonly EntryRow[],
-  who = "What you ticked also covers",
+  who = "What you selected also covers",
 ): string[] {
   const projects = new Map(rows.map(({ project }) => [project.id, project]));
   return [...projects.values()].flatMap((p) => {
@@ -1032,12 +1032,12 @@ function stuckAfter(
     // An entry holds nothing up yet, so it isn't said as if it did.
     told.push(
       takenIn(first)
-        ? `${one} and ${other} now wait for each other.`
-        : `Once ${one} is planned, it and ${other} wait for each other.`,
+        ? `${one} and ${other} now block each other.`
+        : `Once ${one} is planned, it and ${other} block each other.`,
     );
   } else if (first)
     told.push(
-      `${several(p, waiting)} ${waiting.length === 1 ? "waits" : "wait"} for ${name}, and can't go on now.`,
+      `${several(p, waiting)} ${waiting.length === 1 ? "is" : "are"} blocked by ${name} and can't continue now.`,
     );
   const { planned } = under;
   if (planned.length) {

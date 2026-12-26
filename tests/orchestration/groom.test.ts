@@ -245,8 +245,8 @@ test("a groomed field changes that field only, and can be put back while it stan
   const at = Date.parse(b.get().history.at(-1)?.at ?? "");
   const rows = groomedRows(b.get(), at);
   expect(rows.map((r) => r.says)).toEqual([
-    "made it wait for PS-2",
-    "made it part of PS-1",
+    "marked it as blocked by PS-2",
+    "moved it to PS-1",
     expect.stringMatching(/^set the due date to January 31(, 2027)?$/),
     "changed the priority from Low to High",
   ]);

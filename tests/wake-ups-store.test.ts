@@ -143,7 +143,7 @@ for (const old of [40, 42])
       db.exec(`PRAGMA user_version=${old}`);
       db.close();
       const next = await catalog(path);
-      expect(version(path)).toBe(45);
+      expect(version(path)).toBe(46);
       // Nothing that was there changes, and what was let go of before waits for nobody.
       expect(next.get(p)).toEqual(before);
       expect(next.ask(p, "Nav/one", "inspect", { id })).not.toHaveProperty("wait");

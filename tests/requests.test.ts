@@ -1628,7 +1628,7 @@ test("a v22 catalog opens at the current schema with nothing converted (B60)", a
     // Only the version moved. The v22 catalog was saved first.
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(45);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(46);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -1652,7 +1652,7 @@ test("a backup with answered requests restores and inspects clean (B60)", async 
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 45 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 46 });
     // Restoring inspects the copy: its schema, integrity and every artifact it names.
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
@@ -3104,10 +3104,10 @@ test("a check says which concerns were reported, and by whom (B60)", () => {
   step("Migrate", ["skipped-tests"]);
   const review = (more: object = {}) =>
     act({ type: "review", id, note: "Ready", ...more }, asBuilder);
-  expect(said(review())).toBe("An agent's own issue under it reported skipped tests.");
+  expect(said(review())).toBe("An agent subtask under it reported skipped tests.");
   step("Measure", ["overrun"]);
   expect(said(review({ concerns: ["security"] }))).toBe(
-    "Builder reported a security-sensitive change, and agents' own issues under it reported skipped tests and a large overrun.",
+    "Builder reported a security-sensitive change, and agent subtasks under it reported skipped tests and a large overrun.",
   );
 });
 

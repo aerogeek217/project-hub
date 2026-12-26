@@ -173,7 +173,7 @@ export function barWords(
       case "sessionPaused":
         return { text: "The work session is paused" };
       case "blocked":
-        return { text: waitsForText(by) ?? "Waiting for something else" };
+        return { text: waitsForText(by) ?? "Blocked by something else" };
       case "reserved":
         return { text: `Changes the same files as ${names}` };
       default: {
@@ -260,7 +260,7 @@ export async function placeIssue(
 export const orderChanged = (n: number, { Later }: Names = hubNames) =>
   `The backlog goes by priority now, and ${
     n === 1 ? `the issue you had under ${Later} is` : `the ${n} issues you had under ${Later} are`
-  } in it too. To keep one for later, open it and make it an idea under Details.`;
+  } in it too. To keep one for later, open it and choose Convert to idea under Details.`;
 /** The line that folds away what waits, and the epic each of it waits for. */
 export const laterWords = (n: number, { Later }: Names = hubNames) =>
   n === 1 ? `1 waits for an epic under ${Later}` : `${n} wait for epics under ${Later}`;

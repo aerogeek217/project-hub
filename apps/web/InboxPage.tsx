@@ -865,7 +865,7 @@ export function InboxPage({
     return {
       owner: undefined,
       coordinator: "Waiting for your coordinator",
-      nobody: "Not sorted yet",
+      nobody: "Not decided yet",
     }[entry.waits];
   };
 
@@ -1024,7 +1024,7 @@ export function InboxPage({
         <label className="inbox-tick">
           <input
             type="checkbox"
-            aria-label={`Tick ${entry.title}`}
+            aria-label={`Select ${entry.title}`}
             checked={tickOf(ticks, entry) === "on"}
             disabled={!!running}
             onChange={(e) => desk.tick([entry], e.target.checked)}
@@ -1711,7 +1711,7 @@ function Head({
 
 const BackToList = ({ back }: { back: () => void }) => (
   <button type="button" className="soft ip-back" data-initial-focus onClick={back}>
-    <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+    <ArrowLeft size={16} aria-hidden="true" /> Back to list
   </button>
 );
 /** Since when it waits. */

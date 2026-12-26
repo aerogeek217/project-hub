@@ -337,7 +337,7 @@ test("running work fits at every width (B156, B121)", async ({ page }) => {
     await howAgentsWork(page, running);
     expect(await sideways(page)).toBe(0);
     await shot(page, `running-${width}`);
-    if (width < 900) await pane(page).getByRole("button", { name: "Back to the list" }).click();
+    if (width < 900) await pane(page).getByRole("button", { name: "Back to list" }).click();
     else continue;
     await shot(page, `list-${width}`);
     await row(page, /^Launch a boat/).click();

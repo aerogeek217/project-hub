@@ -802,8 +802,8 @@ function App() {
               },
             ]),
         {
-          label: agentWork ? "Hide agents' own issues" : "Show agents' own issues",
-          also: "agent work tasks steps",
+          label: agentWork ? "Hide agent subtasks" : "Show agent subtasks",
+          also: "agents' own issues agent work tasks steps",
           run: () => showAgentWork(!agentWork),
         },
         {
@@ -1252,7 +1252,7 @@ function App() {
       )}
       {epicDialog}
       {moves.asks && (
-        <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
+        <SureDialog {...moves.asks} yes="Reopen" no="Keep closed" key={moves.asks.text} />
       )}
       {projects && <AnswerBar projects={projects} />}
       {chatLink}

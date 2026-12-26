@@ -119,7 +119,7 @@ export function IdeaView(props: Props) {
     ...(row
       ? [
           {
-            label: "Open in the Inbox",
+            label: "Open in Inbox",
             run: () => answers.open(project.id, { entry: item.id, label: "Open" }),
           },
         ]

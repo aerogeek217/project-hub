@@ -233,7 +233,7 @@ export function startWords(
     return `${item.worker?.name ?? "Somebody"} is working on this`;
   if (item.hold) return `${holdWords}: ${item.hold}`;
   const unmet = blockedBy(item, items);
-  if (unmet.length) return `Waiting for ${names(unmet)}`;
+  if (unmet.length) return `Blocked by ${names(unmet)}`;
   const taken = reservedBy(item, items, sharing(p, now.getTime()));
   if (taken.length) {
     const others = [...new Set(taken.map((t) => t.id))];
@@ -269,7 +269,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
     const since = item.assignment ? ` ${on(item.assignment.assigned)}` : "";
     out.push({
       text: to
-        ? `Given to ${to}${since}${allowed && `, with ${allowed} to do it`}, but not started yet`
+        ? `Assigned to ${to}${since}${allowed && `, with ${allowed} to do it`}, but not started yet`
         : `Any agent can take this${allowed && `, with ${allowed} to do it`}`,
     });
   } else if (last && group === "free") {

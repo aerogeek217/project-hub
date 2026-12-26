@@ -112,7 +112,7 @@ export function Promotion({
         />
       </label>
       <small>
-        The first issue is the next step. Each of the others waits for the one above it.
+        The first issue is the next step. Each of the others is blocked by the one above it.
       </small>
       {draft.issues.map((issue, index) => (
         <div key={index} className="proposal-row">

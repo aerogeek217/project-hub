@@ -62,7 +62,7 @@ export function TopBar({
         onClick={search}
       >
         <Search size={15} aria-hidden="true" />
-        <span>Find an issue, such as PH-48</span>
+        <span>Search…</span>
         <kbd>{mac ? "⌘K" : "Ctrl K"}</kbd>
       </button>
       <NewIssue create={create} creates={creates} />

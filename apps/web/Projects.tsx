@@ -276,7 +276,7 @@ export function Projects(props: Props) {
               onChange={(e) => set({ status: e.target.value })}
             >
               <Options rows={statuses} />
-              <option value={everyStatus}>All of them</option>
+              <option value={everyStatus}>All</option>
             </select>
             <label className="search">
               <Search size={17} aria-hidden="true" />
@@ -385,17 +385,21 @@ export function Projects(props: Props) {
               className="text-link"
               onClick={() => set({ status: everyStatus })}
             >
-              Show all of them
+              Show all
             </button>
           </p>
         )}
         {lost.length > 0 && (
           <p className="projects-lost">
             {lostWords(lost.length)}{" "}
-            <button type="button" className="text-link" onClick={() => set({ lost: !lostOnly })}>
-              {lostOnly
-                ? "Show the others too"
-                : `Show only ${lost.length === 1 ? "that" : "those"}`}
+            <button
+              type="button"
+              className="text-link"
+              // The line above can have a Show all of its own.
+              aria-label={lostOnly ? "Show all, also those whose folder is there" : undefined}
+              onClick={() => set({ lost: !lostOnly })}
+            >
+              {lostOnly ? "Show all" : `Show only ${lost.length === 1 ? "that" : "those"}`}
             </button>
           </p>
         )}

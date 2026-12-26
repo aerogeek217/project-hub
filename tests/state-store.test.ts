@@ -75,7 +75,7 @@ for (const format of [40, 42, 43, 44])
     const read = store.get(String(project?.id)) as Project;
     expect(withNotes(read, store.notes).history).toEqual(entries);
     store.close();
-    expect(version(path)).toBe(45);
+    expect(version(path)).toBe(46);
     // What was there stays, letter for letter, but for the folders and launches, and the lines give it.
     expect(history(path)).toEqual(marked(before));
     expect(rows(path, "SELECT * FROM state")).toEqual([
@@ -106,7 +106,7 @@ for (const format of [40, 42, 43, 44])
  * and only then new digests here.
  */
 test("what an old entry becomes hasn't changed since the states were saved", async () => {
-  const saved = [40, 42, 43, 44].map(async (format) => {
+  const saved = [40, 42, 43, 44, 45].map(async (format) => {
     const path = join(dir, `${format}.sqlite`);
     copyFileSync(join(__dirname, `fixtures/format-${format}.sqlite`), path);
     (await openCatalog(path)).close();
@@ -117,6 +117,7 @@ test("what an old entry becomes hasn't changed since the states were saved", asy
     "2aed7031f4257a9ba639f00439b2e71727f7ad83951467be4e0c519745f3133c",
     "1f27005f33d19f718dba7bc213d77dde74175cfd0524388477c3fec6a02622a7",
     "9125ff82f26528f8cff58143bb906790bdbbba158b8606a16a41e5ea76c0699f",
+    "403c10c59809ca0b918fa8aaf306297c709df6d76e19e9798292e241d49cd41b",
   ]);
 });
 

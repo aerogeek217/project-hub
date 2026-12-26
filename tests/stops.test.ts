@@ -166,7 +166,7 @@ test("it says what each open issue waits for, in a few words, and the rest in a 
     { for: "somebody to take it", issues: ["DE-6"] },
     { for: "Fixer to start on it", issues: ["DE-7"] },
     { for: "DE-6", issues: ["DE-8"] },
-    { for: "a coordinator to sort it", issues: ["DE-9"] },
+    { for: "a coordinator to decide on it", issues: ["DE-9"] },
   ]);
   expect(stop?.open).toBe(8);
   expect(stop?.says).toMatch(/2 more are in `list`\.$/);
@@ -324,7 +324,7 @@ test("what waits in triage alone is open too, and what was parked isn't (B163)",
   d.edit(id, { stage: "Done" });
   at(30);
   expect(d.stops()).toMatchObject([
-    { id: epic, open: 1, waits: [{ for: "a coordinator to sort it", issues: ["DE-3"] }] },
+    { id: epic, open: 1, waits: [{ for: "a coordinator to decide on it", issues: ["DE-3"] }] },
   ]);
   d.own({ type: "triage", id: idea, outcome: "park" });
   expect(d.names()).toEqual([]);

@@ -32,7 +32,7 @@ test("each kind of issue says in color, by its status and in a sentence who has 
   const at = await open(page);
   const kinds = [
     ["todo", "To do", "Not started", "idle", `This starts when ${at.base.key} `],
-    ["work", "Doing", "With Builder", "agent", `Builder is working on this, ${nothing}`],
+    ["work", "In progress", "With Builder", "agent", `Builder is working on this, ${nothing}`],
     ["check", "Review", "Your turn", "you", "Builder finished this, and you have to check it."],
     [
       "other",
@@ -43,7 +43,7 @@ test("each kind of issue says in color, by its status and in a sentence who has 
     ],
     [
       "back",
-      "Doing",
+      "In progress",
       "With Builder",
       "agent",
       `You sent this back, Builder has to fix it, ${nothing}`,
@@ -90,7 +90,7 @@ test("what waits looks the same and is answered in both places (W22, W30)", asyn
   const work = issue(page).locator(".sheet-work");
   for (const one of ["What changed", "How to test"])
     await expect(work.getByRole("heading", { name: one })).toBeVisible();
-  await expect(work).toContainText("What you should see");
+  await expect(work).toContainText("Expected result");
   await expect(work).toContainText("Second try. You wrote");
   await expect(work).toContainText("Put it under the clock instead.");
   await button(strip(issue(page)), "Approve and close").click();
@@ -143,7 +143,7 @@ test("Details has what is rarely needed, and says when something in it is new (W
   await details(issue(page));
   const rest = issue(page).getByRole("region", { name: "Details" });
   await expect(rest.getByRole("heading", { name: rain.title })).toBeVisible();
-  for (const one of ["History", "Files it changes", "Who's working on this", "About this issue"])
+  for (const one of ["History", "Affected files", "Assignment", "About this issue"])
     await expect(rest.locator("details.fold[open] > summary", { hasText: one })).toHaveCount(1);
   // Where it stands and the box to write in stay.
   await inView(strip(issue(page)));
@@ -446,12 +446,12 @@ test("work handed to the owner in the Inbox says once that they go on with it (W
   await openRow(page, "Oil the hinges");
   const one = pane(page);
   await expect(one.getByText("Needs a can")).toHaveCount(1);
-  await button(strip(one), "Go on with it").click();
+  await button(strip(one), "Continue").click();
   await expect(says(one)).toContainText("You're working on this until", { timeout: 15_000 });
   await expect(one.getByText("Needs a can")).toHaveCount(1);
   await expect(one.getByText("leaves the Inbox once")).toHaveCount(0);
   await expect(one.getByText("isn't waiting for you any more")).toHaveCount(0);
-  await button(strip(one), "Stop working on this").click();
+  await button(strip(one), "Stop work").click();
   await expect(says(one)).toContainText("You stopped working on this", { timeout: 15_000 });
 });
 
@@ -676,7 +676,7 @@ test("the owner stops what they took for themselves at the top (W30)", async ({ 
   hub.changed();
   await find(page, base.key);
   await expect(says(issue(page))).toContainText("You're working on this until");
-  await button(strip(issue(page)), "Stop working on this").click();
+  await button(strip(issue(page)), "Stop work").click();
   await expect(says(issue(page))).toContainText("You stopped working on this");
   await expect(issue(page).getByText("Nobody has this yet.")).toBeVisible();
 });

@@ -561,7 +561,7 @@ export function WholeCheck({
                         fail
                           ? failWords(project, current, draft)
                           : unsaid(current, draft) === "box"
-                            ? "Tick what isn't met."
+                            ? "Select what isn't met."
                             : "Say what went wrong first."
                       }
                     />

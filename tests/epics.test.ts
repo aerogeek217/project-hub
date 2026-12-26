@@ -66,12 +66,12 @@ test("each change says of each issue why it doesn't fit it (B152)", () => {
     undefined,
     // It is so already, and there is nothing to save.
     undefined,
-    "isn't sorted yet",
+    "is new",
   ]);
   // What waits for the owner can matter more, and can go to another epic. That answers nothing.
   expect(why({ to: "priority", id: "High" }).slice(1)).toEqual([
     ...["is with Builder", undefined, undefined, undefined],
-    ...["is done", "isn't sorted yet"],
+    ...["is done", "is new"],
   ]);
   expect(why({ to: "epic", epic: box })).toEqual([
     ...[undefined, "is with Builder", undefined, undefined, undefined, "is done", undefined],
@@ -130,7 +130,7 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   expect(d.item(knob).priority).toBeUndefined();
 
   const given = await change([paint], { to: "who", who: builder });
-  expect(given.text).toBe("Gave SY-10 to Builder.");
+  expect(given.text).toBe("Assigned SY-10 to Builder.");
   expect(d.item(paint).assignee).toEqual(builder);
   await taken(given);
   expect(d.item(paint).assignee).toBeNull();
@@ -158,7 +158,7 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   expect(d.item(knob).hold).toBeUndefined();
 
   const doing = await change([knob, paint], { to: "status", id: "Doing" });
-  expect(doing.text).toBe("Moved 2 issues to Doing.");
+  expect(doing.text).toBe("Moved 2 issues to In progress.");
   await taken(doing);
   expect(d.item(knob).stage).toBe("To do");
 });
@@ -267,7 +267,7 @@ test("with everything done an epic closes at once, and it can be opened again (B
   expect(titles(d, tune)).toEqual(["Trim it", "Warm it up"]);
 
   const again = await reopenEpic(writes(d), d.p, tune, "Next", { prefs });
-  expect(again).toMatchObject({ ok: true, text: "You opened SY-1 again, under Next." });
+  expect(again).toMatchObject({ ok: true, text: "You reopened SY-1, under Next." });
   expect(d.item(tune)).toMatchObject({ stage: "To do", lane: "Next" });
   if (!again.was) throw Error("Nothing to take back");
   const shut = await undoReopen(writes(d), d.p, tune, "Next", again.was, { prefs });

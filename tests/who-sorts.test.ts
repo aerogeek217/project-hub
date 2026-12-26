@@ -467,7 +467,7 @@ test("the quiet line says how many have waited for more than a day", () => {
   expect(says(another, 2)).toBe("2 bugs have been waiting for your coordinator for over a day");
   h.file("Second voice", "idea", { client: "x/one", agent: "Another" });
   expect(says(another, 2, first)).toBe(
-    "2 bugs are waiting for your coordinator, 1 of them for over a day, and 1 idea isn't sorted yet",
+    "2 bugs are waiting for your coordinator, 1 of them for over a day, and 1 idea is new",
   );
   expect(unsortedWords([])).toBeUndefined();
 });

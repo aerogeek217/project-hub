@@ -19,6 +19,7 @@ import {
   spot,
   useSend,
 } from "./Requirements";
+import { useNames } from "./Settings";
 import type { Navigation, Page } from "./Shell";
 
 export type ProjectPageState = Extract<Page, { kind: "project" }>;
@@ -56,7 +57,11 @@ export function RequirementsPart({
 }) {
   const send = useSend(project, update);
   // What is said of its work here is what the other pages say of it.
-  const held = useMemo(() => inWork(project, now, data.sessions), [project, data, now]);
+  const names = useNames();
+  const held = useMemo(
+    () => inWork(project, now, data.sessions, names),
+    [project, data, now, names],
+  );
   const { project: had } = drawn;
   const rows = useMemo(
     () =>

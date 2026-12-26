@@ -94,7 +94,7 @@ function offersFor(p: Project, on: string | undefined, ended: Ended, { talk, now
   if (taken)
     out.push({
       ...{ does: "take", item: taken },
-      label: taken === on ? "Take the work back" : `Take ${nameOf(p, taken)} back`,
+      label: taken === on ? "Take over" : `Take over ${nameOf(p, taken)}`,
     });
   const item = on === undefined ? undefined : items.get(on);
   if (!item || !takenIn(item)) return out;
@@ -104,7 +104,7 @@ function offersFor(p: Project, on: string | undefined, ended: Ended, { talk, now
   if (item.stage === "Done")
     out.push({
       ...{ does: "open", item: item.id },
-      label: `Open the ${item.kind === "Epic" ? "epic" : "issue"} again`,
+      label: "Reopen",
     });
   return out;
 }
@@ -284,7 +284,7 @@ export async function takeWork(sends: Sends, project: Project, id: string, now =
     who === undefined
       ? `Nobody is working on ${name} any more.`
       : sent.ok
-        ? `You took ${name} back from ${agentName(who)}. Nobody is working on it now.`
+        ? `You took over ${name} from ${agentName(who)}. Nobody is working on it now.`
         : sent.text;
   return { ok: sent.ok, project: sent.project, text };
 }

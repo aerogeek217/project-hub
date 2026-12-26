@@ -77,7 +77,7 @@ test("it is still given to that agent, and says that nobody is working on it (B1
   d.letGo({});
   d.call("Nav/n", "endWait", { id: d.id, note: "Passed" });
   expect.soft(d.page().says.text).not.toContain("hasn't started on it yet");
-  expect.soft(d.note()).toBe("Ready to go on, nobody is working on it");
+  expect.soft(d.note()).toBe("Ready to continue, not being worked on");
   // It is that agent's to do, so the name stays beside it.
   expect.soft(d.who()).toBe("Builder");
 });
@@ -93,11 +93,11 @@ test("work that was given to an agent and put back without a wait says that nobo
   const d = await desk({ lead: false });
   d.edit({ assignee: { kind: "Agent", name: "Builder" } });
   d.letGo();
-  expect.soft(d.note()).toBe("Nobody is working on it");
+  expect.soft(d.note()).toBe("Not being worked on");
   expect
     .soft(d.page().says.text)
     .toBe(
-      "Builder stopped working on this. It's still given to Builder, and other agents leave it alone until you give it to one of them.",
+      "Builder stopped working on this. It's still assigned to Builder, and other agents leave it alone until you assign it to one of them.",
     );
   // Given to somebody else since, it is theirs and waits for nothing more of the owner.
   const other = await desk({ lead: false });
@@ -120,8 +120,8 @@ test("an agent that let go of work with a step of its own isn't shown as having 
       ...(wait ? { wait: { for: runs } } : {}),
     });
     at(300);
-    expect.soft(d.who(), wait ? "with a wait" : "without").toBe("Nobody");
-    if (!wait) expect.soft(d.note()).toBe("Nobody is working on it");
+    expect.soft(d.who(), wait ? "with a wait" : "without").toBe("Unassigned");
+    if (!wait) expect.soft(d.note()).toBe("Unassigned");
     at(0);
   }
 });
@@ -252,7 +252,7 @@ test("work that is taken from an agent and given to it again leaves the Inbox (B
     at(6);
     d.edit({ assignee: builder });
     expect.soft(d.inbox().map(({ word }) => word)).toEqual([]);
-    expect.soft(d.note()).toBe("Ready to go on");
+    expect.soft(d.note()).toBe("Ready to continue");
     expect.soft(d.page().says.text).not.toContain("you have to start an agent");
     at(0);
   }
@@ -316,8 +316,8 @@ test("work that a person put back says the same in the list and on its page (B18
   d.edit({ assignee: sam });
   d.write(d.p, { type: "claim", id: d.id, worker: sam });
   d.write(d.p, { type: "release", id: d.id });
-  expect(d.note()).toBe("Nobody is working on it");
+  expect(d.note()).toBe("Not being worked on");
   expect(d.page().says.text).toBe(
-    "Sam stopped working on this. It's still given to Sam, and other agents leave it alone until you give it to one of them.",
+    "Sam stopped working on this. It's still assigned to Sam, and other agents leave it alone until you assign it to one of them.",
   );
 });

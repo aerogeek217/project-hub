@@ -191,7 +191,7 @@ test("a plan says what else keeps the work from starting, and so does the line o
   b.move(id, { dependencies: [] });
   const four = ["One", "Two"].map((title) => b.act(issue(title)));
   b.move(id, { dependencies: [parts, case_, ...four] });
-  expect(said(request)).toBe("the 4 issues it waits for are done");
+  expect(said(request)).toBe("the 4 issues that block it are done");
   // Work they moved back while a question stops it waits for that answer first.
   const held = planning();
   held.b.move(held.id, { stage: "Doing" });
@@ -394,7 +394,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
     // What the work was waiting for is part of what they read, if an agent takes that away.
     [
       ({ b, id }) => b.move(id, { dependencies: [] }, asCoordinator),
-      "Coordinator changed what PS-1 waits for after this plan was sent, so it no longer counts.",
+      "Coordinator changed what blocks PS-1 after this plan was sent, so it no longer counts.",
       undefined,
       true,
     ],
@@ -403,7 +403,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
         go(x, request);
         x.b.move(x.id, { dependencies: [] }, asCoordinator);
       },
-      "You approved this plan, but Coordinator has changed what PS-1 waits for since.",
+      "You approved this plan, but Coordinator has changed what blocks PS-1 since.",
       undefined,
       true,
     ],
@@ -560,7 +560,7 @@ test("the work says where its plan stands, as a claim would find it (B63)", () =
     // It says that they may start where a claim goes through, and nowhere else.
     expect(starts(on)).toBe(text.startsWith("You approved the plan"));
   };
-  const unless = "before it starts on this, unless you move it to Doing yourself.";
+  const unless = "before it starts on this, unless you move it to In progress yourself.";
   says(id, `An agent has to send you a plan ${unless}`);
   says(sub, `An agent has to send you a plan ${unless}`);
   const first = send();

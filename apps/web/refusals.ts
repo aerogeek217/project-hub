@@ -6,14 +6,14 @@ import type { WorkInput } from "../../packages/contracts/work";
  */
 export const messages = {
   claimed:
-    "Nothing was saved, because somebody is working on this issue right now. Wait until they're done, or take it from them first.",
+    "Nothing was saved, because somebody is working on this issue right now. Wait until they're done, or take over first.",
   cycle:
-    "Nothing was saved, because these issues would end up waiting for each other. Pick another parent, or another issue to wait for.",
+    "Nothing was saved, because these issues would block each other. Pick another parent, or another issue under Blocked by.",
   blocked:
-    "Nothing was saved, because this issue waits for others that aren't done yet. Finish those first.",
+    "Nothing was saved, because this issue is blocked by others that aren't done yet. Finish those first.",
   held: "Nothing was saved, because this issue is on hold. Take it off hold first.",
   reserved:
-    "Nothing was saved, because another issue that's being worked on changes the same files. Finish that one first.",
+    "Nothing was saved, because another issue in progress changes the same files. Finish that one first.",
   unscoped:
     "Nothing was saved. This project wants to know first which files the issue changes. Edit the issue and fill them in under More.",
   mismatch: "Nothing was saved, because there's a newer version to check.",

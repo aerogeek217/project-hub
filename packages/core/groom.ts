@@ -186,11 +186,11 @@ function changeWords(field: GroomField, from: string, to: string) {
     case "lane":
       return `moved it from ${from} to ${to}`;
     case "parent":
-      if (!to) return `took it out of ${from}`;
-      return from ? `moved it from ${from} to ${to}` : `made it part of ${to}`;
+      if (!to) return `removed it from ${from}`;
+      return from ? `moved it from ${from} to ${to}` : `moved it to ${to}`;
     case "dependencies":
-      if (!to) return `let it start without waiting for ${from}`;
-      return `made it wait for ${to}${from ? ` instead of ${from}` : ""}`;
+      if (!to) return `marked it as not blocked by ${from} any more`;
+      return `marked it as blocked by ${to}${from ? ` instead of ${from}` : ""}`;
     case "reviewer":
       if (!to) return `took ${from} off as the agent that checks it`;
       return `asked ${to} to check it${from ? ` instead of ${from}` : ""}`;

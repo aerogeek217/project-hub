@@ -134,7 +134,7 @@ export function CheckShown({
     [
       ["Evidence", text.evidence],
       ["What was tested", text.checks],
-      ["What's left", text.remaining],
+      ["Remaining work", text.remaining],
       ["Version", text.candidate],
     ] as const
   ).filter(([, words]) => words);
@@ -179,7 +179,7 @@ export function CheckShown({
           {text.test && <ToTry id={r.id} text={text.test} />}
           {text.expected && (
             <div className="ip-see">
-              <b>What you should see</b>
+              <b>Expected result</b>
               <PlainText text={text.expected} />
             </div>
           )}

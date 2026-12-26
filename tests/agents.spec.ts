@@ -130,7 +130,7 @@ for (const size of sizes)
       if (!narrow) await expect(agents(page)).toHaveCount(7);
       else {
         await expect(agents(page)).toHaveCount(0);
-        await press(page, "Back to the list");
+        await press(page, "Back to list");
         await expect(agent(page, new RegExp(`^${name}`))).toBeFocused();
       }
     }
@@ -425,7 +425,7 @@ test("one agent's page says what it is, what it works on with its reports, and w
   await expect(part(page, "Coordinates").getByRole("listitem")).toHaveText([
     "Builder PS-1 Add the first filterWaiting for you",
   ]);
-  await expect(part(page, "Sorted today").getByRole("listitem")).toHaveText([
+  await expect(part(page, "Decided today").getByRole("listitem")).toHaveText([
     /Play it from a phone\s*Won't do: “Nobody asked for it\.”/,
     /A second filter for thin, high sounds.*: “Worth keeping, but not needed yet\.”/,
     /The first note clicks\s*Merged into PS-3: “The same click\.”/,
@@ -1074,7 +1074,7 @@ test("what a silent agent left is the owner's once they take it over (B35, H27)"
     .getByRole("button", { name: "FN-2 Show the inbox first" })
     .click();
   await expect(says(issue(page))).toHaveText(
-    "Scout went quiet an hour ago, and you can give this to somebody else.",
+    "Scout went quiet an hour ago, and you can reassign this.",
   );
   await expect(issue(page).getByRole("button", { name: "Take over" })).toBeVisible();
   await page.keyboard.press("Escape");

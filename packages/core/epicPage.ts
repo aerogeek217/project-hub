@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Definition } from "../contracts/preferences";
 import type { Item, ReviewSetting } from "../contracts/work";
-import { letGo, putBack } from "./assignments";
+import { idleWords, letGo, putBack } from "./assignments";
 import { backlogIds, barWords } from "./backlog";
 import type { Made } from "./becomes";
 import { counted, returnedWords } from "./focus";
@@ -145,7 +145,7 @@ function stuckWords(
   const blocked = waitsForText(blockersOf(row).map((id) => keys.get(id) ?? id));
   if (blocked) return blocked;
   if (returned.has(item.id)) return returnedWords;
-  return letGo(p, item, now) || putBack(p, item) ? "Nobody is working on it now" : undefined;
+  return letGo(p, item, now) || putBack(p, item) ? idleWords(item) : undefined;
 }
 
 export function epicView(input: EpicInput): EpicView {

@@ -13,11 +13,14 @@ export type MenuChoice = {
 export function MoreMenu({
   label,
   title = "More",
+  heading,
   choices,
 }: {
   /** What it is for, for who can't see where it stands. */
   label: string;
   title?: string;
+  /** What all of the choices do, where their names alone don't say it. */
+  heading?: string | undefined;
   choices: MenuChoice[];
 }) {
   const { open, setOpen, box, toggle, pick } = usePopup();
@@ -52,7 +55,19 @@ export function MoreMenu({
       >
         <Ellipsis size={17} aria-hidden="true" />
       </button>
-      <ul id={id} ref={list} className="popup" data-up={up || undefined} hidden={!open}>
+      <ul
+        id={id}
+        ref={list}
+        className="popup"
+        data-up={up || undefined}
+        aria-labelledby={heading ? `${id}-heading` : undefined}
+        hidden={!open}
+      >
+        {heading && (
+          <li id={`${id}-heading`} className="menu-heading">
+            {heading}
+          </li>
+        )}
         {choices.map(({ id: one, name, run, not }) => {
           // One reason for several is said once, below the last of them.
           const last = choices.filter((other) => other.not === not).at(-1)?.id;

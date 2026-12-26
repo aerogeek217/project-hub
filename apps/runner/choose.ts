@@ -69,16 +69,16 @@ function barred({ bars = [] }: NextRow) {
   const [first] = bars;
   if (!first) return "it isn't ready";
   const keys = (first.by ?? []).filter((key) => keyPattern.test(key)).join(", ");
-  if (first.reason === "blocked") return `it waits for ${keys || "other work"}`;
+  if (first.reason === "blocked") return `it is blocked by ${keys || "other work"}`;
   if (first.reason === "reserved") return `${keys || "other work"} writes the same files`;
   return Object.hasOwn(barWords, first.reason) ? (barWords[first.reason] ?? "") : "it isn't ready";
 }
 /** What keeps a row of the worker's `queue` from starting. */
 function rowBarred(row: QueueRow, now: number) {
-  if (row.triage) return "it waits in triage";
+  if (row.triage) return "it is new, and nobody has decided on it yet";
   if (row.stage !== "To do" && row.stage !== "Doing") return "it is finished and waits for a check";
   if (row.hold) return "it is on hold";
-  if (row.blocked) return "it waits for other work";
+  if (row.blocked) return "it is blocked by other work";
   if (row.timeGate) return "its time is over or paused";
   if (row.later) return "it belongs to an epic whose turn hasn't come";
   if (row.plan && row.plan !== "approved") return barWords.plan;

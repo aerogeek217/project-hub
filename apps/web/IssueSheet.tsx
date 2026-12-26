@@ -412,10 +412,11 @@ function Sheet({
           ref={toggle}
           aria-expanded={details}
           aria-controls={`${whatId}-details`}
+          // The head of the page has a Back of its own.
+          aria-label={details ? "Back to the issue" : undefined}
           onClick={() => setDetails(!details)}
         >
-          <Info size={15} aria-hidden="true" />{" "}
-          {details ? (children && reads ? "Back to the check" : "Back to the issue") : "Details"}
+          <Info size={15} aria-hidden="true" /> {details ? "Back" : "Details"}
           {!details && steps > 0 && <span className="sheet-new">{steps} new</span>}
         </button>
         <button
@@ -444,7 +445,7 @@ function Sheet({
       )}
       <fieldset className="sheet-all" disabled={busy} ref={within} onInput={onInput}>
         <div className="sheet-main" data-stops>
-          <section className="sheet-strip" aria-label="Where it stands" ref={strip}>
+          <section className="sheet-strip" aria-label="Status" ref={strip}>
             <div className="sheet-state">
               {takenIn(item) ? (
                 <Status
@@ -496,7 +497,7 @@ function Sheet({
                     data-answer
                     onClick={give}
                   >
-                    Give to somebody else…
+                    Reassign…
                   </button>
                   <button type="button" className="soft" onClick={claims}>
                     Take over
@@ -513,12 +514,12 @@ function Sheet({
                   data-answer
                   onClick={() => void send({ type: "release", id })}
                 >
-                  Stop working on this
+                  Stop work
                 </button>
               )}
               {stands.act === "goOn" && (
                 <button type="button" className="primary" data-answer onClick={claims}>
-                  Go on with it
+                  Continue
                 </button>
               )}
               {offers && (
@@ -581,7 +582,7 @@ function Sheet({
               )}
               {!own && item.description && (
                 <section className="sheet-text">
-                  <h3>{waits ? "What it says" : "What was asked for"}</h3>
+                  <h3>Description</h3>
                   <Markdown className="panel-text" text={item.description} />
                 </section>
               )}
@@ -594,7 +595,7 @@ function Sheet({
                 </Part>
               )}
               {issues.length > 0 && (
-                <Part title={`Issues under this (${issues.length})`}>
+                <Part title={`Child issues (${issues.length})`}>
                   <Rows project={project} rows={issues} select={select} />
                 </Part>
               )}
@@ -677,8 +678,8 @@ function WakeOver({ item, at, send }: { item: string; at: string } & Pick<IssueP
       }}
     >
       <input
-        aria-label="How it came out"
-        placeholder="How it came out (optional)"
+        aria-label="Result"
+        placeholder="Result (optional)"
         maxLength={waitLimits.note}
         value={note}
         onChange={(e) => setNote(e.target.value)}
@@ -790,7 +791,7 @@ function HowFar({ project, item }: Pick<IssueProps, "project" | "item">) {
   if (!last) return null;
   return (
     <section className="sheet-text" aria-labelledby={id}>
-      <h3 id={id}>How far it is</h3>
+      <h3 id={id}>Progress</h3>
       <PlainText text={noteOf(last) ?? ""} />
       <p className="ip-dim">
         <Named text={`${last.by ?? "You"}, ${atTime(last.at)}`} name={last.by} />

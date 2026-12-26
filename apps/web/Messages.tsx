@@ -586,7 +586,7 @@ export function Messages(props: MessagesProps) {
             <div className="ip-body talk-new">
               {goBack && (
                 <button type="button" className="soft ip-back" onClick={goBack}>
-                  <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+                  <ArrowLeft size={16} aria-hidden="true" /> Back to list
                 </button>
               )}
               <NewTopic
@@ -706,7 +706,7 @@ export function Messages(props: MessagesProps) {
             <div className="actions">
               {goBack && (
                 <button type="button" className="soft" onClick={goBack}>
-                  Back to the list
+                  Back to list
                 </button>
               )}
               <button type="button" className="soft" onClick={() => void topics.refresh()}>

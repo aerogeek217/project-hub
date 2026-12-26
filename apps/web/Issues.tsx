@@ -311,8 +311,7 @@ function Views({
           )}{" "}
           {(changed || from) && (
             <button type="button" className="text-link" onClick={() => focusRow(box, state.back)}>
-              Go back to{" "}
-              {changed || !from ? "your filters" : `the ${issueViews[from].toLowerCase()}`}
+              Back to {changed || !from ? "filters" : issueViews[from].toLowerCase()}
             </button>
           )}
         </p>
@@ -383,7 +382,7 @@ function Views({
         <p className="issue-loose dim">
           {looseWords(loose)}{" "}
           <button type="button" className="text-link" onClick={() => state.show("board")}>
-            Show on the board
+            Show on board
           </button>
         </p>
       )}

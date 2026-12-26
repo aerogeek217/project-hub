@@ -960,7 +960,7 @@ app
               ? [
                   action.write
                     ? `${action.name} can read what the issues say, recent activity, requirements, the work session with its goals, where Hub's folder for pictures is, and discussions, including those another project shares with this one. It can add issues, take one to work on, report progress, send work to be checked, ask you questions, hand an issue over or give it back, suggest requirements and write in discussions.`
-                    : `${action.name} can read the project's title, its list of issues with what each one waits for, the titles of requirements, the work session with its times, goals and coordinator, and discussions, including those another project shares with this one. It can't write in them.`,
+                    : `${action.name} can read the project's title, its list of issues with what blocks each one, the titles of requirements, the work session with its times, goals and coordinator, and discussions, including those another project shares with this one. It can't write in them.`,
                 ]
               : [
                   `${action.name} can read everything in Hub, in the projects you add later too: private notes, plans, where your folders are, history, discussions and settings. It can change nearly all of that, create projects, close issues and share a discussion with another project.`,

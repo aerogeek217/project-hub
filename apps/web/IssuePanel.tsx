@@ -226,7 +226,7 @@ export function IssuePanel({
   // On this page an issue takes the place of the list where there is no room for both (W21).
   const back = hasRoom(nav.page) && (
     <button type="button" className="soft panel-list" onClick={close}>
-      <ArrowLeft size={16} aria-hidden="true" /> Back to the {covers}
+      <ArrowLeft size={16} aria-hidden="true" /> Back to {covers}
     </button>
   );
   return (

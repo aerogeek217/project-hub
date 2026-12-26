@@ -9,7 +9,7 @@ import { shellWord } from "./approvals";
 const kindSays: Record<(typeof newsKinds)[number], string> = {
   checks: "finished work for you to check",
   returned: "work sent back or given to you",
-  reports: "reports and ideas for you to sort",
+  reports: "reports and ideas for you to decide on",
   answers: "the owner's answers to what you asked",
   messages: "messages for you, and all of a discussion you follow",
   work: "what is handed in, finished, released or put on hold in the work you coordinate, what can start, runs late or out of time, and that it stopped, if the owner named you its coordinator",

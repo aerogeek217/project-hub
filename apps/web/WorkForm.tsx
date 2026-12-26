@@ -96,7 +96,7 @@ function Needs({
   });
   return (
     <fieldset className="checks">
-      <legend>Requirements this is for</legend>
+      <legend>Requirements</legend>
       {needs.length > needsListed && (
         <input
           type="search"
@@ -150,7 +150,7 @@ type Draft = {
 /** What the owner has to choose between: these fields say something else by now. */
 export type Clash = { names: IssueField[]; now: IssueFields };
 /**
- * The question in the form. `list` is there when it is about "Waits for": what the owner's list
+ * The question in the form. `list` is there when it is about "Blocked by": what the owner's list
  * says otherwise than the one there now. They pressed none of it, so it goes with the question.
  */
 type Asked = Clash & { list?: Draft["fields"] };
@@ -284,7 +284,7 @@ export function WorkForm({
   const [resumed] = useState(!!draft && !!item && item.revision > draft.from);
   const [clash, setClash] = useState<Asked>();
   const waits = item && partOfIssue(fieldsOf(item), "dependencies");
-  /** The draft, and while Hub asks about "Waits for" all that the form says of it. */
+  /** The draft, and while Hub asks about "Blocked by" all that the form says of it. */
   const shown =
     draft && waits && clash?.list
       ? {
@@ -459,17 +459,17 @@ export function WorkForm({
     setSet(
       [
         stage !== prefs.defaultStage && `status ${display(prefs.stages, stage)}`,
-        whole && !partFirst && `part of ${nameOf(project, whole)}`,
+        whole && !partFirst && `parent ${nameOf(project, whole)}`,
         has("milestone") && "milestone",
-        lane && lane !== prefs.lanes[0]?.id && `comes ${display(prefs.lanes, String(lane))}`,
+        lane && lane !== prefs.lanes[0]?.id && `roadmap ${display(prefs.lanes, String(lane))}`,
         has("start") && "start date",
         has("due") && "due date",
         cited > 0 && `for ${cited} ${cited === 1 ? "requirement" : "requirements"}`,
-        needed > 0 && `waits for ${needed} ${needed === 1 ? "issue" : "issues"}`,
+        needed > 0 && `blocked by ${needed} ${needed === 1 ? "issue" : "issues"}`,
         data.get("readOnly")
           ? "changes no files"
-          : writes > 0 && `changes ${writes} ${writes === 1 ? "file" : "files"}`,
-        has("Assignee") && "given to somebody",
+          : writes > 0 && `${writes} affected ${writes === 1 ? "file" : "files"}`,
+        has("Assignee") && "assigned",
         has("Worker") && "somebody works on it",
         has("Reviewer") && "somebody checks it",
       ]
@@ -495,14 +495,14 @@ export function WorkForm({
   const called = !type ? "issue" : ownName(type) ? type.name : type.name.toLowerCase();
   const partOf = (
     <label>
-      Part of
+      Parent
       <select
         name="parent"
         required={isPart}
         value={whole}
         onChange={(e) => setParent(e.target.value)}
       >
-        <option value="">{isPart ? "Choose an issue" : "Nothing else"}</option>
+        <option value="">{isPart ? "Choose an issue" : "None"}</option>
         {wholes.map((one) => (
           <option key={one.id} value={one.id}>
             {one.title}
@@ -562,7 +562,7 @@ export function WorkForm({
           const first = wrong.includes("resources") ? "resources" : (wrong[0] ?? "title");
           setError(
             first === "resources"
-              ? "Something in “Files it changes” isn't right. Write one path on each line, each only once, without *, ? or .. in it."
+              ? "Something in “Affected files” isn't right. Write one path on each line, each only once, without *, ? or .. in it."
               : "Something isn't filled in right. Check the title, the dates and the names.",
           );
           return goTo(
@@ -696,7 +696,7 @@ export function WorkForm({
             )}
             {semantic === "Epic" && (
               <label>
-                When
+                Roadmap
                 <select name="lane" defaultValue={item?.lane}>
                   <Options rows={prefs.lanes} />
                 </select>
@@ -722,7 +722,7 @@ export function WorkForm({
           )}
           {!!others.length && (
             <fieldset className="checks">
-              <legend>Waits for</legend>
+              <legend>Blocked by</legend>
               {others.map((i) => (
                 <label key={i.id}>
                   <input
@@ -747,7 +747,7 @@ export function WorkForm({
             </label>
           ))}
           <label>
-            Files it changes
+            Affected files
             <textarea
               name="resources"
               rows={3}
@@ -765,8 +765,8 @@ export function WorkForm({
               Changes no files
             </label>
           </fieldset>
-          <Role name="Assignee" says="Given to" value={item?.assignee} />
-          <Role name="Worker" says="Worked on by" value={item?.worker} />
+          <Role name="Assignee" says="Assignee" value={item?.assignee} />
+          <Role name="Worker" says="Working on it" value={item?.worker} />
           <Role name="Reviewer" says="Checked by" value={item?.reviewer} />
         </div>
       </details>

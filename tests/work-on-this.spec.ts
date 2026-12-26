@@ -53,7 +53,7 @@ test("a plan for work under Later is approved, and nothing says that it starts (
   await goTo(page, "Inbox");
   await openRow(page, "Shape the lid");
   const once =
-    "Builder can start on SY-2 once the epic “Print the case” is under Now or Soon, or you give SY-2 to Builder by name.";
+    "Builder can start on SY-2 once the epic “Print the case” is under Now or Soon, or you assign SY-2 to Builder.";
   const yes = button(pane(page), "Approve the plan");
   await expect(yes).toHaveAccessibleDescription(
     `If you approve, ${once} You check the result before it's done.`,
@@ -104,12 +104,12 @@ for (const width of [1280, 390])
     await shot(page, `inbox-${width}`);
     // The menu stays in the window, over whatever is around it.
     await button(pane(page), "More to do with this").click();
-    for (const name of ["Make it an epic…", "Make it a requirement…"])
+    for (const name of ["Convert to epic…", "Convert to requirement…"])
       await expect(button(pane(page), name)).toBeInViewport({ ratio: 1 });
     await shot(page, `inbox-menu-${width}`);
     await page.keyboard.press("Escape");
 
-    if (width < 900) await button(pane(page), "Back to the list").click();
+    if (width < 900) await button(pane(page), "Back to list").click();
     await openPicture(page);
     // On a phone the ideas are one line above the epics.
     if (width < 900) await button(view(page), /^Show the ideas/).click();
@@ -169,18 +169,18 @@ test("an epic needs a lane and says that it's empty, and a question comes with i
   await button(view(page), "A second voice").click();
   const idea = ideaIn(page);
   const top = (await standing(idea).boundingBox())?.y;
-  await chooseMore(idea, "Make it an epic…");
-  await expect(button(idea, "Make it an epic under Now")).toBeFocused();
+  await chooseMore(idea, "Convert to epic…");
+  await expect(button(idea, "Convert to epic under Now")).toBeFocused();
   await expect(idea).toContainText("Nobody works on it until it has issues.");
   // The menu that was pressed is gone, and nothing above it has moved.
   await expect(issue(page).locator("h2").first()).toBeInViewport({ ratio: 1 });
   expect((await standing(idea).boundingBox())?.y).toBe(top);
   await shot(page, "epic");
   await page.keyboard.press("Escape");
-  await expect(button(idea, "Make it an epic under Now")).toHaveCount(0);
+  await expect(button(idea, "Convert to epic under Now")).toHaveCount(0);
   await expect(button(idea, "More to do with this")).toBeFocused();
-  await chooseMore(idea, "Make it an epic…");
-  await button(idea, "Make it an epic under Next").click();
+  await chooseMore(idea, "Convert to epic…");
+  await button(idea, "Convert to epic under Next").click();
   await expect(bar(page)).toContainText("You made SY-5 an epic.");
   await button(bar(page), "Undo").last().click();
   await expect(idea).toBeVisible();

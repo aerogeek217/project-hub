@@ -6,12 +6,13 @@ import { launches } from "./taken-out.json";
 
 /*
  * Made `format-40.sqlite` with the build of 5d39281a, `format-42.sqlite` with that of cf80382c,
- * `format-43.sqlite` with that of 1afb3f66 and `format-44.sqlite` with that of 7d80e941, the last
- * ones that wrote those formats, for the tests of an upgrade. This file was put there in the same
- * place, bundled with esbuild and run with Node and the name of the file to write, and from 43 on
- * with the word `waits`, which older builds don't know. For 44 `resaved` of that build came after
- * it, since the launches at the end are written past the saved state. A later format can be kept in
- * the same way before it is left behind. Everything in it is made up.
+ * `format-43.sqlite` with that of 1afb3f66, `format-44.sqlite` with that of 7d80e941 and
+ * `format-45.sqlite` with that of 020b52b6, the last ones that wrote those formats, for the tests of
+ * an upgrade. This file was put there in the same place, bundled with esbuild and run with Node and
+ * the name of the file to write, and from 43 on with the word `waits`, which older builds don't
+ * know. From 44 on `resaved` of that build came after it, since the launches at the end are written
+ * past the saved state. A later format can be kept in the same way before it is left behind.
+ * Everything in it is made up.
  */
 const [, , file = "", waits] = process.argv;
 const uuid = () => crypto.randomUUID();

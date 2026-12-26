@@ -276,7 +276,7 @@ test("the owner fails a Verify: the work goes back and a bug is filed (B60)", as
   await openRow(page, /Check/);
   await expect(title(page)).toHaveText("Label the function row");
   await expect(details(page).locator(".sheet-head .key")).toHaveText("MP-2");
-  for (const part of ["How to test", "What you should see", "Where to get it"])
+  for (const part of ["How to test", "Expected result", "Where to get it"])
     await expect(details(page).getByText(part, { exact: true })).toBeVisible();
   // The rest is there, folded.
   await expect(details(page).getByText("Cut the final sheet in matt vinyl.")).toBeHidden();
@@ -721,7 +721,7 @@ test("a request can be answered by keyboard at 360 pixels, with no sideways scro
   await expect(title(page)).toBeFocused();
   await fits(page, 360);
   // Past the top, where Answer waits for a choice, its priority and whoever has it, to the choices.
-  for (const _ of ["Status", "Dismiss", "Priority", "Who", "Your choice"])
+  for (const _ of ["Status", "Dismiss", "Priority", "Assignee", "Your choice"])
     await page.keyboard.press("Tab");
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowDown");
@@ -889,7 +889,7 @@ test("an agent's own task has no mark, and a branch name copies without the clip
   await allWork(page);
   const mark = issue(page).getByRole("checkbox", { name: "I check this myself" });
   await issueRow(page, "Filter sweep").click();
-  await fold(page, "Who's working on this");
+  await fold(page, "Assignment");
   await expect(mark).toBeVisible();
   await fold(page, "About this issue");
   await press(page, "Copy branch name");
@@ -900,9 +900,9 @@ test("an agent's own task has no mark, and a branch name copies without the clip
   await expect(
     issue(page).getByRole("button", { name: "Copy branch name", exact: true }),
   ).toBeFocused();
-  await view(page).getByRole("checkbox", { name: "Show agents' own issues" }).check();
+  await view(page).getByRole("checkbox", { name: "Show agent subtasks" }).check();
   await issueRow(page, "Measure").click();
-  await expect(issue(page)).toContainText("Builder's own issue");
+  await expect(issue(page)).toContainText("Subtask by Builder");
   await expect(mark).toHaveCount(0);
 });
 

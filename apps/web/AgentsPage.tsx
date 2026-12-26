@@ -352,7 +352,7 @@ function Pane({
           {back && (
             <div className="ip-head">
               <button type="button" className="soft ip-back" onClick={back}>
-                <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+                <ArrowLeft size={16} aria-hidden="true" /> Back to list
               </button>
               {beside}
             </div>

@@ -152,10 +152,10 @@ export function splitWords(p: Project, { ticks, words }: Went): string {
       }),
     );
   if (ticks?.all && words && ticks.to.join() === words)
-    return `What you ticked and wrote is with ${name([words])} now.`;
+    return `What you selected and wrote is with ${name([words])} now.`;
   return [
     ...(ticks
-      ? [`${ticks.all ? "What" : "Some of what"} you ticked is with ${name(ticks.to)} now.`]
+      ? [`${ticks.all ? "What" : "Some of what"} you selected is with ${name(ticks.to)} now.`]
       : []),
     ...(words ? [`What you wrote is with ${name([words])} now.`] : []),
   ].join(" ");
@@ -177,7 +177,7 @@ export function goneWords(
   if (!cleared) return went ? [splitWords(p, went)] : [];
   if (!ticks)
     return [
-      `${cleared === "all" ? "What" : "Some of what"} you ticked is cleared, ${why}${kept}`,
+      `${cleared === "all" ? "What" : "Some of what"} you selected is cleared, ${why}${kept}`,
       ...(words ? [splitWords(p, { words })] : []),
     ];
   const some = splitWords(p, { ticks: { ...ticks, all: false } }).replace(/\.$/, "");

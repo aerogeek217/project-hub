@@ -544,7 +544,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
   const { work, at } = entry;
   if (!work || !("item" in work)) return undefined;
   const { item, note, raise, resolve } = work;
-  const it = step ? "one of its own issues" : "it";
+  const it = step ? "one of its subtasks" : "it";
   switch (work.type) {
     case "claim": {
       // Claiming again while it still holds the work only gives it more time.
@@ -553,7 +553,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       return again || step ? undefined : said("Started on it");
     }
     case "endWait":
-      return said("Said that it can go on", note);
+      return said("Said that it can continue", note);
     case "progress":
     case "comment": {
       const wrote = quoteOf(note);

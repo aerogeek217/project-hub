@@ -126,7 +126,7 @@ export function useAgentWork(
         else
           say(
             tasks
-              ? `${name} is yours now. ${who} can still finish the issues of its own that it has started under it, but can't add any more.`
+              ? `${name} is yours now. ${who} can still finish the subtasks that it has started under it, but can't add any more.`
               : `${name} is yours now, and ${who} can't change it any more.`,
           );
       }),

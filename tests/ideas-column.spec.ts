@@ -68,7 +68,7 @@ test("ideas are the first column of the board, those that wait first, and agents
   await expect(view(page).locator(".issues-size")).toHaveText("3 issues, 4 ideas");
   await shot(page, "1280");
   // What agents had and nobody has put to the owner is one line that unfolds.
-  const line = button(ideas(page), "2 more from agents aren't sorted yet");
+  const line = button(ideas(page), "2 more from agents are new");
   await expect(button(ideas(page), "Print the score")).toHaveCount(0);
   await line.click();
   await expect(line).toHaveAttribute("aria-expanded", "true");
@@ -96,7 +96,7 @@ test("a drop on To do asks and saves nothing, the menu does the same, and no oth
   const { d, glow } = await start();
   await open(page, d);
   await openBoard(page);
-  await card(page, "Keys that glow").dragTo(column(page, "Doing"));
+  await card(page, "Keys that glow").dragTo(column(page, "In progress"));
   await expect(page.locator(".issue-panel")).toHaveCount(0);
   await card(page, "Keys that glow").dragTo(column(page, "To do"));
   const step = ideaIn(page).getByRole("region", { name: "Work on this?" });
@@ -137,10 +137,10 @@ test("an issue nobody has started goes back to the ideas, by a drag or its menu,
   await open(page, d);
   await openBoard(page);
   // What somebody has begun stays: nothing is left half done.
-  await column(page, "Doing").getByRole("listitem").first().dragTo(ideas(page));
+  await column(page, "In progress").getByRole("listitem").first().dragTo(ideas(page));
   expect(d.sent).toEqual([]);
   await expect(
-    button(column(page, "Doing").getByRole("listitem").first(), "Move to Ideas"),
+    button(column(page, "In progress").getByRole("listitem").first(), "Move to Ideas"),
   ).toHaveCount(0);
   await column(page, "To do")
     .getByRole("listitem")
@@ -187,7 +187,7 @@ test("an idea is written down in the column, which folds to a strip and stays th
   await expect(plus).toBeFocused();
   await expect(field).toHaveCount(0);
 
-  await button(ideas(page), "Fold the ideas to the side").click();
+  await button(ideas(page), "Collapse ideas").click();
   const strip = button(ideas(page), "Show the ideas, 4, 1 waiting for you");
   await expect(strip).toBeFocused();
   await expect(card(page, "A second voice")).toBeHidden();
@@ -203,7 +203,7 @@ test("an idea is written down in the column, which folds to a strip and stays th
   await expect(button(ideas(page), "Show the ideas, 5, 1 waiting for you")).toBeVisible();
   await button(ideas(page), "Show the ideas, 5, 1 waiting for you").click();
   await expect(card(page, "Play two notes at once")).toBeVisible();
-  await expect(button(ideas(page), "Fold the ideas to the side")).toBeFocused();
+  await expect(button(ideas(page), "Collapse ideas")).toBeFocused();
 });
 
 test("the column stands still while an agent writes and the owner reads (B153, W21)", async ({
@@ -247,7 +247,7 @@ test("in a narrow window the ideas are one of the columns to choose (B153, W21)"
   await chooseIn(card(page, "Keys that glow"));
   await expect(ideaIn(page).getByRole("heading", { name: "Work on this?" })).toBeFocused();
   expect(await sideways(page)).toBe(0);
-  await button(page, "Back to the board").click();
+  await button(page, "Back to board").click();
   await button(nav, "To do 2").click();
   await expect(card(page, "A second voice")).toBeHidden();
   await expect(column(page, "To do")).toBeVisible();
@@ -377,7 +377,7 @@ test("in a narrow window they are offered the same way (B153, W21)", async ({ pa
   await expect(title(page)).toHaveText("Tape echo");
   expect(await sideways(page)).toBe(0);
   await shot(page, "old-step-390");
-  await button(page, "Back to the board").click();
+  await button(page, "Back to board").click();
   await expect(button(ideas(page), "Look")).toBeFocused();
   await goTo(page, "Inbox");
   await page.locator("summary", { hasText: "Worth a look" }).click();

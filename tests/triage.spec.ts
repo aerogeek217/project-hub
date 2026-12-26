@@ -145,7 +145,7 @@ const unfold = (page: Page) =>
     .getByRole("button", { name: /bugs( and ideas)? to look at/ })
     .click();
 /** Opens the form that makes the open report a requirement. */
-const becomes = async (page: Page) => chooseMore(pane(page), "Make it a requirement…");
+const becomes = async (page: Page) => chooseMore(pane(page), "Convert to requirement…");
 /** One row for all of them, and one for each. */
 const each = (names: RegExp[]) => [
   /bugs( and ideas)? to look at/,
@@ -241,7 +241,7 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
   // What they had typed is in the form again (B166).
   await expect(why(page)).toHaveValue("The lamp does it");
 
-  await chooseMore(pane(page), "Merge into another issue…");
+  await chooseMore(pane(page), "Merge into…");
   const what = pane(page).getByRole("textbox", { name: "What is it the same as?" });
   await expect(what).toBeFocused();
   await what.fill("supply");
@@ -361,7 +361,7 @@ test("what an agent suggests is one of the answers, and another one is how to sa
   await page.keyboard.press("d");
   await expect(button(pane(page), "Add to backlog")).toBeFocused();
   // Choosing where it goes, the sentence is about that.
-  await chooseMore(pane(page), "Merge into another issue…");
+  await chooseMore(pane(page), "Merge into…");
   await expect(next).toHaveText(
     "If you merge this, SY-1 becomes part of the issue you choose here.",
   );
@@ -531,7 +531,7 @@ test("an entry an agent settled while it was open says so, and can go back (B64)
   await expect(rows(page).filter({ hasText: quiet })).toHaveCount(2);
   await rows(page).first().click();
   await expect(says(pane(page))).toHaveText(
-    "Builder found this bug, your coordinator sorts it first, and you have nothing to do.",
+    "Builder found this bug, your coordinator decides on it first, and you have nothing to do.",
   );
   await expect(inbox(page).locator("[data-tone=wait]")).toHaveCount(0);
   await meanwhile(page, () => d.decide(hum, { outcome: "drop", note: "The lamp does it." }, 1));
@@ -604,7 +604,7 @@ test("the list works by keyboard, and a key alone answers nothing (B64)", async 
     await expect(menu).toBeFocused();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Tab");
-    await expect(button(pane(page), "Merge into another issue…")).toBeFocused();
+    await expect(button(pane(page), "Merge into…")).toBeFocused();
     await page.keyboard.press("Enter");
   };
   for (const _ of ["Keep for later", "Won't do", "More"]) await page.keyboard.press("Tab");
@@ -654,7 +654,7 @@ test("everything fits and can be pressed on a narrow page (B64)", async ({ page 
     expect(box?.height).toBeGreaterThanOrEqual(40);
   }
   await shot(page, "narrow");
-  await chooseMore(pane(page), "Merge into another issue…");
+  await chooseMore(pane(page), "Merge into…");
   await fits(page, 360);
   await page.keyboard.press("Escape");
   await button(pane(page), "Keep for later").click();
@@ -730,9 +730,9 @@ test("what waits for a coordinator is quiet, until none is connected (B64)", asy
   await expect(waits(page)).toHaveText("1 waiting for you");
   await expect(inbox(page)).not.toContainText("Waiting for your coordinator");
   const unsorted = inbox(page).locator(".ip-rows summary");
-  await expect(unsorted).toHaveText("1 idea isn't sorted yet");
+  await expect(unsorted).toHaveText("1 idea is new");
   await notSorted(page);
-  await expect(rows(page).filter({ hasText: "A second voice" })).toContainText("Not sorted yet");
+  await expect(rows(page).filter({ hasText: "A second voice" })).toContainText("Not decided yet");
   await expect(button(await projectCard(page, "Synth"), "1 waiting for you")).toBeVisible();
 });
 
@@ -822,10 +822,10 @@ test("an item's panel says where it stands, and brings it back (B64)", async ({ 
   await expect(last).toContainText(/^You kept this for later at .+\.Undo$/);
   await expect(idea).toContainText("Next year");
   await button(last, "Undo").click();
-  await expect(last).toHaveText("Undone. SY-2 isn't sorted yet, as before.");
+  await expect(last).toHaveText("Undone. SY-2 is new, as before.");
   await expect(ticket("A strap").getByText("New", { exact: true })).toBeVisible();
   await expect(says(idea)).toHaveText(
-    "Scout had this idea, nobody has sorted it yet, and you can decide about it.",
+    "Scout had this idea, nobody has decided on it yet, and you can do that.",
   );
   await expect(button(idea, "Add to backlog")).toBeVisible();
 
@@ -863,7 +863,7 @@ test("a proposed requirement is read and answered on the Inbox like the rest (B6
 
 const many = (page: Page) => inbox(page).getByRole("group", { name: "Several at once" });
 const tick = (page: Page, name: string) =>
-  inbox(page).getByRole("checkbox", { name: `Tick ${name}`, exact: true });
+  inbox(page).getByRole("checkbox", { name: `Select ${name}`, exact: true });
 /** The fold with what agents decided, on the page of the agents or on a project's. */
 const decided = (page: Page) => view(page).locator("details.decided");
 /** What was merged into the work on the page. */
@@ -935,11 +935,11 @@ test("a few can be ticked by key, and what was advised is done for each (B64)", 
   await expect(tick(page, "Pop at night")).toBeChecked();
   await tick(page, "Hiss at night").check();
   await expect(many(page)).toContainText(
-    "SY-5 needs something you ticked, so nobody can work on it until you plan that.",
+    "SY-5 needs something you selected, so nobody can work on it until you plan that.",
   );
   await button(many(page), "Keep for later (2)").click();
   await expect(said(page)).toHaveText(
-    "You kept both for later. SY-5 waits for SY-3, and can't go on now.",
+    "You kept both for later. SY-5 is blocked by SY-3 and can't continue now.",
   );
   await expect(rows(page)).toHaveText(each([]));
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
@@ -1281,7 +1281,7 @@ test("a bug of the owner's that is in an agent's report is never put away unseen
   await expect(row(page, "Hum at 50 Hz")).toHaveAttribute("aria-current", "true");
   await expect(pane(page)).toContainText(own);
   for (const name of ["Hum at 50 Hz", "Pop at night"]) await tick(page, name).check();
-  await expect(many(page)).toContainText("What you ticked also covers SY-3, which you reported.");
+  await expect(many(page)).toContainText("What you selected also covers SY-3, which you reported.");
   await shot(page, "own");
   await button(many(page), "Won't do (2)").click();
   await expect(said(page)).toHaveText(
@@ -1395,7 +1395,7 @@ for (const width of [1280, 360])
     await expect(first).toBeFocused();
 
     // Whoever checks the work it went into sees all of it, before they answer.
-    await chooseMore(pane(page), "Merge into another issue…");
+    await chooseMore(pane(page), "Merge into…");
     await button(pane(page), /Quiet the supply/).click();
     await expect(bar(page)).toContainText("You merged SY-2 into SY-1.");
     await meanwhile(page, () => d.deliver(power, 1));
@@ -1573,7 +1573,7 @@ test("a parked idea opens from above the epics, and is planned there (B64, B132)
   const stands = ideaIn(page);
   await expect(issue(page).locator(".last-answer")).toContainText("You kept this for later");
   await fits(page, 360);
-  await issue(page).getByRole("button", { name: "Back to the epics" }).click();
+  await issue(page).getByRole("button", { name: "Back to epics" }).click();
   await expect(issue(page)).toHaveCount(0);
   await expect(idea).toBeFocused();
   await idea.click();
@@ -1692,7 +1692,7 @@ test("work above and below says what is stuck, before and after it goes back (B6
   await expect(says(panel)).toHaveText(
     "Nobody can work on this until you plan SY-2 or take that link away.",
   );
-  await expect(panel).toContainText("This waits for SY-2, which isn't planned yet.");
+  await expect(panel).toContainText("This is blocked by SY-2, which isn't planned yet.");
   // The Inbox says it as well, where the owner can answer it.
   await goTo(page, "Inbox");
   await openRow(page, "Hum at 50 Hz");
@@ -1726,7 +1726,7 @@ test("the lines of a report stand apart from its buttons (B64)", async ({ page }
   d.bug("Hum at 50 Hz");
   await open(page, d);
   await reason(page);
-  await chooseMore(pane(page), "Merge into another issue…");
+  await chooseMore(pane(page), "Merge into…");
   const box = async (one: Locator) => {
     const { y = 0, height = 0 } = (await one.boundingBox()) ?? {};
     return { top: y, bottom: y + height };

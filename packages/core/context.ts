@@ -65,7 +65,7 @@ function itemLine(p: Project, i: Item, key: string | undefined, project?: string
   if (i.due) parts.push(`due ${i.due}`);
   // Work rolls its agent tasks up into a count (B59); areas leave that to their issues.
   const tasks = i.kind === "Issue" || i.kind === "Subtask" ? rollupOf(p, i) : null;
-  if (tasks?.total) parts.push(`${tasks.done} of ${tasks.total} agent tasks done`);
+  if (tasks?.total) parts.push(`${tasks.done} of ${tasks.total} agent subtasks done`);
   return `- ${parts.join(" · ")}`;
 }
 

@@ -130,7 +130,7 @@ export function WhileWriting({
               );
             })}
           </ul>
-          {rest > 0 && <p>{rest === 1 ? "1 more is" : `${rest} more are`} in Activity.</p>}
+          {rest > 0 && <p>{rest === 1 ? "1 more is" : `${rest} more are`} in History.</p>}
         </>
       )}
     </div>

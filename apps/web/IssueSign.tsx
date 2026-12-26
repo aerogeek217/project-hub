@@ -17,7 +17,7 @@ export function IssueSign({ row }: { row: IssueRow }) {
   const { kinds } = useContext(Config);
   const Sign = signs[row.sign];
   const name = row.under
-    ? "An agent's own issue"
+    ? "Subtask by an agent"
     : row.sign === "idea"
       ? "Idea"
       : typeName(row.item, kinds);

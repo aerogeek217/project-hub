@@ -514,7 +514,7 @@ export function PlanOpen({
         )}
         {above && (
           <p>
-            Part of {to(`${nameOf(project, above.id)} ${quoted(above.title)}`, { item: above.id })}
+            Parent: {to(`${nameOf(project, above.id)} ${quoted(above.title)}`, { item: above.id })}
           </p>
         )}
         {servedBy(project, item).map((view) => (

@@ -99,7 +99,7 @@ test("a card says what a project is for, what is in Now and what comes after, an
   const height = async (one: Locator) => (await one.boundingBox())?.height ?? 0;
   expect(await height(other)).toBeLessThan((await height(own)) / 1.5);
 
-  await button(says(page), "Show all of them").click();
+  await button(says(page), "Show all").click();
   await expect(names(page)).toHaveText(["Synth", "Lamp", "Radio"]);
   await order(page).selectOption("name");
   await expect(names(page)).toHaveText(["Lamp", "Radio", "Synth"]);
@@ -257,7 +257,7 @@ test("a count opens Issues with just what it counted, says so, and gives the own
   await expect(issueRow(page, "Tune the filter")).toBeVisible();
   await expect(issueRow(page, "Order the knobs")).toBeVisible();
   // One press, and the focus stays in the page.
-  await button(asked, "Go back to your filters").click();
+  await button(asked, "Back to filters").click();
   await mine();
   await expect(asked).toHaveCount(0);
   await expect(issueRow(page, /./).locator("button:focus")).toHaveCount(1);
@@ -303,7 +303,7 @@ test("Issues comes back in the view it was left in after a count on a card (B133
   await goTo(page, "Projects");
   await button(card(page, "Synth"), "1 open").click();
   await pressed("List");
-  await button(view(page), "Go back to the board").click();
+  await button(view(page), "Back to board").click();
   await pressed("Board");
   await issuesView(page, "Backlog");
   await goTo(page, "Projects");
@@ -823,7 +823,7 @@ test("a line says when folders are missing, and shows only those projects (B31, 
   await button(says(page), "Show only those").click();
   await expect(names(page)).toHaveText(["Lamp", "Organ"]);
   await expect(card(page, "Lamp")).toContainText("Hub can't find its folder.");
-  await button(says(page), "Show the others too").click();
+  await button(says(page), "Show all, also those whose folder is there").click();
   await expect(names(page)).toHaveCount(5);
   // Once they are found, the line goes, and so does what it showed.
   await button(says(page), "Show only those").click();

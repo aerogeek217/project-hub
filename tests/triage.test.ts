@@ -278,7 +278,7 @@ test("where an entry can't go, whoever asks", () => {
       both(keyed("is a milestone, so nothing can go under it here")),
     );
     for (const go of [merge, place]) {
-      expect(go(step, as)).toEqual(both(keyed("is one of the agents' own issues")));
+      expect(go(step, as)).toEqual(both(keyed("is an agent subtask")));
       expect(go(dropped, as)).toEqual(both(keyed("isn't planned")));
       expect(go(finished, as)).toEqual(both(keyed("is done")));
     }

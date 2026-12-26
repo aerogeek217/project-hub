@@ -600,7 +600,7 @@ export function TopicPane({
       <header className="talk-head">
         {back && (
           <button type="button" className="soft ip-back" onClick={back}>
-            <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+            <ArrowLeft size={16} aria-hidden="true" /> Back to list
           </button>
         )}
         <h2 id={`${base}-title`} tabIndex={-1}>

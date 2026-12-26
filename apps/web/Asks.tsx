@@ -133,7 +133,7 @@ export function useAsks({
             : need.kind === "decide"
               ? quoted(need.title)
               : written && quoted(written.line),
-      go: talk ? talk.label : (goWords[need.kind] ?? "Open in the Inbox"),
+      go: talk ? talk.label : (goWords[need.kind] ?? "Open in Inbox"),
       open: talk ? talk.go : () => openNeed(need),
     };
   return { entry, is, asks, rows: all };

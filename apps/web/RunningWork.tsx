@@ -116,7 +116,7 @@ export function RunningWork({
         </p>
         <p>
           A coordinator may move issues in the backlog. It may also change an issue's priority, its
-          due date, what it belongs to and what it waits for, and when an epic comes. It gives a
+          due date, its parent, what blocks it, and an epic's place on the roadmap. It gives a
           reason for each change. You find the changes in the backlog, where <b>Put back</b> undoes
           one. If you'd rather keep the order to yourself, tell the coordinator to leave it.
         </p>
@@ -176,8 +176,8 @@ export function RunningWork({
         <ul>
           <li>
             <b>Nothing starts.</b> Look at the top of the backlog. It says why an issue can't start,
-            and so does the runner's dry run. Often it's on hold, it waits for another issue, or its
-            plan is waiting for you.
+            and so does the runner's dry run. Often it's on hold, it's blocked by another issue, or
+            its plan is waiting for you.
           </li>
           <li>
             <b>Everything is waiting for you.</b> Look at the Inbox, and at step 4.

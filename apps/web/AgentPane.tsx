@@ -380,7 +380,7 @@ export function AgentPane({
         </Part>
       )}
       {sorted.length > 0 && (
-        <Part title="Sorted today">
+        <Part title="Decided today">
           <Rows name={`${agent.id}:sorted`} rows={sorted}>
             {(one) => (
               <li key={one.id} className="agents-sorted">
@@ -518,7 +518,7 @@ function Works({
             {agentWork && tasks.length > 0 && (
               <ul
                 className="agents-tasks"
-                aria-label={`Agents' own issues under ${key(project, item)}`}
+                aria-label={`Agent subtasks under ${key(project, item)}`}
               >
                 {tasks.map((task) => (
                   <li key={task.id}>
