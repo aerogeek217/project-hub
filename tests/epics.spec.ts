@@ -290,7 +290,7 @@ for (const width of [1280, 390])
     await close();
     await expect(ask).toContainText("4 issues and epics are still open.");
     await expect(ask.getByRole("listitem").last()).toHaveText(
-      /Make a loop.*An epic of its own, with 1 open issue\./,
+      /Make a loop.*A separate epic, with 1 open issue\./,
     );
     await ask.getByRole("radio", { name: "Won't do" }).check();
     await expect(ask.getByRole("status")).toContainText(/has an open issue in it/);

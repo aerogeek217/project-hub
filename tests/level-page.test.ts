@@ -241,7 +241,9 @@ test("leaving Delegated counts only the work whose level changes, area by area (
   // Already left behind by an earlier change, it isn't told again.
   level(b, "checkpoints");
   expect(line({ own: "checkpoints", areas: {} })).toBeUndefined();
-  expect(line({ own: "hands-on", areas: {} })).toMatch(/^2 finished issues .* can't close them/);
+  expect(line({ own: "hands-on", areas: {} })).toMatch(
+    /^2 finished issues .* can no longer close them/,
+  );
   // Settled, there is nothing to tell.
   for (const id of [inside, outside]) b.act({ type: "close", id });
   expect(line({ own: "hands-on", areas: {} })).toBe(undefined);
