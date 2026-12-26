@@ -55,14 +55,14 @@ test("a click outside closes Settings, and asks first when something there isn't
     () => settings.getByRole("button", { name: "Close settings" }).click(),
   ]) {
     await close();
-    await expect(asks(page)).toContainText("Close this without saving what you changed?");
+    await expect(asks(page)).toContainText("Discard unsaved changes?");
     // A click outside the question is a no to it, and only to it.
     await outside(page);
     await expect(asks(page)).toHaveCount(0);
     await expect(field).toHaveValue("Running");
   }
   await outside(page);
-  await button(page, "Close without saving").click();
+  await button(page, "Discard changes").click();
   await expect(settings).toHaveCount(0);
   await settingsButton(page).click();
   await expect(field).not.toHaveValue("Running");
@@ -115,7 +115,7 @@ test("a click outside a form asks before it loses what was typed (B168)", async 
     await expect(form.getByLabel("Title", { exact: true })).toHaveValue("Radios");
   }
   await outside(page);
-  await button(page, "Close without saving").click();
+  await button(page, "Discard changes").click();
   await expect(form).toHaveCount(0);
   hub.close();
 });
@@ -136,12 +136,14 @@ test("a new bug keeps its text when a click outside closes the form (B168)", asy
   hub.close();
 });
 
-test("ticked projects aren't lost by a click outside Find projects (B168)", async ({ page }) => {
+test("selected projects aren't lost by a click outside Import projects (B168)", async ({
+  page,
+}) => {
   await page.goto("/");
   await goTo(page, "Projects");
   await expect(projects(page)).toBeVisible();
-  const find = page.getByRole("dialog", { name: "Find projects on this computer" });
-  const look = () => find.getByRole("button", { name: "Look through sample folders" }).click();
+  const find = page.getByRole("dialog", { name: "Import projects" });
+  const look = () => find.getByRole("button", { name: "Scan sample folders" }).click();
   await findProjects(page);
   await look();
   await expect(find.getByText("Desk Lamp")).toBeVisible();
@@ -149,19 +151,23 @@ test("ticked projects aren't lost by a click outside Find projects (B168)", asyn
   await expect(find).toHaveCount(0);
   await findProjects(page);
   await look();
-  // What is filled in for one that isn't ticked would be lost as well.
+  // What is filled in for one that isn't selected would be lost as well.
   await find.getByRole("button", { name: "Desk Lamp", exact: true }).click();
   await find.getByLabel("Project title").fill("Lamp");
   await outside(page);
-  await expect(asks(page)).toContainText("Close this without adding the project you changed?");
+  await expect(asks(page)).toContainText(
+    "The project you changed isn't added yet. Discard changes?",
+  );
   await button(page, "Go back").click();
   await expect(find.getByLabel("Project title")).toHaveValue("Lamp");
   await find.getByRole("checkbox", { name: "Select Desk Lamp" }).check();
   await outside(page);
-  await expect(asks(page)).toContainText("Close this without adding the projects you ticked?");
+  await expect(asks(page)).toContainText(
+    "The projects you selected aren't added yet. Discard changes?",
+  );
   await button(page, "Go back").click();
   await expect(find.getByRole("checkbox", { name: "Select Desk Lamp" })).toBeChecked();
   await outside(page);
-  await button(page, "Close without adding").click();
+  await button(page, "Discard changes").click();
   await expect(find).toHaveCount(0);
 });

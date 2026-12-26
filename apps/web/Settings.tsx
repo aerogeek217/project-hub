@@ -36,10 +36,10 @@ const renaming =
   "Hub needs the ones with a lock. You can rename them, and they'll go on working the same.";
 /** What each list is for, in a sentence above it. */
 const hints: Record<Group, string> = {
-  statuses: "The ticks decide what Hub does with these projects. The names are up to you.",
+  statuses: "The checkboxes decide what Hub does with these projects. The names are up to you.",
   priorities: "The highest comes first, for agents too.",
-  categories: "Use these to sort your projects your own way.",
-  tags: "Use these to sort your projects your own way.",
+  categories: "Use these to group your projects the way you like.",
+  tags: "Use these to group your projects the way you like.",
   kinds: renaming,
   stages: renaming,
   lanes: renaming,
@@ -350,7 +350,7 @@ export function Settings({
               aria-pressed={panel === "links"}
               onClick={() => panelSet("links")}
             >
-              Links from chats
+              Chat links
             </button>
           )}
           {!demo && (
@@ -391,7 +391,7 @@ export function Settings({
               </>
             )}
             <button type="button" className="ticket" onClick={() => leave(() => open("discover"))}>
-              Find projects on this computer
+              Import projects…
             </button>
           </fieldset>
         </div>
@@ -482,8 +482,8 @@ export function Settings({
                       <ArrowDown size={16} />
                     </button>
                     {roleOf(tab, r.id) ? (
-                      <span className="needed" title="Hub needs this one">
-                        <Lock size={16} role="img" aria-label={`Hub needs ${name}`} />
+                      <span className="needed" title="Required by Hub">
+                        <Lock size={16} role="img" aria-label={`${name}, required by Hub`} />
                       </span>
                     ) : (
                       <button
@@ -615,8 +615,8 @@ export function Settings({
       )}
       {asks && (
         <SureDialog
-          text="Close this without saving what you changed?"
-          yes="Close without saving"
+          text="Discard unsaved changes?"
+          yes="Discard changes"
           no="Keep editing"
           answer={(sure) => {
             ask(undefined);

@@ -791,7 +791,7 @@ test("one quiet button sets it up from a check that links a pull request (B67)",
   await openDesktop(page, projects, { status: off({ linked: true }) });
   await openCheck(page);
   const here = pulls(details(page));
-  const show = here.getByRole("button", { name: "Show pull requests from GitHub" });
+  const show = here.getByRole("button", { name: "Show pull requests" });
   await expect(here.getByRole("button")).toHaveCount(1);
   await shot(page, "not-set-up");
   // Cancel in the native prompt changes nothing here.
@@ -956,7 +956,7 @@ test("a key's line shows once, and leads to a new one (B67)", async ({ page }) =
     status: stands("saved"),
     save: { secure: true, keys: [{ account: "demo", state: "saved" }] },
   });
-  await press(settings, "Save key from clipboard");
+  await press(settings, "Paste key");
   await expect(settings.getByRole("status").last()).toHaveText("The key is saved.");
   await expect(settings.getByRole("button", { name: "Turn off" })).toBeFocused();
   await expect(settings.locator(".pulls-notice")).toHaveCount(0);
@@ -975,8 +975,8 @@ test("the owner sets up a private repository step by step, and each stop says wh
   const settings = await openSettings(page);
   const status = settings.locator(":scope > [role=status]");
   await expect(settings).toContainText("Link a repository first");
-  await press(settings, "Use a private repository…");
-  await expect(settings.getByRole("heading", { name: "Use a private repository" })).toBeFocused();
+  await press(settings, "Private repository…");
+  await expect(settings.getByRole("heading", { name: "Private repository" })).toBeFocused();
   const name = settings.getByLabel("Private GitHub repository");
   await expect(name).toHaveAccessibleDescription(
     "As owner/name, such as acme/radio. Its address on GitHub works too.",
@@ -1006,7 +1006,7 @@ test("the owner sets up a private repository step by step, and each stop says wh
   await expect(settings.getByText("Copied", { exact: true })).toBeVisible();
   await expect(settings.getByRole("button", { name: "Link repository" })).toHaveCount(0);
 
-  const save = settings.getByRole("button", { name: "Save key from clipboard" });
+  const save = settings.getByRole("button", { name: "Paste key" });
   for (const [stopped, line] of [
     ["cancelled", "Nothing was changed."],
     ["nokey", "There is no GitHub key on the clipboard. Copy the key and try again."],
@@ -1028,7 +1028,7 @@ test("the owner sets up a private repository step by step, and each stop says wh
   await expect(settings).toContainText("Your GitHub key for acme is saved.");
   // Another key means the steps again, from their beginning.
   await press(settings, "Use another key");
-  await expect(settings.getByRole("heading", { name: "Use a private repository" })).toBeFocused();
+  await expect(settings.getByRole("heading", { name: "Private repository" })).toBeFocused();
   await expect(settings.getByRole("listitem")).toHaveCount(6 + 1);
   await save.click();
   await expect(link).toBeFocused();
@@ -1063,7 +1063,7 @@ test("the owner sets up a private repository step by step, and each stop says wh
   await expect(status).toHaveText(
     "The repository is linked. One more step: let Hub show its pull requests.",
   );
-  const show = settings.getByRole("button", { name: "Show pull requests from GitHub" });
+  const show = settings.getByRole("button", { name: "Show pull requests" });
   await expect(show).toBeFocused();
   await expect(view(page).getByText("Private. Hub read this from GitHub")).toBeVisible();
   // The field for public repositories doesn't hold a private one.
@@ -1097,7 +1097,7 @@ test("setting up a private repository works at 360 pixels and by keyboard (B67)"
   await openDesktop(page, [before.state.p, after.state.p], { save: keys, link: off(stands) });
   await page.setViewportSize({ width: 360, height: 740 });
   const settings = await openSettings(page);
-  await settings.getByRole("button", { name: "Use a private repository…" }).focus();
+  await settings.getByRole("button", { name: "Private repository…" }).focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
   await page.keyboard.type("acme/Radio");
@@ -1107,13 +1107,11 @@ test("setting up a private repository works at 360 pixels and by keyboard (B67)"
   // Copy the address, then save.
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  await expect(settings.getByRole("button", { name: "Save key from clipboard" })).toBeFocused();
+  await expect(settings.getByRole("button", { name: "Paste key" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(settings.getByRole("button", { name: "Link repository" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(
-    settings.getByRole("button", { name: "Show pull requests from GitHub" }),
-  ).toBeFocused();
+  await expect(settings.getByRole("button", { name: "Show pull requests" })).toBeFocused();
   await fits(page, 360);
 });
 
@@ -1128,13 +1126,13 @@ test("one that turns out to be public links without a key, and a computer that c
   });
   const settings = await openSettings(page);
   const status = settings.locator(":scope > [role=status]");
-  await press(settings, "Use a private repository…");
+  await press(settings, "Private repository…");
   await settings.getByLabel("Private GitHub repository").fill("acme/Radio");
   await press(settings, "Link repository");
   await expect(status).toHaveText(
     "This repository is public, so it needs no key. Link it without one.",
   );
-  const without = settings.getByRole("button", { name: "Link it without a key" });
+  const without = settings.getByRole("button", { name: "Link without key" });
   await expect(without).toBeFocused();
   await shot(page, "private-public");
   await set(page, { status: off({ repo: "acme/Radio" }), wait: 2000 });
@@ -1153,12 +1151,12 @@ test("one that turns out to be public links without a key, and a computer that c
 
   await openDesktop(page, [before.state.p], { keys: { secure: false, keys: [] } });
   await openSettings(page);
-  await press(settings, "Use a private repository…");
+  await press(settings, "Private repository…");
   await settings.getByLabel("Private GitHub repository").fill("acme/Radio");
   await expect(settings).toContainText(
     "This computer can't lock a key away safely, so Hub won't save one. Public repositories work without one.",
   );
-  await expect(settings.getByRole("button", { name: "Save key from clipboard" })).toHaveCount(0);
+  await expect(settings.getByRole("button", { name: "Paste key" })).toHaveCount(0);
   await shot(page, "private-unsealed");
 });
 
@@ -1185,11 +1183,11 @@ test("the field for public repositories keeps what the owner types, and focus al
   }
   // A key that has ended leaves no button to turn it on, so the one for a new key takes the focus.
   await press(settings, "Turn off");
-  await expect(settings.getByRole("button", { name: "Save a new key" })).toBeFocused();
+  await expect(settings.getByRole("button", { name: "Replace key" })).toBeFocused();
   // Removing a key while something is being set up goes back to that.
-  await press(settings, "Use a private repository…");
+  await press(settings, "Private repository…");
   await press(settings, "Remove the key for other-org");
-  await expect(settings.getByRole("heading", { name: "Use a private repository" })).toBeFocused();
+  await expect(settings.getByRole("heading", { name: "Private repository" })).toBeFocused();
 });
 
 test("turning it off and removing a key say what is left to do (B67)", async ({ page }) => {
@@ -1213,7 +1211,7 @@ test("turning it off and removing a key say what is left to do (B67)", async ({ 
   const turnOff = settings.getByRole("button", { name: "Turn off" });
   await turnOff.click();
   await expect(status).toHaveText("This is off now, and what Hub read from GitHub is deleted.");
-  const show = settings.getByRole("button", { name: "Show pull requests from GitHub" });
+  const show = settings.getByRole("button", { name: "Show pull requests" });
   await expect(show).toBeFocused();
   // While its file can't be changed, it is off all the same, and Hub says what may be left to do.
   await show.click();
@@ -1244,7 +1242,7 @@ test("turning it off and removing a key say what is left to do (B67)", async ({ 
     /^Hub no longer uses the key you removed\. .* the key is back next time\. Remove it again then\.$/,
   );
   await expect(settings).toContainText("No GitHub key is saved for acme.");
-  await expect(settings.getByRole("button", { name: "Save a new key" })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Add key" })).toBeVisible();
   await shot(page, "key-removed");
 
   // Opened again, each cause has its own line, and no key is spoken of where only the rest is left.

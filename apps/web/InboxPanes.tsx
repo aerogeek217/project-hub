@@ -1416,8 +1416,8 @@ export function RevisitOpen({
       <Facts
         rows={[
           ["Status", display(prefs.statuses, p.status)],
-          ["Next step", p.nextAction && <Markdown inline text={p.nextAction} />],
-          ["Go on when", p.resumeConditions],
+          ["Next action", p.nextAction && <Markdown inline text={p.nextAction} />],
+          ["Resume when", p.resumeConditions],
         ]}
       />
       <InBar>

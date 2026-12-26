@@ -122,19 +122,19 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
             disabled={busy}
             onClick={() => void send({ type: "write" }, "The folder is up to date.")}
           >
-            Write now
+            Update now
           </button>
         </p>
       )}
       <div role="status">{message}</div>
       {state.edited.length > 0 && (
         <>
-          <h4>Files Hub left alone</h4>
+          <h4>Skipped files</h4>
           <p className="note">
             Somebody changed these, or they aren't from Hub, so Hub doesn't write over them. Delete
             one or undo the change, and Hub writes it again.
           </p>
-          <ul className="edited-files" aria-label="Files Hub left alone">
+          <ul className="edited-files" aria-label="Skipped files">
             {state.edited.map((f) => (
               <li key={f}>
                 <code>{f}</code>
@@ -146,8 +146,8 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
       {state.enabled && (
         <p className="note">
           Agents can leave you notes in <code>projects/&lt;KEY&gt;/handoffs/</code>, where KEY is
-          the letters in front of the project's issue numbers. A note waits in your Inbox until you
-          use or dismiss it. Then it moves to the folder <code>done/</code>.
+          the project's issue prefix. A note waits in your Inbox until you use or dismiss it. Then
+          it moves to the folder <code>done/</code>.
         </p>
       )}
       {state.skipped.length > 0 && (
@@ -156,7 +156,7 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
             Hub can't take these notes. They're too large, have a name Hub can't use or aren't plain
             files.
           </p>
-          <ul className="edited-files" aria-label="Notes Hub can't take">
+          <ul className="edited-files" aria-label="Rejected notes">
             {state.skipped.map((f) => (
               <li key={f}>
                 <code>{f}</code>

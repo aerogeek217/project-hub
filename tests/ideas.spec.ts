@@ -254,7 +254,7 @@ test("words of an agent say whose they are when options are compared and in a ne
   await expect(panel.getByRole("textbox", { name: "Requirements", exact: true })).toHaveValue(
     "Message 4, by the agent `Scout`:\n> Reads well at night [Field notes]",
   );
-  for (const part of ["Project brief", "Notes", "What it's for"])
+  for (const part of ["Project brief", "Notes", "Description"])
     await expect(panel.getByRole("textbox", { name: part, exact: true })).toHaveValue(
       part === "Notes" ? /^Message 2: In brass/ : "The idea, by the agent `Scout`:\n> Warm light",
     );
@@ -675,7 +675,7 @@ test("a workflow and a source that are too long say by how much, and nothing is 
   await expect(field("Message")).toHaveValue("");
 
   await button(what(page), "Make it a project…").click();
-  const steps = { "What it's for": 4000, "What to do in step 1": 4000 };
+  const steps = { Description: 4000, "What to do in step 1": 4000 };
   for (const [name, most] of Object.entries({ ...steps, "What shows that step 1 is done": 1000 })) {
     await long(name, most, "save");
     await button(panel, "Create project").click();

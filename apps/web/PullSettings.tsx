@@ -240,12 +240,12 @@ export function PullSettings({
               aria-disabled={busy}
               onClick={allow}
             >
-              Show pull requests from GitHub
+              Show pull requests
             </button>
           )}
           {notice && ["key", "renew", "private"].includes(notice.next ?? "") && (
             <button type="button" data-focus="key" onClick={() => begin(about(result))}>
-              {result.key ? "Save a new key" : "It's private, so use a key"}
+              {result.key && result.key.state !== "missing" ? "Replace key" : "Add key"}
             </button>
           )}
           {result.access === "on" && (
@@ -254,7 +254,7 @@ export function PullSettings({
             </button>
           )}
           <button type="button" data-focus="private" onClick={() => begin({ repo: "" })}>
-            Use a private repository…
+            Private repository…
           </button>
         </div>
       )}
@@ -382,7 +382,7 @@ function KeySteps({
           aria-disabled={busy}
           onClick={() => void save()}
         >
-          Save key from clipboard
+          Paste key
         </button>
         {leave}
       </div>
@@ -478,7 +478,7 @@ function PrivateRepository({
       }}
     >
       <h4 tabIndex={-1} data-focus="setup">
-        Use a private repository
+        Private repository
       </h4>
       <label>
         Private GitHub repository
@@ -527,7 +527,7 @@ function PrivateRepository({
               aria-disabled={busy}
               onClick={() => void withoutKey()}
             >
-              Link it without a key
+              Link without key
             </button>
           ) : (
             ready && (

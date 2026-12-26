@@ -134,7 +134,7 @@ export async function controlAI(
           [
             "Check these prices with each provider. They are in US dollars for a million tokens.",
             ...(["OpenAI", "Claude"] as const).map(
-              (k) => `${k}, ${s[k].model}: ${s[k].input} sent, ${s[k].output} received`,
+              (k) => `${k}, ${s[k].model}: ${s[k].input} for input, ${s[k].output} for output`,
             ),
           ].join("\n"),
         ].join("\n\n"),

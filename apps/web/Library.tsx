@@ -41,7 +41,7 @@ export function Steps({
         />
       </label>
       <LongText
-        label="What it's for"
+        label="Description"
         required
         most={messageMost}
         value={value.purpose}

@@ -77,7 +77,7 @@ export function FolderStart({
     return (
       <div className="folder-start" ref={box}>
         <button type="button" className="soft" disabled={busy} onClick={find}>
-          <Folder size={16} aria-hidden="true" /> Start from a folder on this computer
+          <Folder size={16} aria-hidden="true" /> Start from folder…
         </button>
         {wrong}
       </div>
@@ -127,7 +127,7 @@ export function FolderStart({
         })}
         {state === "removed" && (
           <button type="button" className="soft" disabled={busy} onClick={startFresh}>
-            Start a new project with it
+            Create new project
           </button>
         )}
         {another}

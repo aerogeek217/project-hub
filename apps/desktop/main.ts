@@ -669,7 +669,7 @@ app
           async choose() {
             if (smoke) return;
             const selected = await dialog.showOpenDialog(win, {
-              title: prompt(event, "Choose a folder to look through, up to ten levels deep"),
+              title: prompt(event, "Choose a folder to scan, up to ten levels deep"),
               properties: ["openDirectory", "dontAddToRecent"],
             });
             event.authorize();

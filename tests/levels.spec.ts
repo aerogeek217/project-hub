@@ -432,12 +432,12 @@ test("no way out of Settings drops a default the owner hasn't saved (B63)", asyn
     () => button(box, "Close settings").click(),
     () => page.keyboard.press("Escape"),
     () => button(box, "Agent access").click(),
-    () => button(box, "Find projects on this computer").click(),
-    () => button(box, "Look through it now").click(),
+    () => button(box, "Import projects…").click(),
+    () => button(box, "Scan now").click(),
   ];
   for (const out of outs) {
     await button(box, "Watched folders").click();
-    await expect(button(box, "Look through it now")).toBeVisible();
+    await expect(button(box, "Scan now")).toBeVisible();
     await out();
     await expect(box.getByRole("alert")).toHaveText(unsaved);
     await expect(radio(box, "Delegated")).toBeChecked();
@@ -451,7 +451,7 @@ test("no way out of Settings drops a default the owner hasn't saved (B63)", asyn
   expect(d.prefs.review).toBeUndefined();
   await openSettings(page);
   await button(box, "Watched folders").click();
-  await button(box, "Look through it now").click();
+  await button(box, "Scan now").click();
   await expect(box).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(1);
 });
