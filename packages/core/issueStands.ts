@@ -210,16 +210,20 @@ function waitsWith(opens: Opens, now: StandsNow): Stands | undefined {
       );
     }
     case "discuss": {
-      const { event, who, mayAsk } = opens.waiting;
+      const { event, who } = opens.waiting;
       if (asksIn(event))
         return you(told(`${who} asked you something here, and you have to answer it.`, who));
-      // It waits for nothing but to be read, and the strip has the button for that (B184).
+      // The strip has the button that clears it. What it asks, if anything, only they can tell (B184).
       const says = event.startsWith("reopened@")
-        ? `${who} reopened what you asked. You only have to read it.`
+        ? `${who} reopened what you asked.`
         : event.startsWith("outcome@")
-          ? `${who} answered what you asked. You only have to read it.`
-          : `${who} wrote to you. ${mayAsk ? "Read it to see if you have to answer." : "You don't have to answer."}`;
-      return { ...you(told(says, who)), turn: "New message", about: "read" };
+          ? `${who} answered what you asked.`
+          : `${who} wrote to you.`;
+      return {
+        ...you(told(`${says} Reply or mark it as read.`, who)),
+        turn: "New message",
+        about: "read",
+      };
     }
     case "entry":
       return entry(opens.row);

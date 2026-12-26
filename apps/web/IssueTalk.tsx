@@ -16,6 +16,7 @@ import { entriesOn, entrySaid } from "../../packages/core/activity";
 import type { TalkAt } from "../../packages/core/answers";
 import { letGo } from "../../packages/core/assignments";
 import { cutText, requestRowId, settledWords } from "../../packages/core/checks";
+import { notices } from "../../packages/core/discussionInbox";
 import { sharedWith, wroteSince } from "../../packages/core/discussions";
 import { spotOf, standsOn } from "../../packages/core/issueTalk";
 import { waitingId } from "../../packages/core/now";
@@ -736,6 +737,19 @@ function Topic({
   );
   // What led here before any other, since that is what the strip is about.
   const toSee = unread.find((one) => one.message === led) ?? unread[0];
+  const kept = talks?.get(project.id)?.kept;
+  /** What came of a question of theirs, by the same rule and before the Inbox has looked again. */
+  const cameOfIt = useMemo(
+    () =>
+      kept
+        ? notices([d], { kind: "Owner" }, [], { ...kept, spot: () => spot }).flatMap((n) =>
+            n.state === "waiting" && n.resolution
+              ? [n.resolution.ended?.id ?? n.resolution.id]
+              : [],
+          )
+        : [],
+    [d, kept, spot],
+  );
   useSight(
     place,
     at,
@@ -747,16 +761,24 @@ function Topic({
     },
     // Being in sight doesn't clear it, or it would go while they read it.
     (one) =>
-      middle.includes(one) || unread.some(({ message }) => message === one) ? undefined : one,
+      middle.includes(one) ||
+      cameOfIt.includes(one) ||
+      unread.some(({ message }) => message === one)
+        ? undefined
+        : one,
   );
   /** What was new when it came on the page stays marked while the owner is here. */
   const news = useRef(new Set<string>());
   for (const one of fresh) news.current.add(one);
   const show = (entry: string | undefined, still = false) => {
     const to = place.current?.querySelector<HTMLElement>(`[data-entry="${entry}"]`);
-    if (still) to?.scrollIntoView({ block: "nearest" });
-    else to?.focus();
-    return !!to;
+    if (!to) return false;
+    if (!still) to.focus();
+    // Of a message that is higher than its box its start is what they came for.
+    const room = to.closest(".sheet-said")?.clientHeight || window.innerHeight;
+    if (to.offsetHeight > room) to.scrollIntoView({ block: "start" });
+    else if (still) to.scrollIntoView({ block: "nearest" });
+    return true;
   };
   /** The first of the folded ones takes the focus once they are there. */
   const goes = useRef<{ entry: string; still: boolean }>(undefined);
@@ -1219,9 +1241,12 @@ export function useMarkRead(topics: Topics) {
     // How a question ended can come to wait again under the same ID, and marking it twice is no fault.
     if (!refused && waitsFor({ event }) !== "closed") marked.add(message);
     if (refused) {
-      // Nothing was sent here, so the words for that would mislead. A full disk says so itself.
-      const full = refused.reason === "storage" && !isUnsure(refused) && refused.why;
-      const text = full || "Hub couldn't mark this message as read. Try again.";
+      // They wrote nothing here, so the words for a text would mislead. A full disk says so itself.
+      const text = isUnsure(refused)
+        ? "Hub can't tell whether this message was marked as read. If it's still there, try again."
+        : refused.reason === "storage"
+          ? refused.why
+          : "Hub couldn't mark this message as read. Try again.";
       tell({ about: nameOf(project, item), text, projectId: project.id, item });
     }
     return !refused;

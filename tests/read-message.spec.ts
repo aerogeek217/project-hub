@@ -48,7 +48,7 @@ test("opened from the Inbox, a long talk shows the message, and one press takes 
   await expect(rows(page)).toHaveCount(2, soon);
   await openRow(page, /hinge squeaks/);
   await expect(top(page).locator(".sheet-turn")).toHaveText("New message");
-  await expect(top(page)).toContainText("Nav wrote to you. You don't have to answer.");
+  await expect(top(page)).toContainText("Nav wrote to you. Reply or mark it as read.");
   await expect(top(page)).not.toContainText("Read it");
   await expect(said(page, "The hinge squeaks")).toBeInViewport({ ratio: 1 });
   // It only shows. The focus is where opening a row leaves it, and what waits still waits.
@@ -85,7 +85,7 @@ test("how an agent answered the owner's question is cleared the same way (B184, 
   });
   await goTo(page, "Inbox");
   await openRow(page, /hinge/);
-  await expect(top(page)).toContainText("Nav answered what you asked. You only have to read it.");
+  await expect(top(page)).toContainText("Nav answered what you asked. Reply or mark it as read.");
   await press(page);
   await expect(rows(page)).toHaveCount(0, soon);
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);
@@ -134,7 +134,7 @@ test("after an answer the top says once that a message came (B184, B166)", async
   hub.agent("Builder", "discuss", on("RA-1", "It's merged, @Owner."));
   await expect(rows(page)).toHaveCount(1, soon);
   await openRow(page, /merged/);
-  await expect(top(page)).toContainText("Builder wrote to you. You don't have to answer.");
+  await expect(top(page)).toContainText("Builder wrote to you. Reply or mark it as read.");
   await expect(top(page)).toContainText(/You approved this/);
   await expect(top(page)).not.toContainText("has written about this");
   await expect(top(page).getByRole("button", { name: "Reopen" })).toBeVisible();

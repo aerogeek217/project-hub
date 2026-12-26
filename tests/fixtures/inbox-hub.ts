@@ -3,6 +3,7 @@ import type { WorkInput } from "../../packages/contracts/work";
 import { noteWork } from "../../packages/core/context";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { applyDiscussion } from "../../packages/core/discussions";
+import { asksOwner } from "../../packages/core/toOwner";
 import { fillKinds } from "./issue-kinds";
 import { TriageDesk } from "./triage-desk";
 
@@ -169,7 +170,10 @@ export function inboxHub({ every = true, questions = 0, kinds = false } = {}) {
         d.p,
         thread.entries as never,
         cmd as never,
-        { client, by, now: new Date(), guest: false, known: () => true, judged: d.judged } as never,
+        {
+          ...{ client, by, now: new Date(), guest: false, known: () => true, judged: d.judged },
+          asksOwner: (text: string) => asksOwner(text, []),
+        } as never,
       );
       if (!had) threads.push(thread);
       thread.entries.push(entry);

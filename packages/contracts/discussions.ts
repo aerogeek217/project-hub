@@ -173,8 +173,6 @@ export const discussionsWaiting = z
     item: id.optional(),
     /** What was asked or answered, as one line. */
     line: z.string(),
-    /** It only names the owner, and may ask them something all the same (B184). */
-    mayAsk: z.literal(true).optional(),
     who: z.string(),
     since: z.iso.datetime(),
   })

@@ -97,10 +97,12 @@ function* partsOf(file: string) {
 }
 /**
  * SQLite starts a copy anew when somebody writes to the catalog meanwhile. A large one that is
- * written to often would never be done, so after some starts Hub copies more at a time. Whoever
- * writes waits for a step, a fraction of a second at the most.
+ * written to often would never be done, so after some starts Hub copies more at a time, and in the
+ * end all of it at once, which nobody can interrupt. Whoever writes waits for a step. All of a
+ * gigabyte takes some seconds, and only then can a write be refused as busy.
  */
-const steps = [2_000, 10_000, 50_000];
+const all = 0x7fffffff;
+const steps = [2_000, 10_000, 50_000, all];
 const startsMost = 5;
 async function copyCatalog(path: string, copy: string) {
   const db = new DatabaseSync(path, { readOnly: true });
@@ -108,13 +110,13 @@ async function copyCatalog(path: string, copy: string) {
     // A commit locks readers out for a moment. SQLite waits it out, as for the catalog itself;
     // without this `backup` fails at once, with SQLite's "not an error".
     db.exec("PRAGMA busy_timeout=3000");
-    for (const [i, rate] of steps.entries()) {
+    for (const rate of steps) {
       let left = Number.POSITIVE_INFINITY;
       let starts = 0;
       const progress = ({ remainingPages }: { remainingPages: number }) => {
         if (remainingPages >= left) starts++;
         left = remainingPages;
-        if (starts > startsMost && i < steps.length - 1) throw new StartsAnew();
+        if (starts > startsMost && rate !== all) throw new StartsAnew();
       };
       try {
         await backup(db, copy, { rate, progress });
@@ -149,8 +151,10 @@ function clearPartial(root: string) {
     const pid = Number(/^\.partial-(\d+)-/.exec(name)?.[1] ?? 0);
     try {
       // Another program may be making one now. An old name doesn't say whose it is.
-      const busy = pid === 0 || (pid !== process.pid && runs(pid));
-      if (busy && Date.now() - lstatSync(join(root, name)).mtimeMs < day) continue;
+      const other = pid !== 0 && pid !== process.pid && runs(pid);
+      // A computer can sleep for days in the middle of one, and an ID is given out again some day.
+      const long = other ? 7 * day : pid === 0 ? day : 0;
+      if (Date.now() - lstatSync(join(root, name)).mtimeMs < long) continue;
       rmSync(join(root, name), { recursive: true, force: true });
     } catch {
       // It takes space, but it isn't in the way of a new one.

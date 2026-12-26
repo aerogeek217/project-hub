@@ -64,7 +64,7 @@ describe("a message that asks the owner something (B184, PH-98)", () => {
     for (const body of ["@Ownership of the drill?", "@Owner-bot, brass?", "Brass? @Owner knows."])
       t.say("Nav/a", asks(id, body));
     expect(strips(t, id).map(({ why, says }) => [why, says])).toEqual([
-      ["names", "Nav wrote to you. Read it to see if you have to answer."],
+      ["names", "Nav wrote to you. Reply or mark it as read."],
     ]);
   });
   it("is a question also from the agent that has the issue", async () => {
@@ -98,7 +98,7 @@ describe("what needs no answer (B184)", () => {
     const t = await talk();
     const id = t.issue("Rear cover");
     t.say("Owner/a", remark(id, "The hinge squeaks, @Owner."));
-    expect(strips(t, id)[0]?.says).toBe("Owner (agent) wrote to you. You don't have to answer.");
+    expect(strips(t, id)[0]?.says).toBe("Owner (agent) wrote to you. Reply or mark it as read.");
   });
   it("says so of a remark, and of what became of their question", async () => {
     const t = await talk();
@@ -107,7 +107,7 @@ describe("what needs no answer (B184)", () => {
     expect(strips(t, id)).toEqual([
       expect.objectContaining({
         turn: "New message",
-        says: "Nav wrote to you. You don't have to answer.",
+        says: "Nav wrote to you. Reply or mark it as read.",
       }),
     ]);
   });

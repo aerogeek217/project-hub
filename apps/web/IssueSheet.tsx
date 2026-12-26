@@ -496,7 +496,7 @@ function Sheet({
                 told={stands.says.text}
                 over={!takenIn(item)}
                 quiet={stands.about === "claim"}
-                wrote={stands.about === "read" ? stands.says.names : undefined}
+                wrote={row?.opens.pane === "discuss" ? row.opens.waiting.since : undefined}
               />
               {stands.act === "unhold" && (
                 <button

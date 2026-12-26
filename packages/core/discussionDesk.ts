@@ -9,7 +9,7 @@ import {
   type WaitingFound,
 } from "../contracts/discussions";
 import { hiddenIn } from "./clients";
-import { type Notice, namesIn, notices, ownWords, readerKey } from "./discussionInbox";
+import { type Notice, namesIn, notices, readerKey } from "./discussionInbox";
 import { type DiscussionShelf, dealtWith, readable } from "./discussionReading";
 import { DiscussionError, reopeningsIn, Unreadable, voiceName, whoFrom } from "./discussions";
 import type { Thread } from "./discussionTools";
@@ -107,11 +107,6 @@ export function discussionDesk(store: DiscussionStore) {
   };
 }
 
-/** It names the owner in a question that nobody has answered, or has a question in it (B184). */
-const mayAsk = ({ kind, discussion: d, message }: Notice) =>
-  kind === "mention" &&
-  ((d.kind !== "update" && d.state === "open" && !d.answered) ||
-    /\?(?=\W|$)/.test(ownWords(message?.body ?? "")));
 /** The message, the outcome or the reopening a row is about, and what it says. */
 function aboutOf({ kind, message, resolution, discussion }: Notice) {
   const ended = kind === "reopened" ? resolution?.ended : undefined;
@@ -192,7 +187,6 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
       message: aboutOf(n).id,
       subject: n.discussion.subject,
       line: clip(aboutOf(n).text.replace(/\s+/g, " "), 200),
-      ...(mayAsk(n) ? { mayAsk: true as const } : {}),
       by: n.by,
       since: n.at,
     }));

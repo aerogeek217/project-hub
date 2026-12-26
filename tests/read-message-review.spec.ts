@@ -260,7 +260,7 @@ test("when Undo goes, the top says who wrote, also beside another agent's messag
   await goTo(page, "Agents");
   await find(page, "RA-1");
   await panel(page).getByRole("button", { name: "Approve and close", exact: true }).click();
-  await expect(panel(page)).toContainText("Nav wrote to you. You don't have to answer.", soon);
+  await expect(panel(page)).toContainText("Nav wrote to you. Reply or mark it as read.", soon);
   const last = panel(page).locator(".last-answer");
   await expect(last.getByRole("button", { name: "Undo" })).toBeVisible(soon);
   // Something else, by someone else, that isn't for the owner.
@@ -381,7 +381,7 @@ test("on the issue the top says what to read, or leads to it, before it can be c
   });
   await goTo(page, "Agents");
   await find(page, "RA-1");
-  await expect(panel(page)).toContainText("Nav wrote to you. You don't have to answer.", soon);
+  await expect(panel(page)).toContainText("Nav wrote to you. Reply or mark it as read.", soon);
   await page.screenshot({ path: "test-results/review-panel.png" });
   // The conversation is closed to its last line, which is Builder's.
   await expect(issue(page).locator(".sheet-last")).toContainText("I put the drill back.");
@@ -444,7 +444,7 @@ for (const [where, change] of [
     });
     await goTo(page, "Inbox");
     await openRow(page, /squeaks/);
-    await expect(inbox(page)).toContainText("Nav wrote to you. You don't have to answer.");
+    await expect(inbox(page)).toContainText("Nav wrote to you. Reply or mark it as read.");
     await expect(inbox(page).locator(".sheet-turn")).toHaveText("New message");
     await button(page).click();
     await expect(rows(page)).toHaveCount(0, soon);
@@ -476,7 +476,7 @@ test("a message in a topic shared with another project is cleared too (B184, PH-
   });
   await goTo(page, "Inbox");
   await openRow(page, /glue them|Rear cover|drill/);
-  await expect(inbox(page)).toContainText("App from Synth wrote to you. You don't have to answer.");
+  await expect(inbox(page)).toContainText("App from Synth wrote to you. Reply or mark it as read.");
   await button(page).click();
   await expect(rows(page)).toHaveCount(0, soon);
   expect(waiting(hub)).toEqual([]);
@@ -516,7 +516,7 @@ test("a question that was opened again is cleared, and stays in the list when th
   });
   await goTo(page, "Inbox");
   await openRow(page, /hinge/);
-  await expect(inbox(page)).toContainText("Nav reopened what you asked. You only have to read it.");
+  await expect(inbox(page)).toContainText("Nav reopened what you asked. Reply or mark it as read.");
   await button(page).click();
   await expect(page.locator(".answers")).toContainText("RA-1", soon);
   await expect(rows(page)).toHaveCount(1);
@@ -582,7 +582,7 @@ test("finished work and a question come before the message, and stay once that i
   await expect(button(page, panel)).toHaveCount(0);
   const also = issue(page).locator(".sheet-also");
   await also.getByRole("button", { name: /hinge squeaks/ }).click();
-  await expect(panel(page)).toContainText("Nav wrote to you. You don't have to answer.");
+  await expect(panel(page)).toContainText("Nav wrote to you. Reply or mark it as read.");
   await expect(also).toContainText("Also waits for you:");
   await button(page, panel).click();
   await expect(panel(page).locator(".sheet-turn")).toHaveText("Your turn", soon);

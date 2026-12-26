@@ -169,7 +169,7 @@ test("a message that only names the owner on an issue goes with one press at the
   });
   await open(page, "Rear cover");
   const above = strip(issue(page));
-  await expect(above).toContainText("Nav wrote to you. You don't have to answer.", soon);
+  await expect(above).toContainText("Nav wrote to you. Reply or mark it as read.", soon);
   await expect(above.locator(".sheet-turn")).toHaveText("New message");
   // The topic has the same button, for an issue with several.
   await expect(thread(page, "squeaks").getByRole("button", { name: "Mark as read" })).toBeVisible();

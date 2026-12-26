@@ -120,6 +120,32 @@ function hear(text: string, here: ReadonlySet<string>): Heard {
   heardBy.set(key, texts.set(text, heard));
   return heard;
 }
+/** The owner's name and nothing longer, as "@Owner's plan", "@owner/case" and "@Owner-Tools" are. */
+const itsOwner = String.raw`owner(?![\p{L}\p{N}_/]|-[\p{L}\p{N}_]|['’]\p{L})`;
+const putFirst = new RegExp(String.raw`^\s*@${itsOwner}\s*([,:;!–—-])?`, "iu");
+const callsOther = new RegExp(
+  String.raw`^\s*@(?!${itsOwner})[\p{L}\p{N}]|,\s*@(?!${itsOwner})[\p{L}\p{N}][^,]*$`,
+  "iu",
+);
+const endsAsked = /[?？][\s"')\]*_]*$/;
+/**
+ * Whether a text asks the owner, so that it is a question for them although `to` was left out (B184):
+ * "@Owner, brass or steel?" It begins with their name, and asks right there or after "@Owner,". One
+ * that goes on to call somebody else is that one's. What it leaves out still names the owner, so it
+ * waits in the Inbox to be read. `names` are the agents known there, such as "Owner Tools".
+ */
+export function asksOwner(text: string, names: Iterable<string>) {
+  const own = ownWords(text);
+  const put = putFirst.exec(own);
+  if (!put) return false;
+  const start = fold(own).trimStart();
+  for (const name of names)
+    if (fold(name).startsWith(`${calledOwner} `) && start.startsWith(`@${fold(name)}`))
+      return false;
+  const sentences = sentencesOf(own);
+  if (sentences.some((one) => callsOther.test(one.trimEnd()))) return false;
+  return (put[1] ? sentences : sentences.slice(0, 1)).some((one) => endsAsked.test(one));
+}
 type Words = { id: string; revision: number; by: Voice; text: string; message?: Message };
 /** Everything with words in it, in the order it was written. */
 const wordsIn = (d: Discussion): Words[] =>

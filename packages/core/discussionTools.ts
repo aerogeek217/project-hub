@@ -731,7 +731,8 @@ export function afterWrite(p: Project, t: Thread, entry: DiscussionEntry, place:
       : {}),
     ...onIssue(p, d),
     ...(entry.type === "move" && !spot ? { on: null } : {}),
-    ...(entry.type === "start" && spot ? { to: putTo(d, spot) } : {}),
+    // A question that begins with "@Owner" is the owner's, which the writer may not have said (B184).
+    ...(entry.type === "start" && (spot || d.to?.kind === "Owner") ? { to: putTo(d, spot) } : {}),
     state: d.state,
     answered: d.answered,
     ...audience(t, place),

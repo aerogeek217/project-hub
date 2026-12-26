@@ -26,6 +26,7 @@ import { wholeNote, workCommand } from "../contracts/work";
 import { applyChange, by, Conflict, checked, DiskFull } from "../core";
 import { apart } from "../core/computer";
 import { imported, recordRemote } from "../core/discovery";
+import { namesIn as namesInTalk } from "../core/discussionInbox";
 import { applyDiscussion, readDiscussion, Unreadable } from "../core/discussions";
 import { sortLater, texts } from "../core/ideas";
 import { keptOf, picturesOn } from "../core/images";
@@ -41,9 +42,10 @@ import { checkFields, checkItem, configure } from "../core/preferences";
 import { asRead, readAnew } from "../core/readings";
 import { usesOf } from "../core/removedUses";
 import { Talks } from "../core/talks";
+import { asksOwner } from "../core/toOwner";
 import type { There } from "../core/trail";
 import { lostPriority, undoable, undoWords } from "../core/undo";
-import { applyWork, endClaimWaits, refused, WorkError } from "../core/work";
+import { applyWork, endClaimWaits, refused, WorkError, workspace } from "../core/work";
 import { computerTable, keeper, moveDetails } from "./computer";
 import { readCover, writeCover } from "./covers";
 import { ofSqlite, unreadable } from "./damage";
@@ -1333,6 +1335,19 @@ export async function openCatalog(
             waits(d, about) {
               const p = get(home);
               return !!p && waitsForOwner(p, d, about);
+            },
+            asksOwner(text) {
+              const here = db
+                .prepare(
+                  "SELECT DISTINCT json_extract(record,'$.by.name') AS name FROM discussion WHERE projectId=? AND json_extract(record,'$.by.kind')='Agent'",
+                )
+                .all(home);
+              const at = workspace(current).items.values();
+              return asksOwner(text, [
+                ...namesInTalk([], at),
+                ...here.map(({ name }) => String(name)),
+                ...(by.kind === "Agent" ? [by.name] : []),
+              ]);
             },
             // New work closes nothing, so there is no draw to make (B63).
             judged: { standard: prefs.review, pick: false },

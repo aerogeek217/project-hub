@@ -4,6 +4,7 @@ import type { Item } from "../packages/contracts/work";
 import { discussionDesk, waitingForOwner } from "../packages/core/discussionDesk";
 import { inboxRows } from "../packages/core/inboxPage";
 import { issueStands, rowsOf } from "../packages/core/issueStands";
+import { asksOwner } from "../packages/core/toOwner";
 import { talkAsks, waitsFor } from "../packages/core/topics";
 import { workspace } from "../packages/core/work";
 import { agent, asks, remark, reply, talk, topic } from "./fixtures/issue-talk";
@@ -193,6 +194,33 @@ describe("what only has to be read stays until they say so (B184, B148)", () => 
     const t = await talk();
     const { discussion } = t.say("Nav/a", topic("How I drill"));
     t.say("Nav/a", reply("@Owner, shall I go on?"), discussion);
-    expect(waiting(t).map(({ mayAsk }) => mayAsk)).toEqual([true]);
+    expect(waiting(t).map((one) => waitsFor(one))).toEqual(["names"]);
   });
+});
+
+describe("which texts ask the owner without `to` (B184, B148)", () => {
+  const names = ["Builder", "Nav", "Owner Tools"];
+  for (const text of [
+    "@Owner, brass or steel?",
+    "@owner: I have two. Which one?",
+    "@Owner brass or steel?",
+    "@Owner, shall I ask @Nav?",
+    "@Owner, _brass or steel?_",
+    "@Owner 真鍮と鋼のどちらにしますか？",
+  ])
+    it(`does: ${text}`, () => expect(asksOwner(text, names)).toBe(true));
+  for (const text of [
+    "@Owner, look",
+    "@Owner chose brass. Where are the screws?",
+    "@Owner chose brass. @Builder, did you order the screws?",
+    "@Owner chose brass, right? Did you order the screws, @Builder?",
+    "@Owner Tools, yours?",
+    "@Owner's plan says brass, right?",
+    "@owner/case or @radio/case?",
+    "@Owner-Tools, yours?",
+    "`@Owner`, is that the name?",
+    "@Owner, see https://example.com/?a=b for the list.",
+    "Brass or steel, @Owner?",
+  ])
+    it(`doesn't: ${text}`, () => expect(asksOwner(text, names)).toBe(false));
 });

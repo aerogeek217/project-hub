@@ -18,8 +18,6 @@ import { applyWork, workspace } from "./work";
  * then it stands there (B150, ADR 0079).
  */
 
-/** A text that begins with the owner's name in a mention. */
-const toOwnerFirst = /^\s*@owner(?![\p{L}\p{N}_]|-[\p{L}\p{N}_])/iu;
 type Refusal =
   /** Not something this discussion can take, or an ID it does not hold. */
   | "invalid"
@@ -431,7 +429,8 @@ function authorize(d: Discussion, by: Voice) {
  * comes from the connection, and `items` are those of the project it is written
  * from. `guest` is that project when the discussion is shared with it, `full` is an
  * agent's full access, and `others` says which projects it can be shared with. `waits` says whether
- * it waits for the owner, or would on other work, also when it names nobody (B150).
+ * it waits for the owner, or would on other work, also when it names nobody (B150). `asksOwner` says
+ * whether a text asks the owner, whom an agent may have left out of `to` (B184).
  */
 export function nextEntry(
   entries: readonly DiscussionEntry[],
@@ -445,6 +444,7 @@ export function nextEntry(
     full?: boolean;
     others?: (project: string) => boolean;
     waits?: (d: Discussion, about?: string | null) => boolean;
+    asksOwner?: ((text: string) => boolean) | undefined;
   },
 ): DiscussionEntry {
   const { id, guest = null } = write;
@@ -456,8 +456,7 @@ export function nextEntry(
     if (entries.length || (item && !write.items.has(item))) throw new DiscussionError("invalid");
     if (item && kind === "decision") throw new DiscussionError("decide");
     const said = { ...(subject === undefined ? {} : { subject }), ...(item ? { item } : {}) };
-    // What an agent asks "@Owner, …" is for the owner, also where it left out `to` (B184).
-    const asksOwner = by.kind === "Agent" && kind !== "update" && !to && toOwnerFirst.test(body);
+    const asksOwner = by.kind === "Agent" && kind !== "update" && !to && !!write.asksOwner?.(body);
     return {
       ...entry,
       type,
@@ -599,6 +598,8 @@ export function applyDiscussion(
     known?: (project: string) => boolean;
     /** Whether a question waits for the owner on its issue, or would on other work (B150). */
     waits: (d: Discussion, about?: string | null) => boolean;
+    /** Whether a text by an agent asks the owner, by the names that are known there (B184). */
+    asksOwner?: (text: string) => boolean;
     /** How a follow-up's item is judged, as for any write (B63). */
     judged: Judged;
   },
@@ -617,6 +618,7 @@ export function applyDiscussion(
     guest: write.guest ? p.id : null,
     ...(write.full ? { full: true } : {}),
     waits: write.waits,
+    asksOwner: write.asksOwner,
     others: (project) => project !== p.id && !!write.known?.(project),
   });
   if (!item) return { entry };
