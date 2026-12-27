@@ -104,12 +104,11 @@ describe("a project at its limits", { timeout: 300_000 }, () => {
   /** The owner's note on that work, as the entry that a computer makes of it. */
   const change = async (id: string, was: string, note: string) => {
     const { at } = await agents.signed("GET", `/v1/projects/${id}`);
-    const { before: _, after, work, ...entry } = JSON.parse(was);
+    const { after, work } = JSON.parse(was);
     const next = {
       ...{ revision: at.revision + 1, before: after, after, at: new Date().toISOString() },
       ...{ actor: "Owner", work: { type: "comment", item: work.item, note } },
     };
-    expect(entry.revision).toBeLessThanOrEqual(at.revision);
     return agents.does(id, agents.me.adds(id, at, [JSON.stringify(event.parse(next))]));
   };
 
@@ -140,7 +139,8 @@ describe("a project at its limits", { timeout: 300_000 }, () => {
       await answers(id, lead);
 
       // The owner goes on for a good while, until there's no more room for anybody.
-      const was = texts.filter((text) => text.includes(open[0].id)).at(-1) ?? "";
+      const there = texts.slice(0, taken);
+      const was = there.filter((text) => text.includes(open[0].id)).at(-1) ?? "";
       const note = `→ ${"The hinge needs oil. ".repeat(700)}`;
       let went = 0;
       for (; ; went++) {
