@@ -133,6 +133,10 @@ function weightOf(line: Line, { work }: Pick<Entry, "work"> = {}): number {
   return all - weigh(note.start) + (typeof whole === "string" ? weigh(whole) : 2 * note.length);
 }
 
+/** The requests that agents sent to a copy that another one took the place of. */
+const tableBefore =
+  "CREATE TABLE IF NOT EXISTS before(request TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID";
+
 export class Log {
   readonly #at: Storage;
   /** What the lines up to that chain say, for the next one. Gone after a write that failed. */
@@ -596,10 +600,8 @@ export class Log {
     const more = instead ? { instead } : {};
     const head: Head = { tables, format, ...none, whole: false, rows, weight: 0, ...more };
     this.#at.once(() => {
-      this.#at.run(
-        "CREATE TABLE IF NOT EXISTS before(request TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID",
-      );
-      if (this.#at.run("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sent'").length)
+      this.#at.run(tableBefore);
+      if (this.#isThere("sent"))
         this.#at.run("INSERT OR IGNORE INTO before SELECT request FROM sent");
       this.#empty();
       this.#at.run(
@@ -632,12 +634,21 @@ export class Log {
   }
   /** Lets go of all of it. For a copy that can't be finished, the requests from before stay known. */
   drop(all: boolean) {
-    this.#at.once(() => {
-      this.#empty();
-      if (all) this.#at.run("DROP TABLE IF EXISTS before");
-    });
+    const before =
+      all || !this.#isThere("before") ? [] : this.#at.run("SELECT request FROM before");
+    this.#at.empties();
+    if (before.length)
+      this.#at.once(() => {
+        this.#at.run(tableBefore);
+        for (const { request } of before)
+          this.#at.run("INSERT INTO before VALUES(?)", request ?? "");
+      });
     this.#there = false;
     this.#seen = undefined;
+  }
+  #isThere(table: string) {
+    const sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?";
+    return this.#at.run(sql, table).length > 0;
   }
   #empty() {
     const own = ["meta", "history", "state", "sent", "written"];

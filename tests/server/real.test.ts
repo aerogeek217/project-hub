@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { limits } from "../../apps/server/limits";
 import { signedHeads } from "../../packages/contracts/computers";
@@ -274,5 +277,34 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     // It never ended, so it still knows how many calls this key had, and goes on.
     expect((await standing()).revision).toBe(revision);
     expect(server.runs()).toBe(true);
+  });
+
+  test("nothing of a project is on the disk once it's off the server", async () => {
+    const files = () =>
+      readdirSync(server.disk, { recursive: true, withFileTypes: true })
+        .filter((one) => one.isFile())
+        .map((one) => readFileSync(join(one.parentPath, one.name), "latin1"));
+    const there = (word: string) => files().some((text) => text.includes(word));
+    const picture = Buffer.from("a picture of the brass door ".repeat(1_000));
+    const digest = createHash("sha256").update(picture).digest("hex");
+    const put = `${path}/pictures?digest=${digest}`;
+    expect((await send(desk, "PUT", put, new Uint8Array(picture))).status).toBe(200);
+    const { revision, chain, said: messages, saidChain } = await standing();
+    const at = { revision, chain, said: messages, saidChain };
+    const away = JSON.stringify({ type: "away", at });
+    expect(await said(send(desk, "POST", `${path}/moves`, away))).toMatchObject({ ok: true });
+    const words = ["Hang the door", "a picture of the brass door"];
+    expect(words.map(there)).toEqual([true, true]);
+    expect(await said(send(desk, "DELETE", path))).toEqual({ ok: true });
+    expect(words.map(there)).toEqual([false, false]);
+    expect(await standing()).toBeUndefined();
+    await server.again();
+    expect(words.map(there)).toEqual([false, false]);
+    expect(await said(send(desk, "GET", path))).toMatchObject({ ok: false, reason: "gone" });
+    // It can be sent again at once.
+    const texts = from.texts();
+    const part = new Uint8Array(packed(texts));
+    const copy = `${path}/copy?from=1&format=${format}`;
+    expect(await said(send(desk, "PUT", copy, part))).toMatchObject({ ok: true });
   });
 });

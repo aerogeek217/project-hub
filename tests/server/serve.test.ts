@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -226,6 +227,45 @@ test("the key itself is nowhere on the disk, and in no answer", async () => {
   expect(await call(key, "list")).toMatchObject({ status: 200, body: { ok: true } });
 });
 
+test("nothing of a project can be read on the disk once it's off the server", async () => {
+  const words = ["Hang the brass door", "beside the blue shed", "a picture of it"];
+  for (const word of words.slice(0, 2)) from.issue(word);
+  await copied();
+  const title = "Garden shed";
+  joined = true;
+  const path = `/v1/projects/${from.id}`;
+  const picture = Buffer.from(`${words[2]} `.repeat(1_000));
+  const digest = createHash("sha256").update(picture).digest("hex");
+  const put = await send("PUT", `${path}/pictures?digest=${digest}`, new Uint8Array(picture));
+  expect(put.status).toBe(200);
+  /** Which of these are in any file of the server. */
+  const there = () => {
+    const files = readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((one) => one.isFile())
+      .map((one) => readFileSync(join(one.parentPath, one.name), "latin1"));
+    return [...words, title].map((one) => files.some((text) => text.includes(one)));
+  };
+  const at = onTop(nothing, from.texts());
+  const packedAway = await send("POST", `${path}/moves`, JSON.stringify({ type: "away", at }));
+  expect(packedAway.status).toBe(200);
+  expect(there()).toEqual([true, true, true, true]);
+  expect((await send("DELETE", path)).status).toBe(200);
+  expect(there().slice(0, 3)).toEqual([false, false, false]);
+  expect((await send("GET", path)).status).toBe(404);
+  // It can come back at once, and it's as if it had never been there.
+  joined = false;
+  await copied();
+  expect(stores.project(from.id).look()).toMatchObject({ revision: from.texts().length });
+  joined = true;
+  await send("POST", `${path}/moves`, JSON.stringify({ type: "away", at }));
+  expect((await send("DELETE", path)).status).toBe(200);
+  // Its title was in the list of projects too, and is overwritten there.
+  stores.close();
+  expect(there()).toEqual([false, false, false, false]);
+  stores = storesIn(dir);
+  expect(stores.project(from.id).stands()).toMatchObject({ ok: false, reason: "gone" });
+  expect(failures).toEqual([]);
+});
 test("a second server doesn't get at the files of the first", () => {
   expect(() => storesIn(dir)).toThrow("locked");
   stores.close();

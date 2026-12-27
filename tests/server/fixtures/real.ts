@@ -104,6 +104,8 @@ const hub :Workerd.Worker = (
   }
   return {
     url,
+    /** The folder with all that it stores. */
+    disk: join(dir, "disk"),
     /** What the program wrote, which is nothing of what was sent. */
     said: () => said,
     /** The bytes in its memory that can't be cleaned up, by its debugger. Only where it counts. */

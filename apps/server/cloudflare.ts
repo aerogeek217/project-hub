@@ -20,7 +20,9 @@ import type { Row, Storage, Value } from "./storage";
  * project is an object of its own there, with its own SQLite, and so is the store for access. The
  * rules run in a project's object and never in the Worker, which has 10 ms on the free plan.
  */
-export function storageOf(storage: Pick<DurableObjectStorage, "sql" | "transactionSync">): Storage {
+export function storageOf(
+  storage: Pick<DurableObjectStorage, "sql" | "transactionSync" | "deleteAll">,
+): Storage {
   const used = { read: 0, written: 0 };
   return {
     used,
@@ -36,6 +38,10 @@ export function storageOf(storage: Pick<DurableObjectStorage, "sql" | "transacti
       return all as Row[] as { [name: string]: Value }[];
     },
     once: (write) => storage.transactionSync(write),
+    empties() {
+      // It's gone from here on. That it's stored too comes later, and no answer leaves before that.
+      storage.deleteAll().catch(() => {});
+    },
     get size() {
       return storage.sql.databaseSize;
     },

@@ -522,6 +522,7 @@ describe.each(parts)("how much a project can have, over %s", (_, make) => {
       used: at.used,
       run: (sql, ...values) => at.run(sql, ...values),
       once: (write) => at.once(write),
+      empties: () => at.empties(),
       get size() {
         return at.size + more;
       },

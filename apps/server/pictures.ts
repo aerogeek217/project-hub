@@ -75,7 +75,7 @@ export class PictureStore {
   }
   /** Nothing of them stays here. */
   drop() {
-    this.#at.run("DROP TABLE IF EXISTS picture");
+    this.#at.empties();
     this.#there = false;
   }
 }

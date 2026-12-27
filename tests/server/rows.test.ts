@@ -19,7 +19,7 @@ describe.each(parts)("the statements of the server, over %s", (_, make) => {
   const watched = (): Storage => {
     const at = make();
     return {
-      ...{ used: at.used, once: (write) => at.once(write) },
+      ...{ used: at.used, once: (write) => at.once(write), empties: () => at.empties() },
       get size() {
         return at.size;
       },

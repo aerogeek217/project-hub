@@ -15,6 +15,7 @@ declare module "cloudflare:workers" {
       readonly databaseSize: number;
     };
     transactionSync<T>(run: () => T): T;
+    deleteAll(): Promise<void>;
   }
   export interface DurableObjectState {
     readonly id: { readonly name?: string };

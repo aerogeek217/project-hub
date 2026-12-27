@@ -11,6 +11,11 @@ export interface Storage {
   run(sql: string, ...values: Value[]): Row[];
   /** What it writes is there as a whole, or not at all when it throws. Never one inside another. */
   once<T>(write: () => T): T;
+  /**
+   * Takes everything out, so that no byte of it stays where this keeps it. Tables that are dropped
+   * leave their text behind. It can be used again at once. Not within `once`.
+   */
+  empties(): void;
   /** The rows it read and wrote so far, by the host's count, with those in an index. */
   readonly used: { read: number; written: number };
   /** How many bytes it has, with what was written and isn't stored for good yet. */

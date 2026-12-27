@@ -51,6 +51,12 @@ export function object(db = new DatabaseSync(":memory:")) {
         };
       },
     },
+    async deleteAll() {
+      if (inside) throw Error("Not within a transaction");
+      const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all();
+      for (const { name } of tables) db.exec(`DROP TABLE "${name}"`);
+      db.exec("VACUUM");
+    },
     transactionSync<T>(run: () => T): T {
       if (inside) throw Error("One in another isn't tried on the real one");
       inside = true;
