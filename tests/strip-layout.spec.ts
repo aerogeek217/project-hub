@@ -17,6 +17,22 @@ async function box(of: Locator) {
   if (!is) throw Error("Not shown");
   return { ...is, right: is.x + is.width, bottom: is.y + is.height, middle: is.y + is.height / 2 };
 }
+/**
+ * The page learns how much room an issue has a moment after that changes, and lays it out for that.
+ * What is measured before is the old layout in the new width. The widths are those of `IssueSheet`.
+ */
+const fitted = (top: Locator) =>
+  expect
+    .poll(() =>
+      top.evaluate((strip) => {
+        const sheet = strip.closest<HTMLElement>(".sheet");
+        const width = sheet?.clientWidth ?? 0;
+        const fits =
+          width >= 900 ? "side" : width >= 684 ? "row" : width >= 484 ? "pairs" : "small";
+        return sheet?.dataset.room === fits;
+      }),
+    )
+    .toBe(true);
 /** How far the words and the buttons are from the edges at most. */
 const margin = 30;
 /**
@@ -24,6 +40,7 @@ const margin = 30;
  * issue is narrow they are one above the other, each at that edge.
  */
 async function tidy(top: Locator, names: string[]) {
+  await fitted(top);
   const all = await box(top);
   const small = all.width < 560;
   const status = await box(top.locator(".sheet-status"));
@@ -141,7 +158,7 @@ async function everywhere(page: Page, scope: Locator, what: string) {
     if (wide) await button(scope, "Full width").click();
     for (const width of wide ? widths.filter((one) => one >= 900) : widths) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(strip(scope)).toBeVisible();
+      await fitted(strip(scope));
       const found = await faults(strip(scope));
       wrong.push(...found.map((one) => `${what} at ${width}${wide ? ", full" : ""}: ${one}`));
     }
