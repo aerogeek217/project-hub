@@ -80,9 +80,9 @@ export function runningNow(
     levels: handed.length
       ? {
           ok: true,
-          says: `${nameList(handed.map((p) => p.title))} ${handed.length === 1 ? "is" : "are"} on Delegated now.`,
+          says: `An agent approves finished work in ${nameList(handed.map((p) => p.title))} now.`,
         }
-      : { ok: false, says: "No project is on Delegated now." },
+      : { ok: false, says: "You haven't let an agent approve finished work in any project yet." },
     runs: last
       ? {
           ok: true,

@@ -37,8 +37,6 @@ export const pullLimits = {
   author: 60,
   branch: 255,
   check: 100,
-  /** Marks kept on one character, so a pile of them can't cover other lines. */
-  marks: 4,
   /** Bytes read of one answer, once unpacked. */
   listBytes: 4 * 1024 * 1024,
   pullBytes: 1024 * 1024,

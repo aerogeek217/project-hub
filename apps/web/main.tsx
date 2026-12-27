@@ -78,6 +78,7 @@ import "./picture.css";
 import "./inbox.css";
 import "./project.css";
 import "./pictures.css";
+import "./publishing.css";
 import "./pulls.css";
 import "./commits.css";
 import "./docs.css";

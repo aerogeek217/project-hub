@@ -1,11 +1,10 @@
 import type { Project } from "../contracts";
 import { helperLimit } from "../contracts/requests";
 import type { RequirementEvent } from "../contracts/requirements";
-import type { Item, WorkEvent } from "../contracts/work";
+import type { Item, ReviewLevel, WorkEvent } from "../contracts/work";
 import type { SessionEvent } from "../contracts/workSession";
 import { workerName } from "./agentsPage";
 import { dayOf, moment, zoneOf } from "./dates";
-import { levelNames } from "./levels";
 import { quoted, whoDid } from "./requests";
 import { requirements } from "./requirements";
 import { sortedByHub } from "./tiers";
@@ -209,15 +208,21 @@ function requirementDid({ act, requirement: r }: RequirementEvent) {
     ? `${words}. It's ${away[r.state]}`
     : words;
 }
-/** The review level, for the project or an epic, which goes by its title now (B63). */
+const chose: Record<ReviewLevel, string> = {
+  "hands-on": "decided to approve everything",
+  checkpoints: "decided to approve finished work",
+  delegated: "let an agent approve finished work",
+};
+/** How much the owner checks, for the project or an epic, which goes by its title now (B63). */
 function levelDid(
   { level, capability }: Extract<WorkEvent, { type: "level" }>,
   title: (id: string) => string,
 ) {
   const epic = capability && title(capability);
-  const set = `set the review level${epic ? ` of ${epic}` : ""}`;
-  if (level) return `${set} to ${levelNames[level]}`;
-  return `${set} back to that of ${epic ? "the project" : "your other projects"}`;
+  if (level) return `${chose[level]}${epic ? ` in ${epic}` : ""}`;
+  return epic
+    ? `decided to treat ${epic} like the rest of the project again`
+    : "decided to treat this project like your others again";
 }
 /** The names in the sentence of an entry that stand outside quotation marks, for `Named`. */
 export function namesIn(entry: Entry): string[] {

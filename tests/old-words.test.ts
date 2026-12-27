@@ -56,6 +56,18 @@ test("no document that says what is on a screen has one (PH-88, B183)", () => {
   expect(said).toEqual([]);
 });
 
+test("no screen has the names that agents have for who approves finished work (B201)", () => {
+  // Agents' texts and exports keep them, so this looks at the screens and what they are made of.
+  const screen = /^(?:apps\/web\/|packages\/core\/\w+Page\.ts$)/;
+  const files = app.filter(({ file }) => screen.test(file));
+  expect(files.length).toBeGreaterThan(50);
+  const names = /Hands-on|Checkpoints|Delegated|review level/;
+  const said = files.flatMap(({ file, found }) =>
+    found.filter(({ text }) => names.test(text)).map(({ text }) => `${file}: ${text}`),
+  );
+  expect(said).toEqual([]);
+});
+
 test("it finds an old word in every kind of text, and in nothing else", () => {
   const code = `import { a } from "./Take away";
 // Take away

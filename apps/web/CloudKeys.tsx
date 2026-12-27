@@ -107,8 +107,8 @@ export function CloudKeys({
       Agents in the cloud{" "}
       <Help label="About agents in the cloud">
         An agent in the cloud works through your server, also while your computers are off. It needs
-        a key, for the projects you choose. No key can change your settings, your rules or a review
-        level, make another key or read another project.
+        a key, for the projects you choose. No key can change your settings, your rules or who
+        approves finished work, make another key or read another project.
       </Help>
     </h3>
   );

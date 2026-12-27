@@ -6,21 +6,19 @@ import { workSaid } from "../packages/core/activity";
 import { fieldsOf } from "../packages/core/control";
 import { leftWaiting } from "../packages/core/coordinatorPage";
 import {
-  alwaysYours,
   areaChoices,
   areaLine,
   type Chosen,
   changesIn,
   checksLabel,
   chosenIn,
-  closedLine,
   connectedLine,
   defaultLine,
   itemLine,
-  levelMeans,
+  levelPicks,
   levelRefusal,
+  levelSays,
   lostWords,
-  mixedLine,
   movedWords,
   ownSettings,
   rebased,
@@ -34,7 +32,7 @@ import {
   waitLine,
   waitWords,
 } from "../packages/core/levelPage";
-import { levelNames, levelOf, levelsIn, spotEvery } from "../packages/core/levels";
+import { levelNames, levelOf, levelsIn } from "../packages/core/levels";
 import { configure } from "../packages/core/preferences";
 import { openOn } from "../packages/core/requests";
 import { Sends } from "../packages/core/sends";
@@ -58,24 +56,24 @@ test("the button says the level that holds, and how many areas differ from it (B
   const b = bench();
   const [audio, power, case_] = ["Audio", "Power", "Case"].map((title) => b.act(epic(title)));
   const label = (s?: ReviewLevel) => checksLabel(b.state.p, s && standard(s), +b.state.now);
-  expect(label()).toBe("Checkpoints");
-  expect(label("delegated")).toBe("Delegated");
+  expect(label()).toBe("You approve finished work");
+  expect(label("delegated")).toBe("An agent approves finished work");
   level(b, "hands-on");
-  expect(label("delegated")).toBe("Hands-on");
+  expect(label("delegated")).toBe("You approve everything");
   level(b, "delegated", audio);
-  expect(label()).toBe("Hands-on, except in 1 epic");
+  expect(label()).toBe("You approve everything, except in 1 epic");
   level(b, "checkpoints", power);
   // One that says the same as the project doesn't differ, though it keeps its own.
   level(b, "hands-on", case_);
-  expect(label()).toBe("Hands-on, except in 2 epics");
+  expect(label()).toBe("You approve everything, except in 2 epics");
   expect([audio, power, case_].map((id) => areaLine(b.state.p, id ?? ""))).toEqual([
-    "Delegated: your coordinator reviews finished work",
-    "Checkpoints: you review finished work",
-    "Hands-on: you review everything",
+    "An agent approves finished work",
+    "You approve finished work",
+    "You approve everything",
   ]);
   level(b, null, audio);
   expect(areaLine(b.state.p, audio ?? "")).toBeUndefined();
-  expect(label()).toBe("Hands-on, except in 1 epic");
+  expect(label()).toBe("You approve everything, except in 1 epic");
 });
 
 test("every area can have a level, and one that is no area any more can only lose its own (B63)", () => {
@@ -122,7 +120,7 @@ test("a choice for what is no area any more is told, and never sent (B63)", () =
   b.act({ type: "dismiss", id: audio });
   expect(settable(b.state.p, was, next)).toEqual({ own: null, areas: { [power]: "delegated" } });
   expect(lostWords(b.state.p, was, next)).toBe(
-    `${apart("Audio")} is no longer an epic of this project, so it can't have its own setting.`,
+    `${apart("Audio")} is no longer an epic of this project, so it can't have its own choice.`,
   );
 });
 
@@ -137,45 +135,45 @@ test("the line about waiting work says who may close it, with its real number (B
   const one = b.act(issue("Tune the filter", { parent: audio }));
   b.deliver(one);
   expect(line(project("delegated"))).toBe(
-    "The issue waiting for your review stays with you, but another agent can close it first.",
+    "1 issue is waiting for you. An agent can approve it too.",
   );
   expect(line(project("hands-on"))).toBe(
-    "The issue waiting for your review stays with you, and no agent can close it. Agents go on with what they've started, without a plan.",
+    "1 issue is waiting for you. Only you can approve it. Agents go on with what they've started, without asking you.",
   );
   // The same level again changes nothing for it.
   expect(line(project("checkpoints"))).toBeUndefined();
   expect(line(project("hands-on"), "hands-on")).toBeUndefined();
   expect(line(project("checkpoints"), "hands-on")).toBe(
-    "The issue waiting for your review stays with you, but another agent can close it first if it's small.",
+    "1 issue is waiting for you. An agent can approve it too, if it's small.",
   );
   const others = ["Fit the jack", "Paint the case"].map((title) => b.act(issue(title)));
   for (const id of others) b.deliver(id);
   expect(line(project("delegated"))).toBe(
-    "The 3 issues waiting for your review stay with you, but another agent can close them first.",
+    "3 issues are waiting for you. An agent can approve them too.",
   );
   expect(line(project("hands-on"))).toBe(
-    "The 3 issues waiting for your review stay with you, and no agent can close them. Agents go on with what they've started, without a plan.",
+    "3 issues are waiting for you. Only you can approve them. Agents go on with what they've started, without asking you.",
   );
   expect(line(project("checkpoints"), "hands-on")).toBe(
-    "The 3 issues waiting for your review stay with you, but another agent can close small ones first.",
+    "3 issues are waiting for you. An agent can approve small ones too.",
   );
   // An area alone: what is in it.
   expect(line({ own: "hands-on", areas: { [audio]: "delegated" } })).toBe(
-    "The 3 issues waiting for your review stay with you, but another agent can close 1 of them first. Agents go on with what they've started, without a plan.",
+    "3 issues are waiting for you. An agent can approve 1 of them too. Agents go on with what they've started, without asking you.",
   );
   expect(line({ own: "checkpoints", areas: { [audio]: "delegated" } })).toBe(
-    "The 3 issues waiting for your review stay with you, but another agent can close some of them first.",
+    "3 issues are waiting for you. An agent can approve some of them too.",
   );
   // What only the owner may close at any level is not counted among those.
   b.act({ type: "ownerCheck", id: one, on: true });
   expect(line(project("delegated"))).toBe(
-    "The 3 issues waiting for your review stay with you, but another agent can close 2 of them first.",
+    "3 issues are waiting for you. An agent can approve 2 of them too.",
   );
   const need = b.need("Keep time");
   b.cite(others[0] ?? "", [need]);
   b.act({ type: "ownerCheck", id: others[1] ?? "", on: true });
   expect(line(project("delegated"))).toBe(
-    "The 3 issues waiting for your review stay with you, and no agent can close them.",
+    "3 issues are waiting for you. Only you can approve them.",
   );
 });
 
@@ -199,30 +197,18 @@ test("leaving Delegated says what becomes of work that waits for a coordinator (
   // Nothing changes for it here, and it was never counted as waiting for the owner.
   expect(line("delegated")).toBeUndefined();
   expect(line(null, {}, "delegated")).toBeUndefined();
-  const small = "can still close it if it's small, or leave it to you";
-  const never = "can no longer close it, only send it back or leave it to you";
-  const one = (which: string) =>
-    `1 finished issue is waiting for a coordinator, who ${which}. Until then you can see it in the Inbox.`;
-  expect(line("checkpoints")).toBe(one(small));
-  expect(line(null)).toBe(one(small));
-  const goesOn = "Agents go on with what they've started, without a plan.";
-  expect(line("hands-on")).toBe(`${one(never)} ${goesOn}`);
-  // What an agent may close at no level now, it may not close at the next either.
+  const inbox = (n: number) =>
+    `${n} finished ${n === 1 ? "issue is" : "issues are"} in your Inbox too now.`;
+  expect(line("checkpoints")).toBe(inbox(1));
+  expect(line(null)).toBe(inbox(1));
+  const goesOn = "Agents go on with what they've started, without asking you.";
+  expect(line("hands-on")).toBe(`${inbox(1)} ${goesOn}`);
+  // What only the owner may approve counts the same.
   b.act({ type: "ownerCheck", id: ids[0] ?? "", on: true });
-  expect(line("checkpoints")).toBe(one(never));
-  b.act({ type: "ownerCheck", id: ids[0] ?? "", on: false });
-  b.act({ type: "hold", id: ids[0] ?? "", reason: "Wait for the case" });
-  expect(line("checkpoints")).toBe(one(never));
-  b.act({ type: "unhold", id: ids[0] ?? "" });
-  const second = send("Smooth the knob");
-  const many = (which: string) =>
-    `2 finished issues are waiting for a coordinator, who ${which}. Until then you can see them in the Inbox.`;
-  expect(line("checkpoints")).toBe(many("can still close small ones and leave the rest to you"));
-  expect(line("hands-on")).toBe(
-    `${many("can no longer close them, only send them back or leave them to you")} ${goesOn}`,
-  );
-  b.act({ type: "ownerCheck", id: second, on: true });
-  expect(line("checkpoints")).toBe(many("can still close some of them and leave the rest to you"));
+  expect(line("checkpoints")).toBe(inbox(1));
+  send("Smooth the knob");
+  expect(line("checkpoints")).toBe(inbox(2));
+  expect(line("hands-on")).toBe(`${inbox(2)} ${goesOn}`);
 });
 
 test("leaving Delegated counts only the work whose level changes, area by area (B63)", () => {
@@ -234,25 +220,21 @@ test("leaving Delegated counts only the work whose level changes, area by area (
   const outside = b.act(issue("Label the jack"));
   for (const id of [inside, outside]) b.deliver(id);
   const line = (next: Chosen) => waitingLine(b.state.p, next, undefined, now);
-  const one = expect.stringMatching(/^1 finished issue is waiting for a coordinator, /);
+  const one = expect.stringMatching(/^1 finished issue is in your Inbox/);
   expect(line({ own: "delegated", areas: { [audio]: "checkpoints" } })).toEqual(one);
   expect(line({ own: "checkpoints", areas: { [audio]: "delegated" } })).toEqual(one);
-  expect(line({ own: "checkpoints", areas: {} })).toMatch(/^2 finished issues are waiting/);
+  expect(line({ own: "checkpoints", areas: {} })).toMatch(/^2 finished issues are in your Inbox/);
   // Already left behind by an earlier change, it isn't told again.
   level(b, "checkpoints");
   expect(line({ own: "checkpoints", areas: {} })).toBeUndefined();
-  expect(line({ own: "hands-on", areas: {} })).toMatch(
-    /^2 finished issues .* can no longer close them/,
-  );
+  expect(line({ own: "hands-on", areas: {} })).toMatch(/^2 finished issues are in your Inbox/);
   // Settled, there is nothing to tell.
   for (const id of [inside, outside]) b.act({ type: "close", id });
   expect(line({ own: "hands-on", areas: {} })).toBe(undefined);
 });
 
 test("work that names a person can't be closed by an agent, whether another part stays with agents or none does (B63, B155)", () => {
-  const small = /^1 finished issue .* can still close it if it's small, or leave it to you\./;
-  const never =
-    /^1 finished issue .* can no longer close it, only send it back or leave it to you\./;
+  const inbox = "1 finished issue is in your Inbox too now.";
   /** One piece in an area, which waits for a coordinator and names a person since. */
   const named = (own: ReviewLevel | null) => {
     const { b } = delegated([], own);
@@ -277,14 +259,14 @@ test("work that names a person can't be closed by an agent, whether another part
     () => line("delegated", { [panel]: "checkpoints" }),
     () => line("checkpoints", { [audio]: "delegated" }),
   ];
-  for (const said of parts) expect(said()).toMatch(small);
+  for (const said of parts) expect(said()).toBe(inbox);
   name();
-  for (const said of parts) expect(said()).toMatch(never);
+  for (const said of parts) expect(said()).toBe(inbox);
   // With no part left to agents it is the same.
-  expect(line("checkpoints")).toMatch(never);
+  expect(line("checkpoints")).toBe(inbox);
   level(b, "delegated", audio);
-  expect(line("checkpoints", { [audio]: "delegated" })).toMatch(never);
-  expect(line("checkpoints")).toMatch(never);
+  expect(line("checkpoints", { [audio]: "delegated" })).toBe(inbox);
+  expect(line("checkpoints")).toBe(inbox);
   // As Hub has it once that is saved.
   const close = { type: "close", id, request, note: "Played it" } as WorkInput;
   level(b, "checkpoints");
@@ -299,14 +281,14 @@ test("work that names a person can't be closed by an agent, whether another part
   // In Settings too, where an area may keep its own while the default changes.
   const other = named(null);
   const byDefault = () => defaultLine([other.b.state.p], standard("delegated"), "checkpoints", 0);
-  expect(byDefault()).toMatch(small);
+  expect(byDefault()).toBe(inbox);
   other.name();
-  expect(byDefault()).toMatch(never);
+  expect(byDefault()).toBe(inbox);
   // The rest of the project can stay with agents by that default alone.
   const leaves = { own: null, areas: { [other.panel]: "checkpoints" } } as const;
-  expect(waitingLine(other.b.state.p, leaves, standard("delegated"), now)).toMatch(never);
+  expect(waitingLine(other.b.state.p, leaves, standard("delegated"), now)).toBe(inbox);
   level(other.b, "delegated", other.audio);
-  expect(byDefault()).toMatch(never);
+  expect(byDefault()).toBe(inbox);
 });
 
 test("in Settings the same is said across the projects that go by the default (B63)", () => {
@@ -318,15 +300,13 @@ test("in Settings the same is said across the projects that go by the default (B
   const line = (to: ReviewLevel, was: ReviewLevel | undefined = "delegated") =>
     defaultLine(all, was && standard(was), to, 0);
   expect(line("delegated")).toBeUndefined();
-  expect(line("checkpoints")).toBe(
-    "1 finished issue is waiting for a coordinator, who can still close it if it's small, or leave it to you. Until then you can see it in the Inbox.",
-  );
-  expect(line("hands-on")).toMatch(/^1 finished issue .* can no longer close it/);
+  expect(line("checkpoints")).toBe("1 finished issue is in your Inbox too now.");
+  expect(line("hands-on")).toBe("1 finished issue is in your Inbox too now.");
   expect(defaultLine([own.b.state.p], standard("delegated"), "hands-on", 0)).toBeUndefined();
 });
 
 test("the owner is told when nobody could check, only once that is known and only where it counts (B63)", () => {
-  const said = "No coordinator is connected now, so finished work comes to you.";
+  const said = "No agent is connected now, so finished work comes to you.";
   expect(connectedLine(["delegated"], false)).toBe(said);
   expect(connectedLine(["checkpoints", "delegated"], false)).toBe(said);
   expect(connectedLine(["delegated"], true)).toBeUndefined();
@@ -380,7 +360,7 @@ test("work that waits for a coordinator says why it shows (B63)", () => {
   level(b, "checkpoints");
   expect(says(true)).toEqual([
     heldYours,
-    "You review finished work here now, but a coordinator may still close this if it's small. You can't approve this while it's on hold, but you can send it back.",
+    "You approve finished work here now, but a coordinator may still close this if it's small. You can't approve this while it's on hold, but you can send it back.",
   ]);
   level(b, "hands-on");
   expect(says(true, 9)).toEqual([
@@ -478,7 +458,7 @@ test("what is with the owner stays theirs in every part of a project (B63, B155)
   };
   const small = [
     "Another agent may close this if it's small.",
-    "You review finished work here now, but a coordinator may still close this if it's small. Approve it or send it back.",
+    "You approve finished work here now, but a coordinator may still close this if it's small. Approve it or send it back.",
   ];
   expect(words(left)).toEqual(small);
   b.move(left, { reviewer: { kind: "Human", name: "Alex" } });
@@ -506,9 +486,9 @@ test("the line about waiting work counts nothing as free that stays with the own
   b.deliver(id);
   const line = (own: ReviewLevel) =>
     waitingLine(b.state.p, { own, areas: { [area]: "checkpoints" } }, undefined, now);
-  const stays = "The issue waiting for your review stays with you";
-  expect(line("delegated")).toBe(`${stays}, and no agent can close it.`);
-  expect(line("checkpoints")).toBe(`${stays}, and no agent can close it.`);
+  const stays = "1 issue is waiting for you. Only you can approve it.";
+  expect(line("delegated")).toBe(stays);
+  expect(line("checkpoints")).toBe(stays);
 });
 
 test("work that was put away as an idea and still waits says why it shows (B63)", () => {
@@ -551,14 +531,10 @@ test("what an agent left to the owner is theirs to finish, and no other agent is
   );
   // Delegated again, an agent may be first with the one that nobody left to them, and only that.
   const line = () => waitingLine(b.state.p, { own: "delegated", areas: {} }, undefined, now);
-  expect(line()).toBe(
-    "The issue waiting for your review stays with you, and no agent can close it.",
-  );
+  expect(line()).toBe("1 issue is waiting for you. Only you can approve it.");
   b.state.coordinator = false;
   b.deliver(free);
-  expect(line()).toBe(
-    "The 2 issues waiting for your review stay with you, but another agent can close 1 of them first.",
-  );
+  expect(line()).toBe("2 issues are waiting for you. An agent can approve 1 of them too.");
 });
 
 test("the line about waiting work leaves out what no agent could close (B63)", () => {
@@ -572,20 +548,20 @@ test("the line about waiting work leaves out what no agent could close (B63)", (
     b.act(issue(title, {}, { cites: [need] })),
   );
   for (const id of [filter, clock]) b.deliver(id);
-  const two = "The 2 issues waiting for your review stay with you, but another agent can close";
-  expect(line()).toBe(`${two} one of them first.`);
-  expect(line("checkpoints", "hands-on")).toBe(`${two} one of them first.`);
+  const two = "2 issues are waiting for you. An agent can approve";
+  expect(line()).toBe(`${two} one of them too.`);
+  expect(line("checkpoints", "hands-on")).toBe(`${two} one of them too.`);
   // With a third one free, "them" and a number would both be too many.
   const jack = b.act(issue("Fit the jack"));
   b.deliver(jack);
-  const three = "The 3 issues waiting for your review stay with you, but another agent can close";
-  expect(line()).toBe(`${three} some of them first.`);
-  expect(line("checkpoints", "hands-on")).toBe(`${three} some of them first.`);
+  const three = "3 issues are waiting for you. An agent can approve";
+  expect(line()).toBe(`${three} some of them too.`);
+  expect(line("checkpoints", "hands-on")).toBe(`${three} some of them too.`);
   // One more piece of it that isn't finished: neither is the last one now.
   const more = b.act(issue("Tune the mixer", {}, { cites: [need] }));
-  expect(line()).toBe(`${three} them first.`);
+  expect(line()).toBe(`${three} them too.`);
   b.act({ type: "dismiss", id: more });
-  expect(line()).toBe(`${three} some of them first.`);
+  expect(line()).toBe(`${three} some of them too.`);
   // That is how it goes.
   level(b, "delegated");
   close(jack);
@@ -612,7 +588,7 @@ test("one piece is said to stay only where the last-piece rule keeps it (B63)", 
         b.act({ type: "close", id, note: "Tests pass" }, asCoordinator);
         closed++;
       } catch {}
-    return [said?.match(/can close (.*) first/)?.[1], closed];
+    return [said?.match(/can approve (.*) too/)?.[1], closed];
   };
   const [one, all] = [
     ["one of them", 1],
@@ -642,13 +618,9 @@ test("held work that waits stays with the owner at every level (B63)", () => {
   b.deliver(sub);
   b.act({ type: "hold", id: sub, reason: "Waiting for parts" });
   const line = () => waitingLine(b.state.p, { own: "delegated", areas: {} }, undefined, now);
-  expect(line()).toBe(
-    "The issue waiting for your review stays with you, and no agent can close it.",
-  );
+  expect(line()).toBe("1 issue is waiting for you. Only you can approve it.");
   b.deliver(b.act(issue("Fit the jack")));
-  expect(line()).toBe(
-    "The 2 issues waiting for your review stay with you, but another agent can close 1 of them first.",
-  );
+  expect(line()).toBe("2 issues are waiting for you. An agent can approve 1 of them too.");
 });
 
 test("work that waits for another agent or is on hold isn't counted as waiting for the owner (B63)", () => {
@@ -660,7 +632,7 @@ test("work that waits for another agent or is on hold isn't counted as waiting f
   b.act({ type: "hold", id: paint, reason: "Waiting for parts" });
   expect(tune).toBeTruthy();
   expect(waitingLine(b.state.p, { own: "delegated", areas: {} }, undefined, now)).toBe(
-    "The issue waiting for your review stays with you, but another agent can close it first.",
+    "1 issue is waiting for you. An agent can approve it too.",
   );
 });
 
@@ -678,73 +650,6 @@ test("trying a choice out leaves what Hub knows of the project as it was (B63)",
     if (!item) throw Error("No work");
     expect(levelOf(p, item, workspace(p).items, goesBy()).level).toBe("checkpoints");
   }
-});
-
-test("the line about the last 30 days counts pieces once, and what the owner did about them (B63)", () => {
-  const b = bench();
-  const line = (at = now.getTime()) => closedLine(b.state.p, at);
-  const closed = (title: string) => {
-    const id = b.act(issue(title));
-    b.deliver(id);
-    b.act({ type: "close", id, note: "Tests pass" }, asCoordinator);
-    return id;
-  };
-  expect(line()).toBeUndefined();
-  // What the owner closed is no news to them.
-  const own = b.act(issue("Checked"));
-  b.deliver(own);
-  b.act({ type: "close", id: own });
-  expect(line()).toBeUndefined();
-  const first = closed("Tune");
-  expect(line()).toBe("In the last 30 days, agents closed 1 issue without your review.");
-  b.move(first, { stage: "Doing" });
-  expect(line()).toBe(
-    "In the last 30 days, agents closed 1 issue without your review. You looked at it and sent it back.",
-  );
-  // Closed again, it is still one piece.
-  b.deliver(first);
-  b.act({ type: "close", id: first, note: "Tests pass" }, asCoordinator);
-  closed("Fit");
-  expect(line()).toBe(
-    "In the last 30 days, agents closed 2 issues without your review. You looked at 1 and sent it back.",
-  );
-  // A spot check the owner passed is one they looked at.
-  level(b, "delegated");
-  b.state.pick = true;
-  const picked = closed("Paint");
-  const spot = [...b.state.p.history].reverse().find((e) => e.work && "raise" in e.work)?.work;
-  const request = spot && "raise" in spot ? spot.raise?.id : undefined;
-  if (!request) throw Error("Not picked");
-  b.act({ type: "close", id: picked, request });
-  expect(line()).toBe(
-    "In the last 30 days, agents closed 3 issues without your review. You looked at 2 and sent 1 back.",
-  );
-  expect(line(now.getTime() + 29 * day)).toContain("3 issues");
-  expect(line(now.getTime() + 31 * day)).toBeUndefined();
-});
-
-test("work an agent reopens isn't work the owner looked at (B63)", () => {
-  const b = bench();
-  const id = b.act(issue("Tune the filter"));
-  b.deliver(id);
-  b.act({ type: "close", id, note: "Tests pass" }, asCoordinator);
-  b.move(id, { stage: "Doing" }, asBuilder);
-  expect(closedLine(b.state.p, now.getTime())).toBe(
-    "In the last 30 days, agents closed 1 issue without your review.",
-  );
-});
-
-test("one line says that closes outside the Delegated part are picked too, only where it holds (B63)", () => {
-  const says = (own: ReviewLevel | null, areas: Chosen["areas"], s?: ReviewLevel) =>
-    !!mixedLine({ own, areas }, s && standard(s));
-  expect(says(null, {})).toBe(false);
-  expect(says("delegated", {})).toBe(false);
-  expect(says("delegated", { a: "hands-on" })).toBe(false);
-  expect(says("delegated", { a: "checkpoints" })).toBe(true);
-  expect(says(null, { a: "delegated" })).toBe(true);
-  expect(says(null, { a: "delegated" }, "hands-on")).toBe(false);
-  expect(says(null, { a: "delegated", b: "checkpoints" }, "hands-on")).toBe(true);
-  expect(says(null, { a: "checkpoints" }, "delegated")).toBe(true);
 });
 
 test("the item's line says who may close it, as the rules have it (B63)", () => {
@@ -906,39 +811,32 @@ test("history says in words how much the owner set, and a cleared level is never
     return workSaid(entry, workspace(b.state.p).items);
   };
   level(b, "delegated");
-  expect(words()).toBe("You set the review level to Delegated");
+  expect(words()).toBe("You let an agent approve finished work");
   level(b, "hands-on", audio);
-  expect(words()).toBe("You set the review level of “Audio” to Hands-on");
+  expect(words()).toBe("You decided to approve everything in “Audio”");
   level(b, null, audio);
-  expect(words()).toBe("You set the review level of “Audio” back to that of the project");
+  expect(words()).toBe("You decided to treat “Audio” like the rest of the project again");
   level(b, null);
-  expect(words()).toBe("You set the review level back to that of your other projects");
+  expect(words()).toBe("You decided to treat this project like your others again");
   // Where nobody has the titles at hand, it still says nothing wrong.
   level(b, "hands-on", audio);
   const entry = b.state.p.history.at(-1);
-  expect(entry && workSaid(entry, new Map())).toBe(
-    "You set the review level of an epic to Hands-on",
-  );
+  expect(entry && workSaid(entry, new Map())).toBe("You decided to approve everything in an epic");
 });
 
-test("the words promise only what is built (B63)", () => {
-  const said = [
-    ...Object.values(levelMeans),
-    alwaysYours,
-    ...reviewLevels.map((l) => sameMeans(standard(l))),
-  ];
-  // The owner names no agent, and is never told to.
-  for (const text of said) expect(text).not.toMatch(/which agent/i);
-  // Plans are for one level alone.
-  expect(levelMeans["hands-on"]).toMatch(/^Before an agent starts .* sends you a plan/);
-  for (const other of ["checkpoints", "delegated"] as const)
-    expect(levelMeans[other]).not.toMatch(/\bplans?\b/i);
-  expect(spotEvery).toBe(5);
-  expect(levelMeans.delegated).toBe(
-    "Your coordinator closes the work or sends it back. You can look at everything afterwards, and Hub picks about one in five of the closed issues for you to look at. Your coordinator also decides on bugs. Ideas worth building, new requirements and your own ideas still come to you.",
-  );
-  expect(sameMeans(undefined)).toBe("Currently Checkpoints: you review finished work.");
-  expect(sameMeans(standard("hands-on"))).toBe("Currently Hands-on: you review everything.");
+test("a choice is a few everyday words, and never the name agents have for it (B201)", () => {
+  expect(Object.keys(levelPicks).sort()).toEqual([...reviewLevels].sort());
+  const jargon = /hands-on|checkpoints|delegated|coordinator|review level|spot check/i;
+  for (const { name, means } of Object.values(levelPicks)) {
+    expect(name.length).toBeLessThan(30);
+    expect(means.length).toBeLessThan(50);
+    expect(`${name} ${means}`).not.toMatch(jargon);
+  }
+  for (const text of Object.values(levelSays)) expect(text).not.toMatch(jargon);
+  // Agents ask before they start at one level alone.
+  expect(levelPicks["hands-on"].means).toMatch(/before they start/);
+  expect(sameMeans(undefined)).toBe("Right now: you, except small things.");
+  expect(sameMeans(standard("hands-on"))).toBe("Right now: you, always.");
 });
 
 test("settings list the projects with their own, in words (B63)", () => {
@@ -952,15 +850,20 @@ test("settings list the projects with their own, in words (B63)", () => {
   );
   level(mixed, "delegated", areas[0]);
   const list = () => ownSettings([plain.state.p, own.state.p, mixed.state.p]).map((r) => r.text);
-  expect(list()).toEqual(["Hands-on", `Delegated in ${apart("Audio")}`]);
+  expect(list()).toEqual([
+    "You approve everything",
+    `An agent approves finished work in ${apart("Audio")}`,
+  ]);
   level(mixed, "checkpoints");
   level(mixed, "delegated", areas[1]);
   level(mixed, "hands-on", areas[2]);
   expect(list()[1]).toBe(
-    `Checkpoints, Hands-on in ${apart("Case")}, Delegated in ${apart("Audio")} and ${apart("Power")}`,
+    `You approve finished work, you approve everything in ${apart("Case")}, an agent approves finished work in ${apart("Audio")} and ${apart("Power")}`,
   );
   for (const id of areas.slice(3)) level(mixed, "delegated", id);
-  expect(list()[1]).toBe(`Checkpoints, Hands-on in ${apart("Case")}, Delegated in 4 epics`);
+  expect(list()[1]).toBe(
+    `You approve finished work, you approve everything in ${apart("Case")}, an agent approves finished work in 4 epics`,
+  );
 });
 
 test("no step of a save leaves work where the owner checks less than before and after it (B63)", () => {
@@ -1200,10 +1103,10 @@ test("levels that changed while the dialog was open are named, and the owner's o
   const was: Chosen = { own: null, areas: { [power]: "delegated" } };
   const now: Chosen = { own: "hands-on", areas: { [audio]: "checkpoints" } };
   expect(movedWords(b.state.p, was, now)).toBe(
-    `These settings changed while you had this open. The project is set to Hands-on now, ${apart("Power")} no longer has its own setting and ${apart("Audio")} is set to Checkpoints now.`,
+    `This changed while you had it open. You approve everything in the project now, ${apart("Power")} is like the rest of the project now and you approve finished work in ${apart("Audio")} now.`,
   );
   expect(movedWords(b.state.p, { own: "hands-on", areas: {} }, none)).toBe(
-    "These settings changed while you had this open. The project is the same as your other projects now.",
+    "This changed while you had it open. The project is the same as your other projects now.",
   );
   // The owner had chosen something for Audio. The rest takes what is there now.
   const mine: Chosen = { own: null, areas: { [power]: "delegated", [audio]: "hands-on" } };
@@ -1284,7 +1187,7 @@ test("a default that changed elsewhere is shown before it is overwritten (B63)",
   expect(refused).toEqual({
     ok: false,
     stored: state.stored,
-    text: "Nothing was saved. This changed to “Hands-on” in another window while you had it open. Save again to change it to “Delegated”.",
+    text: "Nothing was saved. This changed to “You, always” in another window while you had it open. Save again to change it to “An agent”.",
   });
   expect(state.stored.review).toEqual({ level: "hands-on" });
   expect(await saveDefault(desk, state.stored.review, "delegated")).toMatchObject({ ok: true });
@@ -1360,7 +1263,6 @@ test("a default that isn't saved, or whose answer is lost, says so and keeps the
   });
 });
 
-test("every level has a name and says what it means (B63)", () => {
-  expect(Object.keys(levelMeans).sort()).toEqual([...reviewLevels].sort());
+test("agents and exports keep the names of the levels (B63)", () => {
   expect(Object.values(levelNames)).toEqual(["Hands-on", "Checkpoints", "Delegated"]);
 });

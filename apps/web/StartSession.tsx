@@ -4,8 +4,14 @@ import type { Project } from "../../packages/contracts";
 import { packageMost } from "../../packages/contracts/levels";
 import { type ReviewLevel, reviewLevels } from "../../packages/contracts/work";
 import { zoneName } from "../../packages/core/dates";
-import { leadChoices, leadWords, levelLine, noLeads } from "../../packages/core/levelPage";
-import { heard, levelNames } from "../../packages/core/levels";
+import {
+  leadChoices,
+  leadWords,
+  levelAsk,
+  levelPicks,
+  noLeads,
+} from "../../packages/core/levelPage";
+import { heard } from "../../packages/core/levels";
 import { span } from "../../packages/core/sessionBoard";
 import {
   beforeStart,
@@ -169,7 +175,7 @@ export function StartSession({
             </div>
             {some && (
               <div>
-                <label htmlFor={`${id}-level`}>Review level</label>
+                <label htmlFor={`${id}-level`}>{levelAsk}</label>
                 <select
                   id={`${id}-level`}
                   value={level}
@@ -179,9 +185,7 @@ export function StartSession({
                 >
                   {[...reviewLevels].reverse().map((one) => (
                     <option key={one} value={one}>
-                      {one === "delegated" && lead
-                        ? `${levelNames[one]}: ${lead} reviews finished work`
-                        : levelLine(one)}
+                      {one === "delegated" && lead ? lead : levelPicks[one].name}
                     </option>
                   ))}
                 </select>
@@ -211,7 +215,7 @@ export function StartSession({
             {!some && (
               <p>
                 Going to be away? Pick an epic or a few issues, and one agent can finish them for
-                you. The review level of the rest of the project stays as it is.
+                you. Nothing changes in the rest of the project.
               </p>
             )}
           </div>
@@ -236,7 +240,7 @@ const gone = (lead: string | undefined, there: Parameters<typeof leadWords>[1]) 
 const holds = (level: ReviewLevel, lead: string | undefined) =>
   `Until the session ends, only ${
     level === "hands-on" ? "you" : `you and ${lead ?? "your coordinator"}`
-  } can finish this work. The rest of the project stays as it is.`;
+  } can approve this work. The rest of the project stays as it is.`;
 
 /** One epic, or a few issues, by some letters of a name or a number. */
 function PickWork({

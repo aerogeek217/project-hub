@@ -31,6 +31,7 @@ const api: Portfolio = {
   githubKeys: (input) => ipcRenderer.invoke("portfolio:githubKeys", input),
   links: (input) => ipcRenderer.invoke("portfolio:links", input),
   server: (input) => ipcRenderer.invoke("portfolio:server", input),
+  publishing: (input) => ipcRenderer.invoke("portfolio:publishing", input),
   projects: (input) => ipcRenderer.invoke("portfolio:projects", input),
   rules: (input) => ipcRenderer.invoke("portfolio:rules", input),
   holding: (...said) => ipcRenderer.invoke("portfolio:holding", ...said),

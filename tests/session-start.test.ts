@@ -92,14 +92,12 @@ test("the work goes by its name, or by how many issues there are, and gives the 
   expect(goalsFrom(p, ids.slice(0, 2))).toEqual(["Piece 0", "Piece 1"]);
   expect(goalsFrom(p, ids)).toEqual(["Finish these 20 issues"]);
   expect(checksIn({ level: "delegated", coordinator: "Planner" })).toBe(
-    "Delegated: Planner reviews finished work.",
+    "Planner approves finished work.",
   );
   expect(checksIn({ level: "checkpoints", coordinator: "Planner" })).toBe(
-    "Checkpoints: Planner looks at finished work first and closes small things. You review the rest.",
+    "Planner approves small things. You approve the rest.",
   );
-  expect(checksIn({ level: "hands-on", coordinator: "Planner" })).toBe(
-    "Hands-on: you review everything.",
-  );
+  expect(checksIn({ level: "hands-on", coordinator: "Planner" })).toBe("You approve everything.");
 });
 
 test("the usual coordinator is the one chosen before, or the only one there can be", () => {
@@ -151,7 +149,7 @@ test("the start says what still comes to the owner, and what it changes for work
   });
   expect(says("delegated").yours).toContain("What your coordinator did itself or leaves to you");
   expect(says("checkpoints", "Planner").yours[0]).toBe(
-    "Finished work once Planner has looked at it, except small things it closes",
+    "Finished work, except small things that Planner approves",
   );
   // The owner's own marks, by number: all of a few, and how many more.
   for (const id of [one, two]) b.act({ type: "ownerCheck", id, on: true });
@@ -168,10 +166,10 @@ test("the start says what still comes to the owner, and what it changes for work
   // An epic they check all of: the session wins for as long as it runs.
   b.act({ type: "level", level: "hands-on", capability: area });
   expect(says("delegated", "Planner").changes).toBe(
-    "You review everything in Checkout redesign now. Until this session ends, Planner reviews finished work, and agents start without a plan.",
+    "You approve everything in Checkout redesign now. Until this session ends, Planner approves finished work, and agents start without asking you.",
   );
   expect(says("checkpoints", "Planner", [one]).changes).toContain(
-    "Planner looks at finished work first, and agents start without a plan.",
+    "Planner approves small things, and agents start without asking you.",
   );
   expect(says("hands-on", "Planner")).toEqual({
     yours: ["A plan before an agent starts on an issue", "Everything they finish", asks],
@@ -179,6 +177,6 @@ test("the start says what still comes to the owner, and what it changes for work
   b.act({ type: "level", level: null, capability: area });
   b.act({ type: "level", level: "hands-on" });
   expect(says("delegated", "Planner").changes).toContain(
-    "You review everything in this project now.",
+    "You approve everything in this project now.",
   );
 });

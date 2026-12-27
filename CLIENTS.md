@@ -167,6 +167,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 37 | `standard` takes `topic: "waiting"`, and the client has the command `wait` (ADR 0087). An older app refuses both as `invalid`, and the command says so |
 | 38 | `wait` in `progress` and `release`, the tool `endWait`, and the alert `look` (ADR 0089). An older connector gets `wait` in its replies and the alert too, but can't start or end one. An older app refuses all three as `invalid` |
 | 39 | `outcome` and `since` in `endWait`, which goes without `expectedRevision` too, `since` in the reply to `release`, and the command `end-wait` (ADR 0089). `mentionsUntil` in `acknowledge`, and a wait from this moment on. An older app refuses them as `invalid`, and the command says so |
+| 40 | `publish` in `desktop` (ADR 0201). An older app refuses it as `invalid` |
 
 ## Tools
 
@@ -215,11 +216,12 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `schema` | method | The JSON schema of the method's input, or null for none |
 | `desktop` | method, input, jpeg for `save` | The result of a desktop command. One that changed a project gives only its ID, title, key and revision, and a `work` result the item as well |
 
-- **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `work`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `shortcut` and `backup`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
+- **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `work`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `shortcut`, `backup` and `publish`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
 - **IDs of writes.** Give the latest revision and a new UUID inside `input` where the command asks for them. The outer `requestId` only names the call, and doesn't make it safe to repeat.
 - **`preferences`** has the owner's lists from Settings. An agent can add categories and tags to the end of theirs. Any other change is the owner's, and is `forbidden` with a `why`.
 - **`save` replaces all fields,** so read the project first and send them all.
 - **A native confirmation,** such as for a folder move, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes, or with `--answer-within` send it again when it says `waiting`. `busy` means that too many already wait, and that this one wasn't made. Otherwise it returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled`, or `expired` when the owner never confirmed it. If the grant is revoked or Hub closes, the client says `unavailable`.
+- **`publish`** puts a project on the owner's website, for friends (ADR 0201). It takes a `projectId`, and with `check: true` it only says how the project stands there. It is for the coordinator that the owner chose for the project by name, while it may approve all finished work there: `delegated` for the project, and no epic or open work session that says otherwise. Any other agent gets `forbidden`. An upload ends if you lose that right meanwhile. It sends what the owner picked, so build that first, and publish only work that is Done. After 20 seconds it answers even if Hub is still uploading: then ask again with `check`, which `paused` refuses as well. It never gives a link, since those are the owner's.
 - **An agent can't** grant access, confirm a prompt, read a saved key or run commands on the disk. Each grant has its own scan selection. History shows writes under the agent's name (ADR 0041).
 
 ```powershell

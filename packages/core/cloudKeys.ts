@@ -89,7 +89,7 @@ export const keyPrompt = (o: Asked) => ({
 export const revokePrompt = (name: string) => ({
   message: `Revoke the key of ${quoted(name)}?`,
   detail:
-    "Its next call is refused. What it wrote stays. If it's working on an issue, somebody else can take that once its claim has run out, or at once if you take the work back.",
+    "Its next call is refused. What it wrote stays. If it's working on an issue, someone else can take that once its claim has run out, or at once if you take the work back.",
   yes: "Revoke",
 });
 
@@ -199,7 +199,7 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
   const withoutHub =
     "This is for a computer without Hub. Where Hub is installed, connect the agent to that instead.";
   const shared =
-    "Everything that uses it is one agent for Hub, so none of it can check work that another part did. For a second agent, make another key";
+    "Everything that uses it is one agent for Hub, so none of it can review work that another part did. For a second agent, make another key";
   return [
     {
       id: "environment",

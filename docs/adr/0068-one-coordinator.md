@@ -8,7 +8,7 @@ At Checkpoints finished work first went to the owner even where they had chosen 
 
 **Decision.**
 
-- **The owner chooses an agent by the name of its access,** under How much you check, for all projects or for one. Where they chose one, only that agent or the owner finishes what others did. Others can still send it back. In Hands-on only the owner finishes work, so there is nobody to choose.
+- **The owner chooses an agent by the name of its access,** under Who approves finished work, for all projects or for one. Where they chose one, only that agent or the owner finishes what others did. Others can still send it back. In Hands-on only the owner finishes work, so there is nobody to choose.
 - **A work session can have work of its own:** one epic, or up to 20 issues, with a coordinator and a level. For that work the session wins while it is open, also while it is paused. Everywhere else the project stays as it is.
 - **One function answers who may close and at what level** (`levelOf`, read by `agentMayClose`), and every way to Done goes through it. What a session changes depends on the clock, so everything that asks has to say what time it is.
 - **The coordinator finishes nothing it did itself.** That goes by its name, in every session and under every access of that name. In Delegated it can say that a helper did it, and Hub takes its word and shows it.

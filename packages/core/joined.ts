@@ -37,7 +37,7 @@ export function quoted(name: string): string {
 
 export const joinPrompt = (address: string, name: string) => ({
   message: `Join the server at ${address}?`,
-  detail: `Hub sends it this computer's name, ${quoted(name)}, and nothing of your projects. Only join a server that you or somebody you trust runs, because whoever runs it can read each project that you sync later.`,
+  detail: `Hub sends it this computer's name, ${quoted(name)}, and nothing of your projects. Only join a server that you or someone you trust runs, because whoever runs it can read each project that you sync later.`,
   yes: "Join",
 });
 export const approvePrompt = (name: string, code: string) => ({
@@ -54,7 +54,7 @@ export const removePrompt = (name: string, keys = 0) => ({
 export const leavePrompt = (last: boolean) => ({
   message: "Leave the server?",
   detail: last
-    ? "Your projects stay on this computer. No other computer has joined, so to come back, somebody has to put a new code into the server's settings."
+    ? "Your projects stay on this computer. No other computer has joined, so to come back, someone has to put a new code into the server's settings."
     : "Your projects stay on this computer. To come back, it needs to be let in again by another one.",
   yes: "Leave",
 });
@@ -71,7 +71,7 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
     clock: `This computer's clock is ${off} minutes ${minutes < 0 ? "slow" : "fast"}, so the server doesn't accept what it sends. Set the clock, then try again.`,
     unsealed:
       "This computer can't join, because Hub has no safe way here to keep its key. That works on macOS and Windows.",
-    key: "Hub can't open this computer's key any more. That happens when Hub's files came from another computer. Leave the server or stop waiting, then join again.",
+    key: "Hub can no longer open this computer's key. That happens when Hub's files came from another computer. Leave the server or stop waiting, then join again.",
     unsaved: "Hub couldn't save that on this computer. Try again.",
     code: "That isn't a whole code. It has twelve letters and digits.",
     nobody:
@@ -81,7 +81,7 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
     many: "Twenty computers have joined, which is the most. Remove one first.",
     often:
       "Twenty computers were let in within a day, which is the most. Look through the list for any that you don't know. To add yours today, put its code into the server's settings as HUB_SETUP_CODE.",
-    gone: "That computer isn't there any more.",
+    gone: "That computer is no longer there.",
     refused: "The server didn't accept that. Try again.",
     left: "This computer has left. Hub couldn't tell the server, so remove it on another computer too.",
     keyNamed: "Another agent has that name already. Choose a different one.",
@@ -89,7 +89,7 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
     keyOften:
       "Twenty keys were made within a day, which is the most. Look through the list for any that you don't know, and make yours tomorrow.",
     keyEnds: "The last day has to be today or later, and within a year.",
-    keyProjects: "One of those projects isn't on the server any more. Try again.",
+    keyProjects: "One of those projects is no longer on the server. Try again.",
     keyGone: "That key was revoked or has ended.",
   }[stop];
 }

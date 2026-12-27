@@ -67,7 +67,7 @@ test("the messages are Hub's own until the owner writes one, and then follow it 
   );
   await expect(from(page)).toHaveText(Array(3).fill("This is Hub's default text. Customize"));
   await expect(pane(page)).toContainText(
-    "anything about security or your data come to you at every level.",
+    "anything about security or your data still come to you, whatever you choose.",
   );
   await shot(page, "running");
 

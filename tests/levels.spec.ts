@@ -39,23 +39,18 @@ const button = (scope: Page | Locator, name: string | RegExp) =>
   scope.getByRole("button", { name, exact: true });
 /** The button in the project's top line. */
 const checks = (page: Page) => view(page).locator(".checks-button");
-const dialog = (page: Page) => page.getByRole("dialog", { name: "Review level for Synth" });
+const dialog = (page: Page) => page.getByRole("dialog", { name: "Who approves finished work?" });
 const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
-/** A level goes by its name, with what it means small beside that. */
+/** What each level is called on screen. */
 const levelTitles: Record<string, string> = {
-  "Hands-on": "You review everything",
-  Checkpoints: "You review finished work",
-  Delegated: "Your coordinator reviews finished work",
+  "Hands-on": "You, always",
+  Checkpoints: "You, except small things",
+  Delegated: "An agent",
 };
 const radio = (scope: Locator, name: string) =>
-  scope.getByRole("radio", {
-    name: levelTitles[name] ? `${name} ${levelTitles[name]}` : name,
-    exact: true,
-  });
+  scope.getByRole("radio", { name: levelTitles[name] ?? name, exact: true });
 /** The same level in the list of an epic. */
-const own = (name: string) => ({
-  label: `${name}: ${levelTitles[name]?.replace("You", "you")}`,
-});
+const own = (name: string) => ({ label: levelTitles[name] ?? name });
 const area = (scope: Locator, name: string) => scope.getByRole("combobox", { name, exact: true });
 const waits = (page: Page) => dialog(page).locator(".levels-foot [role=status]");
 const shot = (page: Page, name: string) =>
@@ -150,7 +145,7 @@ const apart = (title: string) => `\u2068${title}\u2069`;
 /** Opens Settings on how much the owner checks. */
 async function openSettings(page: Page) {
   await settingsButton(page).click();
-  await button(settings(page), "Review level").click();
+  await button(settings(page), "Who approves work").click();
   return settings(page);
 }
 const unsaved =
@@ -162,34 +157,27 @@ test("the owner sets a level for a project and one area (B63)", async ({ page })
   const before = d.p.revision;
   await open(page, d);
   await openProject(page);
-  await expect(checks(page)).toHaveText("Checkpoints");
+  await expect(checks(page)).toHaveText("You approve finished work");
   await checks(page).click();
   const box = dialog(page);
   await expect(radio(box, "Same as my other projects")).toBeChecked();
   await expect(radio(box, "Same as my other projects")).toBeFocused();
   await expect(radio(box, "Same as my other projects")).toHaveAccessibleDescription(
-    "Currently Checkpoints: you review finished work.",
-  );
-  await expect(box).toContainText(
-    "In the last 30 days, agents closed 1 issue without your review.",
+    "Right now: you, except small things.",
   );
   // The areas are folded until one of them has its own.
   await expect(area(box, "Sound")).toBeHidden();
   await expect(waits(page)).toBeEmpty();
   await radio(box, "Delegated").check();
   await expect(waits(page)).toHaveText(
-    "The 3 issues waiting for your review stay with you, but another agent can close them first.",
+    "3 issues are waiting for you. An agent can approve them too.",
   );
   await box.getByText("Epics", { exact: true }).click();
   await area(box, "Sound").selectOption(own("Hands-on"));
   await expect(waits(page)).toHaveText(
-    "The 3 issues waiting for your review stay with you, and no agent can close them. Agents go on with what they've started, without a plan.",
+    "3 issues are waiting for you. Only you can approve them. Agents go on with what they've started, without asking you.",
   );
-  await area(box, "Power").selectOption(own("Checkpoints"));
-  await expect(box).toContainText("Your coordinator reviews part of this project");
-  await area(box, "Power").selectOption("Same as the project");
-  await expect(box).not.toContainText("Your coordinator reviews part of this project");
-  await expect(box.locator("summary")).toHaveText("Epics, 1 with its own setting");
+  await expect(box.locator("summary")).toHaveText("Epics (1 different)");
   await shot(page, "dialog");
   // Nothing is written until Save.
   expect(d.p.revision).toBe(before);
@@ -199,7 +187,7 @@ test("the owner sets a level for a project and one area (B63)", async ({ page })
     { type: "level", level: "hands-on", capability: sound },
     { type: "level", level: "delegated" },
   ]);
-  await expect(checks(page)).toHaveText("Delegated, except in 1 epic");
+  await expect(checks(page)).toHaveText("An agent approves finished work, except in 1 epic");
   await expect(checks(page)).toBeFocused();
   await shot(page, "project");
 
@@ -226,14 +214,14 @@ test("the owner sets a level for a project and one area (B63)", async ({ page })
   await area(dialog(page), "Sound").selectOption("Same as the project");
   await radio(dialog(page), "Same as my other projects").check();
   await button(dialog(page), "Save").click();
-  await expect(checks(page)).toHaveText("Checkpoints");
+  await expect(checks(page)).toHaveText("You approve finished work");
   await projectLink(page, "History");
   const history = view(page).locator(".project-history");
   for (const words of [
-    "You set the review level of “Sound” to Hands-on",
-    "You set the review level to Delegated",
-    "You set the review level of “Sound” back to that of the project",
-    "You set the review level back to that of your other projects",
+    "You decided to approve everything in “Sound”",
+    "You let an agent approve finished work",
+    "You decided to treat “Sound” like the rest of the project again",
+    "You decided to treat this project like your others again",
   ])
     await expect(history.getByText(words, { exact: true })).toHaveCount(1);
   await expect(history).not.toContainText("null");
@@ -245,9 +233,11 @@ test("the default reaches projects without their own (B63)", async ({ page }) =>
   await open(page, d);
   await settingsButton(page).click();
   const box = settings(page);
-  await button(box, "Review level").click();
+  await button(box, "Who approves work").click();
   await expect(radio(box, "Checkpoints")).toBeChecked();
-  await expect(box.getByRole("listitem").filter({ hasText: "Radio" })).toHaveText("Radio Hands-on");
+  await expect(box.getByRole("listitem").filter({ hasText: "Radio" })).toHaveText(
+    "Radio You approve everything",
+  );
   await expect(box.getByRole("listitem").filter({ hasText: "Synth" })).toHaveCount(0);
   await radio(box, "Delegated").check();
   await shot(page, "settings");
@@ -266,7 +256,7 @@ test("the default reaches projects without their own (B63)", async ({ page }) =>
   d.settings({ ...d.prefs, statuses, review: { level: "hands-on" } });
   await button(box, "Save settings").click();
   await expect(box.getByRole("alert")).toHaveText(
-    "Nothing was saved. This changed to “Hands-on” in another window while you had it open. Save again to change it to “Delegated”.",
+    "Nothing was saved. This changed to “You, always” in another window while you had it open. Save again to change it to “An agent”.",
   );
   expect(d.prefs.review).toEqual({ level: "hands-on" });
   await button(box, "Save settings").click();
@@ -275,14 +265,14 @@ test("the default reaches projects without their own (B63)", async ({ page }) =>
   expect(d.prefs.statuses[0]?.name).toBe("Someday");
   // The one without its own follows, and the other keeps what it has.
   await openProject(page);
-  await expect(checks(page)).toHaveText("Delegated");
+  await expect(checks(page)).toHaveText("An agent approves finished work");
   await checks(page).click();
   await expect(radio(dialog(page), "Same as my other projects")).toHaveAccessibleDescription(
-    "Currently Delegated: your coordinator reviews finished work.",
+    "Right now: an agent.",
   );
   await button(dialog(page), "Cancel").click();
   await openProject(page, "Radio");
-  await expect(checks(page)).toHaveText("Hands-on");
+  await expect(checks(page)).toHaveText("You approve everything");
   expect(d.sent).toEqual([]);
 });
 
@@ -302,7 +292,7 @@ test("the settings work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("ArrowDown");
   await expect(radio(box, "Hands-on")).toBeChecked();
   await expect(radio(box, "Hands-on")).toHaveAccessibleDescription(
-    /^Before an agent starts on one of your issues, it sends you a plan/,
+    "Agents also ask you before they start.",
   );
   await page.keyboard.press("Tab");
   await expect(box.locator("summary")).toBeFocused();
@@ -329,7 +319,7 @@ test("the settings work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(box).toHaveCount(0);
   await expect(checks(page)).toBeFocused();
-  await expect(checks(page)).toHaveText("Hands-on");
+  await expect(checks(page)).toHaveText("You approve everything");
   await fits(page, 360);
   // With nothing chosen, Escape just closes, and focus goes back.
   await page.keyboard.press("Enter");
@@ -384,7 +374,7 @@ test("a save that fails keeps the choices, and levels changed elsewhere are show
   // Another window sets a level meanwhile: the owner sees it before anything of theirs is written.
   await meanwhile(page, () => d.act({ type: "level", level: "checkpoints", capability: power }, 2));
   await expect(box.getByRole("alert")).toContainText(
-    `${apart("Power")} is set to Checkpoints now.`,
+    `You approve finished work in ${apart("Power")} now.`,
   );
   await expect(button(box, "Save")).toHaveCount(0);
   await expect(button(box, "Keep my choices")).toBeFocused();
@@ -398,18 +388,20 @@ test("a save that fails keeps the choices, and levels changed elsewhere are show
     { type: "level", level: "hands-on" },
     { type: "level", level: "delegated", capability: sound },
   ]);
-  await expect(checks(page)).toHaveText("Hands-on, except in 2 epics");
+  await expect(checks(page)).toHaveText("You approve everything, except in 2 epics");
 
   // Seen only on Save, when the page hadn't looked since: refused, shown, and not overwritten.
   await checks(page).click();
   await radio(box, "Checkpoints").check();
   d.act({ type: "level", level: "delegated" }, 3);
   await button(box, "Save").click();
-  await expect(box.getByRole("alert")).toContainText("The project is set to Delegated now.");
+  await expect(box.getByRole("alert")).toContainText(
+    "An agent approves finished work in the project now.",
+  );
   await expect(radio(box, "Checkpoints")).toBeChecked();
   await expect(button(box, "Keep my choices")).toBeFocused();
   await button(box, "Cancel").click();
-  await expect(checks(page)).toHaveText("Delegated, except in 1 epic");
+  await expect(checks(page)).toHaveText("An agent approves finished work, except in 1 epic");
 });
 
 test("no way out of Settings drops a default the owner hasn't saved (B63)", async ({ page }) => {
@@ -427,7 +419,7 @@ test("no way out of Settings drops a default the owner hasn't saved (B63)", asyn
   });
   const box = await openSettings(page);
   await radio(box, "Delegated").check();
-  const mine = button(box, "Review level, not saved");
+  const mine = button(box, "Who approves work, not saved");
   const outs = [
     () => button(box, "Close settings").click(),
     () => page.keyboard.press("Escape"),
@@ -523,7 +515,7 @@ test("Settings saves the default with the other definitions, and says how it wen
   const { revision } = d.prefs;
   await save();
   await expect(box.getByRole("alert")).toContainText(
-    "This changed to “Hands-on” in another window",
+    "This changed to “You, always” in another window",
   );
   await radio(box, "Hands-on").check();
   await save();
@@ -587,13 +579,13 @@ test("the dialog waits for its save, and keeps what a part of it did (B63)", asy
   await button(box, "Save").click();
   await expect(box.getByRole("alert")).toHaveText([
     `Saved for ${apart("Sound")}, but not for the project.`,
-    "These settings changed while you had this open. The project is set to Delegated now. The rest of what you chose isn't saved yet.",
+    "This changed while you had it open. An agent approves finished work in the project now. The rest of what you chose isn't saved yet.",
   ]);
   await expect(button(box, "Keep my choices")).toBeFocused();
   await button(box, "Keep my choices").click();
   await expect(box.getByRole("alert")).toHaveCount(0);
   await button(box, "Save").click();
-  await expect(checks(page)).toHaveText("Checkpoints, except in 1 epic");
+  await expect(checks(page)).toHaveText("You approve finished work, except in 1 epic");
 });
 
 test("an area that goes while the dialog is open is named, and focus stays in the dialog (B63)", async ({
@@ -610,7 +602,7 @@ test("an area that goes while the dialog is open is named, and focus stays in th
   await meanwhile(page, () => d.act({ type: "dismiss", id: power }, 2));
   await expect(area(box, "Power")).toHaveCount(0);
   await expect(box.getByRole("alert")).toHaveText(
-    `${apart("Power")} is no longer an epic of this project, so it can't have its own setting.`,
+    `${apart("Power")} is no longer an epic of this project, so it can't have its own choice.`,
   );
   // The notice of a change elsewhere takes the place of Save, and goes once that is what they chose.
   await radio(box, "Hands-on").check();
@@ -627,29 +619,31 @@ test("an area that goes while the dialog is open is named, and focus stays in th
   expect(d.sent).toEqual([]);
 });
 
-test("the demo sets how much you check, for a project and by default (B63)", async ({ page }) => {
+test("the demo sets who approves finished work, for a project and by default (B63)", async ({
+  page,
+}) => {
   await page.goto("/");
   await openProject(page, "Macro Pad");
-  await expect(checks(page)).toHaveText("Checkpoints");
+  await expect(checks(page)).toHaveText("You approve finished work");
   await checks(page).click();
-  const box = page.getByRole("dialog", { name: "Review level for Macro Pad" });
+  const box = page.getByRole("dialog", { name: "Who approves finished work?" });
   await radio(box, "Hands-on").check();
   await expect(box.locator(".levels-foot [role=status]")).toContainText("waiting for you");
   await button(box, "Save").click();
-  await expect(checks(page)).toHaveText("Hands-on");
+  await expect(checks(page)).toHaveText("You approve everything");
   await settingsButton(page).click();
-  await button(settings(page), "Review level").click();
-  await expect(settings(page).getByRole("listitem")).toHaveText("Macro Pad Hands-on");
+  await button(settings(page), "Who approves work").click();
+  await expect(settings(page).getByRole("listitem")).toHaveText("Macro Pad You approve everything");
   await radio(settings(page), "Delegated").check();
   await button(settings(page), "Save settings").click();
   await expect(settings(page)).toHaveCount(0);
   // Both are still there after a reload.
   await page.reload();
   await openProject(page, "Macro Pad");
-  await expect(checks(page)).toHaveText("Hands-on");
+  await expect(checks(page)).toHaveText("You approve everything");
   await checks(page).click();
   await expect(radio(box, "Same as my other projects")).toHaveAccessibleDescription(
-    "Currently Delegated: your coordinator reviews finished work.",
+    "Right now: an agent.",
   );
 });
 
@@ -1563,12 +1557,12 @@ test("the dialog says what becomes of a plan that waits (B63)", async ({ page })
   await checks(page).click();
   const box = dialog(page);
   await expect(radio(box, "Hands-on")).toHaveAccessibleDescription(
-    /^Before an agent starts on one of your issues, it sends you a plan and waits for your go-ahead\./,
+    "Agents also ask you before they start.",
   );
   await expect(waits(page)).toBeEmpty();
   await radio(box, "Delegated").check();
   await expect(waits(page)).toHaveText(
-    "The plan waiting for you stays in the Inbox, but an agent can start without your answer.",
+    "1 plan is waiting for you. An agent can start without your answer now.",
   );
 });
 
@@ -1699,7 +1693,7 @@ test("nothing says that nobody is connected before Hub knows it (B63)", async ({
   d.connect(false);
   d.silent = true;
   await open(page, d);
-  const none = "No coordinator is connected now, so finished work comes to you.";
+  const none = "No agent is connected now, so finished work comes to you.";
   await expect(inbox(page)).toContainText(empty);
   await lookAt(page, "Trim the oscillator");
   await expect(rows(page).first()).toContainText("Waiting for a coordinator");
@@ -2129,22 +2123,22 @@ test("the dialog says when no agent could check (B63)", async ({ page }) => {
   await openProject(page);
   await checks(page).click();
   const box = dialog(page);
-  const none = "No coordinator is connected now, so finished work comes to you.";
+  const none = "No agent is connected now, so finished work comes to you.";
   await expect(radio(box, "Delegated")).toBeChecked();
   await expect(radio(box, "Delegated")).toHaveAccessibleDescription(
-    /^Your coordinator closes the work or sends it back\./,
+    "Questions and problems still come to you.",
   );
   await expect(box.getByRole("status").filter({ hasText: none })).toBeVisible();
+  // With no agent to choose, the window doesn't ask which one.
+  await expect(box.getByRole("combobox", { name: "Which agent?" })).toHaveCount(0);
   await shot(page, "dialog-nobody");
   // Leaving it says what becomes of the work that waits, before anything is saved.
   await radio(box, "Checkpoints").check();
   await expect(box).not.toContainText(none);
-  await expect(waits(page)).toHaveText(
-    "1 finished issue is waiting for a coordinator, who can still close it if it's small, or leave it to you. Until then you can see it in the Inbox.",
-  );
+  await expect(waits(page)).toHaveText("1 finished issue is in your Inbox too now.");
   await shot(page, "dialog-leaving");
   await button(box, "Save").click();
-  await expect(checks(page)).toHaveText("Checkpoints");
+  await expect(checks(page)).toHaveText("You approve finished work");
   // A coordinator connects, and the dialog promises what will happen then.
   await meanwhile(page, () => d.connect());
   await checks(page).click();

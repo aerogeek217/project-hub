@@ -22,13 +22,22 @@ import { references } from "../../packages/core/preferences";
 import { stillUsed } from "../../packages/core/removedUses";
 import { typeName } from "../../packages/core/typeName";
 import { ContextSettings } from "./ContextFolder";
-import { askProjects, checkStates, demo, demoSettings, load, wholeProjects } from "./catalog";
+import {
+  askProjects,
+  checkStates,
+  demo,
+  demoSettings,
+  load,
+  publishingReady,
+  wholeProjects,
+} from "./catalog";
 import { Help } from "./Help";
 import { LevelSettings, unsavedLevels } from "./Levels";
 import { LinkSettings } from "./LinkSettings";
 import { DamagedHistory, LostDetails, useRebuild } from "./MayBeOld";
 import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
+import { PublishingSettings } from "./Publishing";
 import { ServerSettings } from "./ServerSettings";
 import { SureDialog } from "./SureDialog";
 import { holdsUnsaved, showDialog } from "./showDialog";
@@ -314,7 +323,7 @@ export function Settings({
               say("");
             }}
           >
-            Review level{unsaved && ", not saved"}
+            Who approves work{unsaved && ", not saved"}
           </button>
           {!demo && (
             <button
@@ -354,6 +363,16 @@ export function Settings({
               onClick={() => panelSet("context")}
             >
               Context folder
+            </button>
+          )}
+          {publishingReady() && (
+            <button
+              type="button"
+              className="ticket"
+              aria-pressed={panel === "publishing"}
+              onClick={() => panelSet("publishing")}
+            >
+              Publishing
             </button>
           )}
           {!demo && window.portfolio?.links && (
@@ -436,6 +455,8 @@ export function Settings({
           <WatchSettings review={(id) => leave(() => review(id))} />
         ) : panel === "context" ? (
           <ContextSettings projects={projects} />
+        ) : panel === "publishing" ? (
+          <PublishingSettings />
         ) : panel === "links" ? (
           <LinkSettings />
         ) : panel === "sync" ? (
@@ -449,7 +470,7 @@ export function Settings({
                 {groups[tab]}{" "}
                 {tab === "stages" && (
                   <Help label="About this list">
-                    {`An agent can start on an issue once everything that blocks it is in ${names.Done}. That moves the issue to ${names.Doing}. Finished work goes to ${names.Review}, and to ${names.Done} once it's approved. Depending on your review level, an agent can approve it too.`}
+                    {`An agent can start on an issue once everything that blocks it is in ${names.Done}. That moves the issue to ${names.Doing}. Finished work goes to ${names.Review}, and to ${names.Done} once it's approved. If you let one, an agent can approve it too.`}
                   </Help>
                 )}
               </h3>

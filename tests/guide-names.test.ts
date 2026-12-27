@@ -22,6 +22,7 @@ const others: Record<string, string> = {
   Verify: "a workflow of this project on GitHub",
   Release: "a workflow of this project on GitHub",
   "Run workflow": "a button of GitHub",
+  "Create key": "a button on the owner's website",
 };
 const key = /^(?:[a-z]|X|Enter|(?:Ctrl|Cmd)\+K|Shift\+Enter)$/;
 
