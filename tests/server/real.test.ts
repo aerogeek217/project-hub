@@ -248,4 +248,31 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     expect(went).toBeLessThanOrEqual(limits.minute);
     expect(await ask()).toMatchObject({ ok: false, reason: "limited" });
   });
+
+  test("many calls at once that take far more memory than bytes each get an answer", async () => {
+    const made = keyWith(Date.now(), { name: "Many", projects: [from.id] });
+    expect((await send(desk, "POST", "/v1/keys", JSON.stringify(made.sent))).ok).toBe(true);
+    ({ key } = made);
+    const { revision } = await standing();
+    // Each has 240 kB and is 5 MB once it's read, which ended the program when all of them were.
+    const many = Array.from({ length: 80_000 }, () => ({}));
+    const says = {
+      type: "start",
+      kind: "update",
+      audience: "project",
+      to: null,
+      subject: "Hinges",
+    };
+    const action = { ...says, body: "→".repeat(80_000) };
+    const ask = (i: number) =>
+      i % 2
+        ? agent("s1", "list", { many }, crypto.randomUUID())
+        : agent("s1", "discuss", { action }, crypto.randomUUID());
+    const all = await Promise.all(Array.from({ length: 100 }, (_, i) => ask(i)));
+    expect(all.every(({ ok }) => ok === false)).toBe(true);
+    expect(all.filter(({ reason }) => reason === "limited").length).toBeGreaterThan(50);
+    // It never ended, so it still knows how many calls this key had, and goes on.
+    expect((await standing()).revision).toBe(revision);
+    expect(server.runs()).toBe(true);
+  });
 });

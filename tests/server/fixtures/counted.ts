@@ -5,6 +5,7 @@ import server, {
   HubProject as Project,
 } from "../../../apps/server/cloudflare";
 
+import { limits } from "../../../apps/server/limits";
 import type { ProjectStore } from "../../../apps/server/project";
 
 /*
@@ -45,13 +46,16 @@ export class HubProject extends Project {
     count(ctx);
     super(ctx, env);
   }
-  /** Many calls at once, for a test that needs a project with much in it. */
-  many(id: string, all: [string, ...Parameters<ProjectStore["asks"]>][]) {
-    const reply = async ([, ...rest]: [string, ...Parameters<ProjectStore["asks"]>]) => {
+  /** Many calls, for a test that needs a project with much in it: as many at once as it takes. */
+  async many(id: string, all: [string, ...Parameters<ProjectStore["asks"]>][]) {
+    const done: unknown[] = [];
+    const one = async ([, ...rest]: [string, ...Parameters<ProjectStore["asks"]>]) => {
       const said = await this.store(id).asks(...rest);
       return typeof said === "object" && "reply" in said ? said.reply : said;
     };
-    return Promise.all(all.map(reply));
+    for (let at = 0; at < all.length; at += limits.atOnce.key)
+      done.push(...(await Promise.all(all.slice(at, at + limits.atOnce.key).map(one))));
+    return done;
   }
   /** What the project says that it takes of the memory, which decides how much can be written. */
   weighs(id: string) {

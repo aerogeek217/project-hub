@@ -64,14 +64,14 @@ import {
   toldList,
 } from "./calls";
 import type { RulesHere } from "./desk";
-import type { Turned } from "./keys";
+import { type Turned, tooMany } from "./keys";
 import { changes, limits, recent, rows, stored } from "./limits";
 import { Damaged, type Head, jsonOf, Log, Refused, sealOf, textsIn } from "./log";
 import { Dearer, Full, Meter, type Paid } from "./meter";
 import type { Storage } from "./storage";
 import { Talk, type Write } from "./talk";
 import { looks } from "./tools";
-import { breath, Turns } from "./turns";
+import { breath, Turns, UnderWay } from "./turns";
 
 /*
  * One project on the server (B102, ADR 0094). It keeps the project's history, lets the rules of
@@ -200,6 +200,8 @@ export class ProjectStore {
   readonly #talk: Talk;
   readonly #again: Again;
   readonly #turns = new Turns();
+  /** The calls of agents that are here, whether they run or wait. */
+  readonly #underWay = new UnderWay(limits.atOnce, 2 * limits.arrives);
   /** When each key was last looked at from here. */
   readonly #good = new Map<string, number>();
   readonly #searches = new HowOften({ session: limits.searches.key, access: limits.searches.all });
@@ -218,7 +220,7 @@ export class ProjectStore {
   readonly #recent: number;
   /** Of so many entries, the newest, the notes stay in memory. */
   constructor(at: Storage, id: string, keep = recent) {
-    this.#at = new Meter(at, () => this.weight);
+    this.#at = new Meter(at, () => this.#has);
     this.#id = id;
     this.#recent = keep;
     this.#log = new Log(this.#at, keep, (rows) => this.#at.expects(rows));
@@ -256,7 +258,7 @@ export class ProjectStore {
     // Most calls ask for what is said there as well, so both are paid for at once.
     this.#at.expects(this.#log.rowsOf(head).state + this.#talk.costs());
     const talk = this.#talk.weight || this.#talk.costs() * rows.talk.bytes;
-    this.#room((head.weight ?? 0) + talk);
+    this.#room((head.weight ?? 0) + talk + this.#underWay.bytes);
     // The host can have let go of the one that read it before, in this same program.
     forgetProject(this.#id);
     const history = this.#log.read(head);
@@ -268,8 +270,12 @@ export class ProjectStore {
     this.#since = 0;
     return is;
   }
-  /** What it takes of the memory now. */
+  /** What it takes of the memory now, with the calls that wait in front of it. */
   get weight(): number {
+    return this.#has + this.#underWay.bytes;
+  }
+  /** The same without those, which is what decides how much can still be written to it. */
+  get #has(): number {
     return this.#log.weight + this.#talk.weight;
   }
   /**
@@ -544,7 +550,27 @@ export class ProjectStore {
    * that the owner revoked while its calls waited here does nothing with them. One look counts for
    * all of its calls that come within a moment.
    */
-  asks(agent: Agent, said: z.infer<typeof agentCall>, paid?: Paid, looked?: Looked) {
+  async asks(
+    agent: Agent,
+    said: z.infer<typeof agentCall>,
+    paid?: Paid,
+    looked?: Looked,
+  ): Promise<Said | { needs: Paid } | { stopped: Turned }> {
+    // A letter can take two bytes.
+    const done = this.#underWay.enters(agent.key, 2 * JSON.stringify(said).length);
+    if (!done) return { stopped: tooMany };
+    try {
+      return await this.#inTurn(agent, said, paid, looked);
+    } finally {
+      done();
+    }
+  }
+  #inTurn(
+    agent: Agent,
+    said: z.infer<typeof agentCall>,
+    paid: Paid | undefined,
+    looked: Looked | undefined,
+  ) {
     const { operation } = Object(said.call) as { operation?: unknown };
     const { key } = agent;
     const rest = operation === "search" ? breath : 0;

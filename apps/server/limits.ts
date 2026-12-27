@@ -8,6 +8,8 @@ import { soundMost } from "../../packages/core/arriving";
 export const limits = {
   /** Bytes of a call by an agent. The largest text Hub takes is far smaller. */
   call: 256_000,
+  /** Characters of such a call outside its texts. The longest that an agent has use for has some 3,000. */
+  values: 20_000,
   /** How deep a call or a change is nested. What Hub sends has less than ten levels. */
   deep: soundMost.deep,
   /** Bytes of one part of a project's first copy, packed, and what it may be once it's unpacked. */
@@ -39,6 +41,14 @@ export const limits = {
    * wait for the rest of what came with it, or for others in front of a project.
    */
   seen: 200,
+  /**
+   * So many calls are under way at once, of one key and of all together, at the way in and in front of
+   * each project. With 256 kB for each and what is made of it, all of them take some 30 MB of the
+   * memory.
+   */
+  atOnce: { key: 8, all: 32 },
+  /** So many milliseconds the rest of a call by an agent can take to arrive. */
+  arrives: 20_000,
   /** Calls with one key in a minute. */
   minute: 120,
   /**

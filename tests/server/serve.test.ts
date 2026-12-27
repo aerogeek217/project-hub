@@ -8,6 +8,7 @@ import { keyWords } from "../../apps/server/keys";
 import { days, limits, prices } from "../../apps/server/limits";
 import { listen, storesIn } from "../../apps/server/node";
 import { type Host, serve, serveWords } from "../../apps/server/serve";
+import { UnderWay } from "../../apps/server/turns";
 import { type SignedHead, signedHeads } from "../../packages/contracts/computers";
 import { format } from "../../packages/contracts/format";
 import { nothing } from "../../packages/core/synced";
@@ -394,6 +395,100 @@ test("a key that is ended while a call with it is on its way does nothing more",
   expect((await held(path, asked, 0, () => {}, key)).status).toBe(200);
   expect(looks).toBe(5);
   expect(failures).toEqual([]);
+});
+
+test("only so many calls are under way at once, and the others are turned away before they are read", async () => {
+  await copied();
+  const [{ key }, other] = [keyFor([from.id]), keyFor([from.id])];
+  const asks = { schemaVersion: 1, operation: "list", payload: {} };
+  const text = () => JSON.stringify({ session: "s1", call: { ...asks, requestId: uuid() } });
+  /** A call of which nothing comes until it's told to, and whether anybody waits for that. */
+  const held = (by = key, path = `/v1/projects/${from.id}/calls`) => {
+    let ends = () => {};
+    let read = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        async pull(to) {
+          read = true;
+          await new Promise<void>((done) => {
+            ends = done;
+          });
+          to.enqueue(Buffer.from(text()));
+          to.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const headers = { authorization: `Bearer ${by}` };
+    const sent = { method: "POST", headers, body, duplex: "half" } as RequestInit;
+    const reply = serve(new Request(`http://127.0.0.1${path}`, sent), host, now);
+    return { reply, ends: () => ends(), read: () => read };
+  };
+  const soon = () => new Promise((done) => setTimeout(done, 5));
+  const some = Array.from({ length: limits.atOnce.key }, () => held());
+  await soon();
+  expect(some.every((one) => one.read())).toBe(true);
+  for (const path of [undefined, "/mcp"]) {
+    const over = held(key, path);
+    const said = await over.reply;
+    expect([said.status, said.headers.get("retry-after"), over.read()]).toEqual([429, "1", false]);
+    expect(await said.json()).toMatchObject({ reason: "limited", why: keyWords.atOnce });
+  }
+  // Somebody else's key isn't in anybody's way.
+  expect((await call(other.key, "list")).status).toBe(200);
+  // Once one of them is done, there is room for another.
+  some[0]?.ends();
+  expect((await some[0]?.reply)?.status).toBe(200);
+  expect((await call(key, "list")).status).toBe(200);
+  for (const one of some.slice(1)) one.ends();
+  for (const one of some) expect((await one.reply).status).toBe(200);
+  // The rest of one that never comes isn't waited for.
+  vi.useFakeTimers({ now, toFake: ["setTimeout", "clearTimeout"] });
+  const never = held();
+  await vi.advanceTimersByTimeAsync(limits.arrives + 1);
+  const late = await never.reply;
+  expect([late.status, await late.json()]).toMatchObject([408, { why: serveWords.late }]);
+  vi.useRealTimers();
+  // The project itself has the same limit, for a host that has several ways in.
+  const store = stores.project(from.id);
+  const agent = { key: "key-1", name: "Builder", level: "work", shared: shared() } as const;
+  const all = Array.from({ length: limits.atOnce.key + 2 }, () =>
+    store.asks(agent, JSON.parse(text())),
+  );
+  // What waits there takes some of the memory.
+  expect(store.weight).toBeGreaterThan(8 * text().length);
+  const said = await Promise.all(all);
+  expect(said.filter((one) => typeof one === "object" && "stopped" in one)).toHaveLength(2);
+  expect(failures).toEqual([]);
+});
+test("a call that a host dropped without a word doesn't count for long", () => {
+  vi.useFakeTimers({ now, toFake: ["Date"] });
+  const here = new UnderWay({ key: 2, all: 3 }, 40_000);
+  const done = here.enters("a", 10);
+  expect(here.enters("a", 5)).toBeDefined();
+  expect([here.enters("a"), here.bytes]).toEqual([undefined, 15]);
+  expect(here.enters("b")).toBeDefined();
+  expect(here.enters("c")).toBeUndefined();
+  done?.();
+  done?.();
+  expect([here.enters("b"), here.enters("c"), here.bytes]).toEqual([
+    ...[expect.any(Function), undefined, 5],
+  ]);
+  vi.setSystemTime(now + 40_001);
+  expect([here.bytes, here.enters("c")]).toEqual([0, expect.any(Function)]);
+});
+test("a call with more values than anything has a use for isn't read, and long texts are", async () => {
+  await copied();
+  const { key } = keyFor([from.id]);
+  const many = Array.from({ length: 10_000 }, () => ({}));
+  expect(await call(key, "list", { many })).toMatchObject({
+    ...{ status: 400, body: { why: serveWords.many } },
+  });
+  const names = Object.fromEntries(Array.from({ length: 11_000 }, (_, i) => [`n${i}`, 1]));
+  expect((await call(key, "list", names)).status).toBe(400);
+  // Whatever is within a text is one value, also with its quotes and brackets.
+  const words = JSON.stringify(many) + '"\\"[{,'.repeat(5_000);
+  expect((await call(key, "search", { words })).body.why).not.toBe(serveWords.many);
 });
 
 test("a computer that is removed while its change is on its way changes nothing", async () => {

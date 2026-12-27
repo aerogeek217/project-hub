@@ -118,6 +118,8 @@ const hub :Workerd.Worker = (
       socket.close();
       return said.result.usedSize;
     },
+    /** Whether it still runs since it was last started. */
+    runs: () => !!child && child.exitCode === null && child.signalCode === null,
     /** Crashes it, and starts it again on the same storage. */
     async again() {
       await kill();

@@ -22,13 +22,14 @@ import type { AccessStore } from "./access";
 import { type Computers, computerWords } from "./computers";
 import type { Desk } from "./desk";
 import type { ProjectDoor } from "./door";
-import { type Entered, type Keys, keyWords, type Turned } from "./keys";
+import { type Entered, type Keys, keyWords, type Turned, tooMany } from "./keys";
 import { changes, limits, prices } from "./limits";
 import { type Pays, refused, speak } from "./mcp";
 import type { Paid } from "./meter";
 import { type PictureStore, pictureLimits } from "./pictures";
 import type { Moved } from "./project";
 import { looks } from "./tools";
+import { UnderWay } from "./turns";
 
 /*
  * Every address of the server (B102, ADR 0094). It checks who asks and how much they send, and hands
@@ -66,7 +67,9 @@ export const serveWords = {
   nothing: "There's nothing at this address.",
   noKey: "Send the key that the owner made for you, as a bearer token in the Authorization header.",
   large: "That's too large.",
+  late: "The rest of this didn't come in time. Send it again.",
   json: "That isn't JSON.",
+  many: "That has far more values in it than anything Hub takes.",
   deep: "That is nested deeper than anything Hub sends.",
   failed:
     "Something went wrong, and nobody knows whether this counted. Send it again with the same requestId, and it counts once.",
@@ -93,28 +96,74 @@ const json = (status: number, body: string, more: Record<string, string> = {}) =
 const no = (status: number, reason: string, why: string, more?: Record<string, string>) =>
   json(status, JSON.stringify({ ok: false, reason, why }), more);
 
-/** What was sent, or nothing when it is larger than that. It stops reading there. */
-async function bodyOf(request: Request, most: number): Promise<Uint8Array | undefined> {
+/**
+ * What was sent, or nothing when it is larger than that. It stops reading there, and `late` is called
+ * when all of it hasn't come after so many milliseconds.
+ */
+async function bodyOf(
+  request: Request,
+  most: number,
+  { within, late }: { within?: number; late?: () => void } = {},
+): Promise<Uint8Array | undefined> {
   if (Number(request.headers.get("content-length") ?? 0) > most) return undefined;
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
+  const timer =
+    within &&
+    setTimeout(() => {
+      late?.();
+      reader.cancel().catch(() => {});
+    }, within);
   const parts: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > most) {
-      await reader.cancel();
-      return undefined;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > most) {
+        await reader.cancel();
+        return undefined;
+      }
+      parts.push(value);
     }
-    parts.push(value);
+  } finally {
+    clearTimeout(timer);
   }
   return Buffer.concat(parts, size);
 }
-const parsed = (body: Uint8Array): { value: unknown } | { no: string } => {
+/** The call of an agent, or the answer when there is too much of it or it doesn't come. */
+async function callOf(request: Request): Promise<Uint8Array | Response> {
+  let slow = false;
+  const late = () => {
+    slow = true;
+  };
+  const body = await bodyOf(request, limits.call, { within: limits.arrives, late });
+  if (slow) return no(408, "late", serveWords.late);
+  return body ?? no(413, "large", serveWords.large);
+}
+/**
+ * Whether there are more than so many characters outside the texts of some JSON. Those say how many
+ * values it has, each of which takes far more of the memory than of the line: 250 kB of empty objects
+ * become 5 MB, and that several times on the way to a project.
+ */
+function hasMany(json: string, most: number): boolean {
+  let outside = 0;
+  let inText = false;
+  for (let i = 0; i < json.length; i++) {
+    const sign = json.charCodeAt(i);
+    if (sign === 0x22) inText = !inText;
+    else if (inText) i += sign === 0x5c ? 1 : 0;
+    else if (sign > 0x20 && ++outside > most) return true;
+  }
+  return false;
+}
+/** `values` is how many characters it can have outside its texts, where that has a limit. */
+const parsed = (body: Uint8Array, values?: number): { value: unknown } | { no: string } => {
   try {
-    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(body);
+    if (values !== undefined && hasMany(text, values)) return { no: serveWords.many };
+    const value: unknown = JSON.parse(text);
     return nested(value, limits.deep) ? { no: serveWords.deep } : { value };
   } catch {
     return { no: serveWords.json };
@@ -166,19 +215,35 @@ export async function serve(
 
 type Agent = Extract<Entered, { ok: true }>["agent"];
 type Caller = { now: number; from: string | null };
-/** Who an agent is by the key it sent, for that project if one is named, or the answer when it's nobody. */
+/** The calls of agents that are under way in this program, wherever they go. */
+const underWay = new UnderWay(limits.atOnce, 2 * limits.arrives);
+/**
+ * Lets in whoever has a good key, for that project if one is named, and runs the rest. Only so many
+ * calls are in here at once, each of which has what was sent in the memory. The others are turned away
+ * before anything of theirs is read. One whose key has used up its share gets to `run` as well, since
+ * an agent is told that in its own way.
+ */
 async function entry(
   request: Request,
   host: Host,
   project: string | null,
   { now, from }: Caller,
-): Promise<Entered | Response> {
+  run: (entered: Entered) => Promise<Response>,
+): Promise<Response> {
   const [, key = ""] = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "") ?? [];
   const ask = { "www-authenticate": "Bearer" };
   if (!key) return no(401, "unauthorized", serveWords.noKey, ask);
   if (!looksLikeKey(key)) return no(401, "unauthorized", keyWords.unknown, ask);
-  const entered = await host.keys.enter(hashOf(key), project, from, now);
-  return entered;
+  const hash = hashOf(key);
+  const entered = await host.keys.enter(hash, project, from, now);
+  if (!entered.ok && entered.status !== 429) return turned(entered);
+  const done = underWay.enters(hash);
+  if (!done) return turned(tooMany);
+  try {
+    return await run(entered);
+  } finally {
+    done();
+  }
 }
 /** A key can't go on in the middle of a call: it ended, or its day is used up. */
 class Stopped extends Error {
@@ -301,12 +366,12 @@ async function spoken(request: Request, host: Host, caller: Caller): Promise<Res
   if (request.headers.has("origin")) return no(403, "forbidden", serveWords.browser);
   if (request.method !== "POST") return no(405, "invalid", serveWords.nothing, { allow: "POST" });
   const began = Date.now();
-  const entered = await entry(request, host, null, caller);
-  if (entered instanceof Response) return entered;
-  if (!entered.ok && entered.status !== 429) return turned(entered);
-  const body = await bodyOf(request, limits.call);
-  if (!body) return no(413, "large", serveWords.large);
-  const read = parsed(body);
+  return entry(request, host, null, caller, (entered) => tells(request, host, entered, began));
+}
+async function tells(request: Request, host: Host, entered: Entered, began: number) {
+  const body = await callOf(request);
+  if (body instanceof Response) return body;
+  const read = parsed(body, limits.values);
   if ("no" in read) return no(400, "invalid", read.no);
   const stops = (why: Turned) => {
     // An agent reads what a tool says, and its program may keep any other refusal to itself.
@@ -353,12 +418,13 @@ async function spoken(request: Request, host: Host, caller: Caller): Promise<Res
 /** A call by an agent. Its key is checked before what it sent is read. */
 async function called(request: Request, host: Host, id: string, caller: Caller) {
   const began = Date.now();
-  const entered = await entry(request, host, id, caller);
-  if (entered instanceof Response) return entered;
+  return entry(request, host, id, caller, (entered) => calls(request, host, id, entered, began));
+}
+async function calls(request: Request, host: Host, id: string, entered: Entered, began: number) {
   if (!entered.ok) return turned(entered);
-  const body = await bodyOf(request, limits.call);
-  if (!body) return no(413, "large", serveWords.large);
-  const read = parsed(body);
+  const body = await callOf(request);
+  if (body instanceof Response) return body;
+  const read = parsed(body, limits.values);
   if ("no" in read) return no(400, "invalid", read.no);
   const { success, data } = agentCall.safeParse(read.value);
   if (!success) return no(400, "invalid", "Send a call, and the session it comes from.");

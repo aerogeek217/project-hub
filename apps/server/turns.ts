@@ -10,6 +10,44 @@
  * front of the project, and a shorter moment lets it do only a part of that.
  */
 export const breath = 20;
+/**
+ * The calls that are under way, of each key and of all together (B105, ADR 0096). Each is in the
+ * memory while it is, so nobody can fill that with calls that are sent at once.
+ */
+export class UnderWay {
+  readonly #most: { key: number; all: number };
+  readonly #longest: number;
+  #calls: { key: string; bytes: number; at: number }[] = [];
+  /**
+   * When somebody hangs up, a host can drop the call without a word. So one that is there for longer
+   * than any call takes doesn't count.
+   */
+  constructor(most: { key: number; all: number }, longest: number) {
+    this.#most = most;
+    this.#longest = longest;
+  }
+  /** Lets one more in and gives what has to be run once it's done, or nothing when there are enough. */
+  enters(key: string, bytes = 0): (() => void) | undefined {
+    const calls = this.#there();
+    const { key: most, all } = this.#most;
+    if (calls.length >= all || calls.filter((one) => one.key === key).length >= most)
+      return undefined;
+    const call = { key, bytes, at: Date.now() };
+    calls.push(call);
+    return () => {
+      this.#calls = this.#calls.filter((one) => one !== call);
+    };
+  }
+  /** What they take of the memory together. */
+  get bytes(): number {
+    return this.#there().reduce((sum, one) => sum + one.bytes, 0);
+  }
+  #there() {
+    const since = Date.now() - this.#longest;
+    this.#calls = this.#calls.filter(({ at }) => at >= since);
+    return this.#calls;
+  }
+}
 export class Turns {
   /** Ends with how long the next one leaves to others first. */
   #last: Promise<number> = Promise.resolve(0);
