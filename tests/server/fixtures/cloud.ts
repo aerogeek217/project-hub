@@ -218,6 +218,7 @@ export async function cloud(make: () => Storage) {
       },
     });
   const asked: Asks = {
+    isIn: (computer) => access.computers.isIn(computer),
     spend: (...said) => counted(access.keys).spend(...said),
   };
   const host = (): Host => ({

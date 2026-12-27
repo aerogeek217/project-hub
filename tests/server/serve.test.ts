@@ -23,6 +23,7 @@ let dir = "";
 let from: Original;
 let stores: ReturnType<typeof storesIn>;
 const asked: Asks = {
+  isIn: (computer) => stores.access.computers.isIn(computer),
   spend: (...said) => stores.access.keys.spend(...said),
 };
 /** The joined computer that signs what is sent, while there is one. */
@@ -480,6 +481,67 @@ test("a key that is revoked while its calls wait in front of a project does noth
     expect(failures).toEqual([]);
   } finally {
     asked.spend = spend;
+  }
+});
+test("a computer that is removed while its change waits in front of a project changes nothing", async () => {
+  const texts = await copied();
+  joined = true;
+  const { computers } = stores.access;
+  const store = stores.project(from.id);
+  const { project } = host;
+  let busy = () => {};
+  // What is sent gets to a project that is busy, and waits there.
+  host.project = (id) =>
+    new Proxy(project(id), {
+      get: (door, name) => {
+        const run = Reflect.get(door, name) as (...of: unknown[]) => unknown;
+        return async (...of: unknown[]) => {
+          await new Promise<void>((free) => {
+            busy = free;
+          });
+          return run(...of);
+        };
+      },
+    });
+  const path = `/v1/projects/${from.id}`;
+  const at = onTop(nothing, texts);
+  const last = JSON.parse(texts.at(-1) ?? "");
+  const { project: _, ...plain } = last;
+  const next = { ...plain, revision: 2, before: last.after, after: last.after };
+  const ways: [string, string, string][] = [
+    ["POST", `${path}/changes`, JSON.stringify(me.adds(from.id, at, [JSON.stringify(next)]))],
+    ["POST", `${path}/moves`, JSON.stringify({ type: "away", at })],
+    ["POST", `${path}/copied`, JSON.stringify(me.ends(from.id, texts))],
+    ["PUT", `${path}/copy?from=1&format=${format}`, "part"],
+    ["DELETE", path, ""],
+  ];
+  const before = JSON.stringify(allNewer(store));
+  const { isIn } = asked;
+  try {
+    for (const [method, to, body] of ways) {
+      const reply = send(method, to, body);
+      await new Promise((done) => setTimeout(done, 5));
+      // It was removed, and the one who removed it was told so. Only then does its turn come.
+      asked.isIn = () => false;
+      busy();
+      expect([method, to, (await reply).status, await (await reply).json()]).toMatchObject([
+        ...[method, to, 401],
+        { ok: false, reason: "removed" },
+      ]);
+      asked.isIn = isIn;
+    }
+    expect(JSON.stringify(allNewer(store))).toBe(before);
+    expect(computers.isIn(computer.key)).toBe(true);
+    // The same ones count for a computer that is still joined.
+    const [method = "", to = "", body = ""] = ways[1] ?? [];
+    const reply = send(method, to, body);
+    await new Promise((done) => setTimeout(done, 5));
+    busy();
+    await new Promise((done) => setTimeout(done, 5));
+    busy();
+    expect((await reply).status).toBe(200);
+  } finally {
+    asked.isIn = isIn;
   }
 });
 test("when the host lets a project go in the middle, the call is made once more and counts once", async () => {

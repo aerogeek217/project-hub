@@ -61,6 +61,7 @@ export class HubProject extends DurableObject<Env> {
   #door(id: string) {
     const access = accessOf(this.env);
     return doorOf(this.store(id), {
+      isIn: (computer) => access.isIn(computer),
       spend: (...said) => access.spend(...said),
     });
   }

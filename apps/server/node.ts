@@ -108,6 +108,7 @@ export async function listen(
   let reached = address ?? "";
   const { keys, computers } = stores.access;
   const asked: Asks = {
+    isIn: (computer) => computers.isIn(computer),
     spend: (...said) => keys.spend(...said),
   };
   const to: Host = {

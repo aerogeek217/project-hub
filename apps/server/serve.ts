@@ -574,8 +574,7 @@ async function fromComputer(
   if (head instanceof Response) return head;
   const body = await signedBody(request, size, head);
   if (body instanceof Response) return body;
-  const gone = await goneSince(request, host, head);
-  if (gone) return gone;
+  // Whether it's still joined by the time it changes something, the way into the project asks.
   const query = new URLSearchParams(sending.path.split("?")[1]);
   const project = host.project(id);
   const number = (name: string, least: number) => {
@@ -671,6 +670,7 @@ const pictures = z.strictObject({
 });
 const statusOf: Record<string, number> = {
   gone: 404,
+  removed: 401,
   invalid: 400,
   damaged: 500,
   older: 426,
