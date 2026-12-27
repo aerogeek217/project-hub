@@ -64,6 +64,7 @@ import {
   toldList,
 } from "./calls";
 import type { RulesHere } from "./desk";
+import type { Turned } from "./keys";
 import { changes, limits, recent, rows, stored } from "./limits";
 import { Damaged, type Head, jsonOf, Log, Refused, sealOf, textsIn } from "./log";
 import { Dearer, Full, Meter, type Paid } from "./meter";
@@ -183,6 +184,12 @@ const mostTimes = 10_000;
 /** A complete copy that another one takes the place of, and how far the computer has seen it. */
 export type Instead = { id: string } & Pick<Reached, "revision" | "said">;
 
+/** When a key was last looked at, and how to do that again. */
+export type Looked = {
+  seen: number;
+  again(): Promise<{ ok: true } | Turned> | { ok: true } | Turned;
+};
+
 /** Each project in this program's memory, the one that was asked for last at the end. */
 const held = new Set<WeakRef<ProjectStore>>();
 export class ProjectStore {
@@ -193,6 +200,8 @@ export class ProjectStore {
   readonly #talk: Talk;
   readonly #again: Again;
   readonly #turns = new Turns();
+  /** When each key was last looked at from here. */
+  readonly #good = new Map<string, number>();
   readonly #searches = new HowOften({ session: limits.searches.key, access: limits.searches.all });
   /** The sessions that were asked who they are. */
   readonly #introduced = new Set<string>();
@@ -530,11 +539,24 @@ export class ProjectStore {
     const can = looks(operation) ? changes.look : changes.write;
     return this.#at.call({ paid, most, changes: can }, () => this.#ask(agent, said));
   }
-  /** The same once the calls of agents before it are done, so that a computer gets in between. */
-  asks(agent: Agent, said: z.infer<typeof agentCall>, paid?: Paid) {
+  /**
+   * The same once the calls of agents before it are done, so that a computer gets in between. A key
+   * that the owner revoked while its calls waited here does nothing with them. One look counts for
+   * all of its calls that come within a moment.
+   */
+  asks(agent: Agent, said: z.infer<typeof agentCall>, paid?: Paid, looked?: Looked) {
     const { operation } = Object(said.call) as { operation?: unknown };
+    const { key } = agent;
     const rest = operation === "search" ? breath : 0;
-    return this.#turns.next((): Said | { needs: Paid } => {
+    return this.#turns.next(async (): Promise<Said | { needs: Paid } | { stopped: Turned }> => {
+      const seen = Math.max(looked?.seen ?? 0, this.#good.get(key) ?? 0);
+      if (looked && Date.now() - seen > limits.seen) {
+        const now = Date.now();
+        const good = await looked.again();
+        this.#good.delete(key);
+        if (!good.ok) return { stopped: good };
+        this.#good.set(key, now);
+      }
       const reply = this.ask(agent, said, paid);
       if (!this.#news || typeof reply !== "string") return reply;
       const now = this.#listed();

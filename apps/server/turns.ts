@@ -14,7 +14,7 @@ export class Turns {
   /** Ends with how long the next one leaves to others first. */
   #last: Promise<number> = Promise.resolve(0);
   /** Runs this once those before it are done, however they ended. `rest` is for whoever is next. */
-  async next<T>(run: () => T, rest = 0): Promise<T> {
+  async next<T>(run: () => T | Promise<T>, rest = 0): Promise<T> {
     const before = this.#last;
     let done = (_: number) => {};
     this.#last = new Promise((over) => {
@@ -23,7 +23,7 @@ export class Turns {
     try {
       const wait = await before;
       await new Promise((go) => setTimeout(go, wait));
-      return run();
+      return await run();
     } finally {
       done(rest);
     }

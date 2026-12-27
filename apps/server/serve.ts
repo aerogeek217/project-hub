@@ -21,12 +21,13 @@ import { digestOf } from "../../packages/platform/signing";
 import type { AccessStore } from "./access";
 import { type Computers, computerWords } from "./computers";
 import type { Desk } from "./desk";
+import type { ProjectDoor } from "./door";
 import { type Entered, type Keys, keyWords, type Turned } from "./keys";
 import { changes, limits, prices } from "./limits";
 import { type Pays, refused, speak } from "./mcp";
 import type { Paid } from "./meter";
 import { type PictureStore, pictureLimits } from "./pictures";
-import type { Moved, ProjectStore } from "./project";
+import type { Moved } from "./project";
 import { looks } from "./tools";
 
 /*
@@ -56,14 +57,7 @@ export interface Host {
   computers: Door<
     Pick<Computers, "signed" | "isIn" | "join" | "waiting" | "approve" | "remove" | "list">
   >;
-  project(
-    id: string,
-  ): Door<
-    Pick<
-      ProjectStore,
-      "stands" | "asks" | "keyed" | "add" | "page" | "copy" | "finish" | "moves" | "leaves"
-    >
-  >;
+  project(id: string): Door<ProjectDoor>;
   pictures(project: string): Door<Pick<PictureStore, "misses" | "put" | "get" | "drop">>;
   /** Something went wrong that nobody expects. It isn't given what was sent, or by whom. */
   failed(error: unknown): void;
@@ -186,8 +180,6 @@ async function entry(
   const entered = await host.keys.enter(hashOf(key), project, from, now);
   return entered;
 }
-/** So long the rest of a call can take before its key is looked at again, in milliseconds. */
-const atOnce = 1_000;
 /** A key can't go on in the middle of a call: it ended, or its day is used up. */
 class Stopped extends Error {
   readonly turned: Turned;
@@ -203,15 +195,16 @@ const payer =
     const done = await host.keys.spend(key, cost, Date.now());
     if (!done.ok) throw new Stopped(done);
   };
-/** Another look at the store for access, which counts what is paid. */
-const again = { requests: 1, read: 0, written: 1, bytes: 0 } as const;
 /**
  * Stops a call whose key stopped working while the rest of what came with it was on its way. Whoever
  * has it can hold back the end for minutes. What came at once isn't looked at twice, since a host
- * counts each look as another request.
+ * counts each look as another request. Gives when the key was last looked at.
  */
-async function still(pays: Pays, began: number) {
-  if (Date.now() - began >= atOnce) await pays(again);
+async function still(pays: Pays, began: number): Promise<number> {
+  const now = Date.now();
+  if (now - began <= limits.seen) return began;
+  await pays(prices.again);
+  return now;
 }
 /** What was paid for one call to a project that only looks. */
 const look: Paid = { read: prices.look.read, written: 0, bytes: 0 };
@@ -251,23 +244,26 @@ async function ruled(host: Host, agent: Agent, call: unknown): Promise<string | 
  * A write counts once by its request.
  */
 async function asks(
-  ask: (paid: Paid) => ReturnType<ReturnType<Host["project"]>["asks"]>,
+  ask: (paid: Paid, seen: number) => ReturnType<ReturnType<Host["project"]>["asks"]>,
   pays: Pays,
-  paid: Paid,
+  { paid, began }: { paid: Paid; began: number },
   { failed, lists }: Pick<Listens, "failed" | "lists">,
 ): Promise<string> {
   let has = paid;
+  let seen = began;
   let first: unknown;
   for (let tries = 0; tries < 6; tries++) {
     try {
-      const said = await ask(has);
+      const said = await ask(has, seen);
       if (typeof said === "string") return said;
       if ("reply" in said) {
         await lists(said.now);
         return said.reply;
       }
+      if ("stopped" in said) throw new Stopped(said.stopped);
       const { needs } = said;
       const [written, bytes] = [needs.written - has.written, needs.bytes - has.bytes];
+      seen = Date.now();
       await pays({ requests: 2, read: needs.read, written: written + 1, bytes });
       has = needs;
     } catch (error) {
@@ -277,6 +273,7 @@ async function asks(
       if (error instanceof Stopped) throw error;
       first = error;
       failed(error);
+      seen = Date.now();
       try {
         await pays({ ...has, requests: 2, written: has.written + 1 });
       } catch {
@@ -324,7 +321,7 @@ async function spoken(request: Request, host: Host, caller: Caller): Promise<Res
   const to = listens(host);
   let said: Awaited<ReturnType<typeof speak>>;
   try {
-    await still(pays, began);
+    const seen = await still(pays, began);
     said = await speak(read.value, {
       ...{ agent, headers: request.headers, pays },
       tools: (several) => host.access.tools(agent.level, several),
@@ -336,7 +333,8 @@ async function spoken(request: Request, host: Host, caller: Caller): Promise<Res
           const rules = await ruled(host, agent, call.call);
           if (rules) return rules;
           const paid = prepaid ?? (await forWrite(pays, Object(call.call).operation));
-          return await asks((has) => host.project(project).asks(agent, call, has), pays, paid, to);
+          const ask = (has: Paid, at: number) => host.project(project).asks(agent, call, has, at);
+          return await asks(ask, pays, { paid, began: seen }, to);
         } catch (error) {
           if (error instanceof Stopped) throw error;
           host.failed(error);
@@ -367,12 +365,12 @@ async function called(request: Request, host: Host, id: string, caller: Caller) 
   const { agent } = entered;
   const pays = payer(host, agent);
   try {
-    await still(pays, began);
+    const seen = await still(pays, began);
     const rules = await ruled(host, agent, data.call);
     if (rules) return json(200, rules);
     const paid = await forWrite(pays, Object(data.call).operation);
-    const ask = (has: Paid) => host.project(id).asks(agent, data, has);
-    return json(200, await asks(ask, pays, paid, listens(host)));
+    const ask = (has: Paid, at: number) => host.project(id).asks(agent, data, has, at);
+    return json(200, await asks(ask, pays, { paid, began: seen }, listens(host)));
   } catch (error) {
     if (error instanceof Stopped) return turned(error.turned);
     throw error;

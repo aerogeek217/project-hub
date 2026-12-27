@@ -1,5 +1,6 @@
 import { AccessStore } from "../../../apps/server/access";
 import type { Desk } from "../../../apps/server/desk";
+import { type Asks, doorOf } from "../../../apps/server/door";
 import { PictureStore } from "../../../apps/server/pictures";
 import { ProjectStore } from "../../../apps/server/project";
 import { type Host, serve } from "../../../apps/server/serve";
@@ -216,10 +217,13 @@ export async function cloud(make: () => Storage) {
         };
       },
     });
+  const asked: Asks = {
+    spend: (...said) => counted(access.keys).spend(...said),
+  };
   const host = (): Host => ({
     ...{ access: counted(access), keys: counted(access.keys), computers: access.computers },
     ...{ desk: counted(access.desk), news: (...said) => access.news(...said) },
-    project: (id) => counted(project(id)),
+    project: (id) => counted(doorOf(project(id), asked)),
     pictures,
     failed: (error) => failures.push(error),
   });

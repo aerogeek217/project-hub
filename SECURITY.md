@@ -1056,7 +1056,7 @@ Before anything is sent, Hub shows what will go, and in how many texts something
 
 - **A key is 256 random bits,** made on the owner's computer behind a native prompt. The server gets only its hash, in a signed message, and stores it apart from the projects. The window has the key in one answer and shows it until the owner is done. No file, log or later answer has it.
 - **It has a name, a list of projects, a level and a last day,** 90 days ahead unless the owner changes that, and a year at most. No other agent with a key has that name, and none with access on the computer where it's made. At most 100 are in use and 20 made in a day.
-- **Revoking counts at the next call,** and for one whose rest took longer than a second to arrive. Replacing revokes in the same step. Only the window makes, replaces or revokes one. No tool and no command of an agent does, with full access either.
+- **Revoking counts at the next call,** and for those that are under way: a key is looked at again before a call runs that waited longer than 0.2 seconds, for its rest or for its turn in a busy project. Replacing revokes in the same step. Only the window makes, replaces or revokes one. No tool and no command of an agent does, with full access either.
 - **Every joined computer shows each new key** until the owner says it was them, beside every page. One made there counts as known once the window has shown it. A computer that was removed and joins again shows what came meanwhile.
 
 | Level | What it can do, in its projects only |

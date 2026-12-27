@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AccessStore } from "../../apps/server/access";
+import { type Asks, doorOf } from "../../apps/server/door";
 import { keyWords } from "../../apps/server/keys";
 import { days, limits, prices } from "../../apps/server/limits";
 import { listen, storesIn } from "../../apps/server/node";
@@ -21,6 +22,9 @@ import { parts } from "./fixtures/parts";
 let dir = "";
 let from: Original;
 let stores: ReturnType<typeof storesIn>;
+const asked: Asks = {
+  spend: (...said) => stores.access.keys.spend(...said),
+};
 /** The joined computer that signs what is sent, while there is one. */
 const me = signing(undefined, "http://127.0.0.1");
 const computer: ComputerKey = me;
@@ -35,7 +39,7 @@ beforeEach(async () => {
   host = {
     access: stores.access,
     keys: stores.access.keys,
-    project: (id) => stores.project(id),
+    project: (id) => doorOf(stores.project(id), asked),
     computers: stores.access.computers,
     desk: stores.access.desk,
     news: (...said) => stores.access.news(...said),
@@ -215,7 +219,7 @@ test("the key itself is nowhere on the disk, and in no answer", async () => {
   host.access = stores.access;
   host.keys = stores.access.keys;
   host.desk = stores.access.desk;
-  host.project = (id) => stores.project(id);
+  host.project = (id) => doorOf(stores.project(id), asked);
   // What was made before is still good after a restart.
   expect(await call(key, "list")).toMatchObject({ status: 200, body: { ok: true } });
 });
@@ -422,21 +426,74 @@ test("a computer that is removed while its change is on its way changes nothing"
   ]);
   expect(stores.project(from.id).look()).toBeUndefined();
 });
+test("a key that is revoked while its calls wait in front of a project does nothing with them", async () => {
+  await copied();
+  vi.useFakeTimers({ now, toFake: ["Date"] });
+  const { keys } = stores.access;
+  const store = stores.project(from.id);
+  let looks = 0;
+  const { spend } = asked;
+  asked.spend = (...of) => {
+    looks++;
+    return spend(...of);
+  };
+  try {
+    const run = store.ask.bind(store) as (...of: unknown[]) => string;
+    let first = () => {};
+    // The first one takes so long that the others wait for it.
+    store.ask = ((...of: unknown[]) => {
+      const done = run(...of);
+      first();
+      first = () => {};
+      return done;
+    }) as typeof store.ask;
+    const all = (key: string) =>
+      Promise.all(
+        [1, 2, 3, 4, 5].map((n) => {
+          const says = { type: "start", kind: "update", audience: "project", to: null };
+          const action = { ...says, subject: `News ${n}`, body: "It opens again." };
+          return call(key, "discuss", { action }, { at: Date.now() });
+        }),
+      );
+    const { id, key } = keyFor([from.id]);
+    first = () => {
+      vi.setSystemTime(Date.now() + limits.seen + 1);
+      keys.end(id, computer.key, Date.now());
+    };
+    const said = await all(key);
+    expect(said.map(({ status }) => status)).toEqual([200, 401, 401, 401, 401]);
+    expect(said[0]?.body).toMatchObject({ ok: true });
+    expect(said[1]?.body.why).toBe(keyWords.unknown);
+    expect(store.look()?.said).toBe(1);
+    // Each of them was looked at, since none of it was good.
+    expect(looks).toBe(4);
+    // One that is still good goes on, and one look is enough for all of its calls at that moment.
+    looks = 0;
+    first = () => void vi.setSystemTime(Date.now() + limits.seen + 1);
+    expect((await all(keyFor([from.id]).key)).map(({ status }) => status)).toEqual(
+      Array(5).fill(200),
+    );
+    expect([store.look()?.said, looks]).toEqual([6, 1]);
+    // Nobody looks twice where none had to wait.
+    expect((await all(keyFor([from.id]).key)).every(({ status }) => status === 200)).toBe(true);
+    expect(looks).toBe(1);
+    expect(failures).toEqual([]);
+  } finally {
+    asked.spend = spend;
+  }
+});
 test("when the host lets a project go in the middle, the call is made once more and counts once", async () => {
   const id = from.issue("Door");
   await copied();
   const { key } = keyFor([from.id]);
   let times = 0;
-  host.project = (project) => {
-    const store = stores.project(project);
+  const { project } = host;
+  host.project = (one) => {
+    const door = project(one);
     return {
-      ...{ stands: () => store.stands(), add: (...of) => store.add(...of) },
-      ...{ finish: (...of) => store.finish(...of), page: (...of) => store.page(...of) },
-      ...{ moves: (...of) => store.moves(...of), leaves: (...of) => store.leaves(...of) },
-      copy: (...of) => store.copy(...of),
-      keyed: (prefix) => store.keyed(prefix),
-      async asks(agent, one) {
-        const reply = store.asks(agent, one);
+      ...door,
+      async asks(...said) {
+        const reply = door.asks(...said);
         // It was written, and then the answer never came.
         if (++times === 1) throw Error("Durable Object reset");
         return reply;
@@ -449,7 +506,6 @@ test("when the host lets a project go in the middle, the call is made once more 
   expect(stores.project(from.id).look()).toMatchObject({ revision: 3 });
   // When it fails again, nobody knows, and the answer says what to do.
   times = 0;
-  const { project } = host;
   host.project = (one) => ({
     ...project(one),
     async asks() {

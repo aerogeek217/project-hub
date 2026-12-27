@@ -4,15 +4,14 @@ import {
   type DurableObjectState,
   type DurableObjectStorage,
 } from "cloudflare:workers";
-import type { z } from "zod";
-import type { agentCall, Level } from "../../packages/contracts/server";
+import type { Level } from "../../packages/contracts/server";
 import { AccessStore } from "./access";
 import type { Computers } from "./computers";
 import type { Desk } from "./desk";
+import { doorOf, type ProjectDoor } from "./door";
 import type { Keys } from "./keys";
-import type { Paid } from "./meter";
 import { PictureStore } from "./pictures";
-import { type Agent, ProjectStore } from "./project";
+import { ProjectStore } from "./project";
 import { type Host, serve, serveWords } from "./serve";
 import type { Row, Storage, Value } from "./storage";
 
@@ -58,32 +57,39 @@ export class HubProject extends DurableObject<Env> {
       this.#kept = { id, store: new ProjectStore(storageOf(this.ctx.storage), id) };
     return this.#kept.store;
   }
+  /** The way into it for whoever was let in a moment ago. */
+  #door(id: string) {
+    const access = accessOf(this.env);
+    return doorOf(this.store(id), {
+      spend: (...said) => access.spend(...said),
+    });
+  }
   stands(id: string) {
     return this.store(id).stands();
   }
-  ask(id: string, agent: Agent, call: z.infer<typeof agentCall>, paid?: Paid) {
-    return this.store(id).asks(agent, call, paid);
+  asks(id: string, ...said: Parameters<ProjectDoor["asks"]>) {
+    return this.#door(id).asks(...said);
   }
   keyed(id: string, prefix: string) {
     return this.store(id).keyed(prefix);
   }
   add(id: string, input: unknown, key: string) {
-    return this.store(id).add(input, key);
+    return this.#door(id).add(input, key);
   }
   page(id: string, ...said: Parameters<ProjectStore["page"]>) {
     return this.store(id).page(...said);
   }
   copy(id: string, ...said: Parameters<ProjectStore["copy"]>) {
-    return this.store(id).copy(...said);
+    return this.#door(id).copy(...said);
   }
   finish(id: string, ...said: Parameters<ProjectStore["finish"]>) {
-    return this.store(id).finish(...said);
+    return this.#door(id).finish(...said);
   }
   moves(id: string, ...said: Parameters<ProjectStore["moves"]>) {
-    return this.store(id).moves(...said);
+    return this.#door(id).moves(...said);
   }
   leaves(id: string, key: string) {
-    return this.store(id).leaves(key);
+    return this.#door(id).leaves(key);
   }
 }
 /** The pictures of a project, by the same name. */
@@ -182,9 +188,11 @@ export class HubAccess extends DurableObject<Env> {
   }
 }
 
+const accessOf = ({ ACCESS }: Pick<Env, "ACCESS">) => ACCESS.get(ACCESS.idFromName("access"));
 /** What the addresses are served from, in this environment. */
-export function hostOf({ PROJECT, PICTURES, ACCESS }: Env): Host {
-  const access = ACCESS.get(ACCESS.idFromName("access"));
+export function hostOf(env: Env): Host {
+  const { PROJECT, PICTURES } = env;
+  const access = accessOf(env);
   return {
     ...{ access, computers: access, desk: access },
     news: (...said) => access.news(...said),
@@ -199,7 +207,7 @@ export function hostOf({ PROJECT, PICTURES, ACCESS }: Env): Host {
       const object = PROJECT.get(PROJECT.idFromName(id));
       return {
         stands: () => object.stands(id),
-        asks: (agent, call, paid) => object.ask(id, agent, call, paid),
+        asks: (...said) => object.asks(id, ...said),
         keyed: (prefix) => object.keyed(id, prefix),
         add: (input, key) => object.add(id, input, key),
         page: (...said) => object.page(id, ...said),

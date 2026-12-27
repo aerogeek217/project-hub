@@ -5,6 +5,8 @@ import server, {
   HubProject as Project,
 } from "../../../apps/server/cloudflare";
 
+import type { ProjectStore } from "../../../apps/server/project";
+
 /*
  * The server as real.ts starts it, with one more address that says what its storage counted since
  * somebody last asked. The numbers are the program's, so they are what Cloudflare would count.
@@ -44,9 +46,9 @@ export class HubProject extends Project {
     super(ctx, env);
   }
   /** Many calls at once, for a test that needs a project with much in it. */
-  many(id: string, all: Parameters<Project["ask"]>[]) {
-    const reply = async ([, ...rest]: Parameters<Project["ask"]>) => {
-      const said = await this.ask(id, ...rest);
+  many(id: string, all: [string, ...Parameters<ProjectStore["asks"]>][]) {
+    const reply = async ([, ...rest]: [string, ...Parameters<ProjectStore["asks"]>]) => {
+      const said = await this.store(id).asks(...rest);
       return typeof said === "object" && "reply" in said ? said.reply : said;
     };
     return Promise.all(all.map(reply));

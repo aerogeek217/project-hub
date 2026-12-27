@@ -34,6 +34,11 @@ export const limits = {
   says: 1_000_000,
   /** Bytes of one entry of a history, as text. */
   entry: soundMost.bytes,
+  /**
+   * So many milliseconds after a key was looked at it's looked at again before a call runs. A call can
+   * wait for the rest of what came with it, or for others in front of a project.
+   */
+  seen: 200,
   /** Calls with one key in a minute. */
   minute: 120,
   /**
@@ -91,6 +96,8 @@ export const prices = {
   look: { requests: 2, read: 80, written: 1, bytes: 0 },
   /** The second count, how the project is listed afterwards, and what short texts take. */
   write: { requests: 2, read: 5, written: 3, bytes: 20_000 },
+  /** Another look at a key in the store for access. */
+  again: { requests: 1, read: 0, written: 1, bytes: 0 },
   /** Asking a project whether it has a short name. */
   find: { requests: 1, read: 20, written: 0, bytes: 0 },
 } as const satisfies Record<string, Cost>;

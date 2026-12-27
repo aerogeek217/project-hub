@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
 import { AccessStore } from "./access";
 import { counter } from "./counter";
+import { type Asks, doorOf } from "./door";
 import { PictureStore } from "./pictures";
 import { ProjectStore } from "./project";
 import { type Host, serve } from "./serve";
@@ -96,7 +97,7 @@ export function storesIn(folder: string, setup?: string) {
  * connected here.
  */
 export async function listen(
-  stores: { access: AccessStore } & Pick<Host, "project" | "pictures">,
+  stores: Pick<ReturnType<typeof storesIn>, "access" | "project" | "pictures">,
   {
     port,
     host = "127.0.0.1",
@@ -105,13 +106,15 @@ export async function listen(
   }: { port: number; host?: string; address?: string; behind?: string },
 ) {
   let reached = address ?? "";
+  const { keys, computers } = stores.access;
+  const asked: Asks = {
+    spend: (...said) => keys.spend(...said),
+  };
   const to: Host = {
     access: stores.access,
-    keys: stores.access.keys,
-    computers: stores.access.computers,
-    desk: stores.access.desk,
+    ...{ keys, computers, desk: stores.access.desk },
     news: (...said) => stores.access.news(...said),
-    project: (id) => stores.project(id),
+    project: (id) => doorOf(stores.project(id), asked),
     pictures: (id) => stores.pictures(id),
     failed: (error) => console.error(error instanceof Error ? error.name : "failed"),
   };
