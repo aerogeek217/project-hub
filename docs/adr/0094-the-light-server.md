@@ -1,6 +1,6 @@
 # 0094 · How the light server keeps a project
 
-Accepted for B102 (PH-19), with S05 and S09. Builds the first part of [ADR 0090](0090-sync-through-a-light-server.md), after [the trial of B101](../b101-trial-2026-12-26.md). **It is built and runs nowhere.** No computer and no agent can come in yet: computers join with B103, keys are made with B105, and B107 puts it on a host.
+Accepted for B102 (PH-19), with S05 and S09. Builds the first part of [ADR 0090](0090-sync-through-a-light-server.md), after [the trial of B101](../b101-trial-2026-12-26.md). **It is built and runs nowhere.** Computers join as [ADR 0095](0095-how-a-computer-joins.md) says (B103). No agent can come in yet: keys are made with B105, and B107 puts it on a host.
 
 **Problem.** The server has to decide about each change by Hub's rules, as the app does, on a host that gives it 128 MB of memory, counts each row it reads or writes, and may stop it at any moment. The trial showed that it's possible. It didn't have all the rules, and nothing said that both sides would go on deciding the same.
 
@@ -43,6 +43,6 @@ Accepted for B102 (PH-19), with S05 and S09. Builds the first part of [ADR 0090]
 - *Running on `packages/sqlite` at a host with a disk,* as ADR 0090 had it. Its tables hold what belongs to one computer. With the server's own tables, both hosts store the same and one can take over from the other.
 - *Types and deployment tools from Cloudflare's packages.* The few types used are written down in `workers.d.ts`. `workerd` is the only package that came with this, for the test above. It's a tool for development, the app never contains it, and pnpm isn't allowed to run its install script.
 
-**Left for later rows.** Computers that join and sign what they send (B103). Until then what a computer sends is read before anybody asks who it is, which harms nobody as long as none can join. With B103 the signature comes first. Messages, what an agent has dealt with, coordinators and full use of levels (B105). News for computers, covers and pictures, and the app's side of all this (B106). Putting it on a host, counting its use and saying when the day's limit is reached (B107).
+**Left for later rows.** Messages, what an agent has dealt with, coordinators and full use of levels (B105). News for computers, covers and pictures, and the app's side of all this (B106). Putting it on a host, counting its use and saying when the day's limit is reached (B107).
 
 **Migration.** None in the app: no schema change, and the tools for agents stay as they are. Nothing in the app calls the server. **Roll back** by reverting the commit.

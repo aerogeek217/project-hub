@@ -300,6 +300,7 @@ import type { ContextRequest, ContextResult } from "./context";
 import type { DocsRequest, DocsResult } from "./docs";
 import type { HarnessRequest, HarnessState } from "./harness";
 import type { InboxRequest, InboxResult } from "./inbox";
+import type { ServerRequest, ServerState } from "./joined";
 import type { LinksRequest, LinksState } from "./links";
 import { listing, type MoveCommand, moveError } from "./moves";
 import type { PictureRequest, PictureResult } from "./pictures";
@@ -407,6 +408,12 @@ export interface Portfolio {
    * not a client method. When a link opens, main fires `linkEvent` on the page's window.
    */
   links?(input: LinksRequest): Promise<LinksState>;
+  /**
+   * The server that this computer joins, and the computers that have joined it (B103, ADR 0095);
+   * desktop only, not a client method. Main asks the owner in a native prompt before it joins,
+   * leaves, lets one in or removes one. No key crosses the bridge.
+   */
+  server?(input: ServerRequest): Promise<ServerState>;
   /**
    * Starts a project from a folder, takes one out of Hub and puts it back (B145, ADR 0072);
    * desktop only, not a client method. Takes the ID of a folder that main read, never a path.

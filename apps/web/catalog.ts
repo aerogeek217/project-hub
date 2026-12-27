@@ -33,6 +33,7 @@ import {
   discussionsWaiting,
   waitingFound,
 } from "../../packages/contracts/discussions";
+import { type ServerRequest, serverState } from "../../packages/contracts/joined";
 import {
   type Location,
   type LocationAction,
@@ -478,6 +479,9 @@ export const readCommits = async (input: CommitsRequest): Promise<CommitsResult>
 export const canOpen = () => !demo && !!window.portfolio?.place;
 export const openPlace = async (input: PlaceRequest) =>
   placeResult.parse(await window.portfolio?.place?.(input));
+/** The server that this computer joins (B103). Desktop only. */
+export const askServer = async (input: ServerRequest) =>
+  serverState.parse(await window.portfolio?.server?.(input));
 /** The owner's GitHub keys: which are saved, never a key. Desktop only. */
 export const githubKeys = async (input: GithubKeysRequest) =>
   githubKeysResult.parse(await window.portfolio?.githubKeys?.(input));

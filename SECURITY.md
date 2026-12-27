@@ -950,7 +950,7 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 
 ## Hosted sync
 
-**This is decided and mostly not built: the server is written (B102, [ADR 0094](docs/adr/0094-the-light-server.md)), but it runs nowhere, no computer or agent can come in, and nothing in the app calls it. A project that isn't synced keeps to the rest of this file, now and once it runs.** The owner wants to sync projects they choose through a small server, so that agents in the cloud and Hub on their other computers can work on them ([ADR 0090](docs/adr/0090-sync-through-a-light-server.md), B101 to B110). These are the rules it has to be built by. [The plan](docs/b100-plan-2026-12-22.md) explains them, and where the two differ, this file counts.
+**This is decided and mostly not built. The server is written (B102, [ADR 0094](docs/adr/0094-the-light-server.md)), and computers can join it (B103, [ADR 0095](docs/adr/0095-how-a-computer-joins.md)), but it runs nowhere, the app hides joining, and no agent can come in. A project that isn't synced keeps to the rest of this file, now and once it runs.** The owner wants to sync projects they choose through a small server, so that agents in the cloud and Hub on their other computers can work on them ([ADR 0090](docs/adr/0090-sync-through-a-light-server.md), B101 to B110). These are the rules it has to be built by. [The plan](docs/b100-plan-2026-12-22.md) explains them, and where the two differ, this file counts.
 
 **The rules that don't bend**
 
@@ -992,10 +992,10 @@ Before anything is sent, Hub shows what will go, and in how many texts something
 
 **Computers that are joined**
 
-- **The first one** uses a setup code that the owner puts in the host's settings. It works once. **Each other one** shows a code that the owner approves on a computer already joined.
-- **Each makes a key pair,** with the private half in the Keychain or sealed with DPAPI. Every message is signed, with a time and a number used once, so an old or repeated one is refused.
-- **Any of them can be removed** from another. It gets and sends nothing more. It keeps its copy, since nothing can reach in to delete that.
-- **Every joined computer shows each new key and each new computer,** so one the owner didn't make stands out.
+- **Each shows a code of twelve letters and digits,** worked out from its key. It isn't a secret. The owner puts the code of the first one in the host's settings, where it works once. They type the code of each other one on a computer already joined, which checks that the key fits it and asks in a native prompt with cancel as the default. So neither a stranger who asks to join nor the server can get another key in.
+- **Each makes a key pair,** with the private half in the Keychain or sealed with DPAPI, in `server.sealed.json`. Without either it can't join. Every message is signed, with the server's address, a time and a number used once, so an old, repeated or redirected one is refused, before the server reads what else is in it. Only a request to join is read first, up to 2,000 bytes.
+- **Any of them can be removed** from another. It gets and sends nothing more, also with a message that was on its way by then, and its key never comes back. It keeps its copy, since nothing can reach in to delete that.
+- **Every joined computer shows each new key and each new computer** beside every page until the owner says it was them, so one they didn't make stands out. That goes for a computer that is gone again too, and whoever let it in according to the server. At most 20 are let in within a day, so none can hide behind hundreds. It looks after a start and every 15 minutes. Keys come with B105.
 - **If all of them are lost,** the owner signs in to the host and sets a new setup code. Whoever gets into that account can do the same.
 - **There is no web page to sign in to,** so there is no public sign-in and no cookie to attack. Hub in a browser (B111) would bring one, so it isn't in the first version, and rules for it have to be written first.
 

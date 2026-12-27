@@ -7,6 +7,7 @@ import {
 import type { z } from "zod";
 import type { agentCall } from "../../packages/contracts/server";
 import { AccessStore } from "./access";
+import type { Computers } from "./computers";
 import { type Agent, ProjectStore } from "./project";
 import { type Host, serve, serveWords } from "./serve";
 import type { Row, Storage, Value } from "./storage";
@@ -38,6 +39,8 @@ export function storageOf(storage: Pick<DurableObjectStorage, "sql" | "transacti
 export type Env = {
   PROJECT: DurableObjectNamespace<HubProject>;
   ACCESS: DurableObjectNamespace<HubAccess>;
+  /** The code of the first computer, which the owner puts in the settings (B103). */
+  HUB_SETUP_CODE?: string;
 };
 export class HubProject extends DurableObject<Env> {
   #kept: { id: string; store: ProjectStore } | undefined;
@@ -73,31 +76,54 @@ export class HubAccess extends DurableObject<Env> {
   readonly #store: AccessStore;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.#store = new AccessStore(storageOf(ctx.storage));
+    this.#store = new AccessStore(storageOf(ctx.storage), env.HUB_SETUP_CODE);
   }
   enter(hash: string, projectId: string, now: number) {
     return this.#store.enter(hash, projectId, now);
   }
+  signed(...said: Parameters<Computers["signed"]>) {
+    return this.#store.computers.signed(...said);
+  }
+  join(...said: Parameters<Computers["join"]>) {
+    return this.#store.computers.join(...said);
+  }
+  waiting(...said: Parameters<Computers["waiting"]>) {
+    return this.#store.computers.waiting(...said);
+  }
+  approve(...said: Parameters<Computers["approve"]>) {
+    return this.#store.computers.approve(...said);
+  }
+  remove(...said: Parameters<Computers["remove"]>) {
+    return this.#store.computers.remove(...said);
+  }
+  isIn(key: string) {
+    return this.#store.computers.isIn(key);
+  }
+  list() {
+    return this.#store.computers.list();
+  }
 }
 
 /** What the addresses are served from, in this environment. */
-export const hostOf = ({ PROJECT, ACCESS }: Env): Host => ({
-  access: ACCESS.get(ACCESS.idFromName("access")),
-  project(id) {
-    const object = PROJECT.get(PROJECT.idFromName(id));
-    return {
-      stands: () => object.stands(id),
-      ask: (agent, call) => object.ask(id, agent, call),
-      change: (input) => object.change(id, input),
-      configure: (input) => object.configure(id, input),
-      after: (revision, knows) => object.after(id, revision, knows),
-      copy: (from, packed, knows) => object.copy(id, from, packed, knows),
-      finish: (input) => object.finish(id, input),
-    };
-  },
-  computer: async () => undefined,
-  failed: (error) => console.error(error instanceof Error ? error.name : "failed"),
-});
+export function hostOf({ PROJECT, ACCESS }: Env): Host {
+  const access = ACCESS.get(ACCESS.idFromName("access"));
+  return {
+    ...{ access, computers: access },
+    project(id) {
+      const object = PROJECT.get(PROJECT.idFromName(id));
+      return {
+        stands: () => object.stands(id),
+        ask: (agent, call) => object.ask(id, agent, call),
+        change: (input) => object.change(id, input),
+        configure: (input) => object.configure(id, input),
+        after: (revision, knows) => object.after(id, revision, knows),
+        copy: (from, packed, knows) => object.copy(id, from, packed, knows),
+        finish: (input) => object.finish(id, input),
+      };
+    },
+    failed: (error) => console.error(error instanceof Error ? error.name : "failed"),
+  };
+}
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     // Cloudflare answers without encryption too. A key that came that way was open to read.

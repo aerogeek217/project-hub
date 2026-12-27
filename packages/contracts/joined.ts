@@ -1,0 +1,92 @@
+import { z } from "zod";
+import { computerCode, computerKey, computerName, joinedComputer, moment } from "./computers";
+
+/*
+ * What Hub's window asks of the desktop about the server that this computer joins (B103, ADR 0095).
+ * Only the window can, so no agent joins, lets in or removes a computer.
+ */
+export const serverRequest = z.discriminatedUnion("type", [
+  /** How it stood when the server was last asked. This asks it for nothing. */
+  z.strictObject({ type: z.literal("status") }),
+  /** Asks the server for the computers as they are now, or whether this one is in yet. */
+  z.strictObject({ type: z.literal("check") }),
+  z.strictObject({
+    type: z.literal("join"),
+    address: z.string().max(300),
+    name: computerName,
+  }),
+  /** Stops waiting to be let in. */
+  z.strictObject({ type: z.literal("cancel") }),
+  /** Lets in the computer that shows this code. */
+  z.strictObject({ type: z.literal("approve"), code: z.string().max(60) }),
+  z.strictObject({ type: z.literal("remove"), key: computerKey }),
+  /** This computer leaves the server. */
+  z.strictObject({ type: z.literal("leave") }),
+  /** The owner has seen the computers that are new. */
+  z.strictObject({ type: z.literal("seen"), keys: computerKey.array().max(500) }),
+]);
+export type ServerRequest = z.input<typeof serverRequest>;
+
+/** Why something didn't work. The words for each are Hub's, and never the server's. */
+export const serverStop = z.enum([
+  "address",
+  "offline",
+  "strange",
+  "clock",
+  "unsealed",
+  "unsaved",
+  "key",
+  "code",
+  "nobody",
+  "before",
+  "many",
+  "often",
+  "gone",
+  "refused",
+  "left",
+]);
+export type ServerStop = z.infer<typeof serverStop>;
+
+const at = { address: z.string().max(300), name: computerName };
+export const serverStanding = z.discriminatedUnion("state", [
+  /** Nothing is joined. The name is what this computer calls itself. */
+  z.strictObject({ state: z.literal("none"), name: computerName }),
+  z.strictObject({ state: z.literal("waiting"), ...at, code: computerCode }),
+  z.strictObject({
+    state: z.literal("joined"),
+    ...at,
+    /** This computer among those below. */
+    key: computerKey,
+    computers: joinedComputer.array().max(500),
+    /** Those that came since the owner last looked, and that weren't let in from here. */
+    fresh: computerKey.array().max(500),
+    /** When the server last said who has joined, in milliseconds. */
+    asked: moment.optional(),
+  }),
+  z.strictObject({ state: z.literal("removed"), ...at }),
+]);
+export type ServerStanding = z.infer<typeof serverStanding>;
+export const serverState = z.strictObject({
+  /** False until Hub has something to sync (B106), and then the window shows none of this. */
+  shown: z.boolean(),
+  /** Whether this computer can keep a key so that nothing else reads it. */
+  secure: z.boolean(),
+  at: serverStanding,
+  stop: serverStop.optional(),
+  /** With "clock": how many minutes this computer's clock is ahead, or behind when below zero. */
+  minutes: z.int().optional(),
+});
+export type ServerState = z.infer<typeof serverState>;
+
+/** The file that this computer keeps. `sealed` is the private half of its key, as only it can read. */
+export const joinedFile = z.strictObject({
+  version: z.literal(1),
+  state: z.enum(["waiting", "joined", "removed"]),
+  ...at,
+  key: computerKey,
+  sealed: z.string().min(1).max(8192),
+  computers: joinedComputer.array().max(500),
+  seen: computerKey.array().max(500),
+  asked: moment.optional(),
+});
+export type JoinedFile = z.infer<typeof joinedFile>;

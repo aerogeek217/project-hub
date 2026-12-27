@@ -44,8 +44,8 @@ export function storageOf(db: DatabaseSync): Storage {
   };
 }
 
-/** The stores in a folder: one file for access, and one for each project. */
-export function storesIn(folder: string) {
+/** The stores in a folder: one file for access, and one for each project. `setup` as in AccessStore. */
+export function storesIn(folder: string, setup?: string) {
   mkdirSync(join(folder, "projects"), { recursive: true });
   const open = (...path: string[]) => {
     const db = new DatabaseSync(join(folder, ...path));
@@ -56,7 +56,7 @@ export function storesIn(folder: string) {
     return db;
   };
   const files = [open("access.sqlite")];
-  const access = new AccessStore(storageOf(files[0] as DatabaseSync));
+  const access = new AccessStore(storageOf(files[0] as DatabaseSync), setup);
   const projects = new Map<string, ProjectStore>();
   return {
     access,
@@ -76,15 +76,19 @@ export function storesIn(folder: string) {
   };
 }
 
-/** Answers on a port until it is closed. */
+/**
+ * Answers on a port until it is closed. `address` is how computers reach it, when something with HTTPS
+ * is in front. They sign it, so it's said here and never taken from what a request says.
+ */
 export async function listen(
-  stores: Pick<Host, "access" | "project">,
-  { port, host = "127.0.0.1" }: { port: number; host?: string },
+  stores: { access: AccessStore; project: Host["project"] },
+  { port, host = "127.0.0.1", address }: { port: number; host?: string; address?: string },
 ) {
+  let reached = address ?? "";
   const to: Host = {
     access: stores.access,
+    computers: stores.access.computers,
     project: (id) => stores.project(id),
-    computer: async () => undefined,
     failed: (error) => console.error(error instanceof Error ? error.name : "failed"),
   };
   const server = createServer(async (from, answer) => {
@@ -94,7 +98,7 @@ export async function listen(
       if (value !== undefined) headers.set(name, String(value));
     const has = method !== "GET" && method !== "HEAD";
     try {
-      const request = new Request(new URL(url, `http://${host}`), {
+      const request = new Request(new URL(reached + url), {
         ...{ method, headers },
         ...(has ? { body: Readable.toWeb(from) as ReadableStream, duplex: "half" } : {}),
       } as RequestInit);
@@ -114,8 +118,10 @@ export async function listen(
     server.listen(port, host, done);
   });
   const at = server.address();
+  const url = `http://${host}:${typeof at === "object" && at ? at.port : port}`;
+  reached ||= url;
   return {
-    url: `http://${host}:${typeof at === "object" && at ? at.port : port}`,
+    url,
     close: () => new Promise<void>((done) => server.close(() => done())),
   };
 }

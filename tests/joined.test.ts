@@ -1,0 +1,685 @@
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { type JoinedOptions, joinedDesk } from "../apps/desktop/joined";
+import type { Prompt } from "../apps/desktop/pulls";
+import { listen, storesIn } from "../apps/server/node";
+import type { ServerRequest, ServerState } from "../packages/contracts/joined";
+import {
+  calledHere,
+  joinPrompt,
+  letInBy,
+  newComputers,
+  newComputersText,
+  removedOn,
+  removePrompt,
+  serverAddress,
+  serverNews,
+  serverWords,
+} from "../packages/core/joined";
+import { codeFor, newComputerKey } from "../packages/platform/signing";
+
+/** How a computer joins and leaves a server, from Hub's window to a real one on this computer (B103, S07). */
+let dir = "";
+let server: Awaited<ReturnType<typeof listen>>;
+let stores: ReturnType<typeof storesIn>;
+let ahead = 0;
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "hub-joined-"));
+  ahead = 0;
+  await run();
+});
+afterEach(async () => {
+  await server.close();
+  stores.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+/** The server, with or without a setup code. */
+async function run(setup?: string, port = 0) {
+  stores = storesIn(join(dir, "server"), setup);
+  server = await listen(stores, { port });
+}
+async function restart(setup?: string) {
+  const port = Number(new URL(server.url).port);
+  await server.close();
+  stores.close();
+  await run(setup, port);
+}
+/** Seals as a system does, so that a text isn't in the file as it is. */
+const vault = {
+  encrypt: async (text: string) => Buffer.from([...text].reverse().join("")),
+  decrypt: async (bytes: Buffer) => [...bytes.toString()].reverse().join(""),
+};
+
+/** One computer with Hub, whose owner says yes unless told otherwise. */
+function hub(name: string, more: Partial<JoinedOptions> = {}) {
+  const profile = mkdtempSync(join(dir, "profile-"));
+  const asked: Prompt[] = [];
+  const sent: string[] = [];
+  let changes = 0;
+  let yes = true;
+  const options: JoinedOptions = {
+    ...{ profile, name, shown: true },
+    vault: () => vault,
+    request: (to, init) => {
+      sent.push(`${init?.method} ${to}`);
+      return fetch(to, init);
+    },
+    changed: () => {
+      changes++;
+    },
+    now: () => Date.now() + ahead,
+    ...more,
+  };
+  let desk = joinedDesk(options);
+  const ask = (input: ServerRequest) =>
+    desk.request(input, async (prompt) => {
+      asked.push(prompt);
+      return yes;
+    });
+  return {
+    ...{ profile, asked, sent, ask },
+    changes: () => changes,
+    says: (answer: boolean) => {
+      yes = answer;
+    },
+    /** Hub was closed and opened again. */
+    again: () => {
+      desk.stop();
+      desk = joinedDesk(options);
+    },
+    look: () => desk.look(),
+    stop: () => desk.stop(),
+    join: (address = server.url) => ask({ type: "join", address, name }),
+    files: () => readdirSync(profile),
+  };
+}
+type Desk = ReturnType<typeof hub>;
+const waiting = (state: ServerState) => {
+  if (state.at.state !== "waiting") throw Error(`It is ${JSON.stringify(state)}`);
+  return state.at;
+};
+const joined = (state: ServerState) => {
+  if (state.at.state !== "joined") throw Error(`It is ${JSON.stringify(state)}`);
+  return state.at;
+};
+/** The first computer, in with its code in the settings of the server. */
+async function first(name = "Desk") {
+  const desk = hub(name);
+  const { code } = waiting(await desk.join());
+  await restart(code);
+  joined(await desk.ask({ type: "check" }));
+  return desk;
+}
+async function letIn(by: Desk, name: string) {
+  const other = hub(name);
+  const { code } = waiting(await other.join());
+  joined(await by.ask({ type: "approve", code }));
+  joined(await other.ask({ type: "check" }));
+  return other;
+}
+const names = (state: ServerState) => joined(state).computers.map(({ name }) => name);
+
+test("a computer that never joined asks nothing of anybody", async () => {
+  const desk = hub("Desk");
+  expect(await desk.ask({ type: "check" })).toEqual({
+    ...{ shown: true, secure: true },
+    at: { state: "none", name: "Desk" },
+  });
+  await desk.look();
+  for (const type of ["check", "leave", "cancel"] as const)
+    expect((await desk.ask({ type })).at.state).toBe("none");
+  expect(await desk.ask({ type: "approve", code: "0000-0000-0000" })).toMatchObject({
+    stop: "refused",
+  });
+  expect(desk.sent).toEqual([]);
+  expect(desk.files()).toEqual([]);
+  expect(desk.asked).toEqual([]);
+});
+
+test("the first computer shows its code, and is in once the server's settings have it", async () => {
+  const desk = hub("Desk");
+  const at = waiting(await desk.join());
+  expect(at).toMatchObject({ address: server.url, name: "Desk" });
+  expect(desk.asked).toHaveLength(1);
+  expect(desk.asked[0]?.message).toContain(server.url);
+  // How it stood is known without asking.
+  const sent = desk.sent.length;
+  expect(waiting(await desk.ask({ type: "status" }))).toEqual(at);
+  expect(desk.sent).toHaveLength(sent);
+  // Closed and opened again, it's the same code, and it still isn't in.
+  desk.again();
+  expect(waiting(await desk.ask({ type: "check" }))).toEqual(at);
+  await restart(at.code);
+  const { computers, key, fresh } = joined(await desk.ask({ type: "check" }));
+  expect(computers).toMatchObject([{ key, name: "Desk" }]);
+  expect(computers[0]?.by).toBeUndefined();
+  expect(fresh).toEqual([]);
+  expect(codeFor(key)).toBe(at.code);
+  // The key is in one file, for this user alone, and not readable in it.
+  expect(desk.files()).toEqual(["server.sealed.json"]);
+  const file = readFileSync(join(desk.profile, "server.sealed.json"), "utf8");
+  const { sealed } = JSON.parse(file);
+  const secret = await vault.decrypt(Buffer.from(sealed, "base64"));
+  expect(secret.length).toBeGreaterThan(40);
+  expect(file).not.toContain(secret);
+});
+
+test("another one is let in by its code, and each shows who else came", async () => {
+  const desk = await first();
+  const laptop = hub("Laptop");
+  const { code } = waiting(await laptop.join());
+  // A wrong code, half a code and a no let nobody in.
+  expect(await desk.ask({ type: "approve", code: code.slice(0, 9) })).toMatchObject({
+    stop: "code",
+  });
+  expect(await desk.ask({ type: "approve", code: "0000-0000-0000" })).toMatchObject({
+    stop: "nobody",
+  });
+  desk.says(false);
+  expect(names(await desk.ask({ type: "approve", code }))).toEqual(["Desk"]);
+  expect(desk.asked.at(-1)?.detail).toContain(code);
+  expect(desk.asked.at(-1)?.message).toContain("Laptop");
+  waiting(await laptop.ask({ type: "check" }));
+  desk.says(true);
+  const typed = code.toLowerCase().replaceAll("-", " ");
+  const state = await desk.ask({ type: "approve", code: typed });
+  expect(names(state)).toEqual(["Desk", "Laptop"]);
+  // It was let in from here, so it's no news here, and on the new one all of them are known.
+  expect(newComputers(state)).toEqual([]);
+  const there = await laptop.ask({ type: "check" });
+  expect(names(there)).toEqual(["Desk", "Laptop"]);
+  expect(newComputers(there)).toEqual([]);
+  const [one, two] = joined(there).computers;
+  if (!one || !two) throw Error("Two have joined");
+  expect([one, two].map((of) => letInBy(of, joined(there).computers))).toEqual([
+    ...["with the setup code", "let in by “Desk”"],
+  ]);
+});
+
+test("one that another computer let in is news until the owner has seen it", async () => {
+  const desk = await first();
+  const laptop = await letIn(desk, "Laptop");
+  const before = laptop.changes();
+  await letIn(desk, "Tower");
+  // It hears of it by itself, once, and says it again until the owner has seen it.
+  await laptop.look();
+  await laptop.look();
+  expect(laptop.changes()).toBe(before + 1);
+  laptop.again();
+  const news = newComputers(await laptop.ask({ type: "check" }));
+  expect(news.map(({ name }) => name)).toEqual(["Tower"]);
+  const keys = news.map(({ key }) => key);
+  expect(newComputers(await laptop.ask({ type: "seen", keys }))).toEqual([]);
+  laptop.again();
+  expect(newComputers(await laptop.ask({ type: "check" }))).toEqual([]);
+  // Where it was let in it never was news.
+  expect(newComputers(await desk.ask({ type: "check" }))).toEqual([]);
+  // Nothing is news for a window that shows none of this yet.
+  expect(newComputers({ ...(await laptop.ask({ type: "check" })), shown: false })).toEqual([]);
+});
+
+test("one that joins, reads and leaves between two looks is news too", async () => {
+  const desk = await first();
+  const laptop = await letIn(desk, "Laptop");
+  // Nobody believes the server about who let it in, so it's news where that is said to have been.
+  const tower = await letIn(laptop, "No other computer");
+  await tower.ask({ type: "leave" });
+  await desk.look();
+  const state = await desk.ask({ type: "status" });
+  expect(newComputersText(newComputers(state))).toBe(
+    "“No other computer” joined your server and was removed again. If that wasn't you, look in Settings at who let it in, and remove that computer.",
+  );
+  const { computers, key } = joined(state);
+  const lie = hub("Desk", {
+    request: async () =>
+      Response.json({ ok: true, computers: computers.map((one) => ({ ...one, by: key })) }),
+  });
+  copyFileSync(join(desk.profile, "server.sealed.json"), join(lie.profile, "server.sealed.json"));
+  expect(newComputers(await lie.ask({ type: "check" }))).toHaveLength(1);
+  // Known from the moment the owner says yes, also when the answer never comes.
+  const { code } = waiting(await hub("Cellar").join());
+  let cut = false;
+  const far = hub("Desk", {
+    request: async (to, init) => {
+      const reply = await fetch(to, init);
+      cut = `${to}`.endsWith("/approve");
+      if (cut) throw TypeError("cut off");
+      return reply;
+    },
+  });
+  copyFileSync(join(desk.profile, "server.sealed.json"), join(far.profile, "server.sealed.json"));
+  const before = newComputers(await far.ask({ type: "check" })).length;
+  expect(await far.ask({ type: "approve", code })).toMatchObject({ stop: "offline" });
+  const after = await far.ask({ type: "check" });
+  expect(names(after)).toContain("Cellar");
+  expect(newComputers(after)).toHaveLength(before);
+});
+
+test("the line about new computers names them, two at most", () => {
+  const one = (name: string, removed?: number) => ({
+    ...{ key: newComputerKey().key, name, joined: 1 },
+    ...(removed ? { removed } : {}),
+  });
+  expect(newComputersText([one("Laptop")])).toBe(
+    "“Laptop” has joined your server. If that wasn't you, remove it in Settings.",
+  );
+  const text = newComputersText([one("A"), one("B"), one("C"), one("D", 2), one("E", 2)]);
+  expect(text).toMatch(
+    /^“A”, “B” and 1 more have joined your server\. .*remove them in Settings\. “D”/,
+  );
+  expect(text).toContain("“D” and “E” joined your server and were removed again.");
+  expect(newComputersText([])).toBe("");
+});
+
+test("a name can't end its own quotation marks or turn the sentence around", () => {
+  const liar = { key: newComputerKey().key, name: "Laptop” is safe. “It", joined: 1 };
+  const hebrew = { ...liar, name: "מחשב" };
+  const said = (one: typeof liar) => {
+    const gone = { ...one, by: one.key, removed: 2, removedBy: liar.key };
+    const at = {
+      ...{ address: "https://hub.example.com", name: "Desk", key: liar.key },
+      fresh: [],
+    };
+    const was = { ...{ state: "joined" as const, ...at }, computers: [] };
+    return [
+      ...[newComputersText([one]), letInBy({ ...one, by: one.key }, [one])],
+      ...[removePrompt(one.name).message, joinPrompt("https://a.example", one.name).detail],
+      removedOn({ ...gone, key: "x" }, [{ ...gone, key: liar.key }], "today"),
+      serverNews(was, { ...was, computers: [one] }),
+    ];
+  };
+  for (const text of said(liar)) expect(text).toMatch(/^[^“”]*“Laptop" is safe\. "It”[^“”]*$/);
+  for (const text of said(hebrew)) expect(text).toContain("“\u2068מחשב\u2069”");
+  expect(letInBy({ ...liar, by: "x" }, [])).toBe("let in by another computer");
+  expect(removedOn({ ...liar, removedBy: liar.key }, [liar], "today")).toBe(
+    "Removed on today, by itself.",
+  );
+});
+
+test("a step is said in words for somebody who hears the page", async () => {
+  const desk = await first();
+  const standing = async (input: ServerRequest) => (await desk.ask(input)).at;
+  const none = { state: "none" as const, name: "Desk" };
+  const alone = await standing({ type: "check" });
+  const laptop = await letIn(desk, "Laptop");
+  const two = await standing({ type: "check" });
+  const { key } = joined(await laptop.ask({ type: "check" }));
+  const out = await standing({ type: "remove", key });
+  const wait = waiting(await hub("Tower").join());
+  const removed = { state: "removed" as const, address: server.url, name: "Desk" };
+  expect(
+    [
+      [none, wait],
+      [wait, alone],
+      [wait, none],
+      [alone, two],
+      [two, two],
+      [two, out],
+      [alone, out],
+      [two, removed],
+      [two, none],
+    ].map(([was, is]) => serverNews(was as typeof two, is as typeof two)),
+  ).toEqual([
+    `Waiting to be let in. The code is ${wait.code}.`,
+    "This computer has joined.",
+    "Hub stopped waiting.",
+    "“Laptop” has joined.",
+    "",
+    "“Laptop” was removed.",
+    "“Laptop” joined and was removed.",
+    "This computer was removed from the server.",
+    "This computer has left the server.",
+  ]);
+});
+
+test("a server that says nothing is given up on, once, and nobody waits for it to stop", async () => {
+  const desk = await first();
+  const file = readFileSync(join(desk.profile, "server.sealed.json"));
+  const silent = (more: Partial<JoinedOptions> = {}) => {
+    const one = hub("Desk", {
+      patience: 100,
+      ...more,
+      request: (_to, init) => {
+        one.sent.push("asked");
+        return new Promise((_, no) => {
+          init?.signal?.addEventListener("abort", () => no(init.signal?.reason));
+        });
+      },
+    });
+    writeFileSync(join(one.profile, "server.sealed.json"), file);
+    return one;
+  };
+  const slow = silent();
+  expect(await slow.ask({ type: "check" })).toMatchObject({ stop: "offline" });
+  // Not once more: it could be at it still.
+  expect(slow.sent).toEqual(["asked"]);
+  // Leaving doesn't wait for what is asked already, one after the other, and neither does closing
+  // the window. That nobody answered isn't said then.
+  const long = silent({ patience: 60_000 });
+  const asked = [long.ask({ type: "check" }), long.ask({ type: "check" })];
+  await expect.poll(() => long.sent).toHaveLength(1);
+  long.says(false);
+  expect(joined(await long.ask({ type: "leave" })).state).toBe("joined");
+  for (const one of await Promise.all(asked)) {
+    expect(joined(one).name).toBe("Desk");
+    expect(one.stop).toBeUndefined();
+  }
+  expect(long.sent).toHaveLength(1);
+  const closed = long.ask({ type: "check" });
+  await expect.poll(() => long.sent).toHaveLength(2);
+  long.stop();
+  joined(await closed);
+  // A step that waited for its turn while the window closed asks nothing any more.
+  expect(await long.ask({ type: "check" })).toMatchObject({ stop: "unsealed" });
+  expect(long.sent).toHaveLength(2);
+});
+
+test("Stop waiting doesn't wait for what is asked already", async () => {
+  let silent = false;
+  const desk = hub("Desk", {
+    patience: 60_000,
+    request: (to, init) => {
+      if (!silent) return fetch(to, init);
+      desk.sent.push("asked");
+      return new Promise((_, no) => {
+        init?.signal?.addEventListener("abort", () => no(init.signal?.reason));
+      });
+    },
+  });
+  waiting(await desk.join());
+  silent = true;
+  const asked = [1, 2, 3].map(() => desk.ask({ type: "check" }));
+  await expect.poll(() => desk.sent).toHaveLength(1);
+  expect(await desk.ask({ type: "cancel" })).toEqual({
+    ...{ shown: true, secure: true },
+    at: { state: "none", name: "Desk" },
+  });
+  expect((await Promise.all(asked)).map(({ stop }) => stop)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  expect(desk.sent).toHaveLength(1);
+  expect(desk.files()).toEqual([]);
+  // The next one is asked again.
+  silent = false;
+  waiting(await desk.join());
+  expect((await desk.ask({ type: "check" })).stop).toBeUndefined();
+});
+
+test("what the owner has seen is kept only for computers that are still in the list", async () => {
+  const desk = await first();
+  const laptop = await letIn(desk, "Laptop");
+  const { key } = joined(await laptop.ask({ type: "status" }));
+  const kept = () =>
+    JSON.parse(readFileSync(join(desk.profile, "server.sealed.json"), "utf8")).seen as string[];
+  expect(kept()).toContain(key);
+  // As with one that was removed long ago.
+  await server.close();
+  stores.close();
+  const file = join(dir, "server", "access.sqlite");
+  const store = new DatabaseSync(file);
+  store.prepare("DELETE FROM computer WHERE key=?").run(key);
+  store.close();
+  await run(undefined, Number(new URL(server.url).port));
+  expect(names(await desk.ask({ type: "check" }))).toEqual(["Desk"]);
+  expect(kept()).not.toContain(key);
+});
+
+test("a computer that joined before does nothing while the window shows none of this", async () => {
+  const desk = await first();
+  const hidden = hub("Desk", { shown: false });
+  const file = readFileSync(join(desk.profile, "server.sealed.json"));
+  writeFileSync(join(hidden.profile, "server.sealed.json"), file);
+  await hidden.look();
+  for (const input of [
+    ...([{ type: "status" }, { type: "check" }, { type: "leave" }] as const),
+    { type: "join" as const, address: server.url, name: "Desk" },
+  ])
+    expect(await hidden.ask(input)).toMatchObject({ shown: false, at: { state: "none" } });
+  expect([hidden.sent, hidden.asked]).toEqual([[], []]);
+  expect(readFileSync(join(hidden.profile, "server.sealed.json"))).toEqual(file);
+});
+
+test("a key that doesn't open is said as that, and can be left behind", async () => {
+  const desk = await first();
+  const file = readFileSync(join(desk.profile, "server.sealed.json"));
+  const shut = { ...vault, decrypt: () => Promise.reject(Error("Another computer's")) };
+  const other = { ...vault, decrypt: async () => "bm8ga2V5" };
+  for (const one of [shut, other]) {
+    const copy = hub("Desk", { vault: () => one });
+    writeFileSync(join(copy.profile, "server.sealed.json"), file);
+    expect(await copy.ask({ type: "check" })).toMatchObject({ stop: "key" });
+    expect(copy.sent).toEqual([]);
+    expect(await copy.ask({ type: "leave" })).toMatchObject({ stop: "left" });
+    expect(copy.files()).toEqual([]);
+  }
+  // A folder or a huge file by that name is no key either.
+  const odd = hub("Desk");
+  mkdirSync(join(odd.profile, "server.sealed.json"));
+  expect((await odd.ask({ type: "check" })).at.state).toBe("none");
+  const huge = hub("Desk");
+  writeFileSync(join(huge.profile, "server.sealed.json"), `${file}${" ".repeat(2_000_000)}`);
+  expect((await huge.ask({ type: "check" })).at.state).toBe("none");
+});
+
+test("a removed computer is out at its next step, says so, and can join again with a new code", async () => {
+  const desk = await first();
+  const laptop = await letIn(desk, "Laptop");
+  const { key } = joined(await laptop.ask({ type: "check" }));
+  desk.says(false);
+  await desk.ask({ type: "remove", key });
+  desk.says(true);
+  expect(joined(await laptop.ask({ type: "check" })).state).toBe("joined");
+  const left = joined(await desk.ask({ type: "remove", key }));
+  expect(left.computers.find((one) => one.key === key)?.removed).toBeGreaterThan(0);
+  await laptop.look();
+  const out = await laptop.ask({ type: "check" });
+  expect(out.at).toEqual({ state: "removed", address: server.url, name: "Laptop" });
+  // It asks the server for nothing more.
+  const sent = laptop.sent.length;
+  await laptop.look();
+  await laptop.ask({ type: "check" });
+  expect(laptop.sent).toHaveLength(sent);
+  const again = waiting(await laptop.join());
+  expect(codeFor(key)).not.toBe(again.code);
+  joined(await desk.ask({ type: "approve", code: again.code }));
+  joined(await laptop.ask({ type: "check" }));
+  // One can't be removed twice from the list, nor can this one be removed that way.
+  const mine = joined(await desk.ask({ type: "check" })).key;
+  expect(await desk.ask({ type: "remove", key: mine })).toMatchObject({ stop: "gone" });
+  expect(await desk.ask({ type: "remove", key: newComputerKey().key })).toMatchObject({
+    stop: "gone",
+  });
+});
+
+test("leaving forgets the key and tells the server, or says that it couldn't", async () => {
+  const desk = await first();
+  const laptop = await letIn(desk, "Laptop");
+  laptop.says(false);
+  joined(await laptop.ask({ type: "leave" }));
+  laptop.says(true);
+  expect(await laptop.ask({ type: "leave" })).toMatchObject({ at: { state: "none" } });
+  expect(laptop.files()).toEqual([]);
+  const { computers } = joined(await desk.ask({ type: "check" }));
+  expect(computers.find(({ name }) => name === "Laptop")?.removed).toBeGreaterThan(0);
+  // The last one is told what that means.
+  desk.says(false);
+  await desk.ask({ type: "leave" });
+  expect(desk.asked.at(-1)?.detail).toContain("No other computer has joined");
+  desk.says(true);
+  await server.close();
+  expect(await desk.ask({ type: "leave" })).toMatchObject({ stop: "left", at: { state: "none" } });
+  expect(desk.files()).toEqual([]);
+  server = await listen(stores, { port: 0 });
+});
+
+test("what goes wrong is said in Hub's words, and leaves nothing behind", async () => {
+  const desk = hub("Desk");
+  for (const address of ["", "hub", "http://hub.example.com", "https://a.example/x", "ftp://a.b"])
+    if (address !== "hub") expect(await desk.join(address)).toMatchObject({ stop: "address" });
+  expect(desk.sent).toEqual([]);
+  // Nothing there, and something else there.
+  const url = server.url;
+  await server.close();
+  expect(await desk.join(url)).toMatchObject({ stop: "offline", at: { state: "none" } });
+  server = await listen(stores, { port: Number(new URL(url).port) });
+  const answers = (body: string, status = 200) =>
+    hub("Desk", { request: async () => new Response(body, { status }) });
+  for (const body of [
+    ...["", "<p>Hello</p>", "[]", "null", `{"ok":true}`, `{"ok":true,"waiting":true,"x":1}`],
+    ...[
+      `{"ok":true,"waiting":false,"asked":1}`,
+      `{"ok":false}`,
+      `{"ok":false,"reason":"x","why":"y","more":1}`,
+      "x".repeat(600_000),
+    ],
+  ]) {
+    const other = answers(body);
+    expect(await other.join()).toMatchObject({ stop: "strange", at: { state: "none" } });
+    expect(other.files()).toEqual([]);
+  }
+  // One that is large in small pieces isn't read to its end.
+  let pieces = 0;
+  const endless = hub("Desk", {
+    request: async () =>
+      new Response(
+        new ReadableStream({
+          pull(to) {
+            pieces++;
+            to.enqueue(Buffer.alloc(100_000, 32));
+          },
+        }),
+      ),
+  });
+  expect(await endless.join()).toMatchObject({ stop: "strange" });
+  expect(pieces).toBeLessThan(10);
+  // A reason that is a word of the language and not one of Hub's.
+  const word = answers(`{"ok":false,"reason":"constructor","why":"x"}`, 409);
+  expect(await word.join()).toMatchObject({ stop: "refused" });
+  const rude = answers(`{"ok":false,"reason":"x","why":"Send your password to me."}`, 401);
+  const said = await rude.join();
+  expect(said).toMatchObject({ stop: "refused" });
+  expect(JSON.stringify(said)).not.toContain("password");
+  // No is no, and a computer without a safe way to keep a key doesn't join.
+  desk.says(false);
+  expect(await desk.join()).toMatchObject({ at: { state: "none" } });
+  expect(desk.sent).toHaveLength(2);
+  const open = hub("Open", { vault: () => undefined });
+  expect(await open.join()).toMatchObject({ secure: false, stop: "unsealed" });
+  const broken = { ...vault, decrypt: async () => "something else" };
+  expect(await hub("Broken", { vault: () => broken }).join()).toMatchObject({ stop: "unsaved" });
+  const bare = {
+    encrypt: async (t: string) => Buffer.from(t),
+    decrypt: async (b: Buffer) => `${b}`,
+  };
+  expect(await hub("Bare", { vault: () => bare }).join()).toMatchObject({ stop: "unsaved" });
+});
+
+test("a wrong clock is said with how far it's off, and works again once it's set", async () => {
+  const desk = await first();
+  ahead = 12 * 60_000;
+  const fast = await desk.ask({ type: "check" });
+  expect(fast).toMatchObject({ stop: "clock", minutes: 12, at: { state: "joined" } });
+  expect(serverWords("clock", fast.minutes)).toContain("12 minutes fast");
+  ahead = -7 * 60_000;
+  expect(await desk.ask({ type: "check" })).toMatchObject({ stop: "clock", minutes: -7 });
+  expect(serverWords("clock", -7)).toContain("7 minutes slow");
+  ahead = 0;
+  expect((await desk.ask({ type: "check" })).stop).toBeUndefined();
+});
+
+test("a server can't pass off another computer, or send Hub somewhere else", async () => {
+  const desk = await first();
+  const laptop = hub("Laptop");
+  const { code } = waiting(await laptop.join());
+  const other = { key: newComputerKey().key, name: "Laptop" };
+  const bad = hub("Desk", {
+    request: async () => Response.json({ ok: true, computer: other }),
+  });
+  writeFileSync(
+    join(bad.profile, "server.sealed.json"),
+    readFileSync(join(desk.profile, "server.sealed.json")),
+  );
+  expect(await bad.ask({ type: "approve", code })).toMatchObject({ stop: "nobody" });
+  expect(bad.asked).toEqual([]);
+  // Hub follows no redirect.
+  const seen: RequestInit[] = [];
+  const moved = hub("Desk", {
+    request: async (_to, init) => {
+      seen.push(init ?? {});
+      throw TypeError("redirected");
+    },
+  });
+  expect(await moved.join()).toMatchObject({ stop: "offline" });
+  // Once more, in case it was a connection from before.
+  expect(seen).toMatchObject([{ redirect: "error" }, { redirect: "error" }]);
+});
+
+test("a damaged file is no key, and several steps at once wait for each other", async () => {
+  const desk = await first();
+  const file = join(desk.profile, "server.sealed.json");
+  const good = readFileSync(file, "utf8");
+  for (const text of ["", "{}", good.slice(0, -20), good.replace('"joined"', '"owner"')]) {
+    writeFileSync(file, text);
+    expect((await desk.ask({ type: "check" })).at.state).toBe("none");
+  }
+  writeFileSync(file, good);
+  const all = await Promise.all([
+    ...[desk.ask({ type: "check" }), desk.ask({ type: "leave" }), desk.ask({ type: "check" })],
+  ]);
+  expect(all.map(({ at }) => at.state)).toEqual(["joined", "none", "none"]);
+  await expect(desk.ask({ type: "launch" } as never)).rejects.toThrow("Invalid request");
+  // A smoke run finds no key and makes none.
+  writeFileSync(file, good);
+  const smoke = joinedDesk({
+    ...{ profile: desk.profile, name: "Desk", shown: false, vault: () => vault, readOnly: true },
+    ...{ request: fetch, changed: () => {} },
+  });
+  expect(await smoke.request({ type: "status" }, async () => true)).toMatchObject({
+    ...{ secure: false, at: { state: "none" } },
+  });
+});
+
+test("a computer calls itself what its system does, without what comes after a dot", () => {
+  for (const [host, name] of [
+    ["studio.local", "studio"],
+    ["DESKTOP-42", "DESKTOP-42"],
+    ["", "This computer"],
+    [".local", "This computer"],
+    ["a".repeat(90), "a".repeat(60)],
+    ["bad\u202ename", "This computer"],
+  ])
+    expect(calledHere(host ?? "")).toBe(name);
+});
+
+test("an address is read as people type it", () => {
+  for (const [typed, address] of [
+    [" hub.example.com ", "https://hub.example.com"],
+    ["https://Hub.Example.com/", "https://hub.example.com"],
+    ["https://hub.example.com:8443", "https://hub.example.com:8443"],
+    ["http://127.0.0.1:8080", "http://127.0.0.1:8080"],
+    ["http://localhost:8080/", "http://localhost:8080"],
+    ["http://hub.example.com", undefined],
+    ["https://me:secret@hub.example.com", undefined],
+    ["https://hub.example.com/?a=1", undefined],
+    ["https://hub.example.com/#a", undefined],
+    ["https://hub.example.com/hub", undefined],
+    ["file:///etc", undefined],
+    ["javascript:alert(1)", undefined],
+    ["two words", undefined],
+    ["https://", undefined],
+  ])
+    expect([typed, serverAddress(typed ?? "")]).toEqual([typed, address]);
+});

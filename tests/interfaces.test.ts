@@ -1285,7 +1285,15 @@ test("owner sessions outlive an hour, isolate grants and redact activity on revo
       { type: "remove", account: "demo" },
     ])
       expect(await call("desktop", { method: "githubKeys", input })).toMatchObject({ ok: false });
-    for (const method of ["pulls", "githubKeys"])
+    // Nor does one join a server, or let in or remove a computer (B103).
+    for (const input of [
+      { type: "status" },
+      { type: "join", address: "https://hub.example.com", name: "Desk" },
+      { type: "approve", code: "0000-0000-0000" },
+      { type: "leave" },
+    ])
+      expect(await call("desktop", { method: "server", input })).toMatchObject({ ok: false });
+    for (const method of ["pulls", "githubKeys", "server"])
       expect(await call("schema", { method })).toMatchObject({ ok: false });
     // Docs from linked folders are the window's only (B66): no client method reads files.
     expect(

@@ -52,6 +52,7 @@ export const refreshMs = 10_000;
 export const pauseMs = 5 * 60_000;
 
 /** Asks the owner in a native prompt, with cancel as the default. */
+export type { Prompt };
 export type Confirm = (prompt: Prompt) => Promise<boolean>;
 export type PullsSourceOptions = {
   profile: string;

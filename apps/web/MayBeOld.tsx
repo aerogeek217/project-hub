@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { lately } from "../../packages/core/dates";
 import { nameList } from "../../packages/core/runningWork";
 import { type NotRebuilt, rebuildStates } from "./catalog";
@@ -12,9 +12,15 @@ const tryingMs = 3000;
  * When that is so for some projects only, it names them. Below that, those whose saved state isn't
  * what their history gives, until the owner has it rebuilt (B160). Details that the computer lost
  * can't be rebuilt, so there is nothing to press (B104), and neither is there for a history that
- * can't be read.
+ * can't be read. What else the frame has to say comes last.
  */
-export function MayBeOld({ old, unread, differs, again }: ReturnType<typeof useKeepUp>) {
+export function MayBeOld({
+  old,
+  unread,
+  differs,
+  again,
+  children,
+}: ReturnType<typeof useKeepUp> & { children?: ReactNode }) {
   const [trying, set] = useState(false);
   const now = useNow();
   useEffect(() => {
@@ -66,6 +72,7 @@ export function MayBeOld({ old, unread, differs, again }: ReturnType<typeof useK
           <DamagedHistory of={damaged} />
         </p>
       )}
+      {children}
     </div>
   );
 }

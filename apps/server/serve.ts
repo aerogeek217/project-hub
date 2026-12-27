@@ -1,5 +1,16 @@
+import {
+  approving,
+  joining,
+  removing,
+  type SignedHead,
+  signedHead,
+  signedHeads,
+} from "../../packages/contracts/computers";
 import { agentCall } from "../../packages/contracts/server";
+import type { Sending } from "../../packages/core/computers";
+import { digestOf } from "../../packages/platform/signing";
 import { type AccessStore, accessWords, hashOf, looksLikeKey } from "./access";
+import { type Computers, computerWords } from "./computers";
 import { limits, nested } from "./limits";
 import type { ProjectStore } from "./project";
 
@@ -15,16 +26,16 @@ type Door<T> = {
     ? (...args: A) => R | Promise<R>
     : never;
 };
-export type Computer = { id: string };
 export interface Host {
   access: Door<Pick<AccessStore, "enter">>;
+  computers: Door<
+    Pick<Computers, "signed" | "isIn" | "join" | "waiting" | "approve" | "remove" | "list">
+  >;
   project(
     id: string,
   ): Door<
     Pick<ProjectStore, "stands" | "ask" | "change" | "configure" | "after" | "copy" | "finish">
   >;
-  /** The joined computer that sent this, or nothing. No computer can join before B103. */
-  computer(request: Request, body: Uint8Array): Promise<Computer | undefined>;
   /** Something went wrong that nobody expects. It isn't given what was sent, or by whom. */
   failed(error: unknown): void;
 }
@@ -36,7 +47,10 @@ export const serveWords = {
   deep: "That is nested deeper than anything Hub sends.",
   failed:
     "Something went wrong, and nobody knows whether this counted. Send it again with the same requestId, and it counts once.",
-  computer: "Only a computer that has joined this server can do that.",
+  computer: computerWords.unknown,
+  changed: "What came isn't what was signed. Send it again.",
+  name: "Say what this computer is called, in 60 characters or fewer.",
+  which: "Say which computer.",
   number: "Say from which entry on, as a number.",
 } as const;
 
@@ -87,17 +101,19 @@ async function twice<T>(host: Host, run: () => T | Promise<T>): Promise<T> {
 }
 
 export async function serve(request: Request, host: Host, now = Date.now()): Promise<Response> {
-  const { pathname, searchParams } = new URL(request.url);
+  const { pathname, origin, search } = new URL(request.url);
   const { method } = request;
   // It says that the server runs, and nothing else.
   if (pathname === "/health")
     return method === "GET" ? json(200, `{"ok":true}`) : no(405, "invalid", serveWords.nothing);
-  const [, id, what = ""] =
-    /^\/v1\/projects\/([A-Za-z0-9_-]{1,200})(?:\/([a-z]+))?$/.exec(pathname) ?? [];
-  if (!id) return no(404, "unavailable", serveWords.nothing);
+  const [, about, id, what = ""] =
+    /^\/v1\/(?:(computers)|projects\/([A-Za-z0-9_-]{1,200}))(?:\/([a-z]+))?$/.exec(pathname) ?? [];
+  if (!about && !id) return no(404, "unavailable", serveWords.nothing);
+  const sending = { method, address: origin, path: pathname + search };
   try {
+    if (!id) return await aboutComputers(request, host, `${method} ${what}`, sending, now);
     if (method === "POST" && what === "calls") return await called(request, host, id, now);
-    return await fromComputer(request, host, id, `${method} ${what}`, searchParams);
+    return await fromComputer(request, host, id, `${method} ${what}`, sending, now);
   } catch (error) {
     host.failed(error);
     return no(500, "internal", serveWords.failed);
@@ -126,6 +142,83 @@ async function called(request: Request, host: Host, id: string, now: number) {
   return json(200, await twice(host, () => host.project(id).ask(entered.agent, data)));
 }
 
+/** What the headers say of who signed this, or nothing when a computer couldn't have written them. */
+function headOf(request: Request): SignedHead | undefined {
+  const read = Object.entries(signedHeads).map(([part, name]) => {
+    const text = request.headers.get(name) ?? "";
+    return [part, part === "time" && /^\d{1,15}$/.test(text) ? Number(text) : text];
+  });
+  return signedHead.safeParse(Object.fromEntries(read)).data;
+}
+/** What was sent, or the answer when it's too large or not what was signed. */
+async function signedBody(request: Request, most: number, head: SignedHead) {
+  const body = await bodyOf(request, most);
+  if (!body) return no(413, "large", serveWords.large);
+  return digestOf(body) === head.digest ? body : no(400, "changed", serveWords.changed);
+}
+/** Who signed this has joined, or the answer when they haven't. Nothing else is read before. */
+async function joined(request: Request, host: Host, sending: Sending, now: number) {
+  const head = headOf(request);
+  if (!head) return no(401, "unauthorized", serveWords.computer);
+  const signed = await host.computers.signed(head, sending, now);
+  return signed.ok ? head : json(401, JSON.stringify(signed));
+}
+/**
+ * The answer when that computer was removed while the rest of what it sent was on its way. Whoever
+ * sends it can hold back its end for as long as they like.
+ */
+async function goneSince(request: Request, host: Host, head: SignedHead) {
+  if (!request.body || (await host.computers.isIn(head.key))) return undefined;
+  return json(401, JSON.stringify({ ok: false, reason: "removed", why: computerWords.removed }));
+}
+const small = 2_000;
+/** Joining, letting in and removing. Only asking to join is open to a computer that isn't in. */
+async function aboutComputers(
+  request: Request,
+  host: Host,
+  route: string,
+  sending: Sending,
+  now: number,
+) {
+  const { computers } = host;
+  const said = (done: { ok: boolean; reason?: string }) =>
+    json(
+      done.ok ? 200 : ["unauthorized", "removed"].includes(done.reason ?? "") ? 401 : 409,
+      JSON.stringify(done),
+    );
+  if (!["POST ", "GET ", "GET waiting", "POST approve", "POST remove"].includes(route))
+    return no(404, "unavailable", serveWords.nothing);
+  const head = route === "POST " ? headOf(request) : await joined(request, host, sending, now);
+  if (!head) return no(401, "unauthorized", serveWords.computer);
+  if (head instanceof Response) return head;
+  const body = await signedBody(request, small, head);
+  if (body instanceof Response) return body;
+  const gone = route === "POST " ? undefined : await goneSince(request, host, head);
+  if (gone) return gone;
+  if (route === "GET ") return said({ ok: true, ...{ computers: await computers.list() } });
+  if (route === "GET waiting") {
+    const code = new URLSearchParams(sending.path.split("?")[1]).get("code") ?? "";
+    const computer = await computers.waiting(code, now);
+    return said({ ok: true, ...(computer ? { computer } : {}) });
+  }
+  const read = parsed(body);
+  if ("no" in read) return no(400, "invalid", read.no);
+  const { value } = read;
+  if (route === "POST ") {
+    const { data } = joining.safeParse(value);
+    if (!data) return no(400, "invalid", serveWords.name);
+    return said(await computers.join(head, sending, data.name, now));
+  }
+  if (route === "POST approve") {
+    const { data } = approving.safeParse(value);
+    if (!data) return no(400, "invalid", serveWords.which);
+    return said(await computers.approve(data.key, data.name, head.key, now));
+  }
+  const { data } = removing.safeParse(value);
+  if (!data) return no(400, "invalid", serveWords.which);
+  return said(await computers.remove(data.key, head.key, now));
+}
+
 const most: Record<string, number> = {
   "GET ": 0,
   "GET history": 0,
@@ -140,13 +233,18 @@ async function fromComputer(
   host: Host,
   id: string,
   route: string,
-  query: URLSearchParams,
+  sending: Sending,
+  now: number,
 ) {
   const size = most[route];
   if (size === undefined) return no(404, "unavailable", serveWords.nothing);
-  const body = await bodyOf(request, size);
-  if (!body) return no(413, "large", serveWords.large);
-  if (!(await host.computer(request, body))) return no(401, "unauthorized", serveWords.computer);
+  const head = await joined(request, host, sending, now);
+  if (head instanceof Response) return head;
+  const body = await signedBody(request, size, head);
+  if (body instanceof Response) return body;
+  const gone = await goneSince(request, host, head);
+  if (gone) return gone;
+  const query = new URLSearchParams(sending.path.split("?")[1]);
   const project = host.project(id);
   const number = (name: string, least: number) => {
     const value = Number(query.get(name) ?? Number.NaN);

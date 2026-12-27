@@ -28,6 +28,7 @@ import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote } from "./Menu";
 import { Messages } from "./Messages";
 import { MoveDialog } from "./Moves";
+import { NewComputers } from "./NewComputers";
 import { PictureHost } from "./Pictures";
 import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
 import { Projects, useProjectsPage } from "./Projects";
@@ -60,6 +61,7 @@ import { useCrew } from "./useCrew";
 import { useIssues } from "./useIssues";
 import { useMoments, useNow } from "./useNow";
 import { lineOf } from "./useSaving";
+import { useServer } from "./useServer";
 import { useTopics } from "./useTopics";
 import { Checked, Connected, InMessages, Leads } from "./Waiting";
 import { Watch } from "./Watches";
@@ -242,7 +244,9 @@ function App() {
     (open: boolean) => setPalette((current) => (open ? current || ++openings.current : 0)),
     [],
   );
-  const [preferences, showSettings] = useState(false);
+  // Open, and perhaps with a section to begin with.
+  const [preferences, showSettings] = useState<boolean | "sync">(false);
+  const server = useServer();
   const [entries, setEntries] = useState<PlanningEntry[]>();
   /** Shows what a read or a write of the journal gave, and never one that is older (B65). */
   const showEntries = useCallback(
@@ -887,7 +891,9 @@ function App() {
       ) : (
         <header className="topbar" />
       )}
-      <MayBeOld {...keep} />
+      <MayBeOld {...keep}>
+        <NewComputers server={server} open={() => showSettings("sync")} />
+      </MayBeOld>
       <Main keys={keysOf} covered={nav.beside.length > 0}>
         {/* Watched folders poll on every page, and show on Projects. */}
         {!demo && !discovering && !preferences && (
@@ -1297,6 +1303,8 @@ function App() {
       )}
       {preferences && projects && (
         <Settings
+          first={preferences === true ? undefined : preferences}
+          server={server}
           review={(id) => {
             showSettings(false);
             showDiscovery(id);

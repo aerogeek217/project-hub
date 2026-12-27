@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { level } from "../../packages/contracts/server";
+import { Computers } from "./computers";
 import { limits } from "./limits";
 import type { Agent } from "./project";
 import type { Storage } from "./storage";
@@ -8,8 +9,8 @@ import type { Storage } from "./storage";
 /*
  * Who may come in (B102, ADR 0094): the keys of agents and the computers that are joined, in a store
  * apart from the projects, so that no copy of a project has access to anything in it. A key is
- * stored as its hash alone. Making and ending keys has no address yet, and neither has joining a
- * computer, so nobody comes in before B103 and B105 say how.
+ * stored as its hash alone. Making and ending keys has no address yet, so no agent comes in before
+ * B105 says how.
  */
 const day = 24 * 60 * 60_000;
 /** How long a key is good unless the owner says something else. */
@@ -41,14 +42,14 @@ const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
 
 export class AccessStore {
   readonly #at: Storage;
-  constructor(at: Storage) {
+  readonly computers: Computers;
+  /** `setup` is the code in the settings of the host, which lets one computer in. */
+  constructor(at: Storage, setup?: string) {
     this.#at = at;
+    this.computers = new Computers(at, setup);
     at.once(() => {
       at.run(
         "CREATE TABLE IF NOT EXISTS agent_key(hash TEXT PRIMARY KEY NOT NULL,id TEXT UNIQUE NOT NULL,name TEXT NOT NULL,level TEXT NOT NULL,projects TEXT NOT NULL,made INTEGER NOT NULL,ends INTEGER NOT NULL,ended INTEGER) WITHOUT ROWID",
-      );
-      at.run(
-        "CREATE TABLE IF NOT EXISTS computer(id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,publicKey TEXT NOT NULL,joined INTEGER NOT NULL,removed INTEGER) WITHOUT ROWID",
       );
       at.run(
         "CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY NOT NULL,day TEXT NOT NULL,today INTEGER NOT NULL,since INTEGER NOT NULL,minute INTEGER NOT NULL) WITHOUT ROWID",

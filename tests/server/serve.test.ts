@@ -9,6 +9,7 @@ import { listen, storesIn } from "../../apps/server/node";
 import { type Host, serve, serveWords } from "../../apps/server/serve";
 import { format } from "../../packages/contracts/format";
 import { defaults } from "../../packages/contracts/preferences";
+import { codeFor, newComputerKey, signedHeaders } from "../../packages/platform/signing";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 
@@ -16,22 +17,26 @@ import { parts } from "./fixtures/parts";
 let dir = "";
 let from: Original;
 let stores: ReturnType<typeof storesIn>;
-/** Whether the requests come from a joined computer. B103 says how the server knows. */
+/** The joined computer that signs what is sent, while there is one. */
+const computer = newComputerKey();
 let joined = false;
 let failures: unknown[] = [];
 let host: Host;
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "hub-serve-"));
   from = await original();
-  stores = storesIn(dir);
-  joined = false;
+  stores = storesIn(dir, codeFor(computer.key));
   failures = [];
   host = {
     access: stores.access,
     project: (id) => stores.project(id),
-    computer: async () => (joined ? { id: "c1" } : undefined),
+    computers: stores.access.computers,
     failed: (error) => failures.push(error),
   };
+  joined = true;
+  const asks = await send("POST", "/v1/computers", JSON.stringify({ name: "Desk" }));
+  expect(await asks.json()).toMatchObject({ waiting: false });
+  joined = false;
 });
 afterEach(() => {
   stores.close();
@@ -40,12 +45,20 @@ afterEach(() => {
 });
 const now = Date.UTC(2027, 0, 4, 9);
 const uuid = () => crypto.randomUUID();
-const send = (method: string, path: string, body?: BodyInit, headers = {}, at = now) =>
-  serve(
-    new Request(`http://127.0.0.1${path}`, { method, headers, ...(body ? { body } : {}) }),
-    host,
-    at,
-  );
+const send = (
+  method: string,
+  path: string,
+  body?: string | Uint8Array<ArrayBuffer>,
+  headers = {},
+  at = now,
+) => {
+  const address = "http://127.0.0.1";
+  const signed = joined
+    ? signedHeaders(computer, { method, address, path }, Buffer.from(body ?? ""), at)
+    : {};
+  const more = { method, headers: { ...signed, ...headers }, ...(body ? { body } : {}) };
+  return serve(new Request(address + path, more), host, at);
+};
 const keyFor = (projects: string[], more: object = {}) =>
   stores.access.makeKey({ name: "Builder", level: "work", projects, ...more }, now);
 /** An agent's call over the web, and what came back. */
@@ -262,6 +275,37 @@ test("a computer reads what is new, and changes something", async () => {
   expect(failures).toEqual([]);
 });
 
+test("a computer that is removed while its change is on its way changes nothing", async () => {
+  joined = true;
+  const path = `/v1/projects/${from.id}/copy?from=1&format=${format}`;
+  const part = packed(from.texts());
+  let finish = () => {};
+  const body = new ReadableStream({
+    start(to) {
+      finish = () => {
+        to.enqueue(part);
+        to.close();
+      };
+    },
+  });
+  const signed = signedHeaders(
+    computer,
+    { method: "PUT", address: "http://127.0.0.1", path },
+    part,
+    now,
+  );
+  const sent = { method: "PUT", headers: signed, body, duplex: "half" };
+  const reply = serve(new Request(`http://127.0.0.1${path}`, sent as RequestInit), host, now);
+  // Its headers are fine, and the rest comes once it's no longer joined.
+  await new Promise((done) => setTimeout(done, 20));
+  stores.access.computers.remove(computer.key, computer.key, now);
+  finish();
+  expect([(await reply).status, await (await reply).json()]).toMatchObject([
+    401,
+    { reason: "removed" },
+  ]);
+  expect(stores.project(from.id).look()).toBeUndefined();
+});
 test("when the host lets a project go in the middle, the call is made once more and counts once", async () => {
   const id = from.issue("Door");
   await copied();

@@ -27,7 +27,7 @@ const freePort = () =>
  * The server in workerd, the program that Cloudflare runs it with, on this computer and with nothing
  * from outside (B102). Its storage is a folder that goes with the test.
  */
-export async function real() {
+export async function real(setup: string) {
   const dir = mkdtempSync(join(tmpdir(), "hub-real-"));
   mkdirSync(join(dir, "disk"));
   await bundle(dir, [fileURLToPath(new URL("./realEntry.ts", import.meta.url))]);
@@ -51,7 +51,7 @@ const hub :Workerd.Worker = (
   modules = [(name = "hub.mjs", esModule = embed "realEntry.mjs")],
   compatibilityDate = "${compatibilityDate}",
   compatibilityFlags = ["nodejs_compat"],
-  bindings = [${list((name, of) => `(name = "${name}", durableObjectNamespace = "${of}")`)}],
+  bindings = [${list((name, of) => `(name = "${name}", durableObjectNamespace = "${of}")`)}, (name = "HUB_SETUP_CODE", text = "${setup}")],
   durableObjectNamespaces = [${list((_, of) => `(className = "${of}", uniqueKey = "${of}", enableSql = true)`)}],
   durableObjectStorage = (localDisk = "disk")
 );

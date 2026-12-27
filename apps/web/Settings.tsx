@@ -29,8 +29,10 @@ import { LinkSettings } from "./LinkSettings";
 import { DamagedHistory, LostDetails, useRebuild } from "./MayBeOld";
 import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
+import { ServerSettings } from "./ServerSettings";
 import { SureDialog } from "./SureDialog";
 import { holdsUnsaved, showDialog } from "./showDialog";
+import type { Server } from "./useServer";
 import { WatchSettings } from "./Watches";
 
 const renaming =
@@ -111,6 +113,8 @@ export function Settings({
   projects,
   close,
   saved,
+  first,
+  server,
   agents,
   open,
 }: {
@@ -118,6 +122,9 @@ export function Settings({
   projects: Project[];
   close: () => void;
   saved: (p: Preferences, projects: Project[]) => void;
+  /** The section to begin with, if not the first. */
+  first: "sync" | undefined;
+  server: Server;
   /** The desktop reports agent access and harness sessions. */
   agents: boolean;
   open: (target: SettingsTarget) => void;
@@ -138,7 +145,7 @@ export function Settings({
   const changed = () => !alike(p, original) || !!name.trim() || holdsUnsaved(ref.current);
   const levelsTab = useRef<HTMLButtonElement>(null);
   const [removing, remove] = useState("");
-  const [panel, panelSet] = useState("definitions");
+  const [panel, panelSet] = useState(first ?? "definitions");
   const [tab, choose] = useState<Group>("statuses");
   const [message, say] = useState("");
   const [name, type] = useState("");
@@ -359,6 +366,16 @@ export function Settings({
               Chat links
             </button>
           )}
+          {server.state && (
+            <button
+              type="button"
+              className="ticket"
+              aria-pressed={panel === "sync"}
+              onClick={() => panelSet("sync")}
+            >
+              Sync
+            </button>
+          )}
           {!demo && (
             <button
               type="button"
@@ -421,6 +438,8 @@ export function Settings({
           <ContextSettings projects={projects} />
         ) : panel === "links" ? (
           <LinkSettings />
+        ) : panel === "sync" ? (
+          <ServerSettings server={server} />
         ) : panel === "backup" ? (
           <Backup />
         ) : (

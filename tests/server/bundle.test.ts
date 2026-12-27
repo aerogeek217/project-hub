@@ -25,9 +25,11 @@ test("each host's build needs that host and nothing of the other", async () => {
   expect(needs["cloudflare.mjs"]).toEqual(["cloudflare:workers", "node:crypto", "node:zlib"]);
   expect(needs["node.mjs"]).toContain("node:sqlite");
   expect(needs["node.mjs"]?.some((path) => path.startsWith("cloudflare:"))).toBe(false);
-  // Nothing of the app or of a computer's catalog comes along.
+  // Nothing of the app or of a computer's catalog comes along. The one file is what computers sign with.
   for (const input of Object.keys(metafile.inputs))
-    expect(input).not.toMatch(/apps\/(web|desktop|service)|packages\/(sqlite|platform)|electron/);
+    expect(input).not.toMatch(
+      /apps\/(web|desktop|service)|packages\/sqlite|packages\/platform\/(?!signing\.ts$)|electron/,
+    );
 });
 test.each(["node:sqlite", "node:fs", "fs", "cloudflare:workers", "electron"])(
   "a file that needs %s can't be built into the server",

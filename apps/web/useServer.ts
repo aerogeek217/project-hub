@@ -1,0 +1,36 @@
+import { useEffect, useState } from "react";
+import type { ServerState } from "../../packages/contracts/joined";
+import { askServer } from "./catalog";
+import { besideMs, CatchUp, onNews } from "./keepUp";
+
+/**
+ * The server that this computer has joined, as the desktop last heard of it (B103). Reading it asks
+ * the server for nothing. Undefined in the demo, and until there is something to sync (B106).
+ */
+export function useServer() {
+  const [state, set] = useState<ServerState>();
+  useEffect(() => {
+    if (!window.portfolio?.server) return;
+    let off = () => {};
+    const one = new CatchUp({
+      read: async () => {
+        const next = await askServer({ type: "status" });
+        return () => {
+          set(next.shown ? next : undefined);
+          if (!next.shown) stop();
+        };
+      },
+      tell: () => {},
+      rest: besideMs,
+    });
+    const stop = () => {
+      off();
+      one.stop();
+    };
+    off = onNews(() => one.look());
+    one.look();
+    return stop;
+  }, []);
+  return { state, set };
+}
+export type Server = ReturnType<typeof useServer>;

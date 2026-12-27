@@ -1,23 +1,31 @@
 import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { limits } from "../../apps/server/limits";
+import { signedHeads } from "../../packages/contracts/computers";
 import { format } from "../../packages/contracts/format";
 import { defaults } from "../../packages/contracts/preferences";
+import {
+  type ComputerKey,
+  codeFor,
+  newComputerKey,
+  signedHeaders,
+} from "../../packages/platform/signing";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { real } from "./fixtures/real";
 
 /*
  * The server as Cloudflare would run it, in the same program and with its memory limit, on this
- * computer (B102). The other tests use a stand-in for its storage, and this is what says that
+ * computer (B102, B103). The other tests use a stand-in for its storage, and this is what says that
  * the stand-in is right about it. The steps follow one another.
  */
 describe("in Cloudflare's program", { timeout: 60_000 }, () => {
+  const [desk, laptop] = [newComputerKey(), newComputerKey()];
   let server: Awaited<ReturnType<typeof real>>;
   let from: Original;
   let path = "";
   let key = "";
   beforeAll(async () => {
-    server = await real();
+    server = await real(codeFor(desk.key));
     from = await original();
     path = `/v1/projects/${from.id}`;
     for (const title of ["Hang the door", "Fix the roof"]) from.issue(title);
@@ -27,8 +35,15 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     await server?.close();
   }, 60_000);
 
-  const send = (method: string, to: string, body?: string | Uint8Array<ArrayBuffer>) =>
-    fetch(server.url + to, { method, ...(body === undefined ? {} : { body }) });
+  type Body = string | Uint8Array<ArrayBuffer>;
+  function message(who: ComputerKey, method: string, to: string, body?: Body) {
+    const sending = { method, address: server.url, path: to };
+    const headers = signedHeaders(who, sending, Buffer.from(body ?? ""), Date.now());
+    return { to, method, headers, ...(body === undefined ? {} : { body }) };
+  }
+  const send = (who: ComputerKey, method: string, to: string, body?: Body) =>
+    again(message(who, method, to, body));
+  const again = ({ to, ...sent }: { to: string } & RequestInit) => fetch(server.url + to, sent);
   const said = async (reply: Promise<Response>) => (await reply).json();
   const agent = (session: string, operation: string, payload: object, requestId: string) =>
     said(
@@ -41,24 +56,56 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
         }),
       }),
     );
-  const standing = () => said(send("GET", path));
+  const standing = () => said(send(desk, "GET", path));
+
+  test("a key that nobody holds is refused, though this program takes any signature for it", async () => {
+    const one = Buffer.alloc(32);
+    one[0] = 1;
+    const { headers, method, to, body } = message(desk, "POST", "/v1/computers", `{"name":"A"}`);
+    const forged = {
+      [signedHeads.key]: one.toString("base64url"),
+      [signedHeads.signature]: Buffer.concat([one, Buffer.alloc(32)]).toString("base64url"),
+    };
+    const sent = { to, method, headers: { ...headers, ...forged }, body: body ?? "" };
+    expect(await said(again(sent))).toMatchObject({ reason: "unauthorized" });
+  });
+  test("computers join, and a message counts once, also after a crash", async () => {
+    expect(await said(send(laptop, "POST", "/v1/computers", `{"name":"Laptop"}`))).toMatchObject({
+      waiting: true,
+    });
+    expect(await said(send(desk, "POST", "/v1/computers", `{"name":"Desk"}`))).toMatchObject({
+      waiting: false,
+    });
+    const to = "/v1/computers/approve";
+    const body = JSON.stringify({ key: laptop.key, name: "Laptop" });
+    const sending = { method: "POST", address: server.url, path: to };
+    const headers = signedHeaders(desk, sending, Buffer.from(body), Date.now());
+    const message = { to, method: "POST", body, headers };
+    expect(await said(again(message))).toEqual({ ok: true });
+    expect(await said(again(message))).toMatchObject({ ok: false, reason: "repeated" });
+    await server.again();
+    expect(await said(again(message))).toMatchObject({ ok: false, reason: "repeated" });
+    expect(await said(send(laptop, "GET", "/v1/computers"))).toMatchObject({
+      computers: [{ name: "Desk" }, { name: "Laptop", by: desk.key }],
+    });
+  });
 
   test("a project goes up in parts, with a crash in between, and comes back the same", async () => {
     const texts = from.texts();
     const half = Math.ceil(texts.length / 2);
     const put = (at: number, some: readonly string[]) =>
-      send("PUT", `${path}/copy?from=${at}&format=${format}`, new Uint8Array(packed(some)));
+      send(desk, "PUT", `${path}/copy?from=${at}&format=${format}`, new Uint8Array(packed(some)));
     expect(await said(put(1, texts.slice(0, half)))).toMatchObject({ ok: true });
     await server.again();
     // Nobody sees it before it's whole.
-    expect(await said(send("GET", `${path}/history?after=0&format=${format}`))).toMatchObject({
-      ok: false,
-    });
+    expect(
+      await said(send(laptop, "GET", `${path}/history?after=0&format=${format}`)),
+    ).toMatchObject({ ok: false });
     expect(await said(put(half + 1, texts.slice(half)))).toMatchObject({ ok: true });
     const settings = { lists: defaults() };
     const end = JSON.stringify({ revision: texts.length, chain: chainOf(texts), settings });
-    expect(await said(send("POST", `${path}/copied`, end))).toMatchObject({ ok: true });
-    const page = await send("GET", `${path}/history?after=0&format=${format}`);
+    expect(await said(send(desk, "POST", `${path}/copied`, end))).toMatchObject({ ok: true });
+    const page = await send(laptop, "GET", `${path}/history?after=0&format=${format}`);
     const back = gunzipSync(Buffer.from(await page.arrayBuffer())).toString();
     expect(back.trimEnd().split("\n")).toEqual(texts);
     expect(page.headers.get("hub-chain")).toBe(chainOf(texts));
@@ -93,7 +140,7 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     expect(told).toMatchObject({ ok: true });
     const left = { id, note: "Later.", expectedRevision: told.revision };
     expect(await agent("s1", "release", left, ids[3])).toMatchObject({ ok: true });
-    const page = await send("GET", `${path}/history?after=${revision}&format=${format}`);
+    const page = await send(desk, "GET", `${path}/history?after=${revision}&format=${format}`);
     const entries = gunzipSync(Buffer.from(await page.arrayBuffer())).toString();
     // It gives whole rows, and says with which entry they begin.
     const first = Number(page.headers.get("hub-first"));
@@ -108,31 +155,31 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
       ...{ projectId: from.id, requestId: crypto.randomUUID(), expectedRevision: revision },
       action: { type: "create", fields },
     });
-    expect(await said(send("POST", `${path}/changes`, change))).toMatchObject({ ok: true });
-    expect(await said(send("POST", `${path}/changes`, change))).toMatchObject({ ok: true });
+    expect(await said(send(laptop, "POST", `${path}/changes`, change))).toMatchObject({ ok: true });
+    expect(await said(send(laptop, "POST", `${path}/changes`, change))).toMatchObject({ ok: true });
     expect((await standing()).revision).toBe(revision + 1);
   });
 
-  test("too much is refused, and what a host can't pass on is said to be wrong", async () => {
+  test("too much is refused, and a removed computer gets nothing more", async () => {
     const large = new Uint8Array(limits.part + 1);
     const to = `${path}/copy?from=1&format=${format}`;
     // It answers before it has read everything, and can close the connection while more is sent.
-    const refused = await send("PUT", to, large).then(
+    const refused = await send(laptop, "PUT", to, large).then(
       ({ status }) => status,
       () => "closed",
     );
     expect([413, "closed"]).toContain(refused);
     const deep = `{"session":"s1","call":${"[".repeat(5_000)}${"]".repeat(5_000)}}`;
     const headers = { authorization: `Bearer ${key}` };
-    const reply = await fetch(`${server.url + path}/calls`, {
-      method: "POST",
-      headers,
-      body: deep,
-    });
-    expect(reply.status).toBe(400);
+    const to2 = `${server.url + path}/calls`;
+    expect((await fetch(to2, { method: "POST", headers, body: deep })).status).toBe(400);
+    const body = JSON.stringify({ key: laptop.key });
+    expect(await said(send(desk, "POST", "/v1/computers/remove", body))).toEqual({ ok: true });
+    for (const what of ["/v1/computers", path, `${path}/history?after=0&format=${format}`])
+      expect(await said(send(laptop, "GET", what))).toMatchObject({ reason: "removed" });
     expect((await standing()).ok).toBe(true);
     // It writes nothing of a project or a key.
-    for (const word of ["door", "Paint", key]) expect(server.said()).not.toContain(word);
+    for (const word of ["door", "Paint", key, desk.key]) expect(server.said()).not.toContain(word);
   });
 
   test("a key's calls are counted across crashes, and stop at the limit", async () => {

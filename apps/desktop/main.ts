@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { get } from "node:http";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -51,6 +51,7 @@ import { discussionDesk, waitingForOwner } from "../../packages/core/discussionD
 import { linkSessions } from "../../packages/core/harness";
 import { Gate } from "../../packages/core/inbox";
 import { linkPort } from "../../packages/core/issueLink";
+import { calledHere } from "../../packages/core/joined";
 import { itemKeys } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
@@ -85,6 +86,7 @@ import { docsSource, readerBudgetMs } from "./docs";
 import { evaluationRoot, hubHome, pictureDesk } from "./evaluation";
 import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
+import { joinedDesk } from "./joined";
 import { linkDesk, linksToPage } from "./links";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
@@ -492,6 +494,25 @@ app
     pulls.tidy();
     win.once("closed", () => pulls.stop());
     win.webContents.on("render-process-gone", () => pulls.cancel());
+    // The server that this computer joins (B103, ADR 0095). Hidden until there is something to sync.
+    const joined = joinedDesk({
+      profile,
+      readOnly: smoke,
+      shown: process.env.HUB_SYNC === "1",
+      name: calledHere(hostname()),
+      vault: () => vault,
+      request: fetch,
+      changed: () => news(),
+    });
+    if (!smoke) {
+      const lookNow = () => void joined.look().catch(() => {});
+      const soon = setTimeout(lookNow, 10_000);
+      const often = setInterval(lookNow, 15 * 60_000);
+      win.once("closed", () => {
+        for (const timer of [soon, often]) clearTimeout(timer);
+        joined.stop();
+      });
+    }
     // Whether finished work is in the main branch (ADR 0081, B164). A worker reads the linked Git
     // folders, without Git and without the network, when the page or an agent asks.
     const commits = commitsSource({
@@ -510,6 +531,7 @@ app
     for (const [channel, run] of [
       ["pulls", pulls.request],
       ["githubKeys", pulls.keys],
+      ["server", joined.request],
     ] as const)
       ipcMain.handle(`portfolio:${channel}`, async (event, ...args) => {
         authorize(event);
@@ -1090,6 +1112,11 @@ app
         for(const input of [{type:"list"},{type:"save",account:"demo"},{type:"remove",account:"demo"}]){
           const r=await window.portfolio.githubKeys(input)
           if(r.secure||r.keys.length)return false}
+        const badServer=[undefined,{},{type:"list"},{type:"join",address:"https://hub.example.com"},{type:"remove",key:"x"},{type:"status",key:"x"}]
+        for(const input of badServer)if(await window.portfolio.server(input).then(()=>true,()=>false))return false
+        for(const input of [{type:"status"},{type:"check"},{type:"cancel"},{type:"leave"},{type:"seen",keys:[]},{type:"join",address:"https://hub.example.com",name:"Desk"},{type:"approve",code:"0000-0000-0000"}]){
+          const r=await window.portfolio.server(input)
+          if(r.shown||r.secure||r.at.state!=="none")return false}
         const r=await window.portfolio.pulls({type:"link",projectId,revision:p.revision,repo:"demo/other"})
         return r.stopped==="missing"&&r.repo==="demo/sample"})()`,
       );

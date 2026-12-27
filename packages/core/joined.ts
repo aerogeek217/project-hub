@@ -1,0 +1,155 @@
+import { computerName, type JoinedComputer } from "../contracts/computers";
+import type { ServerStanding, ServerState, ServerStop } from "../contracts/joined";
+import { nameList } from "./runningWork";
+
+/** What a computer calls itself, as the name to begin with. */
+export function calledHere(host: string): string {
+  const name = host.replace(/\..*$/, "").trim().slice(0, 60);
+  return computerName.safeParse(name).success ? name : "This computer";
+}
+/** A server on this same computer, which nothing outside of it can listen to. The tests use it. */
+const here = new Set(["127.0.0.1", "localhost"]);
+/** The address of a server from what the owner typed, or undefined when it can't be one. */
+export function serverAddress(text: string): string | undefined {
+  const typed = text.trim();
+  if (!typed || /\s/.test(typed)) return undefined;
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`);
+    const safe = url.protocol === "https:" || (url.protocol === "http:" && here.has(url.hostname));
+    const more = url.username || url.password || url.search || url.hash || url.pathname !== "/";
+    return safe && url.hostname && !more ? url.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Letters that are written from right to left. */
+const fromRight =
+  /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+/**
+ * A computer's name within a sentence. It can be anything, so its own quotation marks never look like
+ * the end of it, and one from right to left is set apart, so that it doesn't turn the words around it.
+ */
+function quoted(name: string): string {
+  const plain = name.replace(/[\u201c-\u201f]/g, '"');
+  return `“${fromRight.test(plain) ? `\u2068${plain}\u2069` : plain}”`;
+}
+
+export const joinPrompt = (address: string, name: string) => ({
+  message: `Join the server at ${address}?`,
+  detail: `Hub sends it this computer's name, ${quoted(name)}, and nothing of your projects. Only join a server that you or somebody you trust runs, because whoever runs it can read each project that you sync later.`,
+  yes: "Join",
+});
+export const approvePrompt = (name: string, code: string) => ({
+  message: `Let ${quoted(name)} join?`,
+  detail: `From then on it can read and change every project that you sync, as you can here. Only let it in if it's in front of you and shows the code ${code}.`,
+  yes: "Let it join",
+});
+export const removePrompt = (name: string) => ({
+  message: `Remove ${quoted(name)} from the server?`,
+  detail:
+    "It gets and sends nothing more from now on. The copies of your projects that are on it stay there, because Hub can't delete them from here.",
+  yes: "Remove",
+});
+export const leavePrompt = (last: boolean) => ({
+  message: "Leave the server?",
+  detail: last
+    ? "Your projects stay on this computer. No other computer has joined, so to come back, somebody has to put a new code into the server's settings."
+    : "Your projects stay on this computer. To come back, it needs to be let in again by another one.",
+  yes: "Leave",
+});
+
+/** Why something didn't work, and what to do about it. */
+export function serverWords(stop: ServerStop, minutes = 0): string {
+  const off = Math.abs(minutes);
+  return {
+    address: "That isn't the address of a server. It looks like https://hub.example.com.",
+    offline:
+      "Hub couldn't reach the server. Check the address and your connection, then try again.",
+    strange:
+      "Something answers at that address, but it isn't Hub's server, or it's another version.",
+    clock: `This computer's clock is ${off} minutes ${minutes < 0 ? "slow" : "fast"}, so the server doesn't accept what it sends. Set the clock, then try again.`,
+    unsealed:
+      "This computer can't join, because Hub has no safe way here to keep its key. That works on macOS and Windows.",
+    key: "Hub can't open this computer's key any more. That happens when Hub's files came from another computer. Leave the server or stop waiting, then join again.",
+    unsaved: "Hub couldn't save that on this computer. Try again.",
+    code: "That isn't a whole code. It has twelve letters and digits.",
+    nobody:
+      "No computer with that code is asking to join. Check the code, and leave Settings open on the other computer while you do this.",
+    before:
+      "That computer was removed before. Choose Start again on it, and enter the new code that it shows.",
+    many: "Twenty computers have joined, which is the most. Remove one first.",
+    often:
+      "Twenty computers were let in within a day, which is the most. Look through the list for any that you don't know. To add yours today, put its code into the server's settings as HUB_SETUP_CODE.",
+    gone: "That computer isn't there any more.",
+    refused: "The server didn't accept that. Try again.",
+    left: "This computer has left. Hub couldn't tell the server, so remove it on another computer too.",
+  }[stop];
+}
+
+/** When a computer went, for the list, and which one removed it. */
+export function removedOn(one: JoinedComputer, all: readonly JoinedComputer[], day: string) {
+  const by = all.find(({ key }) => key === one.removedBy);
+  const who = !by ? "" : by.key === one.key ? ", by itself" : `, by ${quoted(by.name)}`;
+  return `Removed on ${day}${who}.`;
+}
+/** How a computer came in, for the list: by another one, or with the code in the settings. */
+export function letInBy({ by }: JoinedComputer, all: readonly JoinedComputer[]) {
+  if (!by) return "with the setup code";
+  const name = all.find(({ key }) => key === by)?.name;
+  return name ? `let in by ${quoted(name)}` : "let in by another computer";
+}
+/**
+ * The computers that came since the owner last looked, for the line above every page. One that is
+ * gone again counts too, since it could read everything while it was there.
+ */
+export function newComputers(state: ServerState | undefined): JoinedComputer[] {
+  if (!state?.shown || state.at.state !== "joined") return [];
+  const { computers, fresh } = state.at;
+  return computers.filter(({ key }) => fresh.includes(key));
+}
+/** What that line says. */
+export function newComputersText(news: readonly JoinedComputer[]): string {
+  const say = (of: readonly JoinedComputer[], text: (one: boolean) => string) => {
+    const names = nameList(
+      of.map(({ name }) => quoted(name)),
+      2,
+    );
+    return of.length ? [`${names} ${text(of.length === 1)}`] : [];
+  };
+  return [
+    ...say(
+      news.filter(({ removed }) => removed === undefined),
+      (one) =>
+        `${one ? "has" : "have"} joined your server. If that wasn't you, remove ${one ? "it" : "them"} in Settings.`,
+    ),
+    ...say(
+      news.filter(({ removed }) => removed !== undefined),
+      (one) =>
+        `joined your server and ${one ? "was" : "were"} removed again. If that wasn't you, look in Settings at who let ${one ? "it" : "them"} in, and remove that computer.`,
+    ),
+  ].join(" ");
+}
+
+/** What a step changed, for somebody who hears the page instead of seeing it. */
+export function serverNews(was: ServerStanding, is: ServerStanding): string {
+  if (is.state !== was.state) {
+    if (is.state === "waiting") return `Waiting to be let in. The code is ${is.code}.`;
+    if (is.state === "joined") return "This computer has joined.";
+    if (is.state === "removed") return "This computer was removed from the server.";
+    return was.state === "waiting" ? "Hub stopped waiting." : "This computer has left the server.";
+  }
+  if (is.state !== "joined" || was.state !== "joined") return "";
+  const before = new Map(was.computers.map((one) => [one.key, one]));
+  const said = is.computers.flatMap(({ key, name, removed }) => {
+    const had = before.get(key);
+    if (!had)
+      return [
+        `${quoted(name)} ${removed === undefined ? "has joined" : "joined and was removed"}.`,
+      ];
+    return had.removed === undefined && removed !== undefined
+      ? [`${quoted(name)} was removed.`]
+      : [];
+  });
+  return said.join(" ");
+}
