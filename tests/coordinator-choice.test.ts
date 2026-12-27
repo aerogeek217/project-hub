@@ -11,6 +11,7 @@ import {
   leadChoices,
   leadCounts,
   leadIn,
+  leadsAll,
   leadWords,
   levelRefusal,
   movedWords,
@@ -50,10 +51,14 @@ test("the choice names every agent with full access, and the chosen one also whe
   // Nobody is called gone before Hub knows who is there.
   const only = "Planner can also publish this project.";
   expect(leadWords(undefined, [])).toBeUndefined();
-  expect(leadWords(planner, undefined)).toBe(only);
-  expect(leadWords(planner, [{ name: planner, sessions: [] }])).toBe(only);
+  expect(leadWords(planner, undefined, "this project")).toBe(only);
+  expect(leadWords(planner, [{ name: planner, sessions: [] }], "this project")).toBe(only);
+  // It only says that where it is so.
+  expect(leadWords(planner, undefined)).toBeUndefined();
   // In Settings the choice is for all of them.
-  expect(leadWords(planner, undefined, true)).toBe("Planner can also publish your projects.");
+  expect(leadWords(planner, undefined, "your projects")).toBe(
+    "Planner can also publish your projects.",
+  );
   const gone = "Planner isn't connected, so finished work comes to you.";
   expect(leadWords(planner, [])).toBe(gone);
   expect(leadWords(planner, [{ name: "planner", sessions: [] }])).toBe(gone);
@@ -65,6 +70,29 @@ test("it only shows where agents may finish something", () => {
   expect(leadCounts(none, setting("hands-on"))).toBe(false);
   expect(leadCounts({ own: "hands-on", areas: {} }, setting("delegated"))).toBe(false);
   expect(leadCounts({ own: "hands-on", areas: { [audio]: "delegated" } }, undefined)).toBe(true);
+});
+
+test("one agent leads all of a project only where it approves all finished work", () => {
+  const [audio, standard] = [crypto.randomUUID(), setting("delegated", planner)];
+  expect(leadsAll(none, standard, undefined)).toBe(planner);
+  expect(leadsAll(none, setting("delegated"), undefined)).toBeUndefined();
+  for (const level of ["checkpoints", "hands-on"] as const) {
+    expect(leadsAll(none, setting(level, planner), undefined)).toBeUndefined();
+    expect(leadsAll({ own: level, areas: {} }, standard, undefined)).toBeUndefined();
+    expect(leadsAll({ own: null, areas: { [audio]: level } }, standard, undefined)).toBeUndefined();
+    expect(leadsAll(none, standard, { level, coordinator: planner })).toBeUndefined();
+    // An epic that an agent approves doesn't make up for the rest.
+    expect(
+      leadsAll({ own: level, areas: { [audio]: "delegated" } }, standard, undefined),
+    ).toBeUndefined();
+  }
+  expect(leadsAll({ own: null, areas: { [audio]: "delegated" } }, standard, undefined)).toBe(
+    planner,
+  );
+  // Neither does the work session of another agent.
+  const session = { level: "delegated", coordinator: "Scout" } as const;
+  expect(leadsAll(none, standard, session)).toBeUndefined();
+  expect(leadsAll(none, standard, { ...session, coordinator: planner })).toBe(planner);
 });
 
 /** A page that saves how much the owner checks, with a store that answers by the rules of every write. */

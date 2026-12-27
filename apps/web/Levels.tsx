@@ -15,6 +15,7 @@ import {
   leadCounts,
   leadIn,
   leading,
+  leadsAll,
   leadWords,
   levelAsk,
   levelPicks,
@@ -31,6 +32,7 @@ import {
   settable,
   waitingLine,
 } from "../../packages/core/levelPage";
+import { openPackage } from "../../packages/core/workSession";
 import { firstClick } from "./press";
 import { useSend } from "./Requirements";
 import { showDialog } from "./showDialog";
@@ -93,14 +95,14 @@ export function Coordinator({
   none,
   value,
   leads,
-  all,
+  publishes,
   choose,
 }: {
   none: string;
   value: string | undefined;
   leads: string | undefined;
-  /** In Settings, for all projects. */
-  all?: boolean;
+  /** What it can publish too, by the other choices. */
+  publishes?: "this project" | "your projects" | undefined;
   choose: (name: string | undefined) => void;
 }) {
   const id = useId();
@@ -126,7 +128,7 @@ export function Coordinator({
         ))}
       </select>
       <p id={`${id}-says`} role="status">
-        {leadWords(leads, there, all)}
+        {leadWords(leads, there, publishes)}
       </p>
     </div>
   );
@@ -294,6 +296,11 @@ function LevelsDialog({
             none={sameLead(standard)}
             value={next.coordinator}
             leads={lead}
+            publishes={
+              leadsAll(next, standard, openPackage(project, now.getTime()))
+                ? "this project"
+                : undefined
+            }
             choose={(name) => {
               setDraft(leadIn(next, name));
               setAsked(false);
@@ -421,7 +428,7 @@ export function LevelSettings({
           none={anyLead}
           value={lead}
           leads={lead}
-          all
+          publishes={level === "delegated" ? "your projects" : undefined}
           choose={(name) => choose(name === undefined ? { level } : { level, coordinator: name })}
         />
       )}

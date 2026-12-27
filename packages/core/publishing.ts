@@ -7,11 +7,12 @@ import {
   type SiteProject,
   siteName,
 } from "../contracts/publishing";
-import type { ReviewSetting } from "../contracts/work";
 import { dayOf } from "./dates";
 import type { Prompt } from "./githubKey";
-import { levelsIn } from "./levels";
+import { chosenIn, leadsAll } from "./levelPage";
+import type { Standard } from "./levels";
 import { titled } from "./plainLine";
+import { openPackage } from "./workSession";
 
 /**
  * Publishing a project to the owner's own site (PH-113, ADR 0201): the names, who may do it, and
@@ -49,23 +50,30 @@ export const goodPath = (path: string) =>
   path.length <= publishLimits.path &&
   !/[\\\p{Cc}]/u.test(path) &&
   path.split("/").every((part) => part && !part.startsWith("."));
-/** The text whose fingerprint says whether two sets of files are the same. */
-export const filesText = (files: readonly { path: string; hash: string }[]) =>
+/**
+ * The text whose fingerprint says whether two sets of files are the same. The site makes the same
+ * one of what it has checked, so nobody can tell Hub that other files are online than there are.
+ */
+export const filesText = (files: readonly { path: string; pieces: readonly string[] }[]) =>
   files
-    .map(({ path, hash }) => `${path}\0${hash}\n`)
+    .map(({ path, pieces }) => `${path}\0${pieces.join()}\n`)
     .sort()
     .join("");
+/** Names that keys and password files usually have. It catches a slip and proves nothing. */
+export const privateName = (path: string) =>
+  /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)|(?:credentials?|secrets?)\.(?:json|ya?ml|toml|txt)|[^/]+\.(?:p12|pfx|ppk|jks|keystore|kdbx))$/i.test(
+    path,
+  );
+/** How a private key starts, whatever its file is called. */
+export const privateStart = (text: string) =>
+  /^\s*-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/.test(text);
 
 /**
- * Whether an agent may publish a project: only the coordinator that the owner chose for it by name,
- * and only where the owner lets it check finished work. It goes by the project as a whole, since all
- * of it is published, so neither an epic nor a work session with its own setting counts.
+ * Whether an agent may publish a project: only the coordinator that the owner chose by name, and only
+ * while it may approve all of the finished work there, since all of the project is published.
  */
-export function mayPublish(p: Project, review: ReviewSetting | undefined, name: string) {
-  const { own, coordinator } = levelsIn(p);
-  const level = (own ?? review)?.level ?? "checkpoints";
-  return level !== "hands-on" && (coordinator ?? review?.coordinator) === name;
-}
+export const mayPublish = (p: Project, { review, now }: Standard, name: string) =>
+  leadsAll(chosenIn(p), review, openPackage(p, now)) === name;
 
 const paragraphs = (...lines: (string | undefined)[]) => lines.filter(Boolean).join("\n\n");
 export const saveKeyPrompt = (domain: string): Prompt => ({
@@ -104,7 +112,7 @@ export function choosePrompt(
       before && addressOf(before) !== addressOf(place)
         ? `What is at ${addressOf(before)} stays there until you remove it on the admin page.`
         : undefined,
-      "If you let a coordinator check finished work in this project, it may publish this too.",
+      "If you let one agent approve all finished work in this project, it may publish this too.",
     ),
     yes: "Use this",
   };
@@ -131,12 +139,15 @@ export const publishStops: Record<PublishStop, string> = {
   source:
     "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
   unsafe: "Hub can't publish this one, because of its name or because it leads somewhere else.",
+  private: "This looks like a key or a password, so Hub doesn't publish it. Take it out first.",
   many: `There are more than ${publishLimits.files.toLocaleString("en")} files in it, so this may be the wrong folder.`,
   large: `That is too large. A file can have ${limitMb(publishLimits.file)}, and a project ${limitMb(publishLimits.project)}.`,
   empty: "There is nothing in it.",
   moved: "The files changed while Hub was reading them. Try again when they are finished.",
   busy: "Hub is publishing something else. Try again when that is done.",
-  stopped: "You stopped it. What was online is still there.",
+  stopped: "The upload was stopped. What was online is still there.",
+  unsure:
+    "Your website didn't answer at the last step, so the new version may be online already. Publish again to be sure.",
   gone: "This project isn't in Hub any more.",
 };
 export const stopLine = ({ stopped, about }: Pick<PublishingState, "stopped" | "about">) =>
@@ -170,7 +181,7 @@ export const sendingLine = ({ sent, total }: NonNullable<PublishingState["sendin
 
 /** Why an agent can't publish. */
 export const notYours =
-  "Only the owner publishes this project, or the coordinator they chose for it by name where it may check finished work. Ask the owner.";
+  "Only the owner publishes this project, or the coordinator they chose by name while it may approve all finished work in it. Ask the owner.";
 /** What an agent reads of how a project stands. */
 export function publishedSays(state: PublishingState) {
   const { place, online, changed, sending, stopped } = state;

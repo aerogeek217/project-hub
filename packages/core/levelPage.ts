@@ -93,14 +93,18 @@ export function awayWords(name: string, away: Away | undefined, now = Date.now()
     : `${name} doesn't have full access`;
 }
 /**
- * What naming one agent means, under the choice, for one project or for `all` of them. `there` is
- * who with full access Hub has heard from, and undefined while that isn't known.
+ * What naming one agent means, under the choice. `there` is who with full access Hub has heard from,
+ * and undefined while that isn't known. `publishes` is what it can publish too, if anything.
  */
-export function leadWords(name: string | undefined, there: There | undefined, all = false) {
+export function leadWords(
+  name: string | undefined,
+  there: There | undefined,
+  publishes?: "this project" | "your projects",
+) {
   if (name === undefined) return undefined;
-  return there && !heard(there, name)
-    ? `${awayWords(name, awayOf(there, name))}, so finished work comes to you.`
-    : `${name} can also publish ${all ? "your projects" : "this project"}.`;
+  if (there && !heard(there, name))
+    return `${awayWords(name, awayOf(there, name))}, so finished work comes to you.`;
+  return publishes && `${name} can also publish ${publishes}.`;
 }
 /** Said where there is nobody to choose. */
 export const noLeads =
@@ -131,6 +135,20 @@ export const leadIn = ({ own, areas }: Chosen, coordinator: string | undefined):
 /** The agent that holds for a project where the owner named one, there or for every project. */
 export const leading = ({ coordinator }: Chosen, standard: ReviewSetting | undefined) =>
   coordinator ?? standard?.coordinator;
+/**
+ * The one agent that may approve all finished work of a project, which may publish it too (PH-113).
+ * There is none while an epic or the open work session leaves some of it to the owner or another agent.
+ */
+export function leadsAll(
+  c: Chosen,
+  standard: ReviewSetting | undefined,
+  session: { level: ReviewLevel; coordinator: string } | undefined,
+) {
+  const lead = leading(c, standard);
+  const levels = [applying(c, standard), ...Object.values(c.areas)];
+  const whole = !session || (session.level === "delegated" && session.coordinator === lead);
+  return whole && levels.every((level) => level === "delegated") ? lead : undefined;
+}
 /** Whether agents may finish anything here, so that it matters which one. */
 export const leadCounts = (c: Chosen, standard: ReviewSetting | undefined) =>
   [applying(c, standard), ...Object.values(c.areas)].some((level) => level !== "hands-on");

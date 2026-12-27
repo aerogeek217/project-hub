@@ -127,6 +127,11 @@ export type Caller = {
   project?: { id: string | null; title: string | null };
   /** True while the owner has paused agents; gated requests then fail at once. */
   paused?: () => boolean;
+  /**
+   * Whether an agent still has its access and isn't paused. Unlike `authorize`, it can be asked after
+   * the call was answered, for what goes on by itself (PH-113).
+   */
+  live?: () => boolean;
   /** Set when a held request ends without approval; the agent gets this reason. */
   held?: { decision: "denied" | "expired" | "paused"; comment?: string };
 };
@@ -1045,6 +1050,7 @@ export class Sessions {
         name: info.name,
         authorize,
         paused: () => this.paused,
+        live: () => !this.paused && this.active.has(info.id),
         action: event.action,
         project: {
           id: typeof target === "string" ? target : null,

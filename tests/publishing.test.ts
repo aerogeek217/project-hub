@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -36,6 +38,7 @@ import type { ReviewLevel, ReviewSetting } from "../packages/contracts/work";
 import type { Prompt } from "../packages/core/githubKey";
 import {
   adminOf,
+  filesText,
   goodName,
   goodPath,
   mayPublish,
@@ -47,6 +50,7 @@ import {
   siteKeyIn,
 } from "../packages/core/publishing";
 import { callOwner } from "../packages/platform/channel";
+import { type PublishError, readPlace } from "../packages/platform/publishing";
 import { openCatalog } from "../packages/sqlite";
 
 const secret = "ab".repeat(32);
@@ -57,16 +61,18 @@ const sha = (data: string | Uint8Array) => createHash("sha256").update(data).dig
 /** The owner's site, made up and in memory. It keeps what it was asked, and answers as the real one. */
 function madeUpSite() {
   const online = new Map<string, SiteProject & { files: Record<string, string> }>();
-  const pieces = new Map<string, Map<number, Buffer>>();
-  const begun = new Map<
-    string,
-    { version: string; files: { path: string; hash: string; size: number }[] }
-  >();
+  const pieces = new Map<string, Buffer>();
+  type Begun = { version: string; files: { path: string; size: number; pieces: string[] }[] };
+  const begun = new Map<string, Begun>();
+  /** The upload that is online under each name. */
+  const live = new Map<string, Begun>();
   const asked: { method: string; url: string; bytes: number }[] = [];
   const site = {
     ...{ online, asked, revoked: false, offline: 0 },
     /** Runs before a piece is taken. */
     onPiece: async () => {},
+    /** Runs before the last step, and once more when it is done but not yet answered. */
+    onFinish: async (_done: boolean) => {},
     request: (async (input, init) => {
       const url = String(input);
       const method = init?.method ?? "GET";
@@ -82,43 +88,47 @@ function madeUpSite() {
       const key = new Headers(init?.headers).get("authorization");
       if (site.revoked || key !== `Bearer ${secret}`) return reply({ reason: "key" }, 401);
       const at = url.replace(`https://publish.${domain}/v1/projects`, "").split("/").slice(1);
-      const [name = "", version, hash = "", n] = at;
+      const [name = "", version, hash = ""] = at;
       const shown = (one: SiteProject & { files?: unknown }) => {
         const { files: _files, ...rest } = one;
         return rest;
       };
       if (!at.length) return reply({ projects: [...online.values()].map(shown) });
-      const held = (file: { hash: string; size: number }) =>
-        (pieces.get(file.hash)?.size ?? 0) === Math.ceil(file.size / publishLimits.piece);
+      const missingIn = ({ files }: Begun) => [
+        ...new Set(files.flatMap((f) => f.pieces).filter((one) => !pieces.has(one))),
+      ];
       if (method === "POST" && !version) {
-        const { files } = JSON.parse(String(body));
-        const start = { version: crypto.randomUUID(), files };
+        const start: Begun = { version: crypto.randomUUID(), ...JSON.parse(String(body)) };
+        for (const f of start.files)
+          expect(f.pieces).toHaveLength(Math.ceil(f.size / publishLimits.piece));
         begun.set(name, start);
-        const missing = [
-          ...new Set(
-            start.files.filter((f: never) => !held(f)).map((f: { hash: string }) => f.hash),
-          ),
-        ];
+        const missing = missingIn(start);
         return reply({ version: start.version, missing, piece: publishLimits.piece });
       }
-      const mine = begun.get(name);
-      if (!mine || mine.version !== version) return reply({ reason: "replaced" }, 409);
+      const mine = [begun.get(name), live.get(name)].find((one) => one?.version === version);
+      if (!mine) return reply({ reason: "replaced" }, 409);
       if (method === "PUT") {
         await site.onPiece();
         init?.signal?.throwIfAborted();
-        const all = pieces.get(hash) ?? new Map<number, Buffer>();
-        pieces.set(hash, all.set(Number(n), Buffer.from(body as Buffer)));
+        if (sha(body as Buffer) !== hash) return reply({ reason: "wrong" }, 409);
+        pieces.set(hash, Buffer.from(body as Buffer));
         return reply({});
       }
-      if (!mine.files.every(held)) return reply({ reason: "incomplete" }, 409);
-      const whole = (hash: string) =>
-        Buffer.concat([...(pieces.get(hash) ?? [])].sort(([a], [b]) => a - b).map(([, p]) => p));
-      const files = Object.fromEntries(mine.files.map((f) => [f.path, whole(f.hash).toString()]));
-      for (const f of mine.files) expect(sha(whole(f.hash))).toBe(f.hash);
-      const { title, by, digest } = JSON.parse(String(body));
+      await site.onFinish(false);
+      if (missingIn(mine).length) return reply({ reason: "incomplete" }, 409);
+      const whole = (hashes: string[]) =>
+        Buffer.concat(hashes.map((one) => pieces.get(one) as Buffer)).toString();
+      const files = Object.fromEntries(mine.files.map((f) => [f.path, whole(f.pieces)]));
+      const { title, by } = JSON.parse(String(body));
+      if (/\p{Cc}/u.test(title + by) || !title || !by) return reply({ reason: "files" }, 400);
       const at_ = "2026-12-26T12:00:00.000Z";
       const shared = online.get(name)?.shared ?? "none";
+      const digest = sha(filesText(mine.files));
       online.set(name, { name, title, by, digest, at: at_, shared, files });
+      live.set(name, mine);
+      begun.delete(name);
+      await site.onFinish(true);
+      init?.signal?.throwIfAborted();
       return reply({ project: shown(online.get(name) as SiteProject) });
     }) as typeof fetch,
   };
@@ -136,10 +146,19 @@ const vault: KeyVault = {
   encrypt: async (text) => flip(Buffer.from(text)),
   decrypt: async (bytes) => flip(bytes).toString(),
 };
-/** A project with what the owner chose of who checks it. */
-function madeUp(id: string, title: string, own?: ReviewLevel, coordinator?: string) {
+/** A project with what the owner chose of who checks it, and for one of its epics if given. */
+function madeUp(
+  id: string,
+  title: string,
+  own?: ReviewLevel,
+  coordinator?: string,
+  epic?: ReviewLevel,
+) {
   const work = { type: "level", level: own ?? null, ...(coordinator ? { coordinator } : {}) };
-  const history = own || coordinator ? [{ actor: "Owner", revision: 1, work }] : [];
+  const history = [
+    ...(own || coordinator ? [work] : []),
+    ...(epic ? [{ type: "level", level: epic, capability: "epic" }] : []),
+  ].map((work) => ({ actor: "Owner", revision: 1, work }));
   return { id, title, revision: 1, history } as unknown as Project;
 }
 function write(at: string, files: Record<string, string>) {
@@ -157,11 +176,17 @@ type Hub = {
   picks: string | undefined;
   says: boolean;
   prompts: Prompt[];
+  /** The owner's choice for every project without its own. */
+  standard: ReviewSetting | undefined;
   desk: PublishingDesk;
   asks: PublishingAsks;
   ask(input: PublishingRequest): Promise<PublishingState>;
   ready(files?: Record<string, string>): Promise<string>;
   publish(): Promise<PublishingState>;
+  /** Waits until no upload goes on. */
+  over(): Promise<PublishingState>;
+  /** What an agent asks, with access that holds unless said otherwise. */
+  agent(name: string, check?: boolean, live?: () => boolean): Promise<PublishingState | undefined>;
 };
 function hub(more: More = {}): Hub {
   const {
@@ -173,7 +198,7 @@ function hub(more: More = {}): Hub {
   mkdirSync(profile, { recursive: true });
   const site = madeUpSite();
   const h: Hub = {
-    ...{ site, profile, clipboard: copied, picks: undefined, says: true, prompts: [] },
+    ...{ site, profile, clipboard: copied, picks: undefined, says: true, prompts: [], standard },
     desk: publishingDesk({
       profile,
       vault: () => vault,
@@ -184,7 +209,7 @@ function hub(more: More = {}): Hub {
         },
       },
       project: (id) => projects.find((p) => p.id === id),
-      review: () => standard,
+      review: () => h.standard,
       request: site.request,
       site: { waitMs: 1 },
       ...rest,
@@ -210,13 +235,17 @@ function hub(more: More = {}): Hub {
     },
     /** Publishes, and waits until it is over. */
     async publish(): Promise<PublishingState> {
-      let state = await h.ask({ type: "publish", projectId: "boat" });
-      while (state.sending) {
-        await new Promise((resolve) => setTimeout(resolve, 2));
-        state = await h.ask({ type: "status", projectId: "boat" });
-      }
-      return state;
+      const state = await h.ask({ type: "publish", projectId: "boat" });
+      return state.sending ? h.over() : state;
     },
+    async over() {
+      for (;;) {
+        const state = await h.ask({ type: "status", projectId: "boat" });
+        if (!state.sending) return state;
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+    },
+    agent: (name, check = false, live = () => true) => h.desk.agent("boat", name, check, live),
   };
   return h;
 }
@@ -291,8 +320,8 @@ test("a project goes online with what the owner picked, and an update sends only
     "empty.txt": "",
   };
   expect(h.site.online.get("boat")?.files).toEqual(files);
-  // The same content twice is sent once.
-  expect(h.site.asked.filter(({ method }) => method === "PUT")).toHaveLength(5);
+  // The same content twice is sent once: the copy, and the video's two equal pieces.
+  expect(h.site.asked.filter(({ method }) => method === "PUT")).toHaveLength(4);
 
   write(at, { "index.html": "Changed" });
   expect(await h.ask({ type: "look", projectId: "boat" })).toMatchObject({ changed: true });
@@ -378,11 +407,11 @@ test("a file that changes while it is sent is never put online", async () => {
   const h = hub();
   const at = await h.ready({ "index.html": "One" });
   await h.publish();
-  const big = "x".repeat(6 * publishLimits.piece);
+  const big = [..."abcdef"].map((x) => x.repeat(publishLimits.piece)).join("");
   write(at, { "index.html": "Two", "z.txt": big });
   h.site.onPiece = async () => {
     h.site.onPiece = async () => {};
-    write(at, { "z.txt": big.replaceAll("x", "y") });
+    write(at, { "z.txt": big.toUpperCase() });
   };
   expect(await h.publish()).toMatchObject({ stopped: "moved", about: "z.txt" });
   expect(h.site.online.get("boat")?.files).toEqual({ "index.html": "One" });
@@ -437,16 +466,17 @@ test("an address belongs to one project, and the owner reads what is replaced th
   h.says = false;
   expect((await h.ask({ ...to, projectId: "other", name: "boat" })).stopped).toBe("cancelled");
   expect(h.prompts.at(-1)?.detail).toContain("this replaces it");
-  expect(JSON.parse(readFileSync(join(h.profile, placesFileName), "utf8")).projects).toEqual({});
+  expect((await h.ask({ type: "status", projectId: "boat" })).place).toBeUndefined();
 });
 
-test("only the coordinator that the owner chose by name may publish, where it may check work", async () => {
+test("only the coordinator that the owner chose by name may publish, where it approves all work", async () => {
   const chosen = { level: "delegated", coordinator: "Scout" } as const;
-  const may = (p: Project, standard: ReviewSetting | undefined, name = "Scout") =>
-    mayPublish(p, standard, name);
+  const may = (p: Project, review: ReviewSetting | undefined, name = "Scout") =>
+    mayPublish(p, { review, now: 0 }, name);
   const plain = madeUp("a", "A");
   expect(may(plain, chosen)).toBe(true);
-  expect(may(plain, { ...chosen, level: "checkpoints" })).toBe(true);
+  // All of the finished work, and not only small things.
+  expect(may(plain, { ...chosen, level: "checkpoints" })).toBe(false);
   expect(may(plain, { ...chosen, level: "hands-on" })).toBe(false);
   expect(may(plain, chosen, "Other")).toBe(false);
   expect(may(plain, chosen, "scout")).toBe(false);
@@ -456,26 +486,34 @@ test("only the coordinator that the owner chose by name may publish, where it ma
   // What the owner chose for this project counts over the rest.
   expect(may(madeUp("b", "B", "hands-on"), chosen)).toBe(false);
   expect(may(madeUp("c", "C", "delegated", "Other"), chosen)).toBe(false);
-  expect(may(madeUp("d", "D", "checkpoints", "Scout"), { level: "hands-on" })).toBe(true);
+  expect(may(madeUp("d", "D", "delegated", "Scout"), { level: "hands-on" })).toBe(true);
+  expect(may(madeUp("e", "E", "checkpoints", "Scout"), chosen)).toBe(false);
+  // An epic that the owner checks more closely is published with the rest, so it counts.
+  for (const epic of ["hands-on", "checkpoints"] as const)
+    expect(may(madeUp("f", "F", "delegated", "Scout", epic), chosen)).toBe(false);
+  expect(may(madeUp("g", "G", undefined, undefined, "delegated"), chosen)).toBe(true);
+  // One epic that an agent approves is not the whole project.
+  expect(may(madeUp("h", "H", "hands-on", "Scout", "delegated"), chosen)).toBe(false);
 });
 
 test("a coordinator publishes what the owner picked, and nothing before that", async () => {
   const h = hub({ standard: { level: "delegated", coordinator: "Scout" }, agentWaitMs: 5000 });
   await h.ask({ type: "saveKey" });
-  expect(await h.desk.agent("boat", "Other", false)).toBeUndefined();
-  expect(await h.desk.agent("gone", "Scout", false)).toBeUndefined();
-  expect(await h.desk.agent("boat", "Scout", false)).toMatchObject({ stopped: "unset" });
-  expect(await h.desk.agent("boat", "Scout", true)).toMatchObject({ stopped: "unset" });
+  expect(await h.agent("Other")).toBeUndefined();
+  expect(await h.desk.agent("gone", "Scout", false, () => true)).toBeUndefined();
+  expect(await h.agent("Scout", false, () => false)).toBeUndefined();
+  expect(await h.agent("Scout")).toMatchObject({ stopped: "unset" });
+  expect(await h.agent("Scout", true)).toMatchObject({ stopped: "unset" });
   expect(h.site.asked).toEqual([]);
   await h.ready();
-  const state = await h.desk.agent("boat", "Scout", false);
+  const state = await h.agent("Scout");
   expect(state).toMatchObject({ online: { by: "Scout", shared: "none" }, changed: false });
   expect(publishedSays(state as PublishingState)).toMatchObject({
     address: `boat.${domain}`,
     online: { by: "Scout", link: "none" },
     filesChangedSince: false,
   });
-  expect(await h.desk.agent("boat", "Other", true)).toBeUndefined();
+  expect(await h.agent("Other", true)).toBeUndefined();
 });
 
 test("an agent's call reaches it only with full access, and not in a pause", async () => {
@@ -531,10 +569,253 @@ test("an agent's call reaches it only with full access, and not in a pause", asy
       result: { address: `synth.${domain}`, online: { by: "Scout", link: "none" } },
     });
     expect(h.site.online.get("synth")?.title).toBe("Pocket Synth");
+
+    // The owner pauses agents, and then takes this one's access away, while it uploads.
+    write(join(dir, "dist"), { "index.html": "Two" });
+    const during = async (then: () => void) => {
+      h.site.onPiece = async () => then();
+      await scout({ projectId }).catch(() => {});
+      await expect
+        .poll(async () => (await h.ask({ type: "status", projectId })).sending)
+        .toBeUndefined();
+      expect((await h.ask({ type: "status", projectId })).stopped).toBe("stopped");
+      expect(h.site.online.get("synth")?.files).toEqual({ "index.html": "Hello" });
+    };
+    await during(() => sessions.pause(true));
+    sessions.pause(false);
+    write(join(dir, "dist"), { "index.html": "Three" });
+    await during(() => sessions.close());
   } finally {
     sessions.close();
     store.close();
   }
+});
+
+const led = { level: "delegated", coordinator: "Scout" } as const;
+test("an upload ends when whoever started it may not publish any more", async () => {
+  const projects = [madeUp("boat", "My Boat"), madeUp("other", "Other")];
+  const h = hub({ standard: led, agentWaitMs: 5000, projects });
+  const at = await h.ready();
+  expect((await h.agent("Scout"))?.online?.by).toBe("Scout");
+  const [boat] = projects as [Project];
+  const standard = (review: ReviewSetting) => () => {
+    h.standard = review;
+  };
+  const project = (p: Project) => () => {
+    projects[0] = p;
+  };
+  const key = (domain: string) => async () => {
+    h.clipboard = `hubsite_publish.${domain}_${secret}`;
+    await h.ask({ type: "saveKey" });
+  };
+  const pick = (name: string) => () =>
+    h.ask({ type: "choose", projectId: "boat", kind: "folder", name });
+  const closer = madeUp("boat", "My Boat", undefined, undefined, "checkpoints");
+  /** Who publishes, what happens while the only piece is on its way, and how it is put back. */
+  const cases: ["Scout" | "Owner", () => unknown, () => unknown][] = [
+    ["Scout", standard({ ...led, level: "hands-on" }), standard(led)],
+    ["Scout", standard({ ...led, level: "checkpoints" }), standard(led)],
+    ["Scout", standard({ ...led, coordinator: "Other" }), standard(led)],
+    ["Scout", project(closer), project(boat)],
+    // The owner's own upload ends too when the project, the choice or the key is another one.
+    ["Owner", () => projects.shift(), () => projects.unshift(boat)],
+    ["Owner", pick("elsewhere"), pick("boat")],
+    ["Owner", key("another.example"), key(domain)],
+    ["Owner", () => h.ask({ type: "removeKey" }), key(domain)],
+  ];
+  for (const [n, [by, happens, back]] of cases.entries()) {
+    write(at, { "index.html": `Try ${n}` });
+    h.site.asked.length = 0;
+    h.site.onPiece = async () => {
+      h.site.onPiece = async () => {};
+      await happens();
+    };
+    if (by === "Scout") await h.agent("Scout");
+    else await h.ask({ type: "publish", projectId: "boat" });
+    // One at a time, so another project hears "busy" until this one is over.
+    const free = async () =>
+      (await h.ask({ type: "publish", projectId: "other" })).stopped !== "busy";
+    while (!(await free())) await new Promise((resolve) => setTimeout(resolve, 2));
+    const steps = h.site.asked.map(({ method }) => method).filter((method) => method !== "GET");
+    // The last step was never sent.
+    expect(steps, `case ${n}`).toEqual(["POST", "PUT"]);
+    expect(h.site.online.get("boat")?.files).toEqual({ "index.html": "Hello" });
+    if (by === "Scout")
+      expect((await h.ask({ type: "status", projectId: "boat" })).stopped).toBe("stopped");
+    await back();
+  }
+  // And with everything as it was, it works again.
+  write(at, { "index.html": "Last" });
+  expect((await h.agent("Scout"))?.stopped).toBeUndefined();
+  expect(h.site.online.get("boat")?.files).toEqual({ "index.html": "Last" });
+});
+
+test("a key for another site never gets the files, also when it is saved while they are read", async () => {
+  const h = hub();
+  await h.ready({ "index.html": "x".repeat(8 * publishLimits.piece) });
+  h.site.asked.length = 0;
+  h.clipboard = `hubsite_publish.another.example_${secret}`;
+  const [, saved] = await Promise.all([
+    h.ask({ type: "publish", projectId: "boat" }),
+    h.ask({ type: "saveKey" }),
+  ]);
+  expect(saved.domain).toBe("another.example");
+  await h.over();
+  expect(h.site.asked.filter(({ url }) => url.includes("another"))).toEqual([]);
+  expect(h.site.online.size).toBe(0);
+});
+
+test("Hub closing ends an upload", async () => {
+  const h = hub();
+  await h.ready();
+  h.site.onPiece = async () => h.desk.close();
+  expect((await h.publish()).stopped).toBe("stopped");
+  expect(h.site.online.size).toBe(0);
+});
+
+test("after the last step Hub says what is online, or that it doesn't know", async () => {
+  const h = hub();
+  const at = await h.ready();
+  // The answer gets lost once, and the site says the same again.
+  h.site.onFinish = async (done) => {
+    if (!done) return;
+    h.site.onFinish = async () => {};
+    throw new TypeError("fetch failed");
+  };
+  const { stopped, online } = await h.publish();
+  expect([stopped, online?.by]).toEqual([undefined, "Owner"]);
+  expect(h.site.asked.filter(({ method }) => method === "POST")).toHaveLength(3);
+
+  // Stopped too late: it is online, and Hub says so.
+  write(at, { "index.html": "Two" });
+  let stop: Promise<PublishingState> | undefined;
+  h.site.onFinish = async (done) => {
+    if (!done) stop = h.ask({ type: "stop", projectId: "boat" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  await h.publish();
+  const late = await stop;
+  expect([late?.stopped, late?.changed]).toEqual([undefined, false]);
+  expect(h.site.online.get("boat")?.files).toEqual({ "index.html": "Two" });
+
+  // No answer at all: neither the old nor the new version is claimed.
+  write(at, { "index.html": "Three" });
+  h.site.onFinish = async () => {
+    throw new TypeError("fetch failed");
+  };
+  const lost = await h.publish();
+  expect([lost.stopped, lost.online]).toEqual(["unsure", undefined]);
+  expect(publishedSays(lost).says).toContain("may be online already");
+  h.site.onFinish = async () => {};
+  expect(await h.ask({ type: "look", projectId: "boat" })).toMatchObject({ changed: true });
+});
+
+test("another program can't change what the owner picked", async () => {
+  const h = hub();
+  await h.ready();
+  const file = join(h.profile, placesFileName);
+  const text = readFileSync(file, "utf8");
+  expect(text).not.toContain("boat");
+  const next = () =>
+    publishingDesk({
+      profile: h.profile,
+      vault: () => vault,
+      clipboard: { read: async () => "", clear: async () => {} },
+      project: () => madeUp("boat", "My Boat"),
+      review: () => undefined,
+      request: h.site.request,
+    }).request({ type: "status", projectId: "boat" }, h.asks);
+  expect((await next()).place?.name).toBe("boat");
+  const evil = { domain, name: "boat", kind: "folder", path: "/private" };
+  const plain = JSON.stringify({ version: 1, projects: { boat: evil } });
+  const sealed = async (value: string) =>
+    JSON.stringify({ version: 1, sealed: (await vault.encrypt(value)).toString("base64") });
+  const bytes = Buffer.from(JSON.parse(text).sealed, "base64");
+  bytes[bytes.length - 20] = (bytes[bytes.length - 20] ?? 0) ^ 1;
+  const bent = JSON.stringify({ version: 1, sealed: bytes.toString("base64") });
+  for (const wrong of [plain, await sealed(plain), bent]) {
+    writeFileSync(file, wrong);
+    expect((await next()).place, wrong).toBeUndefined();
+    // Hub that is running goes by what it knows.
+    expect((await h.ask({ type: "status", projectId: "boat" })).place?.path).not.toBe("/private");
+  }
+  expect((await h.ask({ type: "status", projectId: "boat" })).place?.name).toBe("boat");
+});
+
+test("a folder or a second name that leads out of the picked one is noticed", async () => {
+  if (process.platform === "win32") return;
+  const at = join(dir, "way");
+  write(dir, { "outside/key.txt": "PRIVATE" });
+  write(at, { "index.html": "x", "a/key.txt": "y", "b/key.txt": "y" });
+  const reads = (signal?: AbortSignal) =>
+    readPlace({ kind: "folder", path: at }, signal).then(
+      ({ files }) => files.length,
+      ({ reason }: PublishError) => reason,
+    );
+  expect(await reads()).toBe(3);
+  // Both folders become links while the first file is read, so one more is still to come.
+  let swapped = false;
+  const during = {
+    get aborted() {
+      if (swapped) return false;
+      swapped = true;
+      for (const name of ["a", "b"]) {
+        renameSync(join(at, name), join(dir, name));
+        symlinkSync(join(dir, "outside"), join(at, name));
+      }
+      return false;
+    },
+  } as AbortSignal;
+  expect(await reads(during)).toBe("moved");
+  // From the start they are refused as what they are.
+  expect(await reads()).toBe("unsafe");
+  for (const name of ["a", "b"]) rmSync(join(at, name));
+  linkSync(join(dir, "outside/key.txt"), join(at, "innocent.txt"));
+  expect(await reads()).toBe("unsafe");
+});
+
+test("keys and password files stay on this computer", async () => {
+  const pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nx";
+  const at = join(dir, "keys");
+  for (const [name, text, stops] of [
+    ["id_rsa", "x", true],
+    ["a/credentials.json", "{}", true],
+    ["Secrets.yaml", "x", true],
+    ["sign.p12", "x", true],
+    ["server.key", pem, true],
+    ["notes.txt", pem, true],
+    ["cert.pem", "-----BEGIN CERTIFICATE-----", false],
+    ["song.key", "x", false],
+    ["about-credentials.html", "x", false],
+  ] as const) {
+    write(at, { "index.html": "x", [name]: text });
+    const came = await readPlace({ kind: "folder", path: at }).then(
+      () => false,
+      ({ reason, about }: PublishError) => reason === "private" && about === name,
+    );
+    expect(came, name).toBe(stops);
+    rmSync(at, { recursive: true });
+  }
+});
+
+test("a title of more than one line is no reason to fail after the upload", async () => {
+  const title = "My\tBoat\nis \u0007 fast";
+  const h = hub({ projects: [madeUp("boat", title)] });
+  await h.ready();
+  expect((await h.publish()).stopped).toBeUndefined();
+  expect(h.site.online.get("boat")?.title).toBe("My Boat is fast");
+});
+
+test("the address of a project that is out of Hub is free again", async () => {
+  const projects = [madeUp("boat", "My Boat"), madeUp("other", "Other")];
+  const h = hub({ projects });
+  await h.ready();
+  const boat = projects.shift() as Project;
+  const to = { type: "choose", projectId: "other", kind: "folder", name: "boat" } as const;
+  expect((await h.ask(to)).place?.name).toBe("boat");
+  // Back in Hub, it doesn't publish over the other one.
+  projects.push(boat);
+  expect(await h.publish()).toMatchObject({ stopped: "unset" });
 });
 
 test("a long upload doesn't hold an agent, which can ask how it stands", async () => {
@@ -542,12 +823,10 @@ test("a long upload doesn't hold an agent, which can ask how it stands", async (
   const h = hub({ standard, agentWaitMs: 5 });
   await h.ready();
   h.site.onPiece = () => new Promise((resolve) => setTimeout(resolve, 50));
-  const first = (await h.desk.agent("boat", "Scout", false)) as PublishingState;
+  const first = (await h.agent("Scout")) as PublishingState;
   expect(first.sending).toBeDefined();
   expect(publishedSays(first).says).toContain("still uploading");
-  await expect
-    .poll(async () => (await h.desk.agent("boat", "Scout", true))?.online?.by)
-    .toBe("Scout");
+  await expect.poll(async () => (await h.agent("Scout", true))?.online?.by).toBe("Scout");
 });
 
 test("a smoke run has no key and nothing chosen, and sends nothing", async () => {

@@ -12,6 +12,8 @@ export const publishLimits = {
   project: 500 * 1024 * 1024,
   path: 500,
   piece: 1024 * 1024,
+  /** Of all files together: the last piece of each may be a small one. */
+  pieces: 2500,
 } as const;
 
 const projectId = z.string().min(1).max(200);
@@ -33,6 +35,7 @@ export const siteProject = z.object({
   title: z.string().max(200),
   at: z.iso.datetime(),
   by: z.string().max(80).nullable(),
+  /** Of the files that are online, by what the site has checked itself. */
   digest: sha.nullable(),
   /** Friends with the link can open it, the owner has stopped the link, or none was made yet. */
   shared: z.enum(["on", "off", "none"]),
@@ -41,7 +44,8 @@ export type SiteProject = z.infer<typeof siteProject>;
 export const siteProjects = z.object({ projects: siteProject.array().max(1000) });
 export const siteBegun = z.object({
   version: z.uuid(),
-  missing: sha.array().max(publishLimits.files),
+  /** The pieces to send, each by the fingerprint of its content. */
+  missing: sha.array().max(publishLimits.pieces),
   piece: z.literal(publishLimits.piece),
 });
 export const siteFinished = z.object({ project: siteProject });
@@ -66,6 +70,8 @@ export const publishedPlaces = z.strictObject({
   version: z.literal(1),
   projects: z.record(z.string().min(1).max(128), publishedPlace),
 });
+/** The same as it is kept: sealed, so that only Hub can say what the owner picked. */
+export const placesFile = z.strictObject({ version: z.literal(1), sealed: z.base64().min(1) });
 
 /** Why nothing came of it, or not all of it. */
 export const publishStop = z.enum([
@@ -89,6 +95,7 @@ export const publishStop = z.enum([
   "noindex",
   "source",
   "unsafe",
+  "private",
   "many",
   "large",
   "empty",
@@ -96,6 +103,7 @@ export const publishStop = z.enum([
   /** About the moment. */
   "busy",
   "stopped",
+  "unsure",
   "gone",
 ]);
 export type PublishStop = z.infer<typeof publishStop>;

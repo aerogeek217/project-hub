@@ -67,12 +67,14 @@ test("the owner names who may finish work, for a project and for all of them (B1
     "Scout",
   ]);
   await lead.selectOption("Planner");
-  await expect(dialog(page)).toContainText(only);
+  // It publishes only where it approves all finished work, and not just small things.
+  await expect(dialog(page)).not.toContainText("publish");
   // Where only the owner finishes work there's nobody to choose.
   await dialog(page).getByRole("radio", { name: "You, always", exact: true }).check();
   await expect(lead).toHaveCount(0);
   await dialog(page).getByRole("radio", { name: "An agent", exact: true }).check();
   await expect(lead).toHaveValue("Planner");
+  await expect(dialog(page)).toContainText(only);
   await lead.scrollIntoViewIfNeeded();
   await shot(page, "check");
   await dialog(page).getByRole("button", { name: "Save", exact: true }).click();

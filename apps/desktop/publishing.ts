@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { z } from "zod";
@@ -6,6 +7,7 @@ import {
   type PublishedPlace,
   type PublishingState,
   type PublishStop,
+  placesFile,
   publishCall,
   publishedPlaces,
   publishingRequest,
@@ -37,12 +39,13 @@ import { type KeyVault, writePrivate } from "./githubKeys";
 /**
  * Puts projects on the owner's own site (PH-113, ADR 0201). What is published is what the owner
  * picked in the system's own window, at the address they said yes to, with a key that they saved.
- * The key is sealed as the GitHub keys are and never leaves this process but to that site. Nothing
- * is sent by itself: only the owner's button, or the coordinator they let check finished work.
+ * The key is sealed as the GitHub keys are and never leaves this process but to that site. What they
+ * picked is sealed too, or any program could point Hub at another folder. Nothing is sent by itself:
+ * only the owner's button, or the coordinator they let approve all finished work.
  */
 
 export const keyFileName = "publishing-key.sealed.json";
-export const placesFileName = "publishing.json";
+export const placesFileName = "publishing.sealed.json";
 const fileMost = 1024 * 1024;
 
 export type PublishingOptions = {
@@ -68,6 +71,15 @@ export type PublishingAsks = {
   choose(kind: PublishedPlace["kind"]): Promise<string | undefined>;
 };
 type Seen = Pick<PublishingState, "online" | "changed" | "stopped" | "about">;
+type Places = Record<string, PublishedPlace>;
+
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+/** Mac's sealing hides a text but doesn't notice a change in it, so its fingerprint goes with it. */
+const marked = (text: string) => sha(text) + text;
+const unmarked = (text: string) =>
+  text.slice(0, 64) === sha(text.slice(64)) ? text.slice(64) : undefined;
+const samePlace = (a: PublishedPlace | undefined, b: PublishedPlace) =>
+  a?.domain === b.domain && a.name === b.name && a.kind === b.kind && a.path === b.path;
 
 export function publishingDesk(o: PublishingOptions) {
   const now = o.now ?? Date.now;
@@ -104,18 +116,39 @@ export function publishingDesk(o: PublishingOptions) {
     if (removed) erase();
     return removed ? undefined : read(keyFileName, siteKeyFile);
   }
-  const places = () => read(placesFileName, publishedPlaces)?.projects ?? {};
-  function keepPlace(projectId: string, place: PublishedPlace | undefined) {
-    const { [projectId]: _had, ...rest } = places();
-    const projects = place ? { ...rest, [projectId]: place } : rest;
-    writePrivate(
-      join(o.profile, placesFileName),
-      JSON.stringify(publishedPlaces.parse({ version: 1, projects })),
+  /** What the owner picked, as this run knows it. It is read once, so changing the file later does nothing. */
+  let places: Places = {};
+  let loading: Promise<void> | undefined;
+  function load() {
+    loading ??= (async () => {
+      const file = read(placesFileName, placesFile);
+      if (!file) return;
+      try {
+        const text = await o.vault()?.decrypt(Buffer.from(file.sealed, "base64"));
+        const kept = JSON.parse(unmarked(text ?? "") ?? "null");
+        places = publishedPlaces.parse(kept).projects;
+      } catch {
+        // Nobody can say what the owner picked, so they pick it again.
+      }
+    })();
+    return loading;
+  }
+  async function keepPlace(projectId: string, place: PublishedPlace | undefined) {
+    const { [projectId]: _had, ...rest } = places;
+    // An address that was a project's that is out of Hub now belongs to this one.
+    const others = Object.entries(rest).filter(
+      ([, one]) => !place || one.domain !== place.domain || one.name !== place.name,
     );
+    const projects = Object.fromEntries(place ? [...others, [projectId, place]] : others);
+    const text = JSON.stringify(publishedPlaces.parse({ version: 1, projects }));
+    const sealed = (await o.vault()?.encrypt(marked(text)))?.toString("base64");
+    const file = JSON.stringify(placesFile.parse({ version: 1, sealed }));
+    writePrivate(join(o.profile, placesFileName), file);
+    places = projects;
   }
   /** What the owner picked for a project, for the site of the key there is now. */
   function placeOf(projectId: string | undefined, domain = held()?.domain) {
-    const place = projectId === undefined ? undefined : places()[projectId];
+    const place = projectId === undefined ? undefined : places[projectId];
     return place && place.domain === domain ? place : undefined;
   }
   function state(projectId: string | undefined, extra: Seen = {}): PublishingState {
@@ -132,10 +165,13 @@ export function publishingDesk(o: PublishingOptions) {
     });
   }
 
-  async function connect(signal?: AbortSignal) {
+  /** With the key there is now. An upload takes only the one for the site that its files are for. */
+  async function connect(upload?: Pick<SiteOptions, "signal" | "still"> & { to: string }) {
     const file = held();
     if (!file) throw new PublishError("nokey");
     const { domain } = file;
+    const { to = domain, ...ends } = upload ?? {};
+    if (domain !== to) throw new PublishError("stopped");
     const text = await o
       .vault()
       ?.decrypt(Buffer.from(file.sealed, "base64"))
@@ -143,7 +179,7 @@ export function publishingDesk(o: PublishingOptions) {
     const key = siteKeyIn(text ?? "");
     if (key?.domain !== domain) throw new PublishError("nokey");
     const { request } = o;
-    return site({ ...o.site, ...key, request, ...(signal ? { signal } : {}) });
+    return site({ ...o.site, ...key, ...ends, request });
   }
   const why = (error: unknown): Seen =>
     error instanceof PublishError
@@ -219,7 +255,7 @@ export function publishingDesk(o: PublishingOptions) {
     if (!domain) throw new PublishError("nokey");
     if (!goodName(name)) throw new PublishError("name");
     const same = (place: PublishedPlace) => place.domain === domain && place.name === name;
-    if (Object.entries(places()).some(([id, place]) => id !== projectId && same(place)))
+    if (Object.entries(places).some(([id, one]) => id !== projectId && same(one) && o.project(id)))
       throw new PublishError("taken");
     const path = await asks.choose(kind);
     asks.authorize();
@@ -232,13 +268,17 @@ export function publishingDesk(o: PublishingOptions) {
     if (!(await asks.confirm(choosePrompt(project.title, place, online, before))))
       throw new PublishError("cancelled");
     asks.authorize();
-    keepPlace(projectId, place);
+    await keepPlace(projectId, place);
     const changed = online?.digest ? online.digest !== digest : undefined;
     seen.set(projectId, { online, ...(changed === undefined ? {} : { changed }) });
   }
 
-  /** Starts an upload, and says why not when it can't. One at a time on this computer. */
-  function start(projectId: string, by: string): PublishStop | undefined {
+  /**
+   * Starts an upload, and says why not when it can't. One at a time on this computer. Whoever may
+   * start one may lose that while it goes on, so `may` is asked again before every request, and so
+   * right before the new version goes online. The project and what the owner picked count as well.
+   */
+  function start(projectId: string, by: string, may: () => boolean): PublishStop | undefined {
     const project = o.project(projectId);
     if (!project) return "gone";
     if (running) return "busy";
@@ -248,17 +288,21 @@ export function publishingDesk(o: PublishingOptions) {
     const { online } = seen.get(projectId) ?? {};
     seen.set(projectId, online === undefined ? {} : { online });
     const end = new AbortController();
+    const still = () => may() && !!o.project(projectId) && samePlace(placeOf(projectId), place);
     const run = async () => {
       try {
         const files = await readPlace(place, end.signal);
-        const to = await connect(end.signal);
+        const to = await connect({ to: place.domain, signal: end.signal, still });
         const about = { title: project.title, by };
         const said = await to.publish(place.name, files, about, (sent, total) =>
           Object.assign(mine, { sent, total }),
         );
-        seen.set(projectId, { online: said, changed: false });
+        seen.set(projectId, { online: said, changed: said.digest !== files.digest });
       } catch (error) {
-        seen.set(projectId, { ...(online === undefined ? {} : { online }), ...why(error) });
+        const ended = why(error);
+        // What was online is only known where the last step wasn't sent, or was answered.
+        const known = online !== undefined && ended.stopped !== "unsure";
+        seen.set(projectId, { ...(known ? { online } : {}), ...ended });
       } finally {
         running = undefined;
       }
@@ -278,6 +322,7 @@ export function publishingDesk(o: PublishingOptions) {
       if (projectId !== undefined && !o.project(projectId)) throw Error("Unknown project");
       let stopped: PublishStop | undefined;
       let about: string | undefined;
+      await load();
       try {
         if (data.type === "look") await look(data.projectId);
         else if (data.type === "saveKey") stopped = await saveKey(asks);
@@ -286,8 +331,8 @@ export function publishingDesk(o: PublishingOptions) {
           await choose(data.projectId, data.kind, data.name.trim(), asks);
         else if (data.type === "forget") {
           if (running?.projectId === data.projectId) stopped = "busy";
-          else if (!o.readOnly) keepPlace(data.projectId, undefined);
-        } else if (data.type === "publish") stopped = start(data.projectId, "Owner");
+          else if (places[data.projectId]) await keepPlace(data.projectId, undefined);
+        } else if (data.type === "publish") stopped = start(data.projectId, "Owner", () => true);
         else if (data.type === "stop" && running?.projectId === data.projectId) {
           const { end, done } = running;
           end.abort();
@@ -304,13 +349,16 @@ export function publishingDesk(o: PublishingOptions) {
       });
     },
     /**
-     * The same for an agent with full access: only for the coordinator that the owner chose for this
-     * project, and only what the owner has picked. Undefined for any other agent.
+     * The same for an agent with full access: only for the coordinator that may approve all finished
+     * work of this project, and only what the owner has picked. Undefined for any other agent. `live`
+     * says whether it still has its access, also once this call is over.
      */
-    async agent(projectId: string, name: string, check: boolean) {
+    async agent(projectId: string, name: string, check: boolean, live: () => boolean) {
+      await load();
       const allowed = () => {
         const project = o.project(projectId);
-        return !!project && mayPublish(project, o.review(), name);
+        const standard = { review: o.review(), now: now() };
+        return !!project && live() && mayPublish(project, standard, name);
       };
       if (!allowed()) return undefined;
       if (check) {
@@ -318,7 +366,8 @@ export function publishingDesk(o: PublishingOptions) {
         return state(projectId, placeOf(projectId) ? {} : { stopped: "unset" });
       }
       // The site shows who published, and nobody but the owner is called that.
-      const stopped = start(projectId, name === "Owner" ? "Owner (agent)" : name);
+      const by = name === "Owner" ? "Owner (agent)" : name;
+      const stopped = start(projectId, by, allowed);
       if (stopped) return state(projectId, { stopped });
       let timer: NodeJS.Timeout | undefined;
       const late = new Promise<void>((resolve) => {
@@ -337,8 +386,9 @@ export function publishAsked(desk: Pick<ReturnType<typeof publishingDesk>, "agen
   return async (caller, ...args) => {
     caller.authorize();
     const { projectId, check = false } = publishCall.parse(args[0]);
-    if (!caller.client || args.length !== 1) throw Error("Invalid request");
-    const state = await desk.agent(projectId, caller.name ?? "", check);
+    const { client, live, name = "" } = caller;
+    if (!client || !live || args.length !== 1) throw Error("Invalid request");
+    const state = await desk.agent(projectId, name, check, live);
     caller.authorize();
     if (!state) return { ok: false, reason: "forbidden", why: notYours };
     const { stopped, ...said } = publishedSays(state);

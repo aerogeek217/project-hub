@@ -32,7 +32,7 @@ import {
   waitLine,
   waitWords,
 } from "../packages/core/levelPage";
-import { levelNames, levelOf, levelsIn, spotEvery } from "../packages/core/levels";
+import { levelNames, levelOf, levelsIn } from "../packages/core/levels";
 import { configure } from "../packages/core/preferences";
 import { openOn } from "../packages/core/requests";
 import { Sends } from "../packages/core/sends";

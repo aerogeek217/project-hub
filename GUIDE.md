@@ -105,7 +105,7 @@ You can choose differently for an epic in the same window, or for one piece of w
 **Which agent?** An agent never approves its own work. Any other agent with full access can, unless you choose one. Give it access of its own under **Settings → Agent access**, and its name is in the list.
 
 - Then only that agent or you can approve what others did. The others can still send work back. The work reads **Waiting for Planner**, if that's its name.
-- It can also [publish](#publish-a-project-for-friends) what you've set up.
+- Where it approves all finished work, it can also [publish](#publish-a-project-for-friends) what you've set up.
 - What it did itself comes to you. If it says that a helper did the work, Hub takes its word and shows you that.
 - If Hub hasn't heard from it for four hours, finished work comes to you and says why.
 - Hub can't start an agent. Ask it to look, unless it waits for news from Hub by itself.
@@ -597,8 +597,8 @@ Hub can put a project on a website of your own, where friends open it with a sec
 **After that** press **Publish** whenever there is something new. The link stays the same, and friends see the old version until all of the new one has arrived. **Publishing** says when you last published, whether your files have changed since, and whether anybody can open it.
 
 - **To stop sharing,** stop the link on the admin page. Hub shows the page's address to copy. You can also remove a project from the website there. Hub never shows a link.
-- **A coordinator can publish too,** if you chose it by name and it may approve finished work in the project. It can only publish what you picked, to the address you picked. With **You, always** only you can.
-- **Hidden files stay out.** Everything else in the folder goes online, so keep private files out of it. Hub refuses a folder with source code, more than 2,000 files, a file over 200 MB and more than 500 MB in all.
+- **An agent can publish too,** if you chose it by name and it approves all finished work: **An agent** for the project, and no epic or work session that you check yourself. Otherwise only you can. It can only publish what you picked, to the address you picked. If you change your mind while it uploads, the old version stays.
+- **Hidden files stay out.** Everything else in the folder goes online, so keep private files out of it. Hub refuses a folder with source code or what looks like a key or a password file, more than 2,000 files, a file over 200 MB and more than 500 MB in all.
 - **If a computer is lost,** revoke its key on the admin page. **Remove key** in Hub only takes it off this computer.
 
 ## Settings
