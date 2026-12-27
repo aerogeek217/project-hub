@@ -186,7 +186,11 @@ export const bugAction = ({
   origin: "report" as const,
 });
 /** A bug as it would be in the project, to ask who decides on it. */
-const { resources: _, ...bare } = workFields.parse({ kind: "Issue", title: "A bug" });
+const {
+  resources: _,
+  computerOnly: _no,
+  ...bare
+} = workFields.parse({ kind: "Issue", title: "A bug" });
 const asked: Item = {
   ...bare,
   id: "00000000-0000-4000-8000-000000000000",

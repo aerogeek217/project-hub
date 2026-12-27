@@ -21,14 +21,14 @@ type Entry = Project["history"][number];
 class Mirror {
   // No note stays in memory, however new its entry is.
   readonly log = new Log(storage(), 0);
-  #head = this.log.begin(47);
+  #head = this.log.begin(48);
   /** What was read last, for a project that nobody has written to since. */
   #read: Entry[] | undefined;
   /** The project's entries, as the server has them. `whole` gives the notes the catalog has. */
   of(p: Project, whole: (revisions: number[]) => ReadonlyMap<number, string>): Project {
     // A catalog that went back to an earlier state has another history from there on.
     const last = p.history[this.#head.revision - 1];
-    if (this.#head.revision && last?.at !== this.#read?.at(-1)?.at) this.#head = this.log.begin(47);
+    if (this.#head.revision && last?.at !== this.#read?.at(-1)?.at) this.#head = this.log.begin(48);
     const news = p.history.slice(this.#head.revision);
     if (news.length) {
       const cut = news.filter(

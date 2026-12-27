@@ -2,8 +2,10 @@ import type { Project } from "../contracts";
 import type { Assignment, AssignmentTerms } from "../contracts/assignment";
 import type { Item, Participant, WorkEvent } from "../contracts/work";
 import type { WorkSession } from "../contracts/workSession";
+import { leftBehind } from "./computerOnly";
 import { author } from "./index";
 import { ownerOf, perProject, takenIn } from "./tiers";
+import { workspace } from "./work";
 import { openSession, projectSessions, sessionClock } from "./workSession";
 
 /**
@@ -325,10 +327,12 @@ export function ranOut(p: Project, item: Item, now: number) {
 }
 /**
  * Whether whoever began some work has let go of it, or their claim ran out. What the owner gave them,
- * or they handed on, is still someone's, claimed or not, as in `next` (B161).
+ * or they handed on, is still someone's, claimed or not, as in `next` (B161). It isn't when they are
+ * in the cloud and it is only for the owner's computer by now, since they can't go on with it (B191).
  */
 export function letGo(p: Project, item: Item, now: number) {
-  if (item.stage !== "Doing" || !item.worker || item.assignee) return false;
+  if (item.stage !== "Doing" || !item.worker) return false;
+  if (item.assignee && !leftBehind(p, item, workspace(p).items, now)) return false;
   return !!ranOut(p, item, now) || putBack(p, item);
 }
 /** The last hold on some work in Doing, where whoever had it put it back. */

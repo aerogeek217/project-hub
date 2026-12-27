@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { letGo } from "./assignments";
+import { markedAt } from "./computerOnly";
 import { fold } from "./discussions";
 import { holderOf } from "./issuePanel";
 import { formatKey, itemKeys, itemNumbers, parseKey } from "./keys";
@@ -271,6 +272,7 @@ export function shortRow(p: Project, item: Item, now: Date) {
     who: holderOf(item)?.name ?? null,
     // It still says who had it, but others can take it up.
     ...(isFree(p, item, now) ? { free: true } : {}),
+    ...(markedAt(item, workspace(p).items) ? { computerOnly: true } : {}),
     // What it waits for is in `inspect` (B182).
     ...(wait ? { waits: wait.over ? "over" : "wake-up" } : {}),
     ...(task ? { taskOf: key(task) } : item.kind === "Issue" ? {} : { kind: item.kind }),

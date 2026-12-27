@@ -363,7 +363,7 @@ export type Away = { since: number } | { limited: true };
 export type There = readonly (
   | Present
   /** `writes` is the one project that a limited access may write in, if it may (B182). */
-  | ({ name: string } & Away & { writes?: string })
+  | ({ name: string } & Away & { writes?: string; key?: string })
 )[];
 /** Those of them that are there. */
 export const presentIn = (there: There | undefined): readonly Present[] =>

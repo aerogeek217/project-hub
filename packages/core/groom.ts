@@ -19,7 +19,7 @@ import { nextUpOrder, orderKept, workspace } from "./work";
  */
 export const groomWords = {
   shape:
-    "Give groom an item and a note of up to 2,000 characters that says why, and either place, which is top, or before or after with another item, or change, with field, from and to. A lane is for an epic, and is Now, Next or Later, or its ID, a priority High, Normal, Low, its ID or null, a due date like 2027-01-31 or null, dependencies a list, and a reviewer the name of an agent or null.",
+    "Give groom an item and a note of up to 2,000 characters that says why, and either place, which is top, or before or after with another item, or change, with field, from and to. A lane is for an epic, and is Now, Next or Later, or its ID, a priority High, Normal, Low, its ID or null, a due date like 2027-01-31 or null, dependencies a list, a reviewer the name of an agent or null, and computerOnly true or false.",
   elsewhere: "One of the items you named isn't in this project.",
   one: "Pass either place, to move the item in the backlog, or change, to set one field.",
   unplanned:
@@ -49,6 +49,7 @@ export type GroomValue = GroomChange["to"];
 export function groomValue(item: Item, field: GroomField): GroomValue {
   if (field === "dependencies") return item.dependencies;
   if (field === "reviewer") return item.reviewer?.name ?? null;
+  if (field === "computerOnly") return !!item.computerOnly;
   return item[field] ?? null;
 }
 /** The same value, whatever the order of a list. */
@@ -77,7 +78,7 @@ function saidOf(p: Project, value: GroomValue) {
   const keys = itemKeys(p);
   return [value]
     .flat()
-    .map((one) => keys.get(one) ?? one)
+    .map((one) => (typeof one === "boolean" ? one : (keys.get(one) ?? one)))
     .join(", ");
 }
 
@@ -194,6 +195,8 @@ function changeWords(field: GroomField, from: string, to: string) {
     case "reviewer":
       if (!to) return `removed ${from} as its reviewer`;
       return `asked ${to} to review it${from ? ` instead of ${from}` : ""}`;
+    case "computerOnly":
+      return to ? "kept it for agents on your computer" : "opened it to agents in the cloud too";
     default: {
       const name = field === "due" ? "due date" : "priority";
       if (!to) return `removed the ${name}, which was ${from}`;
@@ -250,14 +253,16 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
   const places = (ids: readonly string[]) =>
     ids.filter((id) => items.get(id)?.stage === "To do").join();
   const current = places(nextUpOrder(p));
-  const say = (field: GroomField, value: GroomValue) =>
-    listed(
+  const say = (field: GroomField, value: GroomValue) => {
+    if (typeof value === "boolean") return value ? "yes" : "";
+    return listed(
       [value ?? []]
         .flat()
         .map((one) =>
           field === "due" ? dayOf(`${one}T12:00`, { now }) : (keys.get(one) ?? label(one)),
         ),
     );
+  };
   for (const one of recent) {
     const { entry: h, note } = one;
     const { agent } = h;
@@ -296,7 +301,7 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
       const why =
         item.stage === "Done"
           ? stays.done
-          : !sameValue(groomValue(item, field), to) || !named.every((id) => items.has(id))
+          : !sameValue(groomValue(item, field), to) || !named.every((id) => items.has(String(id)))
             ? stays.changed
             : item.lease && Date.parse(item.lease.until) > now
               ? stays.claimed

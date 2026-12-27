@@ -39,6 +39,7 @@ const parts = {
   due: ["due"],
   dependencies: ["dependencies", "retests"],
   resources: ["resources"],
+  computerOnly: ["computerOnly"],
   assignee: ["assignee"],
   worker: ["worker"],
   reviewer: ["reviewer"],
@@ -58,6 +59,7 @@ export const issueFieldNames: Record<IssueField, string> = {
   due: "Due date",
   dependencies: "Blocked by",
   resources: "Affected files",
+  computerOnly: "Only for agents on my computer",
   assignee: "Assignee",
   worker: "Working on it",
   reviewer: "Reviewer",
@@ -91,6 +93,8 @@ export function issueFieldText(p: Project, prefs: Preferences, f: IssueFields, n
       return (f.dependencies ?? []).map(issue).join(", ");
     case "resources":
       return !f.resources ? "" : f.resources.length ? f.resources.join(", ") : "no files";
+    case "computerOnly":
+      return f.computerOnly ? "yes" : "";
     case "assignee":
     case "worker":
     case "reviewer":
@@ -233,6 +237,8 @@ const edited = (
     }
   // An edit without a list of files keeps the one there is.
   if (!write.includes("resources")) delete next.resources;
+  if (!write.includes("computerOnly")) delete next.computerOnly;
+  else next.computerOnly = !!wanted.computerOnly;
   return next as IssueFields;
 };
 

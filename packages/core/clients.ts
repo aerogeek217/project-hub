@@ -25,6 +25,7 @@ import { type Alert, alertsFor, alertsOf, firstAlerts, isFor } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { apart } from "./computer";
+import { closedTo, computerWords, markedAt } from "./computerOnly";
 import { queueFor, returnedBug } from "./control";
 import { coordinatingGuide } from "./coordinating";
 import { agentSays, waitsFor } from "./coordinators";
@@ -71,7 +72,15 @@ import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
 import { narrowed, onePage, shortRow, type Wanted } from "./listing";
 import { unmerged } from "./merged";
 import { toolNames } from "./names";
-import { inactiveStatuses, laterCount, laterSays, nextPage, nextRows, rankBy } from "./next";
+import {
+  inactiveStatuses,
+  laterCount,
+  laterSays,
+  type NextRow,
+  nextPage,
+  nextRows,
+  rankBy,
+} from "./next";
 import { type Notes, notesAtOnce, wholeNotes } from "./notes";
 import { isPlan, planAsk, planWords } from "./plans";
 import {
@@ -600,6 +609,7 @@ function readiness(
       ? { later: formatKey(p.key, numbers.get(later.id), later.id) }
       : {}),
     ...closedGate(p, item, items),
+    ...(markedAt(item, items) ? { computerOnly: true } : {}),
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
     ...(taken.length ? { reservedBy: reservations(p, taken, items, numbers) } : {}),
@@ -622,6 +632,7 @@ function canStart(
   item: Item,
   items: ReadonlyMap<string, Item>,
   standard: Standard,
+  client: string,
   {
     blockedBy: unmet,
     hold,
@@ -633,7 +644,7 @@ function canStart(
   if (item.stage !== "To do" && item.stage !== "Doing") return false;
   const held = !!item.lease && Date.parse(item.lease.until) > Date.now();
   if (held || unmet || hold || later || taken || closed || !takenIn(item)) return false;
-  if (waitsAbove(p, item, items)) return false;
+  if (waitsAbove(p, item, items) || closedTo(client, item, items, Date.now())) return false;
   const wait = wakeWait(item, Date.now());
   if (wait && !wait.over) return false;
   return !claimWaits(p, item, items, standard);
@@ -868,6 +879,7 @@ function wholeAssignment(
   item: Item | undefined,
   standard: Standard,
   notes: Notes,
+  client: string,
   now = new Date(),
 ) {
   const clock = item && assignmentClock(p, item, now);
@@ -895,7 +907,7 @@ function wholeAssignment(
               title: next.title,
               stage: next.stage,
               // Whether a claim on it could start now, its plan included (B63).
-              ready: canStart(p, next, items, standard, state),
+              ready: canStart(p, next, items, standard, client, state),
             },
           }
         : {}),
@@ -1057,6 +1069,7 @@ function alertRow(
     key: item ? keyOf(p, a.id) : null,
     title: item?.title ?? null,
     ...(item ? { stage: item.stage } : {}),
+    ...(item && markedAt(item, items) ? { computerOnly: true } : {}),
     ...(a.kind === "ready" ? { because: { ...a.because, key: keyOf(p, a.because.id) } } : {}),
     delivery: delivery(acknowledged),
     ...dealtWith(acknowledged),
@@ -1331,6 +1344,7 @@ function answerTo(
   const upNext = (projects: readonly Project[], kept: ReturnType<Owner["preferences"]>) =>
     nextRows(projects, rankOf(kept), {
       agent: creator.name,
+      client,
       standard: kept.review,
       inactive: inactive(),
     });
@@ -1474,7 +1488,14 @@ function answerTo(
       if (projectId && !projects.length) return fail("unavailable");
       const kept = db.preferences();
       const later = laterCount(projects, rankOf(kept));
-      const rows = upNext(projects, kept);
+      // What an agent in the cloud can't take it isn't offered, unless it hands out work (B191).
+      const all = upNext(projects, kept);
+      const theirs = (row: NextRow) => !!row.bars?.some(({ reason }) => reason === "computer");
+      const rows = grant.full ? all : all.filter((row) => !theirs(row));
+      const says = [
+        ...(later ? [laterSays(later, toolNames(kept))] : []),
+        ...(rows.length < all.length ? [computerWords.left(all.length - rows.length)] : []),
+      ];
       const shown = rows.slice(offset, offset + nextPage);
       return {
         ok: true,
@@ -1482,7 +1503,8 @@ function answerTo(
         items: shown,
         next: offset + shown.length < rows.length ? offset + shown.length : null,
         // What isn't in the list, so that it doesn't look as if Hub lost it (B153).
-        ...(later ? { later, says: laterSays(later, toolNames(kept)) } : {}),
+        ...(later ? { later } : {}),
+        ...(says.length ? { says: says.join(" ") } : {}),
       };
     }
     if (operation === "issue") {
@@ -1554,7 +1576,7 @@ function answerTo(
         // it, and nobody else holds: once the owner takes the issue, no more go under it.
         const now = new Date();
         const claims = claimsAbove(above, items, now);
-        if (!claims.length) throw claimGone(current, above, items, client);
+        if (!claims.length) throw claimGone(current, above, items, client, now);
         if (claims.some((c) => c.client !== client)) throw new WorkError("claimed");
         // Under held work, the claim in hand adds tasks only at or below the held item (B70).
         const chain = [above, ...workAbove(above, items)];
@@ -1789,7 +1811,7 @@ function answerTo(
       };
       const plan = planOn(p, item, items, standard);
       const says = agentSays(p, item, items, standard, caller);
-      const wait = waitRow(p, item, items, standard, caller.there, creator.name);
+      const wait = waitRow(p, item, items, standard, caller.there, creator.name, client);
       // How it stands with triage (B64). What to do about it is in `levelSays`.
       const entry = entryOf(p, item, items, standard, caller);
       return {
@@ -1828,7 +1850,7 @@ function answerTo(
         ...holding(item, client, lastLeaseEvents(p)),
         // What it waits for, as whoever had it said (B182).
         ...(wait ? { wait } : {}),
-        ...wholeAssignment(p, item, standard, db.notes),
+        ...wholeAssignment(p, item, standard, db.notes, client),
         rollup: rollupOf(p, item),
         ...(asked.length ? { requests: asked } : {}),
         ...(bugs.length ? { bugs } : {}),
@@ -1879,7 +1901,7 @@ function answerTo(
       const present = there();
       const waits = (item: Item) => standingOf(p, item, items, standard, present);
       const waitIn = (item: Item) => {
-        const wait = waitRow(p, item, items, standard, present, creator.name);
+        const wait = waitRow(p, item, items, standard, present, creator.name, client);
         return wait ? { wait } : {};
       };
       const head = { ok: true, requestId, revision: p.revision, title: p.title, ...found.about };
@@ -1986,16 +2008,23 @@ function answerTo(
       const now = new Date();
       const standard = standards(now.getTime());
       const reads = grant.full ? { agent: creator.name, client } : undefined;
+      // What only agents on the owner's computer take isn't offered to one in the cloud that
+      // doesn't plan it (B191).
+      const items = workspace(p).items;
+      const notFor = (id: string) => {
+        const item = grant.full ? undefined : items.get(id);
+        return !!item && closedTo(client, item, items, now.getTime());
+      };
       const found = feedNow(p, standard, db.there?.(), reads).filter(
         (e) =>
           e.event > from &&
+          !(e.kind === "handoff" && e.state === "waiting" && notFor(e.about)) &&
           (progress || e.kind !== "progress") &&
           (!mine || e.to === creator.name || e.also === creator.name) &&
           (!waiting || (e.state === "waiting" && !by(e).some((a) => a.agent === creator.name))),
       );
       const page = found.slice(0, feedPage);
       const more = found.length > page.length;
-      const { items } = workspace(p);
       const numbers = itemNumbers(p);
       // About the agent the open work session names, or else about whoever reads (PH-8).
       const named = openSession(projectSessions(p), now)?.coordinator;
@@ -2008,6 +2037,7 @@ function answerTo(
       const own = kept.filter(({ agent }) => agent === creator.name);
       const alerts = alertsFor(p, holds, creator.name, own)
         .filter((a) => !mine || sameName(a.to ?? undefined, creator.name))
+        .filter((a) => a.kind !== "ready" || !notFor(a.id))
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
       const about = talk(db, p, reader, open, place);
@@ -2098,7 +2128,7 @@ function answerTo(
           const plan = planWaits(p, item, items, review);
           return {
             ...named(item),
-            ready: canStart(p, item, items, review, state),
+            ready: canStart(p, item, items, review, client, state),
             // The owner approves a plan before this work starts (B63).
             ...(plan ? { plan } : {}),
             holder,
@@ -2442,8 +2472,14 @@ function answerTo(
       };
       // A parent and prerequisites may be named by key, like any other item here.
       const named = change?.field === "parent" || change?.field === "dependencies";
-      const value = (v: string | string[] | null) =>
-        v === null || !named ? v : Array.isArray(v) ? v.map(work) : work(v);
+      const value = (v: string | string[] | boolean | null) =>
+        v === null && change?.field === "computerOnly"
+          ? false
+          : v === null || typeof v === "boolean" || !named
+            ? v
+            : Array.isArray(v)
+              ? v.map(work)
+              : work(v);
       const { data: action } = groomAction.safeParse({
         type: "groom",
         id,
@@ -2484,6 +2520,7 @@ function answerTo(
               ...(item.parent ? { parent: keyOf(updated, item.parent) } : { parent: null }),
               dependencies: item.dependencies.map((one) => keyOf(updated, one)),
               reviewer: item.reviewer?.name ?? null,
+              ...(change?.field === "computerOnly" ? { computerOnly: !!item.computerOnly } : {}),
               ...checksIt(updated, id),
             }
           : {}),
@@ -2622,7 +2659,7 @@ function answerTo(
     const me = grant.command ? undefined : creator.name;
     const wakesUp =
       about && current?.wait?.at === about.at
-        ? wakeReply(now, current, held, standard, there(), me)
+        ? wakeReply(now, current, held, standard, there(), me, client)
         : undefined;
     return {
       ok: true,
@@ -2637,7 +2674,7 @@ function answerTo(
       ...closedGate(now, current),
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
       ...(operation === "claim"
-        ? wholeAssignment(now, current, standard, db.notes)
+        ? wholeAssignment(now, current, standard, db.notes, client)
         : timing(now, current)),
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
       // Which coordinator it waits for, where the owner chose one (B138).

@@ -671,7 +671,7 @@ export function issueStands(p: Project, item: Item, now: StandsNow, row?: InboxR
     );
   }
   const to = nameFor(
-    item.assignee ?? (item.stage === "Doing" && !letGo(p, item, at) ? item.worker : null),
+    letGo(p, item, at) ? null : (item.assignee ?? (item.stage === "Doing" ? item.worker : null)),
   );
   if (to === "you") return you(told("This is yours, and you haven't started on it yet."));
   if (to) return agent(to, told(`${to} has this but hasn't started on it yet, ${nothing}`, to));

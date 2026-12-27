@@ -22,7 +22,7 @@ describe.each(parts)("over %s", (_, make) => {
       from.issue(`Issue ${i}`, { description: `Words ${i} `.repeat(20) });
     const texts = from.texts();
     const log = new Log(make());
-    let head = log.begin(47);
+    let head = log.begin(48);
     head = log.take(head, packed(texts.slice(0, 90)));
     head = log.take(head, packed(texts.slice(90)));
     expect(head).toMatchObject({ revision: 151, chain: chainOf(texts), whole: false });
@@ -51,9 +51,9 @@ describe.each(parts)("over %s", (_, make) => {
     for (let i = 0; i < rows.history.entries + 5; i++) from.issue(`Issue ${i}`);
     const texts = from.texts();
     const [one, all] = [new Log(make()), new Log(make())];
-    let head = one.begin(47);
+    let head = one.begin(48);
     for (const text of texts) head = one.take(head, packed([text]));
-    expect(head).toEqual(all.take(all.begin(47), packed(texts)));
+    expect(head).toEqual(all.take(all.begin(48), packed(texts)));
     expect(plain(one.read(head))).toEqual(plain(all.read(head)));
     expect(Buffer.from(one.after(one.head() as Head, 0)?.packed ?? "").length).toBeGreaterThan(0);
     expect(gunzipSync(one.after(one.head() as Head, 0)?.packed ?? "")).toEqual(
@@ -66,7 +66,7 @@ describe.each(parts)("over %s", (_, make) => {
     const texts = from.texts();
     const second = JSON.parse(texts[1] ?? "");
     const log = new Log(make());
-    const head = log.take(log.begin(47), packed(texts.slice(0, 1)));
+    const head = log.take(log.begin(48), packed(texts.slice(0, 1)));
     const wrong: [string, RegExp][] = [
       ["{", /isn't JSON/],
       ["[]", /isn't of a kind/],
@@ -112,7 +112,7 @@ describe.each(parts)("over %s", (_, make) => {
     for (const where of [{ location: { before: null, after: null } }, { launch: {} }]) {
       const log = new Log(make());
       expect(() =>
-        log.take(log.begin(47), packed([JSON.stringify({ ...first, ...where })])),
+        log.take(log.begin(48), packed([JSON.stringify({ ...first, ...where })])),
       ).toThrow(/on a computer|isn't of a kind/);
     }
   });
@@ -129,7 +129,7 @@ describe.each(parts)("over %s", (_, make) => {
     ];
     for (const damage of damages) {
       const db = new DatabaseSync(":memory:");
-      const head = new Log(make(db)).begin(47);
+      const head = new Log(make(db)).begin(48);
       const log = new Log(make(db));
       const full = log.take(head, packed(texts));
       const as = plain(log.read(full));
@@ -166,7 +166,7 @@ describe.each(parts)("over %s", (_, make) => {
     for (const [damage, works] of damages) {
       const db = new DatabaseSync(":memory:");
       const first = new Log(make(db));
-      first.take(first.begin(47), packed(texts));
+      first.take(first.begin(48), packed(texts));
       db.exec(damage);
       // Once as after a start, and once by somebody who read it before.
       const all = () =>
@@ -212,7 +212,7 @@ describe.each(parts)("over %s", (_, make) => {
     ]) {
       const db = new DatabaseSync(":memory:");
       const log = new Log(make(db), 0);
-      const head = log.take(log.begin(47), packed(texts));
+      const head = log.take(log.begin(48), packed(texts));
       const history = log.read(head);
       db.exec(damage);
       // The start of a note comes from the history then.
@@ -235,7 +235,7 @@ describe.each(parts)("over %s", (_, make) => {
     for (let i = 0; i < 150; i++) from.work({ type: "comment", id, note: `${i}. ${note}` });
     const db = new DatabaseSync(":memory:");
     const log = new Log(make(db));
-    log.take(log.begin(47), packed(from.texts()));
+    log.take(log.begin(48), packed(from.texts()));
     for (const [table, column] of [
       ["history", "open"],
       ["history", "packed"],
@@ -255,7 +255,7 @@ describe.each(parts)("over %s", (_, make) => {
     const texts = from.texts();
     const store = make();
     const [one, other] = [new Log(store), new Log(store)];
-    one.take(one.begin(47), packed(texts.slice(0, 2)));
+    one.take(one.begin(48), packed(texts.slice(0, 2)));
     other.take(other.head() as Head, packed(texts.slice(2, 4)));
     one.take(one.head() as Head, packed(texts.slice(4)));
     for (const log of [one, other, new Log(store)])
@@ -277,7 +277,7 @@ describe.each(parts)("over %s", (_, make) => {
     for (const damage of damages) {
       const db = new DatabaseSync(":memory:");
       const log = new Log(make(db));
-      const head = log.take(log.begin(47), packed(texts));
+      const head = log.take(log.begin(48), packed(texts));
       db.exec(damage);
       db.exec("DELETE FROM state");
       expect(() => new Log(make(db)).read(head), damage).toThrow(Damaged);
@@ -293,7 +293,7 @@ describe.each(parts)("over %s", (_, make) => {
     const [next = ""] = from.texts().slice(2);
     const db = new DatabaseSync(":memory:");
     const log = new Log(make(db));
-    const head = log.take(log.begin(47), packed(texts));
+    const head = log.take(log.begin(48), packed(texts));
     const all = () =>
       ["meta", "history", "state"].map((table) => db.prepare(`SELECT * FROM ${table}`).all());
     const was = plain(all());
@@ -326,7 +326,7 @@ describe.each(parts)("over %s", (_, make) => {
     const texts = from.texts();
     const store = make();
     const first = new Log(store);
-    const head = first.take(first.begin(47), packed(texts));
+    const head = first.take(first.begin(48), packed(texts));
     // The newest ten are in memory, and the others aren't.
     const log = new Log(store, 10);
     const history = log.read(head);

@@ -39,6 +39,7 @@ import {
   unstarted,
 } from "./assignments";
 import { blockedBy, landed } from "./blockers";
+import { closedSays, freed, givenAway, losesMark, markWrong } from "./computerOnly";
 import { asksFor, helperWords, helperWrong, lateWords, passesOn, standsIn } from "./coordinators";
 import { type Groomed, GroomRefused, groomed } from "./groom";
 import { imageFolders, imageKeys, imagesWrong, keptOf, namedByHub, picturesOn } from "./images";
@@ -695,7 +696,11 @@ export function claimGone(
   item: Item,
   items: ReadonlyMap<string, Item>,
   client: string,
+  now: Date,
 ) {
+  // Nobody is told to claim what they can't have (B191).
+  const closed = closedSays(p, client, item, items, now.getTime());
+  if (closed) return refused("forbidden", closed);
   const had = [item, ...workAbove(item, items)].some((i) => lastHolder(p, i) === client);
   const says = takenBack(p, item, items, client) ?? (had ? why.ranOut : why.unclaimed);
   return refused("expired", says);
@@ -732,7 +737,7 @@ function decideTexts(d: NonNullable<Raise["decide"]>) {
 }
 /** A new item's fields, with the contract's defaults and no declared resources (B60). */
 function newFields(fields: Extract<WorkInput, { type: "create" }>["fields"]) {
-  const { resources: _unknown, ...rest } = workFields.parse(fields);
+  const { resources: _unknown, computerOnly: _no, ...rest } = workFields.parse(fields);
   return rest;
 }
 /**
@@ -1597,10 +1602,11 @@ function update(
         !namedByHub(p, requestId, a.images))
     )
       throw new WorkError("invalid");
-    const { resources: declared, ...fields } = a.fields;
+    const { resources: declared, computerOnly, ...fields } = a.fields;
     const item = {
       ...fields,
       ...(declared ? { resources: declared } : {}),
+      ...(computerOnly ? { computerOnly: true as const } : {}),
       id: requestId,
       revision,
       lease: null,
@@ -1671,6 +1677,17 @@ function update(
       throw new WorkError("invalid");
   }
   const active = live(current);
+  // It is out of reach for an agent in the cloud, unless it has a part of it already (B191). One
+  // whose claim has run out can still say what it did.
+  const shut = owner ? undefined : closedSays(p, client, current, items, now.getTime());
+  const lapsed = !active && lastHolder(p, current) === client;
+  if (shut) {
+    const to = a.type === "edit" ? a.fields.stage : undefined;
+    const closes = current.stage === "Review" && to === "Done";
+    const works = to !== undefined && to !== "To do" && to !== current.stage && !closes;
+    const reports = a.type === "progress" || a.type === "review";
+    if (a.type === "claim" || works || (reports && !lapsed)) throw refused("forbidden", shut);
+  }
   let item: Item = { ...current, revision, lease: active };
   const lease = { client, until: new Date(now.getTime() + leaseMs).toISOString() };
   // The owner's own work, as against an agent's task (B59).
@@ -1859,7 +1876,7 @@ function update(
         if (a.blocks) {
           // Only work the caller holds blocks, as for `task`, checked inside the write.
           const claims = claimsAbove(current, items, now);
-          if (!claims.length) throw claimGone(p, current, items, client);
+          if (!claims.length) throw claimGone(p, current, items, client, now);
           if (claims.some((c) => c.client !== client)) throw new WorkError("claimed");
           // Work already on hold keeps that hold, and the question does not block.
           blocks = !on.hold;
@@ -2209,7 +2226,7 @@ function update(
     case "edit": {
       // An edit replaces every field but the resources, which it keeps unless it
       // names them: `null` clears the list to unknown (B72).
-      const { resources: declared, ...fields } = a.fields;
+      const { resources: declared, computerOnly, ...fields } = a.fields;
       if (a.fields.kind !== current.kind) throw new WorkError("invalid");
       if (
         active &&
@@ -2251,6 +2268,8 @@ function update(
       if (own && moved === "owner" && handsOn(item)) throw refused("forbidden", levelWords.add);
       if (declared) item.resources = declared;
       else if (declared === null) delete item.resources;
+      if (computerOnly) item.computerOnly = true;
+      else if (computerOnly === false) delete item.computerOnly;
       if (item.stage === "Done" || item.stage === "To do") item.lease = null;
       // A release by hand lasts until the work is closed, shelved or started again.
       if (item.stage === "Done" || item.stage === "To do" || current.stage === "To do")
@@ -2375,7 +2394,8 @@ function update(
       // claim is renewed. A worker whose claim ran out can't claim again, so while
       // nobody else has the work it may still do the same without one (PH-4).
       const gate = gateOf(p, current, items, now);
-      const late = !!gate && !active && lastHolder(p, current) === client;
+      const over = !!gate || !!shut;
+      const late = over && lapsed;
       if (late && own && above && claimsAbove(above, items, now).some((c) => c.client !== client))
         throw new WorkError("claimed");
       // An agent's own task closes on review, from its own claim or, while nobody
@@ -2410,7 +2430,7 @@ function update(
       ) {
         const claim =
           active ?? (above ? coveringClaim(above, items, now) : null) ?? (late ? { client } : null);
-        if (!claim) throw claimGone(p, current, items, client);
+        if (!claim) throw claimGone(p, current, items, client, now);
         if (claim.client !== client) throw new WorkError("claimed");
         // The claim in hand closes the task unless a hold sits below it (B70).
         const chain = [current, ...workAbove(current, items)];
@@ -2449,7 +2469,7 @@ function update(
           current.found &&
           above &&
           coveringClaim(above, items, now)?.client === client;
-        if (!covers) throw claimGone(p, current, items, client);
+        if (!covers) throw claimGone(p, current, items, client, now);
         // The claim it is told to make would be refused for its time first (PH-4).
         refuseTime(gate);
         // One an agent has changed needs a go-ahead before anyone can claim it (B63).
@@ -2487,8 +2507,8 @@ function update(
             quiet.push({ type: "release", item: { ...step, worker: null, lease: null } });
       }
       // After the cutoff, or in a pause, progress is a note and moves nothing (PH-4).
-      if (a.type === "review" || (a.type === "progress" && !gate)) {
-        if (!gate) item.lease = lease;
+      if (a.type === "review" || (a.type === "progress" && !over)) {
+        if (!over) item.lease = lease;
         delete item.stageId;
         item.stage = a.type === "review" ? "Review" : "Doing";
       }
@@ -2503,6 +2523,7 @@ function update(
       if (a.type === "progress" && a.wait) {
         // It keeps the work no longer than it may go on with it, and not at all under a hold (B182).
         refuseTime(gate);
+        if (shut) throw refused("forbidden", shut);
         if (current.hold) throw new WorkError("held", undefined, current.hold);
         const ends = timeEnds(p, current) ?? Number.POSITIVE_INFINITY;
         const access = a.wait.ends ? Date.parse(a.wait.ends) : Number.POSITIVE_INFINITY;
@@ -2732,6 +2753,51 @@ function update(
   ];
 }
 /**
+ * Refuses a write that marks what can't be, or that gives marked work to the cloud (B191). A bug
+ * from a review goes to whoever did the work, and to nobody when that is an agent in the cloud,
+ * which had begun before the mark came. So does marked work that such an agent lets go of, or that
+ * comes back from review. What becomes an epic loses its mark.
+ */
+function keepMarks(
+  p: Project,
+  { action }: WorkCommand,
+  wrote: readonly WorkEvent[],
+  who: Parameters<typeof markWrong>[3],
+): readonly WorkEvent[] {
+  const before = workspace(p).items;
+  const itemsWith = (works: readonly WorkEvent[]) =>
+    new Map([
+      ...before,
+      ...works.flatMap((work) => ("item" in work ? [[work.item.id, work.item] as const] : [])),
+    ]);
+  const kept = wrote.map((work) => {
+    if (!("item" in work) || !losesMark(work.item, before.get(work.item.id))) return work;
+    const { computerOnly: _, ...item } = work.item;
+    return { ...work, item };
+  });
+  const first = itemsWith(kept);
+  const made = kept.map((work) => {
+    if (!("item" in work)) return work;
+    if (work.type === "create" && work.item.found && givenAway(work.item, first, who.there))
+      return { ...work, item: { ...work.item, assignee: null } };
+    return { ...work, item: freed(p, work, before.get(work.item.id), first) };
+  });
+  const after = itemsWith(made);
+  const all = made.flatMap((work) => ("item" in work ? [work.item] : []));
+  const byHand = action.type === "edit" || action.type === "create";
+  const assigns = action.type === "assign";
+  for (const is of all) {
+    const wrong = markWrong(
+      p,
+      { was: before.get(is.id), is, byHand, assigns },
+      { before, after },
+      who,
+    );
+    if (wrong) throw refused(wrong.reason, wrong.why);
+  }
+  return made;
+}
+/**
  * `agent` names the agent that made the change; without it the owner did (B47).
  * Every entry of the write takes the next revision and the same author (B60).
  * Whoever names an agent also says what the default review level is, or that
@@ -2761,7 +2827,11 @@ export function applyWork(
   if (agent !== undefined && cmd.part) throw refused("forbidden", undoWords.part);
   // What some work waits for never outlasts what it was about, whatever this write does to it, and a
   // hold or time that is over ends it at once (B182).
-  const works = update(p, cmd, client, now, agent, judged).map((work) => {
+  const wrote = update(p, cmd, client, now, agent, judged);
+  const there = judged?.there ? { there: judged.there } : {};
+  const who = { agent, client, ...there, now: now.getTime() };
+  const made = keepMarks(p, cmd, wrote, who);
+  const works = made.map((work) => {
     if (!("item" in work) || !work.item.wait) return work;
     const { items } = workspace(p);
     const item = waitCut(p, work.item, items, now) ?? work.item;

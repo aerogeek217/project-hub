@@ -17,6 +17,7 @@ import { entriesOn, entrySaid, whoDid } from "../../packages/core/activity";
 import { workerName } from "../../packages/core/agentsPage";
 import { approveWords } from "../../packages/core/answerNames";
 import { hasNow, ownEntries, ranOut } from "../../packages/core/assignments";
+import { computerBox, computerMark, markAction } from "../../packages/core/computerMark";
 import { fieldsOf } from "../../packages/core/control";
 import { moment, timeOf } from "../../packages/core/dates";
 import { awaitingDecision } from "../../packages/core/focus";
@@ -90,6 +91,7 @@ import { lasted } from "./time";
 import { LastAnswer } from "./Undo";
 import { useNotes } from "./useNotes";
 import { useStands } from "./useNow";
+import { InCloud } from "./useServer";
 import type { Topics } from "./useTopics";
 import { NextStep } from "./WhatNext";
 import { Role, roleValue, type Send } from "./WorkForm";
@@ -373,6 +375,7 @@ export function Folds({
         <Fold name="Assignment" at={claim} start={sheet}>
           <WhoWorks {...props} stops={stops} />
           {sheet && <OwnerCheck {...props} />}
+          {sheet && <ComputerOnly {...props} />}
         </Fold>
       )}
       {!sheet && activity}
@@ -617,6 +620,7 @@ export function Facts({
         )}
       </div>
       {!sheet && <OwnerCheck {...{ project, item, now, send }} />}
+      {!sheet && <ComputerOnly {...{ project, item, now, send }} />}
     </>
   );
 }
@@ -642,6 +646,27 @@ export function OwnerCheck({ project, item, now, send }: Omit<IssueProps, "selec
         Require my review
       </label>
       <small id={`${id}-owner-check`}>{line}</small>
+    </div>
+  );
+}
+
+/** That only agents on the owner's computer do it, where others could come from the cloud (B191). */
+function ComputerOnly({ project, item, now, send }: Omit<IssueProps, "select">) {
+  const mark = computerMark(project, item, { cloud: useContext(InCloud), now });
+  if (!mark) return null;
+  return (
+    <div className="owner-check panel-card">
+      <label>
+        <input
+          type="checkbox"
+          checked={mark.on}
+          disabled={mark.fixed}
+          aria-describedby={`${item.id}-computer-only`}
+          onChange={(e) => void send(markAction(item, e.target.checked))}
+        />
+        {computerBox.label}
+      </label>
+      <small id={`${item.id}-computer-only`}>{mark.line}</small>
     </div>
   );
 }

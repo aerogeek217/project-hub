@@ -245,8 +245,8 @@ export const operations = {
     change: z
       .strictObject({
         field: z.enum(groomFields),
-        from: z.union([z.string(), ref.array().max(64), z.null()]),
-        to: z.union([z.string(), ref.array().max(64), z.null()]),
+        from: z.union([z.string(), ref.array().max(64), z.boolean(), z.null()]),
+        to: z.union([z.string(), ref.array().max(64), z.boolean(), z.null()]),
       })
       .optional(),
     note,
@@ -496,7 +496,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 40;
+export const toolsLevel = 41;
 /** From this level on `list` takes a `stage`, and leaves out what is finished without one (B161). */
 export const stageLevel = 32;
 /** From this level on `project` takes a `revision`, to read a note whole that it cut (B171). */

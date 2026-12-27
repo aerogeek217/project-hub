@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import type { ServerState } from "../../packages/contracts/joined";
 import { askServer } from "./catalog";
 import { besideMs, CatchUp, onNews } from "./keepUp";
+
+/** Whether this computer has joined a server, so that agents in the cloud can work on projects. */
+export const InCloud = createContext(false);
 
 /**
  * The server that this computer has joined, as the desktop last heard of it (B103). Reading it asks

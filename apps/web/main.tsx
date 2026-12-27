@@ -61,7 +61,7 @@ import { useCrew } from "./useCrew";
 import { useIssues } from "./useIssues";
 import { useMoments, useNow } from "./useNow";
 import { lineOf } from "./useSaving";
-import { useServer } from "./useServer";
+import { InCloud, useServer } from "./useServer";
 import { useTopics } from "./useTopics";
 import { Checked, Connected, InMessages, Leads } from "./Waiting";
 import { Watch } from "./Watches";
@@ -159,6 +159,7 @@ function Providers({
   there,
   leads,
   waiting,
+  cloud,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
@@ -172,6 +173,7 @@ function Providers({
   there: There | undefined;
   leads: readonly string[] | undefined;
   waiting: DiscussionsWaiting;
+  cloud: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -186,7 +188,9 @@ function Providers({
                     <PictureHost>
                       <BecomingOf value={becoming}>
                         <EpicsOf value={epics}>
-                          <MovesOf value={moves}>{children}</MovesOf>
+                          <MovesOf value={moves}>
+                            <InCloud.Provider value={cloud}>{children}</InCloud.Provider>
+                          </MovesOf>
                         </EpicsOf>
                       </BecomingOf>
                     </PictureHost>
@@ -869,6 +873,7 @@ function App() {
       there={activity.there}
       leads={activity.leads}
       waiting={discussions}
+      cloud={server.state?.at.state === "joined"}
     >
       <Menu
         loaded={!!projects}

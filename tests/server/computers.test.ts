@@ -329,10 +329,10 @@ describe.each(parts)("computers, over %s", (_, make) => {
     }
     for (const [method, what, value] of [
       ["GET", ""],
-      ["GET", "/history?after=0&format=47"],
+      ["GET", "/history?after=0&format=48"],
       ["POST", "/changes", {}],
       ["PUT", "/settings", {}],
-      ["PUT", "/copy?from=1&format=47", {}],
+      ["PUT", "/copy?from=1&format=48", {}],
       ["POST", "/copied", {}],
     ] as [string, string, object?][]) {
       const path = `/v1/projects/p1${what}`;

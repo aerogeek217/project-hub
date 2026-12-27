@@ -1,6 +1,6 @@
 # Data model
 
-The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 47. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
+The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 48. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
 
 | Read | For |
 |---|---|
@@ -135,6 +135,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | 45 | computer_entry (B104, ADR 0092). Folders and launches leave the history, which has a marker there. No other entry changes |
 | 46 | The status with the ID Doing is called In progress (B183, ADR 0078). No table change. It is renamed in definitions, once, if its name is still exactly "Doing" and no other status has the new name, whatever its capitals. The ID and the history stay |
 | 47 | `outcome` and `command` in the end of a wait (B186, ADR 0089). No table change, and nothing is converted |
+| 48 | `computerOnly` on an item (B191, ADR 0097). No table change, and nothing is converted |
 
 Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, 36 adds a `triage` entry for each plain idea in Later, 46 renames a status in definitions, and 45 is the only one that writes entries of the history anew. The entries of 36 aren't in the feed and don't count as activity. B59 and B61 needed no step.
 

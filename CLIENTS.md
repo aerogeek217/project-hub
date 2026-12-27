@@ -169,6 +169,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 38 | `wait` in `progress` and `release`, the tool `endWait`, and the alert `look` (ADR 0089). An older connector gets `wait` in its replies and the alert too, but can't start or end one. An older app refuses all three as `invalid` |
 | 39 | `outcome` and `since` in `endWait`, which goes without `expectedRevision` too, `since` in the reply to `release`, and the command `end-wait` (ADR 0089). `mentionsUntil` in `acknowledge`, and a wait from this moment on. An older app refuses them as `invalid`, and the command says so |
 | 40 | `publish` in `desktop` (ADR 0201). An older app refuses it as `invalid` |
+| 41 | `computerOnly` in `create` and `edit` of `work`, and as a field of `groom`, whose `from` and `to` can be true or false (ADR 0097). It is also in what you read of an issue. An older app refuses it as `invalid` |
 
 ## Tools
 
@@ -605,7 +606,7 @@ ADR 0065 and ADR 0077, B114 to B117 and B153.
 ] }
 ```
 
-A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has finished the project, or agents leave projects with its status alone, as with Paused, and `by` has the owner's name for that status), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your name. What the owner themselves gave you by name is never `inactive` for you. `scopeRequired` means that a claim has to list `resources`. Work in triage and ideas aren't in the list. `epic` and `lane` are there for an issue in an epic: which one, and where the owner has that.
+A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has finished the project, or agents leave projects with its status alone, as with Paused, and `by` has the owner's name for that status), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), `plan` (the owner approves one first), or in the cloud `computer` (only for agents on the owner's computer). `yours` marks what is assigned to your name. What the owner themselves gave you by name is never `inactive` for you. `scopeRequired` means that a claim has to list `resources`. Work in triage and ideas aren't in the list. `epic` and `lane` are there for an issue in an epic: which one, and where the owner has that.
 
 **An epic under Later.** Its issues and their subtasks aren't in the list either, and `later` says how many there are. A claim there is `forbidden`, with the epic in `why`, and so is any other write that would begin one. In `queue`, `list` and `inspect` they have `later`, the key of that epic. That holds with an approved plan too: the yes counts, and `levelSays` says when you can claim the work. What was begun before goes on. The owner lets you in by giving you an issue by name, or by putting it in a work session. An issue in no epic isn't touched by this.
 
@@ -619,11 +620,23 @@ Look at `queue` first, and start nothing while `paused` is true.
 ```
 
 - `place` is `"top"`, `{ "before": … }` or `{ "after": … }`. Only planned work that nobody has begun is in the backlog, without what waits for an epic under Later, and the first 50 places are kept.
-- `change` sets one `field`: `priority`, `due`, `parent`, `dependencies`, `reviewer`, which is the name of an agent (see Who will review it), or `lane`, which only an epic has. `from` is what you read, `null` for none. If that isn't what is there now, the write is refused. Everything else about the item stays as it is.
+- `change` sets one `field`: `priority`, `due`, `parent`, `dependencies`, `reviewer`, which is the name of an agent (see Who will review it), `lane`, which only an epic has, or `computerOnly`, which is true or false (see below). `from` is what you read, `null` for none. If that isn't what is there now, the write is refused. Everything else about the item stays as it is.
 - It is stored as an ordinary order or edit, and goes through every rule of those, so a level refuses here what it refuses there.
-- The reply gives the item's `priority`, `due`, `parent`, `dependencies` and `reviewer` as they are now, with `whoChecks`, and an epic's `lane`.
+- The reply gives the item's `priority`, `due`, `parent`, `dependencies` and `reviewer` as they are now, with `whoChecks`, an epic's `lane`, and `computerOnly` where it's so.
 
 The owner sees each change with its reason below the project's backlog, under Issues, for seven days, and can undo it.
+
+**Only for the owner's computer.** Some work needs what the cloud doesn't have, such as a Mac, a device or a folder. Mark that issue before anyone claims it:
+
+```json
+{ "projectId": "…", "id": "PS-14", "expectedRevision": 43, "change": { "field": "computerOnly", "from": false, "to": true }, "note": "It has to run on a Mac" }
+```
+
+- Agents in the cloud, which come with a key, aren't offered it and can't claim, report on or hand in it or anything under it. The answer is `forbidden` with the reason in `why`. They can read it, write about it, and review and close it once it's finished. For agents on the owner's computer nothing changes.
+- Only an issue or a subtask can have the mark, and an agent's step can't be given it. `computerOnly: true` is in `next`, `queue`, `list`, `inspect` and the alerts of `feed` for it and all that is under it, however deep.
+- You can mark it once neither it nor open work under it is assigned to an agent that only has a key. Whoever has claimed a part of it before finishes that part with its steps. If it lets go of that, or you send it back, nobody is assigned to it any more, and `list` with `who: "nobody"` has it.
+- An agent in the cloud may set it and never take it off, can't give such work to an agent that only has a key, itself included, can't merge it into work without the mark, and can't put it under what an agent in the cloud has claimed.
+- `next` tells an agent in the cloud under `says` how much it leaves out. With full access the rows are there, with `computer` under `bars`.
 
 **Runs.** A program that starts agents can report each run with `run`, with full access. Hub starts none itself.
 

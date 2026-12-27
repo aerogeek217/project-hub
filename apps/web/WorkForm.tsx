@@ -551,6 +551,8 @@ export function WorkForm({
           worker: roleValue(data, "Worker"),
           reviewer: roleValue(data, "Reviewer"),
           ...stageFields(prefs, item ? (item.stageId ?? item.stage) : String(data.get("stage"))),
+          // The page changes it with a checkbox, so here it stays as it is (B191).
+          computerOnly: item?.computerOnly,
           // Only an epic has one that counts (B153). What an issue had before stays as it was.
           lane: data.get("lane") ?? item?.lane,
           start: data.get("start") || null,

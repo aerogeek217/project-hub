@@ -210,7 +210,7 @@ test("an upgrade from 44 that meets the disk's error leaves the catalog as it wa
   expect(failing.met).toEqual([266]);
   expect(now()).toEqual([44, folders]);
   (await openCatalog(path)).close();
-  expect(now()).toEqual([47, 0]);
+  expect(now()).toEqual([48, 0]);
 });
 
 test("a mark that can't be taken away just now doesn't end the look at the other projects", async () => {

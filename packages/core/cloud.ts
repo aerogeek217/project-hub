@@ -117,6 +117,7 @@ You're connected to the owner's server with a key, and not to Hub on their compu
 - "Full access" below is a key with Coordinate. Even that one does only what your tools here do.
 - If a call was cut off, send the same again within three minutes, and it counts once. After that, look with \`inspect\` before you repeat anything.
 - Nothing wakes you here, so look with \`queue\` now and then. Before your session ends, \`release\` what you hold with a note on where it stands, or nobody else can go on with it until your claim has run out.
+- An issue with \`computerOnly\` is for agents on the owner's computer, so you can't claim it. If yours turns out to need something there, \`release\` it with a note that says what.
 - Hub takes no pictures here. Describe in words what to look at.
 - ${cloudWords.rules}`;
 
@@ -150,8 +151,16 @@ export const cloudTexts: Partial<Record<Tool, string>> = {
   schema: "Get the input of desktop's method work before you call it.",
   desktop:
     "Hand out, assign, return and close work, if you coordinate. method is always work. Call schema first, and put requestId inside input. close, return, answer, retest (another candidate for a retest nobody has started, with the one you read as was) and writes (what an item writes) change one thing and keep the rest. Where any part of a project is delegated, a close needs a note that says what you checked and how.",
-  groom: instead(toolTexts.groom, " (full access)"),
-  next: instead(toolTexts.next, " With full access, leave projectId out for every project."),
+  groom: instead(
+    instead(toolTexts.groom, " (full access)"),
+    " computerOnly: true keeps an issue from agents in the cloud.",
+    " computerOnly: true keeps an issue for agents on the owner's computer, and you can't take that back.",
+  ),
+  next: instead(
+    instead(toolTexts.next, " With full access, leave projectId out for every project."),
+    "claimed, assigned or inactive",
+    "claimed, assigned, computer (only for agents on the owner's computer) or inactive",
+  ),
   queue: instead(
     instead(toolTexts.queue, " With full access you see every project unless you pass projectId."),
     ": close it only if a helper of yours did it, with its name in doneBy",

@@ -1,9 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { build } from "esbuild";
 import { expect, test, vi } from "vitest";
 import { type EndOptions, ending } from "../apps/service/endWait";
 import type { Project } from "../packages/contracts";
@@ -13,6 +11,7 @@ import { toolTexts as descriptions } from "../packages/core/toolTexts";
 import { workspace } from "../packages/core/work";
 import { callOwner, unreached } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
+import { allRows as all, storeAt, versionOf as version } from "./fixtures/builds";
 import { type Bench, bench, minute, newsIn, placeIn, uuid, wait } from "./waitBench";
 
 /*
@@ -176,60 +175,7 @@ test("finding 8: only the command marks an end as a program's", async () => {
   expect(item()?.wait).not.toHaveProperty("over");
 });
 
-/** Hub's store as another commit has it, without a file of that commit on the disk. */
-async function storeAt(commit: string, dir: string): Promise<{ openCatalog: typeof openCatalog }> {
-  const root = join(__dirname, "..");
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: root, maxBuffer: 1e9, encoding: "utf8" });
-  const files = new Set(git("ls-tree", "-r", "--name-only", commit, "packages").split("\n"));
-  const outfile = join(dir, "old.mjs");
-  await build({
-    stdin: { contents: `export * from "./packages/sqlite/index";`, resolveDir: root, loader: "ts" },
-    ...{ bundle: true, platform: "node", format: "esm", outfile, logLevel: "error" },
-    plugins: [
-      {
-        name: "commit",
-        setup(b) {
-          b.onResolve({ filter: /^\./ }, ({ namespace, importer, path }) => {
-            const base = posix.join(namespace === "old" ? dirname(importer) : "", path);
-            const all = [base, `${base}.ts`, `${base}/index.ts`];
-            const found = all.find((name) => files.has(name));
-            return found ? { path: found, namespace: "old" } : undefined;
-          });
-          b.onResolve({ filter: /^[^.]/ }, ({ namespace, path, kind }) =>
-            namespace === "old" && !path.startsWith("node:")
-              ? b.resolve(path, { resolveDir: root, kind })
-              : undefined,
-          );
-          b.onLoad({ filter: /.*/, namespace: "old" }, ({ path }) => ({
-            ...{ contents: git("show", `${commit}:${path}`), loader: "ts" as const },
-          }));
-        },
-      },
-    ],
-  });
-  return import(outfile);
-}
-const raw = <T>(path: string, run: (db: DatabaseSync) => T) => {
-  const db = new DatabaseSync(path);
-  try {
-    return run(db);
-  } finally {
-    db.close();
-  }
-};
-const version = (path: string) =>
-  raw(path, (db) => Number(db.prepare("PRAGMA user_version").get()?.user_version));
-/** Every row of every table. */
-const all = (path: string) =>
-  raw(path, (db) =>
-    db
-      .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-      .all()
-      .map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]),
-  );
-
-test("held: every format gets to 47 as the build before got to 46, also after a cut, and that build refuses it", async (t) => {
+test("held: every format gets on as the build before got to 46, also after a cut, and that build refuses it", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "end-wait-"));
   t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   // The parent of B186 isn't there in a shallow checkout.
@@ -241,7 +187,7 @@ test("held: every format gets to 47 as the build before got to 46, also after a 
     const [now, was, cut] = ["now", "was", "cut"].map((name) => join(dir, `${format}-${name}.db`));
     if (!now || !was || !cut) throw Error("unexpected");
     for (const path of [now, was, cut]) copyFileSync(from, path);
-    for (const at of ["PRAGMA user_version=47", "COMMIT"]) {
+    for (const at of ["PRAGMA user_version=48", "COMMIT"]) {
       const { exec } = DatabaseSync.prototype;
       const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
         this: DatabaseSync,
@@ -267,13 +213,13 @@ test("held: every format gets to 47 as the build before got to 46, also after a 
     const then = await read(before.openCatalog, was);
     expect(then[0]?.history.length).toBeGreaterThan(30);
     expect(await read(openCatalog, now)).toEqual(then);
-    expect([version(now), version(was)]).toEqual([47, 46]);
+    expect([version(now), version(was)]).toEqual([48, 46]);
     // Nothing but the number tells them apart.
     expect(all(now)).toEqual(all(was));
     expect(all(cut)).toEqual(all(was));
     const written = all(now);
     await expect(before.openCatalog(now)).rejects.toThrow("Unsupported catalog version");
-    expect([version(now), all(now)]).toEqual([47, written]);
+    expect([version(now), all(now)]).toEqual([48, written]);
     expect(readdirSync(`${now}.backups`)).toHaveLength(1);
   }
 }, 60_000);

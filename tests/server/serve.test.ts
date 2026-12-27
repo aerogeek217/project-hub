@@ -274,7 +274,7 @@ test("a computer reads what is new, and changes something", async () => {
   expect(gunzipSync(await page.arrayBuffer()).toString()).toBe(`${texts.join("\n")}\n`);
   expect(page.headers.get("hub-revision")).toBe("2");
   expect((await send("GET", `${path}/history?after=2&format=${format}`)).status).toBe(204);
-  for (const query of ["", "?after=-1&format=47", "?after=0", "?after=1.5&format=47", "?after=x"])
+  for (const query of ["", "?after=-1&format=48", "?after=0", "?after=1.5&format=48", "?after=x"])
     expect((await send("GET", `${path}/history${query}`)).status).toBe(400);
   expect((await send("GET", `${path}/history?after=0&format=${format - 1}`)).status).toBe(426);
   const change = JSON.stringify({

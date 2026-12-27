@@ -51,8 +51,8 @@ export const thereOf = (crew: readonly Colleague[], project: string, now: number
         // Whatever is done with one key is one agent's, so its sessions don't count apart.
         return last !== undefined && now - last < thereMs
           ? { name, sessions: [], key }
-          : { name, since: last ?? made };
-      return { name, limited: true, ...(level === "work" ? { writes: project } : {}) };
+          : { name, since: last ?? made, key };
+      return { name, limited: true, key, ...(level === "work" ? { writes: project } : {}) };
     });
 /** Whether somebody with that name could read something there. */
 export const reachOf =

@@ -79,6 +79,8 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **To review something yourself,** select **Require my review** when you add it, or later in its **Details**, under **Assignment**. Then no agent can close it.
 
+**To keep work on your computer,** because it needs a Mac, a device or a folder there, select **Only for agents on my computer** in the same section. Agents in the cloud then aren't offered it and can't start on it, or on anything under it. The box is there once this computer has joined a server. The coordinator usually takes care of this for you.
+
 ### Undo
 
 **To undo a decision,** choose **Undo** in the bar at the bottom of every page, until your next decision or until you close the line. It works for as long as no agent has acted on it: for an approval, a plan, an answer, a requirement, a report, an idea, Done, Won't do or a closed epic. It is also on the issue itself, for your earlier decisions too and even after you've closed Hub: "You approved this at 11:20 AM." with **Undo** beside it.

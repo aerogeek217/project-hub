@@ -134,6 +134,11 @@ export const workFields = z.strictObject({
    * not know the field cannot drop a reservation. `null` clears it to unknown.
    */
   resources: resources.nullable().optional(),
+  /**
+   * Only agents on the owner's computer take it (B191). An edit that leaves this out keeps it as it
+   * is, so a client that doesn't know the field can't open the work to others. `false` clears it.
+   */
+  computerOnly: z.boolean().optional(),
   lane: z.union([z.enum(lanes), id]).default("Now"),
   stage: z.enum(stages).default("To do"),
   start: z.iso.date().nullable().default(null),
@@ -238,6 +243,7 @@ const reported = image.array().min(1).max(reportImages);
 const origin = z.enum(["report", "idea"]);
 const item = workFields.extend({
   resources: resources.optional(),
+  computerOnly: z.literal(true).optional(),
   id,
   revision,
   lease: z.strictObject({ client: z.string().min(1).max(128), until: z.iso.datetime() }).nullable(),

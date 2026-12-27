@@ -8,6 +8,7 @@ import {
 } from "../contracts/work";
 import { alike } from "./alike";
 import { sentBy } from "./checks";
+import { closedTo, markedAt } from "./computerOnly";
 import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
@@ -49,7 +50,7 @@ export function fieldsOf(item: Item) {
 /** The owner's comment that sends a review back (ADR 0032). */
 export const changesRequested = "Changes requested:";
 
-const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.until) > now;
+export const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.until) > now;
 const agentAssigned = (item: Item) => item.assignee?.kind === "Agent";
 
 export type Ready = { project: Project; item: Item; key?: string };
@@ -208,6 +209,8 @@ export type QueueRow = {
   plan?: PlanState;
   /** Its epic, by key, while the owner has that under Later and nobody starts on this (B153). */
   later?: string;
+  /** It's only for agents on the owner's computer (B191). */
+  computerOnly?: true;
   blocked: number;
   /** The owner's reason when the item is on hold (B70), and the question that holds it (B60). */
   hold?: string;
@@ -500,11 +503,15 @@ export function queueFor(
       const only = !back && !answered && !review && !decide && !wakesIt;
       const later = heldByEpic(p, item, items, { now, agent });
       if (only && later) continue;
+      // Nor is work that is only for the owner's computer for an agent in the cloud, unless it has
+      // it, is to check it, has to wake someone, or asked something that has an answer (B191).
+      const closed = closedTo(client, item, items, now);
+      if (closed && !answered && !review && !decide && !wakesIt) continue;
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write
         ? (decide ?? entryOf(p, item, items, standard, reader))
         : standingOf(p, item, items, standard, there);
-      const wait = waitRow(p, item, items, standard, there, agent);
+      const wait = waitRow(p, item, items, standard, there, agent, client);
       const row: QueueRow = {
         projectId: p.id,
         project: p.title,
@@ -532,6 +539,7 @@ export function queueFor(
             }
           : {}),
         ...citedKeys(p, item),
+        ...(markedAt(item, items) ? { computerOnly: true as const } : {}),
         ...(answered ? { answered } : {}),
         ...(review ? { review } : {}),
         ...(triage ? { triage: review ? unsaid(triage) : triage } : {}),

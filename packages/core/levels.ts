@@ -11,6 +11,7 @@ import {
 } from "../contracts/work";
 import { gateWords, timeGate } from "./assignments";
 import { blockedBy } from "./blockers";
+import { closedSays } from "./computerOnly";
 import { itemKeys } from "./keys";
 import { heldByEpic, heldByEpicWords } from "./later";
 import { hubNames, type Names } from "./names";
@@ -950,6 +951,10 @@ export function levelSays(
   }: { agent: string; client: string; full: boolean; now: number; there?: There | undefined },
 ) {
   const { names: called } = standard;
+  const has = item.lease?.client === client && Date.parse(item.lease.until) > now;
+  const begins = item.stage === "To do" || item.stage === "Doing";
+  const closed = begins && !has ? closedSays(p, client, item, items, now) : undefined;
+  if (closed) return closed;
   // Nobody starts on it before its epic's turn, whatever else is said of it (B153).
   const later =
     item.stage === "To do" && takesPlans(item) && takenIn(item)
