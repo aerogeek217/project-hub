@@ -134,15 +134,8 @@ describe.each(parts)("work that is only for the owner's computer, over %s", (_, 
     expect(ids(await builder("queue"))).toEqual([]);
     const decision = { id: crypto.randomUUID() };
     const answer = { type: "answer", id, request: asked.request.id, outcome: "answered" };
-    const project = server.project(from.id);
-    const said = project.change({
-      ...{ projectId: from.id, requestId: crypto.randomUUID() },
-      ...{
-        expectedRevision: project.look()?.revision,
-        action: { ...answer, note: "Red", decision },
-      },
-    });
-    expect(said).toMatchObject({ ok: true });
+    const { change } = server.owner(from.id, { ...answer, note: "Red", decision });
+    expect(await server.does(from.id, change)).toMatchObject({ ok: true });
     const queue = (await builder("queue")).items;
     expect(queue).toMatchObject([{ id, computerOnly: true, answered: [{ note: "Red" }] }]);
   });

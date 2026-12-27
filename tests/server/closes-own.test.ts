@@ -115,12 +115,9 @@ describe.each(parts)("a coordinator with a key, over %s", (_, make) => {
   }
   /** The owner's write, straight on the server. It gives the ID of what it creates. */
   const owner = (action: object) => {
-    const project = server.project(from.id);
-    const requestId = crypto.randomUUID();
-    const at = { projectId: from.id, expectedRevision: project.look()?.revision, requestId };
-    expect(project.change({ ...at, action })).toMatchObject({ ok: true });
-    // What it creates has the ID of the request.
-    return requestId;
+    const { id, change } = server.owner(from.id, action);
+    expect(server.project(from.id).add(change, server.desk.key)).toMatchObject({ ok: true });
+    return id;
   };
 
   test("whoever is only given work by name can review it, and so can the coordinator", async () => {

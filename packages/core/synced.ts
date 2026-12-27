@@ -21,6 +21,13 @@ const points = (all: Readonly<Record<string, Reached>>) =>
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([id, at]) => [id, ...point(at)]);
 
+/** The same with every field in the order of its name, since each side can have them in another. */
+const inOrder = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(inOrder);
+  if (!value || typeof value !== "object") return value;
+  const fields = Object.entries(value).filter(([, of]) => of !== undefined);
+  return fields.sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, of]) => [name, inOrder(of)]);
+};
 /**
  * That a computer wrote what lies between two points of a project. The chains have all that came
  * before in them, so it also says on top of what it was written.
@@ -37,4 +44,4 @@ export const statementText = (address: string, one: Omit<Statement, "signature">
 export const markText = (address: string, { key, at, projects }: Omit<Mark, "signature">) =>
   signedAs("hub-mark-1", address, key, at, points(projects));
 export const sharedText = (address: string, settings: Shared, key: string, at: number) =>
-  signedAs("hub-settings-1", address, key, at, settings);
+  signedAs("hub-settings-1", address, key, at, inOrder(settings));

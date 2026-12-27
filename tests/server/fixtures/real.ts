@@ -39,6 +39,7 @@ export async function real(setup: string, counts = false) {
   const objects = [
     ["PROJECT", "HubProject"],
     ["ACCESS", "HubAccess"],
+    ["PICTURES", "HubPictures"],
   ];
   const list = (each: (name?: string, of?: string) => string) =>
     objects.map(([name, of]) => each(name, of)).join(", ");

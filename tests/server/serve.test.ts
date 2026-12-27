@@ -1,7 +1,6 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AccessStore } from "../../apps/server/access";
 import { keyWords } from "../../apps/server/keys";
@@ -10,9 +9,9 @@ import { listen, storesIn } from "../../apps/server/node";
 import { type Host, serve, serveWords } from "../../apps/server/serve";
 import { type SignedHead, signedHeads } from "../../packages/contracts/computers";
 import { format } from "../../packages/contracts/format";
-import { defaults } from "../../packages/contracts/preferences";
 import { hashOf, looksLikeKey } from "../../packages/platform/agentKeys";
-import { codeFor, newComputerKey, signedHeaders } from "../../packages/platform/signing";
+import { type ComputerKey, codeFor, signedHeaders } from "../../packages/platform/signing";
+import { allNewer, shared, computer as signing } from "./fixtures/computer";
 import { keyIn } from "./fixtures/keys";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
@@ -22,7 +21,8 @@ let dir = "";
 let from: Original;
 let stores: ReturnType<typeof storesIn>;
 /** The joined computer that signs what is sent, while there is one. */
-const computer = newComputerKey();
+const me = signing();
+const computer: ComputerKey = me;
 let joined = false;
 let failures: unknown[] = [];
 let host: Host;
@@ -36,6 +36,9 @@ beforeEach(async () => {
     keys: stores.access.keys,
     project: (id) => stores.project(id),
     computers: stores.access.computers,
+    desk: stores.access.desk,
+    news: (...said) => stores.access.news(...said),
+    pictures: (id) => stores.pictures(id),
     failed: (error) => failures.push(error),
   };
   joined = true;
@@ -90,8 +93,9 @@ async function copied() {
   const path = `/v1/projects/${from.id}`;
   const sent = await send("PUT", `${path}/copy?from=1&format=${format}`, packed(texts));
   expect(sent.status).toBe(200);
-  const settings = { lists: defaults() };
-  const end = JSON.stringify({ revision: texts.length, chain: chainOf(texts), settings });
+  const settings = JSON.stringify(me.shares("http://127.0.0.1", shared(), now));
+  expect((await send("PUT", "/v1/settings", settings)).status).toBe(200);
+  const end = JSON.stringify(me.ends(from.id, texts));
   expect((await send("POST", `${path}/copied`, end)).status).toBe(200);
   joined = false;
   return texts;
@@ -120,13 +124,26 @@ test("nothing but health is given to somebody without a key or a joined computer
     ["DELETE", "/mcp", 405],
     ["GET", "/admin", 404],
     ["GET", path, 401],
-    ["GET", `${path}/history?after=0&format=${format}`, 401],
+    ["POST", "/v1/news", 401],
+    ["GET", "/v1/news", 404],
+    ["GET", "/v1/settings", 401],
+    ["PUT", "/v1/settings", 401],
+    ["GET", "/v1/rules", 404],
+    ["PUT", "/v1/rules", 401],
+    ["GET", "/v1/statements", 401],
+    ["POST", "/v1/statements", 401],
+    ["GET", `${path}/history?after=0&format=${format}`, 404],
+    ["GET", `${path}/newer?after=0&said=0&format=${format}`, 401],
     ["POST", `${path}/changes`, 401],
-    ["PUT", `${path}/settings`, 401],
+    ["PUT", `${path}/settings`, 404],
+    ["POST", `${path}/moves`, 401],
+    ["POST", `${path}/pictures`, 401],
+    ["PUT", `${path}/pictures?digest=${"a".repeat(64)}`, 401],
+    ["GET", `${path}/pictures?digest=${"a".repeat(64)}`, 401],
     ["PUT", `${path}/copy?from=1&format=${format}`, 401],
     ["POST", `${path}/copied`, 401],
     ["POST", `${path}/calls`, 401],
-    ["DELETE", path, 404],
+    ["DELETE", path, 401],
     ["GET", `${path}/calls`, 404],
     ["GET", "/v1/projects/%2e%2e%2faccess", 404],
   ];
@@ -193,6 +210,7 @@ test("the key itself is nowhere on the disk, and in no answer", async () => {
   stores = storesIn(dir);
   host.access = stores.access;
   host.keys = stores.access.keys;
+  host.desk = stores.access.desk;
   host.project = (id) => stores.project(id);
   // What was made before is still good after a restart.
   expect(await call(key, "list")).toMatchObject({ status: 200, body: { ok: true } });
@@ -268,25 +286,34 @@ test("a computer reads what is new, and changes something", async () => {
   const texts = await copied();
   const path = `/v1/projects/${from.id}`;
   joined = true;
-  const look = await send("GET", path);
-  expect(await look.json()).toMatchObject({ ok: true, revision: 2, whole: true, format });
-  const page = await send("GET", `${path}/history?after=0&format=${format}`);
-  expect(gunzipSync(await page.arrayBuffer()).toString()).toBe(`${texts.join("\n")}\n`);
-  expect(page.headers.get("hub-revision")).toBe("2");
-  expect((await send("GET", `${path}/history?after=2&format=${format}`)).status).toBe(204);
-  for (const query of ["", "?after=-1&format=48", "?after=0", "?after=1.5&format=48", "?after=x"])
-    expect((await send("GET", `${path}/history${query}`)).status).toBe(400);
-  expect((await send("GET", `${path}/history?after=0&format=${format - 1}`)).status).toBe(426);
-  const change = JSON.stringify({
-    ...{ projectId: from.id, requestId: uuid(), expectedRevision: 2 },
-    action: { type: "comment", id, note: "Use oak." },
+  const { at } = await (await send("GET", path)).json();
+  expect(at).toMatchObject({ revision: 2, whole: true, format });
+  const read = async (query: string) => (await send("GET", `${path}/newer${query}`)).json();
+  expect(await read(`?after=0&said=0&format=${format}`)).toMatchObject({
+    ...{ ok: true, entries: texts, messages: [], at: { revision: 2, chain: chainOf(texts) } },
+    written: [{ from: [0, 0], to: [2, 0], key: computer.key }],
   });
-  const done = await send("POST", `${path}/changes`, change);
+  expect(await read(`?after=2&said=0&format=${format}`)).toMatchObject({ entries: [] });
+  for (const query of [
+    ...["", "?after=-1&said=0&format=49", "?after=0&said=0", "?after=1.5&said=0&format=49"],
+    ...["?after=x", "?after=0&format=49"],
+  ])
+    expect((await send("GET", `${path}/newer${query}`)).status).toBe(400);
+  const old = await send("GET", `${path}/newer?after=0&said=0&format=${format - 1}`);
+  expect(old.status).toBe(426);
+  // Further than the server is: somebody gave it an older copy of its disk.
+  expect(await read(`?after=3&said=0&format=${format}`)).toMatchObject({
+    ...{ ok: false, reason: "behind", at: { revision: 2 } },
+  });
+  from.work({ type: "comment", id, note: "Use oak." });
+  const change = me.adds(from.id, at, from.texts().slice(2));
+  const done = await send("POST", `${path}/changes`, JSON.stringify(change));
   expect(await done.json()).toMatchObject({ ok: true, at: { revision: 3 } });
-  const stale = JSON.stringify({ ...JSON.parse(change), requestId: uuid() });
+  const stale = JSON.stringify(
+    me.adds(from.id, at, [`${change.entries[0]}`.replace("oak", "pine")]),
+  );
   expect((await send("POST", `${path}/changes`, stale)).status).toBe(409);
-  const settings = JSON.stringify({ lists: defaults() });
-  expect((await send("PUT", `${path}/settings`, settings)).status).toBe(200);
+  expect(allNewer(stores.project(from.id)).entries).toEqual(from.texts());
   expect((await send("GET", `/v1/projects/${uuid()}`)).status).toBe(404);
   expect(failures).toEqual([]);
 });
@@ -300,7 +327,6 @@ test("a key that is ended while a call with it is on its way does nothing more",
   host.keys = {
     ...{ enter: (...of) => keys.enter(...of), list: (at) => keys.list(at) },
     ...{ make: (...of) => keys.make(...of), end: (...of) => keys.end(...of) },
-    ...{ arrived: (...of) => keys.arrived(...of), projects: (...of) => keys.projects(...of) },
     spend: (...of) => {
       looks++;
       return keys.spend(...of);
@@ -400,13 +426,13 @@ test("when the host lets a project go in the middle, the call is made once more 
   host.project = (project) => {
     const store = stores.project(project);
     return {
-      ...{ stands: () => store.stands(), change: (input) => store.change(input) },
-      ...{ configure: (input) => store.configure(input), finish: (input) => store.finish(input) },
-      ...{ after: (n, knows) => store.after(n, knows) },
-      copy: (n, part, knows) => store.copy(n, part, knows),
+      ...{ stands: () => store.stands(), add: (...of) => store.add(...of) },
+      ...{ finish: (...of) => store.finish(...of), page: (...of) => store.page(...of) },
+      ...{ moves: (...of) => store.moves(...of), leaves: (...of) => store.leaves(...of) },
+      copy: (...of) => store.copy(...of),
       keyed: (prefix) => store.keyed(prefix),
       async asks(agent, one) {
-        const reply = store.ask(agent, one);
+        const reply = store.asks(agent, one);
         // It was written, and then the answer never came.
         if (++times === 1) throw Error("Durable Object reset");
         return reply;

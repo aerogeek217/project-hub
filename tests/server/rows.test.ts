@@ -5,6 +5,7 @@ import { ProjectStore } from "../../apps/server/project";
 import type { Storage } from "../../apps/server/storage";
 import { Talk } from "../../apps/server/talk";
 import { type Cloud, cloud, good, type Reply } from "./fixtures/cloud";
+import { shared } from "./fixtures/computer";
 import { everyTool } from "./fixtures/everyTool";
 import { busy, type Original } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
@@ -59,8 +60,9 @@ describe.each(parts)("the statements of the server, over %s", (_, make) => {
     good(await agents.lead("feed"));
     const all = [...ran].filter(([sql]) => /^\s*(SELECT|INSERT|UPDATE|DELETE)/i.test(sql));
     expect(all.length).toBeGreaterThan(20);
-    // What tables there are is a short list that grows with nothing.
-    const wide = all.filter(([sql, at]) => !sql.includes("sqlite_master") && scans(sql, at).length);
+    // What tables there are is a short list, and so is that of the computers, read once.
+    const short = /FROM (sqlite_master|there)/;
+    const wide = all.filter(([sql, at]) => !short.test(sql) && scans(sql, at).length);
     expect(wide.map(([sql]) => sql)).toEqual([]);
     // It does see one that isn't so.
     const [, at] = all.find(([sql]) => sql.includes("FROM sent")) ?? [];
@@ -96,7 +98,7 @@ describe.each(parts)("the statements of the server, over %s", (_, make) => {
     unpacked(at);
     const store = new ProjectStore(at, from.id);
     const call = { schemaVersion: 1, requestId: crypto.randomUUID(), operation: "discussions" };
-    const agent = { key: lead.id, name: "Lead", level: "coordinate" as const };
+    const agent = { key: lead.id, name: "Lead", level: "coordinate" as const, shared: shared() };
     const said = JSON.parse(store.ask(agent, { session: "s9", call: { ...call, payload: {} } }));
     expect(said).toMatchObject({ ok: true });
     expect(said.discussions).toHaveLength(2);
@@ -110,6 +112,7 @@ describe.each(parts)("the statements of the server, over %s", (_, make) => {
       "sent",
       "state",
       "taken_back",
+      "written",
     ]);
     // It goes on like any other, and a write costs no more than it does there.
     server.restart();

@@ -41,18 +41,26 @@ export type Colleague = {
   made: number;
   /** When it was last heard from, in milliseconds, to within a minute. */
   last?: number | undefined;
+  /** On a computer each session is an agent of its own, and these were heard from lately. */
+  sessions?: readonly string[] | undefined;
 };
 /** Who is there in a project. One that coordinates is, for as long as it said something lately. */
 export const thereOf = (crew: readonly Colleague[], project: string, now: number): There =>
   crew
     .filter(({ projects }) => projects.includes(project))
-    .map(({ key, name, level, made, last }) => {
+    .map(({ key, name, level, made, last, sessions }) => {
+      const writes = level === "work" ? { writes: project } : {};
+      if (sessions) {
+        if (level !== "coordinate") return { name, limited: true, ...writes };
+        const isThere = last !== undefined && now - last < thereMs;
+        return isThere ? { name, sessions } : { name, since: last ?? made };
+      }
       if (level === "coordinate")
         // Whatever is done with one key is one agent's, so its sessions don't count apart.
         return last !== undefined && now - last < thereMs
           ? { name, sessions: [], key }
           : { name, since: last ?? made, key };
-      return { name, limited: true, key, ...(level === "work" ? { writes: project } : {}) };
+      return { name, limited: true, key, ...writes };
     });
 /** Whether somebody with that name could read something there. */
 export const reachOf =

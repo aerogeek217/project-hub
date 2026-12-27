@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { limits, rows } from "../../apps/server/limits";
 import { Damaged, entryIn, type Head, Log } from "../../apps/server/log";
@@ -22,30 +22,19 @@ describe.each(parts)("over %s", (_, make) => {
     for (let i = 0; i < 150; i++)
       from.issue(`Issue ${i}`, { description: `Words ${i} `.repeat(20) });
     const texts = from.texts();
-    const log = new Log(make());
+    const storage = make();
+    const log = new Log(storage);
     let head = log.begin(48);
     head = log.take(head, packed(texts.slice(0, 90)));
     head = log.take(head, packed(texts.slice(90)));
     expect(head).toMatchObject({ revision: 151, chain: chainOf(texts), whole: false });
     expect(plain(log.read(head))).toEqual(plain(asRead(texts)));
     // Another process that knows nothing of the first.
-    let after = 0;
-    let got: string[] = [];
-    for (;;) {
-      const page = log.after(log.head() as Head, after, 1);
-      if (!page) break;
-      const lines = gunzipSync(page.packed).toString().split("\n").slice(0, -1);
-      expect(lines).toHaveLength(page.last - page.first + 1);
-      got = [...got.slice(0, page.first - 1), ...lines];
-      expect(page.chain).toBe(chainOf(got));
-      after = page.last;
-    }
-    expect(got).toEqual(texts);
-    // Several rows in one are packed pieces in a row, and are unpacked in one go.
-    const all = log.after(log.head() as Head, 0);
-    expect(all).toMatchObject({ first: 1, last: 151 });
-    expect(gunzipSync(all?.packed ?? "").toString()).toBe(`${texts.join("\n")}\n`);
-    expect(log.after(log.head() as Head, 151)).toBeUndefined();
+    const other = new Log(storage);
+    expect(other.head()).toEqual(head);
+    // From anywhere on, also in the middle of a row.
+    for (const after of [0, 1, rows.history.entries, 100, 150, 151])
+      expect([...other.texts(head, after)]).toEqual(texts.slice(after));
   });
 
   test("entries one by one give the same as all at once", () => {
@@ -56,10 +45,7 @@ describe.each(parts)("over %s", (_, make) => {
     for (const text of texts) head = one.take(head, packed([text]));
     expect(head).toEqual(all.take(all.begin(48), packed(texts)));
     expect(plain(one.read(head))).toEqual(plain(all.read(head)));
-    expect(Buffer.from(one.after(one.head() as Head, 0)?.packed ?? "").length).toBeGreaterThan(0);
-    expect(gunzipSync(one.after(one.head() as Head, 0)?.packed ?? "")).toEqual(
-      gunzipSync(all.after(all.head() as Head, 0)?.packed ?? ""),
-    );
+    expect([...one.texts(head, 0)]).toEqual([...all.texts(head, 0)]);
   });
 
   test("an entry that can't be part of a history here is refused, and nothing of its part stays", () => {
@@ -175,8 +161,8 @@ describe.each(parts)("over %s", (_, make) => {
       const was = plain(all());
       const uses = {
         read: (log: Log) => log.read(log.head() as Head),
-        end: (log: Log) => log.after(log.head() as Head, 70),
-        add: (log: Log) => log.add(log.head() as Head, added, () => {}),
+        end: (log: Log) => [...log.texts(log.head() as Head, 70)],
+        add: (log: Log) => log.add(log.head() as Head, added, () => undefined),
       };
       for (const [name, use] of Object.entries(uses)) {
         const log = name === "add" ? first : new Log(make(db));
@@ -187,7 +173,9 @@ describe.each(parts)("over %s", (_, make) => {
           expect(plain(all())).toEqual(was);
         }
       }
-      expect(() => new Log(make(db)).after(new Log(make(db)).head() as Head, 0)).toThrow(Damaged);
+      expect(() => [...new Log(make(db)).texts(new Log(make(db)).head() as Head, 0)]).toThrow(
+        Damaged,
+      );
     }
   });
 
@@ -218,7 +206,7 @@ describe.each(parts)("over %s", (_, make) => {
       db.exec(damage);
       // The start of a note comes from the history then.
       expect(plain(history)).toEqual(plain(asRead(texts)));
-      const next = log.add(head, added, () => {});
+      const next = log.add(head, added, () => undefined);
       const as = plain(asRead([...texts, ...news]));
       expect(plain(log.read(next))).toEqual(as);
       expect(plain(new Log(make(db)).read(next))).toEqual(as);
@@ -305,11 +293,11 @@ describe.each(parts)("over %s", (_, make) => {
     expect(() => log.add(head, added, fail)).toThrow("The disk is full");
     expect(plain(all())).toEqual(was);
     // It reads again what it had in mind, and goes on.
-    const after = log.add(head, added, () => {});
+    const after = log.add(head, added, () => undefined);
     expect(plain(log.read(after))).toEqual(plain(asRead([...texts, next])));
     // Somebody who still has the state before it can't write over it.
     const other = new Log(make(db));
-    expect(() => other.add(head, added, () => {})).toThrow();
+    expect(() => other.add(head, added, () => undefined)).toThrow();
     expect(log.head()).toEqual(after);
   });
 

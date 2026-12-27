@@ -4,7 +4,7 @@
  * (docs/b101-trial-2026-12-26.md).
  */
 export const limits = {
-  /** Bytes of a call by an agent, or of a change from a computer. The largest text Hub takes is far smaller. */
+  /** Bytes of a call by an agent. The largest text Hub takes is far smaller. */
   call: 256_000,
   /** How deep a call or a change is nested. What Hub sends has less than ten levels. */
   deep: 40,
@@ -19,8 +19,17 @@ export const limits = {
    * longer one either.
    */
   reply: 2_000_000,
-  /** Bytes of the owner's lists and defaults. */
+  /** Letters of a part of what is new in a project, which one entry or message can go past. */
+  page: 1_000_000,
+  /** So many changes that computers signed are in one part. */
+  signed: 2_000,
+  /** Bytes of a finished change from a computer. A single entry can be large. */
+  adding: 4_000_000,
+  /** Bytes of the owner's lists and defaults, of their rules for agents, and of what a computer asks. */
   settings: 256_000,
+  rules: 4_000_000,
+  news: 1_000_000,
+  statement: 1_000_000,
   /** Bytes of one entry of a history, as text. */
   entry: 1_000_000,
   /** Calls with one key in a minute. */
@@ -72,8 +81,8 @@ export const days = { all: part(1 / 2), key: part(1 / 8) } as const;
 export const prices = {
   /** The way in and one project. The written row is this very count. */
   look: { requests: 2, read: 80, written: 1, bytes: 0 },
-  /** The second count, and what short texts take. */
-  write: { requests: 1, read: 0, written: 1, bytes: 20_000 },
+  /** The second count, how the project is listed afterwards, and what short texts take. */
+  write: { requests: 2, read: 5, written: 3, bytes: 20_000 },
   /** Asking a project whether it has a short name. */
   find: { requests: 1, read: 20, written: 0, bytes: 0 },
 } as const satisfies Record<string, Cost>;

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { z } from "zod";
 import { event } from "../../packages/contracts";
+import { home, type Reached, type Written } from "../../packages/contracts/sync";
 import { standing } from "../../packages/contracts/takenBack";
 import {
   type Entry,
@@ -13,6 +14,7 @@ import {
   same,
   seenNothing,
 } from "../../packages/core/light";
+import { chained } from "../../packages/platform/signing";
 import { limits, nested, recent, rows } from "./limits";
 import type { Row, Storage } from "./storage";
 import { weigh } from "./weigh";
@@ -33,6 +35,12 @@ const headIn = z.strictObject({
   format: z.int().positive(),
   revision: z.int().nonnegative(),
   chain: z.string(),
+  /** How many messages there are in its topics, and the chain of those (talk.ts). */
+  said: z.int().nonnegative(),
+  saidChain: z.string(),
+  /** The computer that has the project to itself (B106), and how often that changed. */
+  home: home.optional(),
+  moves: z.int().nonnegative().optional(),
   /** Whether the first copy is complete. Until then nobody but the computer that sends it sees it. */
   whole: z.boolean(),
   /** In how many rows it is, so that it's known what reading it takes. */
@@ -49,12 +57,9 @@ export class Damaged extends Error {}
 /** A part of a copy can't be taken, for a reason that whoever sent it is told. */
 export class Refused extends Error {}
 
-const base64 = (hash: ReturnType<typeof createHash>) => hash.digest("base64url");
-export const chained = (chain: string, text: string) =>
-  base64(createHash("sha256").update(chain).update("\n").update(text));
 /** Of a stored text and what it's kept under, so that neither can have become another. */
 export const sealOf = (under: string | number, text: string) =>
-  base64(createHash("sha256").update(`${under}\n`).update(text));
+  createHash("sha256").update(`${under}\n`).update(text).digest("base64url");
 /** What a stored text says, or undefined where it isn't JSON or isn't there. */
 export const jsonOf = (text: string | undefined): unknown => {
   try {
@@ -124,6 +129,19 @@ export function entryIn(text: string, revision: number): Entry {
     throw no("has only the start of its note.");
   if (entry.undone) throw no("has what is only worked out as it is read.");
   return entry;
+}
+
+/** The texts in a part of a first copy, one to a line. */
+export function textsIn(packed: Uint8Array): string[] {
+  let text: string;
+  try {
+    text = gunzipSync(packed, { maxOutputLength: limits.unpacked }).toString();
+  } catch {
+    throw new Refused("This part can't be unpacked, or is too large.");
+  }
+  const texts = linesOf(text);
+  if (!texts.length || !text.endsWith("\n")) throw new Refused("This part has no whole entry.");
+  return texts;
 }
 
 /** A row of the history with its entries as text. */
@@ -299,14 +317,23 @@ export class Log {
   }
 
   /**
-   * Writes entries behind the others. What else belongs to the same write, `beside` does. When it
-   * throws, nothing of all that is there, and the project has to be read again.
+   * Writes entries behind the others. What else belongs to the same write, `beside` does, and gives
+   * what else is new in the head. When it throws, nothing of all that is there, and the project has
+   * to be read again.
    */
   add(
     head: Head,
     added: readonly { entry: Entry; text: string }[],
-    beside: (head: Head) => void,
+    beside: (head: Head) => Partial<Head> | undefined,
   ): Head {
+    // Something was only said, or the project moved.
+    if (!added.length)
+      return this.#at.once(() => {
+        this.same(head);
+        const now = { ...head, ...beside(head) };
+        this.setMeta("head", now);
+        return now;
+      });
     // Another one can have written since, and what this one has in mind is of an earlier state.
     if (this.#seen?.chain !== head.chain) this.read(head);
     // The lines are read as a project is first asked for. What became of them since shows here.
@@ -320,9 +347,7 @@ export class Log {
     this.#seen = undefined;
     const next = this.#at.once(() => {
       // Nobody else writes here. If somebody did, what is in memory isn't what is stored.
-      const now = this.head();
-      if (now?.revision !== head.revision || now.chain !== head.chain)
-        throw Error("Somebody else wrote to this project");
+      this.same(head);
       const had = this.rowsOf(head);
       const { chain, more: history } = this.#putTexts(added, head);
       const lines = this.#putLines(
@@ -334,12 +359,51 @@ export class Log {
       const rows = { history: had.history + history, state: had.state + lines.more };
       const revision = head.revision + added.length;
       const after = { ...head, revision, chain, rows, weight: weight + lines.weight };
-      this.setMeta("head", after);
-      beside(after);
-      return after;
+      const now = { ...after, ...beside(after) };
+      this.setMeta("head", now);
+      return now;
     });
     this.#seen = { seen, chain: next.chain, weight: next.weight };
     return next;
+  }
+  /** Throws where the project isn't as it was when somebody read that head. */
+  same(head: Head) {
+    const now = this.head();
+    if (now?.revision !== head.revision || now.chain !== head.chain || now.said !== head.said)
+      throw Error("Somebody else wrote to this project");
+  }
+  /** Keeps what a computer signed: from where to where it wrote that. */
+  signs({
+    from,
+    to,
+    key,
+    signature,
+  }: Omit<Written, "from" | "to"> & { from: Reached; to: Reached }) {
+    this.#at.run(
+      "INSERT INTO written VALUES(?,?,?,?,?,?,?)",
+      ...[to.revision + to.said, from.revision, from.said, to.revision, to.said, key, signature],
+    );
+  }
+  /** What computers signed that ends after that many entries and messages, in order. */
+  signed(after: number, most: number): Written[] {
+    return this.#at
+      .run("SELECT * FROM written WHERE place>? ORDER BY place LIMIT ?", after, most)
+      .map((row) => ({
+        from: [Number(row.fromRevision), Number(row.fromSaid)],
+        to: [Number(row.toRevision), Number(row.toSaid)],
+        ...{ key: String(row.key), signature: String(row.signature) },
+      }));
+  }
+  /** The texts of the entries after that one, as they came. It has one row at a time in memory. */
+  *texts(head: Head, after: number): Generator<string> {
+    let row: Piece | undefined;
+    for (let at = after; at < head.revision; at = row.last) {
+      const next = this.#row(at + 1, row);
+      if (!next || (next.last >= head.revision && next.chain !== head.chain))
+        throw new Damaged("The end of the history is missing");
+      yield* linesOf(next.text).slice(at + 1 - next.first);
+      row = next;
+    }
   }
   /** Gives the chain after them, and how many rows they began. */
   #putTexts(added: readonly { text: string }[], head: Head) {
@@ -473,34 +537,6 @@ export class Log {
       throw new Damaged("The history isn't what was written");
     return { first, last, chain, text };
   }
-  /**
-   * What comes after an entry, packed, up to about `most` bytes, and never less than one row. It can
-   * begin earlier, with the row that has the next one. Undefined where nothing comes after it.
-   */
-  after(head: Head, revision: number, most = 1_000_000) {
-    const out: Uint8Array[] = [];
-    let size = 0;
-    let first: number | undefined;
-    let reached: { last: number; chain: string } = { last: revision, chain: "" };
-    while (size < most && reached.last < head.revision) {
-      const [row] = this.#at.run(
-        "SELECT first,last,chain,open,packed FROM history WHERE first<=? ORDER BY first DESC LIMIT 1",
-        reached.last + 1,
-      );
-      if (!row || Number(row.last) <= reached.last)
-        throw new Damaged("A part of the history is missing");
-      const { text, ...piece } = this.#checked(row, first === undefined ? undefined : reached);
-      const packed = row.packed instanceof Uint8Array ? row.packed : gzipSync(text);
-      if (out.length && size + packed.length > most) break;
-      first ??= piece.first;
-      out.push(packed);
-      size += packed.length;
-      reached = { last: piece.last, chain: piece.chain };
-      if (piece.last === head.revision && piece.chain !== head.chain)
-        throw new Damaged("The history doesn't end where it should");
-    }
-    return first === undefined ? undefined : { first, ...reached, packed: joined(out, size) };
-  }
   /** The whole notes of these entries. One that has none, or that never was, isn't in it. */
   notes(revisions: readonly number[]): Map<number, string> {
     const out = new Map<number, string>();
@@ -557,11 +593,11 @@ export class Log {
     );
     return after.reduce(chained, String(before?.chain ?? ""));
   }
-  /** The project's short name after its last entry, without reading the others. */
-  keyAt({ revision }: Head): string | undefined {
+  /** The project's fields after its last entry, without reading the others. */
+  fieldsAt({ revision }: Head): Entry["after"] | undefined {
     const row = this.#row(revision);
     const text = row && linesOf(row.text)[revision - row.first];
-    return text ? (event.parse(JSON.parse(text)).after.key ?? undefined) : undefined;
+    return text ? event.parse(JSON.parse(text)).after : undefined;
   }
   /** Lets go of everything it has in memory. */
   forget() {
@@ -576,7 +612,8 @@ export class Log {
   /** Begins a first copy, in place of one that was never finished. */
   begin(format: number): Head {
     const rows = { history: 0, state: 0 };
-    const head: Head = { tables, format, revision: 0, chain: "", whole: false, rows, weight: 0 };
+    const none = { revision: 0, chain: "", said: 0, saidChain: "" };
+    const head: Head = { tables, format, ...none, whole: false, rows, weight: 0 };
     this.#at.once(() => {
       this.#empty();
       this.#at.run(
@@ -592,6 +629,11 @@ export class Log {
       this.#at.run(
         "CREATE TABLE sent(request TEXT PRIMARY KEY NOT NULL,revision INTEGER NOT NULL,digest TEXT NOT NULL,seal TEXT NOT NULL) WITHOUT ROWID",
       );
+      // What computers wrote and signed. The rest is from agents with a key. By the entries and
+      // messages that there are once each of them ends.
+      this.#at.run(
+        "CREATE TABLE written(place INTEGER PRIMARY KEY,fromRevision INTEGER NOT NULL,fromSaid INTEGER NOT NULL,toRevision INTEGER NOT NULL,toSaid INTEGER NOT NULL,key TEXT NOT NULL,signature TEXT NOT NULL)",
+      );
       this.setMeta("head", head);
     });
     this.#seen = { seen: seenNothing(), chain: head.chain, weight: 0 };
@@ -605,7 +647,8 @@ export class Log {
     this.#seen = undefined;
   }
   #empty() {
-    for (const table of ["meta", "history", "state", "sent"])
+    const own = ["meta", "history", "state", "sent", "written"];
+    for (const table of [...own, "messages", "readers", "taken_back"])
       this.#at.run(`DROP TABLE IF EXISTS ${table}`);
   }
   /** Whether the whole history is what was written, each row of it. It reads one at a time. */
@@ -623,31 +666,12 @@ export class Log {
       throw error;
     }
   }
-  /** The next entries of a first copy, packed as `after` gives them. */
+  /** The next entries of a first copy, packed. */
   take(head: Head, packed: Uint8Array): Head {
     return this.add(head, this.entriesIn(packed, head.revision + 1), () => {});
   }
   /** What such a part has in it, from that entry on, or why it can't be taken. */
   entriesIn(packed: Uint8Array, from: number) {
-    let text: string;
-    try {
-      text = gunzipSync(packed, { maxOutputLength: limits.unpacked }).toString();
-    } catch {
-      throw new Refused("This part can't be unpacked, or is too large.");
-    }
-    const texts = linesOf(text);
-    if (!texts.length || !text.endsWith("\n")) throw new Refused("This part has no whole entry.");
-    return texts.map((text, i) => ({ text, entry: entryIn(text, from + i) }));
+    return textsIn(packed).map((text, i) => ({ text, entry: entryIn(text, from + i) }));
   }
-}
-function joined(all: readonly Uint8Array[], size: number) {
-  const [only] = all;
-  if (only && all.length === 1) return only;
-  const out = new Uint8Array(size);
-  let at = 0;
-  for (const one of all) {
-    out.set(one, at);
-    at += one.length;
-  }
-  return out;
 }

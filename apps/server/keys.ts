@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import type { News } from "../../packages/contracts/desk";
 import { type AgentKey, isWithin, type NewKey, plainName } from "../../packages/contracts/keys";
 import { keyMark } from "../../packages/core";
 import { computerWords } from "./computers";
 import { Days, sum, type Wait } from "./days";
+import type { Desk } from "./desk";
 import { type Cost, prices } from "./limits";
 import type { Agent } from "./project";
 import type { Row, Storage } from "./storage";
@@ -61,6 +63,7 @@ const list = (json: unknown) => JSON.parse(String(json)) as string[];
 export class Keys {
   readonly #at: Storage;
   readonly #isIn: (computer: string) => boolean;
+  readonly #desk: Desk;
   readonly #days: Days;
   /**
    * Every key that isn't ended, once somebody asked. Each call needs all of them, and nobody else
@@ -70,29 +73,19 @@ export class Keys {
   /** The rows that were read as the host started this, which the next call pays for. */
   #began: number;
   /** `began` is how many rows had been read before the host started all this. */
-  constructor(at: Storage, isIn: (computer: string) => boolean, began = at.used.read) {
+  constructor(at: Storage, isIn: (computer: string) => boolean, desk: Desk, began = at.used.read) {
     this.#at = at;
     this.#isIn = isIn;
+    this.#desk = desk;
     at.once(() => {
       at.run(
         "CREATE TABLE IF NOT EXISTS agent_key(hash TEXT PRIMARY KEY NOT NULL,id TEXT UNIQUE NOT NULL,name TEXT NOT NULL,level TEXT NOT NULL,projects TEXT NOT NULL,addresses TEXT,made INTEGER NOT NULL,madeBy TEXT NOT NULL,ends INTEGER NOT NULL,ended INTEGER,endedBy TEXT) WITHOUT ROWID",
       );
       // Each call asks for all that are in force, and those that are over stay for good.
       at.run("CREATE INDEX IF NOT EXISTS agent_key_ends ON agent_key(ended,ends)");
-      at.run(
-        "CREATE TABLE IF NOT EXISTS project(id TEXT PRIMARY KEY NOT NULL,at INTEGER NOT NULL) WITHOUT ROWID",
-      );
     });
     this.#days = new Days(at);
     this.#began = at.used.read - began;
-  }
-
-  /** A project's first copy is complete, so keys can be made for it. */
-  arrived(project: string, now: number) {
-    this.#at.run("INSERT OR IGNORE INTO project VALUES(?,?)", project, now);
-  }
-  projects(): string[] {
-    return this.#at.run("SELECT id FROM project ORDER BY id").map(({ id }) => String(id));
   }
 
   /**
@@ -105,7 +98,7 @@ export class Keys {
     const [had] = this.#at.run("SELECT id,ended FROM agent_key WHERE hash=?", hash);
     if (had) return had.ended === null ? { ok: true, id: String(had.id) } : no("over");
     if (ends <= now || ends > now + longest) return no("ends");
-    const known = new Set(this.projects());
+    const known = new Set(this.#desk.projects());
     if (projects.some((id) => !known.has(id))) return no("projects");
     const all = this.#inForce(now);
     const inForce = all.filter((one) => one.id !== replaces);
@@ -204,10 +197,24 @@ export class Keys {
       });
   }
 
+  /** The keys in force, as the owner's computers know them to see who is there. */
+  there(now: number): News["agents"] {
+    const heard = this.#days.heard();
+    return this.#inForce(now).map((one) => {
+      const last = heard.get(one.id);
+      return {
+        ...{ id: one.id, name: String(one.name), level: one.level as Agent["level"] },
+        ...{ projects: list(one.projects), made: one.made },
+        ...(last === undefined ? {} : { last: Math.max(last, one.made) }),
+      };
+    });
+  }
+
   /**
    * Whether a key is good, for that project if one is named. The call is counted, and pays for a look
-   * before anything else runs, so calls side by side each find what is left. It is given as its hash, so that the key itself goes no further than the entry. `from` is the address the
-   * call came from, where the host says it.
+   * before anything else runs, so calls side by side each find what is left. It is given as its hash,
+   * so that the key itself goes no further than the entry. `from` is the address the call came from,
+   * where the host says it.
    */
   enter(hash: string, project: string | null, from: string | null, now: number): Entered {
     const before = this.#at.used.read;
@@ -247,6 +254,8 @@ export class Keys {
       ];
     });
     const [made, ends] = [Number(row.made), Number(row.ends)];
-    return { ok: true, agent: { ...agent, made, ends, projects, crew } };
+    const all = [...crew, ...this.#desk.crew(projects)];
+    const [shared, rules] = [this.#desk.settings(), this.#desk.ruled(projects)];
+    return { ok: true, agent: { ...agent, made, ends, projects, crew: all, shared, rules } };
   }
 }

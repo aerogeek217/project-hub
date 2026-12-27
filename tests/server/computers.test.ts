@@ -32,8 +32,12 @@ describe.each(parts)("computers, over %s", (_, make) => {
   function run(setup?: string) {
     access = new AccessStore(at, setup);
     host = {
-      ...{ access, keys: access.keys, computers: access.computers },
+      ...{ access, keys: access.keys, computers: access.computers, desk: access.desk },
+      news: (...said) => access.news(...said),
       project: () => {
+        throw Error("No project is asked here");
+      },
+      pictures: () => {
         throw Error("No project is asked here");
       },
       failed: (error) => {
@@ -321,6 +325,12 @@ describe.each(parts)("computers, over %s", (_, make) => {
       ["POST", "/v1/keys", {}],
       ["POST", "/v1/keys/end", {}],
       ["GET", "/v1/projects"],
+      ["POST", "/v1/news", {}],
+      ["GET", "/v1/settings"],
+      ["PUT", "/v1/settings", {}],
+      ["PUT", "/v1/rules", {}],
+      ["GET", "/v1/statements"],
+      ["POST", "/v1/statements", {}],
     ] as [string, string, object?][]) {
       expect(await send(signed(stranger, method, path, value))).toMatchObject(unknown);
       expect(await send({ ...signed(desk, method, path, value), headers: {} })).toMatchObject(
@@ -329,11 +339,16 @@ describe.each(parts)("computers, over %s", (_, make) => {
     }
     for (const [method, what, value] of [
       ["GET", ""],
-      ["GET", "/history?after=0&format=48"],
+      ["GET", "/newer?after=0&said=0&format=49"],
       ["POST", "/changes", {}],
-      ["PUT", "/settings", {}],
-      ["PUT", "/copy?from=1&format=48", {}],
+      ["PUT", "/copy?from=1&format=49", {}],
+      ["PUT", "/copy?from=1&format=49&what=messages", {}],
       ["POST", "/copied", {}],
+      ["POST", "/moves", {}],
+      ["DELETE", ""],
+      ["POST", "/pictures", {}],
+      ["PUT", `/pictures?digest=${"a".repeat(64)}`, {}],
+      ["GET", `/pictures?digest=${"a".repeat(64)}`],
     ] as [string, string, object?][]) {
       const path = `/v1/projects/p1${what}`;
       expect(await send(signed(stranger, method, path, value))).toMatchObject(unknown);

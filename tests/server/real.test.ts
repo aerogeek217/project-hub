@@ -1,17 +1,17 @@
-import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { limits } from "../../apps/server/limits";
 import { signedHeads } from "../../packages/contracts/computers";
 import { format } from "../../packages/contracts/format";
-import { defaults } from "../../packages/contracts/preferences";
 import {
   type ComputerKey,
   codeFor,
   newComputerKey,
   signedHeaders,
 } from "../../packages/platform/signing";
+import { computer, shared } from "./fixtures/computer";
 import { keyWith } from "./fixtures/keys";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
+import { ownerDoes } from "./fixtures/owner";
 import { real } from "./fixtures/real";
 
 /*
@@ -57,7 +57,10 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
         }),
       }),
     );
-  const standing = () => said(send(desk, "GET", path));
+  const standing = async () => (await said(send(desk, "GET", path))).at;
+  const newer = (who: ComputerKey, after = 0, messages = 0) =>
+    said(send(who, "GET", `${path}/newer?after=${after}&said=${messages}&format=${format}`));
+  const me = computer(desk);
 
   test("a key that nobody holds is refused, though this program takes any signature for it", async () => {
     const one = Buffer.alloc(32);
@@ -99,17 +102,16 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     expect(await said(put(1, texts.slice(0, half)))).toMatchObject({ ok: true });
     await server.again();
     // Nobody sees it before it's whole.
-    expect(
-      await said(send(laptop, "GET", `${path}/history?after=0&format=${format}`)),
-    ).toMatchObject({ ok: false });
+    expect(await newer(laptop)).toMatchObject({ ok: false });
     expect(await said(put(half + 1, texts.slice(half)))).toMatchObject({ ok: true });
-    const settings = { lists: defaults() };
-    const end = JSON.stringify({ revision: texts.length, chain: chainOf(texts), settings });
+    const end = JSON.stringify(me.ends(from.id, texts));
     expect(await said(send(desk, "POST", `${path}/copied`, end))).toMatchObject({ ok: true });
-    const page = await send(laptop, "GET", `${path}/history?after=0&format=${format}`);
-    const back = gunzipSync(Buffer.from(await page.arrayBuffer())).toString();
-    expect(back.trimEnd().split("\n")).toEqual(texts);
-    expect(page.headers.get("hub-chain")).toBe(chainOf(texts));
+    expect(await newer(laptop)).toMatchObject({
+      ...{ ok: true, entries: texts, at: { chain: chainOf(texts) } },
+      written: [{ key: desk.key, to: [texts.length, 0] }],
+    });
+    const lists = JSON.stringify(me.shares(server.url, shared()));
+    expect(await said(send(desk, "PUT", "/v1/settings", lists))).toMatchObject({ ok: true });
   });
 
   test("an agent claims, reports and lets go, and a crash loses and doubles nothing", async () => {
@@ -148,21 +150,18 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     expect(told).toMatchObject({ ok: true });
     const left = { id, note: "Later.", expectedRevision: told.revision };
     expect(await agent("s1", "release", left, ids[3])).toMatchObject({ ok: true });
-    const page = await send(desk, "GET", `${path}/history?after=${revision}&format=${format}`);
-    const entries = gunzipSync(Buffer.from(await page.arrayBuffer())).toString();
-    // It gives whole rows, and says with which entry they begin.
-    const first = Number(page.headers.get("hub-first"));
-    expect(first + entries.trimEnd().split("\n").length - 1).toBe(revision + 2);
-    expect(entries).toContain(JSON.stringify(note).slice(1, -1));
+    const { entries } = await newer(desk, revision);
+    expect(entries).toHaveLength(2);
+    expect(JSON.parse(entries[0]).work.note).toBe(note);
   });
 
   test("the owner's change from one computer is there for the other", async () => {
     const { revision } = await standing();
     const fields = { kind: "Issue", title: "Paint the walls" };
-    const change = JSON.stringify({
-      ...{ projectId: from.id, requestId: crypto.randomUUID(), expectedRevision: revision },
-      action: { type: "create", fields },
-    });
+    const action = { type: "create", fields };
+    const change = JSON.stringify(
+      ownerDoes(computer(laptop), await newer(laptop), from.id, action).change,
+    );
     expect(await said(send(laptop, "POST", `${path}/changes`, change))).toMatchObject({ ok: true });
     expect(await said(send(laptop, "POST", `${path}/changes`, change))).toMatchObject({ ok: true });
     expect((await standing()).revision).toBe(revision + 1);
@@ -183,9 +182,9 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     expect((await fetch(to2, { method: "POST", headers, body: deep })).status).toBe(400);
     const body = JSON.stringify({ key: laptop.key });
     expect(await said(send(desk, "POST", "/v1/computers/remove", body))).toEqual({ ok: true });
-    for (const what of ["/v1/computers", path, `${path}/history?after=0&format=${format}`])
+    for (const what of ["/v1/computers", path, `${path}/newer?after=0&said=0&format=${format}`])
       expect(await said(send(laptop, "GET", what))).toMatchObject({ reason: "removed" });
-    expect((await standing()).ok).toBe(true);
+    expect((await standing()).whole).toBe(true);
     // It writes nothing of a project or a key.
     for (const word of ["door", "Paint", key, desk.key]) expect(server.said()).not.toContain(word);
   });

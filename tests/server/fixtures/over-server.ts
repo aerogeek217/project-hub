@@ -45,7 +45,7 @@ class Mirror {
         const text = JSON.stringify(entry);
         return { entry: JSON.parse(text) as Entry, text };
       });
-      this.#head = this.log.add(this.#head, added, () => {});
+      this.#head = this.log.add(this.#head, added, () => undefined);
       this.#read = undefined;
     }
     this.#read ??= this.log.read(this.#head);

@@ -3,10 +3,10 @@ import { Log } from "../../apps/server/log";
 import { ProjectStore } from "../../apps/server/project";
 import { event } from "../../packages/contracts";
 import { format } from "../../packages/contracts/format";
-import { defaults } from "../../packages/contracts/preferences";
-import type { Standing } from "../../packages/contracts/server";
 import { longLog } from "../fixtures/long-log";
+import { allNewer, computer, idOf, shared } from "./fixtures/computer";
 import { packed } from "./fixtures/original";
+import { ownerDoes } from "./fixtures/owner";
 import { parts } from "./fixtures/parts";
 
 /*
@@ -15,6 +15,7 @@ import { parts } from "./fixtures/parts";
  */
 const { p } = longLog({ issues: 200, entries: 6_000, topics: 0 });
 const texts = p.history.map((entry) => JSON.stringify(event.parse(entry)));
+const desk = computer();
 
 test.each(parts)("a long project costs few rows over %s", { timeout: 60_000 }, (_, make) => {
   const storage = make();
@@ -30,12 +31,11 @@ test.each(parts)("a long project costs few rows over %s", { timeout: 60_000 }, (
   });
   // A row has up to 64 entries of the history or 256 of the state, so it is far less than one each.
   expect(copy.written).toBeLessThan(texts.length / 20);
-  const { revision, chain } = store.look() as Standing;
-  store.finish({ revision, chain, settings: { lists: defaults() } });
+  store.finish(desk.ends(p.id, texts), desk.key);
 
   // The first call after the server let go of it reads the state, and no row of the history.
   const again = new ProjectStore(storage, p.id);
-  const agent = { key: "k", name: "Builder", level: "work" as const };
+  const agent = { key: idOf("k"), name: "Builder", level: "work" as const, shared: shared() };
   const ask = (operation: string, payload: object) => {
     const call = { schemaVersion: 1, requestId: crypto.randomUUID(), operation, payload };
     return JSON.parse(again.ask(agent, { session: "s", call }));
@@ -50,20 +50,16 @@ test.each(parts)("a long project costs few rows over %s", { timeout: 60_000 }, (
   const { items } = ask("next", {});
   const all = items.length ? items : ask("list", {}).items;
   let now = again.look()?.revision ?? 0;
-  const wrote = spent(() => {
-    const change = {
-      ...{ projectId: p.id, requestId: crypto.randomUUID(), expectedRevision: now },
-      action: { type: "comment", id: all[0].id, note: "Use oak." },
-    };
-    expect(again.change(change)).toMatchObject({ ok: true });
-  });
+  const use = { type: "comment", id: all[0].id, note: "Use oak." };
+  const { change } = ownerDoes(desk, allNewer(again), p.id, use);
+  const wrote = spent(() => expect(again.add(change, desk.key)).toMatchObject({ ok: true }));
   expect(wrote.written).toBeLessThan(8);
   expect(wrote.read).toBeLessThan(20);
   now++;
   expect(again.look()?.revision).toBe(now);
 
   // What is new for a computer is one row or two.
-  expect(spent(() => again.after(now - 1, format)).read).toBeLessThan(8);
+  expect(spent(() => again.newer(now - 1, 0, format)).read).toBeLessThan(8);
 });
 
 test("the text of old notes isn't in what is kept in memory", { timeout: 60_000 }, () => {

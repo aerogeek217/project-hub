@@ -1,8 +1,6 @@
 import { z } from "zod";
-import { projectKey } from ".";
 import { session, type tools } from "./clients";
-import { preferences } from "./preferences";
-import { returns } from "./runs";
+import { home, reached } from "./sync";
 
 /*
  * What the server takes and gives (B102, ADR 0094). A computer and the server both read it from here.
@@ -19,30 +17,12 @@ export const looking: ReadonlySet<keyof typeof tools> = new Set([
   ...(["requests", "feed", "closing", "discussions", "images", "requirements"] as const),
   ...(["projects", "project", "schema", "rules"] as const),
 ]);
-/**
- * What the rules go by that isn't in a project: the owner's lists and defaults, and after how many
- * returns by agents its work goes to the owner. Only a computer sends them.
- */
-export const settings = z.strictObject({
-  lists: preferences,
-  returns: returns.optional(),
-});
-export type Settings = z.infer<typeof settings>;
-/**
- * What ends a first copy: how far it goes, the owner's settings, without which no rule applies, and
- * the short names that the project had before, by which agents still find its work.
- */
-export const copied = z.strictObject({
-  revision: z.int().positive(),
-  chain: z.string().max(100),
-  settings,
-  former: projectKey.array().max(1000).optional(),
-});
 /** How far a project is on the server, and whether its first copy is complete. */
-export const standing = z.strictObject({
-  revision: z.int().nonnegative(),
-  chain: z.string(),
+export const standing = reached.extend({
+  /** The newest kind of entry in it, as a catalog's format number (format.ts). */
   format: z.int().positive(),
   whole: z.boolean(),
+  /** The computer that has it to itself. Until it's back, nobody else writes to it. */
+  home: home.optional(),
 });
 export type Standing = z.infer<typeof standing>;

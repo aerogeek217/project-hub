@@ -44,13 +44,14 @@ export class Pack {
     if (!Array.isArray(lines)) throw new Damaged("What was said can't be read");
     return lines;
   }
-  /** Every line and the row it's in. It has one row at a time in memory. */
-  *all(): Generator<{ line: unknown; n: number }> {
+  /** Every line and the row it's in, from that row on. It has one row at a time in memory. */
+  *all(first = 1): Generator<{ line: unknown; n: number }> {
     const last = this.size();
-    for (let n = 1; n <= last; n++) for (const line of this.row(n, n === last)) yield { line, n };
+    for (let n = first; n <= last; n++)
+      for (const line of this.row(n, n === last)) yield { line, n };
   }
-  /** Writes lines behind the others, and gives the row of the last one. */
-  add(lines: readonly unknown[]): number {
+  /** Writes lines behind the others, and gives the row of each. */
+  add(lines: readonly unknown[]): number[] {
     const last = this.size();
     let n = last || 1;
     const seen = this.#last;
@@ -68,6 +69,7 @@ export class Pack {
       );
     };
     const { entries, bytes } = full.talk;
+    const at: number[] = [];
     for (const [i, line] of lines.entries()) {
       if (count >= entries || Buffer.byteLength(text) >= bytes) {
         if (i) put();
@@ -77,9 +79,10 @@ export class Pack {
       }
       text += `${count ? ",\n" : "["}${JSON.stringify(line)}`;
       count++;
+      at.push(n);
     }
     if (lines.length) put();
-    return n;
+    return at;
   }
   /** Puts these in place of all that is there. */
   again(lines: readonly unknown[]) {

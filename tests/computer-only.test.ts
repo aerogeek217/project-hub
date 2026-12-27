@@ -16,8 +16,10 @@ import { type As, bench, builder, issue, owner, refusal } from "./fixtures/requi
 
 type Bench = ReturnType<typeof bench>;
 /** An agent with a key, and another one with full access. */
-const cloud: As = { client: "key-1/night", agent: "Night shift" };
-const lead: As = { client: "key-2/lead", agent: "Night lead", full: true };
+/** A made-up ID of a key. */
+const keyId = (n: number) => `key-00000000-0000-4000-8000-00000000000${n}`;
+const cloud: As = { client: `${keyId(1)}/night`, agent: "Night shift" };
+const lead: As = { client: `${keyId(2)}/lead`, agent: "Night lead", full: true };
 /** The same two on the owner's computer. */
 const desk: As = { client: "g/build", agent: "Builder" };
 const chief: As = { client: "c/lead", agent: "Coordinator", full: true };
@@ -115,7 +117,7 @@ test("who has a part from before the mark also finishes the steps of that part",
   b.act({ type: "review", id: two, note: "Done", release: true }, cloud);
   // What it doesn't have isn't open to it because of that, nor is its part to somebody else.
   expect(why(() => b.act(claims(beside), cloud))).toContain("only for agents on the owner's");
-  const other: As = { client: "key-3/late", agent: "Late shift" };
+  const other: As = { client: `${keyId(3)}/late`, agent: "Late shift" };
   expect(why(() => b.act({ type: "progress", id: part, note: "Me too" }, other))).toContain(
     "only for agents on the owner's",
   );
@@ -272,9 +274,9 @@ test("it isn't merged in the cloud into what is open to the cloud", () => {
 test("it isn't given to an agent that Hub only knows from the cloud", () => {
   const b = bench();
   b.state.there = [
-    { name: "Night shift", sessions: [], key: "key-1" },
+    { name: "Night shift", sessions: [], key: keyId(1) },
     { name: "Builder", sessions: [] },
-    { name: "Both", sessions: [], key: "key-3" },
+    { name: "Both", sessions: [], key: keyId(3) },
     { name: "Both", sessions: [] },
   ];
   const id = b.act(issue("Tune it by ear", only));
@@ -296,7 +298,7 @@ test("it isn't given to an agent that Hub only knows from the cloud", () => {
   b.move(other, { ...only, assignee: null }, chief);
   expect(b.item(other).computerOnly).toBe(true);
   // Nor does it take it itself, or get it because a person has the same name.
-  b.state.there = [...b.state.there, { name: "Night lead", sessions: [], key: "key-2" }];
+  b.state.there = [...b.state.there, { name: "Night lead", sessions: [], key: keyId(2) }];
   const mine = { assignee: agent("Night lead") };
   expect(why(() => b.move(other, mine, lead))).toBe(computerWords.to("Night lead"));
   expect(why(() => b.move(other, { ...only, ...mine }, lead))).toBe(computerWords.to("Night lead"));
@@ -308,7 +310,7 @@ test("it isn't given to an agent that Hub only knows from the cloud", () => {
 
 test("it isn't marked above what an agent in the cloud was given, unless that has begun", () => {
   const b = bench();
-  b.state.there = [{ name: "Night shift", sessions: [], key: "key-1" }];
+  b.state.there = [{ name: "Night shift", sessions: [], key: keyId(1) }];
   const assignee = { kind: "Agent", name: "Night shift" };
   const id = b.act(issue("Tune it by ear"));
   const part = b.act({
@@ -363,7 +365,7 @@ test("marked work that an agent in the cloud let go of, or that comes back, is f
   const start = (level?: "delegated") => {
     const b = bench();
     b.state.there = [
-      { name: "Night shift", sessions: [], key: "key-1" },
+      { name: "Night shift", sessions: [], key: keyId(1) },
       { name: "Builder", sessions: [] },
     ];
     b.state.coordinator = true;
@@ -442,7 +444,7 @@ test("whoever had a part hands in what it did, also after its claim ran out and 
 
 test("what was dropped is in nobody's way when the work above it is marked", () => {
   const b = bench();
-  b.state.there = [{ name: "Night shift", sessions: [], key: "key-1" }];
+  b.state.there = [{ name: "Night shift", sessions: [], key: keyId(1) }];
   const assignee = { kind: "Agent", name: "Night shift" };
   const id = b.act(issue("Tune it by ear"));
   const fields = { kind: "Subtask", title: "Low", parent: id, assignee };
@@ -496,7 +498,7 @@ test("finished work that is marked is still reviewed and closed from the cloud",
 
 test("a bug from the review of marked work goes to nobody when an agent in the cloud did that", () => {
   const b = bench();
-  b.state.there = [{ name: "Night shift", sessions: [], key: "key-1" }];
+  b.state.there = [{ name: "Night shift", sessions: [], key: keyId(1) }];
   const parent = b.act(issue("Tune it by ear"));
   const step = (title: string) =>
     b.act({ type: "create", fields: { kind: "Subtask", title, parent } });

@@ -8,8 +8,10 @@ import type { z } from "zod";
 import type { agentCall, Level } from "../../packages/contracts/server";
 import { AccessStore } from "./access";
 import type { Computers } from "./computers";
+import type { Desk } from "./desk";
 import type { Keys } from "./keys";
 import type { Paid } from "./meter";
+import { PictureStore } from "./pictures";
 import { type Agent, ProjectStore } from "./project";
 import { type Host, serve, serveWords } from "./serve";
 import type { Row, Storage, Value } from "./storage";
@@ -43,6 +45,7 @@ export function storageOf(storage: Pick<DurableObjectStorage, "sql" | "transacti
 
 export type Env = {
   PROJECT: DurableObjectNamespace<HubProject>;
+  PICTURES: DurableObjectNamespace<HubPictures>;
   ACCESS: DurableObjectNamespace<HubAccess>;
   /** The code of the first computer, which the owner puts in the settings (B103). */
   HUB_SETUP_CODE?: string;
@@ -64,20 +67,39 @@ export class HubProject extends DurableObject<Env> {
   keyed(id: string, prefix: string) {
     return this.store(id).keyed(prefix);
   }
-  change(id: string, input: unknown) {
-    return this.store(id).change(input);
+  add(id: string, input: unknown, key: string) {
+    return this.store(id).add(input, key);
   }
-  configure(id: string, input: unknown) {
-    return this.store(id).configure(input);
+  page(id: string, ...said: Parameters<ProjectStore["page"]>) {
+    return this.store(id).page(...said);
   }
-  after(id: string, revision: number, knows: number) {
-    return this.store(id).after(revision, knows);
+  copy(id: string, ...said: Parameters<ProjectStore["copy"]>) {
+    return this.store(id).copy(...said);
   }
-  copy(id: string, from: number, packed: Uint8Array, knows: number) {
-    return this.store(id).copy(from, packed, knows);
+  finish(id: string, input: unknown, key: string) {
+    return this.store(id).finish(input, key);
   }
-  finish(id: string, input: unknown) {
-    return this.store(id).finish(input);
+  moves(id: string, ...said: Parameters<ProjectStore["moves"]>) {
+    return this.store(id).moves(...said);
+  }
+  leaves(id: string, key: string) {
+    return this.store(id).leaves(key);
+  }
+}
+/** The pictures of a project, by the same name. */
+export class HubPictures extends DurableObject<Env> {
+  readonly #store = new PictureStore(storageOf(this.ctx.storage));
+  misses(digests: readonly string[]) {
+    return this.#store.misses(digests);
+  }
+  put(digest: string, bytes: Uint8Array) {
+    return this.#store.put(digest, bytes);
+  }
+  get(digest: string) {
+    return this.#store.get(digest);
+  }
+  drop() {
+    return this.#store.drop();
   }
 }
 export class HubAccess extends DurableObject<Env> {
@@ -104,11 +126,38 @@ export class HubAccess extends DurableObject<Env> {
   keys(...said: Parameters<Keys["list"]>) {
     return this.#store.keys.list(...said);
   }
-  arrived(...said: Parameters<Keys["arrived"]>) {
-    return this.#store.keys.arrived(...said);
+  news(...said: Parameters<AccessStore["news"]>) {
+    return this.#store.news(...said);
+  }
+  lists(...said: Parameters<Desk["lists"]>) {
+    return this.#store.desk.lists(...said);
+  }
+  left(...said: Parameters<Desk["left"]>) {
+    return this.#store.desk.left(...said);
   }
   projects() {
-    return this.#store.keys.projects();
+    return this.#store.desk.projects();
+  }
+  signedSettings() {
+    return this.#store.desk.signedSettings();
+  }
+  sets(...said: Parameters<Desk["sets"]>) {
+    return this.#store.desk.sets(...said);
+  }
+  rules(...said: Parameters<Desk["rules"]>) {
+    return this.#store.desk.rules(...said);
+  }
+  reads(...said: Parameters<Desk["reads"]>) {
+    return this.#store.desk.reads(...said);
+  }
+  connects(...said: Parameters<Desk["connects"]>) {
+    return this.#store.desk.connects(...said);
+  }
+  says(...said: Parameters<Desk["says"]>) {
+    return this.#store.desk.says(...said);
+  }
+  said() {
+    return this.#store.desk.said();
   }
   signed(...said: Parameters<Computers["signed"]>) {
     return this.#store.computers.signed(...said);
@@ -134,18 +183,17 @@ export class HubAccess extends DurableObject<Env> {
 }
 
 /** What the addresses are served from, in this environment. */
-export function hostOf({ PROJECT, ACCESS }: Env): Host {
+export function hostOf({ PROJECT, PICTURES, ACCESS }: Env): Host {
   const access = ACCESS.get(ACCESS.idFromName("access"));
   return {
-    ...{ access, computers: access },
+    ...{ access, computers: access, desk: access },
+    news: (...said) => access.news(...said),
     keys: {
       enter: (...said) => access.enter(...said),
       spend: (...said) => access.spend(...said),
       make: (...said) => access.makeKey(...said),
       end: (...said) => access.endKey(...said),
       list: (...said) => access.keys(...said),
-      arrived: (...said) => access.arrived(...said),
-      projects: () => access.projects(),
     },
     project(id) {
       const object = PROJECT.get(PROJECT.idFromName(id));
@@ -153,13 +201,15 @@ export function hostOf({ PROJECT, ACCESS }: Env): Host {
         stands: () => object.stands(id),
         asks: (agent, call, paid) => object.ask(id, agent, call, paid),
         keyed: (prefix) => object.keyed(id, prefix),
-        change: (input) => object.change(id, input),
-        configure: (input) => object.configure(id, input),
-        after: (revision, knows) => object.after(id, revision, knows),
-        copy: (from, packed, knows) => object.copy(id, from, packed, knows),
-        finish: (input) => object.finish(id, input),
+        add: (input, key) => object.add(id, input, key),
+        page: (...said) => object.page(id, ...said),
+        copy: (...said) => object.copy(id, ...said),
+        finish: (input, key) => object.finish(id, input, key),
+        moves: (...said) => object.moves(id, ...said),
+        leaves: (key) => object.leaves(id, key),
       };
     },
+    pictures: (id) => PICTURES.get(PICTURES.idFromName(id)),
     failed: (error) => console.error(error instanceof Error ? error.name : "failed"),
   };
 }

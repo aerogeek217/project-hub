@@ -4,7 +4,6 @@ import { Talk } from "../../apps/server/talk";
 import type { Project } from "../../packages/contracts";
 import { tools, toolsLevel } from "../../packages/contracts/clients";
 import { format } from "../../packages/contracts/format";
-import { defaults } from "../../packages/contracts/preferences";
 import type { Standing } from "../../packages/contracts/server";
 import type { Item } from "../../packages/contracts/work";
 import { dispatch } from "../../packages/core/clients";
@@ -14,6 +13,7 @@ import { openOn } from "../../packages/core/requests";
 import { takenIn } from "../../packages/core/tiers";
 import { workspace } from "../../packages/core/work";
 import { dice } from "../fixtures/long-log";
+import { allNewer, computer, idOf, shared } from "./fixtures/computer";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 
@@ -45,6 +45,7 @@ afterEach(() => {
 });
 const words = ["hinge", "roof", "paint", "window", "latch", "gutter", "floor", "beam"];
 
+const desk = computer();
 const seeds = [3, 11, 29];
 /** Nobody else has access, on a computer or here. */
 const nobody = () => false;
@@ -64,8 +65,8 @@ test.each(parts.flatMap(([name, make]) => seeds.map((seed) => ({ name, seed, mak
     let there = new ProjectStore(storage, id);
     const texts = from.texts();
     there.copy(1, packed(texts), format);
-    const settings = { lists: defaults(), returns: 2 };
-    there.finish({ revision: texts.length, chain: chainOf(texts), settings });
+    there.finish(desk.ends(id, texts), desk.key);
+    const desks = shared({ returns: 2 });
 
     /** What went through, by the kind of step, so that the test says when it tries nothing. */
     const done = new Map<string, number>();
@@ -230,7 +231,7 @@ test.each(parts.flatMap(([name, make]) => seeds.map((seed) => ({ name, seed, mak
       ],
       () => ["acknowledge", { mentionsUntil: new Date(Date.now() - upTo(9e5)).toISOString() }],
     ];
-    const client = () => `key-${who.name}/${who.session}`;
+    const client = () => `${idOf(who.name)}/${who.session}`;
     const inHand = ({ lease }: Item) => !!lease && Date.parse(lease.until) > Date.now();
     const held = () =>
       items().find((item) => inHand(item) && item.lease?.client === client())?.id ?? one();
@@ -262,23 +263,25 @@ test.each(parts.flatMap(([name, make]) => seeds.map((seed) => ({ name, seed, mak
       if (next() < 0.4) {
         const cmd = { projectId: id, requestId, expectedRevision, action: owned() };
         let here = true;
+        const at = there.look() as Standing;
         try {
           from.store.work(cmd as never, "desktop-owner");
         } catch {
           here = false;
         }
-        for (let i = 0; i < twice; i++) {
-          const got = there.change(cmd);
-          expect([step, cmd.action, got.ok, got.at?.revision]).toEqual([
-            ...[step, cmd.action, here, revision()],
+        // What came of it goes up as it is. What was refused here never gets there.
+        const change = here && desk.adds(id, at, from.texts().slice(at.revision));
+        for (let i = 0; change && i < twice; i++)
+          expect([step, cmd.action, there.add(change, desk.key)]).toMatchObject([
+            ...[step, cmd.action, { ok: true, at: { revision: revision() } }],
           ]);
-        }
         count(`owner ${(cmd.action as { type: string }).type}`, here);
       } else {
         who = { name: pick(["Builder", "Checker"]), session: pick(["s1", "s2"]) };
         // Mostly somebody who has work in hand, and when nobody has, somebody takes some.
         const busy = items().find(inHand);
-        const [, name, session] = /^key-(\w+)\/(\w+)$/.exec(busy?.lease?.client ?? "") ?? [];
+        const [key, session] = (busy?.lease?.client ?? "").split("/");
+        const name = ["Builder", "Checker"].find((one) => idOf(one) === key);
         if (name && session && next() < 0.8) who = { name, session };
         const some = next() < 0.3 ? talk : agents;
         const [operation, more] = pick(!busy && next() < 0.6 ? agents.slice(0, 2) : some)();
@@ -289,7 +292,9 @@ test.each(parts.flatMap(([name, make]) => seeds.map((seed) => ({ name, seed, mak
           ...{ projectId: id, client: client(), name: who.name, tools: toolsLevel },
           ...{ write: true, full: false, reads: true as const },
         };
-        const agent = { key: `key-${who.name}`, name: who.name, level: "work" as const };
+        const agent = {
+          ...{ key: idOf(who.name), name: who.name, level: "work" as const, shared: desks },
+        };
         let last: { ok?: boolean } = {};
         // Twice on both, since what was given once is another answer the second time.
         for (let i = 0; i < twice; i++) {
@@ -319,10 +324,7 @@ test.each(parts.flatMap(([name, make]) => seeds.map((seed) => ({ name, seed, mak
           .sort();
       expect([step, given(stored)]).toEqual([step, given(from.store)]);
       const { chain } = there.look() as Standing;
-      if (chain !== chainOf(from.texts())) {
-        const { page } = there.after(0, format) as unknown as { page: unknown };
-        expect([step, page], "The histories differ").toBeUndefined();
-      }
+      if (chain !== chainOf(from.texts())) expect(allNewer(there).entries).toEqual(from.texts());
     }
     expect(there.look()?.revision).toBeGreaterThan(60);
     // Every kind of step was tried, and most of them went through.

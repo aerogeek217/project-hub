@@ -43,6 +43,7 @@ import {
 } from "../packages/core/joined";
 import { hashOf, newAgentKey } from "../packages/platform/agentKeys";
 import { codeFor, newComputerKey } from "../packages/platform/signing";
+import { isThere } from "./server/fixtures/keys";
 
 /** How a computer joins and leaves a server, from Hub's window to a real one on this computer (B103, S07). */
 let dir = "";
@@ -716,7 +717,7 @@ async function withProjects(more: Partial<JoinedOptions> = {}) {
     names: () => ["Builder"],
     ...more,
   });
-  for (const id of ["p-shed", "p-cabin"]) stores.access.keys.arrived(id, Date.now());
+  for (const id of ["p-shed", "p-cabin"]) isThere(stores.access, id);
   joined(await desk.ask({ type: "check" }));
   return desk;
 }

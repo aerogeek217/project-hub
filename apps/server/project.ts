@@ -1,22 +1,32 @@
 import { createHash, randomInt } from "node:crypto";
 import type { z } from "zod";
-import { type Project, project } from "../../packages/contracts";
+import { extended, type Project, project } from "../../packages/contracts";
 import { toolsLevel } from "../../packages/contracts/clients";
 import type { Told } from "../../packages/contracts/crew";
 import { discussionCommand } from "../../packages/contracts/discussions";
 import { format } from "../../packages/contracts/format";
 import {
   type agentCall,
-  copied,
   type Level,
   looking,
-  type Settings,
   type Standing,
-  settings,
 } from "../../packages/contracts/server";
+import {
+  type Adding,
+  adding,
+  copying,
+  type Home,
+  type Listed,
+  moving,
+  type Newer,
+  type Reached,
+  type Shared,
+  type Written,
+} from "../../packages/contracts/sync";
 import { Conflict } from "../../packages/core";
-import type { Owner } from "../../packages/core/clients";
+import { type Owner, refusalWords } from "../../packages/core/clients";
 import { cloudRefuses, cloudWords } from "../../packages/core/cloud";
+import { clockOff } from "../../packages/core/computers";
 import { keptTold } from "../../packages/core/crew";
 import { namesIn as namesInTalk } from "../../packages/core/discussionInbox";
 import { applyDiscussion, DiscussionError, readDiscussion } from "../../packages/core/discussions";
@@ -25,14 +35,17 @@ import { agentsWrote, waitsForOwner } from "../../packages/core/issueTalk";
 import { prefixesOf } from "../../packages/core/keys";
 import { spotEvery } from "../../packages/core/levels";
 import { checkItem } from "../../packages/core/preferences";
+import { versionsAlone } from "../../packages/core/rulesText";
 import { searchWords } from "../../packages/core/searchReply";
+import { isAt, nothing, writtenText } from "../../packages/core/synced";
 import { forgetProject } from "../../packages/core/tiers";
 import { asksOwner } from "../../packages/core/toOwner";
 import type { There } from "../../packages/core/trail";
 import { endClaimWaits, WorkError, workspace } from "../../packages/core/work";
 import { asWritten, sameDiscussion, sameWork, workOf, writeWork } from "../../packages/core/writes";
 import { wrongInput } from "../../packages/core/wrongInput";
-import { Again, type Written } from "./again";
+import { chained, signedIt } from "../../packages/platform/signing";
+import { Again, type Written as Lately } from "./again";
 import {
   type Asked,
   answer,
@@ -45,11 +58,12 @@ import {
   thereOf,
   toldList,
 } from "./calls";
+import type { RulesHere } from "./desk";
 import { changes, limits, recent, rows, stored } from "./limits";
-import { Damaged, type Head, Log, Refused, sealOf } from "./log";
+import { Damaged, entryIn, type Head, Log, Refused, sealOf, textsIn } from "./log";
 import { Dearer, Full, Meter, type Paid } from "./meter";
 import type { Storage } from "./storage";
-import { Talk } from "./talk";
+import { Talk, type Write } from "./talk";
 import { looks } from "./tools";
 import { breath, Turns } from "./turns";
 
@@ -69,12 +83,33 @@ export type Agent = {
   made?: number;
   ends?: number;
   crew?: readonly Colleague[];
+  /** The owner's lists and defaults, without which no rule applies. */
+  shared?: Shared | undefined;
+  /** Which of the owner's rules for agents count, once a computer has sent them. */
+  rules?: RulesHere | undefined;
 };
+/** The calls that a session starts with. Each says which of the owner's rules count here. */
+const early = new Set(["standard", "queue", "next", "list", "inspect", "claim"]);
+function rulesSaid({ rules }: Agent, project: string) {
+  if (!rules) return {};
+  const own = rules.projects[project] ?? 0;
+  const said = versionsAlone({
+    state: rules.shared || own || rules.documents ? "there" : "none",
+    ...{ shared: rules.shared, project: own, documents: [] },
+    has: { shared: rules.shared > 0, project: own > 0 },
+  });
+  return said ? { rules: said } : {};
+}
 type Reply = ReturnType<typeof answer>;
 type No = { ok: false; reason: string; why?: string };
 const no = (reason: string, why?: string): No => ({ ok: false, reason, ...(why ? { why } : {}) });
-/** A part of a copy, or a change, that didn't fit says how far the project is. */
-export type Moved = { ok: true; at: Standing } | (No & { at?: Standing });
+/**
+ * A part of a copy, or a change, that didn't fit says how far the project is. `now` is for the store
+ * that lists the projects, and not for whoever asked.
+ */
+export type Moved = { ok: true; at: Standing; now?: Listed } | (No & { at?: Standing });
+/** The answer to an agent, and how the project is listed once that changed something in it. */
+export type Said = string | { reply: string; now: Listed };
 export const words = {
   noSession:
     "Every write says which session it comes from. Pass your own session ID as session, the same one each time.",
@@ -85,6 +120,17 @@ export const words = {
     "This project has entries that Hub on this computer is too old to read. Update Hub on this computer.",
   serverOlder: "A newer server wrote to this project. This one is too old to read it.",
   there: "This project is on the server already.",
+  moved: "Somebody else changed this project first.",
+  behind:
+    "The server has less of this project than this computer, so it isn't the state that it gave before.",
+  unsigned: "What came isn't signed by the computer that sent it.",
+  clock: "This is from later than the server's clock. Set the clock of this computer.",
+  nothing: "There is nothing in this change.",
+  away: (name: string) =>
+    `This project is only on the computer "${name}" for now, so nobody else can change it.`,
+  notAway: "This project isn't only on one computer, so it can't be taken off the server.",
+  noLists:
+    "The server doesn't have the owner's lists and defaults, which it needs for every rule. Hub on one of their computers sends them.",
   gone: "This project isn't on the server.",
   damaged:
     "What the server has of this project isn't what was written, so it reads and changes nothing of it. The copies on your computers aren't affected.",
@@ -95,10 +141,13 @@ export const words = {
   keysFull:
     "This project has nearly as much in it as the server can take, so nothing more can be written to it with a key. You can still read it. Tell the owner, who can still write to it from their computers.",
 } as const;
-const owner = "desktop-owner";
 const bare = project.omit({ history: true });
-const standingOf = ({ revision, chain, format, whole }: Head): Standing => ({
-  ...{ revision, chain, format, whole },
+const reachedOf = ({ revision, chain, said, saidChain }: Reached): Reached => ({
+  ...{ revision, chain, said, saidChain },
+});
+const standingOf = ({ format, whole, home, ...at }: Head): Standing => ({
+  ...{ ...reachedOf(at), format, whole },
+  ...(home ? { home } : {}),
 });
 /**
  * So many rows more than a single entry, and so many bytes at the most, are written for these texts
@@ -129,6 +178,10 @@ export class ProjectStore {
   readonly #searches = new HowOften({ session: limits.searches.key, access: limits.searches.all });
   /** The sessions that were asked who they are. */
   readonly #introduced = new Set<string>();
+  /** The owner's lists and defaults, for the call that runs. */
+  #shared: Shared | undefined;
+  /** Something was written that the list of projects may not know of yet. */
+  #news = false;
   /** The searches that have to be paid for first, each of which counts once when it comes again. */
   readonly #searching = new Set<string>();
   /** The project as it was up to that chain, once somebody needed the rules. */
@@ -216,46 +269,54 @@ export class ProjectStore {
   }
   /**
    * Saves what a write added, with the request that it came with and the entry which that one gets
-   * as its answer, and what else is `beside`. When that fails, the project is read again before
-   * anything else.
+   * as its answer, and the message that belongs to it. When that fails, the project is read again
+   * before anything else.
    */
   #save(
     next: Project,
     had: number,
     sent: { request: string; digest: string; revision: number },
-    beside: { text: string; put(): void } = { text: "", put() {} },
+    message?: Write,
   ) {
     const head = this.#head();
     const added = next.history.slice(had).map((entry) => ({ entry, text: JSON.stringify(entry) }));
     this.#at.writes(
       ...sizeOf(
         added.map(({ text }) => text),
-        beside.text,
+        message ? JSON.stringify(message.entry) + message.command : "",
       ),
     );
     const from = this.#project?.chain;
     this.#project = undefined;
     // Another process can have written since this one read the project that it decided by.
     if (head.chain !== from) throw Error("Somebody else wrote to this project");
+    let kept = () => {};
     // The server's kinds of entries are in it from now on.
     const { chain } = this.#log.add({ ...head, format }, added, () => {
       const { request, revision, digest } = sent;
       const seal = sealOf(request, `${revision} ${digest}`);
       this.#at.run("INSERT INTO sent VALUES(?,?,?,?)", request, revision, digest, seal);
-      beside.put();
+      if (!message) return undefined;
+      kept = this.#talk.put(message);
+      return Talk.after(head, message);
     });
-    this.#since += added.length;
+    kept();
+    this.#news = true;
+    return this.#holds(next, added.length, chain);
+  }
+  /** Keeps the project in memory as it is after so many new entries. */
+  #holds(next: Project, added: number, chain: string): Project {
+    this.#since += added;
     this.#project = { is: next, chain };
     if (this.#since < this.#recent) return next;
     this.#project = { is: { ...next, history: this.#log.slims(next.history) }, chain };
     this.#since = 0;
     return next;
   }
-  /** The owner's lists and defaults, as a computer sent them last. */
-  settings(): Settings {
-    const { data } = settings.safeParse(this.#log.meta("settings"));
-    if (!data) throw new Damaged("Another version wrote the owner's settings");
-    return data;
+  /** The owner's lists and defaults, which the store for access has and gives with each call. */
+  #settings(): Shared {
+    if (!this.#shared) throw new Refused(words.noLists);
+    return this.#shared;
   }
   #digest = (text: string) => createHash("sha256").update(text).digest("base64url");
   /** What agents wrote on the project's issues, which decides what the owner can take back (B166). */
@@ -282,16 +343,17 @@ export class ProjectStore {
       if (had.seal !== sealOf(cmd.requestId, `${had.revision} ${had.digest}`))
         throw new Damaged("What became of this request is gone");
       if (had.digest !== digest) throw new Conflict("replayed");
+      // Whoever lost the answer to the first one didn't pass on what is new either.
+      this.#news = true;
       return asWritten(p, Number(had.revision));
     }
     if (this.#talk.used(cmd.requestId)) throw new Conflict("replayed");
     check?.(p);
-    const { lists, returns } = this.settings();
+    const { lists, returns } = this.#settings();
     const now = new Date();
     const next = writeWork(p, cmd, {
       ...{ client, agent, full, now, lists, returns, there, wrote: this.#wrote },
       pick: agent !== undefined && randomInt(spotEvery) === 0,
-      // Agents on the owner's computers aren't known here before B106.
       coordinator: there.some((one) => !("limited" in one)),
     });
     // What an undo brings back can be the wait of an agent that may not go on with its work (B182).
@@ -313,12 +375,15 @@ export class ProjectStore {
     const { requestId: request, item } = cmd;
     const sent = this.#talk.sent(request);
     if (sent) {
-      if (sameDiscussion(sent.command) !== sameDiscussion(command)) throw new Conflict("replayed");
+      // One that came from a computer has none, and no request of an agent's is the same as that.
+      if (!sent.command || sameDiscussion(sent.command) !== sameDiscussion(command))
+        throw new Conflict("replayed");
+      this.#news = true;
       return { entry: sent.entry, ...(item ? { project: p } : {}) };
     }
     this.#free(request);
     const [entries = []] = !cmd.discussion ? [] : this.#talk.topics(cmd.discussion);
-    const { lists } = this.settings();
+    const { lists } = this.#settings();
     if (item) checkItem(lists, item.fields);
     const names = () => [
       ...namesInTalk([], workspace(p).items.values()),
@@ -334,25 +399,22 @@ export class ProjectStore {
       judged: { standard: lists.review, pick: false },
     });
     const { entry, project: next } = done;
-    const write = { request, topic: cmd.discussion ?? request, entry, command };
-    let kept = () => {};
-    const put = () => {
-      kept = this.#talk.put(write);
-    };
-    const text = JSON.stringify(entry) + command;
+    const message = { request, topic: cmd.discussion ?? request, entry, command };
     if (next) {
+      const { revision } = next;
       const digest = this.#digest(command);
-      this.#save(
-        next,
-        p.history.length,
-        { request, digest, revision: next.revision },
-        { text, put },
-      );
-    } else {
-      this.#at.writes(...sizeOf([text]));
-      this.#at.once(put);
+      this.#save(next, p.history.length, { request, digest, revision }, message);
+      return done;
     }
+    this.#at.writes(...sizeOf([JSON.stringify(entry) + command]));
+    const head = this.#head();
+    let kept = () => {};
+    this.#log.add({ ...head, format }, [], () => {
+      kept = this.#talk.put(message);
+      return Talk.after(head, message);
+    });
     kept();
+    this.#news = true;
     return done;
   }
   /**
@@ -385,7 +447,7 @@ export class ProjectStore {
       get: (id) => (id === this.#id ? heard(() => this.#there()) : undefined),
       notes: (id, revisions) =>
         id === this.#id ? heard(() => this.#log.notes(revisions)) : new Map(),
-      preferences: () => heard(() => this.settings().lists),
+      preferences: () => heard(() => this.#settings().lists),
       keyOwner: (prefix) => (heard(() => this.keyed(prefix)) ? this.#id : undefined),
       work: (input, client, agent, check, _images, full) =>
         heard(() => this.#work(input, client, agent, check, full, there)),
@@ -399,11 +461,11 @@ export class ProjectStore {
     const head = this.#log.head();
     if (!head?.whole) return false;
     if (this.#project) return [...prefixesOf(this.#project.is), ...this.#former()].includes(prefix);
-    return this.#log.keyAt(head) === prefix || this.#former().includes(prefix);
+    return this.#log.fieldsAt(head)?.key === prefix || this.#former().includes(prefix);
   }
   /** The short names it had before it came here. */
   #former(): readonly string[] {
-    return copied.shape.former.parse(this.#log.meta("former")) ?? [];
+    return copying.shape.former.parse(this.#log.meta("former"));
   }
   #there() {
     try {
@@ -443,10 +505,27 @@ export class ProjectStore {
   asks(agent: Agent, said: z.infer<typeof agentCall>, paid?: Paid) {
     const { operation } = Object(said.call) as { operation?: unknown };
     const rest = operation === "search" ? breath : 0;
-    return this.#turns.next(() => this.ask(agent, said, paid), rest);
+    return this.#turns.next((): Said | { needs: Paid } => {
+      const reply = this.ask(agent, said, paid);
+      if (!this.#news || typeof reply !== "string") return reply;
+      const now = this.#listed();
+      this.#news = false;
+      return { reply, now };
+    }, rest);
+  }
+  /** How the store for access lists it, so that a computer finds what is new at one look. */
+  #listed(): Listed {
+    const head = this.#head();
+    const { title = "", key } = this.#project?.is ?? this.#log.fieldsAt(head) ?? {};
+    const { format, home, moves = 0 } = head;
+    return {
+      ...{ id: this.#id, title, ...(key ? { prefix: key } : {}), at: reachedOf(head), format },
+      ...{ ...(home ? { home } : {}), n: head.revision + head.said + moves },
+    };
   }
   #ask(agent: Agent, { session, call }: z.infer<typeof agentCall>): string {
-    const { key, name, level, ends, crew = [] } = agent;
+    const { key, name, level, ends, crew = [], shared } = agent;
+    this.#shared = shared;
     const { data, error } = asked.safeParse(call);
     // What isn't a call at all is told what is wrong with it, as on a computer.
     if (!data) return JSON.stringify(no("invalid", wrongInput(error, call)));
@@ -461,8 +540,12 @@ export class ProjectStore {
     if (!session && !looking.has(said.operation)) return refuse(no("invalid", words.noSession));
     const now = Date.now();
     const failed = this.#safely(() => {
-      if (this.#there()) this.settings();
-      return undefined;
+      if (!this.#there()) return undefined;
+      const { paused } = this.#settings();
+      if (looks(said.operation)) return undefined;
+      if (paused) return no("paused", refusalWords.paused);
+      const { home } = this.#head();
+      return home ? no("paused", cloudWords.away(home.name)) : undefined;
     });
     if (failed) return refuse(failed);
     const search = said.operation === "search" ? `${key} ${said.requestId}` : undefined;
@@ -502,6 +585,7 @@ export class ProjectStore {
       if (!full) broke.push(error);
       reply = full ? { ...no("limited", error.why), requestId: data.requestId } : no("internal");
     }
+    if (reply.ok && early.has(said.operation)) reply = { ...reply, ...rulesSaid(agent, this.#id) };
     this.#log.rest();
     if (!broke.length)
       try {
@@ -566,7 +650,7 @@ export class ProjectStore {
    * revision it comes with then decides whether that agent knows, as for any other write. A note
    * alone changes nothing, but one can end what an issue waits for.
    */
-  #changed({ before, after }: Written): boolean {
+  #changed({ before, after }: Lately): boolean {
     const { history } = this.#there() ?? { history: [] };
     type Work = NonNullable<Project["history"][number]["work"]>;
     const about = (work: Work) => ("item" in work ? work.item.id : work.type);
@@ -580,91 +664,243 @@ export class ProjectStore {
       return !says || waits(work) !== set.get(about(work));
     });
   }
-  /** A change by the owner, on one of their computers. It gets the entry like everyone else. */
-  change(input: unknown): Moved {
+  /**
+   * A change from a computer, finished and signed (ADR 0098). The rules ran there on the state that
+   * it follows, so it counts only where the project is still in that state. Sent again, since the
+   * answer was lost, it counts once.
+   */
+  add(input: unknown, key: string): Moved {
     const most = { bytes: stored.bytes.all, memory: stored.memory.all, why: words.full };
-    const done = this.#at.call({ most }, () =>
-      this.#safely((): Moved => {
-        this.#work(input, owner);
-        return { ok: true, at: this.look() as Standing };
-      }),
-    ) as Moved;
+    const run = () => this.#safely(() => this.#adds(adding.parse(input), key));
+    const done = this.#at.call({ most }, run) as Moved;
     this.#log.rest();
-    return done.ok ? done : { ...done, ...(this.look() ? { at: this.look() } : {}) };
+    return done.ok ? done : this.#where(done);
   }
-  configure(input: unknown): Moved {
-    return this.#safely((): Moved => {
-      const head = this.#head();
-      const next = settings.parse(input);
-      this.#at.once(() => this.#log.setMeta("settings", next));
-      return { ok: true, at: standingOf(head) };
-    });
+  /** What was refused, with how far the project is. */
+  #where(done: No): Moved {
+    const at = this.look();
+    return at ? { ...done, at } : done;
   }
-  /** The history after an entry, packed, for a computer that knows the kinds of entries in it. */
-  after(revision: number, knows: number) {
-    return this.#safely(() => {
-      const head = this.#head();
-      if (knows < head.format) return no("older", words.older);
-      return { ok: true as const, revision: head.revision, page: this.#log.after(head, revision) };
+  /** Whether that signature is there already, over what ends at that point. */
+  #signed({ revision, said }: Reached, signature: string) {
+    const [had] = this.#log.signed(revision + said - 1, 1);
+    return had?.signature === signature;
+  }
+  #adds({ from, to, signature, ...sent }: Adding, key: string): Moved {
+    const head = this.#head();
+    if (!isAt(from, head)) {
+      if (this.#signed(to, signature)) return this.#stands();
+      return head.home && head.home.key !== key
+        ? no("away", words.away(head.home.name))
+        : no("moved", words.moved);
+    }
+    if (head.home && head.home.key !== key) return no("away", words.away(head.home.name));
+    if (sent.format > format) return no("newer", words.newer);
+    if (!signedIt(key, writtenText(this.#id, from, to), signature))
+      return no("unsigned", words.unsigned);
+    if (!sent.entries.length && !sent.messages.length) return no("invalid", words.nothing);
+    const added = sent.entries.map((text, i) => ({
+      ...{ text, entry: entryIn(text, from.revision + 1 + i) },
+    }));
+    const said = this.#talk.reads(sent.messages, head);
+    const chain = sent.entries.reduce(chained, from.chain);
+    if (!isAt(to, { revision: from.revision + added.length, chain, ...said.to }))
+      return no("differs", words.notSame);
+    const latest = Date.now() + clockOff;
+    const times = [...added.map(({ entry }) => entry.at), ...said.times];
+    if (times.some((at) => Date.parse(at) > latest)) return no("clock", words.clock);
+    this.#at.writes(...sizeOf(sent.entries, sent.messages.join("")));
+    const had = this.#project?.chain === head.chain ? this.#project.is : undefined;
+    this.#project = undefined;
+    let kept = () => {};
+    this.#log.add({ ...head, format: Math.max(head.format, sent.format) }, added, () => {
+      kept = said.store();
+      this.#log.signs({ from, to, key, signature });
+      return said.to;
     });
+    kept();
+    const last = added.at(-1)?.entry;
+    if (had && last) {
+      const next = { ...last.after, id: this.#id, revision: to.revision };
+      const entries = added.map(({ entry }) => entry);
+      this.#holds(extended(had.history, next, entries), added.length, chain);
+    } else if (had) this.#project = { is: had, chain };
+    return this.#stands();
+  }
+  /** How far it is after a change, also for the store that lists the projects. */
+  #stands(): Moved {
+    return { ok: true, at: standingOf(this.#head()), now: this.#listed() };
   }
   /**
-   * The next part of a first copy, from entry `from` on. A part that is there already, since only
-   * the answer was lost, isn't taken again: the answer says how far it is, and the computer goes on
-   * from there. The first part begins anew in place of a copy that was never finished.
+   * As text, which is quicker to pass on. What is new after so many entries and messages, for a computer that knows the kinds of entries in
+   * it. What a computer signed comes as a whole, unless that alone is more than one part.
    */
-  copy(from: number, packed: Uint8Array, knows: number): Moved {
+  page(revision: number, said: number, knows: number): { ok: true; text: string } | Moved {
+    const done = this.newer(revision, said, knows);
+    return done.ok ? { ok: true, text: JSON.stringify(done) } : done;
+  }
+  newer(revision: number, said: number, knows: number): Newer | (No & { at?: Standing }) {
+    const done = this.#safely((): Newer | No => {
+      const head = this.#head();
+      if (knows < head.format) return no("older", words.older);
+      if (revision > head.revision || said > head.said) return no("behind", words.behind);
+      const [entries, messages]: [string[], string[]] = [[], []];
+      const from = [this.#log.texts(head, revision), this.#talk.texts(said)] as const;
+      let size = 0;
+      /** Takes what comes up to there, and says whether all of that fits. */
+      const upTo = (to: Written["to"]) => {
+        const needs = [to[0] - revision, to[1] - said] as const;
+        for (const [i, list] of [entries, messages].entries())
+          while (list.length < (needs[i] ?? 0)) {
+            if (size >= limits.page) return false;
+            const next = from[i]?.next();
+            if (!next || next.done) throw new Damaged("A part of the project is missing");
+            list.push(next.value);
+            size += next.value.length;
+          }
+        return true;
+      };
+      const signed = this.#log.signed(revision + said, limits.signed);
+      const written: Written[] = [];
+      let fits = true;
+      for (const one of signed) {
+        fits = upTo(one.from);
+        if (!fits) break;
+        const [had, heard] = [entries.length, messages.length];
+        fits = upTo(one.to);
+        if (fits || !(had || heard)) written.push(one);
+        else {
+          entries.length = had;
+          messages.length = heard;
+        }
+        if (!fits) break;
+      }
+      // After the last one of these comes what agents with a key wrote, unless there are more.
+      if (fits && signed.length < limits.signed) upTo([head.revision, head.said]);
+      const { home } = head;
+      return {
+        ...{ ok: true, at: reachedOf(head), entries, messages, written },
+        ...(home ? { home } : {}),
+      };
+    });
+    return done.ok ? done : (this.#where(done) as No & { at?: Standing });
+  }
+  /**
+   * The next part of a first copy, from entry `from` on, or from that message on once all entries are
+   * there. A part that is there already, since only the answer was lost, isn't taken again: the
+   * answer says how far it is, and the computer goes on from there. The first part begins anew in
+   * place of a copy that was never finished.
+   */
+  copy(from: number, packed: Uint8Array, knows: number, messages = false): Moved {
     const done = this.#safely((): Moved => {
       if (knows > format) return no("newer", words.newer);
       const had = this.#log.head();
       if (had?.whole) return no("there", words.there);
-      if (from !== 1 && (!had || from !== had.revision + 1)) return no("order");
+      const next = messages ? had && had.said + 1 : (had?.revision ?? 0) + 1;
+      if (from !== next && (messages || from !== 1)) return no("order");
       this.#project = undefined;
-      // What can't be taken is refused before anything of an unfinished copy goes.
-      const added = this.#log.entriesIn(packed, from);
-      // A computer that was updated in the middle can have sent newer kinds of entries since.
-      const head =
-        from === 1 || !had
-          ? this.#log.begin(knows)
-          : { ...had, format: Math.max(had.format, knows) };
       const fits = ({ weight = 0 }: Head) => {
         const { bytes, memory } = stored;
-        if (this.#at.size > bytes.copy || weight > memory.copy) throw new Full(words.large);
+        if (this.#at.size > bytes.copy || weight + this.#talk.weight > memory.copy)
+          throw new Full(words.large);
+        return undefined;
       };
       try {
+        if (messages && had) {
+          this.#talk.open();
+          const said = this.#talk.reads(textsIn(packed), had);
+          let kept = () => {};
+          const head = this.#log.add(had, [], () => {
+            kept = said.store();
+            return said.to;
+          });
+          kept();
+          fits(head);
+          return { ok: true, at: standingOf(head) };
+        }
+        // What can't be taken is refused before anything of an unfinished copy goes.
+        const added = this.#log.entriesIn(packed, from);
+        // A computer that was updated in the middle can have sent newer kinds of entries since.
+        const head =
+          from === 1 || !had
+            ? this.#begins(knows)
+            : { ...had, format: Math.max(had.format, knows) };
         return { ok: true, at: standingOf(this.#log.add(head, added, fits)) };
       } catch (error) {
         // It can't ever be finished, so what was there of it goes and takes no room.
-        if (error instanceof Full) this.#log.drop();
+        if (error instanceof Full) this.#empties();
         throw error;
       }
     });
-    const at = done.ok ? undefined : this.look();
-    return at ? { ...done, at } : done;
+    return done.ok ? done : this.#where(done);
+  }
+  #begins(knows: number): Head {
+    this.#talk.shuts();
+    return this.#log.begin(knows);
+  }
+  /** Nothing of the project stays here. */
+  #empties() {
+    this.#project = undefined;
+    this.#log.drop();
+    this.#talk.shuts();
   }
   /**
-   * The copy is complete, if it is the same as the original. From now on the server has the last word.
-   * When only the answer to that was lost, it is said again, whatever came since, and changes nothing.
+   * The copy is complete, if it is the same as the original, and that computer signs it. From now on
+   * the server has the last word. When only the answer to that was lost, it is said again, whatever
+   * came since, and changes nothing.
    */
-  finish(input: unknown): Moved {
+  finish(input: unknown, key: string): Moved {
     return this.#safely((): Moved => {
-      const { revision, chain, settings: sent, former = [] } = copied.parse(input);
+      const { to, signature, former, format: knows } = copying.parse(input);
       const head = this.#log.head();
       if (!head) return no("gone", words.gone);
       if (head.whole)
-        return this.#log.chainAt(revision) === chain
-          ? { ok: true, at: standingOf(head) }
-          : no("there", words.there);
-      if (head.revision !== revision || head.chain !== chain || !this.#log.sound(head))
-        return no("differs", words.notSame);
-      const whole = { ...head, whole: true };
-      this.#at.once(() => {
-        this.#log.setMeta("settings", sent);
-        this.#log.setMeta("former", former);
-        this.#log.setMeta("head", whole);
-      });
+        return this.#signed(to, signature) ? this.#stands() : no("there", words.there);
+      if (!isAt(head, to) || !this.#log.sound(head)) return no("differs", words.notSame);
+      if (!signedIt(key, writtenText(this.#id, nothing, to), signature))
+        return no("unsigned", words.unsigned);
       this.#talk.open();
-      return { ok: true, at: standingOf(whole) };
+      this.#at.once(() => {
+        this.#log.setMeta("former", former);
+        this.#log.signs({ from: nothing, to, key, signature });
+        this.#log.setMeta("head", { ...head, format: Math.max(head.format, knows), whole: true });
+      });
+      return this.#stands();
+    });
+  }
+  /**
+   * One computer has the project to itself, or is done with that, or another one takes the project
+   * back. The first two only at the very state that the server has, so that nothing can be left out.
+   */
+  moves(input: unknown, computer: Pick<Home, "key" | "name">): Moved {
+    const done = this.#safely((): Moved => {
+      const { type, at } = moving.parse(input);
+      const head = this.#head();
+      const { home: had, ...rest } = head;
+      const mine = had?.key === computer.key;
+      if (type !== "take" && had && !mine) return no("away", words.away(had.name));
+      if (type !== "take" && !isAt(at, head)) return no("moved", words.moved);
+      const home = { ...{ key: computer.key, name: computer.name }, at: Date.now() };
+      if (type === "away" ? !mine : !!had)
+        this.#at.once(() => {
+          this.#log.same(head);
+          const moves = (rest.moves ?? 0) + 1;
+          this.#log.setMeta("head", { ...rest, ...(type === "away" ? { home } : {}), moves });
+        });
+      return this.#stands();
+    });
+    return done.ok ? done : this.#where(done);
+  }
+  /** Nothing of it stays here. Only the computer that has the project to itself can ask for that. */
+  leaves(key: string): { ok: true; home?: Home } | No {
+    return this.#safely(() => {
+      const head = this.#log.head();
+      if (!head) return { ok: true as const };
+      const { home } = head;
+      if (!home) return no("moved", words.notAway);
+      if (home.key !== key) return no("away", words.away(home.name));
+      this.#empties();
+      return { ok: true as const, home };
     });
   }
 

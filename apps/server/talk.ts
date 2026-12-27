@@ -1,9 +1,12 @@
 import { type DiscussionEntry, discussionEntry } from "../../packages/contracts/discussions";
+import { message } from "../../packages/contracts/sync";
 import { Conflict } from "../../packages/core";
 import type { AlertAcknowledgement, Owner } from "../../packages/core/clients";
 import type { DiscussionShelf } from "../../packages/core/discussionReading";
 import type { HeardBack, SaidBack } from "../../packages/core/hearsBack";
-import { Damaged, jsonOf, sealOf } from "./log";
+import { chained } from "../../packages/platform/signing";
+import { limits, nested } from "./limits";
+import { Damaged, jsonOf, Refused, sealOf } from "./log";
 import { Full, type Meter } from "./meter";
 import { Pack } from "./pack";
 import { weigh } from "./weigh";
@@ -26,6 +29,8 @@ const overMost = 256;
 /** A message, and the row it's in, where the command is that it came with. */
 type Said = { request: string; topic: string; entry: DiscussionEntry; row: number };
 export type Write = { request: string; topic: string; entry: DiscussionEntry; command: string };
+/** How many messages there are, and the chain of them, as the project's head has it. */
+export type SaidTo = { said: number; saidChain: string };
 type Given = { entry: string; reader: string; topic: string; revision: number; at: string };
 type Watched = { topic: string; how: "follow" | "mute"; revision: number };
 /** Which agent dealt with something and when, and with which key and in which session. */
@@ -87,6 +92,27 @@ function reads(to: Readers, line: Line) {
   } else throw new Damaged("What a reader did is of a kind that nobody knows");
 }
 
+/** A message as computers and the server pass it on, which is what the chain is made of. */
+const textOf = (topic: string, record: unknown) => JSON.stringify([topic, record]);
+/**
+ * A message that a computer sent, or why it can't be one of a project here. `n` says which it is. The
+ * command it came with stays on that computer, so none counts as the same one here.
+ */
+export function messageIn(text: string, n: number): Write & { text: string } {
+  const no = (why: string) => new Refused(`Message ${n} ${why}`);
+  const raw = Buffer.byteLength(text) > limits.entry ? undefined : jsonOf(text);
+  if (nested(raw, limits.deep) || JSON.stringify(raw) !== text)
+    throw no("is too large, or isn't written as Hub writes it.");
+  const { data } = message.safeParse(raw);
+  const { data: entry } = discussionEntry.safeParse(data?.[1]);
+  if (!data || !entry) throw no("isn't of a kind that this server knows.");
+  // A topic that is shared stays on the computer, so nothing here is from or for another project.
+  if (entry.type === "share" || entry.type === "unshare" || ("project" in entry && entry.project))
+    throw no("is about another project.");
+  if (entry.by.kind === "Agent" && entry.by.project) throw no("is from another project.");
+  return { request: entry.id, topic: data[0], entry, command: "", text };
+}
+
 export class Talk {
   readonly #at: Meter;
   readonly #id: string;
@@ -127,6 +153,11 @@ export class Talk {
         if (has.has("said")) this.#packs();
       });
     this.#open = true;
+  }
+  /** Its tables are gone, with the project's. */
+  shuts() {
+    this.forget();
+    this.#open = false;
   }
   /** What was a row for each message and each reader before is packed, once for a project. */
   #packs() {
@@ -314,13 +345,70 @@ export class Talk {
    */
   put({ request, topic, entry, command }: Write): () => void {
     this.#all();
-    const row = this.#messages.add([[request, topic, entry, command]]);
-    return () => {
-      this.#all().push({ request, topic, entry, row });
-      this.#weight.said += weigh([request, topic, entry]);
-      const topics = this.#topics as Map<string, DiscussionEntry[]>;
-      topics.set(topic, [...(topics.get(topic) ?? []), entry]);
+    const [row = 1] = this.#messages.add([[request, topic, entry, command]]);
+    return () => this.#keeps({ request, topic, entry, row });
+  }
+  #keeps(said: Said) {
+    const { request, topic, entry } = said;
+    this.#all().push(said);
+    this.#weight.said += weigh([request, topic, entry]);
+    const topics = this.#topics as Map<string, DiscussionEntry[]>;
+    topics.set(topic, [...(topics.get(topic) ?? []), entry]);
+  }
+  /** Where the project's messages are once that one is there too. */
+  static after({ said, saidChain }: SaidTo, { topic, entry }: Pick<Write, "topic" | "entry">) {
+    return { said: said + 1, saidChain: chained(saidChain, textOf(topic, entry)) };
+  }
+  /**
+   * The messages that a computer sent, each of which has to be the next one of its topic, and where
+   * the project's messages are once they're stored. That is what `store` does, and it gives what to
+   * do afterwards.
+   */
+  reads(
+    texts: readonly string[],
+    to: SaidTo,
+  ): { to: SaidTo; times: string[]; store(): () => void } {
+    const had = this.#all();
+    const used = new Set(had.map(({ request }) => request));
+    const counts = new Map<string, number>();
+    let { said, saidChain } = to;
+    const all = texts.map((text) => {
+      said++;
+      const one = messageIn(text, said);
+      const { request, topic, entry } = one;
+      const before = counts.get(topic) ?? this.#topics?.get(topic)?.length ?? 0;
+      const begins = entry.type === "start";
+      if (used.has(request) || entry.revision !== before + 1 || begins !== (before === 0))
+        throw new Refused(`Message ${said} isn't the next one of its topic.`);
+      if (begins && topic !== request) throw new Refused(`Message ${said} has another topic's ID.`);
+      used.add(request);
+      counts.set(topic, before + 1);
+      saidChain = chained(saidChain, text);
+      return one;
+    });
+    // The text is what is signed, so it's stored as it came and not as the contract read it.
+    const lines = all.map(({ request, text, topic }) => {
+      const [, record] = JSON.parse(text) as [string, unknown];
+      return [request, topic, record, ""];
+    });
+    const store = () => {
+      const rows = lines.length ? this.#messages.add(lines) : [];
+      return () => {
+        for (const [i, { request, topic, entry }] of all.entries())
+          this.#keeps({ request, topic, entry, row: rows[i] ?? 1 });
+      };
     };
+    return { to: { said, saidChain }, times: all.map(({ entry }) => entry.at), store };
+  }
+  /** The texts of the messages after that one, as they came. */
+  *texts(after: number): Generator<string> {
+    const next = this.#all()[after];
+    if (!next) return;
+    let skip = this.#all().filter(({ row }, i) => i < after && row === next.row).length;
+    for (const { line } of this.#messages.all(next.row)) {
+      const [, topic, record] = line as [string, string, unknown];
+      if (skip-- <= 0) yield textOf(topic, record);
+    }
   }
 
   /** What each key was told of answers that the owner took back (B166). */

@@ -1,18 +1,23 @@
 import { AccessStore } from "../../../apps/server/access";
+import type { Desk } from "../../../apps/server/desk";
+import { PictureStore } from "../../../apps/server/pictures";
 import { ProjectStore } from "../../../apps/server/project";
 import { type Host, serve } from "../../../apps/server/serve";
 import type { Storage } from "../../../apps/server/storage";
 import { tools } from "../../../packages/contracts/clients";
+import { format } from "../../../packages/contracts/format";
 import type { NewKey } from "../../../packages/contracts/keys";
-import { defaults } from "../../../packages/contracts/preferences";
+import type { Adding, Listed, Shared } from "../../../packages/contracts/sync";
 import {
   type ComputerKey,
   codeFor,
   newComputerKey,
   signedHeaders,
 } from "../../../packages/platform/signing";
+import { allNewer, computer, parts, shared } from "./computer";
 import { keyWith } from "./keys";
-import { chainOf, type Original, packed } from "./original";
+import { type Original, packed } from "./original";
+import { ownerDoes } from "./owner";
 
 type Values = Record<string, unknown>;
 // Replies are looked at in the tests, which say what has to be in them.
@@ -54,6 +59,14 @@ export function talking({
     const reply = await ask(new Request(address + path, more));
     return { status: reply.status, ...(await reply.json()) };
   }
+  const me = computer(desk);
+  /** The owner's lists, how many returns, and whether agents are paused, on top of what is there. */
+  async function shares(more: Partial<Shared> = {}) {
+    const { settings } = good(await signed("GET", "/v1/settings"));
+    const { n = 0, ...had } = settings?.settings ?? {};
+    const next = shared({ ...had, ...more, n: n + 1 });
+    return good(await signed("PUT", "/v1/settings", me.shares(address, next)));
+  }
   const joins = (by: ComputerKey, name: string) => signed("POST", "/v1/computers", { name }, by);
 
   /** What a program sends for an agent, and what came back. */
@@ -76,17 +89,40 @@ export function talking({
     posted(key, { jsonrpc: "2.0", id: 1, method, params }, {}, from);
 
   return {
-    ...{ desk, signed, joins, posted, speaks },
+    ...{ desk, me, address, signed, joins, posted, speaks, shares },
     /** Sends a whole project, as its computer does. */
-    async copies(from: Original, more: object = {}) {
+    async copies(from: Original, more: Partial<Shared> = {}) {
+      await shares(more);
       const texts = from.texts();
       const path = `/v1/projects/${from.id}`;
-      const { format } = await import("../../../packages/contracts/format");
       await signed("PUT", `${path}/copy?from=1&format=${format}`, new Uint8Array(packed(texts)));
-      const settings = { lists: defaults(), ...more };
-      const end = { revision: texts.length, chain: chainOf(texts), settings };
-      const done = await signed("POST", `${path}/copied`, end);
-      if (!done.ok) throw Error(done.why);
+      good(await signed("POST", `${path}/copied`, me.ends(from.id, texts)));
+    },
+    /** Sends what was done to a project on its computer since, as one change. */
+    async sends(from: Original): Promise<Reply> {
+      const path = `/v1/projects/${from.id}`;
+      const { at } = good(await signed("GET", path));
+      return signed(
+        "POST",
+        `${path}/changes`,
+        me.adds(from.id, at, from.texts().slice(at.revision)),
+      );
+    },
+    /** All of a project, as a computer that has nothing of it reads it. */
+    async reads(id: string, by = desk) {
+      const all = parts();
+      let next = all.next();
+      while (!next.done) {
+        const [after, said] = next.value;
+        const query = `after=${after}&said=${said}&format=${format}`;
+        const path = `/v1/projects/${id}/newer?${query}`;
+        next = all.next(await signed("GET", path, undefined, by));
+      }
+      return next.value;
+    },
+    /** Sends one change of the owner's, on top of what is there. */
+    async does(id: string, change: Adding): Promise<Reply> {
+      return signed("POST", `/v1/projects/${id}/changes`, change);
     },
     /** Makes a key on the computer, and an agent that calls tools with it in one session. */
     async agent(more: Partial<NewKey> = {}) {
@@ -121,6 +157,8 @@ export function talking({
     },
   };
 }
+/** The list of projects as a computer gets it. */
+const listedIn = (all: Desk): Listed[] => all.news({}, "", address, [], Date.now()).projects;
 /** What a call took from the host. */
 export type Took = { requests: number; read: number; written: number };
 const less = (a: Took, b: Took): Took => ({
@@ -147,6 +185,7 @@ export async function cloud(make: () => Storage) {
     stores.set(id, store);
     return store;
   };
+  const pictures = (id: string) => new PictureStore(storage(`${id} pictures`));
   let requests = 0;
   /** Whatever the way in asks of a store is a request to it on Cloudflare. */
   const counted = <T extends object>(store: T): T =>
@@ -165,7 +204,9 @@ export async function cloud(make: () => Storage) {
     });
   const host = (): Host => ({
     ...{ access: counted(access), keys: counted(access.keys), computers: access.computers },
+    ...{ desk: counted(access.desk), news: (...said) => access.news(...said) },
     project: (id) => counted(project(id)),
+    pictures,
     failed: (error) => failures.push(error),
   });
   /** What everything here took so far, and what all keys paid. */
@@ -213,8 +254,12 @@ export async function cloud(make: () => Storage) {
     ...agents,
     /** What the last call by an agent took, and what it paid. */
     last: undefined as { took: Took; paid: Took } | undefined,
-    ...{ project, failures, storage },
+    ...{ project, pictures, failures, storage },
     keys: () => access.keys,
+    about: () => access.desk,
+    /** What the owner does now on the computer, signed, and the ID of what it creates. */
+    owner: (id: string, action: object) => ownerDoes(agents.me, allNewer(project(id)), id, action),
+    lists: (id: string) => listedIn(access.desk).find((one) => one.id === id),
     /** The host lets go of the projects, and not of the store for access. */
     cold() {
       stores = new Map();

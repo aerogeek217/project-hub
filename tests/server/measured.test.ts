@@ -3,14 +3,14 @@ import { describe, expect, test } from "vitest";
 import { stored } from "../../apps/server/limits";
 import { event } from "../../packages/contracts";
 import { format } from "../../packages/contracts/format";
-import { defaults } from "../../packages/contracts/preferences";
 import { cloudTools } from "../../packages/core/cloud";
 import { codeFor, newComputerKey } from "../../packages/platform/signing";
 import { longLog } from "../fixtures/long-log";
 import { cloud, good, type Reply, type Took, talking } from "./fixtures/cloud";
+import { idOf, shared } from "./fixtures/computer";
 import type { Counted } from "./fixtures/counted";
 import { everyTool } from "./fixtures/everyTool";
-import { busy, chainOf, packed } from "./fixtures/original";
+import { busy, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 import { real } from "./fixtures/real";
 
@@ -39,7 +39,7 @@ async function counted() {
       }
       return reply;
     },
-    revision: async (id) => (await agents.signed("GET", `/v1/projects/${id}`)).revision,
+    revision: async (id) => (await agents.signed("GET", `/v1/projects/${id}`)).at?.revision,
   });
   await agents.joins(desk, "Desk");
   return { ...agents, server, last };
@@ -108,19 +108,18 @@ describe("in Cloudflare's program", { timeout: 180_000 }, () => {
         const part = new Uint8Array(packed(texts.slice(i, i + many)));
         good(await signed("PUT", `${path}/copy?from=${i + 1}&format=${format}`, part));
       }
-      const end = {
-        revision: texts.length,
-        chain: chainOf(texts),
-        settings: { lists: defaults() },
-      };
-      good(await signed("POST", `${path}/copied`, end));
+      await there.shares();
+      good(await signed("POST", `${path}/copied`, there.me.ends(p.id, texts)));
       const [builder, lead] = [
         await there.agent({ name: "Builder", level: "work", projects: [p.id] }),
         await there.agent({ name: "Lead", level: "coordinate", projects: [p.id] }),
       ];
+      const lists = shared();
       // 400 messages by several agents, most of which somebody was given.
       const calls = Array.from({ length: 400 }, (_, i) => {
-        const agent = { key: `key-${i % 5}`, name: `Agent ${i % 5}`, level: "work" };
+        const agent = {
+          ...{ key: idOf(`${i % 5}`), name: `Agent ${i % 5}`, level: "work", shared: lists },
+        };
         const says = { type: "start", kind: "question", subject: `Door ${i}`, body: "Which oil?" };
         const to = { kind: "Agent", name: i % 2 ? `Agent ${(i + 1) % 5}` : "Builder" };
         const call = { schemaVersion: 1, requestId: crypto.randomUUID() };
@@ -172,7 +171,7 @@ describe("in Cloudflare's program", { timeout: 180_000 }, () => {
       // The owner waits for the search that runs, and not for all that are there already.
       const searches = Array.from({ length: 8 }, () => {
         const call = { schemaVersion: 1, requestId: crypto.randomUUID(), operation: "search" };
-        const agent = { key: "key-9", name: "Agent 9", level: "work" };
+        const agent = { key: idOf("9"), name: "Agent 9", level: "work", shared: lists };
         return [p.id, agent, { session: "s1", call: { ...call, payload: { words: "ka lo" } } }];
       });
       const began = Date.now();

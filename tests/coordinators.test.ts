@@ -313,11 +313,12 @@ test("at the other levels, and on an epic, sessions of one connection stay one a
 });
 
 test("one session with a key and an access on the computer is one agent, and never two (B105)", () => {
-  const key: As = { client: "key-1/same", agent: "Night shift" };
+  const night = "key-00000000-0000-4000-8000-000000000001";
+  const key: As = { client: `${night}/same`, agent: "Night shift" };
   const access: As = { client: "c/same", agent: "Coordinator" };
   const pairs = [
     ["did it with the key", key, access, mate],
-    ["did it with the access", access, key, { client: "key-1/else", agent: "Night shift" }],
+    ["did it with the access", access, key, { client: `${night}/else`, agent: "Night shift" }],
   ] as const;
   const levels = [undefined, "checkpoints", "delegated"] as const;
   for (const set of levels)

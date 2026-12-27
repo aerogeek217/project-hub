@@ -22,7 +22,6 @@ const inputs: Partial<Record<Tool, z.ZodObject>> = {
   // There `session` is the time that the owner set aside, and here who calls.
   closing: tools.closing.omit({ session: true }).extend({ workSession: z.string().optional() }),
   project: tools.project.omit({ projectId: true }),
-  rules: z.strictObject({}),
   schema: z.strictObject({ method: z.literal("work") }),
   desktop: z.strictObject({ method: z.literal("work"), input: z.unknown() }),
 };

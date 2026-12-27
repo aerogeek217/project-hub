@@ -1,12 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
-import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Log } from "../../apps/server/log";
 import { type Agent, ProjectStore, words } from "../../apps/server/project";
-import type { operations } from "../../packages/contracts/clients";
+import type { tools } from "../../packages/contracts/clients";
 import { format } from "../../packages/contracts/format";
-import { defaults } from "../../packages/contracts/preferences";
 import { type Level, looking, type Standing } from "../../packages/contracts/server";
+import type { Shared } from "../../packages/contracts/sync";
+import { allNewer, computer, idOf, shared } from "./fixtures/computer";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 
@@ -17,17 +17,22 @@ beforeEach(async () => {
 });
 afterEach(() => from.close());
 const uuid = () => crypto.randomUUID();
-const who = (level: Level, name = "Builder"): Agent => ({ key: `key-${name}`, name, level });
+const who = (level: Level, name = "Builder", more: Partial<Shared> = {}): Agent => ({
+  ...{ key: idOf(name), name, level, shared: shared(more) },
+});
+const desk = computer();
 /** Copies the whole project, as a computer would. */
-function copied(store: ProjectStore, texts = from.texts(), lists = defaults(), returns?: number) {
+function copied(store: ProjectStore, texts = from.texts()) {
   const sent = store.copy(1, packed(texts), format);
   expect(sent).toMatchObject({ ok: true, at: { revision: texts.length, whole: false } });
-  const { revision, chain } = (sent as { at: Standing }).at;
-  return store.finish({ revision, chain, settings: { lists, ...(returns ? { returns } : {}) } });
+  return store.finish(desk.ends(from.id, texts), desk.key);
 }
 function calls(store: ProjectStore, agent = who("work"), session: string | undefined = "s1") {
-  return (operation: keyof typeof operations, payload: object = {}, requestId = uuid()) => {
-    const now = looking.has(operation) ? {} : { expectedRevision: store.look()?.revision };
+  return (operation: keyof typeof tools, payload: object = {}, requestId = uuid()) => {
+    const now =
+      looking.has(operation) || operation === "desktop"
+        ? {}
+        : { expectedRevision: store.look()?.revision };
     return JSON.parse(
       store.ask(agent, {
         ...(session ? { session } : {}),
@@ -39,11 +44,7 @@ function calls(store: ProjectStore, agent = who("work"), session: string | undef
 
 const lastOf = (texts: string[]) => JSON.parse(texts.at(-1) ?? "");
 /** Every entry the server has, as text. */
-function textsOf(store: ProjectStore): string[] {
-  const got = store.after(0, format);
-  if (!got.ok || !got.page) throw Error("There is no history");
-  return gunzipSync(got.page.packed).toString().trimEnd().split("\n");
-}
+const textsOf = (store: ProjectStore) => allNewer(store).entries;
 
 test("the server knows the same kinds of entries as the catalog of this build", () => {
   const db = new DatabaseSync(from.path);
@@ -67,13 +68,13 @@ describe.each(parts)("over %s", (_, make) => {
     });
     expect(store.look()).toMatchObject({ revision: 4 });
     // The entry says who, by name, and its client is the key and the session.
-    const page = store.after(2, format);
-    const [claim = ""] = gunzipSync((page as { page: { packed: Uint8Array } }).page.packed)
-      .toString()
-      .split("\n")
-      .slice(2);
+    const { entries, written } = allNewer(store, { revision: 2, said: 0 });
+    const [claim = ""] = entries;
     expect(JSON.parse(claim)).toMatchObject({ actor: "Agent", agent: "Builder" });
-    expect(claim).toContain("key-Builder/s1");
+    expect(claim).toContain(`${idOf("Builder")}/s1`);
+    expect(JSON.parse(claim).key).toBe(idOf("Builder"));
+    // Nobody signed that.
+    expect(written).toEqual([]);
   });
 
   test("a key that only reads changes nothing", () => {
@@ -124,16 +125,54 @@ describe.each(parts)("over %s", (_, make) => {
     const id = from.issue("Door");
     const store = new ProjectStore(make(), from.id);
     copied(store);
-    const change = (text: string, requestId = uuid()) => ({
-      ...{ projectId: from.id, requestId, expectedRevision: 2 },
-      action: { type: "comment", id, note: text },
+    const at = store.look() as Standing;
+    from.work({ type: "comment", id, note: "Use oak." });
+    const entries = from.texts().slice(2);
+    const other = entries.map((text) => text.replace("oak", "pine"));
+    const [one, two] = [desk.adds(from.id, at, entries), computer().adds(from.id, at, other)];
+    expect(store.add(one, desk.key)).toMatchObject({ ok: true, at: { revision: 3 } });
+    expect(store.add(two, desk.key)).toMatchObject({
+      ...{ ok: false, reason: "moved", at: { revision: 3 } },
     });
-    const [one, other] = [change("Use oak."), change("Use pine.")];
-    expect(store.change(one)).toMatchObject({ ok: true, at: { revision: 3 } });
-    expect(store.change(other)).toMatchObject({ ok: false, at: { revision: 3 } });
     // The answer was lost, so it is sent again.
-    expect(store.change(one)).toMatchObject({ ok: true, at: { revision: 3 } });
-    expect(store.look()).toMatchObject({ revision: 3 });
+    expect(store.add(one, desk.key)).toMatchObject({ ok: true, at: { revision: 3 } });
+    expect(textsOf(store)).toEqual(from.texts());
+    // Who wrote what goes along: the first copy as a whole, and then the change.
+    expect(allNewer(store).written).toEqual([
+      { from: [0, 0], to: [2, 0], key: desk.key, signature: expect.any(String) },
+      { from: [2, 0], to: [3, 0], key: desk.key, signature: one.signature },
+    ]);
+  });
+
+  test("a change counts only as its computer signed it, and only where it belongs", () => {
+    const id = from.issue("Door");
+    const store = new ProjectStore(make(), from.id);
+    copied(store);
+    const at = store.look() as Standing;
+    from.work({ type: "comment", id, note: "Use oak." });
+    const [text = ""] = from.texts().slice(2);
+    const one = desk.adds(from.id, at, [text]);
+    const thief = computer();
+    const wrong: [string, object, string?][] = [
+      ["unsigned", thief.adds(from.id, at, [text])],
+      ["unsigned", desk.adds(from.id, at, [text]), thief.key],
+      ["unsigned", desk.adds(uuid(), at, [text])],
+      ["differs", { ...one, entries: [text.replace("oak", "pine")] }],
+      ["differs", { ...one, entries: [text, text.replace('"revision":3', '"revision":4')] }],
+      ["invalid", { ...one, entries: ["{}"] }],
+      ["invalid", desk.adds(from.id, at, [])],
+      ["invalid", desk.adds(from.id, at, [text.replace('"revision":3', '"revision":5')])],
+      ["invalid", desk.adds(from.id, at, [text.replace("{", '{"location":{"path":"x"},')])],
+      ["moved", desk.adds(from.id, { ...at, chain: chainOf(["x"]) }, [text])],
+      ["newer", { ...one, format: format + 1 }],
+      ["clock", desk.adds(from.id, at, [text.replace(/"at":"\d{4}/, '"at":"2999')])],
+    ];
+    for (const [reason, sent, key = desk.key] of wrong)
+      expect(store.add(sent, key), JSON.stringify(sent)).toMatchObject({ ok: false, reason });
+    expect(store.look()).toEqual(at);
+    expect(store.add(one, desk.key)).toMatchObject({ ok: true, at: { revision: 3 } });
+    // Agents go on from it.
+    expect(calls(store)("claim", { id })).toMatchObject({ ok: true });
   });
 
   test("a first copy goes on where it stopped, and is served only once it is whole", () => {
@@ -152,19 +191,20 @@ describe.each(parts)("over %s", (_, make) => {
       ...{ ok: false, reason: "order", at: { revision: 4, whole: false } },
     });
     expect(calls(next)("list")).toMatchObject({ ok: false });
-    expect(next.after(0, format)).toMatchObject({ ok: false, reason: "gone" });
-    expect(next.change({}).ok).toBe(false);
+    expect(next.newer(0, 0, format)).toMatchObject({ ok: false, reason: "gone" });
+    expect(next.add({}, desk.key).ok).toBe(false);
     expect(next.copy(5, part(5, 10), format)).toMatchObject({ ok: true, at: { revision: 10 } });
-    const settings = { lists: defaults() };
     const chain = chainOf(texts);
-    expect(next.finish({ revision: 9, chain, settings }).ok).toBe(false);
-    expect(next.finish({ revision: 10, chain: chainOf(texts.slice(1)), settings }).ok).toBe(false);
-    expect(next.finish({ revision: 10, chain }).ok).toBe(false);
+    const ends = (some = texts, by = desk) => next.finish(by.ends(from.id, some), desk.key);
+    expect(ends(texts.slice(0, 9)).ok).toBe(false);
+    expect(ends([...texts.slice(1), texts[0] ?? ""]).ok).toBe(false);
+    expect(ends(texts, computer())).toMatchObject({ ok: false, reason: "unsigned" });
+    expect(next.finish({ to: desk.ends(from.id, texts).to }, desk.key).ok).toBe(false);
     expect(calls(next)("list")).toMatchObject({ ok: false });
-    expect(next.finish({ revision: 10, chain, settings })).toMatchObject({ ok: true });
+    expect(ends()).toMatchObject({ ok: true });
     expect(calls(next)("list")).toMatchObject({ ok: true });
     // The answer to that was lost too. It is whole all the same.
-    expect(next.finish({ revision: 10, chain, settings })).toMatchObject({ ok: true });
+    expect(ends()).toMatchObject({ ok: true });
     // Nobody puts another history in its place.
     expect(next.copy(1, part(1, 4), format)).toMatchObject({
       ...{ ok: false, reason: "there", at: { revision: 10, whole: true } },
@@ -189,26 +229,25 @@ describe.each(parts)("over %s", (_, make) => {
       ...{ ok: false, reason: "newer", why: words.newer },
     });
     copied(store);
-    expect(store.after(0, format - 1)).toMatchObject({ ok: false, reason: "older" });
-    expect(store.after(0, format + 1)).toMatchObject({ ok: true });
+    expect(store.newer(0, 0, format - 1)).toMatchObject({ ok: false, reason: "older" });
+    expect(store.newer(0, 0, format + 1)).toMatchObject({ ok: true });
     // A newer server wrote to it, and this one was put back.
     const log = new Log(make(db));
     log.setMeta("head", { ...log.head(), format: format + 1 });
     const older = new ProjectStore(make(db), from.id);
     expect(calls(older)("list")).toMatchObject({ ok: false, why: words.serverOlder });
-    expect(older.change({}).ok).toBe(false);
+    expect(older.add({}, desk.key).ok).toBe(false);
   });
 
   test("a project copied by an older computer is of the server's kind after the first write", () => {
     const id = from.issue("Door");
     const store = new ProjectStore(make(), from.id);
     store.copy(1, packed(from.texts()), format - 1);
-    const { revision, chain } = store.look() as Standing;
-    store.finish({ revision, chain, settings: { lists: defaults() } });
-    expect(store.after(0, format - 1)).toMatchObject({ ok: true });
+    store.finish({ ...desk.ends(from.id, from.texts()), format: format - 1 }, desk.key);
+    expect(store.newer(0, 0, format - 1)).toMatchObject({ ok: true });
     calls(store)("claim", { id });
     expect(store.look()).toMatchObject({ format });
-    expect(store.after(0, format - 1)).toMatchObject({ ok: false, reason: "older" });
+    expect(store.newer(0, 0, format - 1)).toMatchObject({ ok: false, reason: "older" });
   });
 
   test("damage is said, and nothing of the project is given or changed", () => {
@@ -227,65 +266,118 @@ describe.each(parts)("over %s", (_, make) => {
   test("the owner's lists decide on the server as on the computer", () => {
     const id = from.issue("Door");
     const store = new ProjectStore(make(), from.id);
-    const lists = defaults();
-    copied(store, from.texts(), lists, 1);
-    const named = structuredClone(lists);
-    const [first] = named.priorities;
-    if (first) first.name = "Do it today";
-    expect(store.configure({ lists: named, returns: 2 })).toMatchObject({ ok: true });
-    expect(store.settings()).toEqual({ lists: named, returns: 2 });
-    expect(store.configure({ lists: named, returns: 999 }).ok).toBe(false);
-    expect(store.configure({ lists: {} }).ok).toBe(false);
-    expect(store.settings()).toEqual({ lists: named, returns: 2 });
-    expect(calls(store)("inspect", { id })).toMatchObject({ ok: true });
+    copied(store);
+    const { lists } = shared();
+    const [low, normal] = lists.priorities.map(({ id }) => id);
+    const groom = (agent: Agent, was: string | null, to = low) =>
+      calls(store, agent)("desktop", {
+        method: "work",
+        input: {
+          ...{ projectId: from.id, requestId: uuid(), expectedRevision: store.look()?.revision },
+          action: {
+            ...{ type: "groom", id, note: "Soon" },
+            change: { field: "priority", from: was, to },
+          },
+        },
+      });
+    expect(groom(who("coordinate"), null)).toMatchObject({ ok: true });
+    // A list that doesn't have it any more, and no lists at all.
+    const fewer = { ...lists, priorities: lists.priorities.filter(({ id }) => id !== normal) };
+    const lacking = who("coordinate", "Builder", { lists: fewer });
+    expect(groom(lacking, low ?? "", normal).ok).toBe(false);
+    expect(groom(who("coordinate"), low ?? "", normal)).toMatchObject({ ok: true });
+    const { shared: _, ...without } = who("work");
+    expect(calls(store, without)("list")).toMatchObject({ ok: false, why: words.noLists });
   });
 
-  test("a project's store answers for that project only", () => {
+  test("while the owner has paused agents, they can read and nothing else", () => {
     const id = from.issue("Door");
     const store = new ProjectStore(make(), from.id);
     copied(store);
-    const action = { type: "comment", id, note: "Use oak." };
-    const change = { requestId: uuid(), expectedRevision: 2, action };
-    expect(store.change({ ...change, projectId: uuid() })).toMatchObject({
-      ...{ ok: false, reason: "gone" },
-    });
+    const paused = calls(store, who("coordinate", "Builder", { paused: true }));
+    expect(paused("inspect", { id })).toMatchObject({ ok: true });
+    expect(paused("claim", { id })).toMatchObject({ ok: false, reason: "paused" });
     expect(store.look()).toMatchObject({ revision: 2 });
-    expect(store.change({ ...change, projectId: from.id })).toMatchObject({ ok: true });
+    expect(calls(store)("claim", { id })).toMatchObject({ ok: true });
   });
 
-  test("what the owner chose is there after a restart, and without it nothing is decided", () => {
+  test("one computer has the project to itself, and gives it back with what it did there", () => {
     const id = from.issue("Door");
     const db = new DatabaseSync(":memory:");
-    copied(new ProjectStore(make(db), from.id), from.texts(), defaults(), 3);
-    const again = () => new ProjectStore(make(db), from.id);
-    expect(again().settings()).toEqual({ lists: defaults(), returns: 3 });
-    again().configure({ lists: defaults(), returns: 5 });
-    expect(again().settings()).toEqual({ lists: defaults(), returns: 5 });
-    for (const damage of [
-      "UPDATE meta SET value='{}' WHERE name='settings'",
-      "DELETE FROM meta WHERE name='settings'",
-    ]) {
-      db.exec(damage);
-      expect(calls(again())("claim", { id })).toMatchObject({ ok: false, why: words.damaged });
-      expect(again().look()).toMatchObject({ revision: 2 });
-      // The computer sends them again.
-      expect(again().configure({ lists: defaults(), returns: 5 })).toMatchObject({ ok: true });
-      expect(calls(again())("inspect", { id })).toMatchObject({ ok: true });
-    }
-    // Without the row that says how far it is, nobody takes it for a project that never came.
-    db.exec("DELETE FROM meta WHERE name='head'");
-    expect(again().stands()).toMatchObject({ ok: false, reason: "damaged" });
-    expect(again().copy(1, packed(from.texts()), format)).toMatchObject({
-      ...{ ok: false, reason: "damaged" },
-    });
-    expect(db.prepare("SELECT max(last) AS n FROM history").get()).toEqual({ n: 2 });
+    const store = new ProjectStore(make(db), from.id);
+    copied(store);
+    const [me, other] = [
+      { key: desk.key, name: "Laptop" },
+      { key: computer().key, name: "Desk" },
+    ];
+    const moves = (type: string, who = me, at = store.look() as Standing) => {
+      const { revision, chain, said, saidChain } = at;
+      return store.moves({ type, at: { revision, chain, said, saidChain } }, who);
+    };
+    const before = store.look() as Standing;
+    expect(calls(store)("claim", { id })).toMatchObject({ ok: true });
+    // An agent wrote something since that this computer doesn't have.
+    expect(moves("away", me, before)).toMatchObject({ ok: false, reason: "moved" });
+    expect(calls(store)("release", { id })).toMatchObject({ ok: true });
+    expect(moves("away")).toMatchObject({ ok: true, now: { home: { name: "Laptop" } } });
+    expect(moves("away")).toMatchObject({ ok: true });
+    expect(moves("away", other)).toMatchObject({ ok: false, reason: "away" });
+    const away = new ProjectStore(make(db), from.id);
+    expect(calls(away)("inspect", { id })).toMatchObject({ ok: true });
+    const said = calls(away)("claim", { id });
+    expect(said).toMatchObject({ ok: false, reason: "paused" });
+    expect(said.why).toContain('"Laptop"');
+    // What it did there comes back as it wrote it, and only from there.
+    const texts = textsOf(store);
+    const last = JSON.parse(texts.at(-1) ?? "");
+    const next = JSON.stringify({ ...last, revision: 5 });
+    const change = (by: ReturnType<typeof computer>) =>
+      store.add(by.adds(from.id, store.look() as Standing, [next]), by.key);
+    expect(change(computer())).toMatchObject({ ok: false, reason: "away" });
+    expect(change(desk)).toMatchObject({ ok: true, at: { revision: 5 } });
+    expect(moves("back", other)).toMatchObject({ ok: false, reason: "away" });
+    expect(moves("back")).toMatchObject({ ok: true, now: { at: { revision: 5 } } });
+    expect(store.look()?.home).toBeUndefined();
+    expect(calls(store)("claim", { id })).toMatchObject({ ok: true });
+  });
+
+  test("another computer takes a project back from one that is lost", () => {
+    from.issue("Door");
+    const store = new ProjectStore(make(), from.id);
+    copied(store);
+    const other = { key: computer().key, name: "Desk" };
+    const at = desk.ends(from.id, from.texts()).to;
+    store.moves({ type: "away", at }, { key: desk.key, name: "Laptop" });
+    const before = store.look();
+    expect(before?.home).toMatchObject({ name: "Laptop" });
+    expect(store.moves({ type: "take", at }, other)).toMatchObject({ ok: true });
+    expect(store.look()?.home).toBeUndefined();
+  });
+
+  test("nothing of a project stays when it goes to one computer whole", () => {
+    from.issue("Door");
+    const db = new DatabaseSync(":memory:");
+    const store = new ProjectStore(make(db), from.id);
+    copied(store);
+    expect(store.leaves(desk.key)).toMatchObject({ ok: false, reason: "moved" });
+    const at = desk.ends(from.id, from.texts()).to;
+    store.moves({ type: "away", at }, { key: desk.key, name: "Laptop" });
+    expect(store.leaves(computer().key)).toMatchObject({ ok: false, reason: "away" });
+    expect(store.leaves(desk.key)).toMatchObject({ ok: true, home: { name: "Laptop" } });
+    expect(db.prepare("SELECT name FROM sqlite_master").all()).toEqual([]);
+    expect(store.stands()).toMatchObject({ ok: false, reason: "gone" });
+    // The answer was lost.
+    expect(store.leaves(desk.key)).toMatchObject({ ok: true });
+    // And it can come back as a first copy.
+    expect(copied(store)).toMatchObject({ ok: true });
+    expect(calls(store)("list")).toMatchObject({ ok: true });
   });
 
   test("after the owner's number of returns by agents, finished work goes to the owner", () => {
     from.work({ type: "level", level: "delegated" });
     const id = from.issue("Door", { reviewer: { kind: "Agent", name: "Lead" } });
     const [builder, lead] = [
-      ["key-Builder/s1", "Builder"],
+      [`${idOf("Builder")}/s1`, "Builder"],
       ["lead/s1", "Lead"],
     ] as const;
     from.work({ type: "claim", id, worker: { kind: "Agent", name: "Builder" } }, ...builder);
@@ -293,8 +385,8 @@ describe.each(parts)("over %s", (_, make) => {
     from.work({ type: "return", id, note: "It doesn't shut." }, ...lead, true);
     const kinds = [undefined, 1].map((returns) => {
       const store = new ProjectStore(make(), from.id);
-      copied(store, from.texts(), defaults(), returns);
-      const ask = calls(store);
+      copied(store);
+      const ask = calls(store, who("work", "Builder", returns ? { returns } : {}));
       expect(ask("claim", { id })).toMatchObject({ ok: true });
       const done = {
         note: "Ready",
@@ -310,7 +402,7 @@ describe.each(parts)("over %s", (_, make) => {
     expect(kinds).toEqual(["review", "verify"]);
   });
 
-  test("an undo and the end of a wait that it brings back are one step", () => {
+  test("a change with several entries counts as a whole or not at all", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-04T09:00:00Z") });
     try {
       const id = from.issue("Pump");
@@ -320,7 +412,7 @@ describe.each(parts)("over %s", (_, make) => {
       const session = lastOf(from.texts()).work.session.id;
       const terms = { session, objective: "Water", verification: "It runs.", minutes: 600 };
       const builder = { kind: "Agent", name: "Builder" };
-      const as = ["key-Builder/s1", "Builder"] as const;
+      const as = [`${idOf("Builder")}/s1`, "Builder"] as const;
       from.work({ type: "assign", id, to: builder, was: null, terms });
       from.work({ type: "claim", id, worker: builder }, ...as);
       const wait = { for: "run", minutes: 240 };
@@ -337,6 +429,8 @@ describe.each(parts)("over %s", (_, make) => {
       from.store.work(cmd as never, "desktop-owner");
       const as2 = from.texts();
       expect(as2).toHaveLength(texts.length + 2);
+      const { to: at } = desk.ends(from.id, texts);
+      const change = desk.adds(from.id, at, as2.slice(texts.length));
       // Whichever statement fails, nothing of it is there, and the same request sent again does all.
       let left = Number.POSITIVE_INFINITY;
       let tried = 0;
@@ -359,14 +453,14 @@ describe.each(parts)("over %s", (_, make) => {
         left = at;
         let failed = false;
         try {
-          expect(store.change(cmd)).toMatchObject({ ok: true });
+          expect(store.add(change, desk.key)).toMatchObject({ ok: true });
         } catch {
           failed = true;
           expect(textsOf(new ProjectStore(make(db), from.id))).toEqual(texts);
         }
         left = Number.POSITIVE_INFINITY;
         for (const one of [store, new ProjectStore(make(db), from.id)])
-          expect(one.change(cmd)).toMatchObject({ ok: true, at: { chain: chainOf(as2) } });
+          expect(one.add(change, desk.key)).toMatchObject({ at: { chain: chainOf(as2) } });
         if (!failed) break;
         tried = at;
       }
@@ -380,16 +474,13 @@ describe.each(parts)("over %s", (_, make) => {
     const id = from.issue("Door");
     const store = new ProjectStore(make(), from.id);
     const texts = from.texts();
-    copied(store, texts, defaults(), 2);
-    store.configure({ lists: defaults(), returns: 7 });
-    const end = (returns: number, chain = chainOf(texts)) =>
-      store.finish({ revision: 2, chain, settings: { lists: defaults(), returns } });
-    expect(end(2)).toMatchObject({ ok: true, at: { revision: 2, whole: true } });
+    copied(store, texts);
+    const end = (some = texts) => store.finish(desk.ends(from.id, some), desk.key);
+    expect(end()).toMatchObject({ ok: true, at: { revision: 2, whole: true } });
     expect(calls(store)("claim", { id })).toMatchObject({ ok: true });
-    expect(end(2)).toMatchObject({ ok: true, at: { revision: 3, whole: true } });
-    expect(store.settings().returns).toBe(7);
+    expect(end()).toMatchObject({ ok: true, at: { revision: 3, whole: true } });
     // Another history isn't the one that is here.
-    expect(end(2, chainOf(texts.slice(0, 1)))).toMatchObject({ ok: false, reason: "there" });
+    expect(end(texts.slice(0, 1))).toMatchObject({ ok: false, reason: "there" });
   });
 
   test("a computer that was updated in the middle of a copy marks it as newer", () => {
@@ -400,8 +491,8 @@ describe.each(parts)("over %s", (_, make) => {
       store.copy(one, packed(texts.slice(one - 1, one)), knows);
     expect(part(1, format - 1)).toMatchObject({ ok: true, at: { format: format - 1 } });
     expect(part(2, format)).toMatchObject({ ok: true, at: { format } });
-    store.finish({ revision: 2, chain: chainOf(texts), settings: { lists: defaults() } });
-    expect(store.after(0, format - 1)).toMatchObject({ ok: false, reason: "older" });
+    store.finish({ ...desk.ends(from.id, texts), format: format - 1 }, desk.key);
+    expect(store.newer(0, 0, format - 1)).toMatchObject({ ok: false, reason: "older" });
   });
 
   test("work is found by the short name the project had before", () => {
@@ -410,9 +501,9 @@ describe.each(parts)("over %s", (_, make) => {
     const store = new ProjectStore(make(db), from.id);
     const texts = from.texts();
     store.copy(1, packed(texts), format);
-    const end = { revision: 2, chain: chainOf(texts), settings: { lists: defaults() } };
-    expect(store.finish({ ...end, former: ["not one"] })).toMatchObject({ reason: "invalid" });
-    expect(store.finish({ ...end, former: ["OLD"] })).toMatchObject({ ok: true });
+    const end = (former: string) => store.finish(desk.ends(from.id, texts, [], [former]), desk.key);
+    expect(end("not one")).toMatchObject({ reason: "invalid" });
+    expect(end("OLD")).toMatchObject({ ok: true });
     for (const one of [store, new ProjectStore(make(db), from.id)]) {
       for (const key of ["GS-1", "OLD-1", "old-1"])
         expect(calls(one)("inspect", { id: key })).toMatchObject({ ok: true, key: "GS-1" });
@@ -457,8 +548,6 @@ describe.each(parts)("over %s", (_, make) => {
     expect(calls(other)("progress", { id, note: "It hangs." })).toMatchObject({ ok: true });
     expect(calls(one)("release", { id })).toMatchObject({ ok: true });
     expect(new ProjectStore(storage, from.id).look()).toMatchObject({ revision: 5 });
-    one.configure({ lists: defaults(), returns: 7 });
-    expect(other.settings().returns).toBe(7);
   });
 
   test("a change decided on what somebody else has written over is never saved", () => {
@@ -508,15 +597,14 @@ describe.each(parts)("over %s", (_, make) => {
       const store = new ProjectStore(make(db), from.id);
       const texts = from.texts();
       store.copy(1, packed(texts), format);
-      const end = { revision: 2, chain: chainOf(texts), settings: { lists: defaults() } };
-      store.finish({ ...end, former: ["OLD"] });
+      store.finish(desk.ends(from.id, texts, [], ["OLD"]), desk.key);
       const requestId = uuid();
       const claim = () => calls(store)("claim", { id }, requestId);
       expect(claim()).toMatchObject({ ok: true });
       db.exec(damage);
       const damaged = { ok: false, reason: "damaged" };
       const all = {
-        stands: [store.stands(), store.after(0, format), store.copy(1, packed(texts), format)],
+        stands: [store.stands(), store.newer(0, 0, format), store.copy(1, packed(texts), format)],
         former: [calls(store)("inspect", { id: "OLD-1" })],
         // The same request needs the same expected revision, which is no longer the newest.
         change: [
@@ -564,13 +652,9 @@ describe.each(parts)("over %s", (_, make) => {
     const db = new DatabaseSync(":memory:");
     const store = new ProjectStore(make(db), from.id);
     store.copy(1, packed(texts), format);
-    const end = {
-      revision: texts.length,
-      chain: chainOf(texts),
-      settings: { lists: defaults() },
-    };
     db.exec("UPDATE history SET last=last-1 WHERE first=1");
-    expect(store.finish(end)).toMatchObject({ ok: false, reason: "differs" });
+    const end = desk.ends(from.id, texts);
+    expect(store.finish(end, desk.key)).toMatchObject({ ok: false, reason: "differs" });
     expect(store.look()).toMatchObject({ whole: false });
     expect(copied(store)).toMatchObject({ ok: true, at: { whole: true } });
   });

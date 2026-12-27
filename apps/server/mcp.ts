@@ -4,6 +4,7 @@ import { cloudServerName } from "../../packages/contracts/keys";
 import { refusalWords, whyNot } from "../../packages/core/clients";
 import { cloudGuide } from "../../packages/core/cloud";
 import { prefixIn } from "../../packages/core/keys";
+import { instructionsWith } from "../../packages/core/rulesText";
 import { sessionName } from "../../packages/platform/sessionName";
 import { sum, times } from "./days";
 import { type Entered, keyWords } from "./keys";
@@ -40,6 +41,8 @@ export type Speaks = {
   ask(project: string, call: Parameters<ProjectStore["ask"]>[1], paid?: Paid): Promise<string>;
   pays: Pays;
   keyed(project: string, prefix: string): boolean | Promise<boolean>;
+  /** The owner's rules, which stand before the guide as a program connects. */
+  connects(): string | undefined | Promise<string | undefined>;
   /** Somebody has to hear of what went wrong, though the agent gets an answer. */
   failed(error: unknown): void;
 };
@@ -114,11 +117,12 @@ export async function speak(sent: unknown, to: Speaks): Promise<Said> {
     : {};
   const capabilities = { tools: {} };
   if (method === "ping") return done(JSON.stringify(about));
+  const instructions = async () => instructionsWith(await to.connects(), cloudGuide);
   if (method === "server/discover")
     return done(
       JSON.stringify({
-        ...{ ...about, supportedVersions: versions, capabilities, instructions: cloudGuide },
-        ...fresh,
+        ...{ ...about, supportedVersions: versions, capabilities },
+        ...{ instructions: await instructions(), ...fresh },
       }),
     );
   if (method === "initialize") {
@@ -126,7 +130,10 @@ export async function speak(sent: unknown, to: Speaks): Promise<Said> {
     const known = versions.includes(asked) && asked !== newest;
     const protocolVersion = known ? asked : versions[1];
     return done(
-      JSON.stringify({ protocolVersion, capabilities, serverInfo, instructions: cloudGuide }),
+      JSON.stringify({
+        ...{ protocolVersion, capabilities, serverInfo },
+        instructions: await instructions(),
+      }),
     );
   }
   if (method === "tools/list") {
@@ -186,7 +193,7 @@ async function projectOf(tool: string, args: Values, to: Speaks): Promise<{ id: 
     return typeof said === "string" && projects.includes(said)
       ? { id: said }
       : refused("unavailable", keyWords.elsewhere);
-  // These say the same in each project.
+  // These say the same in each project, or don't ask one at all.
   if (projects.length === 1 || ["standard", "rules", "schema"].includes(tool)) return { id: first };
   const name = namedIn(tool, args);
   const prefix = typeof name === "string" ? prefixIn(name) : undefined;

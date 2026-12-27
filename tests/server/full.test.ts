@@ -4,11 +4,11 @@ import { stored } from "../../apps/server/limits";
 import { words } from "../../apps/server/project";
 import { event } from "../../packages/contracts";
 import { format } from "../../packages/contracts/format";
-import { defaults } from "../../packages/contracts/preferences";
 import { codeFor, newComputerKey, signedHeaders } from "../../packages/platform/signing";
 import { longLog } from "../fixtures/long-log";
 import { good, type Reply, talking } from "./fixtures/cloud";
-import { chainOf, packed } from "./fixtures/original";
+import { idOf, shared } from "./fixtures/computer";
+import { packed } from "./fixtures/original";
 import { real } from "./fixtures/real";
 
 /*
@@ -38,9 +38,10 @@ describe("a project at its limits", { timeout: 300_000 }, () => {
     server = await real(codeFor(desk.key), true);
     agents = talking({
       ...{ address: server.url, desk, ask: (request) => fetch(request) },
-      revision: async (id) => (await agents.signed("GET", `/v1/projects/${id}`)).revision,
+      revision: async (id) => (await agents.signed("GET", `/v1/projects/${id}`)).at?.revision,
     });
     await agents.joins(desk, "Desk");
+    await agents.shares();
   });
   afterAll(async () => {
     if (process.env.OUT) writeFileSync(process.env.OUT, `${table.join("\n")}\n${server.said()}`);
@@ -59,13 +60,12 @@ describe("a project at its limits", { timeout: 300_000 }, () => {
       expect(said).toMatchObject({ status: 507, reason: "full", why: words.large });
       return i;
     }
-    const end = { revision: texts.length, chain: chainOf(texts), settings: { lists: defaults() } };
-    good(await signed("POST", `${path}/copied`, end));
+    good(await signed("POST", `${path}/copied`, agents.me.ends(id, texts)));
     return texts.length;
   }
   /** Agents write long messages, each with a letter that makes it twice as long in the memory. */
   async function fills(id: string, to: string, until: string) {
-    const agent = { key: "key-1", name: "Agent 1", level: "work" };
+    const agent = { key: idOf("1"), name: "Agent 1", level: "work", shared: shared() };
     const body = `→ ${"oil the hinge ".repeat(570)}`;
     for (let sent = 0; ; sent += 50) {
       const calls = Array.from({ length: 50 }, (_, i) => {
@@ -95,17 +95,22 @@ describe("a project at its limits", { timeout: 300_000 }, () => {
       ["oil", "ka lo mi", "hinge", "ter sun"].map((words) => tried("search", { words })),
     );
     const path = `/v1/projects/${id}`;
-    const { revision } = good(await agents.signed("GET", path));
-    const news = `${path}/history?after=${revision - 5}&format=${format}`;
+    const { revision } = good(await agents.signed("GET", path)).at;
+    const news = `${path}/newer?after=${revision - 5}&said=0&format=${format}`;
     const asks = { method: "GET", address: server.url, path: news };
     const headers = signedHeaders(desk, asks, Buffer.from(""), Date.now());
     expect((await fetch(server.url + news, { headers })).status).toBe(200);
   }
-  const change = async (id: string, item: string, note: string) => {
-    const { revision } = await agents.signed("GET", `/v1/projects/${id}`);
-    const more = { requestId: crypto.randomUUID(), expectedRevision: revision };
-    const action = { type: "comment", id: item, note };
-    return agents.signed("POST", `/v1/projects/${id}/changes`, { projectId: id, ...more, action });
+  /** The owner's note on that work, as the entry that a computer makes of it. */
+  const change = async (id: string, was: string, note: string) => {
+    const { at } = await agents.signed("GET", `/v1/projects/${id}`);
+    const { before: _, after, work, ...entry } = JSON.parse(was);
+    const next = {
+      ...{ revision: at.revision + 1, before: after, after, at: new Date().toISOString() },
+      ...{ actor: "Owner", work: { type: "comment", item: work.item, note } },
+    };
+    expect(entry.revision).toBeLessThanOrEqual(at.revision);
+    return agents.does(id, agents.me.adds(id, at, [JSON.stringify(event.parse(next))]));
   };
 
   test.each([
@@ -135,10 +140,11 @@ describe("a project at its limits", { timeout: 300_000 }, () => {
       await answers(id, lead);
 
       // The owner goes on for a good while, until there's no more room for anybody.
+      const was = texts.filter((text) => text.includes(open[0].id)).at(-1) ?? "";
       const note = `→ ${"The hinge needs oil. ".repeat(700)}`;
       let went = 0;
       for (; ; went++) {
-        const said = await change(id, open[0].id, note);
+        const said = await change(id, was, note);
         if (said.ok) continue;
         expect(said).toMatchObject({ status: 507, reason: "full", why: words.full });
         break;

@@ -6,7 +6,6 @@ import { words } from "../../apps/server/project";
 import type { Storage } from "../../apps/server/storage";
 import { event } from "../../packages/contracts";
 import { format } from "../../packages/contracts/format";
-import { defaults } from "../../packages/contracts/preferences";
 import { cloudTools } from "../../packages/core/cloud";
 import { longLog } from "../fixtures/long-log";
 import { type Agent, type Cloud, cloud, good, type Reply, type Took } from "./fixtures/cloud";
@@ -75,15 +74,9 @@ describe.each(parts)("what keys take, over %s", (_, make) => {
     };
     expect(server.keys().spend(id, cost, Date.now())).toEqual({ ok: true });
   };
-  const comment = () => ({
-    ...{ projectId: from.id, requestId: uuid(), action: { type: "comment", note: "Use oak." } },
-    expectedRevision: server.project(from.id).look()?.revision,
-  });
   const byOwner = (id: string) => {
-    const { action, ...more } = comment();
-    return server.signed("POST", `/v1/projects/${from.id}/changes`, {
-      ...{ ...more, action: { ...action, id } },
-    });
+    const { change } = server.owner(from.id, { type: "comment", id, note: "Use oak." });
+    return server.does(from.id, change);
   };
   const door = () =>
     JSON.parse(from.texts().find((text) => text.includes("Hang the door")) ?? "").work.item.id;
@@ -118,7 +111,7 @@ describe.each(parts)("what keys take, over %s", (_, make) => {
     await server.copies(from);
     const lead = await keyed("Lead");
     good(await lead("list"));
-    const write = { requests: 3, read: 100, written: 2 + changes.write };
+    const write = { requests: 4, read: 100, written: 4 + changes.write };
     nearly(lead, { requests: 4 * write.requests, read: 10_000, written: 4 * write.written });
     // Each is another write, and all come at once.
     const all = await Promise.all(
@@ -257,12 +250,12 @@ describe.each(parts)("what keys take, over %s", (_, make) => {
     });
     failures = 1;
     good(await lead.writes("idea", { title: "Paint it", note: "It's bare." }));
-    expect(server.last?.took.requests).toBe(5);
-    expect(server.last?.paid.requests).toBe(5);
+    expect(server.last?.took.requests).toBe(6);
+    expect(server.last?.paid.requests).toBe(6);
     // It was written, and there's nothing left to ask again with.
     times = 0;
     failures = 3;
-    nearly(lead, { requests: 3, read: 1_000, written: 100 });
+    nearly(lead, { requests: 4, read: 1_000, written: 100 });
     const { revision } = store.look() as { revision: number };
     const said = await lead.writes("idea", { title: "Oil it", note: "It squeaks." });
     expect(said).toMatchObject({ ok: false, reason: "internal", why: /same requestId/ });
@@ -452,8 +445,8 @@ describe("a long project", { timeout: 120_000 }, () => {
       const part = new Uint8Array(packed(texts.slice(i, i + 2_000)));
       good(await server.signed("PUT", `${path}/copy?from=${i + 1}&format=${format}`, part));
     }
-    const end = { revision: entries, chain: chainOf(texts), settings: { lists: defaults() } };
-    good(await server.signed("POST", `${path}/copied`, end));
+    await server.shares();
+    good(await server.signed("POST", `${path}/copied`, server.me.ends(p.id, texts)));
     const of = (name: string) =>
       server.agent({ name, level: "coordinate", projects: [p.id] } as const);
     return { server, of, lead: await of("Lead") };
@@ -544,10 +537,7 @@ describe.each(parts)("how much a project can have, over %s", (_, make) => {
     expect(server.failures).toEqual([]);
   });
   const change = (id: string, note = "Use oak.") =>
-    server.signed("POST", `/v1/projects/${from.id}/changes`, {
-      ...{ projectId: from.id, requestId: uuid(), action: { type: "comment", id, note } },
-      expectedRevision: server.project(from.id).look()?.revision,
-    });
+    server.does(from.id, server.owner(from.id, { type: "comment", id, note }).change);
 
   test("a key stops first, a computer goes on, and both can always read", async () => {
     await server.copies(from);
@@ -593,8 +583,7 @@ describe.each(parts)("how much a project can have, over %s", (_, make) => {
     });
     const path = `/v1/projects/${from.id}`;
     expect(await server.signed("GET", path)).toMatchObject({ ok: true });
-    const lists = { lists: defaults() };
-    expect(await server.signed("PUT", `${path}/settings`, lists)).toMatchObject({ ok: true });
+    expect(await server.shares({ returns: 2 })).toMatchObject({ ok: true });
     // With room again the same agent goes on.
     more = 0;
     good(await builder.writes("release", { id }));

@@ -61,6 +61,12 @@ export const home = z.strictObject({
 });
 export type Home = z.infer<typeof home>;
 
+/**
+ * What a computer asks about where a project is worked on: that it has the project to itself from now
+ * on, that it's done with that, or that it takes the project back from one that is lost.
+ */
+export const moving = z.strictObject({ type: z.enum(["away", "back", "take"]), at: reached });
+
 /** What ends a first copy. */
 export const copying = z.strictObject({
   to: reached,
@@ -83,8 +89,8 @@ export const listed = z.strictObject({
   at: reached,
   format: z.int().positive(),
   home: home.optional(),
-  /** Of the settings that the rules go by there. */
-  settings: count,
+  /** Goes up with everything that changes in it, so that the older of two is known. */
+  n: count,
 });
 export type Listed = z.infer<typeof listed>;
 
@@ -98,6 +104,7 @@ export const newer = z.strictObject({
   at: reached,
   entries: texts,
   messages: texts,
+  /** Also of a change that is only partly in it, as the last one. */
   written: written.array().max(5_000),
   home: home.optional(),
 });

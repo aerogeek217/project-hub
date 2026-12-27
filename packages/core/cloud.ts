@@ -56,6 +56,8 @@ export const cloudWords = {
     "Leave doneBy out. Everything done with your key is yours, also in another session, so you can't check it for a helper. Somebody with another key has to, or the owner.",
   rules:
     "The owner's own rules for agents aren't on the server yet. They may have some, so ask with decide before you do anything that can't be undone, costs money or reaches somebody outside, unless they told you to do it.",
+  away: (name: string) =>
+    `The owner has this project only on the computer "${name}" for now, so nothing in it can be changed here. You can still read it. Look again later.`,
   already:
     "You sent the same a moment ago, so it counts once, and this is what came of it. If you meant to do it again, look first and change something in it.",
   waiting: `# Waiting for news
