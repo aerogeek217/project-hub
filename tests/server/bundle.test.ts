@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -37,6 +37,27 @@ test.each(["node:sqlite", "node:fs", "fs", "cloudflare:workers", "electron"])(
     await expect(bundle(join(dir, "out"), [entry])).rejects.toThrow(name);
   },
 );
+test.each([
+  ['import("node:" + name)', "worked out"],
+  ["require(name)", "worked out"],
+  ['process.getBuiltinModule("node:fs")', "getBuiltinModule"],
+  ["caches.default", "caches"],
+  ["new WebSocketPair()", "WebSocketPair"],
+  ['Bun.file("x")', "Bun"],
+  ['Deno.readTextFile("x")', "Deno"],
+  ["import.meta.resolve(name)", "import_meta_resolve"],
+  ["import.meta.url", "import_meta_url"],
+])("%s can't be built into the server, though nothing imports it", async (code, says) => {
+  const entry = join(dir, "x.ts");
+  writeFileSync(entry, `const name = String(Date.now());\nconsole.log(name, ${code});\n`);
+  await expect(bundle(join(dir, "out"), [entry])).rejects.toThrow(says);
+  expect(existsSync(join(dir, "out"))).toBe(false);
+});
+test("nothing comes from an address on the web", async () => {
+  const entry = join(dir, "x.ts");
+  writeFileSync(entry, `import one from "https://example.com/one.js";\nconsole.log(one);\n`);
+  await expect(bundle(join(dir, "out"), [entry])).rejects.toThrow("example.com");
+});
 test("the server's folder isn't the one that the app is packed from", () => {
   expect(readFileSync("build.mjs", "utf8")).toContain('bundle("dist-server")');
   const { build } = JSON.parse(readFileSync("package.json", "utf8"));

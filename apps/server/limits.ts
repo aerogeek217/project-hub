@@ -6,6 +6,8 @@
 export const limits = {
   /** Bytes of a call by an agent, or of a change from a computer. The largest text Hub takes is far smaller. */
   call: 256_000,
+  /** How deep a call or a change is nested. What Hub sends has less than ten levels. */
+  deep: 40,
   /** Bytes of one part of a project's first copy, packed, and what it may be once it's unpacked. */
   part: 4_000_000,
   unpacked: 12_000_000,

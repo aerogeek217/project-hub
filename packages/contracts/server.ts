@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { projectKey } from ".";
 import { type operations, session } from "./clients";
 import { preferences } from "./preferences";
 import { returns } from "./runs";
@@ -26,11 +27,15 @@ export const settings = z.strictObject({
   returns: returns.optional(),
 });
 export type Settings = z.infer<typeof settings>;
-/** What ends a first copy: how far it goes, and the owner's settings, without which no rule applies. */
+/**
+ * What ends a first copy: how far it goes, the owner's settings, without which no rule applies, and
+ * the short names that the project had before, by which agents still find its work.
+ */
 export const copied = z.strictObject({
   revision: z.int().positive(),
   chain: z.string().max(100),
   settings,
+  former: projectKey.array().max(1000).optional(),
 });
 /** How far a project is on the server, and whether its first copy is complete. */
 export const standing = z.strictObject({

@@ -198,6 +198,8 @@ test("what is too large, broken or not a call at all is refused before it counts
     "{}",
     `{"session":"a b","call":{}}`,
     new Uint8Array([255]),
+    // Cloudflare can't pass on what is nested as deep as this, and the caller has to hear why.
+    `{"session":"s","call":${"[".repeat(5_000)}${"]".repeat(5_000)}}`,
   ])
     expect((await send("POST", to, body, auth)).status).toBe(400);
   // The same words as on a computer for a call that is wrong inside.
@@ -260,7 +262,7 @@ test("when the host lets a project go in the middle, the call is made once more 
   host.project = (project) => {
     const store = stores.project(project);
     return {
-      ...{ look: () => store.look(), change: (input) => store.change(input) },
+      ...{ stands: () => store.stands(), change: (input) => store.change(input) },
       ...{ configure: (input) => store.configure(input), finish: (input) => store.finish(input) },
       ...{ after: (n, knows) => store.after(n, knows) },
       copy: (n, part, knows) => store.copy(n, part, knows),
@@ -339,12 +341,25 @@ describe.each(parts)("access over %s", (_, make) => {
     expect(over).toMatchObject({ ok: false, status: 429, why: accessWords.day });
     const midnight = Date.UTC(2027, 0, 5);
     expect((over as { after: number }).after).toBe((midnight - at) / 1000);
-    // What a restart forgets is less than one save.
-    const again = new AccessStore(storage);
-    let more = 0;
-    while (again.enter(hashOf(key), "p", at + more * 1_000).ok) more++;
-    expect(more).toBeLessThan(20);
+    // A restart forgets nothing of it.
+    expect(new AccessStore(storage).enter(hashOf(key), "p", at + 1_000)).toEqual({
+      ...over,
+      after: (midnight - at) / 1000 - 1,
+    });
     expect(access.enter(hashOf(key), "p", midnight)).toMatchObject({ ok: true });
+  });
+  test("a minute's calls are counted by a host that forgets everything after each one", () => {
+    const storage = make();
+    const { key } = new AccessStore(storage).makeKey(
+      { name: "B", level: "read", projects: ["p"] },
+      now,
+    );
+    const enter = (at: number) => new AccessStore(storage).enter(hashOf(key), "p", at).ok;
+    for (let i = 0; i < limits.minute; i++) expect(enter(now + i * 100)).toBe(true);
+    expect(enter(now + 59_999)).toBe(false);
+    expect(enter(now + 60_000)).toBe(true);
+    // A clock that was set back doesn't keep it out for longer than a minute.
+    expect(enter(now - 3_600_000)).toBe(true);
   });
   test("only a name, a level and projects make a key", () => {
     const access = new AccessStore(make());

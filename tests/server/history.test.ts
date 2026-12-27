@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { limits, rows } from "../../apps/server/limits";
-import { chained, Damaged, entryIn, Log } from "../../apps/server/log";
+import { chained, Damaged, entryIn, type Head, Log } from "../../apps/server/log";
 import { inLine } from "../../packages/core/light";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
@@ -31,7 +31,7 @@ describe.each(parts)("over %s", (_, make) => {
     let after = 0;
     let got: string[] = [];
     for (;;) {
-      const page = log.after(after, 1);
+      const page = log.after(log.head() as Head, after, 1);
       if (!page) break;
       const lines = gunzipSync(page.packed).toString().split("\n").slice(0, -1);
       expect(lines).toHaveLength(page.last - page.first + 1);
@@ -41,10 +41,10 @@ describe.each(parts)("over %s", (_, make) => {
     }
     expect(got).toEqual(texts);
     // Several rows in one are packed pieces in a row, and are unpacked in one go.
-    const all = log.after(0);
+    const all = log.after(log.head() as Head, 0);
     expect(all).toMatchObject({ first: 1, last: 151 });
     expect(gunzipSync(all?.packed ?? "").toString()).toBe(`${texts.join("\n")}\n`);
-    expect(log.after(151)).toBeUndefined();
+    expect(log.after(log.head() as Head, 151)).toBeUndefined();
   });
 
   test("entries one by one give the same as all at once", () => {
@@ -55,8 +55,10 @@ describe.each(parts)("over %s", (_, make) => {
     for (const text of texts) head = one.take(head, packed([text]));
     expect(head).toEqual(all.take(all.begin(47), packed(texts)));
     expect(plain(one.read(head))).toEqual(plain(all.read(head)));
-    expect(Buffer.from(one.after(0)?.packed ?? "").length).toBeGreaterThan(0);
-    expect(gunzipSync(one.after(0)?.packed ?? "")).toEqual(gunzipSync(all.after(0)?.packed ?? ""));
+    expect(Buffer.from(one.after(one.head() as Head, 0)?.packed ?? "").length).toBeGreaterThan(0);
+    expect(gunzipSync(one.after(one.head() as Head, 0)?.packed ?? "")).toEqual(
+      gunzipSync(all.after(all.head() as Head, 0)?.packed ?? ""),
+    );
   });
 
   test("an entry that can't be part of a history here is refused, and nothing of its part stays", () => {
@@ -82,6 +84,16 @@ describe.each(parts)("over %s", (_, make) => {
         /only worked out|isn't of/,
       ],
       [JSON.stringify({ ...second, actor: "x".repeat(limits.entry) }), /too large/],
+      // The first of two would be there for whoever reads the text, and nobody would have checked it.
+      [`{"actor":{"location":"/somewhere"},${(texts[1] ?? "").slice(1)}`, /as Hub writes it/],
+      [` ${texts[1]}`, /as Hub writes it/],
+      [
+        JSON.stringify({
+          ...second,
+          work: { ...second.work, type: "comment", note: { start: "It", length: 9 } },
+        }),
+        /start of its note|isn't of a kind/,
+      ],
     ];
     for (const [text, why] of wrong) expect(() => log.take(head, packed([text]))).toThrow(why);
     expect(() => log.take(head, gzipSync(texts[1] ?? ""))).toThrow(/no whole entry/);
@@ -128,6 +140,124 @@ describe.each(parts)("over %s", (_, make) => {
       db.exec("UPDATE history SET open=NULL,packed=NULL");
       expect(plain(new Log(make(db)).read(full))).toEqual(as);
     }
+  });
+
+  test("damage that the lines don't show is found where the history is used", () => {
+    for (let i = 0; i < rows.history.entries + 9; i++) from.issue(`Issue ${i}`);
+    const texts = from.texts();
+    from.issue("One more");
+    const news = from.texts().slice(texts.length);
+    const added = news.map((text) => ({ text, entry: entryIn(text, texts.length + 1) }));
+    const other = Buffer.from(packed(texts.slice(0, 64).map((one) => one.replace("7", "8"))));
+    const start = `UPDATE history SET packed=x'${other.toString("hex")}' WHERE first=1`;
+    const end = "UPDATE history SET open=replace(open,'Issue 70','Issue 71')";
+    // With each, what still works, since nothing of the damaged part is in it.
+    const damages: [damage: string, works: ("read" | "add" | "end")[]][] = [
+      [start, ["read", "add", "end"]],
+      [end, ["read"]],
+      ["UPDATE history SET chain='x' WHERE first>1", []],
+      ['UPDATE meta SET value=replace(value,\'"chain":"\',\'"chain":"x\')', []],
+      ["DELETE FROM history WHERE first>1", []],
+      ["DELETE FROM meta", []],
+      ["UPDATE meta SET value='{' WHERE name='head'", []],
+    ];
+    for (const [damage, works] of damages) {
+      const db = new DatabaseSync(":memory:");
+      const first = new Log(make(db));
+      first.take(first.begin(47), packed(texts));
+      db.exec(damage);
+      // Once as after a start, and once by somebody who read it before.
+      const all = () =>
+        ["meta", "history", "state"].map((of) => db.prepare(`SELECT * FROM ${of}`).all());
+      const was = plain(all());
+      const uses = {
+        read: (log: Log) => log.read(log.head() as Head),
+        end: (log: Log) => log.after(log.head() as Head, 70),
+        add: (log: Log) => log.add(log.head() as Head, added, () => {}),
+      };
+      for (const [name, use] of Object.entries(uses)) {
+        const log = name === "add" ? first : new Log(make(db));
+        if (works.includes(name as never))
+          expect(() => use(log), `${damage} ${name}`).not.toThrow();
+        else {
+          expect(() => use(log), `${damage} ${name}`).toThrow(Damaged);
+          expect(plain(all())).toEqual(was);
+        }
+      }
+      expect(() => new Log(make(db)).after(new Log(make(db)).head() as Head, 0)).toThrow(Damaged);
+    }
+  });
+
+  test("a line that is damaged while the project is in use never gets into the history", () => {
+    const id = from.issue("Door");
+    const long = `The hinge moves. ${"And the door shuts. ".repeat(40)}`;
+    from.work(
+      { type: "claim", id, note: long, worker: { kind: "Agent", name: "Builder" } },
+      "g/s",
+      "Builder",
+    );
+    const texts = from.texts();
+    from.issue("One more");
+    const news = from.texts().slice(texts.length);
+    const added = news.map((text) => ({ text, entry: entryIn(text, texts.length + 1) }));
+    for (const damage of [
+      "UPDATE state SET lines=replace(lines,'Door','Doom')",
+      "UPDATE state SET lines=replace(lines,'The hinge moves','The hinge burns')",
+      "UPDATE state SET lines='{]'",
+      "UPDATE state SET lines=''",
+      "UPDATE state SET last=last-1",
+      "DELETE FROM state",
+    ]) {
+      const db = new DatabaseSync(":memory:");
+      const log = new Log(make(db), 0);
+      const head = log.take(log.begin(47), packed(texts));
+      const history = log.read(head);
+      db.exec(damage);
+      // The start of a note comes from the history then.
+      expect(plain(history)).toEqual(plain(asRead(texts)));
+      const next = log.add(head, added, () => {});
+      const as = plain(asRead([...texts, ...news]));
+      expect(plain(log.read(next))).toEqual(as);
+      expect(plain(new Log(make(db)).read(next))).toEqual(as);
+      expect(db.prepare("SELECT count(*) AS n FROM state WHERE lines LIKE '%Doom%'").get()).toEqual(
+        {
+          n: 0,
+        },
+      );
+    }
+  });
+
+  test("no row gets larger than a host takes, however large its entries are", () => {
+    const id = from.issue("Door");
+    const note = "The hinge moves, and the door shuts. ".repeat(100);
+    for (let i = 0; i < 150; i++) from.work({ type: "comment", id, note: `${i}. ${note}` });
+    const db = new DatabaseSync(":memory:");
+    const log = new Log(make(db));
+    log.take(log.begin(47), packed(from.texts()));
+    for (const [table, column] of [
+      ["history", "open"],
+      ["history", "packed"],
+      ["state", "lines"],
+    ]) {
+      const [most] = db.prepare(`SELECT max(length(${column})) AS n FROM ${table}`).all();
+      expect(Number(most?.n)).toBeLessThan(rows.state.bytes + 20_000);
+    }
+    const [fewest] = db.prepare("SELECT max(last-first+1) AS n FROM history").all();
+    expect(Number(fewest?.n)).toBeLessThan(rows.history.entries + 1);
+    const [state] = db.prepare("SELECT count(*) AS n FROM state").all();
+    expect(Number(state?.n)).toBeGreaterThan(1);
+  });
+
+  test("two that write in turn each go by what the other wrote", () => {
+    for (let i = 0; i < 6; i++) from.issue(`Issue ${i}`);
+    const texts = from.texts();
+    const store = make();
+    const [one, other] = [new Log(store), new Log(store)];
+    one.take(one.begin(47), packed(texts.slice(0, 2)));
+    other.take(other.head() as Head, packed(texts.slice(2, 4)));
+    one.take(one.head() as Head, packed(texts.slice(4)));
+    for (const log of [one, other, new Log(store)])
+      expect(plain(log.read(log.head() as Head))).toEqual(plain(asRead(texts)));
   });
 
   test("a history that isn't as it was written is never served, nor added to", () => {

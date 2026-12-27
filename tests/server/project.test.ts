@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { gunzipSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Agent, ProjectStore, words } from "../../apps/server/project";
 import type { operations } from "../../packages/contracts/clients";
 import { format } from "../../packages/contracts/format";
@@ -34,6 +34,14 @@ function calls(store: ProjectStore, agent = who("work"), session: string | undef
       }),
     );
   };
+}
+
+const lastOf = (texts: string[]) => JSON.parse(texts.at(-1) ?? "");
+/** Every entry the server has, as text. */
+function textsOf(store: ProjectStore): string[] {
+  const got = store.after(0, format);
+  if (!got.ok || !got.page) throw Error("There is no history");
+  return gunzipSync(got.page.packed).toString().trimEnd().split("\n");
 }
 
 test("the server knows the same kinds of entries as the catalog of this build", () => {
@@ -241,13 +249,221 @@ describe.each(parts)("over %s", (_, make) => {
   });
 
   test("a project's store answers for that project only", () => {
-    from.issue("Door");
+    const id = from.issue("Door");
     const store = new ProjectStore(make(), from.id);
     copied(store);
-    const other = { projectId: uuid(), requestId: uuid(), expectedRevision: 2 };
-    expect(
-      store.change({ ...other, action: { type: "comment", id: uuid(), note: "x" } }),
-    ).toMatchObject({ ok: false });
+    const action = { type: "comment", id, note: "Use oak." };
+    const change = { requestId: uuid(), expectedRevision: 2, action };
+    expect(store.change({ ...change, projectId: uuid() })).toMatchObject({
+      ...{ ok: false, reason: "gone" },
+    });
     expect(store.look()).toMatchObject({ revision: 2 });
+    expect(store.change({ ...change, projectId: from.id })).toMatchObject({ ok: true });
+  });
+
+  test("what the owner chose is there after a restart, and without it nothing is decided", () => {
+    const id = from.issue("Door");
+    const db = new DatabaseSync(":memory:");
+    copied(new ProjectStore(make(db), from.id), from.texts(), defaults(), 3);
+    const again = () => new ProjectStore(make(db), from.id);
+    expect(again().settings()).toEqual({ lists: defaults(), returns: 3 });
+    again().configure({ lists: defaults(), returns: 5 });
+    expect(again().settings()).toEqual({ lists: defaults(), returns: 5 });
+    for (const damage of [
+      "UPDATE meta SET value='{}' WHERE name='settings'",
+      "DELETE FROM meta WHERE name='settings'",
+    ]) {
+      db.exec(damage);
+      expect(calls(again())("claim", { id })).toMatchObject({ ok: false, why: words.damaged });
+      expect(again().look()).toMatchObject({ revision: 2 });
+      // The computer sends them again.
+      expect(again().configure({ lists: defaults(), returns: 5 })).toMatchObject({ ok: true });
+      expect(calls(again())("inspect", { id })).toMatchObject({ ok: true });
+    }
+    // Without the row that says how far it is, nobody takes it for a project that never came.
+    db.exec("DELETE FROM meta WHERE name='head'");
+    expect(again().stands()).toMatchObject({ ok: false, reason: "damaged" });
+    expect(again().copy(1, packed(from.texts()), format)).toMatchObject({
+      ...{ ok: false, reason: "damaged" },
+    });
+    expect(db.prepare("SELECT max(last) AS n FROM history").get()).toEqual({ n: 2 });
+  });
+
+  test("after the owner's number of returns by agents, finished work goes to the owner", () => {
+    from.work({ type: "level", level: "delegated" });
+    const id = from.issue("Door", { reviewer: { kind: "Agent", name: "Lead" } });
+    const [builder, lead] = [
+      ["key-Builder/s1", "Builder"],
+      ["lead/s1", "Lead"],
+    ] as const;
+    from.work({ type: "claim", id, worker: { kind: "Agent", name: "Builder" } }, ...builder);
+    from.work({ type: "review", id, note: "Ready", release: true }, ...builder);
+    from.work({ type: "return", id, note: "It doesn't shut." }, ...lead, true);
+    const kinds = [undefined, 1].map((returns) => {
+      const store = new ProjectStore(make(), from.id);
+      copied(store, from.texts(), defaults(), returns);
+      const ask = calls(store);
+      expect(ask("claim", { id })).toMatchObject({ ok: true });
+      const done = {
+        note: "Ready",
+        evidence: "It shuts.",
+        verification: "Shut it.",
+        remaining: "",
+      };
+      expect(ask("review", { id, ...done, remaining: "None.", release: true })).toMatchObject({
+        ok: true,
+      });
+      return lastOf(textsOf(store)).work.raise?.kind;
+    });
+    expect(kinds).toEqual(["review", "verify"]);
+  });
+
+  test("an undo and the end of a wait that it brings back are one step", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-04T09:00:00Z") });
+    try {
+      const id = from.issue("Pump");
+      const start = { type: "start", objectives: ["Water"], coordinator: null, timeZone: "UTC" };
+      const length = { type: "minutes", minutes: 600 };
+      from.work({ type: "session", action: { ...start, length } });
+      const session = lastOf(from.texts()).work.session.id;
+      const terms = { session, objective: "Water", verification: "It runs.", minutes: 600 };
+      const builder = { kind: "Agent", name: "Builder" };
+      const as = ["key-Builder/s1", "Builder"] as const;
+      from.work({ type: "assign", id, to: builder, was: null, terms });
+      from.work({ type: "claim", id, worker: builder }, ...as);
+      const wait = { for: "run", minutes: 240 };
+      from.work({ type: "progress", id, note: "It fills.", wait }, ...as);
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      from.work({ type: "hold", id, reason: "Not now" });
+      const held = from.texts().length;
+      from.work({ type: "session", action: { type: "pause", id: session } });
+      const texts = from.texts();
+      const cmd = {
+        ...{ projectId: from.id, requestId: uuid(), expectedRevision: texts.length },
+        action: { type: "undo", event: held },
+      };
+      from.store.work(cmd as never, "desktop-owner");
+      const as2 = from.texts();
+      expect(as2).toHaveLength(texts.length + 2);
+      // Whichever statement fails, nothing of it is there, and the same request sent again does all.
+      let left = Number.POSITIVE_INFINITY;
+      let tried = 0;
+      for (let at = 1; ; at++) {
+        const db = new DatabaseSync(":memory:");
+        const storage = make(db);
+        const store = new ProjectStore(
+          {
+            used: storage.used,
+            once: (write) => storage.once(write),
+            run(sql, ...values) {
+              if (/^\s*(INSERT|UPDATE|DELETE)/.test(sql) && --left === 0)
+                throw Error("The disk is full");
+              return storage.run(sql, ...values);
+            },
+          },
+          from.id,
+        );
+        copied(store, texts);
+        left = at;
+        let failed = false;
+        try {
+          expect(store.change(cmd)).toMatchObject({ ok: true });
+        } catch {
+          failed = true;
+          expect(textsOf(new ProjectStore(make(db), from.id))).toEqual(texts);
+        }
+        left = Number.POSITIVE_INFINITY;
+        for (const one of [store, new ProjectStore(make(db), from.id)])
+          expect(one.change(cmd)).toMatchObject({ ok: true, at: { chain: chainOf(as2) } });
+        if (!failed) break;
+        tried = at;
+      }
+      expect(tried).toBeGreaterThan(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("the end of a copy said twice changes nothing, whatever came since", () => {
+    const id = from.issue("Door");
+    const store = new ProjectStore(make(), from.id);
+    const texts = from.texts();
+    copied(store, texts, defaults(), 2);
+    store.configure({ lists: defaults(), returns: 7 });
+    const end = (returns: number, chain = chainOf(texts)) =>
+      store.finish({ revision: 2, chain, settings: { lists: defaults(), returns } });
+    expect(end(2)).toMatchObject({ ok: true, at: { revision: 2, whole: true } });
+    expect(calls(store)("claim", { id })).toMatchObject({ ok: true });
+    expect(end(2)).toMatchObject({ ok: true, at: { revision: 3, whole: true } });
+    expect(store.settings().returns).toBe(7);
+    // Another history isn't the one that is here.
+    expect(end(2, chainOf(texts.slice(0, 1)))).toMatchObject({ ok: false, reason: "there" });
+  });
+
+  test("a computer that was updated in the middle of a copy marks it as newer", () => {
+    from.issue("Door");
+    const texts = from.texts();
+    const store = new ProjectStore(make(), from.id);
+    const part = (one: number, knows: number) =>
+      store.copy(one, packed(texts.slice(one - 1, one)), knows);
+    expect(part(1, format - 1)).toMatchObject({ ok: true, at: { format: format - 1 } });
+    expect(part(2, format)).toMatchObject({ ok: true, at: { format } });
+    store.finish({ revision: 2, chain: chainOf(texts), settings: { lists: defaults() } });
+    expect(store.after(0, format - 1)).toMatchObject({ ok: false, reason: "older" });
+  });
+
+  test("work is found by the short name the project had before", () => {
+    from.issue("Door");
+    const db = new DatabaseSync(":memory:");
+    const store = new ProjectStore(make(db), from.id);
+    const texts = from.texts();
+    store.copy(1, packed(texts), format);
+    const end = { revision: 2, chain: chainOf(texts), settings: { lists: defaults() } };
+    expect(store.finish({ ...end, former: ["not one"] })).toMatchObject({ reason: "invalid" });
+    expect(store.finish({ ...end, former: ["OLD"] })).toMatchObject({ ok: true });
+    for (const one of [store, new ProjectStore(make(db), from.id)]) {
+      for (const key of ["GS-1", "OLD-1", "old-1"])
+        expect(calls(one)("inspect", { id: key })).toMatchObject({ ok: true, key: "GS-1" });
+      expect(calls(one)("inspect", { id: "NEW-1" }).ok).toBe(false);
+    }
+  });
+
+  test("a failure of the storage is no refusal, so that it is known and tried again", () => {
+    const id = from.issue("Door");
+    const storage = make();
+    let broken = false;
+    const store = new ProjectStore(
+      {
+        used: storage.used,
+        once: (write) => storage.once(write),
+        run(sql, ...values) {
+          if (broken && sql.startsWith("INSERT")) throw Error("The disk is full");
+          return storage.run(sql, ...values);
+        },
+      },
+      from.id,
+    );
+    copied(store);
+    const ask = calls(store);
+    const requestId = uuid();
+    broken = true;
+    expect(() => ask("claim", { id }, requestId)).toThrow("The disk is full");
+    broken = false;
+    expect(ask("claim", { id }, requestId)).toMatchObject({ ok: true });
+    expect(store.look()).toMatchObject({ revision: 3 });
+  });
+
+  test("a store that another one wrote beside gives and decides by what is there now", () => {
+    const id = from.issue("Door");
+    const storage = make();
+    const [one, other] = [1, 2].map(() => new ProjectStore(storage, from.id));
+    if (!one || !other) throw Error("Two");
+    copied(one);
+    expect(calls(other)("inspect", { id }).ok).toBe(true);
+    expect(calls(one)("claim", { id })).toMatchObject({ ok: true });
+    expect(calls(other, who("work"), "s2")("claim", { id })).toMatchObject({ ok: false });
+    expect(calls(other)("progress", { id, note: "It hangs." })).toMatchObject({ ok: true });
+    expect(calls(one)("release", { id })).toMatchObject({ ok: true });
+    expect(new ProjectStore(storage, from.id).look()).toMatchObject({ revision: 5 });
   });
 });

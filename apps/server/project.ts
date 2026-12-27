@@ -3,7 +3,6 @@ import type { z } from "zod";
 import { type Project, project } from "../../packages/contracts";
 import { envelope } from "../../packages/contracts/clients";
 import { format } from "../../packages/contracts/format";
-import { defaults } from "../../packages/contracts/preferences";
 import {
   type agentCall,
   copied,
@@ -18,7 +17,8 @@ import { dispatch, type Owner } from "../../packages/core/clients";
 import { spotEvery } from "../../packages/core/levels";
 import { endClaimWaits, WorkError } from "../../packages/core/work";
 import { asWritten, sameWork, workOf, writeWork } from "../../packages/core/writes";
-import { Damaged, type Head, Log, Refused } from "./log";
+import { recent } from "./limits";
+import { Damaged, type Head, jsonOf, Log, Refused } from "./log";
 import type { Storage } from "./storage";
 
 /*
@@ -50,13 +50,24 @@ export const words = {
 } as const;
 const owner = "desktop-owner";
 const bare = project.omit({ history: true });
+const standingOf = ({ revision, chain, format, whole }: Head): Standing => ({
+  ...{ revision, chain, format, whole },
+});
+/** What is wrong with what was asked, and not with the server. */
+const refusal = (error: unknown) =>
+  error instanceof Conflict ||
+  error instanceof WorkError ||
+  error instanceof Refused ||
+  (error instanceof Error && error.name === "ZodError");
 
 export class ProjectStore {
   readonly #at: Storage;
   readonly #id: string;
   readonly #log: Log;
-  /** The project as it is, once somebody needed the rules. */
-  #project: Project | undefined;
+  /** The project as it was up to that chain, once somebody needed the rules. */
+  #project: { is: Project; chain: string } | undefined;
+  /** How many entries came since it was read. They stay in memory whole, so it's read anew at times. */
+  #since = 0;
   #settings: Settings | undefined;
   constructor(at: Storage, id: string) {
     this.#at = at;
@@ -64,12 +75,17 @@ export class ProjectStore {
     this.#log = new Log(at);
   }
 
-  /** How far it is, or nothing where no copy ever began. */
+  /** How far it is, or why nobody can say. */
+  stands(): Moved {
+    return this.#safely((): Moved => {
+      const head = this.#log.head();
+      return head ? { ok: true, at: standingOf(head) } : no("gone", words.gone);
+    });
+  }
+  /** The same, or nothing where no copy ever began, or where it doesn't say. */
   look(): Standing | undefined {
-    const head = this.#log.head();
-    if (!head) return undefined;
-    const { revision, chain, format, whole } = head;
-    return { revision, chain, format, whole };
+    const now = this.stands();
+    return now.ok ? now.at : undefined;
   }
   /** Its head, once the first copy is complete and this server can read it. */
   #head(): Head {
@@ -80,36 +96,42 @@ export class ProjectStore {
   }
   #get(): Project {
     const head = this.#head();
-    if (this.#project?.revision === head.revision) return this.#project;
+    if (this.#project?.chain === head.chain) return this.#project.is;
     const history = this.#log.read(head);
     const last = history.at(-1);
     if (!last) throw new Damaged("A project has an entry");
     const { id, revision } = { id: this.#id, revision: head.revision };
-    this.#project = { ...bare.parse({ ...last.after, id, revision }), history };
-    return this.#project;
+    const is = { ...bare.parse({ ...last.after, id, revision }), history };
+    this.#project = { is, chain: head.chain };
+    this.#since = 0;
+    return is;
   }
-  /** Saves what a write added. When that fails, the project is read again before anything else. */
-  #save(next: Project, had: number, sent?: { request: string; digest: string }) {
+  /**
+   * Saves what a write added, with the request that it came with and the entry which that one gets
+   * as its answer. When that fails, the project is read again before anything else.
+   */
+  #save(next: Project, had: number, sent: { request: string; digest: string; revision: number }) {
+    const head = this.#head();
+    const from = this.#project?.chain;
     this.#project = undefined;
+    // Another process can have written since this one read the project that it decided by.
+    if (head.chain !== from) throw Error("Somebody else wrote to this project");
     const added = next.history.slice(had).map((entry) => ({ entry, text: JSON.stringify(entry) }));
     // The server's kinds of entries are in it from now on.
-    this.#log.add({ ...this.#head(), format }, added, () => {
-      if (sent)
-        this.#at.run(
-          "INSERT INTO sent VALUES(?,?,?)",
-          sent.request,
-          had + added.length,
-          sent.digest,
-        );
+    const { chain } = this.#log.add({ ...head, format }, added, () => {
+      this.#at.run("INSERT INTO sent VALUES(?,?,?)", sent.request, sent.revision, sent.digest);
     });
-    this.#project = next;
+    this.#since += added.length;
+    if (this.#since < recent) this.#project = { is: next, chain };
     return next;
   }
   /** The owner's lists and defaults, as a computer sent them last. */
   settings(): Settings {
-    const text = this.#settings ? undefined : this.#log.meta("settings");
-    this.#settings ??= text ? settings.parse(JSON.parse(text)) : { lists: defaults() };
-    return this.#settings;
+    if (this.#settings) return this.#settings;
+    const { data } = settings.safeParse(jsonOf(this.#log.meta("settings")));
+    if (!data) throw new Damaged("The owner's settings are gone");
+    this.#settings = data;
+    return data;
   }
   /** Writes by the same rules as the catalog on a computer does, and a request sent again counts once. */
   #work(
@@ -138,19 +160,41 @@ export class ProjectStore {
       // Nobody who may check is known here before there are keys for that (B105).
       ...{ pick: agent !== undefined && randomInt(spotEvery) === 0, coordinator: false },
     });
-    const saved = this.#save(next, p.history.length, { request: cmd.requestId, digest });
     // What an undo brings back can be the wait of an agent that may not go on with its work (B182).
-    const cut = cmd.action.type === "undo" ? endClaimWaits(saved, now, () => false) : undefined;
-    return cut ? this.#save(cut, saved.history.length) : saved;
+    const cut = cmd.action.type === "undo" ? endClaimWaits(next, now, () => false) : undefined;
+    const { requestId: request } = cmd;
+    return this.#save(cut ?? next, p.history.length, { request, digest, revision: next.revision });
   }
-  #owner(): Owner {
-    return {
-      get: (id) => (id === this.#id ? this.#there() : undefined),
-      notes: (id, revisions) => (id === this.#id ? this.#log.notes(revisions) : new Map()),
-      preferences: () => this.settings().lists,
-      work: (input, client, agent, check, _images, full) =>
-        this.#work(input, client, agent, check, full),
+  /**
+   * What the rules for agents ask of a catalog. They turn every error into a refusal, so one that
+   * isn't a refusal is told to `broke` first: it has to be known, and the call is worth another try.
+   */
+  #owner(broke: (error: unknown) => void): Owner {
+    const heard = <T>(run: () => T): T => {
+      try {
+        return run();
+      } catch (error) {
+        if (!refusal(error)) broke(error);
+        throw error;
+      }
     };
+    return {
+      get: (id) => (id === this.#id ? heard(() => this.#there()) : undefined),
+      notes: (id, revisions) =>
+        id === this.#id ? heard(() => this.#log.notes(revisions)) : new Map(),
+      preferences: () => heard(() => this.settings().lists),
+      keyOwner: (prefix) => {
+        const named = () => this.#there()?.key === prefix || this.#former().includes(prefix);
+        return heard(named) ? this.#id : undefined;
+      },
+      work: (input, client, agent, check, _images, full) =>
+        heard(() => this.#work(input, client, agent, check, full)),
+    };
+  }
+  /** The short names it had before it came here. */
+  #former(): readonly string[] {
+    const { data } = copied.shape.former.safeParse(jsonOf(this.#log.meta("former")));
+    return data ?? [];
   }
   #there() {
     try {
@@ -173,15 +217,23 @@ export class ProjectStore {
     if (named && !session && !looking.has(named.operation))
       return refuse(no("invalid", words.noSession));
     const failed = this.#safely(() => {
-      this.#there();
+      if (this.#there()) this.settings();
       return undefined;
     });
     if (failed) return refuse(failed);
+    const broke: unknown[] = [];
     const client = session ? `${key}/${session}` : key;
     const grant = { projectId: this.#id, client, name, write: level !== "read" };
-    const reply = JSON.stringify(dispatch(this.#owner(), grant, call));
+    const owner = this.#owner((error) => broke.push(error));
+    const reply = JSON.stringify(dispatch(owner, grant, call));
     this.#log.rest();
-    return reply;
+    const [first] = broke;
+    if (!first) return reply;
+    this.#project = undefined;
+    const why = this.#safely((): undefined => {
+      throw first;
+    });
+    return why ? refuse(why) : reply;
   }
   /** A change by the owner, on one of their computers. It gets the entry like everyone else. */
   change(input: unknown): Moved {
@@ -198,8 +250,7 @@ export class ProjectStore {
       const next = settings.parse(input);
       this.#at.once(() => this.#log.setMeta("settings", JSON.stringify(next)));
       this.#settings = next;
-      const { revision, chain, format, whole } = head;
-      return { ok: true, at: { revision, chain, format, whole } };
+      return { ok: true, at: standingOf(head) };
     });
   }
   /** The history after an entry, packed, for a computer that knows the kinds of entries in it. */
@@ -207,7 +258,7 @@ export class ProjectStore {
     return this.#safely(() => {
       const head = this.#head();
       if (knows < head.format) return no("older", words.older);
-      return { ok: true as const, revision: head.revision, page: this.#log.after(revision) };
+      return { ok: true as const, revision: head.revision, page: this.#log.after(head, revision) };
     });
   }
   /**
@@ -223,29 +274,38 @@ export class ProjectStore {
       if (from !== 1 && (!had || from !== had.revision + 1)) return no("order");
       this.#project = undefined;
       this.#settings = undefined;
-      const { revision, chain, whole } = this.#log.take(
-        from === 1 || !had ? this.#log.begin(knows) : had,
-        packed,
-      );
-      return { ok: true, at: { revision, chain, format: knows, whole } };
+      // A computer that was updated in the middle can have sent newer kinds of entries since.
+      const head =
+        from === 1 || !had
+          ? this.#log.begin(knows)
+          : { ...had, format: Math.max(had.format, knows) };
+      return { ok: true, at: standingOf(this.#log.take(head, packed)) };
     });
     const at = done.ok ? undefined : this.look();
     return at ? { ...done, at } : done;
   }
-  /** The copy is complete, if it is the same as the original. From now on the server has the last word. */
+  /**
+   * The copy is complete, if it is the same as the original. From now on the server has the last word.
+   * When only the answer to that was lost, it is said again, whatever came since, and changes nothing.
+   */
   finish(input: unknown): Moved {
     return this.#safely((): Moved => {
-      const { revision, chain, settings: sent } = copied.parse(input);
+      const { revision, chain, settings: sent, former = [] } = copied.parse(input);
       const head = this.#log.head();
       if (!head) return no("gone", words.gone);
+      if (head.whole)
+        return this.#log.chainAt(revision) === chain
+          ? { ok: true, at: standingOf(head) }
+          : no("there", words.there);
       if (head.revision !== revision || head.chain !== chain) return no("differs", words.notSame);
       const whole = { ...head, whole: true };
       this.#at.once(() => {
         this.#log.setMeta("settings", JSON.stringify(sent));
+        this.#log.setMeta("former", JSON.stringify(former));
         this.#log.setMeta("head", JSON.stringify(whole));
       });
       this.#settings = sent;
-      return { ok: true, at: { revision, chain, format: head.format, whole: true } };
+      return { ok: true, at: standingOf(whole) };
     });
   }
 

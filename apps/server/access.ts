@@ -37,14 +37,10 @@ export const accessWords = {
   minute: "That's too many calls in a minute. Wait a little, and send this again.",
   day: "This key has made all of its calls for today. It can go on after midnight UTC.",
 } as const;
-type Count = { since: number; minute: number; day: string; today: number; saved: number };
 const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
-/** A day's count is stored after so many calls, since each time costs a write. */
-const saveAfter = 20;
 
 export class AccessStore {
   readonly #at: Storage;
-  readonly #counts = new Map<string, Count>();
   constructor(at: Storage) {
     this.#at = at;
     at.once(() => {
@@ -55,7 +51,7 @@ export class AccessStore {
         "CREATE TABLE IF NOT EXISTS computer(id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,publicKey TEXT NOT NULL,joined INTEGER NOT NULL,removed INTEGER) WITHOUT ROWID",
       );
       at.run(
-        "CREATE TABLE IF NOT EXISTS calls(id TEXT NOT NULL,day TEXT NOT NULL,count INTEGER NOT NULL,PRIMARY KEY(id,day)) WITHOUT ROWID",
+        "CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY NOT NULL,day TEXT NOT NULL,today INTEGER NOT NULL,since INTEGER NOT NULL,minute INTEGER NOT NULL) WITHOUT ROWID",
       );
     });
   }
@@ -96,33 +92,25 @@ export class AccessStore {
       const left = Date.parse(`${count.day}T00:00:00Z`) + day - now;
       return { ok: false, status: 429, why: accessWords.day, after: Math.ceil(left / 1000) };
     }
-    count.minute++;
-    count.today++;
-    if (count.today - count.saved >= saveAfter) this.#save(id, count);
+    // Every call is stored. A host lets go of this after a few quiet seconds, and with it of
+    // whatever it only had in memory, so a count kept there would begin anew each time.
+    this.#at.run(
+      `INSERT INTO calls VALUES(?,?,?,?,?) ON CONFLICT DO UPDATE SET
+       day=excluded.day,today=excluded.today,since=excluded.since,minute=excluded.minute`,
+      ...[id, count.day, count.today + 1, count.since, count.minute + 1],
+    );
     if (!projects.parse(JSON.parse(String(row.projects))).includes(projectId))
       return { ok: false, status: 404, why: accessWords.elsewhere };
     return { ok: true, agent: { key: id, name: String(row.name), level: level.parse(row.level) } };
   }
-  #countOf(id: string, now: number): Count {
-    const today = dayOf(now);
-    const had = this.#counts.get(id);
-    if (had?.day === today) {
-      if (now - had.since >= 60_000) Object.assign(had, { since: now, minute: 0 });
-      return had;
-    }
-    const [row] = this.#at.run("SELECT count FROM calls WHERE id=? AND day=?", id, today);
-    const saved = Number(row?.count ?? 0);
-    // Nobody asks for those of last month.
-    this.#at.run("DELETE FROM calls WHERE day<?", dayOf(now - 31 * day));
-    const count = { since: now, minute: 0, day: today, today: saved, saved };
-    this.#counts.set(id, count);
-    return count;
-  }
-  #save(id: string, count: Count) {
-    this.#at.run(
-      "INSERT INTO calls VALUES(?,?,?) ON CONFLICT DO UPDATE SET count=excluded.count",
-      ...[id, count.day, count.today],
-    );
-    count.saved = count.today;
+  /** The calls with a key so far, in this minute and today. */
+  #countOf(id: string, now: number) {
+    const [had] = this.#at.run("SELECT day,today,since,minute FROM calls WHERE id=?", id);
+    const [today, since] = [dayOf(now), Number(had?.since ?? 0)];
+    const same = had && now >= since && now - since < 60_000;
+    return {
+      ...{ day: today, today: had?.day === today ? Number(had.today) : 0 },
+      ...(same ? { since, minute: Number(had.minute) } : { since: now, minute: 0 }),
+    };
   }
 }

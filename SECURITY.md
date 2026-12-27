@@ -1005,9 +1005,9 @@ A key is 256 random bits, shown once and stored as a hash, in a store apart from
 
 | Level | What it can do, in its projects only |
 |---|---|
-| Read | List and read |
-| Work | Claim, note, review, file issues |
-| Coordinate | Also hand out, assign and return work, read the feed, settle conflicts, and close work where the project's [review setting](#review-settings) lets an agent |
+| Read | List, read and search. What waits for an answer and what is new take Work |
+| Work | Also claim, note, review, file issues, and read what is new |
+| Coordinate | Also hand out, assign and return work, settle conflicts, and close work where the project's [review setting](#review-settings) lets an agent |
 
 **What never happens, at any level:** an agent in the cloud makes a key, joins a computer, switches sync, changes a review setting, starts a work session, sets the owner's mark or passes a review that is the owner's, or sees another project. Nothing there is like full access: folders, moves, shortcuts, scans, backups and settings can't be reached from the cloud at all.
 
@@ -1015,7 +1015,7 @@ A key is 256 random bits, shown once and stored as a hash, in a store apart from
 - **Keys are compared before sessions.** A session ID is what the agent says of itself (ADR 0043), so with one shared key a worker could name another session and close its work. So no key ever reviews work done with that same key, also where Delegated lets a session on a computer close what its helper did. A coordinator and its workers need separate keys.
 - **Every write names its session,** and a claim without one is refused. So two sessions with one key can't use each other's claims by mistake.
 - **A key can be limited to the addresses that Claude's servers publish.** All of its customers share those, so that is a second layer and never the only one.
-- **Rate and size are limited** for each key: 256 kB for a call, 120 calls a minute and 20,000 a day, all in `apps/server/limits.ts`.
+- **Rate and size are limited** for each key: 256 kB for a call, 120 calls a minute and 20,000 a day, all in `apps/server/limits.ts`. Each call is counted in the store, so the count holds when the host starts the server anew. A call that is nested too deep is refused before anybody looks at it.
 
 **Working offline** (B110). Until this is built, a synced project can only be read while the computer is offline.
 
@@ -1038,7 +1038,7 @@ A key is 256 random bits, shown once and stored as a hash, in a store apart from
 - **The copies that count are on the computers.** Each has the whole history, and its ordinary backups include it. Losing the server loses nothing that had reached a computer.
 - **One store for each project, and one for access.** So no copy of a project carries access. After a lost server, computers join again and agents get new keys.
 - **A project takes one change at a time,** so claims stay exclusive across computers and the cloud. A restart breaks no change, and a write sent twice counts once.
-- **A damaged history is never given out.** Each entry's hash includes the one before it. When the stored history doesn't fit, the server reads and changes nothing of that project and says so. An address that isn't known, a wrong key and a project that a key isn't for tell nobody what is there, and `/health` says only that the server runs.
+- **A damaged history is never given out.** Each entry's hash includes the one before it. A part of a history that doesn't fit is never given out or added to, and the server says so. The short lines that the rules go by have a hash of their own, and are made again from the history when they don't fit. An address that isn't known, a wrong key and a project that a key isn't for tell nobody what is there, and `/health` says only that the server runs.
 - **The server can go back** to a point in the last 30 days, where the host offers that. This restores the same store and is no copy elsewhere. The project then gets a new recovery number, each computer stops and says so, and the owner picks the newest copy to continue from.
 - **The free plan has daily limits.** At one of them the server stops until midnight UTC. Nothing it had accepted is lost, and Hub and the agents' tools say when it is back.
 - **It is deployed by hand, from a tag.** This repository is public, so a merge never reaches the server by itself.

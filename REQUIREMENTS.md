@@ -1,6 +1,6 @@
 # Requirements and acceptance criteria
 
-Each row is a release test for the earliest phase it belongs to. Phases 0 to 8 are built, and what phases 6 and 7 built was taken out again ([ADR 0067](docs/adr/0067-taken-out.md)). The rows under [Hosted sync](#hosted-sync) are decided and not built. The release gates B01 (Windows) and B39 (macOS) are open, and [BACKLOG](BACKLOG.md) has their manual checks. Security requirements hold as soon as the capability exists. Use synthetic data and fake providers, unless a test asks for Windows.
+Each row is a release test for the earliest phase it belongs to. Phases 0 to 8 are built, and what phases 6 and 7 built was taken out again ([ADR 0067](docs/adr/0067-taken-out.md)). The rows under [Hosted sync](#hosted-sync) are decided, and each says what of it is built. The release gates B01 (Windows) and B39 (macOS) are open, and [BACKLOG](BACKLOG.md) has their manual checks. Security requirements hold as soon as the capability exists. Use synthetic data and fake providers, unless a test asks for Windows.
 
 | ID | Phase | Requirement | Acceptance test |
 |---|---:|---|---|

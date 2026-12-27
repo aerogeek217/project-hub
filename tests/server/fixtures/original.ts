@@ -18,11 +18,14 @@ export async function original() {
     fields: fields as never,
   });
   const at = () => store.get(id)?.revision ?? 0;
-  const work = (action: object, client = "desktop-owner", agent?: string) =>
+  const work = (action: object, client = "desktop-owner", agent?: string, full = false) =>
     store.work(
       { projectId: id, requestId: crypto.randomUUID(), expectedRevision: at(), action },
       client,
       agent,
+      undefined,
+      undefined,
+      full,
     );
   /** Files an issue as the owner, and gives its ID. */
   const issue = (title: string, more: object = {}) => {

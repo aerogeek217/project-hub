@@ -21,7 +21,7 @@ export interface Host {
   project(
     id: string,
   ): Door<
-    Pick<ProjectStore, "look" | "ask" | "change" | "configure" | "after" | "copy" | "finish">
+    Pick<ProjectStore, "stands" | "ask" | "change" | "configure" | "after" | "copy" | "finish">
   >;
   /** The joined computer that sent this, or nothing. No computer can join before B103. */
   computer(request: Request, body: Uint8Array): Promise<Computer | undefined>;
@@ -69,11 +69,17 @@ async function bodyOf(request: Request, most: number): Promise<Uint8Array | unde
 }
 const parsed = (body: Uint8Array): { value: unknown } | undefined => {
   try {
-    return { value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)) };
+    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+    return nested(value, limits.deep) ? undefined : { value };
   } catch {
     return undefined;
   }
 };
+/** Whether something is nested deeper than that. A host can't pass such a value on. */
+const nested = (value: unknown, most: number): boolean =>
+  value !== null &&
+  typeof value === "object" &&
+  (most === 0 || Object.values(value).some((one) => nested(one, most - 1)));
 /** Once more when it fails, as when the host let go of the project. A write counts once by its request. */
 async function twice<T>(host: Host, run: () => T | Promise<T>): Promise<T> {
   try {
@@ -153,8 +159,8 @@ async function fromComputer(
   const answer = (done: { ok: boolean; reason?: string }) =>
     json(done.ok ? 200 : (statusOf[done.reason ?? ""] ?? 409), JSON.stringify(done));
   if (route === "GET ") {
-    const at = await project.look();
-    return at ? answer({ ok: true, ...at }) : no(404, "gone", serveWords.nothing);
+    const now = await project.stands();
+    return answer(now.ok ? { ok: true, ...now.at } : now);
   }
   if (route === "GET history") {
     const [after, knows] = [number("after", 0), number("format", 1)];

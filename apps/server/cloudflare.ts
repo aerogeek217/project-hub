@@ -8,7 +8,7 @@ import type { z } from "zod";
 import type { agentCall } from "../../packages/contracts/server";
 import { AccessStore } from "./access";
 import { type Agent, ProjectStore } from "./project";
-import { serve, serveWords } from "./serve";
+import { type Host, serve, serveWords } from "./serve";
 import type { Row, Storage, Value } from "./storage";
 
 /*
@@ -35,7 +35,7 @@ export function storageOf(storage: Pick<DurableObjectStorage, "sql" | "transacti
   };
 }
 
-type Env = {
+export type Env = {
   PROJECT: DurableObjectNamespace<HubProject>;
   ACCESS: DurableObjectNamespace<HubAccess>;
 };
@@ -47,8 +47,8 @@ export class HubProject extends DurableObject<Env> {
       this.#kept = { id, store: new ProjectStore(storageOf(this.ctx.storage), id) };
     return this.#kept.store;
   }
-  look(id: string) {
-    return this.#store(id).look();
+  stands(id: string) {
+    return this.#store(id).stands();
   }
   ask(id: string, agent: Agent, call: z.infer<typeof agentCall>) {
     return this.#store(id).ask(agent, call);
@@ -80,28 +80,30 @@ export class HubAccess extends DurableObject<Env> {
   }
 }
 
+/** What the addresses are served from, in this environment. */
+export const hostOf = ({ PROJECT, ACCESS }: Env): Host => ({
+  access: ACCESS.get(ACCESS.idFromName("access")),
+  project(id) {
+    const object = PROJECT.get(PROJECT.idFromName(id));
+    return {
+      stands: () => object.stands(id),
+      ask: (agent, call) => object.ask(id, agent, call),
+      change: (input) => object.change(id, input),
+      configure: (input) => object.configure(id, input),
+      after: (revision, knows) => object.after(id, revision, knows),
+      copy: (from, packed, knows) => object.copy(id, from, packed, knows),
+      finish: (input) => object.finish(id, input),
+    };
+  },
+  computer: async () => undefined,
+  failed: (error) => console.error(error instanceof Error ? error.name : "failed"),
+});
 export default {
-  async fetch(request: Request, { PROJECT, ACCESS }: Env): Promise<Response> {
+  async fetch(request: Request, env: Env): Promise<Response> {
     // Cloudflare answers without encryption too. A key that came that way was open to read.
     const { protocol, hostname } = new URL(request.url);
     if (protocol !== "https:" && hostname !== "127.0.0.1")
       return new Response(serveWords.nothing, { status: 403 });
-    return serve(request, {
-      access: ACCESS.get(ACCESS.idFromName("access")),
-      project(id) {
-        const object = PROJECT.get(PROJECT.idFromName(id));
-        return {
-          look: () => object.look(id),
-          ask: (agent, call) => object.ask(id, agent, call),
-          change: (input) => object.change(id, input),
-          configure: (input) => object.configure(id, input),
-          after: (revision, knows) => object.after(id, revision, knows),
-          copy: (from, packed, knows) => object.copy(id, from, packed, knows),
-          finish: (input) => object.finish(id, input),
-        };
-      },
-      computer: async () => undefined,
-      failed: (error) => console.error(error instanceof Error ? error.name : "failed"),
-    });
+    return serve(request, hostOf(env));
   },
 };
