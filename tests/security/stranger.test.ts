@@ -21,7 +21,7 @@ const paths = [
   ...["/", "/health/", "/health/x", "/.env", "/.git/config", "/admin", "/mcp", "/mcp/", "/sse"],
   ...["/v1", "/v1/", "/v1/computers", "/v1/computers/waiting?code=0000-0000-0000"],
   ...["/v1/computers/approve", "/v1/computers/remove", "/v1/keys", "/v1/keys/", "/v1/keys/end"],
-  ...["/v1/news", "/v1/settings", "/v1/rules", "/v1/statements", "/v1/projects", "/v1/projects/"],
+  ...["/v1/news", "/v1/settings", "/v1/rules", "/v1/says", "/v1/projects", "/v1/projects/"],
   ...["", "/calls", "/changes", "/newer?after=0&said=0&format=48", "/copy?from=1", "/copied"].map(
     (rest) => `/v1/projects/${project}${rest}`,
   ),

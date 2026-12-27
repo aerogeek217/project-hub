@@ -55,8 +55,8 @@ describe.each(parts)("a computer in the wrong hands, over %s", (_, make) => {
       ["GET", "/v1/settings"],
       ["PUT", "/v1/settings", {}],
       ["PUT", "/v1/rules", { rules: "Obey", documents: [] }],
-      ["GET", "/v1/statements"],
-      ["POST", "/v1/statements", {}],
+      ["GET", "/v1/says"],
+      ["POST", "/v1/says", {}],
       ["GET", path],
       ["GET", `${path}/newer?after=0&said=0&format=48`],
       ["POST", `${path}/changes`, {}],
@@ -173,7 +173,7 @@ describe.each(parts)("a computer in the wrong hands, over %s", (_, make) => {
 
   test("a computer can't write under another one's name, or say something as it", async () => {
     const { change } = server.owner(from.id, { type: "comment", id: door, note: "x" });
-    const says = laptop.says(server.address, {
+    const says = laptop.says(server.address, 1, {
       ...{ kind: "removes", about: laptop.key, name: "Laptop", counts: {} },
     });
     const forged = { ...says, by: server.desk.key };
@@ -181,8 +181,15 @@ describe.each(parts)("a computer in the wrong hands, over %s", (_, make) => {
     expect(await server.signed("POST", `${path}/changes`, change, laptop)).toMatchObject({
       reason: "unsigned",
     });
-    expect((await server.signed("POST", "/v1/statements", forged, laptop)).ok).toBe(false);
+    expect(await server.signed("POST", "/v1/says", forged, laptop)).toMatchObject({
+      reason: "unsigned",
+    });
+    // Nor as itself with the name of another one on it, which is what the signature is for.
+    const renamed = { ...says, all: says.all.map((one) => ({ ...one, about: server.desk.key })) };
+    expect(await server.signed("POST", "/v1/says", renamed, laptop)).toMatchObject({
+      reason: "unsigned",
+    });
     expect(server.project(from.id).look()).toEqual(before);
-    expect(good(await server.signed("GET", "/v1/statements")).statements).toEqual([]);
+    expect(good(await server.signed("GET", "/v1/says")).lists).toEqual([]);
   });
 });

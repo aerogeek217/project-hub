@@ -1,8 +1,11 @@
 import { execFile } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import { connect } from "node:net";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { limits } from "../../apps/server/limits";
 import { connectorAddresses } from "../../packages/core/cloudKeys";
 import { newAgentKey } from "../../packages/platform/agentKeys";
 import { codeFor, newComputerKey, signedHeaders } from "../../packages/platform/signing";
@@ -12,18 +15,18 @@ import { real } from "../server/fixtures/real";
 
 /*
  * Attacks on the hosted sync in the program that Cloudflare runs it with, on this computer (B108,
- * PH-25): what a crash forgets, what is logged, what a refused request costs, and what a connection
- * can send that a program with fetch can't. The steps follow one another.
+ * PH-25): what a crash forgets, what is logged, what a refused request costs, what a connection can
+ * send that a program with fetch can't, and what the review found and is fixed since: many calls at
+ * once, and the text of a project that is off the server. The steps follow one another.
  */
 describe("in Cloudflare's program", { timeout: 60_000 }, () => {
   const [desk, laptop] = [newComputerKey(), newComputerKey()];
   let server: Awaited<ReturnType<typeof real>>;
   let from: Original;
   let hub: ReturnType<typeof talking>;
-  beforeAll(async () => {
-    from = await original();
-    from.issue("Quokkaberry door", { stage: "To do" });
-    server = await real(codeFor(desk.key), true);
+  /** The program with nothing in it yet, two computers and the project. */
+  const begins = async (counts: boolean) => {
+    server = await real(codeFor(desk.key), counts);
     hub = talking({
       ...{ address: server.url, desk, ask: (request) => fetch(request) },
       revision: async (id) => (await hub.signed("GET", `/v1/projects/${id}`)).at?.revision,
@@ -32,6 +35,11 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     await hub.joins(laptop, "Laptop");
     good(await hub.signed("POST", "/v1/computers/approve", { key: laptop.key, name: "Laptop" }));
     await hub.copies(from);
+  };
+  beforeAll(async () => {
+    from = await original();
+    from.issue("Quokkaberry door", { stage: "To do" });
+    await begins(true);
   }, 60_000);
   afterAll(async () => {
     from?.close();
@@ -158,6 +166,48 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
       expect(said).not.toContain(word);
   });
 
+  /** One call that writes a message, with that much text, and what came of it. */
+  const says = async (key: string, subject: string, body = "x") => {
+    const action = { type: "start", kind: "update", audience: "project", to: null, subject, body };
+    const given = { session: "s", requestId: crypto.randomUUID(), action };
+    const call = { name: "discuss", arguments: given };
+    const said = await hub.speaks(key, "tools/call", call);
+    return said.result ? JSON.parse(said.result.content[0].text) : said;
+  };
+  const standing = async () => (await hub.signed("GET", `/v1/projects/${from.id}`)).at;
+
+  test("large calls that are sent side by side end nothing, and everybody else gets an answer", async () => {
+    const keys = await Promise.all(
+      ["Large 1", "Large 2", "Large 3"].map((name) =>
+        hub.agent({ projects: [from.id], level: "work", name }),
+      ),
+    );
+    const other = await hub.agent({ projects: [from.id], level: "work", name: "Small" });
+    // One letter that takes three bytes makes each of the others take two in the memory.
+    const text = `\u2192${"x".repeat(250_000)}`;
+    const all = keys.flatMap(({ key }) => Array.from({ length: 37 }, () => says(key, "S", text)));
+    // Both ask while those are on their way.
+    const [mine, theirs] = await Promise.all([standing(), other("list")]);
+    expect(mine.revision).toBeGreaterThan(0);
+    expect(theirs.ok).toBe(true);
+    const replies = await Promise.all(all);
+    expect(replies.filter(({ ok }) => ok)).toHaveLength(0);
+    expect(replies.filter(({ status }) => status === 429).length).toBeGreaterThan(50);
+    expect(server.runs()).toBe(true);
+  });
+
+  test("after a key was revoked at most what it had under way is still done", async () => {
+    const agent = await hub.agent({ projects: [from.id], level: "work", name: "Leaked" });
+    const { said: had } = await standing();
+    const all = Array.from({ length: 100 }, (_, i) => says(agent.key, `Planted ${i}`));
+    while ((await standing()).said === had) await new Promise((go) => setTimeout(go, 1));
+    good(await hub.signed("POST", "/v1/keys/end", { id: agent.id }));
+    const { said: at } = await standing();
+    await Promise.all(all);
+    expect((await standing()).said - at).toBeLessThanOrEqual(limits.atOnce.key);
+    expect((await says(agent.key, "Later")).status).toBe(401);
+  });
+
   test("the attacks for the running service hold here, and the script for them works", async () => {
     const at = { projects: [from.id], level: "work" as const };
     const agent = await hub.agent({ ...at, name: "Reviewer" });
@@ -177,5 +227,31 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     // Here nothing says where a call came from, and Cloudflare will. Without a word on it the key is
     // refused. Whether somebody can make one up is for the running service, with HUB_SERVICE_LIMITED.
     expect((await hub.speaks(limited.key, "tools/list")).status).toBe(403);
+  });
+
+  test("a project's text is on no disk once it's off the server, also after a crash right then", async () => {
+    // The one that counts has no store for pictures, and deleting a project empties that too.
+    await server.close();
+    await begins(false);
+    const words = ["Quokkaberry", "Wallabyroot", "Bilbythorn"];
+    const agent = await hub.agent({ projects: [from.id], level: "work", name: "Last" });
+    good(await says(agent.key, "Of Wallabyroot"));
+    good(await agent.writes("idea", { title: "Of Bilbythorn" }));
+    const there = () => {
+      const files = readdirSync(server.disk, { recursive: true, withFileTypes: true })
+        .filter((one) => one.isFile())
+        .map((one) => readFileSync(join(one.parentPath, one.name), "latin1"));
+      return words.filter((word) => files.some((text) => text.includes(word)));
+    };
+    expect(there()).toEqual(words);
+    const { revision, chain, said, saidChain } = await standing();
+    const at = { revision, chain, said, saidChain };
+    const path = `/v1/projects/${from.id}`;
+    good(await hub.signed("POST", `${path}/moves`, { type: "away", at }));
+    good(await hub.signed("DELETE", path));
+    await server.again();
+    expect(there()).toEqual([]);
+    expect((await hub.signed("GET", path)).reason).toBe("gone");
+    expect((await agent("list")).ok).toBe(false);
   });
 });

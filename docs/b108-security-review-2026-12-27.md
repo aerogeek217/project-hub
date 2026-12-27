@@ -1,6 +1,6 @@
 # Security review of the hosted sync: preparation
 
-27 December 2026, for backlog row B108 (PH-25), at `55cc441e` on `claude/light-server`. **This isn't the review that B108 asks for.** That one goes against the running service and a joined computer, once B106 and B107 are done. This is what makes it short: every threat with the attack that tests it, the attacks that could be tried today, and the exact steps for the rest. Whoever wrote it built none of the sync.
+27 December 2026, for backlog row B108 (PH-25). It began at `55cc441e` on `claude/light-server` and was brought up to `414b41f3`. **This isn't the review that B108 asks for.** That one goes against the running service and a joined computer, once B106 and B107 are done. This is what makes it short: every threat with the attack that tests it, the attacks that could be tried today, and the exact steps for the rest. Whoever wrote it built none of the sync.
 
 What this document leaves out: an attack whose result isn't settled goes to the owner and is added here once it is. So don't take the list below for all that was tried.
 
@@ -10,7 +10,7 @@ What this document leaves out: an attack whose result isn't settled goes to the 
 - **Everything on one computer with made-up data.** The server ran in memory over both storage parts, as a real HTTP server, and in `workerd`, the program that Cloudflare runs it with. No Cloudflare account, no other service and no real key.
 - **It builds on what others had checked:** the tests in `tests/server`, two re-checks of the server and the plan, and a review of the signatures. Those findings aren't repeated here.
 
-`pnpm exec vitest run tests/security --maxWorkers=1` runs all of it in about 30 seconds. `pnpm test` and `pnpm test:server` name their files one by one, so they don't run it by themselves. `tests/server/over.mjs`, which is a part of `pnpm check`, picks up the four files that open a catalog: `agent-key`, `planted-text`, `real` and `after-b106`. B108 should add the folder to `test:server`.
+`pnpm exec vitest run tests/security --maxWorkers=1` runs all of it in about 30 seconds. `pnpm test` names its files one by one and `pnpm test:server` runs `tests/server`, so neither runs all of it by itself. `tests/server/over.mjs`, which is a part of `pnpm check`, picks up the files that open a catalog, so all that attack a server with a project in it. B108 should add the folder to `test:server`.
 
 ## The threats in SECURITY.md and the plan
 
@@ -24,7 +24,7 @@ What this document leaves out: an attack whose result isn't settled goes to the 
 | 1c | It says that it's the owner, another agent or an earlier time, in the call and in headers | The server writes who wrote something | Now | Held, 13 tries |
 | 1d | It works with what another key claimed, by naming that one's session | A claim belongs to a key and a session | Now | Held, 6 tools |
 | 1e | It creates something with the ID of an item that exists, to take its place | An ID is used once | Now | Held, 10 tries |
-| 1f | It goes on after it was revoked, replaced or has ended, by either address for agents, or is made again | The key is looked up at each call, and an old hash never counts again | Now | Held for each new call |
+| 1f | It goes on after it was revoked, replaced or has ended, by either address for agents, or is made again | The key is looked up at each call, and an old hash never counts again | Now | Held for each new call. For those under way, see 19 |
 | 1g | A crash right after revoking brings it back | The answer comes after it's stored | Now | Held in `workerd`, killed right behind the answer |
 | **2** | **A coordinator's key leaks** | | | |
 | 2a | It passes the owner's review in several steps: moves the issue or its epic, edits it to Done, makes it a step, merges, drops, sends it back and has it handed in again | The rules look at where the work stands and at where it would go | Now | Held, 17 tries |
@@ -38,8 +38,8 @@ What this document leaves out: an attack whose result isn't settled goes to the 
 | 4c | It sends Hub to another address | No redirect is followed | Now | Held for five kinds, and nothing reached the other address |
 | 4d | It puts its own computer in the place of the one whose code was typed | The code is made from the key | Now | Held. The owner isn't even asked |
 | 4e | It invents a key or a computer and says that this computer made it | Everything unknown shows as new, whoever is said to have made it | Now | Held |
-| 4f | It uses a signature for something else than it was made for | Each kind of text begins with its own name | Now | Held for all five kinds |
-| 4g | It lies about a project's history, in 13 ways | Signatures, the chain and the contracts | B106 | The lies are written, and wait for what receives them |
+| 4f | It uses a signature for something else than it was made for | Each kind of text begins with its own name | Now | Held for every kind |
+| 4g | It lies about a project's history, in 14 ways, to a computer that has nothing of it and to one that has all of it | Signatures, the chain and the contracts (`packages/core/arriving.ts`) | Now | Each is refused, and nothing of that answer is taken. What the app does then waits for B106 |
 | **5** | **Instructions are planted in an item** | | | |
 | 5a | Text in 20 fields wants to look like Hub's own words or the owner's rules | Text stands only in the fields for it, and rules come from the owner alone | Now | Held in 15 reading calls and 9 of Hub's own texts |
 | 5b | An agent on a computer follows it | Rule 5 and the agent's program | B106 | Hub can't close this alone |
@@ -53,7 +53,7 @@ What this document leaves out: an attack whose result isn't settled goes to the 
 | 7b | What a refused request costs | It's turned away at the door | Now | Nothing for one without a key that could be real. One look at one row for a made-up key or an unknown computer. SECURITY.md says what remains |
 | 7c | It learns from asking to join whether a code is right or who is there | Everybody hears the same | Now | Held |
 | 7d | It uses up the day of the free plan | The host, as far as it can block | Service | |
-| **8** | **A bad server sends a bad history** | As 4g | B106 | |
+| **8** | **A bad server sends a bad history** | As 4g | Now, B106 | As 4g |
 | **9** | **The hosting account is taken over** | Two-factor sign-in, deploying by hand | Service | |
 
 ## Threats that SECURITY.md doesn't name
@@ -72,9 +72,22 @@ They belong in its table, or in a line below it.
 | 17 | An ID in one project is that of something in another project on the same computer | The computer has to tell them apart | B106 | |
 | 18 | The words of signed work are changed later | They count as from the cloud again | B106 | |
 
+## Found by this review and fixed since
+
+Each was open at `55cc441e`, and was tried again after its fix, also in other ways than it was found in. `tests/security/fixed.test.ts` and `real.test.ts` have the tests.
+
+| # | Attack | What stops it now | Fixed in | Result |
+|---|---|---|---|---|
+| 19 | A key sends many calls at once, and those that wait are still carried out after the owner revoked it | The key is looked at again before a call runs that waited for longer than 0.2 seconds, and a key has at most 8 calls under way | `1393311f`, `1f2a5556` | Held for a key that is revoked, replaced or over, by both addresses for agents, and in `workerd`. Of 80 or 100 calls sent at once, the few that were already under way can still count, fewer than 8 and within 0.2 seconds. Before it was nearly all of them |
+| 20 | A computer sends a change, and is removed while that waits in front of the project or before its last byte is there | Whether the computer is still in is asked again right before the change | `9d6dd4d0` | Held for eight kinds of changes, each sent both ways: 401, and nothing is different |
+| 21 | A key sends calls of 250 kB side by side, until the server's program runs out of memory | At most 8 calls of a key and 32 of all are held at once, for 40 seconds at the most, and the rest is turned away before it's read | `1f2a5556` | Held in `workerd`: 111 of them from three keys, while a computer and another key got their answers. It also held with half the memory that Cloudflare gives |
+| 22 | Somebody who gets the server's files reads a project that was deleted | The whole store of the project and of its pictures goes, not only the tables | `414b41f3` | Held. No word of its issues, notes, messages, ideas and pictures is in any file afterwards, on Node and in `workerd`, also after a crash right then and the second time |
+
+**Whether the limits get in the way of honest work:** 24 sessions that share one key all got their answers within seconds, after some were told to come again. The longest review that the contract allows, with 80 criteria and evidence full of quotes and brackets, has under 1,000 characters outside of texts, of 20,000. A key whose calls never end holds up only itself, and never a computer.
+
 ## What waits for B106
 
-`tests/security/after-b106.test.ts` has it. Thirteen lies about a history are written as far as they can be, and run once `receives` in that file is given what a computer does with an answer. Fourteen more are named there with what each needs. Passed means:
+`tests/security/after-b106.test.ts` has it. The 14 lies about a history run against the check that is there already. Once the app uses it, `receives` in that file should go through the app. Fourteen more attacks are named there with what each needs. Passed means:
 
 - **A lie about the past, a folder, a launch or an unknown entry:** nothing of that answer is kept, the project stops, and the owner is asked.
 - **An entry without a signature that fits:** it's kept and counts as from the cloud. No agent on the computer is offered it, by `next`, `queue`, `list`, `claim` or the runner, until the owner allows that for the project.

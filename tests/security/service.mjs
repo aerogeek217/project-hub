@@ -83,7 +83,7 @@ await attack("a computer that nobody let in reads nothing", async () => {
   const key = publicKey.export({ format: "jwk" }).x;
   const [time, once] = [Date.now(), randomBytes(16).toString("base64url")];
   const digest = createHash("sha256").digest("base64url");
-  for (const path of ["/v1/computers", "/v1/keys", "/v1/projects", "/v1/statements"]) {
+  for (const path of ["/v1/computers", "/v1/keys", "/v1/projects", "/v1/says"]) {
     const text = ["hub-signed-1", "GET", origin, path, key, time, once, digest].join("\n");
     const signature = sign(null, Buffer.from(text), privateKey).toString("base64url");
     const heads = { "hub-computer": key, "hub-time": String(time), "hub-once": once };

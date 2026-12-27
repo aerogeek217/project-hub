@@ -9,10 +9,11 @@ import type { Prompt } from "../../apps/desktop/pulls";
 import { listen, storesIn } from "../../apps/server/node";
 import type { ServerRequest, ServerState } from "../../packages/contracts/joined";
 import {
+  haveText,
   markText,
   nothing,
+  sayingText,
   sharedText,
-  statementText,
   writtenText,
 } from "../../packages/core/synced";
 import { codeFor, newComputerKey } from "../../packages/platform/signing";
@@ -247,12 +248,14 @@ test("a computer or a key that it makes up, or says is this computer's own, stan
 test("what a computer signs for one purpose reads as nothing else", () => {
   const key = newComputerKey().key;
   const at = { ...nothing };
-  const shared = { n: 1, lists: {} as never, paused: false };
+  const settings = { n: 1, lists: {} as never, paused: false };
+  const copy = { address: "https://a", id: crypto.randomUUID(), n: 1 };
   const texts = [
-    writtenText("p", at, at),
-    statementText("https://a", { kind: "trusts", about: key, name: "A", by: key, at: 1 }),
+    writtenText(copy, "p", at, at, 48),
+    haveText(copy, "p", at),
+    sayingText("https://a", { by: key, n: 1, at: 1, all: [] }),
     markText("https://a", { key, at: 1, projects: {} }),
-    sharedText("https://a", shared, key, 1),
+    sharedText("https://a", { settings, before: "", key, at: 1 }),
   ];
   const starts = texts.map((text) => text.slice(0, text.indexOf("-1") + 2));
   expect(new Set(starts).size).toBe(texts.length);
