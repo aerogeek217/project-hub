@@ -3,7 +3,6 @@ import { DatabaseSync } from "node:sqlite";
 import { change, type Differing, fields, type Had, type Project, project } from "../contracts";
 import type { Remote, Selection } from "../contracts/discovery";
 import {
-  type DiscussionCommand,
   type DiscussionEntry,
   discussionCommand,
   discussionEntry,
@@ -36,7 +35,7 @@ import { Talks } from "../core/talks";
 import { asksOwner } from "../core/toOwner";
 import type { There } from "../core/trail";
 import { applyWork, endClaimWaits, refused, WorkError, workspace } from "../core/work";
-import { asWritten, sameWork, workOf, writeWork } from "../core/writes";
+import { asWritten, sameDiscussion, sameWork, workOf, writeWork } from "../core/writes";
 import { computerTable, keeper, moveDetails } from "./computer";
 import { readCover, writeCover } from "./covers";
 import { ofSqlite, unreadable } from "./damage";
@@ -439,14 +438,6 @@ function threads(rows: Record<string, unknown>[]) {
     else all.set(id, { home: String(row.projectId), entries: [entry] });
   }
   return [...all.values()];
-}
-/**
- * A retried discussion write matches its first attempt by grant and command.
- * As for work, a follow-up's project revision and the session may differ.
- */
-function sameDiscussion(payload: string) {
-  const [client, cmd] = JSON.parse(payload) as [string, DiscussionCommand];
-  return JSON.stringify([client.split("/")[0], { ...cmd, item: cmd.item?.fields }]);
 }
 /**
  * `coordinator` says whether an agent with full access is connected, at the time of a write.

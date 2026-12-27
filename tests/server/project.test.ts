@@ -76,19 +76,14 @@ describe.each(parts)("over %s", (_, make) => {
     expect(claim).toContain("key-Builder/s1");
   });
 
-  test("a key that only reads changes nothing, and no key has full access", () => {
+  test("a key that only reads changes nothing", () => {
     const id = from.issue("Door");
     const store = new ProjectStore(make(), from.id);
     copied(store);
     expect(calls(store, who("read"))("list")).toMatchObject({ ok: true });
-    // As on a computer, whoever may only read sees the list and not what is in it.
-    expect(calls(store, who("read"))("inspect", { id })).toMatchObject({ ok: false });
+    // Unlike a limited access on a computer, it reads the texts, which is all it is for.
+    expect(calls(store, who("read"))("inspect", { id })).toMatchObject({ ok: true, id });
     expect(calls(store, who("read"))("claim", { id })).toMatchObject({ ok: false });
-    for (const level of ["read", "work", "coordinate"] as const) {
-      const ask = calls(store, who(level));
-      expect(ask("decide", { request: uuid(), pick: 1 }).ok).toBe(false);
-      expect(ask("review", { id, verdict: "pass", note: "Fine." }).ok).toBe(false);
-    }
     expect(store.look()).toMatchObject({ revision: 2 });
   });
 

@@ -6,12 +6,16 @@ import {
   signedHead,
   signedHeads,
 } from "../../packages/contracts/computers";
+import { endingKey, newKey } from "../../packages/contracts/keys";
 import { agentCall } from "../../packages/contracts/server";
 import type { Sending } from "../../packages/core/computers";
+import { hashOf, looksLikeKey } from "../../packages/platform/agentKeys";
 import { digestOf } from "../../packages/platform/signing";
-import { type AccessStore, accessWords, hashOf, looksLikeKey } from "./access";
+import type { AccessStore } from "./access";
 import { type Computers, computerWords } from "./computers";
+import { type Entered, type Keys, keyWords, type Turned } from "./keys";
 import { limits, nested } from "./limits";
+import { refused, speak } from "./mcp";
 import type { ProjectStore } from "./project";
 
 /*
@@ -27,14 +31,18 @@ type Door<T> = {
     : never;
 };
 export interface Host {
-  access: Door<Pick<AccessStore, "enter">>;
+  access: Door<Pick<AccessStore, "tools">>;
+  keys: Door<Pick<Keys, "enter" | "holds" | "make" | "end" | "list" | "arrived" | "projects">>;
   computers: Door<
     Pick<Computers, "signed" | "isIn" | "join" | "waiting" | "approve" | "remove" | "list">
   >;
   project(
     id: string,
   ): Door<
-    Pick<ProjectStore, "stands" | "ask" | "change" | "configure" | "after" | "copy" | "finish">
+    Pick<
+      ProjectStore,
+      "stands" | "ask" | "keyed" | "change" | "configure" | "after" | "copy" | "finish"
+    >
   >;
   /** Something went wrong that nobody expects. It isn't given what was sent, or by whom. */
   failed(error: unknown): void;
@@ -52,6 +60,9 @@ export const serveWords = {
   name: "Say what this computer is called, in 60 characters or fewer.",
   which: "Say which computer.",
   number: "Say from which entry on, as a number.",
+  key: "Say what the key is for: its hash, the agent's name, its level, its projects and when it ends.",
+  ending: "Say which key.",
+  browser: "This is for programs, and not for a web page.",
 } as const;
 
 const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
@@ -100,19 +111,31 @@ async function twice<T>(host: Host, run: () => T | Promise<T>): Promise<T> {
   }
 }
 
-export async function serve(request: Request, host: Host, now = Date.now()): Promise<Response> {
+/** `from` is the address that the request came from, where the host says it and nobody else can. */
+export async function serve(
+  request: Request,
+  host: Host,
+  now = Date.now(),
+  from?: string,
+): Promise<Response> {
   const { pathname, origin, search } = new URL(request.url);
   const { method } = request;
   // It says that the server runs, and nothing else.
   if (pathname === "/health")
     return method === "GET" ? json(200, `{"ok":true}`) : no(405, "invalid", serveWords.nothing);
   const [, about, id, what = ""] =
-    /^\/v1\/(?:(computers)|projects\/([A-Za-z0-9_-]{1,200}))(?:\/([a-z]+))?$/.exec(pathname) ?? [];
-  if (!about && !id) return no(404, "unavailable", serveWords.nothing);
+    /^\/v1\/(?:(computers|keys|projects)|projects\/([A-Za-z0-9_-]{1,200}))(?:\/([a-z]+))?$/.exec(
+      pathname,
+    ) ?? [];
+  const caller = { now, from: from ?? null };
+  if (!about && !id && pathname !== "/mcp") return no(404, "unavailable", serveWords.nothing);
   const sending = { method, address: origin, path: pathname + search };
   try {
-    if (!id) return await aboutComputers(request, host, `${method} ${what}`, sending, now);
-    if (method === "POST" && what === "calls") return await called(request, host, id, now);
+    if (pathname === "/mcp") return await spoken(request, host, caller);
+    if (about === "computers")
+      return await aboutComputers(request, host, `${method} ${what}`, sending, now);
+    if (!id) return await aboutKeys(request, host, `${method} ${about}/${what}`, sending, now);
+    if (method === "POST" && what === "calls") return await called(request, host, id, caller);
     return await fromComputer(request, host, id, `${method} ${what}`, sending, now);
   } catch (error) {
     host.failed(error);
@@ -120,25 +143,92 @@ export async function serve(request: Request, host: Host, now = Date.now()): Pro
   }
 }
 
-/** A call by an agent. Its key is checked before what it sent is read. */
-async function called(request: Request, host: Host, id: string, now: number) {
+type Caller = { now: number; from: string | null };
+/** Who an agent is by the key it sent, for that project if one is named, or the answer when it's nobody. */
+async function entry(
+  request: Request,
+  host: Host,
+  project: string | null,
+  { now, from }: Caller,
+): Promise<Entered | Response> {
   const [, key = ""] = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "") ?? [];
   const ask = { "www-authenticate": "Bearer" };
   if (!key) return no(401, "unauthorized", serveWords.noKey, ask);
-  if (!looksLikeKey(key)) return no(401, "unauthorized", accessWords.unknown, ask);
-  const entered = await host.access.enter(hashOf(key), id, now);
+  if (!looksLikeKey(key)) return no(401, "unauthorized", keyWords.unknown, ask);
+  const entered = await host.keys.enter(hashOf(key), project, from, now);
+  if (entered.ok || entered.status !== 401) return entered;
+  return no(401, "unauthorized", entered.why, ask);
+}
+/** So long the rest of a call can take before its key is looked at again, in milliseconds. */
+const atOnce = 1_000;
+/**
+ * The answer when a key stopped working while the rest of what came with it was on its way. Whoever
+ * has it can hold back the end for minutes. What came at once isn't looked at twice, since a host
+ * counts each look as another request.
+ */
+async function overSince(host: Host, { key }: { key: string }, began: number) {
+  const now = Date.now();
+  if (now - began < atOnce || (await host.keys.holds(key, now))) return undefined;
+  return no(401, "unauthorized", keyWords.unknown, { "www-authenticate": "Bearer" });
+}
+const turned = ({ status, why, after }: Turned) => {
+  if (status === 429) return no(429, "limited", why, { "retry-after": String(after ?? 60) });
+  return no(status, status === 404 ? "unavailable" : "forbidden", why);
+};
+/** What a program with agents says, in the way that all of them speak. */
+async function spoken(request: Request, host: Host, caller: Caller): Promise<Response> {
+  // A page in somebody's browser has no business here, whatever key it found.
+  if (request.headers.has("origin")) return no(403, "forbidden", serveWords.browser);
+  if (request.method !== "POST") return no(405, "invalid", serveWords.nothing, { allow: "POST" });
+  const began = Date.now();
+  const entered = await entry(request, host, null, caller);
+  if (entered instanceof Response) return entered;
+  if (!entered.ok && entered.status !== 429) return turned(entered);
+  const body = await bodyOf(request, limits.call);
+  if (!body) return no(413, "large", serveWords.large);
+  const read = parsed(body);
+  if ("no" in read) return no(400, "invalid", read.no);
   if (!entered.ok) {
-    const { status, why, after } = entered;
-    if (status === 401) return no(401, "unauthorized", why, ask);
-    if (status === 404) return no(404, "unavailable", why);
-    return no(429, "limited", why, { "retry-after": String(after ?? 60) });
+    // An agent reads what a tool says, and its program may keep any other refusal to itself.
+    const { id, method } = Object(read.value) as { id?: unknown; method?: unknown };
+    if (method !== "tools/call" || id === undefined) return turned(entered);
+    const content = [{ type: "text", text: refused("limited", entered.why) }];
+    return json(200, JSON.stringify({ jsonrpc: "2.0", id, result: { content, isError: true } }));
   }
+  const { agent } = entered;
+  const over = await overSince(host, agent, began);
+  if (over) return over;
+  const said = await speak(read.value, {
+    ...{ agent, headers: request.headers },
+    tools: (several) => host.access.tools(agent.level, several),
+    keyed: (project, prefix) => host.project(project).keyed(prefix),
+    async ask(project, call) {
+      try {
+        return await twice(host, () => host.project(project).ask(agent, call));
+      } catch (error) {
+        host.failed(error);
+        return refused("internal", serveWords.failed);
+      }
+    },
+  });
+  return said.body === undefined
+    ? new Response(null, { status: said.status, headers })
+    : json(said.status, said.body);
+}
+/** A call by an agent. Its key is checked before what it sent is read. */
+async function called(request: Request, host: Host, id: string, caller: Caller) {
+  const began = Date.now();
+  const entered = await entry(request, host, id, caller);
+  if (entered instanceof Response) return entered;
+  if (!entered.ok) return turned(entered);
   const body = await bodyOf(request, limits.call);
   if (!body) return no(413, "large", serveWords.large);
   const read = parsed(body);
   if ("no" in read) return no(400, "invalid", read.no);
   const { success, data } = agentCall.safeParse(read.value);
   if (!success) return no(400, "invalid", "Send a call, and the session it comes from.");
+  const over = await overSince(host, entered.agent, began);
+  if (over) return over;
   return json(200, await twice(host, () => host.project(id).ask(entered.agent, data)));
 }
 
@@ -172,6 +262,40 @@ async function goneSince(request: Request, host: Host, head: SignedHead) {
   return json(401, JSON.stringify({ ok: false, reason: "removed", why: computerWords.removed }));
 }
 const small = 2_000;
+/** The keys of agents, and the projects they can be for. Only joined computers come here. */
+async function aboutKeys(
+  request: Request,
+  host: Host,
+  route: string,
+  sending: Sending,
+  now: number,
+) {
+  const { keys } = host;
+  if (!["GET keys/", "POST keys/", "POST keys/end", "GET projects/"].includes(route))
+    return no(404, "unavailable", serveWords.nothing);
+  const head = await joined(request, host, sending, now);
+  if (head instanceof Response) return head;
+  const body = await signedBody(request, route.startsWith("GET") ? 0 : limits.key, head);
+  if (body instanceof Response) return body;
+  const gone = await goneSince(request, host, head);
+  if (gone) return gone;
+  if (route === "GET keys/")
+    return json(200, JSON.stringify({ ok: true, keys: await keys.list(now) }));
+  if (route === "GET projects/")
+    return json(200, JSON.stringify({ ok: true, projects: await keys.projects() }));
+  const read = parsed(body);
+  if ("no" in read) return no(400, "invalid", read.no);
+  const said = (done: { ok: boolean; reason?: string }) =>
+    json(done.ok ? 200 : done.reason === "removed" ? 401 : 409, JSON.stringify(done));
+  if (route === "POST keys/end") {
+    const { data } = endingKey.safeParse(read.value);
+    if (!data) return no(400, "invalid", serveWords.ending);
+    return said(await keys.end(data.id, head.key, now));
+  }
+  const { data } = newKey.safeParse(read.value);
+  if (!data) return no(400, "invalid", serveWords.key);
+  return said(await keys.make(data, head.key, now));
+}
 /** Joining, letting in and removing. Only asking to join is open to a computer that isn't in. */
 async function aboutComputers(
   request: Request,
@@ -281,7 +405,10 @@ async function fromComputer(
   if ("no" in read) return no(400, "invalid", read.no);
   if (route === "POST changes") return answer(await twice(host, () => project.change(read.value)));
   if (route === "PUT settings") return answer(await project.configure(read.value));
-  return answer(await project.finish(read.value));
+  const finished = await project.finish(read.value);
+  // A computer asks again until it hears that all is there, so this isn't missed for good.
+  if (finished.ok) await host.keys.arrived(id, now);
+  return answer(finished);
 }
 const statusOf: Record<string, number> = {
   gone: 404,

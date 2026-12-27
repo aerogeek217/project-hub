@@ -1,9 +1,12 @@
 import { z } from "zod";
 import { computerCode, computerKey, computerName, joinedComputer, moment } from "./computers";
+import { agentKey, agentName, keyId, keyText, projectIds } from "./keys";
+import { level } from "./server";
 
 /*
- * What Hub's window asks of the desktop about the server that this computer joins (B103, ADR 0095).
- * Only the window can, so no agent joins, lets in or removes a computer.
+ * What Hub's window asks of the desktop about the server that this computer joins (B103, ADR 0095),
+ * and about the keys of agents in the cloud (B105, ADR 0096). Only the window can, so no agent joins,
+ * lets in or removes a computer, or makes or revokes a key.
  */
 export const serverRequest = z.discriminatedUnion("type", [
   /** How it stood when the server was last asked. This asks it for nothing. */
@@ -22,8 +25,25 @@ export const serverRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("remove"), key: computerKey }),
   /** This computer leaves the server. */
   z.strictObject({ type: z.literal("leave") }),
-  /** The owner has seen the computers that are new. */
-  z.strictObject({ type: z.literal("seen"), keys: computerKey.array().max(500) }),
+  /** The owner has seen the computers that are new, and the agents' keys. */
+  z.strictObject({
+    type: z.literal("seen"),
+    keys: computerKey.array().max(500),
+    agents: keyId.array().max(500).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("makeKey"),
+    name: agentName,
+    level,
+    projects: projectIds,
+    /** The last day that it works on, by this computer's calendar. */
+    until: z.iso.date(),
+    /** Only from the addresses of Claude's connectors. */
+    connector: z.boolean(),
+    /** The key that ends with it. */
+    replaces: keyId.optional(),
+  }),
+  z.strictObject({ type: z.literal("revokeKey"), id: keyId }),
 ]);
 export type ServerRequest = z.input<typeof serverRequest>;
 
@@ -44,9 +64,21 @@ export const serverStop = z.enum([
   "gone",
   "refused",
   "left",
+  "keyNamed",
+  "keyMany",
+  "keyOften",
+  "keyEnds",
+  "keyProjects",
+  "keyGone",
 ]);
 export type ServerStop = z.infer<typeof serverStop>;
 
+/** What the server last said about the keys of agents. */
+const keys = {
+  agents: agentKey.array().max(500),
+  /** The projects that are on it, by ID. */
+  projects: z.string().min(1).max(200).array().max(10_000),
+};
 const at = { address: z.string().max(300), name: computerName };
 export const serverStanding = z.discriminatedUnion("state", [
   /** Nothing is joined. The name is what this computer calls itself. */
@@ -60,6 +92,9 @@ export const serverStanding = z.discriminatedUnion("state", [
     computers: joinedComputer.array().max(500),
     /** Those that came since the owner last looked, and that weren't let in from here. */
     fresh: computerKey.array().max(500),
+    ...keys,
+    /** The agents' keys that came since the owner last looked. One made here is, once it was shown. */
+    freshAgents: keyId.array().max(500),
     /** When the server last said who has joined, in milliseconds. */
     asked: moment.optional(),
   }),
@@ -75,6 +110,8 @@ export const serverState = z.strictObject({
   stop: serverStop.optional(),
   /** With "clock": how many minutes this computer's clock is ahead, or behind when below zero. */
   minutes: z.int().optional(),
+  /** The key that was just made. It's in this one answer, and Hub keeps it nowhere. */
+  made: z.strictObject({ id: keyId, key: keyText }).optional(),
 });
 export type ServerState = z.infer<typeof serverState>;
 
@@ -86,7 +123,11 @@ export const joinedFile = z.strictObject({
   key: computerKey,
   sealed: z.string().min(1).max(8192),
   computers: joinedComputer.array().max(500),
+  /** Those the owner knows, also while this computer is out, so that what came meanwhile is new. */
   seen: computerKey.array().max(500),
+  agents: keys.agents.default([]),
+  seenAgents: keyId.array().max(500).default([]),
+  projects: keys.projects.default([]),
   asked: moment.optional(),
 });
 export type JoinedFile = z.infer<typeof joinedFile>;

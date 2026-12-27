@@ -2,10 +2,10 @@ import type { Project } from "../contracts";
 import type { SessionInfo } from "../contracts/clients";
 import type { Item, TriageOutcome, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
-import { holderSession } from "./index";
+import { isNamed, tellingSession, withKey } from "./index";
 import { uncut } from "./notes";
 import { type Author, isAgent, openOn, type Who } from "./requests";
-import type { Party } from "./rounds";
+import { grantOf, type Party } from "./rounds";
 import { agentMade, ownersReport, perProject, placedAsTask, takenIn, waitsInTriage } from "./tiers";
 
 /*
@@ -329,17 +329,19 @@ export function reportedBy(p: Project, item: Item, who: Omit<Who, "closer" | "ke
 }
 /** Whether two entries are one agent's, by name, and by session where both are known. */
 export const sameAgent = (a: Party | undefined, b: Party) =>
-  !!a?.agent && a.agent === b.agent && (!a.session || !b.session || a.session === b.session);
-/** An agent that asks something, as `sameAgent` tells it apart: its name and the session in its client. */
+  isNamed(a?.agent, b) && (!a?.session || !b.session || a.session === b.session);
+/** An agent that asks something, as `sameAgent` tells it apart: its name, and what its client says. */
 export const askerOf = ({ agent, client }: Pick<Who, "agent" | "client">): Party => ({
   agent,
-  session: holderSession(client),
+  grant: grantOf(client),
+  session: tellingSession(client),
 });
 /**
  * An agent with full access that Hub has heard from in the last hours, by the name of its grant,
- * with the sessions it heard. None of those when no call named one.
+ * with the sessions it heard. None of those when no call named one. `key` is the client of one with
+ * a key for the cloud, all of whose sessions are one agent (B105).
  */
-export type Present = { name: string; sessions: readonly string[] };
+export type Present = { name: string; sessions: readonly string[]; key?: string };
 /**
  * Why an agent that has access isn't there: Hub hasn't heard from it for hours, since that moment
  * in milliseconds, or what it has is for one project, which finishes and sorts nothing (B89).
@@ -377,18 +379,21 @@ export function withAsker(
   there: There | undefined,
   { agent, client, full }: Pick<Who, "agent" | "client"> & { full: boolean },
 ): There | undefined {
-  const session = holderSession(client);
-  return full ? [...(there ?? []), { name: agent, sessions: session ? [session] : [] }] : there;
+  const session = tellingSession(client);
+  const asks: Present = withKey(client)
+    ? { name: agent, sessions: [], key: client }
+    : { name: agent, sessions: session ? [session] : [] };
+  return full ? [...(there ?? []), asks] : there;
 }
 /**
  * Whether anyone who is there could sort what someone reported or suggested: under another name,
  * or under the same one from another session. Without a known session the name decides (B129).
  */
 export const someoneSorts = (by: Party | undefined, there: There | undefined) =>
-  presentIn(there).some(({ name: agent, sessions }) =>
+  presentIn(there).some(({ name: agent, sessions, key }) =>
     sessions.length
       ? sessions.some((session) => !sameAgent(by, { agent, session }))
-      : !sameAgent(by, { agent }),
+      : !sameAgent(by, key === undefined ? { agent } : askerOf({ agent, client: key })),
   );
 /** Everything that was merged into an item, also by way of something else, oldest first. */
 export const mergedInto = (id: string, items: Items) =>

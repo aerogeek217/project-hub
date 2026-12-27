@@ -75,3 +75,17 @@ test("every file of unit tests is one that the checks run (S05)", () => {
   const files = readdirSync("tests").filter((name) => name.endsWith(".test.ts"));
   expect(files.filter((name) => !run.includes(`tests/${name}`))).toEqual([]);
 });
+
+test("no script for unit tests takes a browser test along", () => {
+  const browser = readdirSync("tests")
+    .filter((name) => name.endsWith(".spec.ts"))
+    .map((name) => `tests/${name}`);
+  expect(browser.length).toBeGreaterThan(50);
+  const scripts = Object.values<string>(manifest.scripts).filter((run) =>
+    run.startsWith("vitest run "),
+  );
+  expect(scripts.length).toBeGreaterThan(3);
+  // Vitest takes each file with one of these in its path.
+  const parts = scripts.flatMap((run) => (run.split(" && ")[0] ?? "").split(" ").slice(2));
+  expect(browser.filter((name) => parts.some((part) => name.includes(part)))).toEqual([]);
+});

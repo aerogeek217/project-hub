@@ -78,15 +78,23 @@ export function storesIn(folder: string, setup?: string) {
 
 /**
  * Answers on a port until it is closed. `address` is how computers reach it, when something with HTTPS
- * is in front. They sign it, so it's said here and never taken from what a request says.
+ * is in front. They sign it, so it's said here and never taken from what a request says. `behind` is
+ * the header in which that something says where a request came from. Without it, it's whoever
+ * connected here.
  */
 export async function listen(
   stores: { access: AccessStore; project: Host["project"] },
-  { port, host = "127.0.0.1", address }: { port: number; host?: string; address?: string },
+  {
+    port,
+    host = "127.0.0.1",
+    address,
+    behind,
+  }: { port: number; host?: string; address?: string; behind?: string },
 ) {
   let reached = address ?? "";
   const to: Host = {
     access: stores.access,
+    keys: stores.access.keys,
     computers: stores.access.computers,
     project: (id) => stores.project(id),
     failed: (error) => console.error(error instanceof Error ? error.name : "failed"),
@@ -102,7 +110,9 @@ export async function listen(
         ...{ method, headers },
         ...(has ? { body: Readable.toWeb(from) as ReadableStream, duplex: "half" } : {}),
       } as RequestInit);
-      const reply = await serve(request, to);
+      // The last one in the header is from what is in front. Anybody can write those before it.
+      const said = behind ? headers.get(behind)?.split(",").at(-1)?.trim() : undefined;
+      const reply = await serve(request, to, Date.now(), behind ? said : from.socket.remoteAddress);
       // What is still on its way was too much, and nobody reads it, so the connection ends with it.
       const rest = has && !from.complete;
       const more = rest ? { connection: "close" } : {};

@@ -1,4 +1,5 @@
 import { extended, type Project } from "../contracts";
+import type { DiscussionCommand } from "../contracts/discussions";
 import type { Location } from "../contracts/locations";
 import type { Preferences } from "../contracts/preferences";
 import type { Image } from "../contracts/requests";
@@ -44,6 +45,15 @@ export function sameWork(payload: string) {
     return payload;
   const { expectedRevision: _, ...rest } = value[1] as Record<string, unknown>;
   return JSON.stringify([value[0].split("/")[0], rest]);
+}
+
+/**
+ * A retried discussion write matches its first attempt by grant and command.
+ * As for work, a follow-up's project revision and the session may differ.
+ */
+export function sameDiscussion(payload: string) {
+  const [client, cmd] = JSON.parse(payload) as [string, DiscussionCommand];
+  return JSON.stringify([client.split("/")[0], { ...cmd, item: cmd.item?.fields }]);
 }
 
 /** Who writes, and what the rules go by that isn't in the project. */

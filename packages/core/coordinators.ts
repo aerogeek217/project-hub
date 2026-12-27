@@ -3,7 +3,7 @@ import type { Concern } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { timeGate } from "./assignments";
 import { blockedBy } from "./blockers";
-import { author } from "./index";
+import { author, withKey } from "./index";
 import { itemKeys } from "./keys";
 import {
   asksFirst,
@@ -153,11 +153,11 @@ export function asksFor(
 }
 /** An agent that is there, once for each of its sessions, as the rules on some work see it. */
 const eachOf = (
-  { name: agent, sessions }: Present,
+  { name: agent, sessions, key = "" }: Present,
   ...where: [Project, Item, ReadonlyMap<string, Item>, Standard]
 ) =>
-  (sessions.length ? sessions : [""]).map((session) =>
-    whoAt(...where, { agent, client: session && `/${session}` }),
+  (sessions.length ? sessions.map((session) => `/${session}`) : [key]).map((client) =>
+    whoAt(...where, { agent, client }),
   );
 /**
  * Whether an agent settles a Review in the place of the one it names, where the owner chose no one
@@ -399,7 +399,7 @@ export function waitsFor(
   const late = timeLeft(p, item, new Date(now));
   const merged = mergedKeys(p, item, items);
   const r = open.find(forCoordinator) ?? (own ? undefined : open.find((r) => r.kind === "review"));
-  const helped = all && sentIt(p, item, who);
+  const helped = all && sessionsCount(item, who) && sentIt(p, item, who);
   if (r) {
     const what = own
       ? owners || (lead && !helped)
@@ -611,6 +611,8 @@ export const helperWords = {
   owner: "Only an agent says who did work for it. Leave doneBy out.",
   place:
     "Hub takes your word for who did the work only where agents review each other's, on the owner's issues and subtasks. Leave doneBy out.",
+  /** With a key for the cloud, where Hub can't tell a helper from the agent itself (B105). */
+  key: "All that is done with your key counts as yours, a helper's work too, so doneBy changes nothing here. Leave it out: another agent or the owner reviews this.",
   known: "Hub already has who did this, and it wasn't you. Leave doneBy out.",
   others:
     "doneBy is for what your own session sent. You worked on this and someone else sent it, so leave it to another agent or to the owner.",
@@ -630,6 +632,7 @@ export const helperWords = {
  * other, about work Hub would else count as the agent's own (B63).
  */
 export function helperWrong(p: Project, item: Item, who: Who, helper: string) {
+  if (withKey(who.client)) return helperWords.key;
   if (!sessionsCount(item, who) || agentTasks(p).has(item.id)) return helperWords.place;
   if (!ownWork(p, item, who)) return helperWords.known;
   // Before anything was sent, the close itself says to send it with a review first.

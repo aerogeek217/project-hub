@@ -30,7 +30,9 @@ const freePort = () =>
 export async function real(setup: string) {
   const dir = mkdtempSync(join(tmpdir(), "hub-real-"));
   mkdirSync(join(dir, "disk"));
-  await bundle(dir, [fileURLToPath(new URL("./realEntry.ts", import.meta.url))]);
+  await bundle(dir, [
+    fileURLToPath(new URL("../../../apps/server/cloudflare.ts", import.meta.url)),
+  ]);
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const objects = [
@@ -48,7 +50,7 @@ const config :Workerd.Config = (
   v8Flags = ["--max-old-space-size=128"]
 );
 const hub :Workerd.Worker = (
-  modules = [(name = "hub.mjs", esModule = embed "realEntry.mjs")],
+  modules = [(name = "hub.mjs", esModule = embed "cloudflare.mjs")],
   compatibilityDate = "${compatibilityDate}",
   compatibilityFlags = ["nodejs_compat"],
   bindings = [${list((name, of) => `(name = "${name}", durableObjectNamespace = "${of}")`)}, (name = "HUB_SETUP_CODE", text = "${setup}")],

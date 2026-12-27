@@ -465,6 +465,12 @@ export class Log {
     );
     return after.reduce(chained, String(before?.chain ?? ""));
   }
+  /** The project's short name after its last entry, without reading the others. */
+  keyAt({ revision }: Head): string | undefined {
+    const row = this.#row(revision);
+    const text = row && linesOf(row.text)[revision - row.first];
+    return text ? (event.parse(JSON.parse(text)).after.key ?? undefined) : undefined;
+  }
   /** Lets go of what was only kept for one call. */
   rest() {
     this.#near = undefined;

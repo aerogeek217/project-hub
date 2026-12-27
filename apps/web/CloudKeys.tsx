@@ -1,0 +1,453 @@
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import type { ServerRequest, ServerState } from "../../packages/contracts/joined";
+import { type AgentKey, plainName } from "../../packages/contracts/keys";
+import type { Level } from "../../packages/contracts/server";
+import {
+  aboutKey,
+  cloudHosts,
+  dayIn,
+  isGood,
+  keyLevelSays,
+  keyLevels,
+  mostDays,
+  usualDays,
+} from "../../packages/core/cloudKeys";
+import { atTime } from "../../packages/core/dates";
+import { serverWords } from "../../packages/core/joined";
+import { askServer } from "./catalog";
+import { useFocusKept } from "./focusKept";
+import { Help } from "./Help";
+import { CopyText } from "./Requests";
+import type { Server } from "./useServer";
+
+type Joined = Extract<ServerState["at"], { state: "joined" }>;
+/** A key that was just made. The window has it until the owner is done with it, and nothing else does. */
+type Made = NonNullable<ServerState["made"]>;
+type MakeKey = Extract<ServerRequest, { type: "makeKey" }>;
+
+/**
+ * The keys of agents in the cloud (B105, A05, A06, ADR 0096): make one, see it once, put it where the
+ * agent's app has it, and replace or revoke it. It is beside the access of agents on this computer.
+ */
+export function CloudKeys({
+  server,
+  projects,
+  names,
+  runtime,
+  openSync,
+}: {
+  server: Server;
+  projects: readonly Project[];
+  /** The agents with access on this computer, whose names a key can't have. */
+  names: readonly string[];
+  runtime: string | undefined;
+  openSync: () => void;
+}) {
+  const { state, set } = server;
+  const [busy, wait] = useState(false);
+  const [failed, fail] = useState(false);
+  const [said, say] = useState("");
+  const [made, show] = useState<Made>();
+  const here = useRef(true);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const box = useFocusKept(heading, busy);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  /**
+   * Shows what a step came to. The key itself stays in here. Once it's shown the owner knows of it.
+   * When this page is gone by then nobody has the key, and it comes up as a new one.
+   */
+  function take({ made, ...next }: ServerState) {
+    const { at } = next;
+    if (!made || !here.current || at.state !== "joined") set(next);
+    else {
+      show(made);
+      const freshAgents = at.freshAgents.filter((id) => id !== made.id);
+      set({ ...next, at: { ...at, freshAgents } });
+      void askServer({ type: "seen", keys: [], agents: [made.id] })
+        .then(set)
+        .catch(() => {});
+    }
+    return { ...next, made };
+  }
+  async function send(input: ServerRequest) {
+    wait(true);
+    fail(false);
+    say("");
+    try {
+      return take(await askServer(input));
+    } catch {
+      fail(true);
+      return undefined;
+    } finally {
+      if (here.current) wait(false);
+    }
+  }
+  const joined = state?.at.state === "joined";
+  useEffect(() => {
+    if (!joined) return;
+    let over = false;
+    void askServer({ type: "check" })
+      .then((next) => !over && set(next))
+      .catch(() => {});
+    return () => {
+      over = true;
+    };
+  }, [joined, set]);
+  if (!state) return null;
+  const { at, stop, minutes } = state;
+  const head = (
+    <h3 ref={heading} tabIndex={-1}>
+      Agents in the cloud{" "}
+      <Help label="About agents in the cloud">
+        An agent in the cloud works through your server, also while your computers are off. It needs
+        a key, for the projects you choose. No key can change your settings, your rules or a review
+        level, make another key or read another project.
+      </Help>
+    </h3>
+  );
+  if (at.state !== "joined")
+    return (
+      <section ref={box} className="cloud-keys" aria-label="Agents in the cloud">
+        {head}
+        <p>
+          Join your server first.{" "}
+          <button type="button" className="text-link" onClick={openSync}>
+            Open Sync settings
+          </button>
+        </p>
+      </section>
+    );
+  const now = Date.now();
+  const titles = new Map(projects.map((p) => [p.id, p.title]));
+  const good = at.agents.filter((one) => isGood(one, now));
+  const over = at.agents.filter((one) => !isGood(one, now));
+  const row = (one: AgentKey) => {
+    const fresh = at.freshAgents.includes(one.id);
+    const works = isGood(one, now);
+    return (
+      <li key={one.id}>
+        <span className="grow">
+          <b>
+            <bdi>{one.name}</bdi>
+          </b>
+          {fresh && <em>New</em>}
+          <small>{aboutKey(one, titles, { mine: at.key, computers: at.computers }, now)}</small>
+        </span>
+        {(fresh || works) && (
+          <span className="key-steps">
+            {fresh && (
+              <button
+                type="button"
+                className="soft"
+                disabled={busy}
+                aria-label={`It was me: ${one.name}`}
+                onClick={() => void send({ type: "seen", keys: [], agents: [one.id] })}
+              >
+                It was me
+              </button>
+            )}
+            {works && (
+              <>
+                <button
+                  type="button"
+                  className="soft"
+                  disabled={busy}
+                  aria-label={`Replace the key of ${one.name}…`}
+                  onClick={() => void replace(one)}
+                >
+                  Replace…
+                </button>
+                <button
+                  type="button"
+                  className="soft"
+                  disabled={busy}
+                  aria-label={`Revoke the key of ${one.name}…`}
+                  onClick={() => void revoke(one)}
+                >
+                  Revoke…
+                </button>
+              </>
+            )}
+          </span>
+        )}
+        {works && made?.id !== one.id && (
+          <details className="key-setup">
+            <summary>Set up {one.name}</summary>
+            <Setup name={one.name} address={at.address} runtime={runtime} />
+          </details>
+        )}
+      </li>
+    );
+  };
+  async function revoke(one: AgentKey) {
+    const next = await send({ type: "revokeKey", id: one.id });
+    if (next?.at.state !== "joined" || next.stop || isIn(next.at, one.id)) return;
+    say(`The key of ${one.name} is revoked.`);
+    if (made?.id === one.id) show(undefined);
+  }
+  async function replace(one: AgentKey) {
+    const { name, level, projects, addresses, id } = one;
+    const next = await send({
+      ...{ type: "makeKey", name, level, projects, connector: !!addresses, replaces: id },
+      until: dayIn(usualDays, Date.now()),
+    });
+    if (next?.made) say(`${name} has a new key.`);
+  }
+  const shown = made && at.agents.find(({ id }) => id === made.id);
+  return (
+    <section ref={box} className="cloud-keys" aria-label="Agents in the cloud">
+      {head}
+      <p role="status" className="sr-only">
+        {said}
+      </p>
+      <div role="alert">
+        {failed && <p>That didn't work. Try again.</p>}
+        {!failed && !busy && stop && <p>{serverWords(stop, minutes)}</p>}
+      </div>
+      {made && (
+        <MadeKey
+          key={made.id}
+          {...{ made, runtime, address: at.address, name: shown?.name ?? "the agent" }}
+          done={() => {
+            show(undefined);
+            heading.current?.focus();
+          }}
+        />
+      )}
+      {good.length ? (
+        <ul className="server-computers">{good.map(row)}</ul>
+      ) : (
+        <p>No agent in the cloud has a key.</p>
+      )}
+      {over.length > 0 && (
+        <details open={over.some(({ id }) => at.freshAgents.includes(id)) || undefined}>
+          <summary>Revoked or ended ({over.length})</summary>
+          <ul className="server-computers">{over.map(row)}</ul>
+        </details>
+      )}
+      {at.asked !== undefined && (
+        <small>Hub asked the server for this list {atTime(at.asked)}.</small>
+      )}
+      <NewKey
+        projects={projects.filter(({ id }) => at.projects.includes(id))}
+        taken={[...names, ...good.map(({ name }) => name)]}
+        busy={busy}
+        make={async (input) => {
+          const next = await send(input);
+          if (next?.made) say(`${input.name} has a key now.`);
+          return !!next?.made;
+        }}
+      />
+    </section>
+  );
+}
+const isIn = (at: Joined, id: string) =>
+  at.agents.some((one) => one.id === id && isGood(one, Date.now()));
+
+/** The only time that Hub shows a key. */
+function MadeKey(o: {
+  made: Made;
+  name: string;
+  address: string;
+  runtime: string | undefined;
+  done: () => void;
+}) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus(), []);
+  return (
+    <section className="made-key" aria-label={`The key for ${o.name}`}>
+      <h4 ref={title} tabIndex={-1}>
+        The key for <bdi>{o.name}</bdi>
+      </h4>
+      <p>
+        Copy it now. Hub keeps no copy, so it can't show it again. Whoever has the key can use it,
+        so don't put it in a chat or in a file that others see.
+      </p>
+      <CopyText text={o.made.key} label="the key" />
+      <Setup name={o.name} address={o.address} runtime={o.runtime} secret={o.made.key} />
+      <button type="button" className="primary" onClick={o.done}>
+        I have the key
+      </button>
+    </section>
+  );
+}
+
+/** For each app: where the key goes, how to see that it works and how to put in another one. */
+function Setup(o: { name: string; address: string; runtime: string | undefined; secret?: string }) {
+  const group = useId();
+  const hosts = cloudHosts(o.address, o.secret, o.runtime);
+  const [picked, choose] = useState(hosts[0]?.id);
+  const host = hosts.find(({ id }) => id === picked);
+  return (
+    <div className="cloud-setup">
+      <fieldset>
+        <legend>Which app does it run in?</legend>
+        {hosts.map(({ id, label }) => (
+          <label key={id} className="check">
+            <input
+              type="radio"
+              name={`cloud-${group}`}
+              checked={id === picked}
+              onChange={() => choose(id)}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      {host && (
+        <dl>
+          <dt>Where the key goes</dt>
+          <dd>
+            <ol>
+              {host.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+            {host.setup && (
+              <figure aria-label={`${host.setup.label}, for ${o.name}`}>
+                <CopyText text={host.setup.text} label={host.setup.label.toLowerCase()} />
+              </figure>
+            )}
+            {host.note && <p>{host.note}</p>}
+          </dd>
+          <dt>How to check that it works</dt>
+          <dd>{host.check} Then the key's line here says when it was last used.</dd>
+          <dt>How to replace it</dt>
+          <dd>
+            Choose Replace… beside the key. The one it has now stops working at once, and you get a
+            new one. {host.replace}
+          </dd>
+        </dl>
+      )}
+    </div>
+  );
+}
+
+const levels = Object.keys(keyLevels) as Level[];
+function NewKey(o: {
+  /** Those that are on the server. A key for another one would find nothing. */
+  projects: readonly Project[];
+  taken: readonly string[];
+  busy: boolean;
+  make: (input: MakeKey) => Promise<boolean>;
+}) {
+  const group = useId();
+  const now = Date.now();
+  const [name, call] = useState("");
+  const [level, choose] = useState<Level>("work");
+  const [picked, pick] = useState<readonly string[]>([]);
+  const [until, setUntil] = useState(dayIn(usualDays, now));
+  const [connector, only] = useState(false);
+  if (!o.projects.length)
+    return (
+      <p>None of your projects is on the server yet, so there's nothing a key could be for.</p>
+    );
+  // One project needs no choice.
+  const [first, ...others] = o.projects;
+  const chosen = others.length ? picked.filter((id) => o.projects.some((p) => p.id === id)) : [];
+  const ids = first && !others.length ? [first.id] : chosen;
+  const duplicate = o.taken.some((one) => plainName(one) === plainName(name));
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (duplicate || !name.trim() || !ids.length) return;
+    const input = { type: "makeKey", name: name.trim(), level, projects: ids, until, connector };
+    if (await o.make(input as MakeKey)) {
+      call("");
+      pick([]);
+    }
+  }
+  return (
+    <form onSubmit={(event) => void submit(event)}>
+      <h4>Make a key</h4>
+      <label>
+        Agent name
+        <input
+          placeholder="For example Night shift"
+          maxLength={50}
+          value={name}
+          onChange={(event) => call(event.target.value)}
+        />
+      </label>
+      {duplicate && (
+        <p role="alert">Another agent has that name already. Choose a different one.</p>
+      )}
+      <fieldset>
+        <legend>What it can do</legend>
+        {levels.map((one) => (
+          <label key={one} className="check">
+            <input
+              type="radio"
+              name={`level-${group}`}
+              checked={level === one}
+              onChange={() => choose(one)}
+            />
+            <span>
+              <b>{keyLevels[one]}</b> {keyLevelSays[one]}
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {others.length ? (
+        <fieldset>
+          <legend>In which projects</legend>
+          {o.projects.map((p) => (
+            <label key={p.id} className="check">
+              <input
+                type="checkbox"
+                checked={picked.includes(p.id)}
+                onChange={(event) =>
+                  pick(
+                    event.target.checked
+                      ? [...picked, p.id]
+                      : picked.filter((other) => other !== p.id),
+                  )
+                }
+              />
+              <bdi>{p.title}</bdi>
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <p>
+          In the project <bdi>{first?.title}</bdi>, the only one that's on the server.
+        </p>
+      )}
+      <label>
+        Last day it works
+        <input
+          type="date"
+          required
+          min={dayIn(0, now)}
+          max={dayIn(mostDays, now)}
+          value={until}
+          onChange={(event) => setUntil(event.target.value)}
+        />
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={connector}
+          onChange={(event) => only(event.target.checked)}
+        />
+        <span>
+          <b>Only from Claude's connectors</b> The key is then refused from anywhere but the
+          addresses that Anthropic publishes for connectors on claude.ai. Leave this off for every
+          other app.
+        </span>
+      </label>
+      <button
+        type="submit"
+        className="primary"
+        disabled={o.busy || duplicate || !name.trim() || !ids.length || !until}
+      >
+        Make key…
+      </button>
+    </form>
+  );
+}

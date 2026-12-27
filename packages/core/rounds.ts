@@ -50,7 +50,8 @@ const delivered = perProject((p) => {
   const made = agentMade(p);
   const items = new Map<string, Item>();
   const kept = new Map<string, Kept>();
-  const steps = new Map<string, Finish[]>();
+  // For each piece of work, the steps that were finished and those that were noted on.
+  const [steps, parts] = [new Map<string, Set<Finish>>(), new Map<string, Set<Finish>>()];
   const isStep = (item: Item) => taskAmong(item, items, made);
   /** The owner's work a step is for, as things stand at that point in the history. */
   const workOf = (step: Item) => {
@@ -64,10 +65,11 @@ const delivered = perProject((p) => {
     }
     return at.id;
   };
-  const finished = new Map<string, Finish[]>();
-  const add = (work: string, all: Finish[]) => {
-    const known = steps.get(work) ?? [];
-    steps.set(work, [...known, ...all.filter((one) => !known.includes(one))]);
+  const [finished, noted] = [new Map<string, Set<Finish>>(), new Map<string, Set<Finish>>()];
+  const add = (to: Map<string, Set<Finish>>, id: string, all: Iterable<Finish>) => {
+    const known = to.get(id) ?? new Set();
+    for (const one of all) known.add(one);
+    to.set(id, known);
   };
   for (const { work: w, actor, agent, session, revision, at } of p.history) {
     if (!w || !("item" in w)) continue;
@@ -100,8 +102,13 @@ const delivered = perProject((p) => {
     now.sent.push(...sent);
     if (sent.length && isStep(item)) {
       const all = sent.map((one) => ({ step: item.id, by: one, revision }));
-      finished.set(item.id, [...(finished.get(item.id) ?? []), ...all]);
-      add(workOf(item), all);
+      add(finished, item.id, all);
+      add(steps, workOf(item), all);
+    }
+    if (agent && type !== "claim" && works.has(type) && isStep(item)) {
+      const one = [{ step: item.id, by, revision }];
+      add(noted, item.id, one);
+      add(parts, workOf(item), one);
     }
     if (came("Done")) one.done = now;
     if (came("Done") || (setAside(item) && was && !setAside(was))) one.settled = at;
@@ -110,10 +117,11 @@ const delivered = perProject((p) => {
     if (item.stage === "Done" || undone) one.now = begin(revision);
   }
   // A step that was moved since counts where it was finished, and where it is now.
-  for (const [id, all] of finished) {
-    const step = items.get(id);
-    if (step && isStep(step)) add(workOf(step), all);
-  }
+  for (const [from, to] of [[finished, steps] as const, [noted, parts] as const])
+    for (const [id, all] of from) {
+      const step = items.get(id);
+      if (step && isStep(step)) add(to, workOf(step), all);
+    }
   const under = new Map<string, Item[]>();
   for (const item of items.values())
     for (const above of new Set([item.parent, item.milestone])) {
@@ -122,7 +130,7 @@ const delivered = perProject((p) => {
       if (all) all.push(item);
       else under.set(above, [item]);
     }
-  return { kept, steps, under };
+  return { kept, steps, parts, under };
 });
 
 /** The round some work is in now. */
@@ -131,7 +139,12 @@ export const roundOf = (p: Project, id: string): Round =>
 /** The steps for some work that agents finished in the round it is in now. */
 export function stepsDone(p: Project, id: string) {
   const { from } = roundOf(p, id);
-  return (delivered(p).steps.get(id) ?? []).filter(({ revision }) => revision > from);
+  return [...(delivered(p).steps.get(id) ?? [])].filter(({ revision }) => revision > from);
+}
+/** Those that agents reported on or handed over in that round, whoever finished them. */
+export function stepsNoted(p: Project, id: string) {
+  const { from } = roundOf(p, id);
+  return [...(delivered(p).parts.get(id) ?? [])].filter(({ revision }) => revision > from);
 }
 
 /** What is in an epic or a milestone: what is still open, and what is Done. */

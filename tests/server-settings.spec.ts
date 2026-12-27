@@ -12,6 +12,7 @@ const joined = (more: Partial<Joined> = {}): ServerState => ({
   ...{ shown: true, secure: true },
   at: {
     ...{ state: "joined", address, name: "Desk", key: mine, asked: day, fresh: [] },
+    ...{ agents: [], freshAgents: [], projects: [] },
     computers: [
       { key: mine, name: "Desk", joined: day },
       { key: laptop, name: "Laptop", joined: day, by: mine },
@@ -94,7 +95,7 @@ test("a computer asks to join, shows its code, and is in by itself once it was l
   await where.fill(address);
   await name.fill("Studio");
   await name.press("Enter");
-  await expect(section(page).getByText("7KQ2-MX4D-91TB")).toBeVisible();
+  await expect(section(page).getByText("7KQ2-MX4D-91TB", { exact: true })).toBeVisible();
   await expect(section(page).getByRole("button", { name: "Copy the code" })).toBeVisible();
   await expect(section(page).getByRole("alert")).toBeEmpty();
   expect(desk.sent).toEqual([
@@ -170,7 +171,7 @@ test("a computer that wasn't let in from here is said on every page until the ow
   await expect(line(page)).toContainText("Laptop");
   await line(page).getByRole("button", { name: "It was me" }).click();
   await expect(line(page)).toBeEmpty();
-  expect(desk.sent).toEqual([{ type: "seen", keys: [laptop] }]);
+  expect(desk.sent).toEqual([{ type: "seen", keys: [laptop], agents: [] }]);
   // One that is gone again is said too, and shows among the removed ones without a click.
   const { computers } = joined().at as Joined;
   const gone = {
@@ -200,7 +201,7 @@ test("a removed computer says so, and starts again with a new code", async ({ pa
   await toSection(page);
   await expect(section(page)).toContainText("This computer was removed from the server");
   await section(page).getByRole("button", { name: "Start again" }).click();
-  await expect(section(page).getByText("7KQ2-MX4D-91TB")).toBeVisible();
+  await expect(section(page).getByText("7KQ2-MX4D-91TB", { exact: true })).toBeVisible();
   await section(page).getByRole("button", { name: "Stop waiting" }).click();
   await expect(section(page).getByLabel("The server's address")).toHaveValue("");
   expect(desk.sent).toEqual([{ type: "join", address, name: "Desk" }, { type: "cancel" }]);

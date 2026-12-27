@@ -10,6 +10,7 @@ import {
   newComputerKey,
   signedHeaders,
 } from "../../packages/platform/signing";
+import { keyWith } from "./fixtures/keys";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { real } from "./fixtures/real";
 
@@ -112,11 +113,18 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
   });
 
   test("an agent claims, reports and lets go, and a crash loses and doubles nothing", async () => {
-    const made = await fetch(`${server.url}/test/key`, {
-      method: "POST",
-      body: JSON.stringify({ name: "Builder", level: "work", projects: [from.id] }),
+    expect(await said(send(laptop, "GET", "/v1/projects"))).toEqual({
+      ...{ ok: true, projects: [from.id] },
     });
-    ({ key } = (await made.json()) as { key: string });
+    const made = keyWith(Date.now(), { name: "Builder", projects: [from.id] });
+    const sent = JSON.stringify(made.sent);
+    const [one, repeat] = [
+      await said(send(desk, "POST", "/v1/keys", sent)),
+      await said(send(desk, "POST", "/v1/keys", sent)),
+    ];
+    expect(one).toMatchObject({ ok: true });
+    expect(repeat).toEqual(one);
+    ({ key } = made);
     const ids = Array.from({ length: 4 }, () => crypto.randomUUID()) as [
       ...[string, string, string, string],
     ];
@@ -180,6 +188,48 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     expect((await standing()).ok).toBe(true);
     // It writes nothing of a project or a key.
     for (const word of ["door", "Paint", key, desk.key]) expect(server.said()).not.toContain(word);
+  });
+
+  test("a program with agents gets in at the one address for them, until its key is ended", async () => {
+    const { key: other, sent } = keyWith(Date.now(), {
+      ...{ name: "Lead", level: "coordinate", projects: [from.id] },
+    });
+    const { id } = await said(send(desk, "POST", "/v1/keys", JSON.stringify(sent)));
+    const speak = async (method: string, params: object = {}) => {
+      const reply = await fetch(`${server.url}/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${other}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      });
+      return { status: reply.status, ...(await reply.json()) };
+    };
+    const begun = await speak("initialize", { protocolVersion: "2025-11-25" });
+    expect(begun.result).toMatchObject({ protocolVersion: "2025-11-25" });
+    const { result } = await speak("tools/list");
+    expect(result.tools.map(({ name }: { name: string }) => name)).toContain("groom");
+    const tool = async (name: string, args: object) =>
+      JSON.parse(
+        (await speak("tools/call", { name, arguments: args })).result.content[0].text as string,
+      );
+    expect(await tool("queue", { session: "lead" })).toMatchObject({ ok: true });
+    const said1 = await tool("discuss", {
+      ...{ session: "lead", requestId: crypto.randomUUID() },
+      action: {
+        ...{ type: "start", kind: "update", subject: "Hinges", body: "They squeak." },
+        ...{ to: null, audience: "project" },
+      },
+    });
+    expect(said1).toMatchObject({ ok: true });
+    await server.again();
+    expect(await tool("discussions", {})).toMatchObject({ ok: true });
+    expect(JSON.stringify(await tool("discussions", {}))).toContain("Hinges");
+    expect(await said(send(desk, "POST", "/v1/keys/end", JSON.stringify({ id })))).toEqual({
+      ok: true,
+    });
+    expect((await speak("ping")).status).toBe(401);
+    const { keys } = await said(send(desk, "GET", "/v1/keys"));
+    expect(keys.at(-1)).toMatchObject({ name: "Lead", by: desk.key, endedBy: desk.key });
+    for (const word of ["Hinges", other]) expect(server.said()).not.toContain(word);
   });
 
   test("a key's calls are counted across crashes, and stop at the limit", async () => {

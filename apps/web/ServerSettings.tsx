@@ -1,9 +1,10 @@
-import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { ServerRequest, ServerStanding, ServerState } from "../../packages/contracts/joined";
 import { atTime, dayOf } from "../../packages/core/dates";
 import { letInBy, removedOn, serverNews, serverWords } from "../../packages/core/joined";
 import { askServer } from "./catalog";
+import { useFocusKept } from "./focusKept";
 import { CopyText } from "./Requests";
 import type { Server } from "./useServer";
 
@@ -12,7 +13,14 @@ const askEveryMs = 3000;
 type Send = (input: ServerRequest) => Promise<ServerState | undefined>;
 
 /** Joins this computer to the owner's server, lets others in and removes them (B103, S07, ADR 0095). */
-export function ServerSettings({ server: { state, set } }: { server: Server }) {
+export function ServerSettings({
+  server: { state, set },
+  openAccess,
+}: {
+  server: Server;
+  /** The page with the keys of agents in the cloud (B105). */
+  openAccess: () => void;
+}) {
   const [busy, wait] = useState(false);
   const [failed, fail] = useState(false);
   const here = useRef(true);
@@ -79,7 +87,7 @@ export function ServerSettings({ server: { state, set } }: { server: Server }) {
       </div>
       {at.state === "none" && <Join name={at.name} secure={secure} busy={busy} send={send} />}
       {at.state === "waiting" && <Waiting at={at} busy={busy} send={send} />}
-      {at.state === "joined" && <Joined at={at} busy={busy} send={send} />}
+      {at.state === "joined" && <Joined at={at} busy={busy} send={send} openAccess={openAccess} />}
       {at.state === "removed" && (
         <>
           <p>
@@ -185,7 +193,7 @@ function Waiting({ at, busy, send }: Part<"waiting">) {
     </>
   );
 }
-function Joined({ at, busy, send }: Part<"joined">) {
+function Joined({ at, busy, send, openAccess }: Part<"joined"> & { openAccess: () => void }) {
   const [code, type] = useState("");
   const inside = at.computers.filter(({ removed }) => removed === undefined);
   const out = at.computers.filter(({ removed }) => removed !== undefined);
@@ -276,6 +284,12 @@ function Joined({ at, busy, send }: Part<"joined">) {
           </button>
         </div>
       </form>
+      <p>
+        Agents in the cloud get a key each.{" "}
+        <button type="button" className="text-link" onClick={openAccess}>
+          Open Agent access
+        </button>
+      </p>
       <button
         type="button"
         className="soft"
@@ -299,36 +313,4 @@ function WasMe({ one, busy, send }: { one: JoinedComputer; busy: boolean; send: 
       It was me
     </button>
   );
-}
-/**
- * Keeps the focus in here when the button that had it goes, or can't be pressed for a while: after a
- * step, and also when an answer changes what is shown while the owner does nothing.
- */
-function useFocusKept(heading: RefObject<HTMLElement | null>, busy: boolean) {
-  const box = useRef<HTMLElement>(null);
-  /** What had the focus in here last, until the owner went somewhere else. */
-  const last = useRef<Element | null>(null);
-  useEffect(() => {
-    const heard = () => {
-      const on = document.activeElement;
-      last.current = on && box.current?.contains(on) ? on : null;
-    };
-    const pressed = ({ target }: Event) => {
-      if (!last.current?.contains(target as Node)) last.current = null;
-    };
-    document.addEventListener("focusin", heard);
-    document.addEventListener("pointerdown", pressed);
-    return () => {
-      document.removeEventListener("focusin", heard);
-      document.removeEventListener("pointerdown", pressed);
-    };
-  }, []);
-  useEffect(() => {
-    const to = last.current;
-    const lost = !document.activeElement || document.activeElement === document.body;
-    if (busy || !to || !lost) return;
-    const stays = to instanceof HTMLElement && to.isConnected && !to.matches(":disabled");
-    (stays ? to : heading.current)?.focus();
-  });
-  return box;
 }

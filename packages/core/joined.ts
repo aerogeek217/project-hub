@@ -30,7 +30,7 @@ const fromRight =
  * A computer's name within a sentence. It can be anything, so its own quotation marks never look like
  * the end of it, and one from right to left is set apart, so that it doesn't turn the words around it.
  */
-function quoted(name: string): string {
+export function quoted(name: string): string {
   const plain = name.replace(/[\u201c-\u201f]/g, '"');
   return `“${fromRight.test(plain) ? `\u2068${plain}\u2069` : plain}”`;
 }
@@ -45,10 +45,10 @@ export const approvePrompt = (name: string, code: string) => ({
   detail: `From then on it can read and change every project that you sync, as you can here. Only let it in if it's in front of you and shows the code ${code}.`,
   yes: "Let it join",
 });
-export const removePrompt = (name: string) => ({
+/** `keys`: so many keys that were made on it are in use. */
+export const removePrompt = (name: string, keys = 0) => ({
   message: `Remove ${quoted(name)} from the server?`,
-  detail:
-    "It gets and sends nothing more from now on. The copies of your projects that are on it stay there, because Hub can't delete them from here.",
+  detail: `It gets and sends nothing more from now on. The copies of your projects that are on it stay there, because Hub can't delete them from here.${keys ? ` ${keys === 1 ? "A key for an agent that was made on it goes" : `${keys} keys for agents that were made on it go`} on working. If you don't trust that computer any more, revoke ${keys === 1 ? "it" : "them"} under Agent access.` : ""}`,
   yes: "Remove",
 });
 export const leavePrompt = (last: boolean) => ({
@@ -84,6 +84,13 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
     gone: "That computer isn't there any more.",
     refused: "The server didn't accept that. Try again.",
     left: "This computer has left. Hub couldn't tell the server, so remove it on another computer too.",
+    keyNamed: "Another agent has that name already. Choose a different one.",
+    keyMany: "A hundred keys are in use, which is the most. Revoke one first.",
+    keyOften:
+      "Twenty keys were made within a day, which is the most. Look through the list for any that you don't know, and make yours tomorrow.",
+    keyEnds: "The last day has to be today or later, and within a year.",
+    keyProjects: "One of those projects isn't on the server any more. Try again.",
+    keyGone: "That key was revoked or has ended.",
   }[stop];
 }
 

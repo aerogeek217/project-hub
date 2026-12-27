@@ -892,7 +892,11 @@ function App() {
         <header className="topbar" />
       )}
       <MayBeOld {...keep}>
-        <NewComputers server={server} open={() => showSettings("sync")} />
+        <NewComputers
+          server={server}
+          openSync={() => showSettings("sync")}
+          openAccess={() => openAgentView("access")}
+        />
       </MayBeOld>
       <Main keys={keysOf} covered={nav.beside.length > 0}>
         {/* Watched folders poll on every page, and show on Projects. */}
@@ -1185,6 +1189,8 @@ function App() {
                 }
                 view={page.view}
                 go={(view) => nav.go({ ...page, view })}
+                server={server}
+                openSync={() => showSettings("sync")}
                 openLinked={(link) => {
                   const p = projects.find((item) => item.id === link.projectId);
                   if (p && link.itemId) openItem(p, link.itemId);

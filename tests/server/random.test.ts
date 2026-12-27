@@ -1,12 +1,15 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ProjectStore } from "../../apps/server/project";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { Project } from "../../packages/contracts";
+import { tools, toolsLevel } from "../../packages/contracts/clients";
 import { format } from "../../packages/contracts/format";
 import { defaults } from "../../packages/contracts/preferences";
 import type { Standing } from "../../packages/contracts/server";
 import type { Item } from "../../packages/contracts/work";
 import { dispatch } from "../../packages/core/clients";
+import { readDiscussion } from "../../packages/core/discussions";
+import type { HeardBack } from "../../packages/core/hearsBack";
 import { openOn } from "../../packages/core/requests";
+import { takenIn } from "../../packages/core/tiers";
 import { workspace } from "../../packages/core/work";
 import { dice } from "../fixtures/long-log";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
@@ -23,6 +26,12 @@ vi.mock("node:crypto", async (real) => ({
   // Whether an agent's close is picked for a spot check, the same for both.
   randomInt: () => roll,
 }));
+/** The server has its own copy of all code, as in a program of its own, so nothing in memory is shared. */
+let ProjectStore: typeof import("../../apps/server/project").ProjectStore;
+beforeAll(async () => {
+  vi.resetModules();
+  ({ ProjectStore } = await import("../../apps/server/project"));
+});
 let from: Original;
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-04T09:00:00Z") });
@@ -35,6 +44,8 @@ afterEach(() => {
 const words = ["hinge", "roof", "paint", "window", "latch", "gutter", "floor", "beam"];
 
 const seeds = [3, 11, 29];
+/** Nobody else has access, on a computer or here. */
+const nobody = () => false;
 /** With how many of them a kind of step was only ever refused. */
 const missed = new Map<string, number>();
 
@@ -109,6 +120,8 @@ test.each(parts.flatMap(([name, make]) => seeds.map((seed) => ({ name, seed, mak
       const waits = items().some(({ stage }) => stage === "Review");
       return pick(waits && next() < 0.5 ? answers : owners)();
     };
+    const revision = () => from.store.get(id)?.revision ?? 0;
+    let who = { name: "Builder", session: "s1" };
     const agents: (() => [string, object])[] = [
       () => ["claim", { id: of("To do"), ...(next() < 0.5 ? { note: say() } : {}) }],
       () => ["claim", { id: of("To do") }],
@@ -127,27 +140,116 @@ test.each(parts.flatMap(([name, make]) => seeds.map((seed) => ({ name, seed, mak
       () => ["idea", { title: say(), note: say() }],
       () => ["task", { parent: held(), title: say() }],
       () => ["decide", { id: held(), question: say(), default: say(), blocks: next() < 0.3 }],
-      () => ["triage", { id: one(), outcome: pick(["accept", "drop", "park"]), note: say() }],
+      () => {
+        const open = items().filter((item) => !takenIn(item));
+        const { id: item } = open.length && next() < 0.9 ? pick(open) : { id: one() };
+        return ["triage", { id: item, outcome: pick(["accept", "drop", "park"]), note: say() }];
+      },
       () => ["inspect", { id: one() }],
       () => ["list", {}],
       () => ["next", {}],
       () => ["queue", {}],
       () => ["search", { words: pick(words) }],
       () => ["requests", {}],
+      () => ["feed", next() < 0.5 ? {} : { waiting: true, progress: next() < 0.5 }],
+      () => ["acknowledge", { id: one(), event: Math.max(1, revision() - upTo(6)) }],
     ];
-    const revision = () => from.store.get(id)?.revision ?? 0;
-    let who = { name: "Builder", session: "s1" };
+    /** What is said about the work, by the ID of the message that began each topic. */
+    const topics: string[] = [];
+    const said: string[] = [];
+    const topic = () => (topics.length && next() < 0.95 ? pick(topics) : crypto.randomUUID());
+    const message = () => (said.length ? pick(said.slice(-6)) : crypto.randomUUID());
+    /** One that whoever asks began themselves, with how far it is. Only they can move and settle it. */
+    const mine = () => {
+      const all = (from.store.discussions?.(id) ?? [])
+        .map(readDiscussion)
+        .filter(
+          ({ by, to, kind }) =>
+            by.kind === "Agent" && by.name === who.name && !to && kind !== "update",
+        );
+      const { id: one, revision: seen } = all.length ? pick(all) : { id: topic(), revision: 1 };
+      return { discussion: one, seen: next() < 0.9 ? seen : seen + 1 };
+    };
+    const about = { audience: "project", to: null };
+    const to = () => pick([null, { kind: "Owner" }, { kind: "Agent", name: "Checker" }]);
+    const fresh = () => ({ type: "start", body: `${say()} @Checker?`, item: one() });
+    /** A question to nobody by name, which whoever asked it settles, or moves to an issue. */
+    const open = () => {
+      const action = { type: "start", kind: "question", ...about, subject: say(), body: say() };
+      return ["discuss", { action }] satisfies [string, object];
+    };
+    const talk: (() => [string, object])[] = [
+      ...[open, open],
+      () => ["discuss", { action: fresh() }],
+      () => [
+        "discuss",
+        {
+          action: {
+            ...{ type: "start", kind: pick(["update", "question", "decision"]) },
+            ...{ ...about, subject: say(), body: say(), to: to() },
+          },
+        },
+      ],
+      () => [
+        "discuss",
+        { discussion: topic(), action: { type: "reply", to: message(), body: say() } },
+      ],
+      () => [
+        "discuss",
+        {
+          discussion: topic(),
+          action: { type: "reply", to: message(), body: `@Owner ${say()}`, answer: true },
+        },
+      ],
+      () => {
+        const { discussion, seen } = mine();
+        const action = { type: "resolve", seen, text: say(), rationale: say() };
+        return ["discuss", { discussion, action }];
+      },
+      () => ["discuss", { discussion: topic(), action: { type: "link", item: one() } }],
+      () => ["discuss", { discussion: mine().discussion, action: { type: "move", item: one() } }],
+      () => [
+        "discuss",
+        { discussion: topic(), action: { type: "watch", how: pick(["follow", "mute", null]) } },
+      ],
+      () => [
+        "discuss",
+        { discussion: topic(), action: { type: "acknowledge", message: message() } },
+      ],
+      () => ["discussions", {}],
+      () => ["discussions", { id: topic(), ...(next() < 0.3 ? { from: 1 + upTo(4) } : {}) }],
+      () => ["discussions", { after: next() < 0.5 ? "start" : message() }],
+      () => ["discussions", { text: pick(words), show: pick(["open", "resolved"]) }],
+      () => ["discussions", { item: one() }],
+      () => ["discussions", { waiting: true }],
+      () => [
+        "acknowledge",
+        { id: topic(), event: `${pick(["mention", "message", "question"])}@${message()}` },
+      ],
+      () => ["acknowledge", { mentionsUntil: new Date(Date.now() - upTo(9e5)).toISOString() }],
+    ];
     const client = () => `key-${who.name}/${who.session}`;
     const inHand = ({ lease }: Item) => !!lease && Date.parse(lease.until) > Date.now();
     const held = () =>
       items().find((item) => inHand(item) && item.lease?.client === client())?.id ?? one();
-    /** What says the same on both. Messages and what else a server hasn't got yet is only here. */
+    /** The whole of it. Only the server asks each session once who it is. */
     const reply = (text: string) => {
-      const { ok, reason, why, revision, id, key, stage, claimedUntil, items } = JSON.parse(text);
-      return { ok, reason, why, revision, id, key, stage, claimedUntil, items };
+      const { me: _me, ...rest } = JSON.parse(text);
+      return rest;
     };
+    const heard = new Map<string, ReturnType<HeardBack["said"]>>();
+    /** What the desktop adds to its catalog for a call, for somebody who is nowhere else. */
+    const here = (name: string) => ({
+      ...from.store,
+      there: () => [],
+      heardBack: {
+        since: 0,
+        said: () => heard.get(name) ?? [],
+        keep: (all) => void heard.set(name, all),
+      } satisfies HeardBack,
+    });
 
-    for (let step = 0; step < 220; step++) {
+    for (let step = 0; step < 320; step++) {
       vi.setSystemTime(Date.now() + upTo(next() < 0.1 ? 60 : 4) * 60_000 + upTo(1_000));
       roll = next() < 0.3 ? 0 : 1;
       if (next() < 0.1) there = new ProjectStore(storage, id);
@@ -176,19 +278,46 @@ test.each(parts.flatMap(([name, make]) => seeds.map((seed) => ({ name, seed, mak
         const busy = items().find(inHand);
         const [, name, session] = /^key-(\w+)\/(\w+)$/.exec(busy?.lease?.client ?? "") ?? [];
         if (name && session && next() < 0.8) who = { name, session };
-        const [operation, more] = pick(!busy && next() < 0.6 ? agents.slice(0, 2) : agents)();
-        const reads = ["inspect", "list", "next", "queue", "search", "requests"];
-        const payload = reads.includes(operation) ? more : { ...more, expectedRevision };
+        const some = next() < 0.3 ? talk : agents;
+        const [operation, more] = pick(!busy && next() < 0.6 ? agents.slice(0, 2) : some)();
+        const revised = "expectedRevision" in tools[operation as "claim"].shape;
+        const payload = revised ? { ...more, expectedRevision } : more;
         const call = { schemaVersion: 1, requestId, operation, payload };
-        const grant = { projectId: id, client: client(), name: who.name, write: true };
-        const here = reply(JSON.stringify(dispatch(from.store, grant, call)));
+        const grant = {
+          ...{ projectId: id, client: client(), name: who.name, tools: toolsLevel },
+          ...{ write: true, full: false, reads: true as const },
+        };
         const agent = { key: `key-${who.name}`, name: who.name, level: "work" as const };
-        for (let i = 0; i < twice; i++)
-          expect([step, call, reply(there.ask(agent, { session: who.session, call }))]).toEqual([
-            ...[step, call, here],
-          ]);
-        count(operation, here.ok);
+        let last: { ok?: boolean } = {};
+        // Twice on both, since what was given once is another answer the second time.
+        for (let i = 0; i < twice; i++) {
+          const got = reply(there.ask(agent, { session: who.session, call }));
+          // The same call with another ID counts once within minutes, on the server alone (ADR 0096).
+          if (got.already) {
+            expect([step, call, there.look()?.revision]).toEqual([step, call, revision()]);
+            last = got;
+            break;
+          }
+          const answer = dispatch(here(who.name), grant, call, undefined, nobody);
+          last = reply(JSON.stringify(answer));
+          expect([step, call, got]).toEqual([step, call, last]);
+        }
+        const { type } = Object((payload as { action?: object }).action) as { type?: string };
+        count(type ? `${operation} ${type}` : operation, !!last.ok);
+        if (operation === "discuss" && last.ok && !("already" in last) && type !== "watch") {
+          if (type === "start") topics.push(requestId);
+          said.push(requestId);
+        }
       }
+      // Whoever was given a message has it on both.
+      const given = storage.run(
+        "SELECT entry,reader,revision FROM given WHERE reader NOT LIKE 'session:%'",
+      );
+      const inOrder = (all: object[]) => all.map((one) => JSON.stringify(one)).sort();
+      const had = (from.store.receipts?.(id) ?? []).map(({ entry, reader, revision }) => ({
+        ...{ entry, reader, revision },
+      }));
+      expect([step, inOrder(given)]).toEqual([step, inOrder(had)]);
       const { chain } = there.look() as Standing;
       if (chain !== chainOf(from.texts())) {
         const { page } = there.after(0, format) as unknown as { page: unknown };

@@ -28,7 +28,7 @@ test("each host's build needs that host and nothing of the other", async () => {
   // Nothing of the app or of a computer's catalog comes along. The one file is what computers sign with.
   for (const input of Object.keys(metafile.inputs))
     expect(input).not.toMatch(
-      /apps\/(web|desktop|service)|packages\/sqlite|packages\/platform\/(?!signing\.ts$)|electron/,
+      /apps\/(web|desktop|service)|packages\/sqlite|packages\/platform\/(?!(signing|agentKeys|sessionName)\.ts$)|electron/,
     );
 });
 test.each(["node:sqlite", "node:fs", "fs", "cloudflare:workers", "electron"])(

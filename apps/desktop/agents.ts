@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { change, coverKey, type Project, type WorkResult } from "../../packages/contracts";
+import { change, coverKey, type WorkResult } from "../../packages/contracts";
 import {
   type Access,
   type AccessState,
@@ -36,44 +36,38 @@ import { waitCall } from "../../packages/contracts/wait";
 import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, Conflict, holderSession, list, storageWhy } from "../../packages/core";
 import {
-  changeAt,
-  claimLost,
   dispatch,
   hiddenIn,
-  historySince,
-  keyForId,
-  keyOf,
-  namesImages,
   type Owner,
   type PictureSource,
   type Pictures,
   picturesFor,
   type Reach,
   refusalWords,
-  whyNot,
 } from "../../packages/core/clients";
-import { closedSays } from "../../packages/core/coordinators";
 import { crewIn, saidBy } from "../../packages/core/crew";
-import { openQuestionsOn, ownOnly, readable } from "../../packages/core/discussionReading";
 import { fold } from "../../packages/core/discussions";
 import { askWho, guideWithoutLinks } from "../../packages/core/guide";
 import { type HeardBack, hearsBack, takenBackIn } from "../../packages/core/hearsBack";
 import { HowOften } from "../../packages/core/howOften";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
-import { shortHistory } from "../../packages/core/known";
 import { InvalidPlan, journalFor } from "../../packages/core/planning";
-import { isSpot, requestRef, requests } from "../../packages/core/requests";
-import { requirements } from "../../packages/core/requirements";
-import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
+import { noChange, projectRow, projectSaid } from "../../packages/core/projectTool";
 import { searchesMost, searchWords } from "../../packages/core/searchReply";
-import { thereIn, withAsker } from "../../packages/core/trail";
-import { stageSaid, triageReply } from "../../packages/core/triageTools";
+import { thereIn } from "../../packages/core/trail";
 import { endCommand, waitCommand, waitingGuide } from "../../packages/core/waiting";
 import { waitReply } from "../../packages/core/waitNews";
 import { thereMs } from "../../packages/core/waits";
-import { whoChecks } from "../../packages/core/whoChecks";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
+import {
+  agentWork,
+  compact,
+  lookUp,
+  workFailure,
+  workSaid,
+  workWrong,
+} from "../../packages/core/workTool";
 import { wrongInput } from "../../packages/core/wrongInput";
 import { listen } from "../../packages/platform/channel";
 import type { AgentRules } from "./agentRules";
@@ -130,22 +124,11 @@ export type Caller = {
   /** Set when a held request ends without approval; the agent gets this reason. */
   held?: { decision: "denied" | "expired" | "paused"; comment?: string };
 };
+export { workFailure };
 export type Handler = (caller: Caller, ...args: unknown[]) => unknown;
 /** The agent a desktop write is attributed to; the owner's own calls have none (B47). */
 export function agentName(caller: Caller) {
   return caller.client ? (caller.name ?? "Agent") : undefined;
-}
-/**
- * The desktop's reply to a work write that failed: the reason, and why in plain
- * words where the reason alone doesn't say what to do. They reach an agent through
- * `desktop` as they reach it through the issue tools (B60). The owner's window has
- * words of its own for a reason that comes without.
- */
-export function workFailure(e: unknown, agent = true): WorkResult {
-  if (e instanceof Conflict) return { ok: false, reason: "conflict" };
-  if (!(e instanceof WorkError)) return { ok: false, reason: "storage", ...storageWhy(e) };
-  const why = agent ? whyNot(e.reason, e.why) : e.why;
-  return { ok: false, reason: e.reason, ...(why ? { why } : {}) };
 }
 /** Where the definitions are kept, as far as `definitionsReply` needs to know. */
 type Definitions = {
@@ -208,9 +191,8 @@ export async function planReply(
   }
 }
 /**
- * The desktop's reply to a work write, from the owner's window or from an agent
- * with full access. An agent whose claim is no longer its own is told so, as
- * by the `claim` tool, though the write that made it stands (PH-6).
+ * The desktop's reply to a work write, from the owner's window or from an agent with full access:
+ * see `agentWork`, which says the rest.
  */
 export function workReply(
   store: Pick<Owner, "get" | "work">,
@@ -219,80 +201,8 @@ export function workReply(
 ): WorkResult {
   const input = workCommand.safeParse(args[0]);
   if (args.length !== 1 || !input.success) return { ok: false, reason: "invalid" };
-  const by = caller.holder ?? caller.client ?? "desktop-owner";
-  try {
-    // An agent comes here only with full access, which settling something in triage needs (B64).
-    const agent = agentName(caller);
-    const full = agent !== undefined;
-    const project = store.work(input.data, by, agent, undefined, undefined, full);
-    const { action, projectId } = input.data;
-    const lost =
-      caller.client && action.type === "claim"
-        ? claimLost(store.get(projectId) ?? project, action.id, by)
-        : null;
-    return lost ? { ok: false, ...lost } : { ok: true, project };
-  } catch (e) {
-    // A refusal an agent can't act on from its reason alone says why (B60).
-    return workFailure(e, !!caller.client);
-  }
-}
-/**
- * An agent gets a summary of the project it changed and the item it touched,
- * not the whole project and its history; `project` reads the rest (B47). A
- * work write also says which request it opened, whether it closed the owner's
- * work without the owner's check (B60), what requirements the item serves,
- * which requirement it proposed or would change, and that a review with
- * `criteria` closed the item without a check, so nobody reads them (B62).
- * `more` is what else a write came to: an answer in triage (B64), and who checks work that was
- * filed, claimed or changed (B155).
- */
-function compact(
-  result: unknown,
-  itemId?: string,
-  requestId?: string,
-  criteria = false,
-  more?: (changed: Project) => object | undefined,
-) {
-  const p = field(result, "project");
-  if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
-  const changed = p as Project;
-  const item = itemId ? workspace(changed).items.get(itemId) : undefined;
-  const raised = requestId ? requests(changed).get(requestId) : undefined;
-  // It isn't told that Hub picked its close for the owner to look at. `requests` shows it (B63).
-  const opened = raised && !isSpot(raised) ? raised : undefined;
-  const last = changed.history.at(-1)?.work;
-  const about =
-    requestId && last?.type === "requirement"
-      ? requirements(changed).get(last.requirement.id)
-      : undefined;
-  return {
-    ...(result as object),
-    project: {
-      id: changed.id,
-      title: changed.title,
-      key: changed.key,
-      revision: changed.revision,
-    },
-    ...(item && itemId
-      ? {
-          item: {
-            id: itemId,
-            key: keyOf(changed, itemId),
-            title: item.title,
-            ...stageSaid(item),
-            ...(item.kind === "Epic" ? { lane: item.lane } : {}),
-            ...citedKeys(changed, item),
-          },
-        }
-      : {}),
-    // An agent only proposes, so what it touched waits for the owner.
-    ...(about ? { requirement: proposedReply(changed, about) } : {}),
-    ...(opened ? { request: requestRef(opened) } : {}),
-    // Closed by this agent, not checked by the owner. That its own check counts it is told too.
-    ...(last && "unchecked" in last && last.unchecked ? { unchecked: true, says: closedSays } : {}),
-    ...(criteria && !opened ? { criteriaNote: refusalWords.criteriaNowhere } : {}),
-    ...more?.(changed),
-  };
+  const holder = caller.holder ?? caller.client ?? "desktop-owner";
+  return agentWork(store, { holder, name: agentName(caller) }, input.data);
 }
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
 type Approval = Extract<Access, { type: "grant" | "session" }>;
@@ -323,9 +233,6 @@ const desktopReads = new Set<Method>(["planning", "cover", "checkLocations"]);
  * channel holds 16 connections, and the rest stays free for reads and issues, whatever waits.
  */
 const longMost = 12;
-/** Said with what is wrong in the input of a desktop method. */
-const lookUp = "schema gives all that this method takes.";
-
 function field(value: unknown, key: string): unknown {
   return value && typeof value === "object" && Object.hasOwn(value, key)
     ? Reflect.get(value, key)
@@ -941,15 +848,7 @@ export class Sessions {
       if (operation === "projects") {
         const { offset = 0 } = tools.projects.parse(payload);
         const rows = list(this.db).projects;
-        const projects = rows
-          .slice(offset, offset + 50)
-          .map(({ id, title, revision, status, priority }) => ({
-            id,
-            title,
-            revision,
-            status,
-            priority,
-          }));
+        const projects = rows.slice(offset, offset + 50).map(projectRow);
         return {
           ok: true,
           requestId,
@@ -958,24 +857,14 @@ export class Sessions {
         };
       }
       if (operation === "project") {
-        const { projectId, since, revision } = tools.project.parse(payload);
+        const { projectId, ...asked } = tools.project.parse(payload);
         const p = this.db.get(projectId);
         if (!p) return missing();
         names(p);
-        const hears = takenBackIn(hearsBack(holder, p, requestId, heard));
-        const head = { ok: true, requestId, id: p.id, title: p.title, revision: p.revision };
-        if (revision !== undefined) {
-          const change = changeAt(p, revision, this.db.notes);
-          return change
-            ? { ...head, change, ...hears }
-            : fail("unavailable", { why: "The project has no change with that revision." });
-        }
         // One from before can read whole only what `inspect` gives (B171).
         const whole = (client?.tools ?? 0) >= wholeLevel;
-        if (since !== undefined)
-          return { ...head, ...historySince(p, since, this.db.notes, 50, whole), ...hears };
-        const project = shortHistory(p, (inspected) => !inspected && !whole);
-        return { ok: true, requestId, project, ...hears };
+        const said = projectSaid(this.db, p, asked, { holder, requestId, heard, whole });
+        return said ?? fail("unavailable", { why: noChange });
       }
       if (operation === "schema") {
         const { method } = tools.schema.parse(payload);
@@ -994,17 +883,13 @@ export class Sessions {
       const { method, input: value, jpeg } = tools.desktop.parse(payload);
       if (jpeg !== undefined && method !== "save")
         return fail("invalid", { why: "Only save takes a jpeg." });
-      // Images go through review and decide, where Hub reads and checks them (B61).
-      if (method === "work" && namesImages(value))
-        return fail("invalid", { why: refusalWords.imagesInWork });
+      const wrong = method === "work" && workWrong(value);
+      if (wrong) return fail("invalid", { why: wrong });
       const { data, error } = inputs[method].safeParse(value);
-      // Hub says it itself, of the command that ends a wait (B186).
-      if (method === "work" && field(field(data, "action"), "command") !== undefined)
-        return fail("invalid", { why: refusalWords.notCommand });
-      if (error) {
-        const why = hiddenIn(error) ?? (method === "work" ? keyForId(value, error) : undefined);
-        return fail("invalid", { why: why ?? `${wrongInput(error, value)} ${lookUp}` });
-      }
+      if (error)
+        return fail("invalid", {
+          why: hiddenIn(error) ?? `${wrongInput(error, value)} ${lookUp}`,
+        });
       const action = field(data, "action");
       const verb =
         typeof action === "string" ? action : (field(action, "type") ?? field(data, "type"));
@@ -1067,40 +952,10 @@ export class Sessions {
         !(method === "preferences" && value === undefined)
       )
         this.changed(target ?? field(field(result, "project"), "id"));
-      const cmd = written;
-      const touched =
-        cmd && "id" in cmd.action && typeof cmd.action.id === "string"
-          ? cmd.action.id
-          : cmd?.action.type === "create"
-            ? cmd.requestId
-            : undefined;
-      const criteria = cmd?.action.type === "review" && !!cmd.action.verify?.criteria?.length;
-      // The same words as from the `triage` tool: whether Hub settled it or kept it as advice.
-      const asker = { agent: info.name, client: holder, full: true };
-      const more = (changed: Project) => {
-        const standard = { review: this.db.preferences().review, now: Date.now() };
-        const type = cmd?.action.type;
-        if (type === "triage") return triageReply(changed, asker, standard);
-        // Closing an issue answers nothing that was asked there (B150).
-        if (type === "close" && touched) {
-          const as = { kind: "Agent" as const, name: info.name, grant: info.id, client: holder };
-          const place = () => ({ key: changed.key ?? null, title: changed.title });
-          // It is closed by now, so the reply says so also when Hub can't read this.
-          try {
-            const threads = readable(ownOnly(this.db), changed.id, info.name);
-            return openQuestionsOn(changed, threads, touched, as, place);
-          } catch {
-            return { talkFailed: refusalWords.noTalk };
-          }
-        }
-        if (type !== "create" && type !== "claim" && type !== "edit") return undefined;
-        const { items } = workspace(changed);
-        const item = touched ? items.get(touched) : undefined;
-        const now = { standard, there: withAsker(this.there(), asker) };
-        const says = item && whoChecks(changed, item, items, now, asker);
-        return says ? { whoChecks: says } : undefined;
-      };
-      const reply = compact(result, touched, cmd?.requestId, criteria, more);
+      const who = { name: info.name, holder };
+      const reply = written
+        ? workSaid(this.db, who, this.there(), written, result)
+        : compact(result);
       return { ok: true, requestId, result: reply, ...hears };
     } catch (e) {
       if (!(e instanceof z.ZodError)) return failed();

@@ -1,5 +1,5 @@
-import type { tools } from "../../packages/contracts/clients";
-import { rulesTool } from "../../packages/core/rulesText";
+import type { tools } from "../contracts/clients";
+import { rulesTool } from "./rulesText";
 
 /**
  * What an agent reads of each tool before it calls any (B161, ADR 0083): what it is for, when to
@@ -7,7 +7,7 @@ import { rulesTool } from "../../packages/core/rulesText";
  * to the next is in the guide, and what Hub refuses it explains itself. Each stays under 2,000
  * characters, since some programs cut what is longer.
  */
-export const descriptions: Record<keyof typeof tools, string> = {
+export const toolTexts: Record<keyof typeof tools, string> = {
   ...rulesTool,
   projects:
     "List the projects with their IDs, titles, status and revisions (full access). The other tools take the ID as projectId.",

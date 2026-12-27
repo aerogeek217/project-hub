@@ -15,6 +15,7 @@ import {
   newComputerKey,
   signedHeaders,
 } from "../../packages/platform/signing";
+import { keyIn } from "./fixtures/keys";
 import { parts } from "./fixtures/parts";
 
 /** How computers join and leave, and what a request has to be signed with (B103, S07). */
@@ -31,7 +32,7 @@ describe.each(parts)("computers, over %s", (_, make) => {
   function run(setup?: string) {
     access = new AccessStore(at, setup);
     host = {
-      ...{ access, computers: access.computers },
+      ...{ access, keys: access.keys, computers: access.computers },
       project: () => {
         throw Error("No project is asked here");
       },
@@ -315,6 +316,17 @@ describe.each(parts)("computers, over %s", (_, make) => {
 
   test("a project's addresses for computers need the same signature", async () => {
     const [desk, stranger] = [await first(), newComputerKey()];
+    for (const [method, path, value] of [
+      ["GET", "/v1/keys"],
+      ["POST", "/v1/keys", {}],
+      ["POST", "/v1/keys/end", {}],
+      ["GET", "/v1/projects"],
+    ] as [string, string, object?][]) {
+      expect(await send(signed(stranger, method, path, value))).toMatchObject(unknown);
+      expect(await send({ ...signed(desk, method, path, value), headers: {} })).toMatchObject(
+        unknown,
+      );
+    }
     for (const [method, what, value] of [
       ["GET", ""],
       ["GET", "/history?after=0&format=47"],
@@ -330,9 +342,11 @@ describe.each(parts)("computers, over %s", (_, make) => {
       );
     }
     // A key of an agent opens none of this, and a computer's signature isn't one.
-    const { key } = access.makeKey({ name: "B", level: "coordinate", projects: ["p1"] }, now);
+    const { key } = keyIn(access, desk.key, now, {
+      ...{ level: "coordinate", projects: ["p1"] },
+    });
     const bearer = { authorization: `Bearer ${key}` };
-    for (const path of ["/v1/computers", "/v1/projects/p1"])
+    for (const path of ["/v1/computers", "/v1/keys", "/v1/projects", "/v1/projects/p1"])
       expect(await send({ method: "GET", path, headers: bearer })).toMatchObject(unknown);
     const calls = signed(desk, "POST", "/v1/projects/p1/calls", {});
     expect(await send(calls)).toMatchObject({ status: 401, why: serveWords.noKey });

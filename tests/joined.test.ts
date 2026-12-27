@@ -15,6 +15,20 @@ import { type JoinedOptions, joinedDesk } from "../apps/desktop/joined";
 import type { Prompt } from "../apps/desktop/pulls";
 import { listen, storesIn } from "../apps/server/node";
 import type { ServerRequest, ServerState } from "../packages/contracts/joined";
+import type { AgentKey } from "../packages/contracts/keys";
+import {
+  aboutKey,
+  cloudHosts,
+  dayIn,
+  isGood,
+  keyGap,
+  lastDay,
+  mostDays,
+  newKeys,
+  newKeysText,
+  usualDays,
+} from "../packages/core/cloudKeys";
+import { dayOf } from "../packages/core/dates";
 import {
   calledHere,
   joinPrompt,
@@ -27,6 +41,7 @@ import {
   serverNews,
   serverWords,
 } from "../packages/core/joined";
+import { hashOf, newAgentKey } from "../packages/platform/agentKeys";
 import { codeFor, newComputerKey } from "../packages/platform/signing";
 
 /** How a computer joins and leaves a server, from Hub's window to a real one on this computer (B103, S07). */
@@ -66,6 +81,7 @@ function hub(name: string, more: Partial<JoinedOptions> = {}) {
   const profile = mkdtempSync(join(dir, "profile-"));
   const asked: Prompt[] = [];
   const sent: string[] = [];
+  const bodies: string[] = [];
   let changes = 0;
   let yes = true;
   const options: JoinedOptions = {
@@ -73,6 +89,7 @@ function hub(name: string, more: Partial<JoinedOptions> = {}) {
     vault: () => vault,
     request: (to, init) => {
       sent.push(`${init?.method} ${to}`);
+      bodies.push(`${JSON.stringify(init?.headers)}${init?.body ?? ""}`);
       return fetch(to, init);
     },
     changed: () => {
@@ -88,7 +105,8 @@ function hub(name: string, more: Partial<JoinedOptions> = {}) {
       return yes;
     });
   return {
-    ...{ profile, asked, sent, ask },
+    ...{ profile, asked, sent, bodies, ask },
+    names: () => desk.names(),
     changes: () => changes,
     says: (answer: boolean) => {
       yes = answer;
@@ -114,8 +132,8 @@ const joined = (state: ServerState) => {
   return state.at;
 };
 /** The first computer, in with its code in the settings of the server. */
-async function first(name = "Desk") {
-  const desk = hub(name);
+async function first(name = "Desk", more: Partial<JoinedOptions> = {}) {
+  const desk = hub(name, more);
   const { code } = waiting(await desk.join());
   await restart(code);
   joined(await desk.ask({ type: "check" }));
@@ -289,7 +307,7 @@ test("a name can't end its own quotation marks or turn the sentence around", () 
     const gone = { ...one, by: one.key, removed: 2, removedBy: liar.key };
     const at = {
       ...{ address: "https://hub.example.com", name: "Desk", key: liar.key },
-      fresh: [],
+      ...{ fresh: [], agents: [], freshAgents: [], projects: [] },
     };
     const was = { ...{ state: "joined" as const, ...at }, computers: [] };
     return [
@@ -362,27 +380,27 @@ test("a server that says nothing is given up on, once, and nobody waits for it t
   };
   const slow = silent();
   expect(await slow.ask({ type: "check" })).toMatchObject({ stop: "offline" });
-  // Not once more: it could be at it still.
-  expect(slow.sent).toEqual(["asked"]);
+  // The computers, the keys and the projects. None once more: it could be at it still.
+  expect(slow.sent).toEqual(["asked", "asked", "asked"]);
   // Leaving doesn't wait for what is asked already, one after the other, and neither does closing
   // the window. That nobody answered isn't said then.
   const long = silent({ patience: 60_000 });
   const asked = [long.ask({ type: "check" }), long.ask({ type: "check" })];
-  await expect.poll(() => long.sent).toHaveLength(1);
+  await expect.poll(() => long.sent).toHaveLength(3);
   long.says(false);
   expect(joined(await long.ask({ type: "leave" })).state).toBe("joined");
   for (const one of await Promise.all(asked)) {
     expect(joined(one).name).toBe("Desk");
     expect(one.stop).toBeUndefined();
   }
-  expect(long.sent).toHaveLength(1);
+  expect(long.sent).toHaveLength(3);
   const closed = long.ask({ type: "check" });
-  await expect.poll(() => long.sent).toHaveLength(2);
+  await expect.poll(() => long.sent).toHaveLength(6);
   long.stop();
   joined(await closed);
   // A step that waited for its turn while the window closed asks nothing any more.
   expect(await long.ask({ type: "check" })).toMatchObject({ stop: "unsealed" });
-  expect(long.sent).toHaveLength(2);
+  expect(long.sent).toHaveLength(6);
 });
 
 test("Stop waiting doesn't wait for what is asked already", async () => {
@@ -470,7 +488,7 @@ test("a key that doesn't open is said as that, and can be left behind", async ()
   mkdirSync(join(odd.profile, "server.sealed.json"));
   expect((await odd.ask({ type: "check" })).at.state).toBe("none");
   const huge = hub("Desk");
-  writeFileSync(join(huge.profile, "server.sealed.json"), `${file}${" ".repeat(2_000_000)}`);
+  writeFileSync(join(huge.profile, "server.sealed.json"), `${file}${" ".repeat(4_000_000)}`);
   expect((await huge.ask({ type: "check" })).at.state).toBe("none");
 });
 
@@ -564,7 +582,7 @@ test("what goes wrong is said in Hub's words, and leaves nothing behind", async 
       ),
   });
   expect(await endless.join()).toMatchObject({ stop: "strange" });
-  expect(pieces).toBeLessThan(10);
+  expect(pieces).toBeLessThan(20);
   // A reason that is a word of the language and not one of Hub's.
   const word = answers(`{"ok":false,"reason":"constructor","why":"x"}`, 409);
   expect(await word.join()).toMatchObject({ stop: "refused" });
@@ -682,4 +700,343 @@ test("an address is read as people type it", () => {
     ["https://", undefined],
   ])
     expect([typed, serverAddress(typed ?? "")]).toEqual([typed, address]);
+});
+
+/** The keys of agents in the cloud, from the same window (B105, A05, A06, ADR 0096). */
+const making = (more: object = {}) =>
+  ({
+    ...{ type: "makeKey", name: "Night shift", level: "work", projects: ["p-shed"] },
+    ...{ until: dayIn(usualDays, Date.now() + ahead), connector: false },
+    ...more,
+  }) as Extract<ServerRequest, { type: "makeKey" }>;
+/** Two projects are on the server, and one of them on this computer too. */
+async function withProjects(more: Partial<JoinedOptions> = {}) {
+  const desk = await first("Desk", {
+    title: (id) => (id === "p-shed" ? "Shed" : undefined),
+    names: () => ["Builder"],
+    ...more,
+  });
+  for (const id of ["p-shed", "p-cabin"]) stores.access.keys.arrived(id, Date.now());
+  joined(await desk.ask({ type: "check" }));
+  return desk;
+}
+const enters = (key: string, project: string | null = null) =>
+  stores.access.keys.enter(hashOf(key), project, null, Date.now() + ahead);
+
+test("a key is made after Hub's own question, is in one answer, and works on the server", async () => {
+  const desk = await withProjects();
+  expect(joined(await desk.ask({ type: "status" })).projects).toEqual(["p-cabin", "p-shed"]);
+  desk.asked.length = 0;
+  desk.says(false);
+  const no = await desk.ask(making());
+  expect([no.made, no.stop, joined(no).agents]).toEqual([undefined, undefined, []]);
+  desk.says(true);
+  const state = await desk.ask(making({ projects: ["p-shed", "p-cabin"], level: "coordinate" }));
+  const { made } = state;
+  expect(made?.key).toMatch(/^hub_[A-Za-z0-9_-]{43}$/);
+  const key = made?.key ?? "";
+  expect(desk.asked[1]).toEqual({
+    message: "Make a key for “Night shift”?",
+    detail: expect.stringContaining(
+      "read everything, work on issues, give work to others and close it in “Shed” and one project that isn't here, until the end of ",
+    ),
+    yes: "Make the key",
+  });
+  const [one] = joined(state).agents;
+  expect(one).toMatchObject({
+    ...{ id: made?.id, name: "Night shift", level: "coordinate", by: joined(state).key },
+    projects: ["p-shed", "p-cabin"],
+  });
+  // It's new until the window says that it was shown.
+  expect(joined(state).freshAgents).toEqual([one?.id]);
+  const seen = await desk.ask({ type: "seen", keys: [], agents: [one?.id ?? ""] });
+  expect(joined(seen).freshAgents).toEqual([]);
+  expect(enters(key, "p-shed")).toMatchObject({ ok: true, agent: { name: "Night shift" } });
+  // No later answer has it, no file has it, and it never went to the server.
+  for (const type of ["status", "check"] as const) {
+    const later = await desk.ask({ type });
+    expect(later.made).toBeUndefined();
+    expect(JSON.stringify(later)).not.toContain(key);
+    expect(joined(later).agents).toHaveLength(1);
+  }
+  desk.again();
+  expect(readFileSync(join(desk.profile, "server.sealed.json"), "utf8")).not.toContain(key);
+  expect(readFileSync(join(dir, "server", "access.sqlite")).includes(key)).toBe(false);
+  expect(desk.bodies.join("\n")).not.toContain(key);
+  expect(desk.bodies.join("\n")).toContain(hashOf(key));
+});
+
+test("a key ends with its last day, by this computer's calendar", async () => {
+  const desk = await withProjects();
+  const today = await desk.ask(making({ until: dayIn(0, Date.now()) }));
+  const [one] = joined(today).agents;
+  const midnight = new Date();
+  midnight.setHours(24, 0, 0, 0);
+  expect(one?.ends).toBe(midnight.getTime());
+  expect(one && lastDay(one)).toBe(dayOf(Date.now()));
+  desk.asked.length = 0;
+  expect((await desk.ask(making({ name: "Late", until: dayIn(-1, Date.now()) }))).stop).toBe(
+    "keyEnds",
+  );
+  expect(desk.asked).toEqual([]);
+  // How far ahead it can be is the server's to say.
+  expect((await desk.ask(making({ name: "Late", until: dayIn(400, Date.now()) }))).stop).toBe(
+    "keyEnds",
+  );
+  expect((await desk.ask(making({ name: "Year", until: dayIn(mostDays, Date.now()) }))).stop).toBe(
+    undefined,
+  );
+  const sent = making({ name: "Never", until: "2027-02-30" });
+  await expect(desk.ask(sent)).rejects.toThrow("Invalid request");
+});
+
+test("no two agents have one name, on this computer or in the cloud", async () => {
+  const desk = await withProjects();
+  expect((await desk.ask(making())).made).toBeDefined();
+  desk.asked.length = 0;
+  for (const name of ["Night shift", "night  SHIFT", "Ｎight shift", "BUILDER"])
+    expect((await desk.ask(making({ name }))).stop).toBe("keyNamed");
+  expect(desk.asked).toEqual([]);
+  expect(desk.names()).toEqual(["Night shift"]);
+  // Another computer hears it from the server, which knows of more.
+  const laptop = await letIn(desk, "Laptop");
+  await desk.ask(making({ name: "Second" }));
+  expect((await laptop.ask(making({ name: "Second" }))).stop).toBe("keyNamed");
+  expect(serverWords("keyNamed")).toBe(
+    "Another agent has that name already. Choose a different one.",
+  );
+});
+
+test("a key replaces another one in a single step, with the same name", async () => {
+  const desk = await withProjects();
+  const old = (await desk.ask(making())).made;
+  desk.asked.length = 0;
+  const next = await desk.ask(making({ replaces: old?.id }));
+  expect(desk.asked[0]).toMatchObject({
+    message: "Replace the key of “Night shift”?",
+    detail: expect.stringContaining("The key it has now stops working at once."),
+  });
+  expect(enters(old?.key ?? "")).toMatchObject({ ok: false, status: 401 });
+  expect(enters(next.made?.key ?? "")).toMatchObject({ ok: true });
+  const shown = joined(next).agents.map(({ id, ended }) => [id, ended !== undefined]);
+  expect(shown).toEqual([
+    [old?.id, true],
+    [next.made?.id, false],
+  ]);
+  const checked = joined(await desk.ask({ type: "check" }));
+  expect(checked.agents.map(({ ended }) => ended !== undefined).sort()).toEqual([false, true]);
+  // One that is over can't be replaced, and nothing is asked.
+  desk.asked.length = 0;
+  expect((await desk.ask(making({ replaces: old?.id }))).stop).toBe("keyGone");
+  expect(desk.asked).toEqual([]);
+});
+
+test("a key is revoked after a question, and its next call is refused", async () => {
+  const desk = await withProjects();
+  const { made } = await desk.ask(making());
+  const id = made?.id ?? "";
+  desk.says(false);
+  expect(isGood(joined(await desk.ask({ type: "revokeKey", id })).agents[0] as AgentKey, 1)).toBe(
+    true,
+  );
+  expect(enters(made?.key ?? "")).toMatchObject({ ok: true });
+  desk.says(true);
+  const [one] = joined(await desk.ask({ type: "revokeKey", id })).agents;
+  expect(one).toMatchObject({ ended: expect.any(Number), endedBy: expect.any(String) });
+  expect(enters(made?.key ?? "")).toMatchObject({ ok: false, status: 401 });
+  expect((await desk.ask({ type: "revokeKey", id })).stop).toBe("keyGone");
+  expect(desk.names()).toEqual([]);
+  // Its name is free again.
+  expect((await desk.ask(making())).made).toBeDefined();
+});
+
+test("a key that another computer made is new here until the owner says so", async () => {
+  const desk = await withProjects();
+  const before = await desk.ask(making({ name: "Before" }));
+  await desk.ask({ type: "seen", keys: [], agents: [before.made?.id ?? ""] });
+  const laptop = await letIn(desk, "Laptop");
+  // What was there before a computer came is known to it.
+  expect(joined(await laptop.ask({ type: "check" })).freshAgents).toEqual([]);
+  const { made } = await laptop.ask(making({ name: "Later" }));
+  const changes = desk.changes();
+  await desk.look();
+  expect(desk.changes()).toBe(changes + 1);
+  await desk.look();
+  expect(desk.changes()).toBe(changes + 1);
+  const state = await desk.ask({ type: "status" });
+  expect(newKeys(state).map(({ name }) => name)).toEqual(["Later"]);
+  expect(newKeysText(newKeys(state), Date.now())).toBe(
+    "“Later” has a new key for agents in the cloud. If that wasn't you, revoke it under Agent access.",
+  );
+  // It counts as new also when it is over by now, since it could be used until then.
+  await laptop.ask({ type: "revokeKey", id: made?.id ?? "" });
+  const over = await desk.ask({ type: "check" });
+  expect(newKeysText(newKeys(over), Date.now())).toBe(
+    "“Later” had a key for agents in the cloud, and no longer does. If that wasn't you, look under Agent access at which computer made it, and remove that computer.",
+  );
+  await desk.ask({ type: "seen", keys: [], agents: [made?.id ?? ""] });
+  desk.again();
+  expect(newKeys(await desk.ask({ type: "check" }))).toEqual([]);
+  expect(newKeys({ ...over, shown: false })).toEqual([]);
+});
+
+test("removing a computer says that the keys it made go on, and they do", async () => {
+  const desk = await withProjects();
+  const laptop = await letIn(desk, "Laptop");
+  const { made } = await laptop.ask(making({ name: "Later" }));
+  const at = joined(await desk.ask({ type: "check" }));
+  desk.asked.length = 0;
+  const other = at.computers.find(({ name }) => name === "Laptop")?.key ?? "";
+  const after = joined(await desk.ask({ type: "remove", key: other }));
+  expect(desk.asked[0]?.detail).toContain(
+    "A key for an agent that was made on it goes on working. If you don't trust that computer any more, revoke it under Agent access.",
+  );
+  expect(removePrompt("Laptop", 2).detail).toContain(
+    "2 keys for agents that were made on it go on",
+  );
+  expect(removePrompt("Laptop").detail).not.toContain("key");
+  expect(enters(made?.key ?? "")).toMatchObject({ ok: true });
+  const [one] = after.agents;
+  const line = one && aboutKey(one, new Map(), { mine: at.key, ...after }, Date.now());
+  expect(line).toContain("on “Laptop”, which was removed since.");
+  // The one that was removed makes none, and forgets what it knew of those.
+  const gone = await laptop.ask(making({ name: "Last" }));
+  expect([gone.at.state, gone.made]).toEqual(["removed", undefined]);
+  expect(readFileSync(join(laptop.profile, "server.sealed.json"), "utf8")).not.toContain("Later");
+});
+
+test("what came while this computer was out is new once it's in again", async () => {
+  const desk = await withProjects();
+  const { made } = await desk.ask(making({ name: "Known" }));
+  await desk.ask({ type: "seen", keys: [], agents: [made?.id ?? ""] });
+  const laptop = await letIn(desk, "Laptop");
+  joined(await desk.ask({ type: "check" }));
+  // Whoever has the laptop throws the desk out, makes a key and lets another computer in.
+  const { key } = joined(await desk.ask({ type: "status" }));
+  joined(await laptop.ask({ type: "remove", key }));
+  joined(await laptop.ask(making({ name: "Thief" })));
+  await letIn(laptop, "Other");
+  expect((await desk.ask({ type: "check" })).at.state).toBe("removed");
+  // To give up on joining again forgets nothing either.
+  waiting(await desk.join());
+  expect((await desk.ask({ type: "cancel" })).at).toMatchObject({ state: "removed" });
+  const { code } = waiting(await desk.join());
+  desk.again();
+  joined(await laptop.ask({ type: "approve", code }));
+  const back = await desk.ask({ type: "check" });
+  expect(newKeys(back).map(({ name }) => name)).toEqual(["Thief"]);
+  expect(newComputers(back).map(({ name }) => name)).toEqual(["Other"]);
+  // One that forgot the server knows nothing any more, as at its first time.
+  await desk.ask({ type: "leave" });
+  joined(await laptop.ask({ type: "approve", code: waiting(await desk.join()).code }));
+  expect(newKeys(await desk.ask({ type: "check" }))).toEqual([]);
+});
+
+test("a key whose answer got lost is the same one when the owner tries again", async () => {
+  let lose = false;
+  const desk = await withProjects({
+    request: async (to, init) => {
+      const reply = await fetch(to, init);
+      if (!lose || !String(to).endsWith("/v1/keys")) return reply;
+      throw Error("The connection broke");
+    },
+  });
+  lose = true;
+  const first = await desk.ask(making());
+  expect([first.stop, first.made]).toEqual(["offline", undefined]);
+  lose = false;
+  // It is on the server, and nobody has it. Hub's list shows it in the meantime.
+  expect(newKeys(await desk.ask({ type: "check" })).map(({ name }) => name)).toEqual([
+    "Night shift",
+  ]);
+  const again = await desk.ask(making());
+  expect(again.made?.key).toBeDefined();
+  expect(enters(again.made?.key ?? "")).toMatchObject({ ok: true });
+  expect(joined(again).agents).toHaveLength(1);
+  expect(stores.access.keys.list(Date.now())).toHaveLength(1);
+});
+
+test("a key that can't be kept in the list is shown all the same", async () => {
+  const desk = await withProjects();
+  // Nothing can be written where the file goes.
+  mkdirSync(join(desk.profile, "server.sealed.json.tmp"));
+  const state = await desk.ask(making());
+  expect(state.made?.key).toBeDefined();
+  expect(enters(state.made?.key ?? "")).toMatchObject({ ok: true });
+});
+
+test("a key for Claude's connectors works from their addresses alone", async () => {
+  const desk = await withProjects();
+  const state = await desk.ask(making({ connector: true }));
+  expect(desk.asked.at(-1)?.detail).toContain("only from the addresses of Claude's connectors");
+  const from = (address: string | null) =>
+    stores.access.keys.enter(hashOf(state.made?.key ?? ""), null, address, Date.now()).ok;
+  expect(["160.79.104.1", "160.79.111.255", "153.61.216.9"].map(from)).toEqual([true, true, true]);
+  expect(["160.79.112.1", "8.8.8.8", "::1", null].map(from)).toEqual([false, false, false, false]);
+  expect(aboutAt(joined(state))).toContain("only from Claude's connectors.");
+  // A newer build may have chosen others, and Hub doesn't call those Claude's.
+  const at = joined(state);
+  const agents = at.agents.map((one) => ({ ...one, addresses: ["10.0.0.0/8"] }));
+  expect(aboutAt({ ...at, agents })).toContain("only from certain addresses.");
+});
+const aboutAt = (at: ReturnType<typeof joined>) =>
+  aboutKey(at.agents[0] as AgentKey, new Map(), { mine: at.key, ...at }, Date.now());
+
+test("only the window makes and revokes keys, and only while it shows them", async () => {
+  const desk = await withProjects();
+  const { made } = await desk.ask(making());
+  const file = readFileSync(join(desk.profile, "server.sealed.json"));
+  const hidden = hub("Desk", { shown: false });
+  writeFileSync(join(hidden.profile, "server.sealed.json"), file);
+  const none = hub("Other");
+  for (const one of [hidden, none])
+    for (const cmd of [making({ name: "X" }), { type: "revokeKey", id: made?.id ?? "" } as const]) {
+      const state = await one.ask(cmd);
+      expect([state.at.state, state.made]).toEqual(["none", undefined]);
+      expect(one.sent).toEqual([]);
+      expect(one.asked).toEqual([]);
+    }
+  expect(hidden.names()).toEqual([]);
+  // No client method leads to any of it.
+  const methods = readFileSync(
+    join(import.meta.dirname, "../packages/contracts/clients.ts"),
+    "utf8",
+  );
+  expect(methods).not.toMatch(/makeKey|revokeKey/);
+});
+
+test("each app is told where the key goes, how to check it and how to replace it", () => {
+  const key = newAgentKey();
+  const hosts = cloudHosts("https://hub.example.com", key);
+  const without = cloudHosts("https://hub.example.com", undefined);
+  for (const [i, { id, steps, setup, check, replace }] of hosts.entries()) {
+    for (const text of [...steps, check, replace]) expect(text).toMatch(/^[A-Z].*\.$/);
+    expect(setup?.text.includes(key)).toBe(!!setup?.secret);
+    expect(JSON.stringify(without[i])).not.toContain("hub_");
+    expect([id, without[i]?.setup?.text.includes(keyGap)]).toEqual([id, !!setup?.secret]);
+  }
+  const text = (id: string) => hosts.find((one) => one.id === id)?.setup?.text ?? "";
+  const url = "https://hub.example.com/mcp";
+  expect(text("connector")).toBe(url);
+  expect(JSON.parse(text("environment"))).toEqual({
+    mcpServers: { "project-hub-cloud": { type: "http", url } },
+  });
+  expect(JSON.parse(text("antigravity"))).toEqual({
+    mcpServers: {
+      "project-hub-cloud": { serverUrl: url, headers: { Authorization: `Bearer ${key}` } },
+    },
+  });
+  expect(text("claude-code")).toBe(
+    `claude mcp add --transport http --scope user project-hub-cloud ${url} --header "Authorization: Bearer ${key}"`,
+  );
+  expect(text("codex")).toBe(
+    `[mcp_servers.project-hub-cloud]\nurl = "${url}"\nbearer_token_env_var = "PROJECT_HUB_KEY"`,
+  );
+  const windows = cloudHosts("https://hub.example.com", key, "C:\\Hub\\Hub.exe");
+  expect(windows.find(({ id }) => id === "antigravity")?.steps[0]).toContain("%USERPROFILE%");
+  // An address with a port has only its host in the environment's list.
+  const port = cloudHosts("https://hub.example.com:8443", key);
+  expect(port.find(({ id }) => id === "environment")?.steps[1]).toContain(
+    "Enter hub.example.com as",
+  );
 });

@@ -439,7 +439,7 @@ export function Settings({
         ) : panel === "links" ? (
           <LinkSettings />
         ) : panel === "sync" ? (
-          <ServerSettings server={server} />
+          <ServerSettings server={server} openAccess={() => leave(() => open("access"))} />
         ) : panel === "backup" ? (
           <Backup />
         ) : (

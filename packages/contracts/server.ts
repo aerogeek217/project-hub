@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { projectKey } from ".";
-import { type operations, session } from "./clients";
+import { session, type tools } from "./clients";
 import { preferences } from "./preferences";
 import { returns } from "./runs";
 
@@ -8,15 +8,16 @@ import { returns } from "./runs";
  * What the server takes and gives (B102, ADR 0094). A computer and the server both read it from here.
  */
 
-/** What an agent's key lets it do in the projects it is for. B105 says what `coordinate` adds. */
+/** What an agent's key lets it do in the projects it is for. packages/core/cloud.ts has the lists. */
 export const level = z.enum(["read", "work", "coordinate"]);
 export type Level = z.infer<typeof level>;
 /** One call of an agent, as `envelope` has it on a computer, with the session it comes from. */
 export const agentCall = z.strictObject({ session: session.optional(), call: z.unknown() });
 /** The calls that change nothing. Any other has to say which session it comes from. */
-export const looking: ReadonlySet<keyof typeof operations> = new Set([
+export const looking: ReadonlySet<keyof typeof tools> = new Set([
   ...(["list", "search", "standard", "inspect", "next", "queue"] as const),
   ...(["requests", "feed", "closing", "discussions", "images", "requirements"] as const),
+  ...(["projects", "project", "schema", "rules"] as const),
 ]);
 /**
  * What the rules go by that isn't in a project: the owner's lists and defaults, and after how many

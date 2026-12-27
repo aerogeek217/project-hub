@@ -1529,7 +1529,7 @@ function answerTo(
         ok: true,
         requestId,
         ...written(updated, requestId),
-        ...filed(updated, requestId, standards(), there()),
+        ...filed(updated, requestId, standards(), there(), client),
         ...checksIt(updated, requestId),
         ...citedKeys(updated, workspace(updated).items.get(requestId)),
       };
@@ -1605,7 +1605,7 @@ function answerTo(
         ok: true,
         requestId,
         ...written(updated, requestId),
-        ...filed(updated, requestId, standards(), there()),
+        ...filed(updated, requestId, standards(), there(), client),
       };
     }
     if (operation === "requirements") {
@@ -1932,8 +1932,8 @@ function answerTo(
       return "refused" in found ? fail("invalid", searchWords[found.refused]) : found;
     }
     if (operation === "requests") {
-      // Read like inspect: a work grant in its own project, or full access (B60).
-      if (!may.texts) return noRead();
+      // A work grant in its own project, or full access (B60).
+      if (!grant.write) return noRead();
       const { id, offset = 0 } = operations.requests.parse(payload);
       const p = db.get(projectId);
       if (!p) return fail("unavailable");
@@ -1967,8 +1967,8 @@ function answerTo(
       };
     }
     if (operation === "feed") {
-      // Read like inspect: a work grant in its own project, or full access (PH-7).
-      if (!may.texts) return noRead();
+      // A work grant in its own project, or full access (PH-7).
+      if (!grant.write) return noRead();
       const { after = 0, waiting, mine, progress, lead } = operations.feed.parse(payload);
       const p = db.get(projectId);
       if (!p) return fail("unavailable");
@@ -2043,8 +2043,8 @@ function answerTo(
       };
     }
     if (operation === "closing") {
-      // Read like inspect: a work grant in its own project, or full access (PH-9).
-      if (!may.texts) return noRead();
+      // A work grant in its own project, or full access (PH-9).
+      if (!grant.write) return noRead();
       const { session, offset = 0 } = operations.closing.parse(payload);
       const p = db.get(projectId);
       if (!p) return fail("unavailable");

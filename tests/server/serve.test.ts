@@ -2,14 +2,18 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { AccessStore, accessWords, hashOf, keyLasts, looksLikeKey } from "../../apps/server/access";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { AccessStore } from "../../apps/server/access";
+import { keyWords } from "../../apps/server/keys";
 import { limits } from "../../apps/server/limits";
 import { listen, storesIn } from "../../apps/server/node";
 import { type Host, serve, serveWords } from "../../apps/server/serve";
+import { type SignedHead, signedHeads } from "../../packages/contracts/computers";
 import { format } from "../../packages/contracts/format";
 import { defaults } from "../../packages/contracts/preferences";
+import { hashOf, looksLikeKey } from "../../packages/platform/agentKeys";
 import { codeFor, newComputerKey, signedHeaders } from "../../packages/platform/signing";
+import { keyIn } from "./fixtures/keys";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 
@@ -29,6 +33,7 @@ beforeEach(async () => {
   failures = [];
   host = {
     access: stores.access,
+    keys: stores.access.keys,
     project: (id) => stores.project(id),
     computers: stores.access.computers,
     failed: (error) => failures.push(error),
@@ -39,6 +44,7 @@ beforeEach(async () => {
   joined = false;
 });
 afterEach(() => {
+  vi.useRealTimers();
   stores.close();
   from.close();
   rmSync(dir, { recursive: true, force: true });
@@ -60,7 +66,8 @@ const send = (
   return serve(new Request(address + path, more), host, at);
 };
 const keyFor = (projects: string[], more: object = {}) =>
-  stores.access.makeKey({ name: "Builder", level: "work", projects, ...more }, now);
+  keyIn(stores.access, computer.key, now, { projects, ...more });
+const keyLasts = 90 * 24 * 60 * 60_000;
 /** An agent's call over the web, and what came back. */
 async function call(
   key: string,
@@ -102,7 +109,15 @@ test("nothing but health is given to somebody without a key or a joined computer
   const path = `/v1/projects/${from.id}`;
   const ways: [string, string, number][] = [
     ["GET", "/", 404],
-    ["GET", "/v1/projects", 404],
+    ["GET", "/v1/projects", 401],
+    ["POST", "/v1/projects", 404],
+    ["GET", "/v1/keys", 401],
+    ["POST", "/v1/keys", 401],
+    ["POST", "/v1/keys/end", 401],
+    ["DELETE", "/v1/keys", 404],
+    ["POST", "/mcp", 401],
+    ["GET", "/mcp", 405],
+    ["DELETE", "/mcp", 405],
     ["GET", "/admin", 404],
     ["GET", path, 401],
     ["GET", `${path}/history?after=0&format=${format}`, 401],
@@ -139,11 +154,11 @@ test("a key is good for its projects, until it ends or is ended", async () => {
   expect(await call(key, "list")).toMatchObject({ status: 200, body: { ok: true } });
   expect(await call(key, "list", {}, { at: now + keyLasts - 1 })).toMatchObject({ status: 200 });
   expect(await call(key, "list", {}, { at: now + keyLasts })).toMatchObject({
-    ...{ status: 401, body: { ok: false, why: accessWords.unknown } },
+    ...{ status: 401, body: { ok: false, why: keyWords.unknown } },
   });
-  stores.access.endKey(id, now);
+  stores.access.keys.end(id, computer.key, now);
   const ended = await call(key, "list");
-  expect(ended).toMatchObject({ status: 401, body: { why: accessWords.unknown } });
+  expect(ended).toMatchObject({ status: 401, body: { why: keyWords.unknown } });
   expect(ended.headers.get("www-authenticate")).toBe("Bearer");
   for (const wrong of ["hub_x", "x", `hub_${"A".repeat(43)}`, `${key}x`])
     expect((await call(wrong, "list")).status).toBe(401);
@@ -177,6 +192,7 @@ test("the key itself is nowhere on the disk, and in no answer", async () => {
   expect(files.some((text) => text.includes(hashOf(key)))).toBe(true);
   stores = storesIn(dir);
   host.access = stores.access;
+  host.keys = stores.access.keys;
   host.project = (id) => stores.project(id);
   // What was made before is still good after a restart.
   expect(await call(key, "list")).toMatchObject({ status: 200, body: { ok: true } });
@@ -186,14 +202,14 @@ test("a second server doesn't get at the files of the first", () => {
   expect(() => storesIn(dir)).toThrow("locked");
   stores.close();
   stores = storesIn(dir);
-  expect(stores.access.enter("nobody", "p", Date.now())).toMatchObject({ ok: false });
+  expect(stores.access.keys.enter("nobody", "p", null, Date.now())).toMatchObject({ ok: false });
 });
 test("too many calls are turned away and told when to come back", async () => {
   await copied();
   const { key } = keyFor([from.id]);
   for (let i = 0; i < limits.minute; i++) expect((await call(key, "list")).status).toBe(200);
   const over = await call(key, "list", {}, { at: now + 20_000 });
-  expect(over).toMatchObject({ status: 429, body: { why: accessWords.minute } });
+  expect(over).toMatchObject({ status: 429, body: { why: keyWords.minute } });
   expect(over.headers.get("retry-after")).toBe("40");
   // Another key isn't held up by it, and a minute later neither is this one.
   expect((await call(keyFor([from.id]).key, "list")).status).toBe(200);
@@ -275,6 +291,75 @@ test("a computer reads what is new, and changes something", async () => {
   expect(failures).toEqual([]);
 });
 
+test("a key that is ended while a call with it is on its way does nothing more", async () => {
+  const door = from.issue("Door", { stage: "To do" });
+  const texts = await copied();
+  vi.useFakeTimers({ now, toFake: ["Date"] });
+  let looks = 0;
+  const { keys } = stores.access;
+  host.keys = {
+    ...{ enter: (...of) => keys.enter(...of), list: (at) => keys.list(at) },
+    ...{ make: (...of) => keys.make(...of), end: (...of) => keys.end(...of) },
+    ...{ arrived: (...of) => keys.arrived(...of), projects: (...of) => keys.projects(...of) },
+    holds: (...of) => {
+      looks++;
+      return keys.holds(...of);
+    },
+  };
+  const claim = { id: door, requestId: uuid(), expectedRevision: texts.length };
+  const asks = {
+    "/mcp": {
+      ...{ jsonrpc: "2.0", id: 1, method: "tools/call" },
+      params: { name: "claim", arguments: { ...claim, session: "s1" } },
+    },
+    [`/v1/projects/${from.id}/calls`]: {
+      session: "s1",
+      call: {
+        ...{ schemaVersion: 1, requestId: uuid(), operation: "claim" },
+        payload: { id: door, expectedRevision: texts.length },
+      },
+    },
+  };
+  /** A call whose end comes that much later, and what happens by then. */
+  async function held(path: string, asked: object, ms: number, meanwhile: () => void, key: string) {
+    let finish = () => {};
+    const body = new ReadableStream({
+      start(to) {
+        finish = () => {
+          to.enqueue(Buffer.from(JSON.stringify(asked)));
+          to.close();
+        };
+      },
+    });
+    const headers = { authorization: `Bearer ${key}` };
+    const sent = { method: "POST", headers, body, duplex: "half" } as RequestInit;
+    const reply = serve(new Request(`http://127.0.0.1${path}`, sent), host, Date.now());
+    await new Promise((done) => setTimeout(done, 20));
+    vi.setSystemTime(Date.now() + ms);
+    meanwhile();
+    finish();
+    return { status: (await reply).status, body: await (await reply).json() };
+  }
+  for (const [path, asked] of Object.entries(asks)) {
+    const { id, key } = keyFor([from.id]);
+    const end = () => stores.access.keys.end(id, computer.key, Date.now());
+    expect(await held(path, asked, 5_000, end, key)).toMatchObject({
+      ...{ status: 401, body: { why: keyWords.unknown } },
+    });
+  }
+  expect(looks).toBe(2);
+  expect(stores.project(from.id).look()?.revision).toBe(texts.length);
+  // One that is still good goes on however slow the line is, and a quick one isn't looked at twice.
+  const { key } = keyFor([from.id]);
+  const [path = "", asked = {}] = Object.entries(asks)[0] ?? [];
+  expect(await held(path, asked, 5_000, () => {}, key)).toMatchObject({ status: 200 });
+  expect(stores.project(from.id).look()?.revision).toBe(texts.length + 1);
+  expect(looks).toBe(3);
+  expect((await held(path, asked, 0, () => {}, key)).status).toBe(200);
+  expect(looks).toBe(3);
+  expect(failures).toEqual([]);
+});
+
 test("a computer that is removed while its change is on its way changes nothing", async () => {
   joined = true;
   const path = `/v1/projects/${from.id}/copy?from=1&format=${format}`;
@@ -318,6 +403,7 @@ test("when the host lets a project go in the middle, the call is made once more 
       ...{ configure: (input) => store.configure(input), finish: (input) => store.finish(input) },
       ...{ after: (n, knows) => store.after(n, knows) },
       copy: (n, part, knows) => store.copy(n, part, knows),
+      keyed: (prefix) => store.keyed(prefix),
       ask(agent, one) {
         const reply = store.ask(agent, one);
         // It was written, and then the answer never came.
@@ -364,7 +450,7 @@ test("the server answers over a real connection, on this computer only", async (
       }),
     });
     expect(await reply.json()).toMatchObject({ ok: true, revision: 3 });
-    // No computer can join before B103.
+    // A computer has to sign.
     expect((await fetch(`${server.url}/v1/projects/${from.id}`)).status).toBe(401);
     const large = await fetch(`${server.url}/v1/projects/${from.id}/calls`, {
       ...{ method: "POST", body: "x".repeat(limits.call + 1) },
@@ -376,37 +462,81 @@ test("the server answers over a real connection, on this computer only", async (
   }
 });
 
+test("a key for some addresses goes by who connected, or by what is in front of the server", async () => {
+  await copied();
+  const { key } = keyFor([from.id], { addresses: ["192.0.2.0/24"] });
+  const { key: near } = keyFor([from.id], { addresses: ["127.0.0.1/32"] });
+  const ping = async (url: string, by: string, headers = {}) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" });
+    const sent = { method: "POST", body, headers: { authorization: `Bearer ${by}`, ...headers } };
+    return (await fetch(`${url}/mcp`, sent)).status;
+  };
+  const forged = { "x-forwarded-for": "192.0.2.7" };
+  const direct = await listen(stores, { port: 0 });
+  try {
+    expect(await ping(direct.url, near)).toBe(200);
+    // Nobody in front was named, so a header is only what somebody says of themselves.
+    expect(await ping(direct.url, key, forged)).toBe(403);
+  } finally {
+    await direct.close();
+  }
+  const behind = await listen(stores, { port: 0, behind: "x-forwarded-for" });
+  try {
+    expect(await ping(behind.url, key, forged)).toBe(200);
+    // What is in front adds the address it saw at the end.
+    const more = { "x-forwarded-for": "192.0.2.7, 198.51.100.4" };
+    expect(await ping(behind.url, key, more)).toBe(403);
+    expect(await ping(behind.url, near)).toBe(403);
+  } finally {
+    await behind.close();
+  }
+});
+
 describe.each(parts)("access over %s", (_, make) => {
+  /** The store for access, with one computer joined. */
+  const joinedTo = (storage = make()) => {
+    const access = new AccessStore(storage, codeFor(computer.key));
+    const sending = { method: "POST", address: "http://127.0.0.1", path: "/v1/computers" };
+    const headers = signedHeaders(computer, sending, Buffer.from(""), now);
+    const head = Object.fromEntries(
+      Object.entries(signedHeads).map(([name, header]) => [
+        name,
+        name === "time" ? Number(headers[header]) : headers[header],
+      ]),
+    ) as SignedHead;
+    expect(access.computers.join(head, sending, "Desk", now)).toEqual({ ok: true, waiting: false });
+    return access;
+  };
+  const enters = (access: AccessStore, key: string, at: number) =>
+    access.keys.enter(hashOf(key), "p", null, at);
+
   test("a day's calls are counted across restarts, and begin anew at midnight", () => {
     const storage = make();
-    const access = new AccessStore(storage);
-    const { key } = access.makeKey({ name: "B", level: "read", projects: ["p"] }, now);
+    const access = joinedTo(storage);
+    const { key } = keyIn(access, computer.key, now, { level: "read" });
     let at = now;
-    let last = access.enter(hashOf(key), "p", at);
+    let last = enters(access, key, at);
     for (let i = 1; i < limits.day; i++) {
       if (i % limits.minute === 0) at += 60_000;
-      last = access.enter(hashOf(key), "p", at);
+      last = enters(access, key, at);
     }
     expect(last.ok).toBe(true);
     at += 60_000;
-    const over = access.enter(hashOf(key), "p", at);
-    expect(over).toMatchObject({ ok: false, status: 429, why: accessWords.day });
+    const over = enters(access, key, at);
+    expect(over).toMatchObject({ ok: false, status: 429, why: keyWords.day });
     const midnight = Date.UTC(2027, 0, 5);
     expect((over as { after: number }).after).toBe((midnight - at) / 1000);
     // A restart forgets nothing of it.
-    expect(new AccessStore(storage).enter(hashOf(key), "p", at + 1_000)).toEqual({
+    expect(enters(new AccessStore(storage), key, at + 1_000)).toEqual({
       ...over,
       after: (midnight - at) / 1000 - 1,
     });
-    expect(access.enter(hashOf(key), "p", midnight)).toMatchObject({ ok: true });
+    expect(enters(access, key, midnight)).toMatchObject({ ok: true });
   });
   test("a minute's calls are counted by a host that forgets everything after each one", () => {
     const storage = make();
-    const { key } = new AccessStore(storage).makeKey(
-      { name: "B", level: "read", projects: ["p"] },
-      now,
-    );
-    const enter = (at: number) => new AccessStore(storage).enter(hashOf(key), "p", at).ok;
+    const { key } = keyIn(joinedTo(storage), computer.key, now, { level: "read" });
+    const enter = (at: number) => enters(new AccessStore(storage), key, at).ok;
     for (let i = 0; i < limits.minute; i++) expect(enter(now + i * 100)).toBe(true);
     expect(enter(now + 59_999)).toBe(false);
     expect(enter(now + 60_000)).toBe(true);
@@ -414,14 +544,5 @@ describe.each(parts)("access over %s", (_, make) => {
     for (let i = 1; i < limits.minute; i++) expect(enter(now + 60_000 + i * 100)).toBe(true);
     expect(enter(now + 80_000)).toBe(false);
     expect(enter(now - 3_600_000)).toBe(true);
-  });
-  test("only a name, a level and projects make a key", () => {
-    const access = new AccessStore(make());
-    const good = { name: "B", level: "read" as const, projects: ["p"] };
-    for (const wrong of [{ name: " " }, { level: "full" }, { projects: [] }, { full: true }])
-      expect(() => access.makeKey({ ...good, ...wrong } as never, now)).toThrow();
-    const [one, two] = [access.makeKey(good, now), access.makeKey(good, now)];
-    expect(one.key).not.toBe(two.key);
-    expect(one.id).not.toBe(two.id);
   });
 });

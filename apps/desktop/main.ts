@@ -42,6 +42,7 @@ import { foldersFacts } from "../../packages/contracts/commits";
 import { report } from "../../packages/contracts/discovery";
 import { docsIndex } from "../../packages/contracts/docs";
 import { inboxRequest } from "../../packages/contracts/inbox";
+import { plainName } from "../../packages/contracts/keys";
 import { moveCommand } from "../../packages/contracts/moves";
 import type { PlanningResult } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
@@ -502,6 +503,8 @@ app
       name: calledHere(hostname()),
       vault: () => vault,
       request: fetch,
+      title: (id) => store.get(id)?.title,
+      names: () => agents.status().grants.map((g) => g.name),
       changed: () => news(),
     });
     if (!smoke) {
@@ -961,7 +964,8 @@ app
         );
         return status();
       }
-      if (agents.status().grants.some((g) => g.name.toLowerCase() === action.name.toLowerCase()))
+      const names = [...agents.status().grants.map((g) => g.name), ...joined.names()];
+      if (names.some((name) => plainName(name) === plainName(action.name)))
         throw Error("Use a different agent name");
       const p = action.type === "grant" ? store.get(action.projectId) : undefined;
       if (action.type === "grant" && !p) throw Error("Unknown project");
@@ -1112,11 +1116,11 @@ app
         for(const input of [{type:"list"},{type:"save",account:"demo"},{type:"remove",account:"demo"}]){
           const r=await window.portfolio.githubKeys(input)
           if(r.secure||r.keys.length)return false}
-        const badServer=[undefined,{},{type:"list"},{type:"join",address:"https://hub.example.com"},{type:"remove",key:"x"},{type:"status",key:"x"}]
+        const badServer=[undefined,{},{type:"list"},{type:"join",address:"https://hub.example.com"},{type:"remove",key:"x"},{type:"status",key:"x"},{type:"revokeKey",id:"x"},{type:"makeKey",name:"Night shift",level:"owner",projects:[projectId],until:"2027-01-01",connector:false}]
         for(const input of badServer)if(await window.portfolio.server(input).then(()=>true,()=>false))return false
-        for(const input of [{type:"status"},{type:"check"},{type:"cancel"},{type:"leave"},{type:"seen",keys:[]},{type:"join",address:"https://hub.example.com",name:"Desk"},{type:"approve",code:"0000-0000-0000"}]){
+        for(const input of [{type:"status"},{type:"check"},{type:"cancel"},{type:"leave"},{type:"seen",keys:[]},{type:"join",address:"https://hub.example.com",name:"Desk"},{type:"approve",code:"0000-0000-0000"},{type:"makeKey",name:"Night shift",level:"read",projects:[projectId],until:"2027-01-01",connector:false},{type:"revokeKey",id:"key-"+crypto.randomUUID()}]){
           const r=await window.portfolio.server(input)
-          if(r.shown||r.secure||r.at.state!=="none")return false}
+          if(r.shown||r.secure||r.made||r.at.state!=="none")return false}
         const r=await window.portfolio.pulls({type:"link",projectId,revision:p.revision,repo:"demo/other"})
         return r.stopped==="missing"&&r.repo==="demo/sample"})()`,
       );

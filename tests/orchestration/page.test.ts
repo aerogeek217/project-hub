@@ -2,7 +2,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { checkSettings } from "../../apps/runner/settings";
-import { descriptions } from "../../apps/service/descriptions";
 import type { WorkInput } from "../../packages/contracts/work";
 import { agentGuide } from "../../packages/core/guide";
 import {
@@ -14,6 +13,7 @@ import {
   turnLine,
   workerPrompt,
 } from "../../packages/core/runningWork";
+import { toolTexts as descriptions } from "../../packages/core/toolTexts";
 import { bench } from "../fixtures/requirements";
 
 /* What the page "Running work with agents" shows and copies (B121). */

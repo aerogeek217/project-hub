@@ -5,9 +5,10 @@ import {
   type DurableObjectStorage,
 } from "cloudflare:workers";
 import type { z } from "zod";
-import type { agentCall } from "../../packages/contracts/server";
+import type { agentCall, Level } from "../../packages/contracts/server";
 import { AccessStore } from "./access";
 import type { Computers } from "./computers";
+import type { Keys } from "./keys";
 import { type Agent, ProjectStore } from "./project";
 import { type Host, serve, serveWords } from "./serve";
 import type { Row, Storage, Value } from "./storage";
@@ -56,6 +57,9 @@ export class HubProject extends DurableObject<Env> {
   ask(id: string, agent: Agent, call: z.infer<typeof agentCall>) {
     return this.#store(id).ask(agent, call);
   }
+  keyed(id: string, prefix: string) {
+    return this.#store(id).keyed(prefix);
+  }
   change(id: string, input: unknown) {
     return this.#store(id).change(input);
   }
@@ -78,8 +82,29 @@ export class HubAccess extends DurableObject<Env> {
     super(ctx, env);
     this.#store = new AccessStore(storageOf(ctx.storage), env.HUB_SETUP_CODE);
   }
-  enter(hash: string, projectId: string, now: number) {
-    return this.#store.enter(hash, projectId, now);
+  tools(level: Level, several: boolean) {
+    return this.#store.tools(level, several);
+  }
+  enter(...said: Parameters<Keys["enter"]>) {
+    return this.#store.keys.enter(...said);
+  }
+  makeKey(...said: Parameters<Keys["make"]>) {
+    return this.#store.keys.make(...said);
+  }
+  endKey(...said: Parameters<Keys["end"]>) {
+    return this.#store.keys.end(...said);
+  }
+  holds(...said: Parameters<Keys["holds"]>) {
+    return this.#store.keys.holds(...said);
+  }
+  keys(...said: Parameters<Keys["list"]>) {
+    return this.#store.keys.list(...said);
+  }
+  arrived(...said: Parameters<Keys["arrived"]>) {
+    return this.#store.keys.arrived(...said);
+  }
+  projects() {
+    return this.#store.keys.projects();
   }
   signed(...said: Parameters<Computers["signed"]>) {
     return this.#store.computers.signed(...said);
@@ -109,11 +134,21 @@ export function hostOf({ PROJECT, ACCESS }: Env): Host {
   const access = ACCESS.get(ACCESS.idFromName("access"));
   return {
     ...{ access, computers: access },
+    keys: {
+      enter: (...said) => access.enter(...said),
+      holds: (...said) => access.holds(...said),
+      make: (...said) => access.makeKey(...said),
+      end: (...said) => access.endKey(...said),
+      list: (...said) => access.keys(...said),
+      arrived: (...said) => access.arrived(...said),
+      projects: () => access.projects(),
+    },
     project(id) {
       const object = PROJECT.get(PROJECT.idFromName(id));
       return {
         stands: () => object.stands(id),
         ask: (agent, call) => object.ask(id, agent, call),
+        keyed: (prefix) => object.keyed(id, prefix),
         change: (input) => object.change(id, input),
         configure: (input) => object.configure(id, input),
         after: (revision, knows) => object.after(id, revision, knows),
@@ -130,6 +165,8 @@ export default {
     const { protocol, hostname } = new URL(request.url);
     if (protocol !== "https:" && hostname !== "127.0.0.1")
       return new Response(serveWords.nothing, { status: 403 });
-    return serve(request, hostOf(env));
+    // Cloudflare writes this one itself, over whatever a request brings.
+    const from = request.headers.get("cf-connecting-ip") ?? undefined;
+    return serve(request, hostOf(env), Date.now(), from);
   },
 };

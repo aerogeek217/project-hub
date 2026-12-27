@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item, ReviewLevel, WorkCommand, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
+import { withKey } from "./index";
 import { itemKeys } from "./keys";
 import { levelOf, levelWords, type Standard, type Standing, stricter } from "./levels";
 import { helperNameWrong, quoted, type Who } from "./requests";
@@ -180,6 +181,9 @@ export const triageWords = {
     "The owner decides on this themselves here, so doneBy goes only with leave: true, which puts it to them.",
   helperKnown: "Hub already has who reported this, and it wasn't your session. Leave doneBy out.",
   helperSelf: "doneBy names the helper that reported this, not you.",
+  /** With a key for the cloud, where Hub can't tell a helper from the agent itself (B105). */
+  helperKey:
+    "All that is reported with your key counts as yours, a helper's report too, so doneBy changes nothing here. Leave it out: another agent or the owner sorts this.",
   helperTaken:
     "Give the helper a name that nobody could take for the owner, for Hub, for a coordinator or for you.",
   ownersBack: "Only the owner restores this to triage.",
@@ -361,7 +365,8 @@ const forbidden = (why: string): Verdict => ({ does: "refuse", reason: "forbidde
  * works alone with helpers coordinates them, so it can wherever it has something to say: with an
  * answer it may give, and at every level to put it to the owner (B129).
  */
-function helperRefused(helper: string, agent: string, own: boolean, answers: boolean) {
+function helperRefused(helper: string, { agent, client }: Asker, own: boolean, answers: boolean) {
+  if (withKey(client)) return triageWords.helperKey;
   if (!answers) return triageWords.helperPlace;
   if (!own) return triageWords.helperKnown;
   const wrong = helperNameWrong(helper, agent);
@@ -405,7 +410,7 @@ export function agentTriage(
   const author = sameAgent(trailOf(p, item.id)?.by, askerOf(asker));
   const own = outcome === "back" ? strictly : author;
   if (doneBy !== undefined) {
-    const refused = helperRefused(doneBy, agent, own, !!call.leave || joins || here !== "hands-on");
+    const refused = helperRefused(doneBy, asker, own, !!call.leave || joins || here !== "hands-on");
     if (refused) return invalid(refused);
   }
   const mine = own && doneBy === undefined;

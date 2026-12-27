@@ -109,6 +109,24 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 - **Limits.** The CLI takes lines of up to 2,097,152 characters. A request to the app has up to 2 Mi characters and a response 32 Mi. A connection that hasn't identified itself ends after five idle seconds. Clients wait up to 15 idle minutes, to leave time for native prompts.
 - The CLI's exit codes are in CLIENTS.
 
+## The server for synced projects
+
+It runs nowhere yet (ADR 0094). Everything is JSON over HTTPS. Outside of MCP, every answer has `ok`, and a refusal has a `reason` and a sentence in `why`. The contracts are in packages/contracts: server.ts, computers.ts and keys.ts.
+
+| Address | Who | What it does |
+|---|---|---|
+| `GET /health` | Anybody | Says that the server runs |
+| `POST /mcp` | A key | One MCP message for an agent in the cloud, for every project of its key. No session with the server and no stream, so `GET` and `DELETE` get 405 and a notification 202 |
+| `POST /v1/projects/<id>/calls` | A key | One call in the envelope above, with a session |
+| `GET`, `POST /v1/computers`, `…/waiting`, `…/approve`, `…/remove` | A joined computer. Asking to join, the one that asks | Who has joined, asking to join, letting one in and removing one |
+| `GET`, `POST /v1/keys`, `…/end` | A joined computer | The list of keys, taking in a new one by its hash, and revoking one |
+| `GET /v1/projects` | A joined computer | The IDs of the projects on the server |
+| `/v1/projects/<id>` with `copy`, `copied`, `settings`, `history`, `changes` | A joined computer | How far the project is, the first copy, the owner's lists and defaults, what is new, and a change as the owner |
+
+- **A key** is `Authorization: Bearer hub_…`. Without a good one the answer is 401, from an address it isn't for 403, for another project 404 and with too many calls 429 with `retry-after`. An agent reads why in the result of its tool call where its program shows no other refusal.
+- **MCP** takes the revisions 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26, with or without `initialize`. The newest needs its headers, and -32020 says that one differs from the message, -32022 that nobody speaks that revision here. Batches are refused.
+- **A computer** signs each request (ADR 0095).
+
 ## Discovery
 
 `portfolio.discover` takes one command. None has a source path, a remote URL or a credential, and polling keeps a review that is open. See ADR 0012, 0017, 0020, 0022 and 0023, and packages/contracts/discovery.ts.

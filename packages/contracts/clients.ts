@@ -556,6 +556,8 @@ export type Grant = {
   client: string;
   name?: string;
   full?: boolean;
+  /** It reads what is written in and on work though it can't write: a key in the cloud (B105). */
+  reads?: true;
   tools?: number;
   /** A program calls and not the agent, so what only that would do or hear is left out (B186). */
   command?: true;

@@ -11,11 +11,11 @@ import {
   toolsLevel,
 } from "../../packages/contracts/clients";
 import { agentGuide } from "../../packages/core/guide";
+import { listed } from "../../packages/core/listed";
+import { toolTexts } from "../../packages/core/toolTexts";
 import { callOwner, unreached } from "../../packages/platform/channel";
 import { sessionName } from "../../packages/platform/sessionName";
 import { connectWithin, startText } from "./connecting";
-import { descriptions } from "./descriptions";
-import { listed } from "./listed";
 
 const automaticIds = new Set([
   "list",
@@ -78,7 +78,7 @@ function sessionOf(meta: unknown) {
 }
 const tools = Object.entries(available).map(([name, schema]) => ({
   name,
-  description: descriptions[name as keyof typeof available],
+  description: toolTexts[name as keyof typeof available],
   inputSchema: listed(
     schema.extend({
       ...(Object.hasOwn(operations, name) && name !== "standard"

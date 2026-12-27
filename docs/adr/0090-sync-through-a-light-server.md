@@ -1,6 +1,6 @@
 # 0090 · Chosen projects sync through a light server
 
-Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decided, and mostly not built:** the server itself is there ([ADR 0094](0094-the-light-server.md)), but it runs nowhere and nothing in the app calls it. The rules are in [SECURITY](../../SECURITY.md#hosted-sync), and the reasons in more detail in [the plan](../b100-plan-2026-12-22.md).
+Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decided, and mostly not built:** the server itself is there ([ADR 0094](0094-the-light-server.md)), and so are joining ([ADR 0095](0095-how-a-computer-joins.md)) and keys ([ADR 0096](0096-keys-for-agents-in-the-cloud.md)). But it runs nowhere, and the app hides both. The rules are in [SECURITY](../../SECURITY.md#hosted-sync), and the reasons in more detail in [the plan](../b100-plan-2026-12-22.md).
 
 **Problem.** An agent that runs in the cloud can't reach Hub, which takes connections only from programs on the same computer. Whoever has two computers has two Hubs that know nothing of each other. And a computer holds far more than Hub does, so whatever solves this may not open a way into one.
 
@@ -72,13 +72,11 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 - **ADR 0009:** agents in the cloud reach the server over HTTPS. The way in for agents on a computer stays local, and no computer listens for others.
 - **ADR 0029:** an item made offline has a temporary key, such as `PH-M1`, and gets its number when the server takes it. The temporary key stays an alias.
 - **ADR 0033:** on a computer, `queue` leaves out work that was handed out from the cloud until the owner allows it.
-- **ADR 0043:** in the cloud a claim has to name its session, and no session checks work that was done with the same key.
+- **ADR 0043:** in the cloud a claim has to name its session, and no session checks work that was done with the same key (built with B105).
 
 **Left open,** for the row that needs each. [The trial of B101](../b101-trial-2026-12-26.md) says what it found out about the connector and Cloudflare. Both work, and a project of 50,000 entries fits.
 
-- **Names** (B105). The owner chooses a coordinator by the name of its access (ADR 0068), and two computers and a key can each have the same one. Recommended: a key can't take a name that another access to its projects has.
-- **Waiting for news** (B105). The command of ADR 0087 needs Hub on the same computer, so an agent in the cloud has to look by itself. By the trial, a call that waits has to answer within about 50 s, and nothing may hold one open in the object.
-- **Calls that were cut off** (B105). A session doesn't know then whether the call counted, and sends it again with another `requestId`. Recommended: the same claim, report or release of the same session, sent again within minutes, counts once.
+- **Names on several computers** (B106). The owner chooses a coordinator by the name of its access (ADR 0068), and two computers can each have the same one. For keys that is settled in [ADR 0096](0096-keys-for-agents-in-the-cloud.md), and so are waiting for news and calls that were cut off.
 - **Going back on Render** (B107). Going back to any of the last 30 days is Cloudflare's. If the host is Render, the server needs backups of another kind.
 
 **Migration.** None: this record came with documents only, no schema change, and the tools for agents stay as they are. **Roll back** by reverting the commit.

@@ -1,7 +1,9 @@
 import { createHash, randomInt } from "node:crypto";
 import type { z } from "zod";
 import { type Project, project } from "../../packages/contracts";
-import { envelope } from "../../packages/contracts/clients";
+import { toolsLevel } from "../../packages/contracts/clients";
+import type { Told } from "../../packages/contracts/crew";
+import { discussionCommand } from "../../packages/contracts/discussions";
 import { format } from "../../packages/contracts/format";
 import {
   type agentCall,
@@ -13,13 +15,39 @@ import {
   settings,
 } from "../../packages/contracts/server";
 import { Conflict } from "../../packages/core";
-import { dispatch, type Owner } from "../../packages/core/clients";
+import type { Owner } from "../../packages/core/clients";
+import { cloudRefuses, cloudWords } from "../../packages/core/cloud";
+import { keptTold } from "../../packages/core/crew";
+import { namesIn as namesInTalk } from "../../packages/core/discussionInbox";
+import { applyDiscussion, DiscussionError, readDiscussion } from "../../packages/core/discussions";
+import { HowOften } from "../../packages/core/howOften";
+import { agentsWrote, waitsForOwner } from "../../packages/core/issueTalk";
+import { prefixesOf } from "../../packages/core/keys";
 import { spotEvery } from "../../packages/core/levels";
-import { endClaimWaits, WorkError } from "../../packages/core/work";
-import { asWritten, sameWork, workOf, writeWork } from "../../packages/core/writes";
+import { checkItem } from "../../packages/core/preferences";
+import { searchesMost, searchWords } from "../../packages/core/searchReply";
+import { asksOwner } from "../../packages/core/toOwner";
+import type { There } from "../../packages/core/trail";
+import { endClaimWaits, WorkError, workspace } from "../../packages/core/work";
+import { asWritten, sameDiscussion, sameWork, workOf, writeWork } from "../../packages/core/writes";
+import { wrongInput } from "../../packages/core/wrongInput";
+import { Again, type Written } from "./again";
+import {
+  type Asked,
+  answer,
+  asked,
+  asRequest,
+  type Colleague,
+  digestOf,
+  kindOf,
+  requestOf,
+  thereOf,
+  toldList,
+} from "./calls";
 import { recent } from "./limits";
 import { Damaged, type Head, Log, Refused, sealOf } from "./log";
 import type { Storage } from "./storage";
+import { Talk } from "./talk";
 
 /*
  * One project on the server (B102, ADR 0094). It keeps the project's history, lets the rules of
@@ -28,8 +56,17 @@ import type { Storage } from "./storage";
  * throws loses its kind on the way to another process.
  */
 
-/** Who an agent is, by the key it came with. */
-export type Agent = { key: string; name: string; level: Level };
+/** Who an agent is, by the key it came with, and who else has one for its projects. */
+export type Agent = {
+  key: string;
+  name: string;
+  level: Level;
+  /** When the key was made and when it ends, in milliseconds. */
+  made?: number;
+  ends?: number;
+  crew?: readonly Colleague[];
+};
+type Reply = ReturnType<typeof answer>;
 type No = { ok: false; reason: string; why?: string };
 const no = (reason: string, why?: string): No => ({ ok: false, reason, ...(why ? { why } : {}) });
 /** A part of a copy, or a change, that didn't fit says how far the project is. */
@@ -37,6 +74,7 @@ export type Moved = { ok: true; at: Standing } | (No & { at?: Standing });
 export const words = {
   noSession:
     "Every write says which session it comes from. Pass your own session ID as session, the same one each time.",
+  elsewhere: "There's no such project for this key.",
   newer:
     "Hub on this computer is newer than the server, which doesn't know all of its kinds of entries. Nothing was sent. Update the server first.",
   older:
@@ -57,6 +95,7 @@ const standingOf = ({ revision, chain, format, whole }: Head): Standing => ({
 const refusal = (error: unknown) =>
   error instanceof Conflict ||
   error instanceof WorkError ||
+  error instanceof DiscussionError ||
   error instanceof Refused ||
   (error instanceof Error && error.name === "ZodError");
 
@@ -64,6 +103,13 @@ export class ProjectStore {
   readonly #at: Storage;
   readonly #id: string;
   readonly #log: Log;
+  readonly #talk: Talk;
+  readonly #again: Again;
+  readonly #searches = new HowOften(searchesMost);
+  /** Each key that searched, for as long as this is in memory. */
+  readonly #searched = new Map<string, object>();
+  /** The sessions that were asked who they are. */
+  readonly #introduced = new Set<string>();
   /** The project as it was up to that chain, once somebody needed the rules. */
   #project: { is: Project; chain: string } | undefined;
   /** How many entries came since it was read. They stay in memory whole, so it's read anew at times. */
@@ -75,6 +121,8 @@ export class ProjectStore {
     this.#id = id;
     this.#recent = keep;
     this.#log = new Log(at, keep);
+    this.#talk = new Talk(at, id);
+    this.#again = new Again(at);
   }
 
   /** How far it is, or why nobody can say. */
@@ -110,9 +158,15 @@ export class ProjectStore {
   }
   /**
    * Saves what a write added, with the request that it came with and the entry which that one gets
-   * as its answer. When that fails, the project is read again before anything else.
+   * as its answer, and what else is `beside`. When that fails, the project is read again before
+   * anything else.
    */
-  #save(next: Project, had: number, sent: { request: string; digest: string; revision: number }) {
+  #save(
+    next: Project,
+    had: number,
+    sent: { request: string; digest: string; revision: number },
+    beside = () => {},
+  ) {
     const head = this.#head();
     const from = this.#project?.chain;
     this.#project = undefined;
@@ -124,6 +178,7 @@ export class ProjectStore {
       const { request, revision, digest } = sent;
       const seal = sealOf(request, `${revision} ${digest}`);
       this.#at.run("INSERT INTO sent VALUES(?,?,?,?)", request, revision, digest, seal);
+      beside();
     });
     this.#since += added.length;
     if (this.#since < this.#recent) this.#project = { is: next, chain };
@@ -135,6 +190,13 @@ export class ProjectStore {
     if (!data) throw new Damaged("Another version wrote the owner's settings");
     return data;
   }
+  #digest = (text: string) => createHash("sha256").update(text).digest("base64url");
+  /** What agents wrote on the project's issues, which decides what the owner can take back (B166). */
+  #wrote = (p: Project) =>
+    agentsWrote(
+      p,
+      this.#talk.topics().map((entries) => readDiscussion(entries)),
+    );
   /** Writes by the same rules as the catalog on a computer does, and a request sent again counts once. */
   #work(
     input: unknown,
@@ -142,11 +204,10 @@ export class ProjectStore {
     agent?: string,
     check?: (p: Project) => void,
     full = false,
+    there: There = [],
   ): Project {
     const cmd = workOf(input, agent);
-    const digest = createHash("sha256")
-      .update(sameWork(JSON.stringify([client, cmd])))
-      .digest("base64url");
+    const digest = this.#digest(sameWork(JSON.stringify([client, cmd])));
     const p = this.#get();
     if (cmd.projectId !== p.id) throw new Conflict("unknown");
     const [had] = this.#at.run("SELECT * FROM sent WHERE request=?", cmd.requestId);
@@ -156,24 +217,70 @@ export class ProjectStore {
       if (had.digest !== digest) throw new Conflict("replayed");
       return asWritten(p, Number(had.revision));
     }
+    if (this.#talk.used(cmd.requestId)) throw new Conflict("replayed");
     check?.(p);
     const { lists, returns } = this.settings();
     const now = new Date();
     const next = writeWork(p, cmd, {
-      ...{ client, agent, full, now, lists, returns, wrote: () => [] },
-      // Nobody who may check is known here before there are keys for that (B105).
-      ...{ pick: agent !== undefined && randomInt(spotEvery) === 0, coordinator: false },
+      ...{ client, agent, full, now, lists, returns, there, wrote: this.#wrote },
+      pick: agent !== undefined && randomInt(spotEvery) === 0,
+      // Agents on the owner's computers aren't known here before B106.
+      coordinator: there.some((one) => !("limited" in one)),
     });
     // What an undo brings back can be the wait of an agent that may not go on with its work (B182).
     const cut = cmd.action.type === "undo" ? endClaimWaits(next, now, () => false) : undefined;
     const { requestId: request } = cmd;
     return this.#save(cut ?? next, p.history.length, { request, digest, revision: next.revision });
   }
+  /** One ID is one write, whatever it wrote (PH-12). */
+  #free(request: string) {
+    const [had] = this.#at.run("SELECT 1 FROM sent WHERE request=?", request);
+    if (had || this.#talk.used(request)) throw new Conflict("replayed");
+  }
+  /** Writes one message, with the item of a follow-up in the same write, as a computer does. */
+  #discuss(...[input, client, by, full = false]: Parameters<NonNullable<Owner["discuss"]>>) {
+    const cmd = discussionCommand.parse(input);
+    const command = JSON.stringify([client, cmd]);
+    const p = this.#get();
+    if (cmd.projectId !== p.id) throw new Conflict("unknown");
+    const { requestId: request, item } = cmd;
+    const sent = this.#talk.sent(request);
+    if (sent) {
+      if (sameDiscussion(sent.command) !== sameDiscussion(command)) throw new Conflict("replayed");
+      return { entry: sent.entry, ...(item ? { project: p } : {}) };
+    }
+    this.#free(request);
+    const [entries = []] = !cmd.discussion ? [] : this.#talk.topics(cmd.discussion);
+    const { lists } = this.settings();
+    if (item) checkItem(lists, item.fields);
+    const names = () => [
+      ...namesInTalk([], workspace(p).items.values()),
+      ...this.#talk
+        .topics()
+        .flatMap((all) => all.flatMap((one) => (one.by.kind === "Agent" ? [one.by.name] : []))),
+      ...(by.kind === "Agent" ? [by.name] : []),
+    ];
+    const done = applyDiscussion(p, entries, cmd, {
+      ...{ client, by, now: new Date(), guest: false, full, known: (id) => id === p.id },
+      waits: (d, about) => waitsForOwner(p, d, about),
+      asksOwner: (text) => asksOwner(text, names()),
+      judged: { standard: lists.review, pick: false },
+    });
+    const { entry, project: next } = done;
+    const write = { request, topic: cmd.discussion ?? request, entry, command };
+    const put = () => this.#talk.put(write);
+    if (next) {
+      const digest = this.#digest(command);
+      this.#save(next, p.history.length, { request, digest, revision: next.revision }, put);
+    } else this.#at.once(put);
+    this.#talk.kept(write);
+    return done;
+  }
   /**
    * What the rules for agents ask of a catalog. They turn every error into a refusal, so one that
    * isn't a refusal is told to `broke` first: it has to be known, and the call is worth another try.
    */
-  #owner(broke: (error: unknown) => void): Owner {
+  #owner({ key, made = 0 }: Agent, there: There, broke: (error: unknown) => void): Owner {
     const heard = <T>(run: () => T): T => {
       try {
         return run();
@@ -182,18 +289,38 @@ export class ProjectStore {
         throw error;
       }
     };
+    const shelf = this.#talk.shelf((request) => this.#free(request));
+    // Each of them says when the storage failed, which core only gives a reply for.
+    const told = Object.fromEntries(
+      Object.entries(shelf).map(([name, run]) => [
+        name,
+        (...of: unknown[]) => heard(() => (run as (...of: unknown[]) => unknown)(...of)),
+      ]),
+    ) as typeof shelf;
+    const { since, said, keep } = this.#talk.heardBack(key, made);
     return {
+      ...told,
+      there: () => there,
+      heardBack: { since, said: () => heard(said), keep: (all) => heard(() => keep(all)) },
+      discuss: (...of) => heard(() => this.#discuss(...of)),
       get: (id) => (id === this.#id ? heard(() => this.#there()) : undefined),
       notes: (id, revisions) =>
         id === this.#id ? heard(() => this.#log.notes(revisions)) : new Map(),
       preferences: () => heard(() => this.settings().lists),
-      keyOwner: (prefix) => {
-        const named = () => this.#there()?.key === prefix || this.#former().includes(prefix);
-        return heard(named) ? this.#id : undefined;
-      },
+      keyOwner: (prefix) => (heard(() => this.keyed(prefix)) ? this.#id : undefined),
       work: (input, client, agent, check, _images, full) =>
-        heard(() => this.#work(input, client, agent, check, full)),
+        heard(() => this.#work(input, client, agent, check, full, there)),
     };
+  }
+  /**
+   * Whether the project has that short name, or had it. A project that nobody has read yet is asked
+   * for its last entry only.
+   */
+  keyed(prefix: string): boolean {
+    const head = this.#log.head();
+    if (!head?.whole) return false;
+    if (this.#project) return [...prefixesOf(this.#project.is), ...this.#former()].includes(prefix);
+    return this.#log.keyAt(head) === prefix || this.#former().includes(prefix);
   }
   /** The short names it had before it came here. */
   #former(): readonly string[] {
@@ -208,35 +335,133 @@ export class ProjectStore {
     }
   }
 
-  /**
-   * One call of an agent, by the rules for agents on a computer, as the text of its reply. An agent
-   * in the cloud never has full access, at any level.
-   */
-  ask({ key, name, level }: Agent, { session, call }: z.infer<typeof agentCall>): string {
-    const { data: named } = envelope.safeParse(call);
-    const refuse = ({ reason, why }: No) =>
-      JSON.stringify({ ...no(reason, why), ...(named ? { requestId: named.requestId } : {}) });
+  /** What the agents said of themselves, which counts for nothing, so what can't be read is gone. */
+  #told(): Told[] {
+    try {
+      return keptTold(toldList.parse(this.#log.meta("told")), Date.now());
+    } catch {
+      return [];
+    }
+  }
+  /** One call of an agent, by the rules for agents on a computer, as the text of its reply. */
+  ask(agent: Agent, { session, call }: z.infer<typeof agentCall>): string {
+    const { key, name, level, ends, crew = [] } = agent;
+    const { data, error } = asked.safeParse(call);
     // What isn't a call at all is told what is wrong with it, as on a computer.
-    if (named && !session && !looking.has(named.operation))
-      return refuse(no("invalid", words.noSession));
+    if (!data) return JSON.stringify(no("invalid", wrongInput(error, call)));
+    const { projectId, ...payload } = data.payload;
+    const said: Asked = { ...data, payload };
+    const refuse = ({ reason, why }: No) =>
+      JSON.stringify({ ...no(reason, why), requestId: data.requestId });
+    if (projectId !== undefined && projectId !== this.#id)
+      return refuse(no("unavailable", words.elsewhere));
+    const closed = cloudRefuses(level, said.operation, payload);
+    if (closed) return refuse({ ok: false, ...closed });
+    if (!session && !looking.has(said.operation)) return refuse(no("invalid", words.noSession));
+    const now = Date.now();
     const failed = this.#safely(() => {
       if (this.#there()) this.settings();
       return undefined;
     });
     if (failed) return refuse(failed);
+    if (said.operation === "search") {
+      const by = this.#searched.get(key) ?? {};
+      this.#searched.set(key, by);
+      const wait = this.#searches.wait(by, session ?? "", now);
+      if (wait) return refuse(no("limited", searchWords.often(wait)));
+    }
+
     const broke: unknown[] = [];
     const client = session ? `${key}/${session}` : key;
-    const grant = { projectId: this.#id, client, name, write: level !== "read" };
-    const owner = this.#owner((error) => broke.push(error));
-    const reply = JSON.stringify(dispatch(owner, grant, call));
+    const grant = {
+      ...{ projectId: this.#id, client, name, tools: toolsLevel },
+      ...{ write: level !== "read", full: level === "coordinate", reads: true as const },
+      ...(ends === undefined ? {} : { ends }),
+    };
+    const place = {
+      ...{ project: this.#id, grant, crew, session, now },
+      owner: this.#owner(agent, thereOf(crew, this.#id, now), (error) => broke.push(error)),
+      told: {
+        all: () => this.#told(),
+        keep: (all: Told[]) => this.#at.once(() => this.#log.setMeta("told", all)),
+      },
+      introduced: (one: string) => {
+        if (this.#introduced.size > 1000) this.#introduced.clear();
+        return !this.#introduced.has(one) && !!this.#introduced.add(one);
+      },
+    };
+    const run = (request: string) => answer(asRequest(said, request), place);
+    const writes = !looking.has(said.operation) && said.operation !== "me";
+    let reply: Reply;
+    try {
+      reply = writes ? this.#counted(client, said, now, run) : answer(said, place);
+    } catch (error) {
+      broke.push(error);
+      reply = no("internal");
+    }
     this.#log.rest();
     const [first] = broke;
-    if (!first) return reply;
+    if (!first) return JSON.stringify(reply);
     this.#project = undefined;
+    this.#talk.forget();
     const why = this.#safely((): undefined => {
       throw first;
     });
-    return why ? refuse(why) : reply;
+    return why ? refuse(why) : JSON.stringify(reply);
+  }
+  /**
+   * A write that a session sends again at once, because it never heard of the first, counts once,
+   * though it comes as another request (B105). An app gives up on a call after a while, and the agent
+   * then sends it anew.
+   */
+  #counted(client: string, call: Asked, now: number, run: (request: string) => Reply): Reply {
+    const { requestId } = call;
+    const request = requestOf(call);
+    const before = this.#there()?.revision;
+    if (before === undefined) return { ...run(request), requestId };
+    const already = { requestId, already: cloudWords.already };
+    // This very request was answered from another one, so that is all it is ever good for.
+    const stands = this.#again.stands(client, request);
+    if (stands !== undefined) {
+      const reply = run(stands);
+      return reply.ok ? { ...reply, ...already } : { ...reply, requestId };
+    }
+    const kind = kindOf(call);
+    if (!kind) return { ...run(request), requestId };
+    const digest = digestOf(call);
+    const had = this.#again.same(client, digest, request, now);
+    if (had && (kind === "adds" || !this.#changed(had))) {
+      const reply = run(had.first);
+      if (reply.ok) {
+        this.#again.keep(client, digest, request, had, now);
+        return { ...reply, ...already };
+      }
+    }
+    const reply = run(request);
+    const after = this.#there()?.revision ?? before;
+    // Only a message leaves the project's history as it is. Anything else that does wrote nothing.
+    if (reply.ok && (after > before || call.operation === "discuss"))
+      this.#again.keep(client, digest, request, { first: request, at: now, before, after }, now);
+    return { ...reply, requestId };
+  }
+  /**
+   * Whether what a write set has changed since, by whomever, so that the same one is meant anew. The
+   * revision it comes with then decides whether that agent knows, as for any other write. A note
+   * alone changes nothing, but one can end what an issue waits for.
+   */
+  #changed({ before, after }: Written): boolean {
+    const { history } = this.#there() ?? { history: [] };
+    type Work = NonNullable<Project["history"][number]["work"]>;
+    const about = (work: Work) => ("item" in work ? work.item.id : work.type);
+    const waits = (work: Work) => ("item" in work ? JSON.stringify(work.item.wait) : undefined);
+    const works = (from: number, to?: number) =>
+      history.slice(from, to).flatMap(({ work }) => work ?? []);
+    const set = new Map(works(before, after).map((work) => [about(work), waits(work)]));
+    return works(after).some((work) => {
+      if (!set.has(about(work))) return false;
+      const says = work.type === "comment" || work.type === "progress";
+      return !says || waits(work) !== set.get(about(work));
+    });
   }
   /** A change by the owner, on one of their computers. It gets the entry like everyone else. */
   change(input: unknown): Moved {
@@ -308,6 +533,7 @@ export class ProjectStore {
         this.#log.setMeta("former", former);
         this.#log.setMeta("head", whole);
       });
+      this.#talk.open();
       return { ok: true, at: standingOf(whole) };
     });
   }

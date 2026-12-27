@@ -35,7 +35,7 @@ export const searchWords = {
 export function searchReply(
   db: DiscussionShelf & { notes: Notes },
   p: Project,
-  grant: Pick<Grant, "write" | "full"> & { name: string },
+  grant: Pick<Grant, "write" | "full" | "reads"> & { name: string },
   { words, offset = 0 }: { words: string; offset?: number | undefined },
   { requestId, ...o }: { requestId: string } & Parameters<typeof findable>[3],
 ) {

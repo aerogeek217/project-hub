@@ -1,5 +1,6 @@
 import { type Change, extended, type Project, type Snapshot, snapshot } from "../contracts";
 import { session as sessionId } from "../contracts/clients";
+import { plainName } from "../contracts/keys";
 import { display, type Preferences } from "../contracts/preferences";
 import type { Note } from "../contracts/work";
 import { itemNumbers, prefixesOf } from "./keys";
@@ -135,6 +136,34 @@ export function holderSession(holder: string) {
   const part = holder.split("/")[1];
   return part !== undefined && sessionId.safeParse(part).success ? part : undefined;
 }
+/**
+ * How the ID of a key for agents in the cloud begins, which stands where the ID of a grant does
+ * (B105). Grants on a computer have plain UUIDs.
+ */
+export const keyMark = "key-";
+/** Whether an agent came with a key. All of its sessions are one agent then: see `sessionsCount`. */
+export const withKey = (holder: string) => holder.startsWith(keyMark);
+const plain = new Map<string, string>();
+function plainOf(name: string): string {
+  const had = plain.get(name);
+  if (had !== undefined) return had;
+  if (plain.size > 1000) plain.clear();
+  const is = plainName(name);
+  plain.set(name, is);
+  return is;
+}
+/**
+ * Whether that is the name of this agent. With a key for the cloud it is in any spelling. No two
+ * keys in use have names that read alike, but a new one could spell the name of an earlier one in
+ * another way, to review what was done with that. On a computer it has to be the very same (B105).
+ */
+export const isNamed = (
+  name: string | undefined,
+  { agent, grant = "" }: { agent?: string | undefined; grant?: string | undefined },
+) => !!name && !!agent && (name === agent || (withKey(grant) && plainOf(name) === plainOf(agent)));
+/** The session that tells an agent apart from others with its name, which none does with a key. */
+export const tellingSession = (holder: string) =>
+  withKey(holder) ? undefined : holderSession(holder);
 export function applyChange(
   existing: Project | undefined,
   command: Change,

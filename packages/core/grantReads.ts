@@ -22,12 +22,13 @@ import { workspace } from "./work";
  * on work, requirements and requests: `inspect`, `requests`, `requirements` with an ID and `feed`
  * ask for it too. Without it a grant reads titles, holds and discussions, and only of the last does
  * it hear when they were written: the time of the others would say when something changed that it
- * doesn't read. `documents` are what the owner keeps beside the work, which only `project` gives.
+ * doesn't read. A key that reads in the cloud has the texts of items and requirements, and not what
+ * waits for an answer or what is new (B105). `documents` are what the owner keeps beside the work, which only `project` gives.
  * No other list says what an agent may find, and which discussions it reads is for `readable` to
  * say, as for every other tool.
  */
-export const mayRead = ({ write, full }: Pick<Grant, "write" | "full">) => ({
-  texts: write,
+export const mayRead = ({ write, full, reads }: Pick<Grant, "write" | "full" | "reads">) => ({
+  texts: write || !!reads,
   documents: write && !!full,
 });
 type Reads = ReturnType<typeof mayRead>;
@@ -185,7 +186,7 @@ function requirement(
 export function findable(
   db: DiscussionShelf & { notes: Notes },
   p: Project,
-  grant: Pick<Grant, "write" | "full"> & { name: string },
+  grant: Pick<Grant, "write" | "full" | "reads"> & { name: string },
   o: { place: Place; standing: (item: Item) => Standing | undefined },
 ): { things: Findable[]; talkFailed: boolean } {
   const reads = mayRead(grant);

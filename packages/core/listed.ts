@@ -1,5 +1,5 @@
-import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { same as alike } from "./light";
 
 type Json = Record<string, unknown>;
 /**
@@ -25,11 +25,10 @@ function brief(value: unknown): unknown {
   const made: Json = Object.fromEntries(kept.map(([key, one]) => [key, brief(one)]));
   if (!Array.isArray(made.anyOf)) return made;
   // An ID is a text like any other, so beside a key it says nothing more.
-  const text = made.anyOf.some((one) => isDeepStrictEqual(one, { type: "string" }));
+  const text = made.anyOf.some((one) => alike(one, { type: "string" }));
   const each = made.anyOf.filter(
     (one, i, all) =>
-      (!text || !Reflect.has(one, "format")) &&
-      all.findIndex((other) => isDeepStrictEqual(other, one)) === i,
+      (!text || !Reflect.has(one, "format")) && all.findIndex((other) => alike(other, one)) === i,
   );
   const { anyOf: _all, ...rest } = made;
   return each.length > 1 ? { ...rest, anyOf: each } : Object.assign(rest, each[0]);

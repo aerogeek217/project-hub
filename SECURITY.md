@@ -499,6 +499,7 @@ When an agent sends one of the owner's issues or subtasks to review there, the r
 | In Delegated | The session is the same, under any grant and name. When either has no session, the grant or the name decides. That is so for a one-shot call, an old lease and an entry from before B55 |
 | At the other levels | The grant, the name or the session is the same |
 | Epics and milestones | The grant or the name is the same |
+| With a key for the cloud | The key, the session or the name is the same, for whatever the work is (B105). The name is the same in any spelling: capitals, spacing and the width of letters make no difference |
 
 A resumed session with the same ID is the same agent. A move to Review by hand has no grant on record, so one connection that uses two names can close what it moved under the other.
 
@@ -950,7 +951,7 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 
 ## Hosted sync
 
-**This is decided and mostly not built. The server is written (B102, [ADR 0094](docs/adr/0094-the-light-server.md)), and computers can join it (B103, [ADR 0095](docs/adr/0095-how-a-computer-joins.md)), but it runs nowhere, the app hides joining, and no agent can come in. A project that isn't synced keeps to the rest of this file, now and once it runs.** The owner wants to sync projects they choose through a small server, so that agents in the cloud and Hub on their other computers can work on them ([ADR 0090](docs/adr/0090-sync-through-a-light-server.md), B101 to B110). These are the rules it has to be built by. [The plan](docs/b100-plan-2026-12-22.md) explains them, and where the two differ, this file counts.
+**This is decided and mostly not built. The server is written (B102, [ADR 0094](docs/adr/0094-the-light-server.md)), computers can join it (B103, [ADR 0095](docs/adr/0095-how-a-computer-joins.md)) and agents get keys for it (B105, [ADR 0096](docs/adr/0096-keys-for-agents-in-the-cloud.md)). But it runs nowhere, and the app hides all of this. A project that isn't synced keeps to the rest of this file, now and once it runs.** The owner wants to sync projects they choose through a small server, so that agents in the cloud and Hub on their other computers can work on them ([ADR 0090](docs/adr/0090-sync-through-a-light-server.md), B101 to B110). These are the rules it has to be built by. [The plan](docs/b100-plan-2026-12-22.md) explains them, and where the two differ, this file counts.
 
 **The rules that don't bend**
 
@@ -995,26 +996,33 @@ Before anything is sent, Hub shows what will go, and in how many texts something
 - **Each shows a code of twelve letters and digits,** worked out from its key. It isn't a secret. The owner puts the code of the first one in the host's settings, where it works once. They type the code of each other one on a computer already joined, which checks that the key fits it and asks in a native prompt with cancel as the default. So neither a stranger who asks to join nor the server can get another key in.
 - **Each makes a key pair,** with the private half in the Keychain or sealed with DPAPI, in `server.sealed.json`. Without either it can't join. Every message is signed, with the server's address, a time and a number used once, so an old, repeated or redirected one is refused, before the server reads what else is in it. Only a request to join is read first, up to 2,000 bytes.
 - **Any of them can be removed** from another. It gets and sends nothing more, also with a message that was on its way by then, and its key never comes back. It keeps its copy, since nothing can reach in to delete that.
-- **Every joined computer shows each new key and each new computer** beside every page until the owner says it was them, so one they didn't make stands out. That goes for a computer that is gone again too, and whoever let it in according to the server. At most 20 are let in within a day, so none can hide behind hundreds. It looks after a start and every 15 minutes. Keys come with B105.
+- **Every joined computer shows each new key and each new computer** beside every page until the owner says it was them, so one they didn't make stands out. That goes for a computer that is gone again too, and whoever let it in according to the server. At most 20 are let in within a day, so none can hide behind hundreds. It looks after a start and every 15 minutes. A key that a computer made goes on working when that computer is removed, so Hub says so in the prompt, and its list says which computer made each key.
 - **If all of them are lost,** the owner signs in to the host and sets a new setup code. Whoever gets into that account can do the same.
 - **There is no web page to sign in to,** so there is no public sign-in and no cookie to attack. Hub in a browser (B111) would bring one, so it isn't in the first version, and rules for it have to be written first.
 
 **Agents in the cloud**
 
-A key is 256 random bits, shown once and stored as a hash, in a store apart from the projects. It has an agent's name, a list of projects, a level and an end, 90 days unless the owner changes it. Revoking counts at the next call.
+[ADR 0096](docs/adr/0096-keys-for-agents-in-the-cloud.md) has the reasons.
+
+- **A key is 256 random bits,** made on the owner's computer behind a native prompt. The server gets only its hash, in a signed message, and stores it apart from the projects. The window has the key in one answer and shows it until the owner is done. No file, log or later answer has it.
+- **It has a name, a list of projects, a level and a last day,** 90 days ahead unless the owner changes that, and a year at most. No other agent with a key has that name, and none with access on the computer where it's made. At most 100 are in use and 20 made in a day.
+- **Revoking counts at the next call,** and for one whose rest took longer than a second to arrive. Replacing revokes in the same step. Only the window makes, replaces or revokes one. No tool and no command of an agent does, with full access either.
+- **Every joined computer shows each new key** until the owner says it was them, beside every page. One made there counts as known once the window has shown it. A computer that was removed and joins again shows what came meanwhile.
 
 | Level | What it can do, in its projects only |
 |---|---|
-| Read | List, read and search. What waits for an answer and what is new take Work |
-| Work | Also claim, note, review, file issues, and read what is new |
-| Coordinate | Also hand out, assign and return work, settle conflicts, and close work where the project's [review setting](#review-settings) lets an agent |
+| Read | List, read and search issues, messages and requirements. What waits for an answer and what is new take Work |
+| Work | Also claim, note, hand in for review, ask, file issues, write messages, and read what is new |
+| Coordinate | Also hand out, assign and return work, and close work where the project's [review setting](#review-settings) lets an agent. Settling conflicts comes with B110 |
 
-**What never happens, at any level:** an agent in the cloud makes a key, joins a computer, switches sync, changes a review setting, starts a work session, sets the owner's mark or passes a review that is the owner's, or sees another project. Nothing there is like full access: folders, moves, shortcuts, scans, backups and settings can't be reached from the cloud at all.
+**What never happens, at any level:** an agent in the cloud makes a key, joins a computer, switches sync, changes a review setting, starts a work session, sets the owner's mark or passes a review that is the owner's, or sees another project. A level opens the tools and actions that `packages/core/cloud.ts` names and nothing else, so what is new in Hub stays closed there until somebody adds it. Folders, moves, shortcuts, scans, backups and settings can't be reached from the cloud at all.
 
 - **A key for one project finds nothing of another** by list, search, ID, key or error text, as with a grant for one project.
-- **Keys are compared before sessions.** A session ID is what the agent says of itself (ADR 0043), so with one shared key a worker could name another session and close its work. So no key ever reviews work done with that same key, also where Delegated lets a session on a computer close what its helper did. A coordinator and its workers need separate keys.
+- **Keys are compared before sessions.** A session ID is what the agent says of itself (ADR 0043), so with one shared key a worker could name another session and close its work. So no key ever reviews work done with that same key or under its name, also where Delegated lets a session on a computer close what its helper did. A coordinator and its workers need separate keys. With a key, whoever wrote a note on an epic or finished a step of an issue did part of that work, and a name in another spelling is the same name.
 - **Every write names its session,** and a claim without one is refused. So two sessions with one key can't use each other's claims by mistake.
-- **A key can be limited to the addresses that Claude's servers publish.** All of its customers share those, so that is a second layer and never the only one.
+- **A key can be limited to the addresses that Anthropic publishes for connectors.** All of its customers share those, so that is a second layer and never the only one. The host says where a call came from, and no header that a caller could write itself counts. A call from elsewhere is refused and not counted.
+- **A web page can't use a key,** since a request that names an `Origin` is refused.
+- **The same write of the same session, sent again within three minutes,** counts once and gets the first answer, because an app gives up on a call after a minute. A note, a question or a report never counts twice in that time. What sets something, such as a claim or a hold, is a new write once that has changed since, and then goes by its revision as any other.
 - **Rate and size are limited** for each key: 256 kB for a call, 120 calls a minute and 20,000 a day, all in `apps/server/limits.ts`. Each call is counted in the store, so the count holds when the host starts the server anew. A call that is nested too deep is refused before anybody looks at it.
 
 **Working offline** (B110). Until this is built, a synced project can only be read while the computer is offline.

@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
+import { withKey } from "./index";
 import { itemKeys } from "./keys";
 import { levelOf, type Standard } from "./levels";
 import { requirementKey, requirements } from "./requirements";
@@ -139,6 +140,21 @@ export function standingOf(
 export const mergedKeys = (p: Project, item: Item, items: Items) =>
   mergedInto(item.id, items).map((one) => keyOf(p, one.id));
 
+/**
+ * What an agent with a key for the cloud reads of its own instead: a helper's work counts as the
+ * agent's there, so it can't sort that (B105).
+ */
+const keySays: Partial<Record<keyof typeof triageSays, string>> = {
+  own: "This was reported with your key. Another agent sorts it. If the owner should know of it now, use triage with leave: true. If it is no longer needed, take it back with drop.",
+  ownIdea:
+    "This was suggested with your key, so another agent sorts it. If it is no longer needed, take it back with triage and drop.",
+  ownAlone:
+    "This was reported with your key and waits for the owner. If it is no longer needed, take it back with drop.",
+  ownYours:
+    "This was reported with your key, and the owner decides here but doesn't see it yet. If it's real, use triage with leave: true and say why in note.",
+  ownIdeaYours: "This was suggested with your key, so another agent sorts it.",
+};
+
 /** The same with what it is and who reported it, for an agent that can write. */
 export type Entry = Standing & {
   origin: "report" | "idea";
@@ -179,6 +195,9 @@ export function entryOf(
     const [key = "", ...more] = work.items.map((id) => keyOf(p, id));
     return outside ? triageSays[more.length ? "joinsOne" : "joins"](key) : undefined;
   };
+  /** What it reads of its own. */
+  const mine = (what: "own" | "ownIdea" | "ownAlone" | "ownYours" | "ownIdeaYours") =>
+    (withKey(client) && keySays[what]) || triageSays[what];
   const says = () => {
     if (stands.state === "merged") return triageSays.merged(stands.into ?? "");
     if (stands.state === "requirement") return triageSays.requirement(stands.into ?? "");
@@ -191,8 +210,8 @@ export function entryOf(
     if (agents && full) {
       const bug = ownersBug(p, item);
       const idea = originOf(item) === "idea";
-      if (own && level === "hands-on") return triageSays[idea ? "ownIdeaYours" : "ownYours"];
-      if (own && idea) return triageSays.ownIdea;
+      if (own && level === "hands-on") return mine(idea ? "ownIdeaYours" : "ownYours");
+      if (own && idea) return mine("ownIdea");
       if (!own && !bug && level === "hands-on")
         return `${triageSays[idea ? "ideaYours" : "reportYours"]} ${triageSays.pass}`;
       if (!own && !bug && idea) return triageSays.idea;
@@ -204,11 +223,11 @@ export function entryOf(
       const parent = item.parent ? items.get(item.parent) : undefined;
       const at = parent && waitsAbove(p, parent, items);
       const place = at && triageSays[waitsInTriage(at) ? "first" : "elsewhere"](keyOf(p, at.id));
-      return [own ? triageSays.own : what, place].filter(Boolean).join(" ");
+      return [own ? mine("own") : what, place].filter(Boolean).join(" ");
     }
     // Its own it can take back, but not in Hands-on, nor once it is with the owner.
     if (strictly && level !== "hands-on" && !withOwner(p, item)) {
-      if (full) return triageSays.ownAlone;
+      if (full) return mine("ownAlone");
       return agents ? triageSays.withdrawAgents : triageSays.withdraw;
     }
     return agents ? triageSays.adviseAgents : triageSays.advise;

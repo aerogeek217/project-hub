@@ -27,6 +27,18 @@ The installers include the client, and **Agent access → Connect another progra
 
 An agent's host may send titles and text it reads to its own provider. Check that provider's rules yourself.
 
+### Agents in the cloud
+
+**This can't be used yet,** since the server runs nowhere (B105 to B107, [ADR 0096](docs/adr/0096-keys-for-agents-in-the-cloud.md)). An agent that runs in the cloud gets a key instead of a grant. The owner makes it under **Agent access** on the Agents page, for chosen projects, with **Read**, **Work** or **Coordinate** and a last day. Hub shows there how each app is set up.
+
+- **Its tools are the ones below,** by MCP over HTTPS at one address. `standard` gives the guide, which begins with what is different there. A tool that isn't in its list isn't for its key.
+- **`session` belongs in every call.** Without it an agent can only look.
+- **With several projects,** pass `projectId` or name an item by its key.
+- **One key is one agent.** It never reviews or closes what was done with the same key or under its name, in any session, a step or a part of an epic included, and `doneBy` is refused. So a coordinator and its workers need a key each.
+- **Coordinate has `desktop` with the method `work` alone.** `images`, `suggest` and `run` aren't there, and `rules` says that the owner's rules aren't on the server yet.
+- **A call that was cut off** can be sent again within three minutes, with another `requestId` too. It counts once, and `already` in the answer says so. What sets something, such as a claim or a hold, can be done again once it has changed since. Look at the issue first and send the revision it's at. To say the same thing twice, wait or change a word.
+- **Nothing wakes an agent there.** `queue` has what waits for it.
+
 ## CLI
 
 In a private PowerShell session set the path to the one shown in Hub. Turn off clipboard history and sync before you copy the grant.

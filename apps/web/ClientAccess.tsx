@@ -2,6 +2,8 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { Project } from "../../packages/contracts";
 import type { Access, AccessState, Activity } from "../../packages/contracts/clients";
 import type { HarnessSession } from "../../packages/contracts/harness";
+import { plainName } from "../../packages/contracts/keys";
+import { isGood } from "../../packages/core/cloudKeys";
 import {
   type ConnectHost,
   type ConnectReach,
@@ -15,9 +17,11 @@ import {
 import { lately } from "../../packages/core/dates";
 import type { SessionLink } from "../../packages/core/harness";
 import { type There, thereIn } from "../../packages/core/trail";
+import { CloudKeys } from "./CloudKeys";
 import { SessionsView, SourcesView } from "./Harness";
 import { Help } from "./Help";
 import { onNews } from "./keepUp";
+import type { Server } from "./useServer";
 
 /**
  * How often Hub is asked who is there. Whom finished work waits for goes by when Hub last heard
@@ -144,6 +148,8 @@ export function ClientAccess({
   go,
   openLinked,
   createProject,
+  server,
+  openSync,
 }: {
   projects: Project[];
   project?: Project;
@@ -154,6 +160,9 @@ export function ClientAccess({
   go: (view: AgentView) => void;
   openLinked: (link: SessionLink) => void;
   createProject: (session: HarnessSession) => void;
+  /** The server that this computer joined, for the keys of agents in the cloud (B105). */
+  server: Server;
+  openSync: () => void;
 }) {
   const { grants, events, script, runtime } = activity.state;
   const [name, rename] = useState("");
@@ -194,7 +203,11 @@ export function ClientAccess({
       wait(false);
     }
   }
-  const duplicate = grants.some((g) => g.name.toLowerCase() === name.trim().toLowerCase());
+  const inCloud =
+    server.state?.at.state === "joined"
+      ? server.state.at.agents.filter((one) => isGood(one, Date.now()))
+      : [];
+  const duplicate = [...grants, ...inCloud].some((g) => plainName(g.name) === plainName(name));
   const titles = new Map(projects.map((p) => [p.id, p.title]));
   return (
     <section className={`page agent-panel ${view}`} aria-label={agentViews[view]}>
@@ -358,6 +371,10 @@ export function ClientAccess({
                 ? "Another agent has that name already. Choose a different one."
                 : message}
           </div>
+          <CloudKeys
+            {...{ server, projects, runtime, openSync }}
+            names={grants.map((g) => g.name)}
+          />
           <h3>
             Recent activity{" "}
             <Help label="About recent activity">

@@ -1,0 +1,280 @@
+import type { JoinedComputer } from "../contracts/computers";
+import type { ServerState } from "../contracts/joined";
+import type { AgentKey } from "../contracts/keys";
+import type { Level } from "../contracts/server";
+import { isWindows } from "./connect";
+import { atTime, dayOf } from "./dates";
+import { quoted } from "./joined";
+import { nameList } from "./runningWork";
+
+/*
+ * What the owner reads about the keys of agents in the cloud (B105, ADR 0096): what a key can do,
+ * who has one, where it goes in each app, how to see that it works and how to put in another one.
+ */
+export const keyLevels: Record<Level, string> = {
+  read: "Read",
+  work: "Work",
+  coordinate: "Coordinate",
+};
+export const keyLevelSays: Record<Level, string> = {
+  read: "Finds and reads issues, messages and requirements. It changes nothing.",
+  work: "Also takes issues, reports on them, hands them in for review, files new ones and writes messages.",
+  coordinate:
+    "Also gives work to others, sends it back, and closes it where your review setting lets an agent.",
+};
+/** What such an agent can do, within a sentence. */
+const can: Record<Level, string> = {
+  read: "read everything",
+  work: "read everything, work on issues and write messages",
+  coordinate: "read everything, work on issues, give work to others and close it",
+};
+
+/** So many days a key works, unless the owner picks another last day. */
+export const usualDays = 90;
+export const mostDays = 364;
+const two = (n: number) => String(n).padStart(2, "0");
+/** The day that many days from then, as a date field has it, by this computer's clock. */
+export function dayIn(days: number, now: number): string {
+  const d = new Date(now);
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+/** When that day is over, by this computer's clock. */
+export function endOfDay(day: string): number {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  return new Date(year, month - 1, date + 1).getTime();
+}
+/** The last day that a key works on. */
+export const lastDay = ({ ends }: Pick<AgentKey, "ends">) => dayOf(ends - 1);
+
+/**
+ * What Anthropic publishes as the addresses that connectors on claude.ai call from, as read on 27
+ * December 2026: https://platform.claude.com/docs/en/api/ip-addresses. Everybody's connectors share
+ * them, so they are only a second lock.
+ */
+export const connectorAddresses = ["160.79.104.0/21", "153.61.216.0/21"];
+
+type Asked = {
+  name: string;
+  level: Level;
+  /** The titles of its projects, as far as they are on this computer. */
+  titles: readonly string[];
+  /** How many of them aren't. */
+  others: number;
+  ends: number;
+  connector: boolean;
+  replaces: boolean;
+};
+const inProjects = (titles: readonly string[], others: number) => {
+  const more = others
+    ? [others === 1 ? "one project that isn't here" : `${others} projects that aren't here`]
+    : [];
+  return nameList([...titles.map(quoted), ...more], 12);
+};
+export const keyPrompt = (o: Asked) => ({
+  message: o.replaces
+    ? `Replace the key of ${quoted(o.name)}?`
+    : `Make a key for ${quoted(o.name)}?`,
+  detail: [
+    ...(o.replaces
+      ? [
+          "The key it has now stops working at once. If it's working on an issue, it can take that again with the new key once its claim has run out, or at once if you take the work back.",
+        ]
+      : []),
+    `Whoever has the new key can ${can[o.level]} in ${inProjects(o.titles, o.others)}, until the end of ${lastDay(o)}. It works ${o.connector ? "only from the addresses of Claude's connectors" : "from anywhere"}, also while your computers are off.`,
+    "Hub shows it to you once. Only give it to an agent that you trust. What the agent reads may go to its AI model.",
+  ].join("\n\n"),
+  yes: o.replaces ? "Replace the key" : "Make the key",
+});
+export const revokePrompt = (name: string) => ({
+  message: `Revoke the key of ${quoted(name)}?`,
+  detail:
+    "Its next call is refused. What it wrote stays. If it's working on an issue, somebody else can take that once its claim has run out, or at once if you take the work back.",
+  yes: "Revoke",
+});
+
+/** Whether a key can still be used. */
+export const isGood = ({ ended, ends }: AgentKey, now: number) => ended === undefined && ends > now;
+type Made = { mine: string; computers: readonly JoinedComputer[] };
+/** The computer that did something, as the list has it. */
+function computerOf(key: string | undefined, { mine, computers }: Made): string {
+  if (key === mine) return "this computer";
+  const one = computers.find((computer) => computer.key === key);
+  if (!one) return "another computer";
+  return `${quoted(one.name)}${one.removed === undefined ? "" : ", which was removed since"}`;
+}
+const onlyFrom = ({ addresses }: AgentKey) => {
+  if (!addresses) return "";
+  const theirs = addresses.every((one) => connectorAddresses.includes(one));
+  return theirs ? ", only from Claude's connectors" : ", only from certain addresses";
+};
+/** A line about a key: what it can do and where, how long, who made it and when it was last used. */
+export function aboutKey(
+  key: AgentKey,
+  titles: ReadonlyMap<string, string>,
+  made: Made,
+  now: number,
+): string {
+  const known = key.projects.flatMap((id) => titles.get(id) ?? []);
+  const where = inProjects(known, key.projects.length - known.length);
+  const over =
+    key.ended !== undefined
+      ? `Revoked on ${dayOf(key.ended, { now })} on ${computerOf(key.endedBy, made)}.`
+      : key.ends > now
+        ? `Until ${lastDay(key)}${onlyFrom(key)}.`
+        : `Ended on ${lastDay(key)}.`;
+  return [
+    `${keyLevels[key.level]}, in ${where}.`,
+    over,
+    `Made on ${dayOf(key.made, { now })} on ${computerOf(key.by, made)}.`,
+    key.last === undefined ? "Never used." : `Last used ${atTime(key.last, { now })}.`,
+  ].join(" ");
+}
+
+/** The keys that came since the owner last looked, for the line above every page. */
+export function newKeys(state: ServerState | undefined): AgentKey[] {
+  if (!state?.shown || state.at.state !== "joined") return [];
+  const { agents, freshAgents } = state.at;
+  return agents.filter(({ id }) => freshAgents.includes(id));
+}
+/** What that line says of them. */
+export function newKeysText(news: readonly AgentKey[], now: number): string {
+  const say = (of: readonly AgentKey[], text: (one: boolean) => string) => {
+    const names = nameList(
+      of.map(({ name }) => quoted(name)),
+      2,
+    );
+    return of.length ? [`${names} ${text(of.length === 1)}`] : [];
+  };
+  return [
+    ...say(
+      news.filter((one) => isGood(one, now)),
+      (one) =>
+        `${one ? "has a new key" : "have new keys"} for agents in the cloud. If that wasn't you, revoke ${one ? "it" : "them"} under Agent access.`,
+    ),
+    ...say(
+      news.filter((one) => !isGood(one, now)),
+      (one) =>
+        `had ${one ? "a key" : "keys"} for agents in the cloud, and no longer ${one ? "does" : "do"}. If that wasn't you, look under Agent access at which computer made ${one ? "it" : "them"}, and remove that computer.`,
+    ),
+  ].join(" ");
+}
+
+/** What the server is called in an agent's app. Another name than Hub's on a computer has there. */
+export const cloudServerName = "project-hub-cloud";
+/** What stands for the key in a text to copy, once Hub doesn't have it any more. */
+export const keyGap = "PUT-THE-KEY-HERE";
+const variable = "PROJECT_HUB_KEY";
+export type CloudHost = {
+  id: string;
+  label: string;
+  /** What to do, one step after the other. */
+  steps: readonly string[];
+  /** What to copy, and what it is. It has the key in it where `secret` says so. */
+  setup?: { label: string; text: string; secret?: true };
+  check: string;
+  replace: string;
+  note?: string;
+};
+/**
+ * Where a key goes in each app, as its documentation says it (27 December 2026). `key` is there only
+ * right after it was made.
+ */
+export function cloudHosts(address: string, key: string | undefined, runtime = ""): CloudHost[] {
+  const url = `${address}/mcp`;
+  const secret = key ?? keyGap;
+  const { hostname } = new URL(address);
+  const json = (value: object) =>
+    JSON.stringify({ mcpServers: { [cloudServerName]: value } }, null, 2);
+  const file = isWindows(runtime)
+    ? "%USERPROFILE%\\.gemini\\config\\mcp_config.json"
+    : "~/.gemini/config/mcp_config.json";
+  const shared =
+    "Everything that uses it is one agent for Hub, so none of it can check work that another part did. For a second agent, make another key";
+  return [
+    {
+      id: "connector",
+      label: "Claude (connector)",
+      steps: [
+        "On claude.ai, open Settings, then Connectors, and choose Add custom connector.",
+        "Enter the address below.",
+        "For the sign-in, choose API key and enter the key. If that isn't offered, choose No sign-in and add the request header Authorization, with the word Bearer, a space and the key as its value.",
+      ],
+      setup: { label: "The address", text: url },
+      check:
+        "Start a new chat or a Claude Code session in the cloud with this connector on, and ask Claude which projects it finds in Hub.",
+      replace:
+        "Remove the connector on claude.ai and add it again with the new key. Its sign-in can't be changed.",
+      note: `One connector counts for your whole Claude account. ${shared} and another connector.`,
+    },
+    {
+      id: "environment",
+      label: "Claude Code (cloud environment)",
+      steps: [
+        "On claude.ai/code, edit the environment, open Network secrets and choose Add secret.",
+        `Leave the type at Bearer. Enter ${hostname} as the allowed website and the key as the value.`,
+        "Add the text below to the file .mcp.json in the repository. The key isn't in it, because the environment adds it to each call.",
+      ],
+      setup: { label: "For .mcp.json", text: json({ type: "http", url }) },
+      check:
+        "Start a session with that environment and this one repository, and ask Claude which projects it finds in Hub.",
+      replace: "In the environment, delete the secret and add it again with the new key.",
+      note: `${shared} and another environment.`,
+    },
+    {
+      id: "claude-code",
+      label: "Claude Code (another computer)",
+      steps: ["Run this once in a terminal there, then restart Claude Code."],
+      setup: {
+        ...{ label: "The command", secret: true },
+        text: `claude mcp add --transport http --scope user ${cloudServerName} ${url} --header "Authorization: Bearer ${secret}"`,
+      },
+      check: `Run claude mcp list there. Beside ${cloudServerName} it says Connected.`,
+      replace: `Run claude mcp remove --scope user ${cloudServerName} there, then the command with the new key.`,
+    },
+    {
+      id: "codex",
+      label: "Codex",
+      steps: [
+        "Add the text below to ~/.codex/config.toml.",
+        `Set the environment variable ${variable} to the key, where Codex is started. Then restart Codex.`,
+      ],
+      setup: {
+        label: "For config.toml",
+        text: [
+          `[mcp_servers.${cloudServerName}]`,
+          `url = ${JSON.stringify(url)}`,
+          `bearer_token_env_var = "${variable}"`,
+        ].join("\n"),
+      },
+      check: `Run codex mcp list, or type /mcp in Codex. It lists ${cloudServerName}.`,
+      replace: `Set ${variable} to the new key and restart Codex.`,
+      note: "This is for Codex on a computer. OpenAI's documentation doesn't say that Codex in the cloud can use a server like this one.",
+    },
+    {
+      id: "antigravity",
+      label: "Antigravity",
+      steps: [
+        `Add the text below to ${file}. If the file lists other servers, add only the ${cloudServerName} part, under mcpServers.`,
+        "Restart Antigravity, and allow Hub's tools when it asks.",
+      ],
+      setup: {
+        ...{ label: "For mcp_config.json", secret: true },
+        text: json({ serverUrl: url, headers: { Authorization: `Bearer ${secret}` } }),
+      },
+      check: `Type /mcp in Antigravity, or run agy mcp list. It lists ${cloudServerName}.`,
+      replace: "Change the key in that file and restart Antigravity.",
+    },
+    {
+      id: "other",
+      label: "Another app",
+      steps: [
+        "Add a server for tools (MCP) over HTTP with the address below.",
+        "Have the app send the header Authorization with each call: the word Bearer, a space and the key.",
+      ],
+      setup: { label: "The address", text: url },
+      check: "Ask the agent which projects it finds in Hub.",
+      replace: "Change the key in the app.",
+    },
+  ];
+}

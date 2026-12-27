@@ -2,11 +2,11 @@ import type { Project } from "../contracts";
 import type { Concern, Raise, RequestKind, Resolution } from "../contracts/requests";
 import { agentNamed, drawsNothing, helperLimit, requestLimits } from "../contracts/requests";
 import { commentMost, type Item, type ReviewLevel } from "../contracts/work";
-import { clip, holderSession } from "./index";
+import { clip, holderSession, isNamed, withKey } from "./index";
 import { itemKeys } from "./keys";
 import { uncut } from "./notes";
 import { lastPieceOf, requirementKey } from "./requirements";
-import { grantOf, type Party, roundOf, stepsDone, wholeOf } from "./rounds";
+import { grantOf, type Party, roundOf, stepsDone, stepsNoted, wholeOf } from "./rounds";
 import { agentMade, agentTasks, ownerOf, perProject, setAside, taskAmong } from "./tiers";
 
 /**
@@ -214,8 +214,8 @@ export type Who = {
    */
   kept: boolean;
 };
-/** What of that depends on the work alone, whoever asks. */
-type Where = Pick<Who, "level">;
+/** What of that makes two agents one. */
+type Where = Pick<Who, "level" | "client">;
 /**
  * Whether an agent may close what others finish at all, as far as the owner's choice goes (B138):
  * by its name, exactly, or where they chose nobody. What it may close is for `agentMayClose`.
@@ -226,10 +226,11 @@ export const closesHere = ({ agent, closer }: Pick<Who, "agent" | "closer">) =>
  * Whether sessions tell agents apart on some work (B63). This is the only place that says
  * so. In Delegated each session of a grant is an agent of its own, so that sessions on one
  * connection can check each other. At the other levels, and for epics and milestones, it goes
- * by grant and by name (B60, ADR 0043).
+ * by grant and by name (B60, ADR 0043). With a key for the cloud it always does: an agent there says
+ * itself which session it is, so another ID would be all it takes to pass its own work (B105).
  */
-export function sessionsCount({ kind }: Item, { level }: Pick<Who, "level">) {
-  return level === "delegated" && (kind === "Issue" || kind === "Subtask");
+export function sessionsCount({ kind }: Item, { level, client }: Pick<Who, "level" | "client">) {
+  return level === "delegated" && (kind === "Issue" || kind === "Subtask") && !withKey(client);
 }
 /**
  * Whether an agent looks at what others finish before the owner does (B63, B155). In Delegated that
@@ -249,14 +250,18 @@ export const looksFirst = (item: Item, who: Pick<Who, "level" | "closer">) =>
  * goes its own way: see `readyWhole`.
  */
 export const roundCounts = ({ kind }: Pick<Item, "kind">) => kind === "Issue" || kind === "Subtask";
+/** The same for an agent, for which it counts with a key for the cloud whatever the work is (B105). */
+const allCount = (item: Item, { client }: Pick<Who, "client">) =>
+  roundCounts(item) || withKey(client);
 /** How two agents are told apart: see `sameAgent`. */
 type Apart = "session" | "any" | "grant";
 /**
  * Where the owner chose who closes the work, an agent is itself in every session and under every
- * grant: a second session of the coordinator doesn't check what the first one did (B138).
+ * grant: a second session of the coordinator doesn't check what the first one did (B138). So is one
+ * with a key for the cloud, whatever the work is (B105).
  */
 const apart = (item: Item, where: Where & Pick<Who, "closer">): Apart =>
-  where.closer !== undefined
+  where.closer !== undefined || withKey(where.client)
     ? "any"
     : sessionsCount(item, where)
       ? "session"
@@ -264,14 +269,14 @@ const apart = (item: Item, where: Where & Pick<Who, "closer">): Apart =>
         ? "any"
         : "grant";
 /**
- * Whether two are the same agent: by grant or by name, and where sessions count by their
- * session alone. One session is one agent, whatever grant or name it comes with, since the
- * owner may give it another while it works. A write without a session, such as a one-shot
- * call or a lease from before sessions, may have been any session's, so it counts as all of
- * them. With `any` one of the three is enough: outside Delegated, in a project with such a part.
+ * Whether two are the same agent, the second as it is known now: by grant or by name, and where
+ * sessions count by their session alone. One session is one agent, whatever grant or name it comes
+ * with, since the owner may give it another while it works. A write without a session, such as a
+ * one-shot call or a lease from before sessions, may have been any session's, so it counts as all
+ * of them. With `any` one of the three is enough: outside Delegated, in a project with such a part.
  */
 function sameAgent(a: Party, b: Party, how: Apart) {
-  const byName = !!a.agent && a.agent === b.agent;
+  const byName = isNamed(a.agent, b);
   const byGrant = !!a.grant && a.grant === b.grant;
   if (how === "grant" || !a.session || !b.session) return byName || byGrant;
   const bySession = a.session === b.session;
@@ -387,11 +392,17 @@ export const workedAs = (p: Project, item: Item, name: string, who: Pick<Who, "c
     ? !!didHere(p, item, { agent: name, client: "" })
     : workedBy(p, item, roundCounts(item)).some(({ agent }) => agent === name);
 
-/** Whether an agent did an item's work, or part of it. */
+/**
+ * Whether an agent did an item's work, or part of it. With a key for the cloud a step that it
+ * finished or reported on is such a part, since nothing else tells what it did (B105).
+ */
 export function didWork(p: Project, item: Item, who: Who) {
   if (led(who)) return !!didHere(p, item, who);
   const how = apart(item, who);
-  return workedBy(p, item, roundCounts(item)).some((one) => sameAgent(one, party(who), how));
+  const mine = (one: Party) => sameAgent(one, party(who), how);
+  const steps = () => [...stepsDone(p, item.id), ...stepsNoted(p, item.id)];
+  if (withKey(who.client) && steps().some(({ by }) => mine(by))) return true;
+  return workedBy(p, item, allCount(item, who)).some(mine);
 }
 
 /**
@@ -404,7 +415,7 @@ export const ledItself = (p: Project, item: Item, closer: string) =>
 /** Whether a Review was asked for by this session, under another grant where that is one agent. */
 function askedItself(r: Request, item: Item, who: Who) {
   const { session } = r.by;
-  return roundCounts(item) && !!session && session === holderSession(who.client);
+  return allCount(item, who) && !!session && session === holderSession(who.client);
 }
 /**
  * Whether an agent may settle a Review: the agent it names, or any when it waits for a
@@ -418,7 +429,8 @@ export function mayReview(p: Project, r: Request, item: Item, who: Who) {
   if (forCoordinator(r) && !closesHere(who)) return false;
   if (forCoordinator(r)) return !ownWork(p, item, who);
   if (!named(r).includes(who.agent)) return false;
-  if (r.raise.grant === grantOf(who.client) || r.by.agent === who.agent) return false;
+  if (r.raise.grant === grantOf(who.client)) return false;
+  if (isNamed(r.by.agent, party(who))) return false;
   if (askedItself(r, item, who)) return false;
   return !didWork(p, item, who);
 }
@@ -428,7 +440,7 @@ export function mayReview(p: Project, r: Request, item: Item, who: Who) {
  * session is one agent under every grant (B63).
  */
 export const namesItsOwn = (p: Project, r: Request, item: Item, who: Who) =>
-  (led(who) || roundCounts(item)) &&
+  (led(who) || allCount(item, who)) &&
   r.kind === "review" &&
   !r.resolution &&
   named(r).includes(who.agent) &&

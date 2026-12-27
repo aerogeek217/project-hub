@@ -11,6 +11,8 @@ export const limits = {
   /** Bytes of one part of a project's first copy, packed, and what it may be once it's unpacked. */
   part: 4_000_000,
   unpacked: 12_000_000,
+  /** Bytes of what a computer says of a new key, with all its projects. */
+  key: 20_000,
   /** Bytes of the owner's lists and defaults. */
   settings: 256_000,
   /** Bytes of one entry of a history, as text. */
