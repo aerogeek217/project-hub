@@ -90,9 +90,13 @@ export class DiskFull extends Error {
 export const storageWhy = (error: unknown) =>
   error instanceof DiskFull ? { why: error.message } : {};
 /** History attribution: the named agent, or the owner (B47). */
-export function by(agent?: string, session?: string) {
+export function by(agent?: string, session?: string, key?: string) {
   return agent
-    ? { actor: "Agent" as const, agent, ...(session ? { session } : {}) }
+    ? {
+        ...{ actor: "Agent" as const, agent },
+        ...(session ? { session } : {}),
+        ...(key ? { key } : {}),
+      }
     : { actor: "Owner" as const };
 }
 /**
@@ -161,6 +165,8 @@ export const isNamed = (
   name: string | undefined,
   { agent, grant = "" }: { agent?: string | undefined; grant?: string | undefined },
 ) => !!name && !!agent && (name === agent || (withKey(grant) && plainOf(name) === plainOf(agent)));
+/** The key that an agent came with, as its entries name it. */
+export const keyIn = (holder: string) => (withKey(holder) ? holder.split("/")[0] : undefined);
 /** The session that tells an agent apart from others with its name, which none does with a key. */
 export const tellingSession = (holder: string) =>
   withKey(holder) ? undefined : holderSession(holder);

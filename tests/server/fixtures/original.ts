@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { gzipSync } from "node:zlib";
-import { chained } from "../../../apps/server/log";
+import { chained } from "../../../packages/platform/signing";
 import { openCatalog } from "../../../packages/sqlite/index";
 import { wouldSend } from "../../../packages/sqlite/send";
 

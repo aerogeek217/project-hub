@@ -14,7 +14,7 @@ import { savedState } from "./state";
  * someone has thought about it. `location` and `launch` never go: the entry has `computer` there.
  */
 const inEntry = new Set([
-  ...["revision", "at", "actor", "agent", "session", "part", "before", "after"],
+  ...["revision", "at", "actor", "agent", "session", "key", "part", "before", "after"],
   ...["work", "github", "computer"],
 ]);
 /**

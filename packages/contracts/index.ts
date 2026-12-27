@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type Access, type AccessState, session } from "./clients";
 import type { CommitsRequest, CommitsResult } from "./commits";
+import { keyId } from "./computers";
 import type { DiscussionRequest, DiscussionResult, WaitingFound } from "./discussions";
 import { launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
@@ -89,6 +90,11 @@ export const event = z
     /** The session of the agent that wrote a work entry, when it had one (ADR 0043, B55). */
     session: session.optional(),
     /**
+     * The key of the agent in the cloud that wrote it (B106). The server writes it, so that what was
+     * done with a key counts as that on every computer too. An agent on a computer has none.
+     */
+    key: keyId.optional(),
+    /**
      * The one answer or change of the owner that a work entry is part of (B166): the ID of the
      * write, or of the first one where it takes several. Entries from before schema 42 have none.
      */
@@ -109,6 +115,10 @@ export const event = z
   .refine((e) => e.session === undefined || e.actor === "Agent", {
     message: "Only agent entries name a session",
     path: ["session"],
+  })
+  .refine((e) => e.key === undefined || e.actor === "Agent", {
+    message: "Only agent entries name a key",
+    path: ["key"],
   })
   .refine((e) => e.part === undefined || e.actor === "Owner", {
     message: "Only the owner's entries are part of an answer",

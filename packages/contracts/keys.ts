@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { computerKey, moment } from "./computers";
+import { computerKey, keyId, moment } from "./computers";
 import { unseen } from "./requests";
 import { level } from "./server";
 
@@ -8,6 +8,8 @@ import { level } from "./server";
  * them. The computer makes a key and sends the server its hash, so the key itself is in no message
  * between them.
  */
+
+export { keyId } from "./computers";
 
 /** What the server is called in an agent's app. Another name than Hub's on a computer has there. */
 export const cloudServerName = "project-hub-cloud";
@@ -73,7 +75,6 @@ export const agentName = z
 /** A name as people read it: whoever sees two that look alike takes them for one. */
 export const plainName = (name: string) =>
   name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
-export const keyId = z.string().regex(/^key-[0-9a-f-]{36}$/);
 /** A key itself, which only the owner's window and the agent ever have. */
 export const keyText = z.string().regex(/^hub_[A-Za-z0-9_-]{43}$/);
 /** SHA-256 of a key, as base64url. */

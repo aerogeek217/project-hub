@@ -16,6 +16,8 @@ export const computerName = z
   .refine((name) => !unseen.test(name));
 /** An Ed25519 public key: 32 bytes as base64url, in the one way to write them. */
 export const computerKey = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
+/** The ID of a key that an agent in the cloud has. Its hash is something else, and the key too. */
+export const keyId = z.string().regex(/^key-[0-9a-f-]{36}$/);
 /** Twelve characters in three groups, without letters that look like digits. */
 export const computerCode = z
   .string()

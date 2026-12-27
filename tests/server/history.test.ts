@@ -2,8 +2,9 @@ import { DatabaseSync } from "node:sqlite";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { limits, rows } from "../../apps/server/limits";
-import { chained, Damaged, entryIn, type Head, Log } from "../../apps/server/log";
+import { Damaged, entryIn, type Head, Log } from "../../apps/server/log";
 import { inLine } from "../../packages/core/light";
+import { chained } from "../../packages/platform/signing";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 

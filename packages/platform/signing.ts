@@ -32,6 +32,19 @@ export const digestOf = (body: Uint8Array) => sha256(body).toString("base64url")
 /** What the owner sees and types of a computer. */
 export const codeFor = (key: string) => codeOf(sha256(Buffer.from(key, "base64url")));
 
+const signs = (secret: string, text: string) => {
+  const from = { key: Buffer.from(secret, "base64url"), format: "der", type: "pkcs8" } as const;
+  return sign(null, Buffer.from(text), createPrivateKey(from)).toString("base64url");
+};
+/** Signs one of the texts of packages/core/synced.ts, which the owner's other computers check. */
+export const signText = ({ secret }: ComputerKey, text: string) => signs(secret, text);
+/**
+ * The hash over all entries of a list so far, with the next one: each is on top of the one before.
+ * Two lists of the same length with the same one are the same.
+ */
+export const chained = (chain: string, text: string) =>
+  createHash("sha256").update(chain).update("\n").update(text).digest("base64url");
+
 /** The headers that say who sends this, and that it's this and nothing else. */
 export function signedHeaders(
   { key, secret }: ComputerKey,
@@ -41,9 +54,7 @@ export function signedHeaders(
 ): Record<string, string> {
   const once = randomBytes(16).toString("base64url");
   const head = { key, time, once, digest: digestOf(body) };
-  const from = { key: Buffer.from(secret, "base64url"), format: "der", type: "pkcs8" } as const;
-  const text = Buffer.from(signedText(sending, head));
-  const signature = sign(null, text, createPrivateKey(from)).toString("base64url");
+  const signature = signs(secret, signedText(sending, head));
   return Object.fromEntries(
     Object.entries({ ...head, signature }).map(([part, value]) => [
       signedHeads[part as keyof SignedHead],
@@ -70,15 +81,17 @@ export function isSomeones(key: string): boolean {
   bytes[31] = (bytes[31] ?? 0) & 0x7f;
   return !nobodys.has(bytes.toString("hex"));
 }
-/** Whether the holder of that key signed exactly this. */
-export function signedBy({ signature, ...head }: SignedHead, sending: Sending): boolean {
-  if (!isSomeones(head.key)) return false;
+/** Whether the holder of that key signed exactly this text. */
+export function signedIt(key: string, text: string, signature: string): boolean {
+  if (!isSomeones(key)) return false;
   try {
-    const jwk = { kty: "OKP", crv: "Ed25519", x: head.key };
-    const key = createPublicKey({ key: jwk, format: "jwk" });
-    const text = Buffer.from(signedText(sending, head));
-    return verify(null, text, key, Buffer.from(signature, "base64url"));
+    const jwk = { kty: "OKP", crv: "Ed25519", x: key };
+    const from = createPublicKey({ key: jwk, format: "jwk" });
+    return verify(null, Buffer.from(text), from, Buffer.from(signature, "base64url"));
   } catch {
     return false;
   }
 }
+/** The same for a request. */
+export const signedBy = ({ signature, ...head }: SignedHead, sending: Sending) =>
+  signedIt(head.key, signedText(sending, head), signature);

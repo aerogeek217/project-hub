@@ -43,7 +43,7 @@ import { closedSays, freed, givenAway, losesMark, markWrong } from "./computerOn
 import { asksFor, helperWords, helperWrong, lateWords, passesOn, standsIn } from "./coordinators";
 import { type Groomed, GroomRefused, groomed } from "./groom";
 import { imageFolders, imageKeys, imagesWrong, keptOf, namedByHub, picturesOn } from "./images";
-import { author, by, Conflict, clip, details, holderSession } from "./index";
+import { author, by, Conflict, clip, details, holderSession, keyIn } from "./index";
 import { itemKeys } from "./keys";
 import { begunUnderLater, heldByEpicWords } from "./later";
 import {
@@ -2841,7 +2841,7 @@ export function applyWork(
   // An agent's entry records its session, so notes tell sessions apart (B55).
   // The owner's names the answer it is part of, which goes back whole (B166).
   const author = {
-    ...by(agent, agent ? holderSession(client) : undefined),
+    ...(agent ? by(agent, holderSession(client), keyIn(client)) : by()),
     ...(agent === undefined ? { part: cmd.part ?? cmd.requestId } : {}),
   };
   const entries = works.map((work, i) => {
