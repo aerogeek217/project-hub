@@ -1,0 +1,46 @@
+{
+  // What Cloudflare is told about the light server (B107, PH-24). `hub.mjs deploy` puts a copy of
+  // this beside the server it built, so running wrangler in this folder finds no program and stops.
+  // This repository is public: no account, no address and no code goes in here, and config.ts
+  // refuses a field that it doesn't know. A comment has a line of its own.
+  "name": "project-hub",
+  "main": "./cloudflare.mjs",
+
+  // The program goes up as the repository's own build made it. Wrangler changes and adds nothing.
+  "no_bundle": true,
+  "find_additional_modules": false,
+  "upload_source_maps": false,
+
+  // The date of the workerd that the tests run (package.json). A newer one comes with a newer workerd.
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Each upload would otherwise get an address of its own that leads to the same data.
+  "preview_urls": false,
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "PROJECT", "class_name": "HubProject" },
+      { "name": "PICTURES", "class_name": "HubPictures" },
+      { "name": "ACCESS", "class_name": "HubAccess" }
+    ],
+    // Otherwise a project that is in use stays with the old program for up to five minutes, behind a
+    // way in that is new already. The server is made to be stopped at any moment.
+    "code_update_strategy": { "mode": "immediate" }
+  },
+
+  // Cloudflare's way to say which classes store something, in place of the older `migrations`. A
+  // Worker can't go back from this one. Marking a class as deleted deletes all that is stored in it.
+  "exports": {
+    "HubProject": { "type": "durable-object", "storage": "sqlite" },
+    "HubPictures": { "type": "durable-object", "storage": "sqlite" },
+    "HubAccess": { "type": "durable-object", "storage": "sqlite" }
+  },
+
+  // Cloudflare would keep every address that is asked for, with the IDs of projects in it.
+  "observability": { "enabled": false },
+
+  // Nothing about this repository goes to Cloudflare besides the program.
+  "send_metrics": false,
+  "dependencies_instrumentation": { "enabled": false }
+}

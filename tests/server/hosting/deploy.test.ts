@@ -1,0 +1,176 @@
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { settingsIn, settingsOf } from "../../../apps/hosting/config";
+import { deploy, read } from "../../../apps/hosting/deploy";
+import { stage } from "../../../apps/hosting/stage";
+import { tagged } from "../../../apps/hosting/tag";
+import { runtimeDate } from "./host";
+import { checkout } from "./repo";
+
+const root = resolve(import.meta.dirname, "../../..");
+const text = readFileSync(join(root, "apps/hosting/wrangler.jsonc"), "utf8");
+
+describe("a tag", () => {
+  let repo: ReturnType<typeof checkout>;
+  let started: string[][];
+  let said: string[];
+  const run = (args: string[], person = true) =>
+    deploy(args, {
+      ...{ root: repo.root, build: repo.build, person },
+      say: (line) => said.push(line),
+      start: (_command, order) => {
+        started.push(order);
+        return 0;
+      },
+    });
+  beforeEach(() => {
+    repo = checkout("server-1");
+    [started, said] = [[], []];
+  });
+  afterEach(() => repo.close());
+
+  test("only shows what would go up, without the flag", async () => {
+    expect(await run(["server-1"])).toBe(0);
+    expect(started).toEqual([]);
+    const all = said.join("\n");
+    expect(all).toContain(repo.git("rev-parse", "HEAD"));
+    expect(all).toContain("The first server");
+    expect(all).toContain("Nothing was sent");
+    expect(all).toContain("On main    no");
+    expect(readdirSync(join(repo.root, "dist-server/deploy")).sort()).toEqual([
+      ...["cloudflare.mjs", "wrangler.json"],
+    ]);
+  });
+  test("wrangler looks at it without the flag, once it is there", async () => {
+    repo.wrangler();
+    await run(["server-1"]);
+    expect(started.map((order) => order.at(-1))).toEqual(["--dry-run"]);
+  });
+  test("goes up with the flag, to the place that was named", async () => {
+    repo.wrangler();
+    await expect(run(["server-1", "--deploy"])).rejects.toThrow("Say where");
+    expect(await run(["server-1", "--trial", "--deploy"])).toBe(0);
+    const config = join(repo.root, "dist-server/deploy/wrangler.json");
+    const commit = repo.git("rev-parse", "HEAD");
+    expect(started).toEqual([
+      [
+        expect.stringContaining("wrangler.js"),
+        ...["deploy", "--config", config, "--tag", "server-1", "--message", `server-1 ${commit}`],
+      ],
+    ]);
+    const sent = () => JSON.parse(readFileSync(config, "utf8"));
+    expect(sent()).toMatchObject({ name: "project-hub-trial", workers_dev: true });
+    await run(["server-1", "--domain", "hub.example.com", "--deploy"]);
+    // At an address of the owner's own, Cloudflare's address leads nowhere.
+    expect(sent()).toMatchObject({ name: "project-hub", workers_dev: false });
+    expect(started[1]?.slice(-2)).toEqual(["--domain", "hub.example.com"]);
+  });
+  test("no other program deploys, and nobody without wrangler", async () => {
+    await expect(run(["server-1", "--trial", "--deploy"])).rejects.toThrow("Wrangler isn't");
+    repo.wrangler();
+    await expect(run(["server-1", "--trial", "--deploy"], false)).rejects.toThrow("Only a person");
+    expect(started).toEqual([]);
+  });
+  test("a folder that isn't the tag is refused", async () => {
+    await expect(run(["server-2"])).rejects.toThrow("no tag server-2");
+    repo.write("new.txt", "new\n");
+    await expect(run(["server-1"])).rejects.toThrow("new.txt");
+    rmSync(join(repo.root, "new.txt"));
+    repo.write("package.json", "{}\n");
+    await expect(run(["server-1"])).rejects.toThrow("package.json");
+    repo.git("commit", "--quiet", "-am", "Another");
+    await expect(run(["server-1"])).rejects.toThrow("git switch --detach server-1");
+  });
+  test("a branch with the name of a tag isn't one", () => {
+    repo.git("branch", "server-3");
+    expect(() => tagged(repo.root, "server-3")).toThrow("no tag server-3");
+  });
+  test("a tag with a note of its own is the commit that it's on", () => {
+    repo.git("tag", "-a", "server-4", "-m", "Notes");
+    expect(tagged(repo.root, "server-4").commit).toBe(repo.git("rev-parse", "HEAD"));
+  });
+  test("a change that git was told not to mention is found", async () => {
+    repo.git("update-index", "--assume-unchanged", "apps/server/cloudflare.ts");
+    repo.write("apps/server/cloudflare.ts", "export const other = 1;\n");
+    expect(repo.git("status", "--porcelain")).toBe("");
+    await expect(run(["server-1"])).rejects.toThrow("apps/server/cloudflare.ts");
+  });
+  test("so is a file that git ignores and the program has in it", async () => {
+    repo.write("secret.ts", "export {};\n");
+    repo.more.push("secret.ts");
+    expect(repo.git("status", "--porcelain")).toBe("");
+    await expect(run(["server-1"])).rejects.toThrow("secret.ts");
+  });
+  test("other packages than the tag's are refused", async () => {
+    repo.write("node_modules/.pnpm/lock.yaml", "packages: { other: 1 }\n");
+    await expect(run(["server-1"])).rejects.toThrow("pnpm install --frozen-lockfile");
+  });
+});
+
+test("only what it knows is taken", () => {
+  const where = { trial: false, domain: "hub.example.com" };
+  expect(read(["server-1", "--domain", "hub.example.com"])).toEqual({
+    ...{ tag: "server-1", go: false, where },
+  });
+  for (const args of [
+    ...[[], ["server-1", "server-2"], ["server-1", "--force"], ["server-1", "--token", "x"]],
+    ...[
+      ["server-1", "--trial", "--workers-dev"],
+      ["server-1", "--domain"],
+    ],
+    ["server-1", "--domain", "https://hub.example.com"],
+    ["server-1", "--domain", "project-hub.example.workers.dev"],
+  ])
+    expect(() => read(args)).toThrow();
+  // A tag of the app builds and publishes a release, so none of the server looks like one.
+  for (const tag of ["v1.0.0", "main", "server-0", "server-1;ls", "--help", "refs/tags/server-1"])
+    expect(() => tagged(root, tag)).toThrow("looks like server-1");
+});
+
+describe("the settings", () => {
+  test("are for the program that the tests run, and for its classes", async () => {
+    const settings = settingsOf(root);
+    expect(settings.compatibility_date).toBe(runtimeDate);
+    const made = await stage(root, { trial: true });
+    expect(Object.keys(settings.exports).sort()).toEqual([
+      "HubAccess",
+      "HubPictures",
+      "HubProject",
+    ]);
+    expect(made.packages.every((name) => /^(zod|minisearch)@/.test(name))).toBe(true);
+    expect(made.size).toBeLessThan(3_000_000);
+    expect(readdirSync(made.dir).sort()).toEqual(["cloudflare.mjs", "wrangler.json"]);
+    // Nothing of this computer is in what goes up.
+    for (const name of readdirSync(made.dir))
+      expect(readFileSync(join(made.dir, name), "utf8")).not.toContain(root);
+  }, 30_000);
+  test("have no account, address or secret, and take none", () => {
+    expect(text).not.toMatch(/[0-9a-f]{32}|account_id|https?:|HUB_SETUP_CODE/);
+    const with_ = (line: string) => text.replace('"main"', `${line},\n  "main"`);
+    expect(() => settingsIn(with_('"send_nothing": true'))).toThrow();
+    expect(() => settingsIn(with_('"account_id": "0"'))).toThrow();
+    expect(() => settingsIn(with_('"vars": { "HUB_SETUP_CODE": "A" }'))).toThrow();
+    expect(() => settingsIn(with_('"routes": ["hub.example.com"]'))).toThrow();
+  });
+});
+
+test("nothing on GitHub deploys the server", () => {
+  const dir = join(root, ".github/workflows");
+  for (const name of readdirSync(dir))
+    expect(readFileSync(join(dir, name), "utf8")).not.toMatch(/wrangler|cloudflare|apps\/hosting/i);
+  const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  expect(JSON.stringify(scripts)).not.toMatch(/wrangler|--deploy/);
+});
+
+test("the launcher runs, and says no in words", () => {
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [join(root, "apps/hosting/hub.mjs"), ...args], {
+      encoding: "utf8",
+    });
+  expect(run("other").status).toBe(1);
+  const no = run("deploy", "v1.0.0");
+  expect([no.status, no.stderr]).toEqual([1, expect.stringContaining("looks like server-1")]);
+  expect(run("drill", "limit", "--at", "https://hub.example.com").stderr).toContain("only runs on");
+}, 60_000);
