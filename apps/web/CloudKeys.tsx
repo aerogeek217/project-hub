@@ -11,6 +11,7 @@ import {
   keyLevelSays,
   keyLevels,
   mostDays,
+  oneOfTwo,
   usualDays,
 } from "../../packages/core/cloudKeys";
 import { atTime } from "../../packages/core/dates";
@@ -286,6 +287,7 @@ function Setup(o: { name: string; address: string; runtime: string | undefined; 
   const host = hosts.find(({ id }) => id === picked);
   return (
     <div className="cloud-setup">
+      <p>{oneOfTwo}</p>
       <fieldset>
         <legend>Which app does it run in?</legend>
         {hosts.map(({ id, label }) => (
@@ -316,6 +318,24 @@ function Setup(o: { name: string; address: string; runtime: string | undefined; 
             )}
             {host.note && <p>{host.note}</p>}
           </dd>
+          {host.away && (
+            <>
+              <dt>How to keep it out of sessions on your computer</dt>
+              <dd>
+                {host.away.steps.map((step) => (
+                  <p key={step}>{step}</p>
+                ))}
+                {host.away.setup && (
+                  <figure aria-label={`${host.away.setup.label}, for ${o.name}`}>
+                    <CopyText
+                      text={host.away.setup.text}
+                      label={host.away.setup.label.toLowerCase()}
+                    />
+                  </figure>
+                )}
+              </dd>
+            </>
+          )}
           <dt>How to check that it works</dt>
           <dd>{host.check} Then the key's line here says when it was last used.</dd>
           <dt>How to replace it</dt>

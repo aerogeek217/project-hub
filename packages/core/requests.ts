@@ -274,13 +274,16 @@ const apart = (item: Item, where: Where & Pick<Who, "closer">): Apart =>
  * with, since the owner may give it another while it works. A write without a session, such as a
  * one-shot call or a lease from before sessions, may have been any session's, so it counts as all
  * of them. With `any` one of the three is enough: outside Delegated, in a project with such a part.
+ * What was done with a key goes by the session as well, also for an epic: a session on a computer
+ * can have a key beside its access there, and is one agent with both (B105).
  */
 function sameAgent(a: Party, b: Party, how: Apart) {
   const byName = isNamed(a.agent, b);
   const byGrant = !!a.grant && a.grant === b.grant;
-  if (how === "grant" || !a.session || !b.session) return byName || byGrant;
+  const byGrants = how === "grant" && !withKey(a.grant ?? "");
+  if (byGrants || !a.session || !b.session) return byName || byGrant;
   const bySession = a.session === b.session;
-  return how === "any" ? byName || byGrant || bySession : bySession;
+  return how === "session" ? bySession : byName || byGrant || bySession;
 }
 const party = ({ agent, client }: Pick<Who, "agent" | "client">): Party => ({
   agent,
@@ -530,6 +533,23 @@ export function sentIt(p: Project, item: Item, who: Who) {
   const by = { ...delivered.by, grant: delivered.raise.grant };
   return sameAgent(by, party(who), apart(item, who));
 }
+
+/**
+ * Whether an agent sent this in this round with a key for the cloud, in the session that asks now
+ * with its access on the computer (B105).
+ */
+export function sentWithKey(p: Project, item: Item, who: Who) {
+  const { sent, since } = roundOf(p, item.id);
+  return [...sent, ...since].some(
+    (by) => withKey(by.grant ?? "") && sameAgent(by, party(who), apart(item, who)),
+  );
+}
+/**
+ * Whether an agent can say that a helper did what its session sent: where sessions tell agents
+ * apart (B63), and never of what came with a key. With one all of an agent's helpers are itself.
+ */
+export const helperCounts = (p: Project, item: Item, who: Who) =>
+  sessionsCount(item, who) && !sentWithKey(p, item, who);
 
 /**
  * The owner's checks on some work that they haven't answered, in the order asked: the one that
@@ -897,7 +917,7 @@ function ownWays(p: Project, item: Item, who: Who): string[] {
   // Nobody but the owner closes what the agent they chose did itself (B138).
   const alone = who.closer !== undefined;
   const handOver = over && `${over.charAt(0).toUpperCase()}${over.slice(1)}.`;
-  if (!sessionsCount(item, who) || others)
+  if (!helperCounts(p, item, who) || others)
     return handOver ? [alone ? handOver : `Leave it to another agent, or ${over}.`] : [];
   if (!sent) return ["Send it with review first, which says what was done."];
   const leave = alone ? "leave it to the owner" : "leave it to the owner or another agent";
@@ -960,7 +980,7 @@ export function agentMayClose(
   const alone = filedAlone(p, item, who);
   if (whole && !othersPart(p, item, who)) return { ok: false, why: wholeWords.own };
   if (did || alone) {
-    if (!helper || !sessionsCount(item, who) || !sentIt(p, item, who)) {
+    if (!helper || !helperCounts(p, item, who) || !sentIt(p, item, who)) {
       const part = led(who) ? didHere(p, item, who) : undefined;
       const why =
         part?.how === "step"

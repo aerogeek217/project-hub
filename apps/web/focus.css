@@ -143,6 +143,7 @@ button.item-row:hover{background:#f1f5f3}
 .cloud-setup legend{float:left;width:100%}
 .cloud-setup dt{font-weight:600}
 .cloud-setup dd{margin:2px 0 12px;line-height:1.5}
+.cloud-setup dd p{margin:0 0 6px}
 .cloud-setup ol{padding-left:20px}
 .cloud-setup figure{margin:6px 0}
 .cloud-setup code{white-space:pre-wrap;overflow-wrap:anywhere}

@@ -1,6 +1,6 @@
 import type { JoinedComputer } from "../contracts/computers";
 import type { ServerState } from "../contracts/joined";
-import type { AgentKey } from "../contracts/keys";
+import { type AgentKey, cloudServerName } from "../contracts/keys";
 import type { Level } from "../contracts/server";
 import { isWindows } from "./connect";
 import { atTime, dayOf } from "./dates";
@@ -160,11 +160,12 @@ export function newKeysText(news: readonly AgentKey[], now: number): string {
   ].join(" ");
 }
 
-/** What the server is called in an agent's app. Another name than Hub's on a computer has there. */
-export const cloudServerName = "project-hub-cloud";
 /** What stands for the key in a text to copy, once Hub doesn't have it any more. */
 export const keyGap = "PUT-THE-KEY-HERE";
 const variable = "PROJECT_HUB_KEY";
+/** Said above the steps, since a session with both would find everything twice (B105). */
+export const oneOfTwo =
+  "An agent needs only one of the two: Hub on its computer, or a key. Those on this computer have Hub, so they need no key.";
 export type CloudHost = {
   id: string;
   label: string;
@@ -172,13 +173,16 @@ export type CloudHost = {
   steps: readonly string[];
   /** What to copy, and what it is. It has the key in it where `secret` says so. */
   setup?: { label: string; text: string; secret?: true };
+  /** How sessions on the owner's computer, which have Hub there, don't get these tools as well. */
+  away?: { steps: readonly string[]; setup?: { label: string; text: string } };
   check: string;
   replace: string;
   note?: string;
 };
 /**
  * Where a key goes in each app, as its documentation says it (27 December 2026). `key` is there only
- * right after it was made.
+ * right after it was made. The environment comes first: with it no session on a computer has the
+ * key, while a connector on claude.ai comes along to those as well.
  */
 export function cloudHosts(address: string, key: string | undefined, runtime = ""): CloudHost[] {
   const url = `${address}/mcp`;
@@ -189,24 +193,14 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
   const file = isWindows(runtime)
     ? "%USERPROFILE%\\.gemini\\config\\mcp_config.json"
     : "~/.gemini/config/mcp_config.json";
+  const settings = isWindows(runtime)
+    ? "%USERPROFILE%\\.claude\\settings.json"
+    : "~/.claude/settings.json";
+  const withoutHub =
+    "This is for a computer without Hub. Where Hub is installed, connect the agent to that instead.";
   const shared =
     "Everything that uses it is one agent for Hub, so none of it can check work that another part did. For a second agent, make another key";
   return [
-    {
-      id: "connector",
-      label: "Claude (connector)",
-      steps: [
-        "On claude.ai, open Settings, then Connectors, and choose Add custom connector.",
-        "Enter the address below.",
-        "For the sign-in, choose API key and enter the key. If that isn't offered, choose No sign-in and add the request header Authorization, with the word Bearer, a space and the key as its value.",
-      ],
-      setup: { label: "The address", text: url },
-      check:
-        "Start a new chat or a Claude Code session in the cloud with this connector on, and ask Claude which projects it finds in Hub.",
-      replace:
-        "Remove the connector on claude.ai and add it again with the new key. Its sign-in can't be changed.",
-      note: `One connector counts for your whole Claude account. ${shared} and another connector.`,
-    },
     {
       id: "environment",
       label: "Claude Code (cloud environment)",
@@ -216,14 +210,46 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
         "Add the text below to the file .mcp.json in the repository. The key isn't in it, because the environment adds it to each call.",
       ],
       setup: { label: "For .mcp.json", text: json({ type: "http", url }) },
+      away: {
+        steps: [
+          `Claude Code on your computer reads that file too. When it asks whether to use ${cloudServerName}, say no. It has no key there, so it couldn't use it anyway.`,
+        ],
+      },
       check:
         "Start a session with that environment and this one repository, and ask Claude which projects it finds in Hub.",
       replace: "In the environment, delete the secret and add it again with the new key.",
-      note: `${shared} and another environment.`,
+      note: `This is the best way for Claude Code in the cloud, because sessions on your computer don't get its tools. ${shared} and another environment.`,
+    },
+    {
+      id: "connector",
+      label: "Claude (connector)",
+      steps: [
+        "On claude.ai, open Settings, then Connectors, and choose Add custom connector.",
+        `Enter the address below, and ${cloudServerName} as the name. If Claude has filled in another name, change it, so that nobody takes it for Hub on your computer.`,
+        "For the sign-in, choose API key and enter the key. If that isn't offered, choose No sign-in and add the request header Authorization, with the word Bearer, a space and the key as its value.",
+      ],
+      setup: { label: "The address", text: url },
+      away: {
+        steps: [
+          "A connector belongs to your Claude account, so it can also show up in sessions on your computer. Those have Hub there, so switch it off in them.",
+          `In Claude Code in a terminal or an editor, type /mcp in the project's folder and switch ${cloudServerName} off. Or put the text below in ${settings}. If other settings are in there, add only its middle line, right after the first {, with a comma at its end. That switches off all connectors from claude.ai there, in every folder. Sessions in the cloud keep them.`,
+          "The Claude app doesn't go by that file. In a chat there, choose +, then Connectors, and switch it off.",
+          "Claude Code sessions inside the Claude app get the connector too, and only an organization's settings can stop that. Such a session has both, and each of them tells it to use Hub on your computer.",
+        ],
+        setup: {
+          label: "For settings.json",
+          text: JSON.stringify({ disableClaudeAiConnectors: true }, null, 2),
+        },
+      },
+      check:
+        "Start a new chat or a Claude Code session in the cloud with this connector on, and ask Claude which projects it finds in Hub.",
+      replace:
+        "Remove the connector on claude.ai and add it again with the new key. Its sign-in can't be changed.",
+      note: `One connector counts for your whole Claude account. ${shared} and another connector.`,
     },
     {
       id: "claude-code",
-      label: "Claude Code (another computer)",
+      label: "Claude Code (computer without Hub)",
       steps: ["Run this once in a terminal there, then restart Claude Code."],
       setup: {
         ...{ label: "The command", secret: true },
@@ -231,6 +257,7 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
       },
       check: `Run claude mcp list there. Beside ${cloudServerName} it says Connected.`,
       replace: `Run claude mcp remove --scope user ${cloudServerName} there, then the command with the new key.`,
+      note: withoutHub,
     },
     {
       id: "codex",
@@ -249,7 +276,7 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
       },
       check: `Run codex mcp list, or type /mcp in Codex. It lists ${cloudServerName}.`,
       replace: `Set ${variable} to the new key and restart Codex.`,
-      note: "This is for Codex on a computer. OpenAI's documentation doesn't say that Codex in the cloud can use a server like this one.",
+      note: `${withoutHub} OpenAI's documentation doesn't say that Codex in the cloud can use a server like this one.`,
     },
     {
       id: "antigravity",
@@ -264,12 +291,13 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
       },
       check: `Type /mcp in Antigravity, or run agy mcp list. It lists ${cloudServerName}.`,
       replace: "Change the key in that file and restart Antigravity.",
+      note: withoutHub,
     },
     {
       id: "other",
       label: "Another app",
       steps: [
-        "Add a server for tools (MCP) over HTTP with the address below.",
+        `Add a server for tools (MCP) over HTTP with the address below, and call it ${cloudServerName}.`,
         "Have the app send the header Authorization with each call: the word Bearer, a space and the key.",
       ],
       setup: { label: "The address", text: url },

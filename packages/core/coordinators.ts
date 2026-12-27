@@ -24,6 +24,7 @@ import {
   concernText,
   deliveredNow,
   forCoordinator,
+  helperCounts,
   helperNameWrong,
   isAgent,
   isCheck,
@@ -44,6 +45,7 @@ import {
   reviewersIn,
   reviewsItself,
   sentIt,
+  sentWithKey,
   sessionsCount,
   stillTheirs,
   unanswered,
@@ -399,7 +401,7 @@ export function waitsFor(
   const late = timeLeft(p, item, new Date(now));
   const merged = mergedKeys(p, item, items);
   const r = open.find(forCoordinator) ?? (own ? undefined : open.find((r) => r.kind === "review"));
-  const helped = all && sessionsCount(item, who) && sentIt(p, item, who);
+  const helped = all && helperCounts(p, item, who) && sentIt(p, item, who);
   if (r) {
     const what = own
       ? owners || (lead && !helped)
@@ -635,6 +637,7 @@ export function helperWrong(p: Project, item: Item, who: Who, helper: string) {
   if (withKey(who.client)) return helperWords.key;
   if (!sessionsCount(item, who) || agentTasks(p).has(item.id)) return helperWords.place;
   if (!ownWork(p, item, who)) return helperWords.known;
+  if (sentWithKey(p, item, who)) return helperWords.key;
   // Before anything was sent, the close itself says to send it with a review first.
   const lead = who.closer !== undefined;
   if (deliveredNow(p, item.id) && !sentIt(p, item, who))

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { release } from "../../packages/contracts/clients";
+import { cloudServerName } from "../../packages/contracts/keys";
 import { refusalWords, whyNot } from "../../packages/core/clients";
 import { cloudGuide } from "../../packages/core/cloud";
 import { prefixIn } from "../../packages/core/keys";
@@ -36,7 +37,7 @@ type Said = { status: number; body?: string };
 /** The newest says itself in each message which one it is. */
 const newest = "2026-07-28";
 const versions = [newest, "2025-11-25", "2025-06-18", "2025-03-26"];
-const serverInfo = { name: "project-hub", version: release };
+const serverInfo = { name: cloudServerName, version: release };
 /** How long a program may go by what it was told of the tools, in milliseconds. */
 const fresh = { ttlMs: 60_000, cacheScope: "private" };
 const isValues = (value: unknown): value is Values =>
@@ -158,9 +159,10 @@ async function called({ name, arguments: given, _meta }: Values, to: Speaks): Pr
   if (typeof name !== "string" || !isTool(name)) return refused("invalid", "There's no such tool.");
   if (given !== undefined && !isValues(given)) return refused("invalid", "arguments is an object.");
   const { session: own, requestId, workSession, ...args } = given ?? {};
-  // Antigravity says itself which conversation a call is from (ADR 0073).
+  // Antigravity says itself which conversation a call is from (ADR 0073). Hub on a computer goes by
+  // that as well, so it comes before what the agent says.
   const theirs = field(_meta, "antigravity.google/root_conversation_id");
-  const from = own ?? theirs;
+  const from = theirs ?? own;
   if (from !== undefined && typeof from !== "string")
     return refused("invalid", "session is a text: your own session ID, the same in every call.");
   const session = from ? { session: sessionName(from) } : {};

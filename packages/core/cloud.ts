@@ -102,11 +102,16 @@ function instead(text: string, was: string, is = ""): string {
   if (text.split(was).length !== 2) throw Error(`A text for the cloud has changed: ${was}`);
   return text.replace(was, () => is);
 }
+/** What a session hears that has Hub on its computer as well. That one's guide says the same. */
+const useTheirs =
+  "Do you also have the tools of a server called `project-hub`? Then you're on a computer with Hub. Use only those, and none of these. Both lead to the same projects, and with both you're still one agent.";
 const here = `## You're in the cloud
 
 You're connected to the owner's server with a key, and not to Hub on their computer. This comes before anything below that says otherwise.
 
-- Pass \`session\` in every call: your own session ID, the same one each time. In a Claude Code session in the cloud it's in \`CLAUDE_CODE_REMOTE_SESSION_ID\`. If you have none, make up a UUID when you start and keep it. Without it you can only look.
+**${useTheirs}**
+
+- Pass \`session\` in every call: your own session ID, the same one each time. In a Claude Code session it's in \`CLAUDE_CODE_REMOTE_SESSION_ID\` in the cloud, and in \`CLAUDE_CODE_SESSION_ID\` on a computer. If you have none, make up a UUID when you start and keep it. Without it you can only look.
 - One key is one agent. Whatever was done with your key counts as yours, a step or a note on an epic included, also in another session, so you never review or close it, and \`doneBy\` isn't for you.
 - With several projects, pass \`projectId\` as \`projects\` gives it, or name an item by its key.
 - "Full access" below is a key with Coordinate. Even that one does only what your tools here do.

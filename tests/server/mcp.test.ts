@@ -40,7 +40,7 @@ test("a program of an older revision shakes hands, and gets the one it asked for
     const { result } = await server.speaks(key, "initialize", { protocolVersion: version });
     expect(result).toMatchObject({
       ...{ protocolVersion: version, capabilities: { tools: {} } },
-      ...{ serverInfo: { name: "project-hub" } },
+      ...{ serverInfo: { name: "project-hub-cloud" } },
     });
     expect(result.instructions).toContain("You're in the cloud");
     const headers = { "mcp-protocol-version": version };

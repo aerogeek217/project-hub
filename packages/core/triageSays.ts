@@ -145,14 +145,14 @@ export const mergedKeys = (p: Project, item: Item, items: Items) =>
  * agent's there, so it can't sort that (B105).
  */
 const keySays: Partial<Record<keyof typeof triageSays, string>> = {
-  own: "This was reported with your key. Another agent sorts it. If the owner should know of it now, use triage with leave: true. If it is no longer needed, take it back with drop.",
+  own: "This was reported by you or with your key. Another agent sorts it. If the owner should know of it now, use triage with leave: true. If it is no longer needed, take it back with drop.",
   ownIdea:
-    "This was suggested with your key, so another agent sorts it. If it is no longer needed, take it back with triage and drop.",
+    "This was suggested by you or with your key, so another agent sorts it. If it is no longer needed, take it back with triage and drop.",
   ownAlone:
-    "This was reported with your key and waits for the owner. If it is no longer needed, take it back with drop.",
+    "This was reported by you or with your key and waits for the owner. If it is no longer needed, take it back with drop.",
   ownYours:
-    "This was reported with your key, and the owner decides here but doesn't see it yet. If it's real, use triage with leave: true and say why in note.",
-  ownIdeaYours: "This was suggested with your key, so another agent sorts it.",
+    "This was reported by you or with your key, and the owner decides here but doesn't see it yet. If it's real, use triage with leave: true and say why in note.",
+  ownIdeaYours: "This was suggested by you or with your key, so another agent sorts it.",
 };
 
 /** The same with what it is and who reported it, for an agent that can write. */

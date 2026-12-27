@@ -225,7 +225,8 @@ test("each app has its steps, with the key only right after it was made", async 
   };
   const before = await texts(row);
   expect(Object.keys(before)).toEqual([
-    ...["Claude (connector)", "Claude Code (cloud environment)", "Claude Code (another computer)"],
+    ...["Claude Code (cloud environment)", "Claude (connector)"],
+    "Claude Code (computer without Hub)",
     ...["Codex", "Antigravity", "Another app"],
   ]);
   for (const text of Object.values(before)) {
@@ -234,7 +235,16 @@ test("each app has its steps, with the key only right after it was made", async 
     expect(text).toMatch(/hub\.example\.com/);
     expect(text).not.toContain("hub_");
   }
-  expect(before["Claude Code (another computer)"]).toContain("Bearer PUT-THE-KEY-HERE");
+  expect(before["Claude Code (computer without Hub)"]).toContain("Bearer PUT-THE-KEY-HERE");
+  // The connector has a name of its own, and both ways into the cloud say how to keep it out here.
+  expect(before["Claude (connector)"]).toContain("project-hub-cloud as the name");
+  expect(before["Claude (connector)"]).toContain('"disableClaudeAiConnectors": true');
+  for (const [app, text] of Object.entries(before))
+    expect([app, text.includes("How to keep it out of sessions on your computer")]).toEqual([
+      app,
+      app === "Claude Code (cloud environment)" || app === "Claude (connector)",
+    ]);
+  await expect(row).toContainText("An agent needs only one of the two");
   // A new key takes the old one's name, projects and level.
   await row.getByRole("button", { name: "Replace the key of Night shift…" }).click();
   const made = page.getByRole("region", { name: "The key for Night shift" });
@@ -247,7 +257,7 @@ test("each app has its steps, with the key only right after it was made", async 
     { type: "seen", keys: [], agents: [idOf(2)] },
   ]);
   const now = await texts(made);
-  expect(now["Claude Code (another computer)"]).toContain(`Bearer ${secret}`);
+  expect(now["Claude Code (computer without Hub)"]).toContain(`Bearer ${secret}`);
   expect(now.Antigravity).toContain(`Bearer ${secret}`);
   // Where the app keeps the key by itself, no text to copy has it.
   for (const app of ["Claude (connector)", "Claude Code (cloud environment)", "Codex"])

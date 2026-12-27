@@ -305,6 +305,48 @@ test("at the other levels, and on an epic, sessions of one connection stay one a
   close(b, audio, other);
 });
 
+test("one session with a key and an access on the computer is one agent, and never two (B105)", () => {
+  const key: As = { client: "key-1/same", agent: "Night shift" };
+  const access: As = { client: "c/same", agent: "Coordinator" };
+  const pairs = [
+    ["did it with the key", key, access, mate],
+    ["did it with the access", access, key, { client: "key-1/else", agent: "Night shift" }],
+  ] as const;
+  const levels = [undefined, "checkpoints", "delegated"] as const;
+  for (const set of levels)
+    for (const kind of ["Issue", "Epic"] as const)
+      for (const [what, first, second, someoneElse] of pairs) {
+        const b = bench();
+        b.state.coordinator = true;
+        if (set) b.act(level(set));
+        const id = b.act(kind === "Epic" ? epic("Audio") : issue("Trim the oscillator"));
+        b.deliver(id, first);
+        const said = `${what}, ${kind}, ${set}`;
+        const did = /^Work can't be closed by the agent that did it\./;
+        const tries = (as: As, more: object = {}) => {
+          const open = check(b, id);
+          const request = open?.for?.kind === "Coordinator" ? { request: open.id } : {};
+          return refusal(() => close(b, id, as, { ...request, ...more })).why;
+        };
+        for (const as of [first, second]) expect(tries(as), said).toMatch(did);
+        // Nor on its word that a helper did it, and its queue doesn't offer that.
+        const trusted = set === "delegated" && kind === "Issue";
+        const helped = trusted ? /so doneBy changes nothing here/ : /doneBy/;
+        expect(tries(second, { doneBy: "Helper" }), said).toMatch(helped);
+        expect(JSON.stringify(row(b, id, second)?.review ?? {}), said).not.toContain("doneBy");
+        // To send it once more with the other one doesn't change whose it is.
+        aside(b, () => {
+          b.deliver(id, second);
+          expect(tries(second), said).toMatch(did);
+          expect(tries(second, { doneBy: "Helper" }), said).toMatch(helped);
+        });
+        // Another session of that other one did none of it.
+        const open = check(b, id);
+        close(b, id, someoneElse, open?.for ? { request: open.id } : {});
+        expect(b.item(id).stage, said).toBe("Done");
+      }
+});
+
 test("work moved to Delegated since, and out of it, is judged by where it is now", () => {
   const b = bench();
   b.state.coordinator = true;

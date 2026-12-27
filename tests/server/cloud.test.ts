@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { keyWords } from "../../apps/server/keys";
 import { words } from "../../apps/server/project";
 import { tools } from "../../packages/contracts/clients";
+import { cloudServerName } from "../../packages/contracts/keys";
 import { workCommand } from "../../packages/contracts/work";
 import { cloudTools, cloudWords, cloudWork } from "../../packages/core/cloud";
+import { agentGuide } from "../../packages/core/guide";
 import { type Cloud, cloud, good, type Reply } from "./fixtures/cloud";
 import { type Original, original } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
@@ -279,6 +281,45 @@ describe.each(parts)("agents with a key, over %s", (_, make) => {
     const close = { type: "close", id: door, request, note: "Fine." };
     expect(await lead.in("same").writes("desktop", close)).toMatchObject({ ok: false });
     good(await lead.writes("desktop", close));
+  });
+
+  test("one session with a key and an access on its computer is one agent, too", async () => {
+    level("delegated");
+    const [door, roof] = [from.issue("Door"), from.issue("Roof")];
+    const [computer, closed] = [uuid(), "can't be closed by the agent that did it"];
+    // What the session did on its computer is in what the computer sends.
+    const here = [`${computer}/same`, "Desk", true] as const;
+    for (const id of [door, roof]) {
+      const worker = { kind: "Agent", name: "Desk" };
+      from.work({ type: "claim", id, worker }, ...here);
+      from.work({ type: "review", id, note: "It hangs.", release: true }, ...here);
+    }
+    const { lead } = await crew();
+    const same = lead.in("same");
+    const close = { type: "close", id: door, note: "Fine." };
+    expect(await same.writes("desktop", close)).toMatchObject({
+      ...{ ok: false, reason: "forbidden", why: expect.stringContaining(closed) },
+    });
+    expect((await same("queue")).items).toEqual([]);
+    // Another session did none of it.
+    good(await lead.writes("desktop", close));
+  });
+
+  test("both guides tell a session that has both to use Hub on its computer", async () => {
+    const { reader } = await crew();
+    const { result } = await server.speaks(reader.key, "initialize", {
+      ...{ protocolVersion: "2025-11-25", capabilities: {} },
+      clientInfo: { name: "test", version: "1" },
+    });
+    const said = "Do you also have the tools of a server called `project-hub`?";
+    // Claude Code reads the first 4,096 characters of what a server says of itself.
+    expect(result.instructions.slice(0, 1500)).toContain(said);
+    expect(result.instructions).toContain("Use only those, and none of these.");
+    expect((await reader("standard")).standard).toContain(said);
+    // The server's name in the steps is the one that the other guide knows.
+    const here = `If you also have the tools of \`${cloudServerName}\`, use only these.`;
+    expect(agentGuide.slice(0, 1500)).toContain(here);
+    expect(result.instructions).not.toContain(here);
   });
 
   test("a call that was cut off and comes as another request counts once", async () => {

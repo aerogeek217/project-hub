@@ -29,6 +29,7 @@ import {
 } from "./plans";
 import {
   deliveredHere,
+  helperCounts,
   itsOwnWords,
   ledItself,
   listed,
@@ -44,7 +45,6 @@ import {
   reviewsItself,
   roundCounts,
   sentIt,
-  sessionsCount,
   unanswered,
   type Who,
   withTheOwner,
@@ -992,7 +992,7 @@ export function levelSays(
   if (lead && open && wholeOf(p, item) && !deliveredHere(p, item, who)) return ledWords.whole;
   if (open && ownWork(p, item, who)) {
     // What someone else sent since is no helper's of this agent.
-    const helped = sessionsCount(item, who) && (item.stage !== "Review" || sentIt(p, item, who));
+    const helped = helperCounts(p, item, who) && (item.stage !== "Review" || sentIt(p, item, who));
     if (!lead) return helped ? agentWords.ownDelegated : agentWords.own;
     const names = item.stage === "Review" ? reviewersIn(openOn(p, item)) : [];
     if (names.length) return ledWords.ownWaits(listed(names));

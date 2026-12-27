@@ -1034,6 +1034,25 @@ test("each app is told where the key goes, how to check it and how to replace it
   );
   const windows = cloudHosts("https://hub.example.com", key, "C:\\Hub\\Hub.exe");
   expect(windows.find(({ id }) => id === "antigravity")?.steps[0]).toContain("%USERPROFILE%");
+  // The way that keeps these tools out of sessions on the computer comes first, and says so.
+  expect(hosts[0]?.id).toBe("environment");
+  expect(hosts[0]?.note).toContain("sessions on your computer don't get its tools");
+  // The two ways that a session on the computer can meet as well say how to keep it out there.
+  expect(hosts.filter(({ away }) => away).map(({ id }) => id)).toEqual([
+    "environment",
+    "connector",
+  ]);
+  const connector = hosts.find(({ id }) => id === "connector");
+  expect(connector?.steps.join(" ")).toContain("project-hub-cloud as the name");
+  expect(JSON.parse(connector?.away?.setup?.text ?? "")).toEqual({
+    disableClaudeAiConnectors: true,
+  });
+  expect(connector?.away?.steps.join(" ")).toContain("~/.claude/settings.json");
+  const onWindows = windows.find(({ id }) => id === "connector")?.away?.steps.join(" ");
+  expect(onWindows).toContain("%USERPROFILE%\\.claude\\settings.json");
+  // The apps that run on a computer are only for one without Hub.
+  for (const id of ["claude-code", "codex", "antigravity"])
+    expect(hosts.find((one) => one.id === id)?.note).toContain("a computer without Hub");
   // An address with a port has only its host in the environment's list.
   const port = cloudHosts("https://hub.example.com:8443", key);
   expect(port.find(({ id }) => id === "environment")?.steps[1]).toContain(

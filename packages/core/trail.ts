@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { SessionInfo } from "../contracts/clients";
 import type { Item, TriageOutcome, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
-import { isNamed, tellingSession, withKey } from "./index";
+import { holderSession, isNamed, tellingSession, withKey } from "./index";
 import { uncut } from "./notes";
 import { type Author, isAgent, openOn, type Who } from "./requests";
 import { grantOf, type Party } from "./rounds";
@@ -327,14 +327,23 @@ export function reportedBy(p: Project, item: Item, who: Omit<Who, "closer" | "ke
   const by = trailOf(p, item.id)?.by;
   return !!by && isAgent(item, by, who);
 }
-/** Whether two entries are one agent's, by name, and by session where both are known. */
-export const sameAgent = (a: Party | undefined, b: Party) =>
-  isNamed(a?.agent, b) && (!a?.session || !b.session || a.session === b.session);
+/**
+ * Whether two entries are one agent's, by name, and by session where both are known. With a key for
+ * the cloud either is enough: all of its sessions are one agent, and one on a computer can have an
+ * access there under another name (B105). An entry doesn't say that it came with a key, so this is
+ * known of whoever asks and not yet of the author.
+ */
+export const sameAgent = (a: Party | undefined, b: Party) => {
+  const named = isNamed(a?.agent, b);
+  const session = !!a?.session && a.session === b.session;
+  if (withKey(b.grant ?? "")) return named || session;
+  return named && (session || !a?.session || !b.session);
+};
 /** An agent that asks something, as `sameAgent` tells it apart: its name, and what its client says. */
 export const askerOf = ({ agent, client }: Pick<Who, "agent" | "client">): Party => ({
   agent,
   grant: grantOf(client),
-  session: tellingSession(client),
+  session: holderSession(client),
 });
 /**
  * An agent with full access that Hub has heard from in the last hours, by the name of its grant,

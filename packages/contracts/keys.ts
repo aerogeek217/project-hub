@@ -9,6 +9,9 @@ import { level } from "./server";
  * between them.
  */
 
+/** What the server is called in an agent's app. Another name than Hub's on a computer has there. */
+export const cloudServerName = "project-hub-cloud";
+
 const bitsOf = (part: string, base: 10 | 16, most: number) => {
   const digits = base === 10 ? /^\d{1,3}$/ : /^[0-9a-f]{1,4}$/i;
   const value = digits.test(part) ? Number.parseInt(part, base) : Number.NaN;
