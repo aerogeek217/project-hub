@@ -78,7 +78,7 @@ function firstCommit() {
   try {
     git(repo, "init", "-q", "-b", "main");
   } catch (error) {
-    // It ended with 1 and no word twice on Windows, so it says what there was.
+    // It ended with 1 and no word once on Windows, so it says what there was.
     const { status, signal, stderr } = error as {
       status?: number;
       signal?: string;

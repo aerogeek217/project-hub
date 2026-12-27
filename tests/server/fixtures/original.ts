@@ -1,0 +1,51 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { gzipSync } from "node:zlib";
+import { chained } from "../../../apps/server/log";
+import { openCatalog } from "../../../packages/sqlite/index";
+import { wouldSend } from "../../../packages/sqlite/send";
+
+/** A computer's catalog with one made-up project, and what that computer would send of it. */
+export async function original() {
+  const dir = mkdtempSync(join(tmpdir(), "hub-server-"));
+  const path = join(dir, "catalog.sqlite");
+  const store = await openCatalog(path);
+  const fields = { title: "Garden shed", key: "GS", brief: "Rebuild it before spring." };
+  const { id } = store.save({
+    ...{ version: 2 as const, requestId: crypto.randomUUID(), expectedRevision: 0 },
+    fields: fields as never,
+  });
+  const at = () => store.get(id)?.revision ?? 0;
+  const work = (action: object, client = "desktop-owner", agent?: string) =>
+    store.work(
+      { projectId: id, requestId: crypto.randomUUID(), expectedRevision: at(), action },
+      client,
+      agent,
+    );
+  /** Files an issue as the owner, and gives its ID. */
+  const issue = (title: string, more: object = {}) => {
+    const { history } = work({ type: "create", fields: { kind: "Issue", title, ...more } });
+    const made = history.at(-1)?.work;
+    return made && "item" in made ? made.item.id : "";
+  };
+  return {
+    ...{ id, path, store, work, issue },
+    texts: () => {
+      const db = new DatabaseSync(path);
+      try {
+        return (wouldSend(db, id)?.history ?? []).map(({ record }) => String(record));
+      } finally {
+        db.close();
+      }
+    },
+    close: () => {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+export type Original = Awaited<ReturnType<typeof original>>;
+export const packed = (texts: readonly string[]) => gzipSync(`${texts.join("\n")}\n`);
+export const chainOf = (texts: readonly string[]) => texts.reduce(chained, "");

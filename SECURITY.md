@@ -21,7 +21,7 @@ Read this first part, then the sections your change concerns:
 | [Harness sessions](#harness-sessions) | Sessions of Claude Code, Codex and Antigravity, answering Claude Code, and the context folder |
 | [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
 | [Project moves](#user-approved-project-moves), [Removed projects](#removed-projects), [Saved state](#saved-state-of-a-project) | Moving folders between disks, taking a project out of Hub, and what Hub reads in place of a long history |
-| [Hosted sync](#hosted-sync) | **Decided and not built.** Projects the owner chooses, on a small server: what may leave a computer, keys for agents in the cloud, working offline, and what could go wrong |
+| [Hosted sync](#hosted-sync) | **Decided and mostly not built.** Projects the owner chooses, on a small server: what may leave a computer, keys for agents in the cloud, working offline, and what could go wrong |
 
 | Attack | What holds today | Before going further |
 |---|---|---|
@@ -950,7 +950,7 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 
 ## Hosted sync
 
-**This is decided and not built: Hub has no server today, and a project that isn't synced keeps to the rest of this file, now and once there is one.** The owner wants to sync projects they choose through a small server, so that agents in the cloud and Hub on their other computers can work on them ([ADR 0090](docs/adr/0090-sync-through-a-light-server.md), B101 to B110). These are the rules it has to be built by. [The plan](docs/b100-plan-2026-12-22.md) explains them, and where the two differ, this file counts.
+**This is decided and mostly not built: the server is written (B102, [ADR 0094](docs/adr/0094-the-light-server.md)), but it runs nowhere, no computer or agent can come in, and nothing in the app calls it. A project that isn't synced keeps to the rest of this file, now and once it runs.** The owner wants to sync projects they choose through a small server, so that agents in the cloud and Hub on their other computers can work on them ([ADR 0090](docs/adr/0090-sync-through-a-light-server.md), B101 to B110). These are the rules it has to be built by. [The plan](docs/b100-plan-2026-12-22.md) explains them, and where the two differ, this file counts.
 
 **The rules that don't bend**
 
@@ -1015,7 +1015,7 @@ A key is 256 random bits, shown once and stored as a hash, in a store apart from
 - **Keys are compared before sessions.** A session ID is what the agent says of itself (ADR 0043), so with one shared key a worker could name another session and close its work. So no key ever reviews work done with that same key, also where Delegated lets a session on a computer close what its helper did. A coordinator and its workers need separate keys.
 - **Every write names its session,** and a claim without one is refused. So two sessions with one key can't use each other's claims by mistake.
 - **A key can be limited to the addresses that Claude's servers publish.** All of its customers share those, so that is a second layer and never the only one.
-- **Rate and size are limited** for each key.
+- **Rate and size are limited** for each key: 256 kB for a call, 120 calls a minute and 20,000 a day, all in `apps/server/limits.ts`.
 
 **Working offline** (B110). Until this is built, a synced project can only be read while the computer is offline.
 
@@ -1038,6 +1038,7 @@ A key is 256 random bits, shown once and stored as a hash, in a store apart from
 - **The copies that count are on the computers.** Each has the whole history, and its ordinary backups include it. Losing the server loses nothing that had reached a computer.
 - **One store for each project, and one for access.** So no copy of a project carries access. After a lost server, computers join again and agents get new keys.
 - **A project takes one change at a time,** so claims stay exclusive across computers and the cloud. A restart breaks no change, and a write sent twice counts once.
+- **A damaged history is never given out.** Each entry's hash includes the one before it. When the stored history doesn't fit, the server reads and changes nothing of that project and says so. An address that isn't known, a wrong key and a project that a key isn't for tell nobody what is there, and `/health` says only that the server runs.
 - **The server can go back** to a point in the last 30 days, where the host offers that. This restores the same store and is no copy elsewhere. The project then gets a new recovery number, each computer stops and says so, and the owner picks the newest copy to continue from.
 - **The free plan has daily limits.** At one of them the server stops until midnight UTC. Nothing it had accepted is lost, and Hub and the agents' tools say when it is back.
 - **It is deployed by hand, from a tag.** This repository is public, so a merge never reaches the server by itself.

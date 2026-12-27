@@ -1,0 +1,358 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { AccessStore, accessWords, hashOf, keyLasts, looksLikeKey } from "../../apps/server/access";
+import { limits } from "../../apps/server/limits";
+import { listen, storesIn } from "../../apps/server/node";
+import { type Host, serve, serveWords } from "../../apps/server/serve";
+import { format } from "../../packages/contracts/format";
+import { defaults } from "../../packages/contracts/preferences";
+import { chainOf, type Original, original, packed } from "./fixtures/original";
+import { parts } from "./fixtures/parts";
+
+/** Every address of the server, who may use it and how much (B102). */
+let dir = "";
+let from: Original;
+let stores: ReturnType<typeof storesIn>;
+/** Whether the requests come from a joined computer. B103 says how the server knows. */
+let joined = false;
+let failures: unknown[] = [];
+let host: Host;
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "hub-serve-"));
+  from = await original();
+  stores = storesIn(dir);
+  joined = false;
+  failures = [];
+  host = {
+    access: stores.access,
+    project: (id) => stores.project(id),
+    computer: async () => (joined ? { id: "c1" } : undefined),
+    failed: (error) => failures.push(error),
+  };
+});
+afterEach(() => {
+  stores.close();
+  from.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+const now = Date.UTC(2027, 0, 4, 9);
+const uuid = () => crypto.randomUUID();
+const send = (method: string, path: string, body?: BodyInit, headers = {}, at = now) =>
+  serve(
+    new Request(`http://127.0.0.1${path}`, { method, headers, ...(body ? { body } : {}) }),
+    host,
+    at,
+  );
+const keyFor = (projects: string[], more: object = {}) =>
+  stores.access.makeKey({ name: "Builder", level: "work", projects, ...more }, now);
+/** An agent's call over the web, and what came back. */
+async function call(
+  key: string,
+  operation: string,
+  payload: object = {},
+  { id = from.id, session = "s1", at = now } = {},
+) {
+  const body = JSON.stringify({
+    session,
+    call: { schemaVersion: 1, requestId: uuid(), operation, payload },
+  });
+  const auth = { authorization: `Bearer ${key}` };
+  const reply = await send("POST", `/v1/projects/${id}/calls`, body, auth, at);
+  return { status: reply.status, headers: reply.headers, body: await reply.json() };
+}
+/** Sends the whole project, over the web. */
+async function copied() {
+  joined = true;
+  const texts = from.texts();
+  const path = `/v1/projects/${from.id}`;
+  const sent = await send("PUT", `${path}/copy?from=1&format=${format}`, packed(texts));
+  expect(sent.status).toBe(200);
+  const settings = { lists: defaults() };
+  const end = JSON.stringify({ revision: texts.length, chain: chainOf(texts), settings });
+  expect((await send("POST", `${path}/copied`, end)).status).toBe(200);
+  joined = false;
+  return texts;
+}
+
+test("health says that the server runs, and nothing of what it has", async () => {
+  await copied();
+  const reply = await send("GET", "/health");
+  expect([reply.status, await reply.text()]).toEqual([200, `{"ok":true}`]);
+  expect((await send("POST", "/health", "{}")).status).toBe(405);
+});
+
+test("nothing but health is given to somebody without a key or a joined computer", async () => {
+  const texts = await copied();
+  const path = `/v1/projects/${from.id}`;
+  const ways: [string, string, number][] = [
+    ["GET", "/", 404],
+    ["GET", "/v1/projects", 404],
+    ["GET", "/admin", 404],
+    ["GET", path, 401],
+    ["GET", `${path}/history?after=0&format=${format}`, 401],
+    ["POST", `${path}/changes`, 401],
+    ["PUT", `${path}/settings`, 401],
+    ["PUT", `${path}/copy?from=1&format=${format}`, 401],
+    ["POST", `${path}/copied`, 401],
+    ["POST", `${path}/calls`, 401],
+    ["DELETE", path, 404],
+    ["GET", `${path}/calls`, 404],
+    ["GET", "/v1/projects/%2e%2e%2faccess", 404],
+  ];
+  for (const [method, at, status] of ways) {
+    const body = method === "GET" || method === "DELETE" ? undefined : "{}";
+    const reply = await send(method, at, body);
+    expect([method, at, reply.status]).toEqual([method, at, status]);
+    const said = await reply.text();
+    expect(said).not.toContain("Garden");
+    expect(said).not.toContain(chainOf(texts));
+    expect(reply.headers.get("cache-control")).toBe("no-store");
+  }
+  // And nobody can tell from it whether a project is there.
+  const other = await send("GET", `/v1/projects/${uuid()}`);
+  expect(other.status).toBe(401);
+  expect(
+    readdirSync(join(dir, "projects")).filter((name) => name.endsWith(".sqlite")),
+  ).toHaveLength(1);
+});
+
+test("a key is good for its projects, until it ends or is ended", async () => {
+  await copied();
+  const { id, key } = keyFor([from.id]);
+  expect(looksLikeKey(key)).toBe(true);
+  expect(await call(key, "list")).toMatchObject({ status: 200, body: { ok: true } });
+  expect(await call(key, "list", {}, { at: now + keyLasts - 1 })).toMatchObject({ status: 200 });
+  expect(await call(key, "list", {}, { at: now + keyLasts })).toMatchObject({
+    ...{ status: 401, body: { ok: false, why: accessWords.unknown } },
+  });
+  stores.access.endKey(id, now);
+  const ended = await call(key, "list");
+  expect(ended).toMatchObject({ status: 401, body: { why: accessWords.unknown } });
+  expect(ended.headers.get("www-authenticate")).toBe("Bearer");
+  for (const wrong of ["hub_x", "x", `hub_${"A".repeat(43)}`, `${key}x`])
+    expect((await call(wrong, "list")).status).toBe(401);
+});
+
+test("a project that isn't there and one that the key isn't for give the same answer", async () => {
+  await copied();
+  const { key } = keyFor([uuid()]);
+  const [there, not] = [await call(key, "list"), await call(key, "list", {}, { id: uuid() })];
+  expect(there.status).toBe(404);
+  expect(there.body).toEqual(not.body);
+  // One that the key is for, but that nobody ever sent.
+  const gone = uuid();
+  const { key: early } = keyFor([gone]);
+  const none = await call(early, "list", {}, { id: gone });
+  expect(none).toMatchObject({ status: 200, body: { ok: false } });
+});
+
+test("the key itself is nowhere on the disk, and in no answer", async () => {
+  await copied();
+  const { key } = keyFor([from.id]);
+  const answer = await call(key, "list");
+  expect(JSON.stringify(answer.body)).not.toContain(key.slice(4));
+  stores.close();
+  const files = [
+    ...readdirSync(dir).filter((name) => name.startsWith("access")),
+    ...readdirSync(join(dir, "projects")).map((name) => join("projects", name)),
+  ].map((name) => readFileSync(join(dir, name), "latin1"));
+  expect(files.length).toBeGreaterThan(1);
+  for (const text of files) expect(text).not.toContain(key.slice(4));
+  expect(files.some((text) => text.includes(hashOf(key)))).toBe(true);
+  stores = storesIn(dir);
+  host.access = stores.access;
+  host.project = (id) => stores.project(id);
+  // What was made before is still good after a restart.
+  expect(await call(key, "list")).toMatchObject({ status: 200, body: { ok: true } });
+});
+
+test("too many calls are turned away and told when to come back", async () => {
+  await copied();
+  const { key } = keyFor([from.id]);
+  for (let i = 0; i < limits.minute; i++) expect((await call(key, "list")).status).toBe(200);
+  const over = await call(key, "list", {}, { at: now + 20_000 });
+  expect(over).toMatchObject({ status: 429, body: { why: accessWords.minute } });
+  expect(over.headers.get("retry-after")).toBe("40");
+  // Another key isn't held up by it, and a minute later neither is this one.
+  expect((await call(keyFor([from.id]).key, "list")).status).toBe(200);
+  expect((await call(key, "list", {}, { at: now + 60_000 })).status).toBe(200);
+});
+
+test("what is too large, broken or not a call at all is refused before it counts", async () => {
+  await copied();
+  const { key } = keyFor([from.id]);
+  const auth = { authorization: `Bearer ${key}` };
+  const to = `/v1/projects/${from.id}/calls`;
+  const large = await send("POST", to, "x".repeat(limits.call + 1), auth);
+  expect([large.status, await large.json()]).toEqual([
+    413,
+    { ok: false, reason: "large", why: serveWords.large },
+  ]);
+  for (const body of [
+    "{",
+    "[]",
+    "null",
+    "{}",
+    `{"session":"a b","call":{}}`,
+    new Uint8Array([255]),
+  ])
+    expect((await send("POST", to, body, auth)).status).toBe(400);
+  // The same words as on a computer for a call that is wrong inside.
+  const wrong = await send("POST", to, JSON.stringify({ session: "s", call: { a: 1 } }), auth);
+  expect(wrong.status).toBe(200);
+  expect(await wrong.json()).toMatchObject({ ok: false, reason: "invalid" });
+  expect(failures).toEqual([]);
+});
+
+test("a stream that says it is short and isn't is stopped where it gets too long", async () => {
+  const { key } = keyFor([from.id]);
+  let given = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(to) {
+      given += 65_536;
+      to.enqueue(new Uint8Array(65_536));
+    },
+  });
+  const request = new Request(`http://127.0.0.1/v1/projects/${from.id}/calls`, {
+    ...{ method: "POST", body, duplex: "half" },
+    headers: { authorization: `Bearer ${key}` },
+  } as RequestInit);
+  expect((await serve(request, host, now)).status).toBe(413);
+  expect(given).toBeLessThan(limits.call + 4 * 65_536);
+});
+
+test("a computer reads what is new, and changes something", async () => {
+  const id = from.issue("Door");
+  const texts = await copied();
+  const path = `/v1/projects/${from.id}`;
+  joined = true;
+  const look = await send("GET", path);
+  expect(await look.json()).toMatchObject({ ok: true, revision: 2, whole: true, format });
+  const page = await send("GET", `${path}/history?after=0&format=${format}`);
+  expect(gunzipSync(await page.arrayBuffer()).toString()).toBe(`${texts.join("\n")}\n`);
+  expect(page.headers.get("hub-revision")).toBe("2");
+  expect((await send("GET", `${path}/history?after=2&format=${format}`)).status).toBe(204);
+  for (const query of ["", "?after=-1&format=47", "?after=0", "?after=1.5&format=47", "?after=x"])
+    expect((await send("GET", `${path}/history${query}`)).status).toBe(400);
+  expect((await send("GET", `${path}/history?after=0&format=${format - 1}`)).status).toBe(426);
+  const change = JSON.stringify({
+    ...{ projectId: from.id, requestId: uuid(), expectedRevision: 2 },
+    action: { type: "comment", id, note: "Use oak." },
+  });
+  const done = await send("POST", `${path}/changes`, change);
+  expect(await done.json()).toMatchObject({ ok: true, at: { revision: 3 } });
+  const stale = JSON.stringify({ ...JSON.parse(change), requestId: uuid() });
+  expect((await send("POST", `${path}/changes`, stale)).status).toBe(409);
+  const settings = JSON.stringify({ lists: defaults() });
+  expect((await send("PUT", `${path}/settings`, settings)).status).toBe(200);
+  expect((await send("GET", `/v1/projects/${uuid()}`)).status).toBe(404);
+  expect(failures).toEqual([]);
+});
+
+test("when the host lets a project go in the middle, the call is made once more and counts once", async () => {
+  const id = from.issue("Door");
+  await copied();
+  const { key } = keyFor([from.id]);
+  let times = 0;
+  host.project = (project) => {
+    const store = stores.project(project);
+    return {
+      ...{ look: () => store.look(), change: (input) => store.change(input) },
+      ...{ configure: (input) => store.configure(input), finish: (input) => store.finish(input) },
+      ...{ after: (n, knows) => store.after(n, knows) },
+      copy: (n, part, knows) => store.copy(n, part, knows),
+      ask(agent, one) {
+        const reply = store.ask(agent, one);
+        // It was written, and then the answer never came.
+        if (++times === 1) throw Error("Durable Object reset");
+        return reply;
+      },
+    };
+  };
+  const claim = await call(key, "claim", { id, expectedRevision: 2 });
+  expect(claim).toMatchObject({ status: 200, body: { ok: true, revision: 3 } });
+  expect([times, failures.length]).toEqual([2, 1]);
+  expect(stores.project(from.id).look()).toMatchObject({ revision: 3 });
+  // When it fails again, nobody knows, and the answer says what to do.
+  times = 0;
+  const { project } = host;
+  host.project = (one) => ({
+    ...project(one),
+    ask() {
+      throw Error("Storage is full");
+    },
+  });
+  const failed = await call(key, "list");
+  expect(failed).toMatchObject({ status: 500, body: { ok: false, why: serveWords.failed } });
+  expect(JSON.stringify(failed.body)).not.toContain("Storage");
+});
+
+test("the server answers over a real connection, on this computer only", async () => {
+  const id = from.issue("Door");
+  await copied();
+  const { key } = keyFor([from.id]);
+  const server = await listen(stores, { port: 0 });
+  try {
+    expect(server.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(await (await fetch(`${server.url}/health`)).json()).toEqual({ ok: true });
+    const reply = await fetch(`${server.url}/v1/projects/${from.id}/calls`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        session: "s1",
+        call: {
+          ...{ schemaVersion: 1, requestId: uuid(), operation: "claim" },
+          payload: { id, expectedRevision: 2 },
+        },
+      }),
+    });
+    expect(await reply.json()).toMatchObject({ ok: true, revision: 3 });
+    // No computer can join before B103.
+    expect((await fetch(`${server.url}/v1/projects/${from.id}`)).status).toBe(401);
+    const large = await fetch(`${server.url}/v1/projects/${from.id}/calls`, {
+      ...{ method: "POST", body: "x".repeat(limits.call + 1) },
+      headers: { authorization: `Bearer ${key}` },
+    });
+    expect(large.status).toBe(413);
+  } finally {
+    await server.close();
+  }
+});
+
+describe.each(parts)("access over %s", (_, make) => {
+  test("a day's calls are counted across restarts, and begin anew at midnight", () => {
+    const storage = make();
+    const access = new AccessStore(storage);
+    const { key } = access.makeKey({ name: "B", level: "read", projects: ["p"] }, now);
+    let at = now;
+    let last = access.enter(hashOf(key), "p", at);
+    for (let i = 1; i < limits.day; i++) {
+      if (i % limits.minute === 0) at += 60_000;
+      last = access.enter(hashOf(key), "p", at);
+    }
+    expect(last.ok).toBe(true);
+    at += 60_000;
+    const over = access.enter(hashOf(key), "p", at);
+    expect(over).toMatchObject({ ok: false, status: 429, why: accessWords.day });
+    const midnight = Date.UTC(2027, 0, 5);
+    expect((over as { after: number }).after).toBe((midnight - at) / 1000);
+    // What a restart forgets is less than one save.
+    const again = new AccessStore(storage);
+    let more = 0;
+    while (again.enter(hashOf(key), "p", at + more * 1_000).ok) more++;
+    expect(more).toBeLessThan(20);
+    expect(access.enter(hashOf(key), "p", midnight)).toMatchObject({ ok: true });
+  });
+  test("only a name, a level and projects make a key", () => {
+    const access = new AccessStore(make());
+    const good = { name: "B", level: "read" as const, projects: ["p"] };
+    for (const wrong of [{ name: " " }, { level: "full" }, { projects: [] }, { full: true }])
+      expect(() => access.makeKey({ ...good, ...wrong } as never, now)).toThrow();
+    const [one, two] = [access.makeKey(good, now), access.makeKey(good, now)];
+    expect(one.key).not.toBe(two.key);
+    expect(one.id).not.toBe(two.id);
+  });
+});

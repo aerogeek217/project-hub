@@ -1,0 +1,44 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test } from "vitest";
+// @ts-expect-error It is a script of the build, without types.
+import { bundle } from "../../apps/server/bundle.mjs";
+
+/** The build of the server refuses what only one host has, outside of that host's file (B102). */
+let dir = "";
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "hub-bundle-"));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+test("each host's build needs that host and nothing of the other", async () => {
+  const { metafile } = await bundle(dir);
+  const needs = Object.fromEntries(
+    Object.entries(
+      metafile.outputs as Record<string, { imports: { path: string; external?: boolean }[] }>,
+    ).map(([path, { imports }]) => [
+      path.replace(/^.*\//, ""),
+      [...new Set(imports.filter(({ external }) => external).map(({ path }) => path))].sort(),
+    ]),
+  );
+  expect(needs["cloudflare.mjs"]).toEqual(["cloudflare:workers", "node:crypto", "node:zlib"]);
+  expect(needs["node.mjs"]).toContain("node:sqlite");
+  expect(needs["node.mjs"]?.some((path) => path.startsWith("cloudflare:"))).toBe(false);
+  // Nothing of the app or of a computer's catalog comes along.
+  for (const input of Object.keys(metafile.inputs))
+    expect(input).not.toMatch(/apps\/(web|desktop|service)|packages\/(sqlite|platform)|electron/);
+});
+test.each(["node:sqlite", "node:fs", "fs", "cloudflare:workers", "electron"])(
+  "a file that needs %s can't be built into the server",
+  async (name) => {
+    const entry = join(dir, "x.ts");
+    writeFileSync(entry, `import * as one from "${name}";\nconsole.log(one);\n`);
+    await expect(bundle(join(dir, "out"), [entry])).rejects.toThrow(name);
+  },
+);
+test("the server's folder isn't the one that the app is packed from", () => {
+  expect(readFileSync("build.mjs", "utf8")).toContain('bundle("dist-server")');
+  const { build } = JSON.parse(readFileSync("package.json", "utf8"));
+  expect(JSON.stringify(build.files)).not.toContain("dist-server");
+});

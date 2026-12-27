@@ -1,0 +1,118 @@
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { Readable } from "node:stream";
+import { AccessStore } from "./access";
+import { ProjectStore } from "./project";
+import { type Host, serve } from "./serve";
+import type { Row, Storage } from "./storage";
+
+/*
+ * The server on Node: its storage and its way in, and the only file that knows Node's SQLite and its
+ * files. The tests run on it, and it is the way to a host that gives a disk, such as Render
+ * (ADR 0090). Such a host puts HTTPS in front, so this listens on its own computer unless told
+ * otherwise.
+ */
+export function storageOf(db: DatabaseSync): Storage {
+  const used = { read: 0, written: 0 };
+  return {
+    used,
+    run(sql, ...values) {
+      const statement = db.prepare(sql);
+      if (!statement.columns().length) {
+        used.written += Number(statement.run(...values).changes);
+        return [];
+      }
+      const all = statement.all(...values) as Row[];
+      used.read += all.length;
+      return all;
+    },
+    once(write) {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const done = write();
+        db.exec("COMMIT");
+        return done;
+      } catch (error) {
+        // SQLite has taken it back itself after some errors, such as a full disk.
+        if (db.isTransaction) db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+}
+
+/** The stores in a folder: one file for access, and one for each project. */
+export function storesIn(folder: string) {
+  mkdirSync(join(folder, "projects"), { recursive: true });
+  const open = (...path: string[]) => {
+    const db = new DatabaseSync(join(folder, ...path));
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=3000");
+    return db;
+  };
+  const files = [open("access.sqlite")];
+  const access = new AccessStore(storageOf(files[0] as DatabaseSync));
+  const projects = new Map<string, ProjectStore>();
+  return {
+    access,
+    project(id: string) {
+      const had = projects.get(id);
+      if (had) return had;
+      // An ID can be any text, so its hash is the name of the file.
+      const db = open("projects", `${createHash("sha256").update(id).digest("hex")}.sqlite`);
+      files.push(db);
+      const store = new ProjectStore(storageOf(db), id);
+      projects.set(id, store);
+      return store;
+    },
+    close() {
+      for (const db of files) db.close();
+    },
+  };
+}
+
+/** Answers on a port until it is closed. */
+export async function listen(
+  stores: Pick<Host, "access" | "project">,
+  { port, host = "127.0.0.1" }: { port: number; host?: string },
+) {
+  const to: Host = {
+    access: stores.access,
+    project: (id) => stores.project(id),
+    computer: async () => undefined,
+    failed: (error) => console.error(error instanceof Error ? error.name : "failed"),
+  };
+  const server = createServer(async (from, answer) => {
+    const { method = "GET", url = "/" } = from;
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(from.headers))
+      if (value !== undefined) headers.set(name, String(value));
+    const has = method !== "GET" && method !== "HEAD";
+    try {
+      const request = new Request(new URL(url, `http://${host}`), {
+        ...{ method, headers },
+        ...(has ? { body: Readable.toWeb(from) as ReadableStream, duplex: "half" } : {}),
+      } as RequestInit);
+      const reply = await serve(request, to);
+      // What is still on its way was too much, and nobody reads it, so the connection ends with it.
+      const rest = has && !from.complete;
+      const more = rest ? { connection: "close" } : {};
+      answer.writeHead(reply.status, { ...Object.fromEntries(reply.headers), ...more });
+      answer.end(Buffer.from(await reply.arrayBuffer()), () => rest && from.destroy());
+    } catch {
+      if (!answer.headersSent) answer.writeHead(400);
+      answer.end();
+    }
+  });
+  await new Promise<void>((done, failed) => {
+    server.once("error", failed);
+    server.listen(port, host, done);
+  });
+  const at = server.address();
+  return {
+    url: `http://${host}:${typeof at === "object" && at ? at.port : port}`,
+    close: () => new Promise<void>((done) => server.close(() => done())),
+  };
+}
