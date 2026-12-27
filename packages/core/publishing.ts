@@ -96,6 +96,11 @@ export const removeKeyPrompt = (domain: string): Prompt => ({
   ),
   yes: "Remove key",
 });
+/** A file's name in a prompt. Its ending says what it is, so a long one is cut in the middle. */
+function fileNamed(name: string) {
+  const line = [...quotable(name, publishLimits.path)];
+  return `“${line.length > 80 ? [...line.slice(0, 50), "…", ...line.slice(-29)].join("") : line.join("")}”`;
+}
 /** `there` is what is online under that name now, if anything is. */
 export function choosePrompt(
   title: string,
@@ -116,7 +121,7 @@ export function choosePrompt(
       place.path,
       `From now on Publish puts ${what} there. Hidden files stay out. Nothing is uploaded yet.`,
       place.installers &&
-        `Your friends run these on their own computers, and Hub doesn't check them. Now in the folder: ${names.map((name) => `“${quotable(name, 80)}”`).join(", ")}.`,
+        `Your friends run these on their own computers, and Hub doesn't check them. Now in the folder: ${names.map(fileNamed).join(", ")}.`,
       there
         ? `${titled(there.title)} is at that address now, since ${dayOf(Date.parse(there.at))}. The first time you publish, this replaces it. ${there.shared === "none" ? "It has no link yet." : "Its link stays the same."}`
         : "Nobody can open it until you make a link for it on the site's admin page.",
@@ -156,7 +161,8 @@ export const publishStops: Record<PublishStop, string> = {
     "This folder has installers now and had pages when it was chosen, or the other way around. Choose it again if that's right.",
   source:
     "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
-  unsafe: "Hub can't publish this one, because of its name or because it leads somewhere else.",
+  unsafe:
+    "Hub can't publish this one. Its name has a sign that isn't allowed, maybe a hidden one, or it leads somewhere else.",
   private: "This looks like a key or a password, so Hub doesn't publish it. Take it out first.",
   many: `There are more than ${publishLimits.files.toLocaleString("en")} files in it, so this may be the wrong folder.`,
   large: `That is too large. A file can have ${limitMb(publishLimits.file)}, and a project ${limitMb(publishLimits.project)}.`,

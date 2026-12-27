@@ -389,7 +389,8 @@ test("a folder with nothing but installers is a project too", async () => {
     expect(await stops({ [name]: "x" })).toBe(`private ${name}`);
   expect(await stops({ "keys.zip": "-----BEGIN RSA PRIVATE KEY-----" })).toBe("private keys.zip");
   // A mark that turns the letters around would show this one as "Boatexe.dmg".
-  expect(await stops({ "Boat\u202egmd.exe": "x" })).toBe("unsafe Boatgmd.exe");
+  for (const mark of ["\u202e", "\u2066", "\u200f", "\u061c"])
+    expect(await stops({ [`Boat${mark}gmd.exe`]: "x" })).toBe("unsafe Boatgmd.exe");
   const more = (count: number) =>
     Object.fromEntries(Array.from({ length: count }, (_, n) => [`Boat 1.${n}.msi`, "x"]));
   expect(await stops(more(publishLimits.installers - 1))).toBe("installers");
@@ -435,6 +436,27 @@ test("pages don't turn into installers, or back, before the owner picks the fold
   expect(h.site.online.get("boat")?.files).toEqual({ "Boat.exe": "x" });
   write(at, { "index.html": "Two" });
   expect((await later.publish()).stopped).toBe("switched");
+});
+
+test("the prompt keeps the ending of a long name", async () => {
+  const h = hub();
+  await h.ready({ [`Boat ${"for Mac.dmg ".repeat(12)}- Setup.exe`]: "x" });
+  expect(h.prompts.at(-1)?.detail).toMatch(/“Boat for Mac\.dmg .{30,}….+ - Setup\.exe”/);
+});
+
+test("an upload of pages ends when the owner picks the same folder again for its installers", async () => {
+  const h = hub();
+  const at = await h.ready({ "index.html": "One" });
+  await h.publish();
+  write(at, { "index.html": "Two" });
+  h.site.onPiece = async () => {
+    rmSync(join(at, "index.html"));
+    write(at, { "Boat.exe": "x" });
+    const to = { type: "choose", projectId: "boat", kind: "folder", name: "boat" } as const;
+    expect((await h.ask(to)).stopped).toBeUndefined();
+  };
+  expect((await h.publish()).stopped).toBe("stopped");
+  expect(h.site.online.get("boat")?.files).toEqual({ "index.html": "One" });
 });
 
 test("a website that doesn't take the files is said once, and not tried again", async () => {

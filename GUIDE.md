@@ -608,7 +608,7 @@ Put all its installers directly in one folder, such as a .dmg for Mac beside an 
 - **Nothing else can be in the folder,** and no more than 10 installers. Hub names a file that is in the way. It takes dmg, pkg, exe, msi, msix, appimage, deb, rpm, apk and zip files.
 - **For a new version,** put the new installer in the folder, take the old one out and press **Publish**.
 - **Your friends run what they download,** and Hub doesn't check it. It doesn't look into a zip either, so make sure nothing private is in one. Whoever can write in that folder, an agent too, decides what your friends get.
-- **If the folder has pages later,** or a folder of pages has installers, Hub doesn't publish it until you choose it again.
+- **If the folder has pages later,** or a folder of pages has only installers, Hub doesn't publish it until you choose it again.
 - **If the app isn't signed,** their computer warns them, and a Mac doesn't open it until they allow it in System Settings. The page doesn't say so.
 
 ## Settings
