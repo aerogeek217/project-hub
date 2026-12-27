@@ -94,13 +94,13 @@ An answer to a question, a review or a plan is saved five seconds after you give
 
 ## Who approves finished work
 
-Press the button at the top of a project, such as **You approve finished work**, and choose:
+At the top of a project, open the list beside **Approval** and choose:
 
 - **You, always.** Agents also ask you before they start.
 - **You, except small things.** An agent approves what is small and that nobody sees. Every project starts like this.
 - **An agent.** It approves finished work or sends it back. Hub picks about one in five for you to look at. If you leave one of those, it stays closed.
 
-You can choose differently for an epic in the same window, or for one piece of work when you start a [work session](#work-sessions). **Settings → Who approves work** is for all projects without a separate choice. Agents call the three Hands-on, Checkpoints and Delegated.
+A choice counts at once, and **Undo** takes it back. **Same as my other projects** follows what **Settings → Who approves work** says for all projects. Under **More options…** you can choose differently for an epic. For one piece of work you can when you start a [work session](#work-sessions). Agents call the three Hands-on, Checkpoints and Delegated.
 
 **These always come to you:** agents' questions, work with a reported problem, the last issue of a user requirement, changes to your requirements, actions that need your approval, and what you marked **Require my review**.
 

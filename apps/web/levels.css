@@ -1,5 +1,4 @@
-/* How much the owner checks (B63, ADR 0044): the button on a project's page, its dialog and the page in Settings. */
-.checks-button{text-align:left;overflow-wrap:anywhere}
+/* How much the owner checks (B63, ADR 0044): the dialog and the page in Settings. The choice at the top of a project is in projectTop.css. */
 /* What is between the title and the buttons scrolls, so neither of them ever covers what has the focus. */
 dialog.levels-dialog{width:min(620px,94%);font-size:13.5px;line-height:1.5}
 dialog.levels-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
