@@ -1,11 +1,11 @@
 import { type DiscussionEntry, discussionEntry } from "../../packages/contracts/discussions";
-import { message } from "../../packages/contracts/sync";
 import { Conflict } from "../../packages/core";
+import { messageFrom, textOf } from "../../packages/core/arriving";
 import type { AlertAcknowledgement, Owner } from "../../packages/core/clients";
 import type { DiscussionShelf } from "../../packages/core/discussionReading";
 import type { HeardBack, SaidBack } from "../../packages/core/hearsBack";
 import { chained } from "../../packages/platform/signing";
-import { limits, nested } from "./limits";
+import { limits } from "./limits";
 import { Damaged, jsonOf, Refused, sealOf } from "./log";
 import { Full, type Meter } from "./meter";
 import { Pack } from "./pack";
@@ -55,6 +55,8 @@ type Readers = {
 };
 const bytes = (text: string) => Buffer.byteLength(text);
 const isSession = (reader: string) => reader.startsWith("session:");
+/** The key of a session, from how `sessionKey` in core names one. */
+const keyOf = (reader: string) => reader.slice("session:".length).split("/")[0] ?? "";
 const later = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const mentions = "mentions@";
 /** What a line about readers takes of the memory. Each message somebody was given is one there. */
@@ -92,25 +94,13 @@ function reads(to: Readers, line: Line) {
   } else throw new Damaged("What a reader did is of a kind that nobody knows");
 }
 
-/** A message as computers and the server pass it on, which is what the chain is made of. */
-const textOf = (topic: string, record: unknown) => JSON.stringify([topic, record]);
 /**
- * A message that a computer sent, or why it can't be one of a project here. `n` says which it is. The
- * command it came with stays on that computer, so none counts as the same one here.
+ * A message that a computer sent, or why it can't be one of a project here. The command it came with
+ * stays on that computer, so none counts as the same one here.
  */
-export function messageIn(text: string, n: number): Write & { text: string } {
-  const no = (why: string) => new Refused(`Message ${n} ${why}`);
-  const raw = Buffer.byteLength(text) > limits.entry ? undefined : jsonOf(text);
-  if (nested(raw, limits.deep) || JSON.stringify(raw) !== text)
-    throw no("is too large, or isn't written as Hub writes it.");
-  const { data } = message.safeParse(raw);
-  const { data: entry } = discussionEntry.safeParse(data?.[1]);
-  if (!data || !entry) throw no("isn't of a kind that this server knows.");
-  // A topic that is shared stays on the computer, so nothing here is from or for another project.
-  if (entry.type === "share" || entry.type === "unshare" || ("project" in entry && entry.project))
-    throw no("is about another project.");
-  if (entry.by.kind === "Agent" && entry.by.project) throw no("is from another project.");
-  return { request: entry.id, topic: data[0], entry, command: "", text };
+function messageIn(text: string, n: number): Write & { text: string } {
+  const { topic, entry } = messageFrom(text, n);
+  return { request: entry.id, topic, entry, command: "", text };
 }
 
 export class Talk {
@@ -128,6 +118,10 @@ export class Talk {
   #weight = { said: 0, readers: 0 };
   /** How many lines are about sessions that are over, and how many there are. */
   #over = { over: 0, all: 0 };
+  /** Of each session, when it was last given something, in how many lines, and what they take. */
+  #sessions = new Map<string, { last: string; lines: number; weight: number }>();
+  /** Whether this call paid for writing all of them anew. */
+  #renews = false;
   /** What `receipts` gives and what any session was given, until somebody was given more. */
   #receipts: Given[] | undefined;
   #heard: Set<string> | undefined;
@@ -210,6 +204,8 @@ export class Talk {
     this.#receipts = undefined;
     this.#heard = undefined;
     this.#waits = [];
+    this.#sessions = new Map();
+    this.#renews = false;
     this.#weight = { said: 0, readers: 0 };
     this.#messages.forget();
     this.#lines.forget();
@@ -247,41 +243,64 @@ export class Talk {
       ...{ given: new Map(), watched: new Map(), dealt: new Map(), alerts: new Map() },
       requests: new Set(),
     };
-    /** Of each session, when it was last given something, and in how many lines. */
-    const sessions = new Map<string, { last: string; lines: number; weight: number }>();
-    let lines = 0;
-    let weight = 0;
+    this.#weight.readers = 0;
+    this.#over = { over: 0, all: 0 };
+    this.#sessions = new Map();
     for (const { line } of this.#lines.all()) {
-      reads(to, line as Line);
-      const takes = weightOf(line as Line);
-      weight += takes;
-      lines++;
-      const [kind, reader, at] = line as Line;
-      if (kind !== "given" || !isSession(reader)) continue;
-      const had = sessions.get(reader) ?? { last: "", lines: 0, weight: 0 };
-      sessions.set(reader, { last: at, lines: had.lines + 1, weight: had.weight + takes });
+      this.#takes(to, line as Line);
+      this.#over.all++;
     }
     const since = new Date(Date.now() - sessionsKept).toISOString();
-    let over = 0;
-    for (const [reader, { last, lines, weight: takes }] of sessions) {
-      if (last >= since) continue;
-      to.given.delete(reader);
-      over += lines;
-      weight -= takes;
-    }
-    this.#weight.readers = weight;
-    this.#over = { over, all: lines };
+    for (const [reader, { last }] of this.#sessions) if (last < since) this.#leaves(to, reader);
+    for (const key of new Set([...this.#sessions.keys()].map(keyOf))) this.#fits(to, key);
     this.#readers = to;
     return to;
+  }
+  /** Puts one more line on top, with what it takes. */
+  #takes(to: Readers, line: Line) {
+    reads(to, line);
+    const weight = weightOf(line);
+    this.#weight.readers += weight;
+    const [kind, reader, at] = line;
+    if (kind !== "given" || !isSession(reader)) return;
+    const had = this.#sessions.get(reader) ?? { last: "", lines: 0, weight: 0 };
+    const last = later(at, had.last) > 0 ? at : had.last;
+    this.#sessions.set(reader, { last, lines: had.lines + 1, weight: had.weight + weight });
+  }
+  /** Forgets what a session was given. Its lines stay on the disk until all are written anew. */
+  #leaves(to: Readers, reader: string) {
+    const { lines = 0, weight = 0 } = this.#sessions.get(reader) ?? {};
+    this.#sessions.delete(reader);
+    to.given.delete(reader);
+    this.#over.over += lines;
+    this.#weight.readers -= weight;
+  }
+  /** Leaves out the oldest sessions of a key that has more of them than it can have. */
+  #fits(to: Readers, key: string) {
+    const all = [...this.#sessions].filter(([reader]) => keyOf(reader) === key);
+    let weight = all.reduce((sum, [, one]) => sum + one.weight, 0);
+    if (weight <= limits.given) return;
+    all.sort(([, a], [, b]) => later(a.last, b.last));
+    // The last one stays, however much it was given.
+    for (const [reader, one] of all.slice(0, -1)) {
+      if (weight <= limits.given) return;
+      weight -= one.weight;
+      this.#leaves(to, reader);
+    }
   }
   /** What happened with readers. It counts from now on, and is written when the call ends. */
   #happened(...lines: Line[]) {
     const to = this.#read();
-    this.#at.writes(this.#anew() ? 2 * this.#lines.size() : 0, bytes(JSON.stringify(lines)));
-    for (const line of lines) {
-      reads(to, line);
-      this.#weight.readers += weightOf(line);
-    }
+    const anew = this.#anew();
+    this.#at.writes(anew ? 2 * this.#lines.size() : 0, bytes(JSON.stringify(lines)));
+    this.#renews ||= anew;
+    for (const line of lines) this.#takes(to, line);
+    for (const key of new Set(
+      lines.flatMap(([kind, reader]) =>
+        kind === "given" && isSession(reader) ? [keyOf(reader)] : [],
+      ),
+    ))
+      this.#fits(to, key);
     this.#waits.push(...lines);
     this.#receipts = undefined;
     this.#heard = undefined;
@@ -296,7 +315,8 @@ export class Talk {
     const [lines, to] = [this.#waits, this.#readers];
     if (!lines.length || !to) return;
     this.#waits = [];
-    const anew = this.#anew();
+    const anew = this.#renews;
+    this.#renews = false;
     if (anew) this.#at.once(() => this.#lines.again(this.#still(to)));
     else this.#lines.add(lines);
     const { over, all } = this.#over;
@@ -409,6 +429,16 @@ export class Talk {
       const [, topic, record] = line as [string, string, unknown];
       if (skip-- <= 0) yield textOf(topic, record);
     }
+  }
+
+  /** The chain up to a message. */
+  chainAt(said: number): string {
+    let [chain, n] = ["", 0];
+    for (const text of said ? this.texts(0) : []) {
+      chain = chained(chain, text);
+      if (++n === said) break;
+    }
+    return chain;
   }
 
   /** What each key was told of answers that the owner took back (B166). */

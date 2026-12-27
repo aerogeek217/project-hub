@@ -3,13 +3,15 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { deskWords } from "../../apps/server/desk";
 import { type PictureStore, pictureLimits, pictureWords } from "../../apps/server/pictures";
-import { news, settingsAnswer, statementsAnswer } from "../../packages/contracts/desk";
+import { words } from "../../apps/server/project";
+import { news, saysAnswer, settingsAnswer } from "../../packages/contracts/desk";
 import { format } from "../../packages/contracts/format";
-import { newer } from "../../packages/contracts/sync";
+import { newer, type Reached } from "../../packages/contracts/sync";
 import { nothing } from "../../packages/core/synced";
+import type { Settled } from "../../packages/core/trust";
 import { newComputerKey } from "../../packages/platform/signing";
 import { type Cloud, cloud, good } from "./fixtures/cloud";
-import { computer, onTop, shared } from "./fixtures/computer";
+import { type Copy, computer, onTop, shared } from "./fixtures/computer";
 import { type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 
@@ -36,7 +38,7 @@ describe.each(parts)("two computers, over %s", (_, make) => {
   const path = () => `/v1/projects/${from.id}`;
 
   test("one look says what is new in every project", async () => {
-    expect(await asks()).toMatchObject({ projects: [], left: [], settings: 0, statements: 0 });
+    expect(await asks()).toMatchObject({ projects: [], left: [], settings: 0, says: 0 });
     const id = from.issue("Door", { stage: "To do" });
     await server.copies(from);
     const [one] = (await asks(laptop)).projects;
@@ -66,21 +68,21 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     expect(all).toMatchObject({ at: then?.at, entries: { length: 3 }, messages: { length: 1 } });
     const [topic, entry] = JSON.parse(all.messages[0] ?? "");
     expect([topic, entry]).toMatchObject([entry.id, { type: "start", body: "It squeaks." }]);
-    expect(onTop(nothing, all.entries, all.messages)).toEqual(all.at);
+    expect(all.at).toMatchObject(onTop(nothing, all.entries, all.messages));
   });
 
   test("the lists go from one computer to the other, and nobody writes over what they haven't seen", async () => {
     const get = async () =>
       settingsAnswer.parse(without(await server.signed("GET", "/v1/settings")));
     expect(await get()).toEqual({ ok: true });
-    const put = (by: typeof laptop, n: number, returns: number, signer = by) =>
+    const first = server.me.shares(server.address, shared({ returns: 2 }));
+    const put = (by: typeof laptop, n: number, returns: number, signer = by, on = first) =>
       server.signed(
         "PUT",
         "/v1/settings",
-        signer.shares(server.address, shared({ n, returns })),
+        signer.shares(server.address, shared({ n, returns }), on),
         by,
       );
-    const first = server.me.shares(server.address, shared({ returns: 2 }));
     const send = () => server.signed("PUT", "/v1/settings", first);
     expect(await send()).toMatchObject({ ok: true });
     // The answer was lost.
@@ -90,13 +92,47 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     });
     expect(await put(laptop, 3, 3)).toMatchObject({ status: 409, reason: "moved" });
     expect(await put(laptop, 2, 3, server.me)).toMatchObject({ reason: "unsigned" });
-    const elsewhere = laptop.shares("https://other.example", shared({ n: 2 }));
+    // The next number alone says nothing. It has to name the ones that are there.
+    const other = server.me.shares(server.address, shared({ returns: 5 }));
+    expect(await put(laptop, 2, 3, laptop, other)).toMatchObject({ reason: "moved" });
+    const elsewhere = laptop.shares("https://other.example", shared({ n: 2 }), first);
     expect(await server.signed("PUT", "/v1/settings", elsewhere, laptop)).toMatchObject({
       reason: "unsigned",
     });
     expect(await put(laptop, 2, 3)).toMatchObject({ ok: true });
-    expect(await get()).toMatchObject({ settings: { key: laptop.key, settings: { returns: 3 } } });
+    // Along with what came before, so that a computer sees that they follow on from its own.
+    const second = laptop.shares(server.address, shared({ n: 2, returns: 3 }), first);
+    expect(await get()).toMatchObject({
+      settings: { key: laptop.key, settings: { returns: 3 }, before: second.settings.before },
+      passed: second.passed,
+    });
     expect((await asks()).settings).toBe(2);
+  });
+
+  test("nobody can use up the numbers of the lists, so there is always a next one", async () => {
+    const put = (one: Settled, by = server.desk) => server.signed("PUT", "/v1/settings", one, by);
+    const last = laptop.shares(server.address, shared({ n: Number.MAX_SAFE_INTEGER }));
+    expect(await put(last, laptop)).toMatchObject({ ok: false, reason: "moved" });
+    // Nor by saying that there were so many before.
+    const { settings } = laptop.shares(server.address, shared({ n: 1_000_001 }), last);
+    const since = { n: 1_000_000, hash: settings.before };
+    const high = { settings, passed: [], since };
+    expect(await put(high, laptop)).toMatchObject({ ok: false, reason: "moved" });
+    expect((await asks()).settings).toBe(0);
+    const first = server.me.shares(server.address, shared());
+    expect(await put(first)).toMatchObject({ ok: true });
+    // The first number once more, and one on top of others than those that are there.
+    const other = laptop.shares(server.address, shared({ n: 1, returns: 9 }));
+    expect(await put(other, laptop)).toMatchObject({ reason: "moved" });
+    const third = shared({ n: 3, returns: 9 });
+    const on = (n: number, had: Settled) => laptop.shares(server.address, shared({ n }), had);
+    expect(await put(laptop.shares(server.address, third, on(2, other)), laptop)).toMatchObject({
+      reason: "moved",
+    });
+    // A server that was taken back to an earlier point takes those that came since at once.
+    const paused = server.me.shares(server.address, shared({ n: 3, paused: true }), on(2, first));
+    expect(await put(paused)).toMatchObject({ ok: true });
+    expect((await asks()).settings).toBe(3);
   });
 
   test("pausing agents reaches those in the cloud at once", async () => {
@@ -110,34 +146,43 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     good(await agent.writes("claim", { id }));
   });
 
-  test("what one computer says of another is passed on as it signed it", async () => {
-    const says = server.me.says(server.address, {
-      kind: "trusts",
-      about: laptop.key,
-      name: "Laptop",
-    });
-    const send = (one: object, by = server.desk) =>
-      server.signed("POST", "/v1/statements", one, by);
+  test("what one computer says of the others is passed on as it signed it, and only as a whole", async () => {
+    const lets = { kind: "trusts", about: laptop.key, name: "Laptop" } as const;
+    const says = server.me.says(server.address, 1, lets);
+    const send = (one: object, by = server.desk) => server.signed("POST", "/v1/says", one, by);
     expect(await send(says, laptop)).toMatchObject({ ok: false, reason: "unsigned" });
-    expect(await send({ ...says, name: "Other" })).toMatchObject({ ok: false, reason: "unsigned" });
+    const other = { ...says, all: [{ ...says.all[0], name: "Other" }] };
+    expect(await send(other)).toMatchObject({ ok: false, reason: "unsigned" });
+    expect(await send({ ...says, all: [] })).toMatchObject({ ok: false, reason: "unsigned" });
     expect(await send({ ...says, extra: 1 })).toMatchObject({ status: 400 });
+    // Two words on the same computer can't both be the last one.
+    expect(await send(server.me.says(server.address, 2, lets, lets))).toMatchObject({
+      status: 400,
+    });
     expect(await send(says)).toMatchObject({ ok: true });
-    const removes = laptop.says(server.address, {
+    const removes = laptop.says(server.address, 1, {
       ...{ kind: "removes", about: server.desk.key, name: "Desk", counts: { [from.id]: nothing } },
-      vouched: [laptop.key],
     });
     expect(await send(removes, laptop)).toMatchObject({ ok: true });
-    const got = statementsAnswer.parse(without(await server.signed("GET", "/v1/statements")));
-    expect(got.statements).toHaveLength(2);
-    expect(got.statements).toEqual(expect.arrayContaining([says, removes]));
-    expect((await asks()).statements).toBe(2);
+    const got = async () => saysAnswer.parse(without(await server.signed("GET", "/v1/says"))).lists;
+    expect(await got()).toHaveLength(2);
+    expect(await got()).toEqual(expect.arrayContaining([says, removes]));
+    expect((await asks()).says).toBe(2);
+    // The answer was lost, so it comes once more. Another one with that number isn't newer.
+    expect(await send(says)).toMatchObject({ ok: true });
+    expect(await send(server.me.says(server.address, 1))).toMatchObject({ reason: "moved" });
+    expect((await asks()).says).toBe(2);
+    const next = server.me.says(server.address, 2, { ...lets, kind: "removes" });
+    expect(await send(next)).toMatchObject({ ok: true });
+    expect(await got()).toEqual(expect.arrayContaining([next, removes]));
+    expect(await got()).toHaveLength(2);
   });
 
   test("how far a computer was is kept, and never an older one in its place", async () => {
     const at = { ...nothing, revision: 3 };
     const mark = (time: number, revision: number) =>
       laptop.marks(server.address, { [from.id]: { ...at, revision } }, time);
-    const marks = async () => (await server.signed("GET", "/v1/statements")).marks;
+    const marks = async () => (await server.signed("GET", "/v1/says")).marks;
     await asks(laptop, { mark: mark(1_000, 3) });
     await asks(laptop, { mark: mark(900, 2) });
     // Nor one that somebody else sends in its name.
@@ -145,7 +190,9 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     await asks(laptop, { mark: { ...mark(3_000, 9), at: 4_000 } });
     expect(await marks()).toEqual([mark(1_000, 3)]);
     await asks(laptop, { mark: mark(1_100, 4) });
-    expect(await marks()).toMatchObject([{ at: 1_100, projects: { [from.id]: { revision: 4 } } }]);
+    expect(await marks()).toMatchObject([
+      { at: 1_100, projects: { [from.id]: { n: 1, at: { revision: 4 } } } },
+    ]);
   });
 
   test("agents here and there know of each other by name, and never by the ID of an access", async () => {
@@ -231,8 +278,8 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     await server.copies(from);
     const agent = await server.agent({ projects: [from.id] });
     const moves = async (type: string, by = server.desk) => {
-      const { at } = await server.reads(from.id);
-      return server.signed("POST", `${path()}/moves`, { type, at }, by);
+      const { at: now } = await server.reads(from.id);
+      return server.signed("POST", `${path()}/moves`, { type, at: onTop(now, []) }, by);
     };
     expect(await moves("away", laptop)).toMatchObject({ ok: true });
     expect((await asks()).projects).toMatchObject([
@@ -262,6 +309,51 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     // It comes back as a first copy.
     await server.copies(from);
     expect(await asks(laptop)).toMatchObject({ projects: [{ id: from.id, n: 2 }], left: [] });
+  });
+
+  test("a copy takes the place of another only where that computer has all of it, and what an agent sends again counts once", async () => {
+    const id = from.issue("Door", { stage: "To do" });
+    await server.copies(from);
+    const agent = await server.agent({ projects: [from.id] });
+    good(await agent.writes("claim", { id }));
+    const request = crypto.randomUUID();
+    const half = { id, note: "Half of it hangs" };
+    good(await agent.writes("progress", half, request));
+    const had = await server.reads(from.id);
+    const { id: copy, n } = had.at.copy;
+    const put = (at: Pick<Reached, "revision" | "said">, instead = copy) => {
+      const query = `&instead=${instead}&seen=${at.revision}&seenSaid=${at.said}`;
+      const texts = new Uint8Array(packed(had.entries));
+      return server.signed("PUT", `${path()}/copy?from=1&format=${format}${query}`, texts);
+    };
+    // Nobody else has what this computer hasn't seen yet, so it would be gone.
+    const seen = { ...had.at, revision: had.at.revision - 1 };
+    expect(await put(seen)).toMatchObject({ status: 409, reason: "moved" });
+    expect(await put(had.at, crypto.randomUUID())).toMatchObject({ reason: "there" });
+    expect(await server.reads(from.id)).toEqual(had);
+    good(await put(had.at));
+    const next = { id: crypto.randomUUID(), n: n + 1 };
+    // What it signed before still says which copy that was for, and it says nothing of the rest.
+    const wrote = had.written.map((one) => JSON.stringify({ ...one, of: had.copy.of }));
+    const signed = `${path()}/copy?from=1&format=${format}&what=written`;
+    good(await server.signed("PUT", signed, new Uint8Array(packed(wrote))));
+    const ends = (as: Copy) =>
+      server.signed(
+        "POST",
+        `${path()}/copied`,
+        server.me.ends(from.id, had.entries, had.messages, [], as),
+      );
+    // It has to be the next one, or a computer couldn't tell which of the two is newer.
+    for (const wrong of [n, n + 2])
+      expect(await ends({ ...next, n: wrong })).toMatchObject({ ok: false, reason: "invalid" });
+    good(await ends(next));
+    expect((await server.reads(from.id)).copy.of).toMatchObject(next);
+    // The agent never got the answer to that report, so it sends it once more. The answer went with
+    // the copy that was here, so it's told to look.
+    const again = await agent.writes("progress", half, request);
+    expect(again).toMatchObject({ ok: false, reason: "invalid", why: words.sentBefore });
+    expect((await server.reads(from.id)).entries).toEqual(had.entries);
+    good(await agent.writes("progress", { id, note: "All of it hangs" }));
   });
 
   test("messages go along with the first copy, and only as Hub writes them", async () => {
@@ -364,7 +456,7 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     const all = await server.reads(from.id);
     expect(all.parts).toBeGreaterThan(1);
     expect(all.written).toHaveLength(81);
-    expect(onTop(nothing, all.entries)).toEqual(all.at);
+    expect(all.at).toMatchObject(onTop(nothing, all.entries));
   });
 
   test("pictures come back as they went up, each by what is in it", async () => {

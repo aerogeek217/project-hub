@@ -76,8 +76,8 @@ export class HubProject extends DurableObject<Env> {
   copy(id: string, ...said: Parameters<ProjectStore["copy"]>) {
     return this.store(id).copy(...said);
   }
-  finish(id: string, input: unknown, key: string) {
-    return this.store(id).finish(input, key);
+  finish(id: string, ...said: Parameters<ProjectStore["finish"]>) {
+    return this.store(id).finish(...said);
   }
   moves(id: string, ...said: Parameters<ProjectStore["moves"]>) {
     return this.store(id).moves(...said);
@@ -138,8 +138,8 @@ export class HubAccess extends DurableObject<Env> {
   projects() {
     return this.#store.desk.projects();
   }
-  signedSettings() {
-    return this.#store.desk.signedSettings();
+  settled() {
+    return this.#store.desk.settled();
   }
   sets(...said: Parameters<Desk["sets"]>) {
     return this.#store.desk.sets(...said);
@@ -204,7 +204,7 @@ export function hostOf({ PROJECT, PICTURES, ACCESS }: Env): Host {
         add: (input, key) => object.add(id, input, key),
         page: (...said) => object.page(id, ...said),
         copy: (...said) => object.copy(id, ...said),
-        finish: (input, key) => object.finish(id, input, key),
+        finish: (...said) => object.finish(id, ...said),
         moves: (...said) => object.moves(id, ...said),
         leaves: (key) => object.leaves(id, key),
       };

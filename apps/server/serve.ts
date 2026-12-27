@@ -11,7 +11,8 @@ import {
 import { asking, cloudRules } from "../../packages/contracts/desk";
 import { endingKey, newKey } from "../../packages/contracts/keys";
 import { agentCall } from "../../packages/contracts/server";
-import { type Listed, signedShared, statement } from "../../packages/contracts/sync";
+import { type Listed, saying, settled } from "../../packages/contracts/sync";
+import { nested } from "../../packages/core/arriving";
 import { cloudWords } from "../../packages/core/cloud";
 import type { Sending } from "../../packages/core/computers";
 import { wrongInput } from "../../packages/core/wrongInput";
@@ -21,7 +22,7 @@ import type { AccessStore } from "./access";
 import { type Computers, computerWords } from "./computers";
 import type { Desk } from "./desk";
 import { type Entered, type Keys, keyWords, type Turned } from "./keys";
-import { changes, limits, nested, prices } from "./limits";
+import { changes, limits, prices } from "./limits";
 import { type Pays, refused, speak } from "./mcp";
 import type { Paid } from "./meter";
 import { type PictureStore, pictureLimits } from "./pictures";
@@ -46,7 +47,7 @@ export interface Host {
   desk: Door<
     Pick<
       Desk,
-      "lists" | "left" | "projects" | "signedSettings" | "sets" | "rules" | "reads" | "connects"
+      "lists" | "left" | "projects" | "settled" | "sets" | "rules" | "reads" | "connects"
     > &
       Pick<Desk, "says" | "said">
   >;
@@ -84,7 +85,7 @@ export const serveWords = {
   ending: "Say which key.",
   settings: "Send the owner's lists and defaults, with their number and the signature.",
   rules: "Send the newest version of each of the owner's rules.",
-  statement: "Say what this computer says of the other one, and sign it.",
+  says: "Send all that this computer says of the others, with its number and the signature.",
   picture: "Say which picture, by its SHA-256.",
   browser: "This is for programs, and not for a web page.",
 } as const;
@@ -148,7 +149,7 @@ export async function serve(
   if (pathname === "/health")
     return method === "GET" ? json(200, `{"ok":true}`) : no(405, "invalid", serveWords.nothing);
   const [, about, id, what = ""] =
-    /^\/v1\/(?:(computers|keys|projects|news|settings|rules|statements)|projects\/([A-Za-z0-9_-]{1,200}))(?:\/([a-z]+))?$/.exec(
+    /^\/v1\/(?:(computers|keys|projects|news|settings|rules|says)|projects\/([A-Za-z0-9_-]{1,200}))(?:\/([a-z]+))?$/.exec(
       pathname,
     ) ?? [];
   const caller = { now, from: from ?? null };
@@ -498,8 +499,8 @@ const sizes: Record<string, number> = {
   "GET settings": 0,
   "PUT settings": limits.settings,
   "PUT rules": limits.rules,
-  "GET statements": 0,
-  "POST statements": limits.statement,
+  "GET says": 0,
+  "POST says": limits.says,
 };
 async function aboutAll(
   request: Request,
@@ -522,10 +523,9 @@ async function aboutAll(
   const said = (done: { ok: boolean; reason?: string }) =>
     json(done.ok ? 200 : done.reason === "removed" ? 401 : 409, JSON.stringify(done));
   if (route === "GET settings") {
-    const settings = await desk.signedSettings();
-    return said({ ok: true, ...(settings ? { settings } : {}) });
+    return said({ ok: true, ...(await desk.settled()) });
   }
-  if (route === "GET statements") return said({ ok: true, ...(await desk.said()) });
+  if (route === "GET says") return said({ ok: true, ...(await desk.said()) });
   const read = parsed(body);
   if ("no" in read) return no(400, "invalid", read.no);
   const { value } = read;
@@ -535,7 +535,7 @@ async function aboutAll(
     return said(await host.news(data, key, address, now));
   }
   if (route === "PUT settings") {
-    const { data } = signedShared.safeParse(value);
+    const { data } = settled.safeParse(value);
     if (!data) return no(400, "invalid", serveWords.settings);
     return said(await desk.sets(data, key, address));
   }
@@ -544,8 +544,8 @@ async function aboutAll(
     if (!data) return no(400, "invalid", serveWords.rules);
     return said(await desk.rules(data, key, now));
   }
-  const { data } = statement.safeParse(value);
-  if (!data) return no(400, "invalid", serveWords.statement);
+  const { data } = saying.safeParse(value);
+  if (!data) return no(400, "invalid", serveWords.says);
   return said(await desk.says(data, key, address));
 }
 
@@ -608,7 +608,17 @@ async function fromComputer(
   if (route === "PUT copy") {
     const [from, knows] = [number("from", 1), number("format", 1)];
     if (from === undefined || knows === undefined) return no(400, "invalid", serveWords.number);
-    return answer(await project.copy(from, body, knows, query.get("what") === "messages"));
+    const { data: what } = parts.safeParse(query.get("what") ?? "entries");
+    const { data: instead, success } = replaced
+      .optional()
+      .safeParse(
+        query.has("instead")
+          ? [query.get("instead"), ...["seen", "seenSaid"].map((name) => number(name, 0))]
+          : undefined,
+      );
+    if (!what || !success) return no(400, "invalid", serveWords.number);
+    const by = { key: head.key, ...(instead ? { instead } : {}) };
+    return answer(await project.copy(from, body, knows, what, by));
   }
   if (route === "DELETE ") {
     const done = await project.leaves(head.key);
@@ -646,8 +656,14 @@ async function fromComputer(
     return changed(await project.moves(value, { key: head.key, name: name ?? "" }));
   }
   // A computer asks again until it hears that all is there, so this isn't missed for good.
-  return changed(await project.finish(value, head.key), true);
+  return changed(await project.finish(value, head.key, sending.address), true);
 }
+/** The copy that another one takes the place of, and how far the owner's computer saw it. */
+const replaced = z
+  .tuple([z.uuid(), z.int(), z.int()])
+  .transform(([id, revision, said]) => ({ id, revision, said }));
+/** What a part of a first copy has in it. */
+const parts = z.enum(["entries", "messages", "written"]);
 const pictures = z.strictObject({
   digests: z
     .string()

@@ -104,7 +104,9 @@ describe.each(parts)("the statements of the server, over %s", (_, make) => {
     expect(said.discussions).toHaveLength(2);
     expect(says()).toBe(before);
     const left = at.run("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name");
+    // Those from before another copy took this one's place are in one that stays.
     expect(left.map(({ name }) => name)).toEqual([
+      "before",
       "history",
       "messages",
       "meta",

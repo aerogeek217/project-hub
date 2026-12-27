@@ -325,6 +325,8 @@ test("one session with a key and an access on the computer is one agent, and nev
     for (const kind of ["Issue", "Epic"] as const)
       for (const [what, first, second, someoneElse] of pairs) {
         const b = bench();
+        // The owner lets agents here work on what comes from the cloud.
+        b.state.p = { ...b.state.p, cloudWork: { all: true } };
         b.state.coordinator = true;
         if (set) b.act(level(set));
         const id = b.act(kind === "Epic" ? epic("Audio") : issue("Trim the oscillator"));

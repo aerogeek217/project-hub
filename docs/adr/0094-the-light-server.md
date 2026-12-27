@@ -30,7 +30,9 @@ Accepted for B102 (PH-19), with S05 and S09. Builds the first part of [ADR 0090]
   | Writes with keys | 85 MB | 84 MB |
   | Writes by the owner's computers | 110 MB | 92 MB |
 
-  Cloudflare ends the program at 128 MB of memory without a word, and a project that needs more can't be read by anybody, the owner included. So in most projects the memory decides. The estimate adds up the lines, the messages, what each reader was given and each note as a whole, since a search holds them all at once. One letter outside Latin-1, such as an arrow, makes a whole text take two bytes a letter, and that counts too. It's kept up to date with each write, so nobody has to read the project for it. For ordinary notes it's above what the program really holds, and for long messages up to 15% below. The room between the caps is there for that and for what a call throws away. A computer can add about 270 of the longest comments after keys have stopped, or some thousand ordinary ones.
+  Cloudflare ends the program at 128 MB of memory without a word, and a project that needs more can't be read by anybody, the owner included. So in most projects the memory decides. The estimate adds up the lines, the messages, what each reader was given, 650 bytes for each issue on top of its lines, and each note as a whole, since a search holds them all at once. A second check of 27 December filled a project with 38,000 short issues, and the program ended at an estimated 92 MB, because nothing was counted for an issue by itself. Now 29,000 of them fit. One letter outside Latin-1, such as an arrow, makes a whole text take two bytes a letter, and that counts too. It's kept up to date with each write, so nobody has to read the project for it. For ordinary notes it's above what the program really holds, and for long messages up to 15% below. The room between the caps is there for that and for what a call throws away. A computer can add about 270 of the longest comments after keys have stopped, or some thousand ordinary ones.
+
+  What the sessions of one key were given to read takes at most 1 MB of that, which is some 70 sessions with 50 messages each. Past it the oldest is forgotten, and a session that comes back after that hears of its messages once more. Otherwise a key that can only read could fill a project by reading with one new session after another.
 
   One key can add 20 MB of text a day, and all keys together 80. Whoever is over is told so before anything is written, and can still read. A write that counted before is still recognised when it's sent again. A copy that is too large is refused at the part that passes the cap, and what came before it is removed.
 - **Several projects can be in one program,** since a host does that, and they share its memory. Together they stay under 92 MB. The one that nobody asked for the longest is let go first, and is read again when somebody asks. `forgetProject` in `packages/core/tiers.ts` lets go of what the rules keep for it by its ID. The app never calls that.
@@ -39,7 +41,7 @@ Accepted for B102 (PH-19), with S05 and S09. Builds the first part of [ADR 0090]
 
 | | |
 |---|---|
-| Memory that can't be cleaned up, with the project in use | 41 MB, estimated as 59 |
+| Memory that can't be cleaned up, with the project in use | 41 MB, estimated as 60 |
 | Storage | 53 MB |
 | First copy | about 10 s in 25 parts |
 | First answer after the server let go of it | about 0.5 s |
@@ -66,12 +68,14 @@ At the caps, in the same program, with both projects in it (`tests/server/full.t
 
 | | Storage | Estimated | Memory held |
 |---|---|---|---|
-| 68,000 entries and some long messages, where keys stop | 76 MB | 84 MB | 50 MB |
-| The same, where the owner's computers stop | 80 MB | 92 MB | 66 MB |
-| 1,000 entries and some 4,800 messages of 8,000 letters with an arrow, where keys stop | 85 MB | 84 MB | 96 MB |
+| 66,000 entries on 3,600 issues and some long messages, where keys stop | 74 MB | 84 MB | 50 MB |
+| The same, where the owner's computers stop | 79 MB | 92 MB | 65 MB |
+| 29,000 entries, each an issue of its own, and some long messages, where keys stop | 57 MB | 84 MB | 68 MB |
+| The same, where the owner's computers stop | 61 MB | 92 MB | 83 MB |
+| 1,000 entries and some 4,800 messages of 8,000 letters with an arrow, where keys stop | 85 MB | 84 MB | 98 MB |
 | The same, where the owner's computers stop | 89 MB | 92 MB | 99 MB |
 
-At each of these every tool that reads still answers, also four searches at once and also after a new start, and the owner can still read. The project with 68,000 entries takes the longest: 0.5 s for a list after a new start, and 2 to 3 s for a search.
+At each of these every tool that reads still answers, also four searches at once and also after a new start, and the owner can still read. The project with 66,000 entries takes the longest: 0.5 s for a list after a new start, and 1.6 s for a search. The last of four searches at once has its answer after 7 s.
 
 **How we know that both sides decide the same.**
 
@@ -92,7 +96,9 @@ At each of these every tool that reads still answers, also four searches at once
 - *Running on `packages/sqlite` at a host with a disk,* as ADR 0090 had it. Its tables hold what belongs to one computer. With the server's own tables, both hosts store the same and one can take over from the other.
 - *Types and deployment tools from Cloudflare's packages.* The few types used are written down in `workers.d.ts`. `workerd` is the only package that came with this, for the test above. It's a tool for development, the app never contains it, and pnpm isn't allowed to run its install script.
 
-**Left for later rows.** News for computers, covers and pictures, and the app's side of all this (B106). Putting it on a host, and showing the owner in Hub how much of the day is used (B107).
+**What B106 added here.** The way for computers is another one since then: they send finished changes that they signed, and ask what is new for all projects at once ([ADR 0098](0098-what-counts-as-the-owners.md)). Covers and pictures have a store of their own for each project.
+
+**Left for later rows.** The app's side of all this (B106). Putting it on a host, and showing the owner in Hub how much of the day is used (B107).
 
 **Known limits.** A call that is refused is still a request at Cloudflare. Whoever knows the address, with a key or without one, can use up the 100,000 requests of a day, and the server can't prevent that from the inside. Computers then get no answer until midnight UTC, and nothing is lost. How long calls run isn't counted. 25,000 calls of a second each would be a quarter of the plan's day. How long a computer's request waits behind searches on Cloudflare itself is measured in B107. The number of projects has no limit, and 45 full ones fill the plan's 5 GB. 100,000 entries don't fit in one project. Repairing damaged lines isn't paid for by the key whose call finds them.
 

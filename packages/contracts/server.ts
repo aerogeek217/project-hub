@@ -22,6 +22,8 @@ export const standing = reached.extend({
   /** The newest kind of entry in it, as a catalog's format number (format.ts). */
   format: z.int().positive(),
   whole: z.boolean(),
+  /** The ID of the copy, once it's complete (sync.ts). */
+  copy: z.uuid().optional(),
   /** The computer that has it to itself. Until it's back, nobody else writes to it. */
   home: home.optional(),
 });

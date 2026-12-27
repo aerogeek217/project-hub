@@ -58,13 +58,13 @@ import {
   type ItemEvent,
   placeOf,
 } from "./feed";
-import { fromCloudWords, handedAt } from "./fromCloud";
+import { asHere, changedUnder, fromCloudWords, handedAt, heldHere, saidHere } from "./fromCloud";
 import { mayRead } from "./grantReads";
 import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
 import { type HeardBack, hearsBack, takenBackIn } from "./hearsBack";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
-import { author, brief, Conflict, DiskFull, glimpse, list } from "./index";
+import { author, brief, Conflict, DiskFull, glimpse, list, withKey } from "./index";
 import { onlyNamed } from "./issueTalk";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { gave, lastLook, newIn } from "./known";
@@ -652,6 +652,17 @@ function canStart(
   if (wait && !wait.over) return false;
   return !claimWaits(p, item, items, standard);
 }
+/** That somebody in the cloud changed what an agent here is working on (B106). */
+const changedThere = (
+  p: Project,
+  client: string,
+  item: Item | undefined,
+  items: ReadonlyMap<string, Item>,
+  now: number,
+) =>
+  item && changedUnder(p, client, item, items, now)
+    ? { changedInCloud: fromCloudWords.changed(keyOf(p, item.id)) }
+    : {};
 /** The time that keeps work on an item from starting or going on, or nothing (PH-4). */
 function closedGate(p: Project, item: Item | undefined, items = workspace(p).items) {
   const gate = item && item.stage !== "Done" ? gateOf(p, item, items, new Date()) : null;
@@ -1261,10 +1272,58 @@ function saidOnce<T extends object>(client: string, requestId: string, said: () 
   return now;
 }
 /**
+ * What an agent on a computer reads that doesn't hand out work: nothing of what was written in the
+ * cloud as long as the owner hasn't opened that here (B106). Every answer is made of this.
+ */
+function readsHere(store: Owner): Owner {
+  const opened = (id: string) => !!store.get(id)?.cloudWork?.all;
+  const said = (id: string, entries: DiscussionEntry[]) =>
+    opened(id) ? entries : entries.map(saidHere);
+  const told = <T extends { entry: DiscussionEntry }>(id: string, all: T[]) =>
+    opened(id) ? all : all.map((one) => ({ ...one, entry: saidHere(one.entry) }));
+  const here = (p: Project | undefined) => p && asHere(p);
+  const own: Partial<Owner> = {
+    get: (id) => here(store.get(id)),
+    work: (...of) => asHere(store.work(...of)),
+    ...(store.all
+      ? { all: () => list({ all: () => store.all?.() ?? [] }).projects.map(asHere) }
+      : {}),
+    ...(store.discussions
+      ? {
+          discussions: (id, only) =>
+            (store.discussions?.(id, only) ?? []).map((entries) => said(id, entries)),
+        }
+      : {}),
+    ...(store.shared
+      ? {
+          shared: (id, only) =>
+            (store.shared?.(id, only) ?? []).map((one) => ({
+              ...one,
+              entries: said(one.home, one.entries),
+            })),
+        }
+      : {}),
+    ...(store.discussedSince
+      ? {
+          discussedSince: (id, ...of) => {
+            const found = store.discussedSince?.(id, ...of);
+            return found && told(id, found);
+          },
+        }
+      : {}),
+    ...(store.discussedBefore
+      ? { discussedBefore: (id, ...of) => told(id, store.discussedBefore?.(id, ...of) ?? []) }
+      : {}),
+  };
+  const each = Object.entries(own).map(([name, value]) => [name, { value }]);
+  return Object.create(store, Object.fromEntries(each));
+}
+/**
  * Answer one call by a grant, and say beside that what the owner took back since that session
  * last read the project (B166).
  */
-export function dispatch(db: Owner, grant: Grant, input: unknown, ...rest: Found) {
+export function dispatch(store: Owner, grant: Grant, input: unknown, ...rest: Found) {
+  const db = grant.full || withKey(grant.client) ? store : readsHere(store);
   const reply = answerTo(db, grant, input, ...rest);
   const { data: call } = envelope.safeParse(input);
   if (!call) return reply;
@@ -1853,6 +1912,7 @@ function answerTo(
             }
           : {}),
         ...ready,
+        ...changedThere(p, client, item, items, standard.now),
         ...(back ? { returned: { ...back, ...reason } } : {}),
         ...(corrects
           ? { toCorrect: { revision: sent.entry.revision, by: author(sent.entry), ...reason } }
@@ -2681,6 +2741,7 @@ function answerTo(
       ...(about && operation === "release" ? { wait: { since: about.at } } : {}),
       ...wakesUp,
       ...(operation === "claim" ? checksIt(now, id) : {}),
+      ...changedThere(now, client, current, held, standard.now),
       // Why this write renewed nothing, when its time is over or paused (PH-4).
       ...closedGate(now, current),
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
@@ -2744,7 +2805,7 @@ function answerTo(
             ),
           }
         : {}),
-      ...(error.hold ? { hold: error.hold } : {}),
+      ...(error.hold ? { hold: heldHere(p, error.hold) } : {}),
       ...(error.gate ? { timeGate: error.gate } : {}),
       ...(heldFor ? { request: { id: heldFor, kind: "decide", for: "owner" } } : {}),
       ...(error.conflicts && p && items && numbers

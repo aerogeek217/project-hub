@@ -976,6 +976,47 @@ test("a key whose answer got lost is the same one when the owner tries again", a
   }
 });
 
+test("a name isn't taken by a key that nobody ever saw", async () => {
+  let lose = false;
+  const desk = await withProjects({
+    request: async (to, init) => {
+      const reply = await fetch(to, init);
+      if (lose && String(to).endsWith("/v1/keys")) throw Error("The connection broke");
+      return reply;
+    },
+  });
+  const gets = async (name: string, more: object = {}) => desk.ask(making({ name, ...more }));
+  const loses = async (name: string) => {
+    lose = true;
+    expect((await gets(name)).stop).toBe("offline");
+    lose = false;
+  };
+  const inForce = () => stores.access.keys.list(Date.now()).filter((one) => !one.ended);
+  // Hub was closed since, or made another key, or both. Then it's another key, and the lost one is over.
+  await loses("Night shift");
+  desk.again();
+  const first = await gets("Night shift");
+  expect(enters(first.made?.key ?? "")).toMatchObject({ ok: true });
+  expect(inForce().map(({ id }) => id)).toEqual([first.made?.id]);
+  await loses("Day shift");
+  expect((await gets("Third")).made).toBeDefined();
+  desk.again();
+  // It has heard of it by itself in the meantime, and asks for other things than before.
+  await desk.ask({ type: "check" });
+  const second = await gets("day  shift", { level: "read" });
+  expect(enters(second.made?.key ?? "")).toMatchObject({ ok: true });
+  expect(inForce()).toHaveLength(3);
+  const good = joined(second).agents.filter((one) => isGood(one, Date.now()));
+  expect(good.map(({ name }) => name).sort()).toEqual(["Night shift", "Third", "day  shift"]);
+  // One that was shown keeps its name, also before the window said so.
+  for (const name of ["Night shift", "Day shift", "Third"])
+    expect((await gets(name)).stop).toBe("keyNamed");
+  // And so does one that another computer lost, since this one can't know that.
+  const laptop = await letIn(desk, "Laptop");
+  await loses("Late shift");
+  expect((await laptop.ask(making({ name: "Late shift" }))).stop).toBe("keyNamed");
+});
+
 test("it stays the same key when something else stops the next try", async () => {
   let answers: (() => Response) | undefined;
   const desk = await withProjects({

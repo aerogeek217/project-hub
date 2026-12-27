@@ -314,10 +314,12 @@ describe.each(parts)("agents with a key, over %s", (_, make) => {
     const said = "Do you also have the tools of a server called `project-hub`?";
     // Claude Code reads the first 4,096 characters of what a server says of itself.
     expect(result.instructions.slice(0, 1500)).toContain(said);
-    expect(result.instructions).toContain("Use only those, and none of these.");
+    expect(result.instructions).toContain(
+      "Use those for every project they know, and none of these.",
+    );
     expect((await reader("standard")).standard).toContain(said);
     // The server's name in the steps is the one that the other guide knows.
-    const here = `If you also have the tools of \`${cloudServerName}\`, use only these.`;
+    const here = `If you also have the tools of \`${cloudServerName}\`, use these for every project they know.`;
     expect(agentGuide.slice(0, 1500)).toContain(here);
     expect(result.instructions).not.toContain(here);
   });
