@@ -48,7 +48,7 @@ import {
 } from "../core/preferences";
 import { asRead, readAnew } from "../core/readings";
 import { usesOf } from "../core/removedUses";
-import { SyncClosed } from "../core/syncing";
+import { atOnce, SyncClosed, type Through } from "../core/syncing";
 import { Talks } from "../core/talks";
 import { asksOwner } from "../core/toOwner";
 import type { There } from "../core/trail";
@@ -57,7 +57,7 @@ import { asWritten, sameDiscussion, sameWork, workOf, writeWork } from "../core/
 import { computerTable, elsewhere, keeper, moveDetails } from "./computer";
 import { readCover, writeCover } from "./covers";
 import { ofSqlite, unreadable } from "./damage";
-import { readKept, writeKept } from "./pictures";
+import { readKept, readPicture, takePicture, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
 import { rulesShelf, rulesTable } from "./rules";
 import { buildStates, markStates, mendStates, savedState, wholeHistory } from "./state";
@@ -1080,6 +1080,8 @@ export async function openCatalog(
         agent: string | undefined,
         authorize?: () => void,
         session?: string,
+        /** An idea can go into a project that syncs (B106). */
+        through: Through = atOnce,
       ) {
         const cmd = planningCommand.parse(input);
         const entries = planning();
@@ -1100,18 +1102,20 @@ export async function openCatalog(
           return entry;
         };
         if (isMove(cmd)) {
-          authorize?.();
-          return transaction(db, () => {
-            const latest = planning();
-            const replayed = replayPlan(latest, cmd);
-            if (replayed) return replayed;
-            // The project is read here, so what is written goes on from how it is now. The item,
-            // its comments and the entry that ends the idea are written together (B65).
-            const current = get(cmd.action.projectId);
-            const { entry, fields, project: next } = putIn(latest, cmd, current, new Date());
-            checkItem(readPreferences(), fields);
-            record(next, null, null, current?.revision);
-            return store(entry, cmd.action.ideaId);
+          return through(() => {
+            authorize?.();
+            return transaction(db, () => {
+              const latest = planning();
+              const replayed = replayPlan(latest, cmd);
+              if (replayed) return replayed;
+              // The project is read here, so what is written goes on from how it is now. The item,
+              // its comments and the entry that ends the idea are written together (B65).
+              const current = get(cmd.action.projectId);
+              const { entry, fields, project: next } = putIn(latest, cmd, current, new Date());
+              checkItem(readPreferences(), fields);
+              record(next, null, null, current?.revision);
+              return store(entry, cmd.action.ideaId);
+            });
           });
         }
         // Hash definitions outside the write lock, then recheck the sequence under BEGIN IMMEDIATE.
@@ -1760,6 +1764,9 @@ export async function openCatalog(
       },
       /** A kept image by its digest, from the entry `keptOf` finds, or null when its file is missing or damaged (B61). */
       kept: (key: string) => readKept(path, key),
+      /** A cover or kept image by its digest, for a project that syncs (B106), and one that came. */
+      picture: (key: string) => (path === ":memory:" ? undefined : readPicture(path, key)),
+      takePicture: (key: string, bytes: Uint8Array) => takePicture(path, key, bytes),
       setLocation(input: unknown, candidate: Location | null) {
         const action = locationAction.parse(input);
         return transaction(db, () => {

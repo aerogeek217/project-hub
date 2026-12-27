@@ -56,6 +56,7 @@ import { prefixIn } from "../../packages/core/keys";
 import { InvalidPlan, journalFor } from "../../packages/core/planning";
 import { noChange, projectRow, projectSaid } from "../../packages/core/projectTool";
 import { searchesMost, searchWords } from "../../packages/core/searchReply";
+import { atOnce, SyncClosed, type Through } from "../../packages/core/syncing";
 import { thereIn } from "../../packages/core/trail";
 import { endCommand, waitCommand, waitingGuide } from "../../packages/core/waiting";
 import { waitReply } from "../../packages/core/waitNews";
@@ -170,6 +171,7 @@ type Plans = {
     agent: string | undefined,
     authorize: () => void,
     session: string | undefined,
+    through?: Through,
   ) => Promise<PlanningEntry>;
 };
 /**
@@ -180,13 +182,15 @@ export async function planReply(
   caller: Caller,
   store: Plans,
   input: unknown,
+  through?: Through,
 ): Promise<PlanningResult> {
   const parsed = planningCommand.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
   // The session comes from the connection, as for any write, and never from what was sent (B65).
   const session = caller.holder && holderSession(caller.holder);
   try {
-    const entry = await store.plan(parsed.data, agentName(caller), caller.authorize, session);
+    const { authorize } = caller;
+    const entry = await store.plan(parsed.data, agentName(caller), authorize, session, through);
     return { ok: true, entry };
   } catch (e) {
     if (e instanceof WorkError && e.reason === "forbidden" && e.why)
@@ -310,6 +314,8 @@ export class Sessions {
     private commits?: Pick<CommitsSource, "list">,
     /** The program that runs the client, for the command that waits (B180). */
     private client?: { runtime: string; script: string },
+    /** Sends what changes a project that syncs to the server first (B106). */
+    private through: Through = atOnce,
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
@@ -395,6 +401,7 @@ export class Sessions {
   /** Looks at the clock, which `main` has it do each minute, and at which access is over by then. */
   tick() {
     this.clock();
+    if (this.endsLater) this.endWaits();
     for (const { info } of this.active.values())
       if (info.scope && this.now() >= info.scope.expires) this.close(info.id);
   }
@@ -403,14 +410,16 @@ export class Sessions {
    * access is gone, also from before Hub started. Then its claim lasts as long as any other (B182).
    */
   endWaits() {
-    try {
-      this.db.endWaits?.(
-        (client) => this.paused || !this.active.has(client.split("/")[0] ?? client),
-      );
-    } catch {
+    const over = (client: string) =>
+      this.paused || !this.active.has(client.split("/")[0] ?? client);
+    this.endsLater = false;
+    this.through(() => this.db.endWaits?.(over)).catch((error) => {
       // Agents are paused, and access is taken away, all the same. The claims run out by themselves.
-    }
+      // Where only the server can't be reached, Hub tries again (B106).
+      this.endsLater = error instanceof SyncClosed;
+    });
   }
+  private endsLater = false;
   /**
    * Since when agents could work: without a break Hub ran, the computer was awake and they weren't
    * paused (B163). It isn't kept, so half an hour in which nobody works counts from Hub's start.
@@ -485,6 +494,14 @@ export class Sessions {
     this.paused = on;
     if (on) this.gate.close(undefined, "paused");
     if (on) this.endWaits();
+  }
+  get isPaused() {
+    return this.paused;
+  }
+  /** Whether an agent said something in the last minutes, so that news should come soon (B106). */
+  isUsed() {
+    const since = this.now() - 5 * 60_000;
+    return this.infos().some(({ last }) => (last ?? 0) > since);
   }
   /**
    * Whether an agent of this name has an open grant that can read a project's
@@ -753,10 +770,20 @@ export class Sessions {
           ...(isRunner(client) ? { receive: { value: undefined } } : {}),
         });
         const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
-        const send = (found?: Pictures, unmerged?: CommitsResult | "failed") => {
-          const reply = dispatch(db, grant, issued, found, reach, unmerged);
+        const send = async (found?: Pictures, unmerged?: CommitsResult | "failed") => {
+          const isRead = reads.has(operation);
+          const run = () => dispatch(db, grant, issued, found, reach, unmerged);
+          const reply = isRead
+            ? run()
+            : await this.through(() => {
+                // Others of the project can have gone first, and the owner may have revoked or paused
+                // the agent meanwhile (B106).
+                authorize();
+                return this.paused ? undefined : run();
+              });
+          if (!reply) return paused();
           if (!reply.ok) fail(field(reply, "reason"));
-          else if (!reads.has(operation)) this.changed(projectId);
+          else if (!isRead) this.changed(projectId);
           const guide = operation === "standard" && !("topic" in args);
           if (guide && reply.ok && this.links?.() === false)
             Object.assign(reply, { standard: guideWithoutLinks });
@@ -775,14 +802,14 @@ export class Sessions {
           // it meanwhile, or take the project out of Hub (B164).
           const found = await this.commits.list(projectId).catch(() => "failed" as const);
           authorize();
-          return send(undefined, found);
+          return await send(undefined, found);
         }
         const wanted = this.pictures && picturesFor(this.db, grant, issued);
-        if (!this.pictures || !wanted) return send();
+        if (!this.pictures || !wanted) return await send();
         // Hub waits for its turn and reads the disk first, and the owner may revoke or pause the
         // agent meanwhile. The desk asks for the grant when the turn comes and before it gives a
         // path, and both are asked again here before anything is written (B61).
-        if (wanted === "folder") return send(await this.pictures.place(projectId, authorize));
+        if (wanted === "folder") return await send(await this.pictures.place(projectId, authorize));
         return await this.pictures.naming(wanted, authorize, (found) => {
           authorize();
           return this.paused ? paused() : send(found);

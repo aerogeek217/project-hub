@@ -297,9 +297,13 @@ function inspect(file: string, keys: string[]) {
     if (version >= 4) db.prepare("SELECT projectId,device,fileId FROM project_location").get();
     if (version >= 3) {
       const available = new Set(keys);
+      // The pictures of a project that syncs come after it, and one can be missing everywhere.
+      const its = (id: string) =>
+        version >= 49 ? ` WHERE ${id} NOT IN (SELECT projectId FROM synced_project)` : "";
       const refs = db
         .prepare(
-          "SELECT cover FROM project UNION SELECT json_extract(record,'$.after.cover') FROM history",
+          `SELECT cover FROM project${its("id")} UNION
+           SELECT json_extract(record,'$.after.cover') FROM history${its("projectId")}`,
         )
         .all();
       for (const { cover } of refs)
@@ -309,9 +313,9 @@ function inspect(file: string, keys: string[]) {
       // which nothing writes yet (B60).
       if (version >= 23)
         for (const { image } of db
-          .prepare(`SELECT json_extract(record,'$.work.kept.artifact') image FROM history
+          .prepare(`SELECT json_extract(record,'$.work.kept.artifact') image FROM history${its("projectId")}
             UNION SELECT json_extract(a.value,'$.key') FROM history h,
-              json_each(h.record,'$.work.resolve') r, json_each(r.value,'$.artifacts') a`)
+              json_each(h.record,'$.work.resolve') r, json_each(r.value,'$.artifacts') a${its("h.projectId")}`)
           .all())
           if (image !== null && !available.has(digest.parse(image)))
             throw Error("Missing image artifact");

@@ -1,6 +1,6 @@
 # 0098 · What counts as the owner's when it comes through the server
 
-Accepted for B106 (PH-23), with S05, S06, S08 and S09. It replaces the seven rules on signatures that [ADR 0090](0090-sync-through-a-light-server.md) had, and says how each is met now. **Built:** what is signed and checked, on both sides, the rule that every agent on a computer goes by, and the catalog that keeps it ([ADR 0099](0099-a-change-goes-to-the-server-first.md)). **Not built yet:** the app that sends and receives, and everything the owner sees of it. So nothing in Hub uses this today, and no real signature has been made.
+Accepted for B106 (PH-23), with S05, S06, S08 and S09. It replaces the seven rules on signatures that [ADR 0090](0090-sync-through-a-light-server.md) had, and says how each is met now. **Built:** what is signed and checked, on both sides, the rule that every agent on a computer goes by, the catalog that keeps it ([ADR 0099](0099-a-change-goes-to-the-server-first.md)), and the part of the app that sends and receives ([ADR 0100](0100-how-a-computer-keeps-up-with-the-server.md)). **Not built yet:** what the owner sees of it. So no project can begin to sync, and no real signature has been made.
 
 **Problem.** The server passes on what was written on the owner's computers and what agents in the cloud wrote. Only its word says which is which. One that was taken over could write that the owner handed out some work, and an agent on a computer would do it. So a computer has to find out by itself what the owner said, from bytes that it doesn't trust.
 
@@ -90,7 +90,7 @@ The server keeps the digests of the latest 2,000 and one hash for all before tho
 | 7 | One computer could fill the list for good | One list for each joined computer, in place of a limit for each line (5) |
 | 8 | A change fitted another server | The address, the ID and the number of the copy are signed (1, 2) |
 | 9 | Two computers could each sign settings 2 | The hash of the ones before is signed, and older ones aren't taken (7) |
-| 10 | A damaged project couldn't be replaced | A first copy can take the place of the one that is there, if the computer that sends it has seen all of that one (2). The owner confirms that in Hub, which is still to come |
+| 10 | A damaged project couldn't be replaced | A first copy can take the place of the one that is there, if the computer that sends it has seen all of that one (2). Hub does that only when the owner says so, and the button for it is still to come |
 | 11 | A key could write an entry that a computer can't read | A path that doesn't fit its field stays a placeholder, and the chain is made of the texts as they came, which the catalog keeps beside the history (ADR 0099) |
 | 12 | A write whose answer was lost could count twice | The server knows it by its signature. The computer saves the signed change before it sends it, and sends exactly that one again (ADR 0099) |
 | 13 | Nobody compared a change with Hub's rules | "Before" has to be the last "after", and the kind of entry is signed (1) |

@@ -1,0 +1,188 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { syncDesk } from "../../apps/desktop/sync";
+import { storageOf } from "../../apps/server/node";
+import type { JoinedComputer } from "../../packages/contracts/computers";
+import type { AgentHere, CloudRules } from "../../packages/contracts/desk";
+import { type ComputerKey, newComputerKey } from "../../packages/platform/signing";
+import { type Cloud, cloud, good } from "../server/fixtures/cloud";
+import { computerAt, uuid } from "./syncing";
+
+/*
+ * Computers with Hub on them and a server between them (B106), all in this process and made up. What
+ * they send goes through `net`, where a test can cut it off at any point.
+ */
+export const folder = () => mkdtempSync(join(tmpdir(), "hub-sync-"));
+export const newServer = (): Promise<Cloud> => cloud(() => storageOf(new DatabaseSync(":memory:")));
+
+/** An error as fetch gives it when nothing of a request has left. */
+export const refusedConnection = () =>
+  new TypeError("fetch failed", {
+    cause: Object.assign(Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+  });
+/** One for a connection that broke after it was sent. */
+export const brokenConnection = () =>
+  new TypeError("fetch failed", {
+    cause: Object.assign(Error("other side closed"), { code: "UND_ERR_SOCKET" }),
+  });
+export type Net = {
+  /** The server can't be reached. */
+  down: boolean;
+  /** Runs before the server gets a request. What it throws or gives is the answer, and that's all. */
+  before?: ((request: Request) => unknown) | undefined;
+  /** Runs after the server did it. What it throws the sender gets in place of the answer. */
+  after?: ((request: Request, reply: Response) => unknown) | undefined;
+  /** Everything that was sent, as method and path. */
+  sent: string[];
+  /** The bodies of it, as text where it is text. */
+  bodies: string[];
+};
+
+export async function computerOn(
+  server: Cloud,
+  name: string,
+  { me = newComputerKey(), dir = folder() }: { me?: ComputerKey; dir?: string } = {},
+) {
+  const it = await computerAt(join(dir, "hub.sqlite"), me);
+  let clock = 0;
+  const net: Net = { down: false, sent: [], bodies: [] };
+  const request: typeof fetch = async (url, init) => {
+    if (net.down) throw refusedConnection();
+    const asked = new Request(url as string, init);
+    const { pathname, search } = new URL(asked.url);
+    net.sent.push(`${asked.method} ${pathname}${search}`);
+    net.bodies.push(Buffer.from(await asked.clone().arrayBuffer()).toString());
+    const first = await net.before?.(asked);
+    if (first instanceof Response) return first;
+    // Time goes by for all of them, so the clocks still agree.
+    const reply = await server.ask(asked, Date.now() + clock);
+    const other = await net.after?.(asked, reply.clone());
+    return other instanceof Response ? other : reply;
+  };
+  let computers: JoinedComputer[] = [];
+  const own = {
+    returns: {} as Record<string, number>,
+    paused: false,
+    rules: noRules,
+    agents: [] as AgentHere[],
+  };
+  const told: string[] = [];
+  const failures: unknown[] = [];
+  let backups = 0;
+  const { store } = it;
+  const make = () =>
+    syncDesk({
+      ...{ profile: dir, store, request, patience: 2_000, waits: 5_000 },
+      joined: async () => ({ address: server.address, name, me }),
+      computers: () => computers,
+      own: {
+        lists: () => store.preferences(),
+        async takes(theirs, numbered, all) {
+          store.takeLists(theirs, numbered, all);
+          await desk.through(() => store.refits());
+        },
+        returns: () => own.returns,
+        setReturns: (returns) => {
+          own.returns = returns;
+        },
+        paused: () => own.paused,
+        setPaused: (on) => {
+          own.paused = on;
+        },
+      },
+      agents: () => own.agents,
+      rules: () => own.rules,
+      backup: async () => void backups++,
+      removed: () => void told.push("removed"),
+      changed: () => {},
+      failed: (error) => void failures.push(error),
+      now: () => Date.now() + clock,
+      pause: async () => {},
+    });
+  let desk = make();
+  const knows = async () => {
+    computers = good(await server.signed("GET", "/v1/computers", undefined, me)).computers;
+  };
+  const all = {
+    ...it,
+    get me() {
+      return me;
+    },
+    ...{ net, own, told, failures, name, dir, knows, address: server.address },
+    get desk() {
+      return desk;
+    },
+    backups: () => backups,
+    /** Time goes by on this computer. */
+    later(ms: number) {
+      clock += ms;
+    },
+    /** Hub was closed on it and starts again. The catalog stays open, which changes nothing. */
+    restarts() {
+      desk.stop();
+      desk = make();
+    },
+    /** It leaves the server and joins again, for which it has another key. */
+    async rejoins(by: { me: ComputerKey }) {
+      desk.stop();
+      const { key } = me;
+      good(await server.signed("POST", "/v1/computers/remove", { key }, me));
+      me = newComputerKey();
+      desk = make();
+      good(await server.joins(me, name));
+      const next = { key: me.key, name };
+      good(await server.signed("POST", "/v1/computers/approve", next, by.me));
+      await knows();
+      return me.key;
+    },
+    /** Does something as Hub does it for the owner or an agent. */
+    does: (id: string, action: object, agent?: string, requestId: string = uuid()) =>
+      desk.through(() => it.work(id, action, agent, requestId)),
+    tells: (id: string, topic: string | null, action: object, agent?: string, request = uuid()) =>
+      desk.through(() => it.says(id, topic, action, agent, request)),
+    mode: (id: string) => it.sync.syncedAt(id)?.mode,
+    why: (id: string) => it.sync.syncedAt(id)?.why,
+    /** The project syncs from now on, and all of it is on the server. */
+    async syncs(id: string) {
+      good(await desk.copying.start(id, { address: server.address }));
+      await desk.look();
+      await desk.copying.goesOn(id);
+      if (it.sync.syncedAt(id)?.mode !== "on")
+        throw Error(`It doesn't sync: ${JSON.stringify([desk.trouble(), failures, all.why(id)])}`);
+    },
+  };
+  return all;
+}
+export type On = Awaited<ReturnType<typeof computerOn>>;
+
+const noRules: CloudRules = { digest: "A".repeat(43), texts: [] };
+/** Lets the second computer in, and the owner compares the codes on both. */
+export async function pairs(server: Cloud, first: On, second: On) {
+  good(await server.joins(second.me, second.name));
+  const { key } = second.me;
+  good(await server.signed("POST", "/v1/computers/approve", { key, name: second.name }, first.me));
+  await first.knows();
+  await second.knows();
+  const [one, two] = [await first.desk.server(), await second.desk.server()];
+  if (!one || !two) throw Error("No server");
+  // Each starts with what it knows of the server.
+  await second.desk.look();
+  await first.desk.trust.lets(one, key, second.name);
+  await second.desk.trust.lets(two, first.me.key, first.name);
+  await first.desk.look();
+  await second.desk.look();
+}
+/** A first computer with a project that syncs, and a second one that has a copy of it. */
+export async function two() {
+  const server = await newServer();
+  const desk = await computerOn(server, "Desk", { me: server.desk });
+  await desk.knows();
+  const made = desk.project("Garden shed", "GS");
+  await desk.syncs(made.id);
+  const laptop = await computerOn(server, "Laptop");
+  await pairs(server, desk, laptop);
+  good(await laptop.desk.copying.brings(made.id));
+  return { server, desk, laptop, ...made };
+}

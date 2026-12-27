@@ -75,12 +75,12 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     const get = async () =>
       settingsAnswer.parse(without(await server.signed("GET", "/v1/settings")));
     expect(await get()).toEqual({ ok: true });
-    const first = server.me.shares(server.address, shared({ returns: 2 }));
+    const first = server.me.shares(server.address, shared({ returns: { one: 2 } }));
     const put = (by: typeof laptop, n: number, returns: number, signer = by, on = first) =>
       server.signed(
         "PUT",
         "/v1/settings",
-        signer.shares(server.address, shared({ n, returns }), on),
+        signer.shares(server.address, shared({ n, returns: { one: returns } }), on),
         by,
       );
     const send = () => server.signed("PUT", "/v1/settings", first);
@@ -88,12 +88,12 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     // The answer was lost.
     expect(await send()).toMatchObject({ ok: true });
     expect(await put(laptop, 1, 3)).toMatchObject({
-      ...{ status: 409, reason: "moved", settings: { settings: { n: 1, returns: 2 } } },
+      ...{ status: 409, reason: "moved", settings: { settings: { n: 1, returns: { one: 2 } } } },
     });
     expect(await put(laptop, 3, 3)).toMatchObject({ status: 409, reason: "moved" });
     expect(await put(laptop, 2, 3, server.me)).toMatchObject({ reason: "unsigned" });
     // The next number alone says nothing. It has to name the ones that are there.
-    const other = server.me.shares(server.address, shared({ returns: 5 }));
+    const other = server.me.shares(server.address, shared({ returns: { one: 5 } }));
     expect(await put(laptop, 2, 3, laptop, other)).toMatchObject({ reason: "moved" });
     const elsewhere = laptop.shares("https://other.example", shared({ n: 2 }), first);
     expect(await server.signed("PUT", "/v1/settings", elsewhere, laptop)).toMatchObject({
@@ -101,9 +101,13 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     });
     expect(await put(laptop, 2, 3)).toMatchObject({ ok: true });
     // Along with what came before, so that a computer sees that they follow on from its own.
-    const second = laptop.shares(server.address, shared({ n: 2, returns: 3 }), first);
+    const second = laptop.shares(server.address, shared({ n: 2, returns: { one: 3 } }), first);
     expect(await get()).toMatchObject({
-      settings: { key: laptop.key, settings: { returns: 3 }, before: second.settings.before },
+      settings: {
+        key: laptop.key,
+        settings: { returns: { one: 3 } },
+        before: second.settings.before,
+      },
       passed: second.passed,
     });
     expect((await asks()).settings).toBe(2);
@@ -122,9 +126,9 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     const first = server.me.shares(server.address, shared());
     expect(await put(first)).toMatchObject({ ok: true });
     // The first number once more, and one on top of others than those that are there.
-    const other = laptop.shares(server.address, shared({ n: 1, returns: 9 }));
+    const other = laptop.shares(server.address, shared({ n: 1, returns: { one: 9 } }));
     expect(await put(other, laptop)).toMatchObject({ reason: "moved" });
-    const third = shared({ n: 3, returns: 9 });
+    const third = shared({ n: 3, returns: { one: 9 } });
     const on = (n: number, had: Settled) => laptop.shares(server.address, shared({ n }), had);
     expect(await put(laptop.shares(server.address, third, on(2, other)), laptop)).toMatchObject({
       reason: "moved",

@@ -57,6 +57,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
 import { listSince, newOnly } from "../../packages/core/since";
+import { atOnce, SyncClosed, type Through } from "../../packages/core/syncing";
 import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { callOwner } from "../../packages/platform/channel";
@@ -99,8 +100,10 @@ import { publishAsked, publishingDesk } from "./publishing";
 import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
 import { rulesHere } from "./rules";
+import { agentsHere, rulesFor } from "./sharing";
 import { bringDictionary, checkSpelling } from "./spelling";
 import { savedStates } from "./states";
+import { type SyncDesk, syncDesk } from "./sync";
 import { workflowStore } from "./workflow";
 
 const smoke = process.argv.includes("--smoke");
@@ -216,7 +219,14 @@ app
         throw Error("Invalid caller");
     }
     const profile = app.getPath("userData");
-    const destinations = moveSession(store, profile);
+    // What changes a project that syncs goes to the owner's server first (B106, ADR 0099). That part
+    // needs the computer's key and the agents, so it's made further down.
+    let syncing: SyncDesk | undefined;
+    const through: Through = (run) => (syncing ? syncing.through(run) : atOnce(run));
+    const destinations = moveSession(store, profile, through, async (id) => {
+      const closed = await syncing?.reaches(id);
+      if (closed) throw new SyncClosed(id, closed);
+    });
     let moving = false;
     win.on("close", (event) => {
       if (!moving) return;
@@ -374,18 +384,17 @@ app
       projects: () => list(store).projects,
       lists,
       // An accepted handoff note is recorded as the owner, with a revision check (ADR 0037).
-      record: (projectId, action) => {
-        const p = store.get(projectId);
-        if (!p) throw Error("Unknown project");
-        const saved = store.work(
-          workCommand.parse({
-            projectId,
-            requestId: crypto.randomUUID(),
-            expectedRevision: p.revision,
-            action,
-          }),
-          "desktop-owner",
-        );
+      record: async (projectId, action) => {
+        const requestId = crypto.randomUUID();
+        const saved = await through(() => {
+          const p = store.get(projectId);
+          if (!p) throw Error("Unknown project");
+          const expectedRevision = p.revision;
+          return store.work(
+            workCommand.parse({ projectId, requestId, expectedRevision, action }),
+            "desktop-owner",
+          );
+        });
         return { event: saved.revision, at: saved.history.at(-1)?.at ?? "" };
       },
       // A page can come from a saved state that was found to differ since, and then it is wrong.
@@ -432,7 +441,7 @@ app
     // whether the page is still there before it writes (B64). The cleanup runs while the window
     // is open, never in a smoke run.
     const hubRoot = evaluationRoot(home, title);
-    const pictures = pictureDesk({ root: hubRoot, catalog: store });
+    const pictures = pictureDesk({ root: hubRoot, catalog: store, through });
     if (!smoke) pictures.start();
     win.once("closed", () => pictures.stop());
     ipcMain.handle("portfolio:images", async (event, ...args) => {
@@ -479,7 +488,7 @@ app
       project: store.get,
       projects: () => list(store).projects,
       removed: store.isRemoved,
-      record: store.recordRemote,
+      record: (...of) => through(() => store.recordRemote(...of)),
       // Sealed as the AI keys are, and never given to the window (B67).
       keys: githubKeys({
         profile,
@@ -507,8 +516,37 @@ app
       title: (id) => store.get(id)?.title,
       names: () => agents.status().grants.map((g) => g.name),
       changed: () => news(),
+      trust: () => syncing?.trusts,
     });
+    const synced = syncDesk({
+      ...{ profile, store, joined: joined.here, computers: joined.computers, request: fetch },
+      readOnly: smoke,
+      own: {
+        lists: store.preferences,
+        async takes(theirs, numbered, all) {
+          store.takeLists(theirs, numbered, all);
+          await through(() => store.refits());
+        },
+        returns: () => workflow.settings().returns,
+        setReturns: (returns) => workflow.limits(returns),
+        paused: () => agents.isPaused,
+        setPaused: (on) => agents.pause(on),
+      },
+      agents: () => {
+        const ids = store.sync.synced().map(({ id }) => id);
+        return agentsHere(agents.status().grants, ids, store.sync.aliasFor);
+      },
+      rules: () => rulesFor(rules.read(), (id) => !!store.sync.syncedAt(id)),
+      backup: async () => void (await saveBackup(path, "manual", store.doubt)),
+      removed: joined.removed,
+      changed: () => news(),
+      failed: (error) => console.error(error),
+      isActive: () => win.isFocused() || agents.isUsed(),
+    });
+    syncing = synced;
     if (!smoke) {
+      synced.begins();
+      win.once("closed", synced.stop);
       const lookNow = () => void joined.look().catch(() => {});
       const soon = setTimeout(lookNow, 10_000);
       const often = setInterval(lookNow, 15 * 60_000);
@@ -613,7 +651,7 @@ app
     ipcMain.handle("portfolio:discuss", (event, ...args) => {
       authorize(event);
       if (args.length !== 1) throw Error("Invalid request");
-      return discuss(args[0]);
+      return through(() => discuss(args[0]));
     });
     ipcMain.handle("portfolio:discussions-waiting", (event, ...args) => {
       authorize(event);
@@ -725,6 +763,7 @@ app
               },
             },
         (id) => projects.folder(id, client),
+        through,
       );
     const scans = new Map<string, ReturnType<typeof makeScanner>>();
     let interacting = false;
@@ -774,10 +813,13 @@ app
         if (!polling) interacting = false;
       }
     });
-    register("preferences", (event, ...args) => {
+    register("preferences", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1) throw Error("Invalid request");
-      return definitionsReply(event, store, args[0]);
+      if (args[0] === undefined) return definitionsReply(event, store, undefined);
+      const reply = await through(() => definitionsReply(event, store, args[0]));
+      void syncing?.look();
+      return reply;
     });
     register("planning", (event, ...args) => {
       event.authorize();
@@ -787,18 +829,18 @@ app
     register("plan", async (event, ...args): Promise<PlanningResult> => {
       event.authorize();
       if (args.length !== 1) return { ok: false, reason: "invalid" };
-      return planReply(event, store, args[0]);
+      return planReply(event, store, args[0], through);
     });
     register("work", async (event, ...args): Promise<WorkResult> => {
       event.authorize();
-      const reply = workReply(store, event, ...args);
+      const reply = await through(() => workReply(store, event, ...args));
       const { data } = workCommand.safeParse(args[0]);
       // A note that was made an issue waits in the Inbox again once that is taken back (B166).
       if (!reply.ok || data?.action.type !== "undo") return reply;
       const note = await context.undone(data.projectId, data.action.event);
       return note ? { ...reply, note } : reply;
     });
-    register("save", (event, ...args): Result => {
+    register("save", async (event, ...args): Promise<Result> => {
       event.authorize();
       const parsed = change.safeParse(args[0]);
       if (
@@ -808,7 +850,7 @@ app
       )
         return { ok: false, reason: "invalid" };
       const jpeg = args[1];
-      return saveReply(() => store.save(parsed.data, jpeg, agentName(event)));
+      return through(() => saveReply(() => store.save(parsed.data, jpeg, agentName(event))));
     });
     register("cover", (event, ...args) => {
       event.authorize();
@@ -840,7 +882,7 @@ app
     register("manageLocation", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1 || smoke) throw Error("Invalid request");
-      return manageLocation(store, args[0], {
+      const prompts: Parameters<typeof manageLocation>[2] = {
         authorize: event.authorize,
         async choose(kind) {
           const picked = await dialog.showOpenDialog(win, {
@@ -864,7 +906,8 @@ app
             return result.response === 1;
           });
         },
-      });
+      };
+      return manageLocation(store, args[0], prompts, through);
     });
     let granting = false;
     const rules = rulesHere({ store, profile, readOnly: smoke });
@@ -899,6 +942,7 @@ app
       new AgentRules(rules, store),
       commits,
       { runtime: process.execPath, script: clientScript },
+      through,
     );
     // Projects as a whole (B145, ADR 0072): one that starts from a folder, and one that goes out of
     // Hub or comes back. Renderer only, not a client method, so no agent can do or read any of it.
@@ -986,6 +1030,7 @@ app
       // Pause never waits on a dialog, so it works while a grant prompt is open.
       if (action.type === "pause") {
         agents.pause(action.paused);
+        syncing?.wants({ paused: action.paused });
         return status();
       }
       // The owner's own switches: this is their window's channel, and agents have none (B117, B118).
@@ -993,6 +1038,8 @@ app
         const { change } = action;
         if ("projectId" in change && !store.get(change.projectId)) throw Error("Unknown project");
         workflow.change(change);
+        if ("projectId" in change && store.sync.syncedAt(change.projectId))
+          syncing?.wants({ returns: { [change.projectId]: change.returns } });
         stay.update();
         return status();
       }

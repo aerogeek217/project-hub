@@ -101,8 +101,11 @@ async function stillHere(root: Location) {
 
 type Hooks<T> = {
   begin(): void;
-  commit(location: Location): T;
+  /** It can wait for the server, where the project syncs (B106). */
+  commit(location: Location): T | Promise<T>;
   finish(): void;
+  /** Whether it can have been saved all the same, so that nothing may be put back. */
+  unsure?(error: unknown): boolean;
 };
 export async function moveFolder<T>(source: Location, root: Location, hooks: Hooks<T>) {
   await stillHere(source);
@@ -124,8 +127,9 @@ export async function moveFolder<T>(source: Location, root: Location, hooks: Hoo
   try {
     const next = await inspectLocation(destination, source.kind);
     if (!sameDirectory(source, next)) throw new MoveFailure("changed");
-    result = hooks.commit(next);
+    result = await hooks.commit(next);
   } catch (error) {
+    if (hooks.unsure?.(error)) throw error;
     // Roll back only our original directory, and never replace a new source.
     const moved = await inspectLocation(destination, "folder");
     if (!sameDirectory(source, moved)) throw new MoveFailure("recovery");
@@ -195,7 +199,7 @@ export async function copyAcross<T>(source: Location, root: Location, hooks: Hoo
   await stillHere(source);
   await stillHere(root);
   const next = await inspectLocation(destination, source.kind, target);
-  const result = hooks.commit(next);
+  const result = await hooks.commit(next);
   // Remove only inventoried, unchanged entries, children first. New files
   // survive and stop cleanup. The persistent notice stays until success.
   for (let i = list.length - 1; i >= 0; i--) {

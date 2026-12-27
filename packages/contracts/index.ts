@@ -213,6 +213,7 @@ export const result = z.discriminatedUnion("ok", [
   z.strictObject({
     ok: z.literal(false),
     reason: z.enum(["conflict", "invalid", "storage", "taken"]),
+    why: z.string().optional(),
   }),
 ]);
 export type Result = z.infer<typeof result>;
@@ -234,6 +235,7 @@ export const locationResult = z.discriminatedUnion("ok", [
       "inaccessible",
       "limit",
     ]),
+    why: z.string().optional(),
   }),
 ]);
 export type LocationResult = z.infer<typeof locationResult>;
@@ -312,6 +314,7 @@ export const discoveryResult = z.discriminatedUnion("kind", [
       "changed",
       "invalid",
     ]),
+    why: z.string().optional(),
   }),
   z.strictObject({ kind: z.literal("discard") }),
 ]);
@@ -333,7 +336,11 @@ import type { Shortcut, ShortcutResult } from "./shortcuts";
 export const moveResult = z.discriminatedUnion("kind", [
   listing,
   z.strictObject({ kind: z.literal("moved"), project, cleanupPending: z.boolean() }),
-  z.strictObject({ kind: z.literal("error"), reason: moveError }),
+  z.strictObject({
+    kind: z.literal("error"),
+    reason: moveError,
+    why: z.string().optional(),
+  }),
 ]);
 export type MoveResult = z.infer<typeof moveResult>;
 /**

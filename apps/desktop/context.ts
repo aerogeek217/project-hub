@@ -62,6 +62,8 @@ function save(file: string, value: unknown) {
   renameSync(temp, file);
 }
 
+/** The entry that a note made, and when. */
+type Recorded = { event: number; at: string };
 export type ContextOptions = {
   profile: string;
   home: string;
@@ -78,7 +80,7 @@ export type ContextOptions = {
    * Record an accepted note as the owner, through the ordinary work commands
    * with a revision check. Throws when the catalog refuses it, and gives the entry it made.
    */
-  record?(projectId: string, action: WorkInput): { event: number; at: string };
+  record?(projectId: string, action: WorkInput): Recorded | Promise<Recorded>;
   readOnly?: boolean;
   now?: () => Date;
   everyMs?: number;
@@ -208,11 +210,11 @@ export function contextFolder(o: ContextOptions) {
       return gone;
     }
     if (!here([drop]).length) return gone;
-    let recorded: { event: number; at: string } | undefined;
+    let recorded: Recorded | undefined;
     if (accept) {
       if (!o.record) return { outcome: "failed" };
       try {
-        recorded = o.record(drop.projectId, noteWork(drop, drop.itemId));
+        recorded = await o.record(drop.projectId, noteWork(drop, drop.itemId));
       } catch {
         return { outcome: "failed" };
       }

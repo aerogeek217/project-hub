@@ -144,5 +144,7 @@ export const joinedFile = z.strictObject({
   /** Names for which a key was sent to the server without an answer that says what came of it. */
   unsure: z.string().min(1).max(200).array().max(100).default([]),
   asked: moment.optional(),
+  /** Once it was removed: how the owner hears of that (B106). */
+  removal: removal.optional(),
 });
 export type JoinedFile = z.infer<typeof joinedFile>;

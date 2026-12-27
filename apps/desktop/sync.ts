@@ -1,0 +1,269 @@
+import type { JoinedComputer } from "../../packages/contracts/computers";
+import type { AgentHere, CloudRules, News } from "../../packages/contracts/desk";
+import type { Listed } from "../../packages/contracts/sync";
+import type { Closed } from "../../packages/core/syncing";
+import type { openCatalog } from "../../packages/sqlite";
+import type { Joined, Line } from "./calls";
+import { type CopyingDesk, copyingDesk, type Done } from "./copying";
+import type { TrustHere } from "./joined";
+import { type Server, serverOf } from "./server";
+import { type Ended, isRefusal, type Store, syncingDesk, whyClosed } from "./syncing";
+import { type Lists, trustingDesk } from "./trusting";
+
+/*
+ * All of syncing on this computer (B106, PH-23, ADR 0099): what the rest of Hub writes through, and
+ * the look at the server every few seconds. The parts are in syncing.ts (one change at a time),
+ * copying.ts (whole projects) and trusting.ts (whom this computer trusts, and the owner's lists).
+ */
+export type SyncOptions = {
+  profile: string;
+  store: Store & Pick<Awaited<ReturnType<typeof openCatalog>>, "sync" | "get">;
+  /** The server that this computer joined, and its key, or nothing while it isn't in. */
+  joined(): Promise<Joined | undefined>;
+  /** What the server last said of who has joined. */
+  computers(): readonly JoinedComputer[];
+  request: typeof fetch;
+  own: Lists;
+  agents(): AgentHere[];
+  /** The owner's rules for agents, as the ones in the cloud get them. */
+  rules(): CloudRules;
+  /** A backup that is made and checked before anything is replaced. */
+  backup(): Promise<void>;
+  /** The server says that this computer was removed. */
+  removed(): void;
+  /** Something changed that the window, or an agent that waits, should see. No ID is for all. */
+  changed(projectId?: string): void;
+  failed(error: unknown): void;
+  /** Whether somebody is at work, so that news should come soon. */
+  isActive?(): boolean;
+  now?: () => number;
+  patience?: number;
+  waits?: number;
+  pause?: (ms: number) => Promise<void>;
+  readOnly?: boolean;
+};
+/** Why nothing can be changed now, as the server or its silence last said. */
+export type Trouble = { why: Closed; until?: number | undefined };
+/** How often this computer looks for what is new, in milliseconds. */
+export const looksAfter = { active: 15_000, quiet: 60_000, trouble: 30_000 } as const;
+
+export function syncDesk(o: SyncOptions) {
+  const now = o.now ?? Date.now;
+  const { sync } = o.store;
+  let stopped = false;
+  const over = new AbortController();
+  const line: Line = {
+    ...{ request: o.request, now, patience: o.patience ?? 15_000, signal: over.signal },
+  };
+  let had: { joined: Joined; server: Server } | undefined;
+  /** The server to ask, as long as this computer is in there. */
+  async function server(): Promise<Server | undefined> {
+    const joined = stopped || o.readOnly ? undefined : await o.joined();
+    if (!joined) had = undefined;
+    else if (had?.joined.me.key !== joined.me.key || had.joined.address !== joined.address)
+      had = { joined, server: serverOf(joined, line) };
+    return had?.server;
+  }
+  /** What was cut off since Hub is closing is no fault. */
+  const failed = (error: unknown) => void (stopped || o.failed(error));
+  let trouble: Trouble | undefined;
+  function told(why: Closed | undefined, until?: number) {
+    if (why === "out") o.removed();
+    if (trouble?.why === why && trouble?.until === until) return;
+    trouble = why && { why, until };
+    o.changed();
+  }
+  const trust = trustingDesk({
+    ...{ profile: o.profile, sync, get: o.store.get, computers: o.computers, own: o.own },
+    ...{ agents: o.agents, changed: () => o.changed(), failed, now },
+    readOnly: o.readOnly ?? false,
+  });
+  const desk = syncingDesk({
+    ...{ store: o.store, server, trusted: trust.trusted, told, now, failed },
+    changed(id) {
+      copying.came(id);
+      o.changed(id);
+    },
+    ...(o.waits === undefined ? {} : { waits: o.waits }),
+    ...(o.pause === undefined ? {} : { pause: o.pause }),
+  });
+  /** How many computers are in, as far as the server says. */
+  const count = () => o.computers().filter(({ removed }) => removed === undefined).length;
+  const copying: CopyingDesk = copyingDesk({
+    ...{ store: o.store, desk, trusted: trust.trusted, changed: o.changed, failed, now },
+    ...{ canBegin: () => trust.canBegin(count()), backup: o.backup },
+  });
+
+  /** The projects on the server, as it last listed them, and the agents elsewhere. */
+  let last: Pick<News, "projects" | "left" | "agents" | "rules"> | undefined;
+  /** The projects that only some of the owner's computers have, and that this one could get. */
+  let others: Listed[] = [];
+
+  /** Stops what was signed by a computer that doesn't count for it, or isn't what others have. */
+  function checks() {
+    for (const { id, mode } of sync.synced()) {
+      if (mode !== "on" && mode !== "away") continue;
+      const strange = trust.strange(id);
+      const [apart] = trust.apart(id);
+      if (strange) desk.parts.stops(id, strange);
+      else if (apart) desk.parts.stops(id, { doubt: "withheld", key: apart.by });
+    }
+  }
+  /** The owner has confirmed the computer that a project stopped for, so it goes on by itself. */
+  async function goOn() {
+    for (const { id, mode, why } of sync.synced()) {
+      const counts = why?.key !== undefined && trust.trusted().get(why.key);
+      if (mode === "stopped" && why?.doubt === "unknown" && counts && !counts.until)
+        await copying.settles.again(id);
+    }
+  }
+  /**
+   * The rules for agents only go up, and from one computer: the first that sent some, as long as it
+   * counts and is in. Agents in the cloud go by them, and agents here by what the owner wrote here.
+   */
+  async function sendsRules({ joined: { me }, rules }: Server, from: News["rules"]) {
+    const isMine = !from || from.key === me.key;
+    const isIn = o.computers().some(({ key, removed }) => key === from?.key && !removed);
+    const by = from && trust.trusted().get(from.key);
+    if (!isMine && isIn && by && !by.until) return;
+    const all = o.rules();
+    if (!(from?.key === me.key && from.digest === all.digest)) await rules(all);
+  }
+  /** Asks the server for all that is new, and does what is still to be done. */
+  async function looks(): Promise<Trouble | undefined> {
+    const at = await server();
+    if (!at) return sync.synced().length ? { why: "out" } : undefined;
+    // What was sent before comes first, since nothing else changes in that project until then.
+    const waits = await desk.resumes();
+    if (waits?.is === "closed") return waits;
+    const { asking, went } = trust.asks(at);
+    const news = await at.news(asking);
+    if (isRefusal(news)) return troubleOf(desk.parts.refused(news)) ?? { why: "offline" };
+    went();
+    told(undefined);
+    await trust.hears(at, news);
+    trust.looks(at);
+    await goOn();
+    const isUsed = sync.synced().some(({ of }) => of.address === at.joined.address);
+    if (news.settings || isUsed) await trust.settles(at, news.settings);
+    others = await desk.follows(at, news.projects, news.left);
+    last = news;
+    checks();
+    if (isUsed) await sendsRules(at, news.rules);
+    const { key } = at.joined.me;
+    for (const { id } of others)
+      if (trust.copiesOf(id)?.includes(key) && !trust.difference()) await copying.brings(id);
+    await copying.looks();
+    return trouble;
+  }
+  const troubleOf = (ended: Ended | undefined): Trouble | undefined =>
+    ended?.is === "closed" ? ended : undefined;
+
+  let looking: Promise<Trouble | undefined> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** One look at a time. Whoever asks while one is on its way gets another one after it. */
+  let more = false;
+  function look(): Promise<Trouble | undefined> {
+    if (looking) {
+      more = true;
+      return looking;
+    }
+    looking = (async () => {
+      let found: Trouble | undefined;
+      do {
+        more = false;
+        try {
+          found = await looks().catch((error) => troubleOf(desk.parts.without(error)));
+        } catch (error) {
+          failed(error);
+        }
+      } while (more && !stopped && !found);
+      return found;
+    })();
+    const all = looking;
+    void all.finally(() => {
+      looking = undefined;
+      if (timer) again();
+    });
+    return all;
+  }
+  function again() {
+    clearTimeout(timer);
+    if (stopped) return;
+    const { active, quiet, trouble: bad } = looksAfter;
+    // Nothing is asked of a server whose day is used up until the next one begins.
+    const rest = trouble?.until === undefined ? 0 : trouble.until - now();
+    const wait = Math.max(
+      trouble ? bad : o.isActive?.() ? active : quiet,
+      Math.min(rest, 3_600_000),
+    );
+    timer = setTimeout(() => void look(), wait);
+    timer.unref?.();
+  }
+
+  /** What the desk for joining a server asks of whom this computer trusts (joined.ts). */
+  const trusts: TrustHere = {
+    view: trust.view,
+    async joins() {
+      const at = await server();
+      if (at) trust.begins(at);
+      void look();
+    },
+    async lets(key, name) {
+      const at = await server();
+      if (at) await trust.lets(at, key, name);
+      void look();
+    },
+    async removes(key, name, stays) {
+      const at = await server();
+      if (!at) return;
+      // What was done on it before now counts, so all of that comes first.
+      for (const { id, mode } of sync.synced())
+        if (mode === "on" || mode === "away") await desk.pull(id);
+      await trust.removes(at, key, name, stays);
+      checks();
+      void look();
+    },
+    read: trust.read,
+    removedBy: trust.removedBy,
+  };
+
+  return {
+    ...{ through: desk.through, trusts },
+    look,
+    /** Looks now, and then every few seconds. */
+    begins() {
+      void server().then((at) => at && trust.starts());
+      timer = setTimeout(() => void look(), 1_000);
+      timer.unref?.();
+    },
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      timer = undefined;
+      over.abort();
+    },
+    ...{ server, trust, copying },
+    pull: desk.pull,
+    /** Why this project can't be changed now, once the server was asked, or nothing where it can be. */
+    async reaches(id: string): Promise<Closed | undefined> {
+      const mode = sync.syncedAt(id)?.mode;
+      if (mode === "away" || mode === "stopped") return mode;
+      const ended = mode === "on" ? await desk.pull(id) : undefined;
+      return ended?.is === "closed" ? ended.why : undefined;
+    },
+    /** Something of what all computers share that the owner changed here. */
+    wants(change: Parameters<typeof trust.wants>[0]) {
+      trust.wants(change);
+      void look();
+    },
+    trouble: () => trouble,
+    /** The projects that aren't here and that this computer could get a copy of. */
+    others: () => others.filter(({ id }) => !sync.syncedAt(id)),
+    /** What the server last said of all projects and agents. */
+    last: () => last,
+    closed: whyClosed,
+  };
+}
+export type SyncDesk = ReturnType<typeof syncDesk>;
+export type { Done };

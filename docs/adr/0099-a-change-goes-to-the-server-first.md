@@ -1,6 +1,6 @@
 # 0099 · A change goes to the server first
 
-Accepted for B106 (PH-23), with S04 and S05. It says how a computer writes to a project that syncs, and what it keeps for that. [ADR 0098](0098-what-counts-as-the-owners.md) says what is signed and what is taken. **Built:** the catalog's part (schema 49). **Not built yet:** the app that sends and receives.
+Accepted for B106 (PH-23), with S04 and S05. It says how a computer writes to a project that syncs, and what it keeps for that. [ADR 0098](0098-what-counts-as-the-owners.md) says what is signed and what is taken. This is the catalog's part (schema 49). [ADR 0100](0100-how-a-computer-keeps-up-with-the-server.md) says how the app sends and receives.
 
 **Problem.** The server has the last word on the order of changes, so a change can't count on a computer before the server has it. But a write in Hub is a function that reads the catalog, applies the rules and saves, all in one transaction. There are more than fifty kinds, and many change more than one table. None of them can wait for the network in the middle, and writing each a second time for projects that sync would be two sets of rules.
 

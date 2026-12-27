@@ -288,7 +288,7 @@ export interface PictureSource {
   naming<T>(
     naming: Naming,
     authorize: () => void,
-    run: (found: Pictures | undefined) => T,
+    run: (found: Pictures | undefined) => T | Promise<T>,
   ): Promise<T>;
 }
 /** Something a call names that isn't in its project. `why` says so for a requirement (B62). */

@@ -18,8 +18,9 @@ export const counting = z.enum([
   /** One that counts removed it. What it did before that goes on counting. */
   "removed",
   /**
-   * It and another one removed each other, and nobody can tell here which of them is still the
-   * owner's. Nothing new from either counts, until the owner removes the other one here.
+   * It and another one removed each other, or it was removed by one that counts here only because
+   * of it. Nobody can tell here which of them is still the owner's, so nothing new from either
+   * counts, until the owner confirms one of them here or removes the other one.
    */
   "disputed",
 ]);

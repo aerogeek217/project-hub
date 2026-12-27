@@ -4,6 +4,7 @@ import type { z } from "zod";
 import {
   computersAnswer,
   doneAnswer,
+  type JoinedComputer,
   joinAnswer,
   refusal,
   waitingAnswer,
@@ -24,6 +25,7 @@ import {
   plainName,
   projectsAnswer,
 } from "../../packages/contracts/keys";
+import type { TrustView } from "../../packages/contracts/trusted";
 import {
   connectorAddresses,
   endOfDay,
@@ -34,16 +36,46 @@ import {
 import { readCode } from "../../packages/core/computers";
 import {
   approvePrompt,
+  confirmPrompt,
   joinPrompt,
   leavePrompt,
   removePrompt,
   serverAddress,
 } from "../../packages/core/joined";
 import { hashOf, newAgentKey } from "../../packages/platform/agentKeys";
-import { codeFor, newComputerKey, signedHeaders } from "../../packages/platform/signing";
+import { codeFor, newComputerKey } from "../../packages/platform/signing";
+import {
+  type Answer,
+  call,
+  type Joined,
+  NoAnswer,
+  type Refusing,
+  readAnswer,
+  TooLarge,
+} from "./calls";
 import { type KeyVault, writePrivate } from "./githubKeys";
 import type { Confirm } from "./pulls";
+import { isRefusal } from "./syncing";
 
+/** What the owner does about whom this computer trusts, and what they see of it. */
+export type TrustHere = {
+  /** What the owner sees of it on the computer with this name and key. */
+  view(name: string, key: string): TrustView | undefined;
+  /** This computer was let in just now, and so far trusts nobody but itself. */
+  joins(): Promise<void>;
+  /** The owner compared its code, so what is done on it counts. */
+  lets(key: string, name: string): Promise<void>;
+  /** It was removed from the server. `stays` are those that count only through it, and still do. */
+  removes(
+    key: string,
+    name: string,
+    stays: readonly { key: string; name: string }[],
+  ): Promise<void>;
+  /** The owner has read that these were removed on another computer. */
+  read(keys: readonly string[]): void;
+  /** The computer that signed that this one was removed, where that is known. */
+  removedBy(): string | undefined;
+};
 export type JoinedOptions = {
   profile: string;
   /** What this computer is called until the owner says something else. */
@@ -58,6 +90,8 @@ export type JoinedOptions = {
   title?: (id: string) => string | undefined;
   /** The names of the agents with access on this computer. */
   names?: () => readonly string[];
+  /** Whom this computer trusts, once projects can sync (trusting.ts). */
+  trust?: () => TrustHere | undefined;
   /** Something changed that the window should show, such as a computer that is new. */
   changed(): void;
   now?: () => number;
@@ -67,8 +101,6 @@ export type JoinedOptions = {
   readOnly?: boolean;
 };
 const patience = 15_000;
-/** How large an answer may be. */
-const largest = 1_000_000;
 class Stopped extends Error {
   readonly why: ServerStop;
   readonly minutes: number | undefined;
@@ -97,24 +129,6 @@ const keyReasons: Record<string, ServerStop> = {
   projects: "keyProjects",
   gone: "keyGone",
 };
-/** All that comes in an answer, up to what Hub ever reads of one. */
-async function textOf(reply: Response): Promise<string> {
-  const reader = reply.body?.getReader();
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = (await reader?.read()) ?? { done: true };
-    if (done || !value) break;
-    size += value.length;
-    if (size > largest) {
-      await reader?.cancel();
-      throw new Stopped("strange");
-    }
-    parts.push(value);
-  }
-  return Buffer.concat(parts).toString();
-}
-
 /**
  * This computer and the server that it joins (B103, ADR 0095). Its key is made here, its private half
  * is sealed for this user and never leaves, and every request is signed with it. The server is
@@ -126,7 +140,10 @@ async function textOf(reply: Response): Promise<string> {
 export function joinedDesk(o: JoinedOptions) {
   const now = o.now ?? Date.now;
   const path = join(o.profile, "server.sealed.json");
-  let stopped = false;
+  /** Hub is closing, so nothing is asked any more. */
+  const over = new AbortController();
+  /** The key of this computer, once it was opened, so that not every request opens it anew. */
+  let opened: { sealed: string; secret: string } | undefined;
   /** A key that the server may have taken in without this computer hearing of it. */
   let unsure: { of: string; key: string } | undefined;
   /** Lets go of a question that is out, so that nobody waits for a server that says nothing. */
@@ -163,61 +180,45 @@ export function joinedDesk(o: JoinedOptions) {
     for (const one of [`${path}.tmp`, path]) rmSync(one, { force: true });
   }
 
+  /** The private half of this computer's key. */
+  async function opens({ sealed }: JoinedFile): Promise<string> {
+    const vault = o.vault();
+    if (!vault || over.signal.aborted) throw new Stopped("unsealed");
+    if (opened?.sealed === sealed) return opened.secret;
+    const secret = await vault.decrypt(Buffer.from(sealed, "base64")).catch(() => undefined);
+    if (!secret) throw new Stopped("key");
+    opened = { sealed, secret };
+    return secret;
+  }
   /** Sends one signed request to the server and gives its answer, which has to be of that kind. */
-  async function send<T>(
+  async function send<T extends { ok: true }>(
     file: JoinedFile,
     method: "GET" | "POST",
     to: string,
     kind: z.ZodType<T>,
     value?: object,
   ): Promise<T> {
-    const vault = o.vault();
-    if (!vault || stopped) throw new Stopped("unsealed");
-    const secret = await vault.decrypt(Buffer.from(file.sealed, "base64")).catch(() => undefined);
-    if (!secret) throw new Stopped("key");
-    const body = value === undefined ? undefined : JSON.stringify(value);
+    const secret = await opens(file);
     const { address, key } = file;
-    const sending = { method, address, path: to };
-    const signed = () => {
-      try {
-        return signedHeaders({ key, secret }, sending, Buffer.from(body ?? ""), now());
-      } catch {
-        throw new Stopped("key");
-      }
-    };
-    const once = async () => {
-      const headers = signed();
-      const late = AbortSignal.timeout(o.patience ?? patience);
-      const signal = asking ? AbortSignal.any([late, asking.signal]) : late;
-      const reply = await o.request(address + to, {
-        ...{ method, headers, ...(body === undefined ? {} : { body }) },
-        // It stays with the one address that was joined.
-        ...{ redirect: "error", signal },
-      });
-      return textOf(reply);
-    };
-    let text: string;
+    const asked = { method, path: to, ...(value ? { body: JSON.stringify(value) } : {}) };
+    const line = { request: o.request, now, patience: o.patience ?? patience };
+    const signal = asking ? AbortSignal.any([over.signal, asking.signal]) : over.signal;
+    let answer: Answer;
     try {
-      // A connection kept from before is dead once the server has started anew, and only sending on it
-      // shows that. Each step here counts once however often it's sent, so it's sent again.
-      text = await once().catch((error) => {
-        const over = error instanceof Error && /^(?:Timeout|Abort)Error$/.test(error.name);
-        if (over || error instanceof Stopped || stopped) throw error;
-        return once();
-      });
+      answer = await call({ address, me: { key, secret } }, asked, { ...line, signal });
     } catch (error) {
-      throw error instanceof Stopped ? error : new Stopped("offline");
+      if (error instanceof NoAnswer) throw new Stopped("offline");
+      // A key that signs nothing isn't one.
+      throw new Stopped(error instanceof TooLarge ? "strange" : "key");
     }
-    let said: unknown;
+    let no: Refusing;
     try {
-      said = JSON.parse(text);
+      const said = readAnswer(answer, kind, refusal);
+      if (!isRefusal(said)) return said;
+      no = said;
     } catch {
       throw new Stopped("strange");
     }
-    const good = kind.safeParse(said);
-    if (good.success) return good.data;
-    const { data: no } = refusal.safeParse(said);
-    if (!no) throw new Stopped("strange");
     if (no.reason === "removed") throw new Removed();
     // It failed over there, before or after it was kept.
     if (no.reason === "internal") throw new Stopped("unclear");
@@ -231,7 +232,9 @@ export function joinedDesk(o: JoinedOptions) {
   async function knock(file: JoinedFile): Promise<JoinedFile> {
     const { waiting } = await send(file, "POST", "/v1/computers", joinAnswer, { name: file.name });
     if (waiting) return file;
-    return who({ ...file, state: "joined" }, true);
+    const next = await who({ ...file, state: "joined" }, true);
+    await o.trust?.()?.joins();
+    return next;
   }
   /**
    * Asks who has joined and which agents have a key, and keeps it. All that were there before this
@@ -280,11 +283,14 @@ export function joinedDesk(o: JoinedOptions) {
       if (!file) return { state: "none", name: o.name };
       const { state, address, name, key, computers, agents, projects, asked } = file;
       if (state === "waiting") return { state, address, name, code: codeFor(key) };
-      if (state === "removed") return { state, address, name };
+      if (state === "removed")
+        return { state, address, name, ...(file.removal ? { removal: file.removal } : {}) };
+      const trust = o.trust?.()?.view(name, key);
       return {
         ...{ state, address, name, key, computers, fresh: fresh(file).map((one) => one.key) },
         ...{ agents, projects, freshAgents: freshAgents(file).map(({ id }) => id) },
         ...(asked === undefined ? {} : { asked }),
+        ...(trust ? { trust } : {}),
       };
     };
     return serverState.parse({
@@ -366,23 +372,50 @@ export function joinedDesk(o: JoinedOptions) {
       const next = { ...file, seen: [...new Set([...file.seen, computer.key])] };
       save(next);
       await send(next, "POST", "/v1/computers/approve", doneAnswer, computer);
+      // The owner compared its code just now, so what is done on it counts here from now on.
+      await o.trust?.()?.lets(computer.key, computer.name);
       return who(next);
     },
-    async remove({ key }, confirm) {
+    async remove({ key, stays = [] }, confirm) {
       const file = joinedNow();
-      const one = file.computers.find((computer) => computer.key === key);
-      if (!one || key === file.key) throw new Stopped("gone");
+      const trust = o.trust?.();
+      const all = trust?.view(file.name, file.key)?.computers ?? [];
+      const there = file.computers.find((computer) => computer.key === key);
+      const known = all.find((computer) => computer.key === key);
+      const name = there?.name ?? known?.name;
+      if (!name || key === file.key) throw new Stopped("gone");
       const made = file.agents.filter((agent) => agent.by === key && isGood(agent, now()));
-      if (!(await confirm(removePrompt(one.name, made.length)))) return file;
-      await send(file, "POST", "/v1/computers/remove", doneAnswer, { key });
+      if (!(await confirm(removePrompt(name, made.length)))) return file;
+      // One that another computer removed is off the server, and here it can still be to do.
+      if (there && there.removed === undefined)
+        await send(file, "POST", "/v1/computers/remove", doneAnswer, { key });
+      const may = new Set(known?.leaves.map((one) => one.key));
+      const kept = all.filter((one) => stays.includes(one.key) && may.has(one.key));
+      await trust?.removes(key, name, kept);
       return who(file);
     },
-    // Nothing is signed yet, so the window isn't told of any trust and never asks for these (B106).
-    async confirm() {
-      throw new Stopped("refused");
+    /** The owner compared the code of one that joined before this one, or that another one let in. */
+    async confirm({ code: typed }, confirm) {
+      const trust = o.trust?.();
+      let file = joinedNow();
+      if (!trust) throw new Stopped("refused");
+      const code = readCode(typed);
+      if (!code) throw new Stopped("code");
+      if (codeFor(file.key) === code) throw new Stopped("ownCode");
+      const has = ({ computers }: JoinedFile) =>
+        computers.find(({ key, removed }) => removed === undefined && codeFor(key) === code);
+      if (!has(file)) file = await who(file);
+      const one = has(file);
+      if (!one) throw new Stopped("noneHas");
+      if (await confirm(confirmPrompt(one.name, code))) await trust.lets(one.key, one.name);
+      return load();
     },
     async read() {
-      return load();
+      const file = load();
+      if (!file?.removal) return file;
+      const next = { ...file, removal: { ...file.removal, read: true } };
+      save(next);
+      return next;
     },
     async leave(_cmd, confirm) {
       const file = load();
@@ -408,6 +441,7 @@ export function joinedDesk(o: JoinedOptions) {
     async seen({ keys, agents = [] }) {
       const file = load();
       if (file?.state !== "joined") return file;
+      o.trust?.()?.read(keys);
       const known = file.computers.map(({ key }) => key).filter((key) => keys.includes(key));
       const ids = file.agents.map(({ id }) => id).filter((id) => agents.includes(id));
       const next = {
@@ -508,6 +542,18 @@ export function joinedDesk(o: JoinedOptions) {
     return file;
   }
 
+  /** The server says that this computer was removed, which the owner hears once. */
+  function isRemoved(file: JoinedFile): JoinedFile {
+    const by = o.trust?.()?.removedBy();
+    const removal = { ...(by ? { by } : {}), at: now(), signed: !!by, read: false };
+    const gone: JoinedFile = {
+      ...{ ...file, state: "removed", computers: [], agents: [], projects: [] },
+      ...(file.state === "joined" ? { removal } : {}),
+    };
+    save(gone);
+    o.changed();
+    return gone;
+  }
   /** Does one step. Being removed by another computer can come out at any of them. */
   async function run(cmd: z.infer<typeof serverRequest>, confirm: Confirm): Promise<ServerState> {
     let made: ServerState["made"];
@@ -521,14 +567,7 @@ export function joinedDesk(o: JoinedOptions) {
       return view(file, undefined, made);
     } catch (error) {
       const file = load();
-      if (error instanceof Removed && file) {
-        const gone: JoinedFile = {
-          ...{ ...file, state: "removed", computers: [], agents: [], projects: [] },
-        };
-        save(gone);
-        o.changed();
-        return view(gone);
-      }
+      if (error instanceof Removed && file) return view(isRemoved(file));
       return view(file, error instanceof Stopped ? error : new Stopped("refused"));
     }
   }
@@ -555,6 +594,24 @@ export function joinedDesk(o: JoinedOptions) {
     async look() {
       if (o.shown && load()?.state === "joined") await inTurn({ type: "check" }, never);
     },
+    /** The server and the key of this computer, while it's in there. */
+    async here(): Promise<Joined | undefined> {
+      const file = o.shown ? load() : undefined;
+      if (file?.state !== "joined") return undefined;
+      const { address, name, key } = file;
+      try {
+        return { address, name, me: { key, secret: await opens(file) } };
+      } catch {
+        return undefined;
+      }
+    },
+    /** What the server last said of who has joined. */
+    computers: (): readonly JoinedComputer[] => load()?.computers ?? [],
+    /** Something else than a step of the owner's heard that this computer was removed. */
+    removed() {
+      const file = load();
+      if (file?.state === "joined") isRemoved(file);
+    },
     /** The names of the agents in the cloud, so that none on this computer gets the same. */
     names(): string[] {
       const file = o.shown ? load() : undefined;
@@ -562,7 +619,7 @@ export function joinedDesk(o: JoinedOptions) {
     },
     /** The window has closed. */
     stop() {
-      stopped = true;
+      over.abort();
       asking?.abort();
     },
   };

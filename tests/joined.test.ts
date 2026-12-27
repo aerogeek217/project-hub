@@ -505,7 +505,9 @@ test("a removed computer is out at its next step, says so, and can join again wi
   expect(left.computers.find((one) => one.key === key)?.removed).toBeGreaterThan(0);
   await laptop.look();
   const out = await laptop.ask({ type: "check" });
-  expect(out.at).toEqual({ state: "removed", address: server.url, name: "Laptop" });
+  const removal = { at: expect.any(Number), signed: false, read: false };
+  expect(out.at).toEqual({ state: "removed", address: server.url, name: "Laptop", removal });
+  expect((await laptop.ask({ type: "read" })).at).toMatchObject({ removal: { read: true } });
   // It asks the server for nothing more.
   const sent = laptop.sent.length;
   await laptop.look();

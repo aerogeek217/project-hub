@@ -271,6 +271,8 @@ export async function cloud(make: () => Storage) {
   await agents.joins(desk, "Desk");
   const server = {
     ...agents,
+    /** What the server says to a request, whoever sends it. */
+    ask: (request: Request, now = Date.now()) => serve(request, host(), now),
     /** What the last call by an agent took, and what it paid. */
     last: undefined as { took: Took; paid: Took } | undefined,
     ...{ project, pictures, failures, storage },

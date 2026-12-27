@@ -5,7 +5,7 @@ import { coverKey } from "../contracts";
 import { evaluationLimits } from "../contracts/evaluation";
 import type { Kept } from "../contracts/requests";
 import { imageHeader } from "../core/evaluation";
-import { directory, publish } from "./covers";
+import { directory, publish, readCover } from "./covers";
 
 /**
  * Images the owner kept (ADR 0044, B61), in the covers' `artifacts/<sha256>`
@@ -42,6 +42,29 @@ export function readKept(path: string, key: string) {
   } catch {
     return null;
   }
+}
+
+/** The bytes of a cover or a kept image, or nothing where its file is missing or damaged. */
+export function readPicture(path: string, key: string): Uint8Array | undefined {
+  const cover = readCover(path, key);
+  if (cover) return Buffer.from(cover, "base64");
+  return readKept(path, key)?.bytes;
+}
+/**
+ * Stores one of a project that syncs, which came from the server. It has to be the one that is named,
+ * and a picture. Gives whether it's there now.
+ */
+export function takePicture(path: string, key: string, bytes: Uint8Array, limit = artifactLimit) {
+  if (readPicture(path, key)) return true;
+  const dir = directory(path);
+  if (existsSync(dir) && readdirSync(dir).length >= limit) return false;
+  try {
+    if ("problem" in check(bytes, key)) return false;
+  } catch {
+    return false;
+  }
+  publish(path, key, bytes);
+  return true;
 }
 
 /**

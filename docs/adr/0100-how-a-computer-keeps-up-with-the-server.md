@@ -1,0 +1,61 @@
+# 0100 · How a computer keeps up with the server
+
+Accepted for B106 (PH-23), with S04 to S06 and S08. It says how Hub on a computer sends, receives, copies and moves projects that sync. [ADR 0098](0098-what-counts-as-the-owners.md) says whose word counts, and [ADR 0099](0099-a-change-goes-to-the-server-first.md) how a change is kept until the server has it. **Not built yet:** what the owner sees and presses, so no project can begin to sync.
+
+**Problem.** The network can stop at any moment, the server can say anything, and Hub can be closed in the middle of a step. In all of these a change of the owner's has to count exactly once, and nothing that the server made up may count at all.
+
+## The decision
+
+**1. The parts.** They are in `apps/desktop`, and none of them can be reached by an agent.
+
+| File | What it does |
+|---|---|
+| calls.ts, server.ts | One signed request, its answer checked against the contracts, and a time limit. A server that can't be reached is told apart from one that may have got the request |
+| syncing.ts | `through`, which every write in the app goes through, sending what waits, and taking in what is new |
+| copying.ts | The first copy, a copy from the server, moving a project to a computer and back, and what the owner decides about one that stopped |
+| trusting.ts | Whom this computer trusts, the marks, and the owner's lists on the server |
+| sharing.ts | What goes up beside the projects: names of agents and the owner's rules |
+| sync.ts | One look at the server after the other, and what follows from it |
+
+**2. Every write goes through one function.** The window, agents, folder moves, pictures, pull requests, notes from the context folder and waits that end all call `through`. Without a project that syncs it runs the write and does nothing else. What the caller may do is asked again inside it, because an agent can be paused or its access can end while its change waits for another one.
+
+**3. One change at a time in a project,** and at most one without an answer. Whoever comes next waits up to 40 seconds and then hears that Hub is still waiting for the server. When there's no answer, the same signed change is sent again by the next look, by the next write, or after a restart.
+
+**4. It asks, and nothing calls it.** A look asks once for the news of all projects: every 15 seconds while the owner is in Hub or an agent was heard from in the last five minutes, else every minute, and every 30 seconds while something is wrong. When the day of the server's free plan is used up, it waits for the next one. A write brings in what is new as well.
+
+**5. What stops a project, and what the owner can do.** What is wrong with it is said, it can be read as it was, and nothing goes or comes. There are four ways on: look once more, take what the server has after a backup, go on with it on this computer alone, or send what is here in place of what the server has. The last two take the word of the owner. A project that stopped because a computer wasn't known goes on by itself once the owner has confirmed that computer. A server that leaves out an entry, or gives one that doesn't fit, stops the project too, since a list with a gap looks like a complete one.
+
+**6. What was said of trust is in `server.trust.json`** in the profile: the lists that count, how far the others were at their last marks, and which settings this computer goes by. It has no secret. It belongs to one server and one key, so it begins anew when this computer joins again. If it is lost, this computer trusts nobody but itself until the owner enters a code.
+
+**7. What the owner's computers share.** The lists and defaults, Pause all agents, the limit on returns of each project that syncs, and which computers get a copy of which project. A change counts here at once and goes up with the next look. Two that change different things at once both keep theirs. A second computer that has other lists when it comes takes none of them until the owner has chosen. A limit on a project that doesn't sync isn't sent, since its ID alone would say that it's there.
+
+**8. The rules for agents come from one computer.** That is the first one that sent some, for as long as it counts and is in. Another one takes over once it's gone. Only text that the owner said yes to on that computer goes, and rules of projects that don't sync stay. The owner's rules can differ from one computer to the next, and two that send theirs in turn would change the rules in the cloud every minute.
+
+**9. Agents elsewhere are known by name.** Each computer says which agents it has that can reach a project that syncs, at which level, and when it last heard from them, to five minutes. The ID is the random one that stands for their access.
+
+**10. Moving to a computer** needs an answer of the server before anything can be changed there, and the owner says whether the server keeps a copy to read. While the answer is out, nothing changes on any side. A folder of a project that syncs is moved only once the server could be asked. If it then refuses the change, the folder goes back. If no answer came, it stays, and Settings shows that move as unfinished until it's clear.
+
+**Decided on the way**
+
+- *A computer that is new trusts nobody.* It gets a project only once the owner has entered a code on it and a mark has come that was made after it was let in. Otherwise a server could give it an old state.
+- *A removal by one that counts only because of the removed one settles nothing.* Nobody can tell which of them was stolen. So nothing new of either counts there until the owner confirms one or removes the other.
+- *The same request sent again gets the answer to the first one,* whichever try went through. So an agent that heard nothing can ask once more.
+
+**Turned down**
+
+- *A connection that stays open.* It would be faster by a few seconds, and the free plan counts the time that a server is awake.
+- *A queue of changes that all wait for an answer.* Each would be made on top of one that may never count.
+- *Hold what was changed offline and send it later.* That is B110, with its own rules for conflicts.
+- *Write rules from the server into Hub.* Nothing from the server is ever a rule on a computer.
+
+**How it's tested.** All with made-up projects and a server in the same program, or one that is asked over a socket.
+
+- `tests/syncing-desk.test.ts`: two computers write at once, answers get lost, and a server lies, repeats itself, leaves something out or is full.
+- `tests/syncing-moves.test.ts`: the first copy, moves and each of the owner's choices, cut off at every request and before every answer.
+- `tests/syncing-trust.test.ts`: codes, removals, marks, a server that holds something back, shared lists and pausing.
+- `tests/syncing-app.test.ts`: agents over their channel, ideas, folders, limits, rules and names of agents.
+- `tests/syncing-joined.test.ts`: joining, confirming and removing as the owner does it, with a server on this computer.
+
+**Not checked:** Cloudflare itself, a real network that is slow, and more than four computers.
+
+**Migration.** None beyond schema 49. `server.trust.json` is new, and an older build doesn't read it.

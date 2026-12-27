@@ -9,7 +9,7 @@ import {
   type ProjectsResult,
   projectsRequest,
 } from "../../packages/contracts/projects";
-import { Conflict } from "../../packages/core";
+import { Conflict, storageWhy } from "../../packages/core";
 import { PrefixTaken } from "../../packages/core/keys";
 import { signalsIn } from "../../packages/core/projectFolder";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
@@ -23,7 +23,7 @@ export function saveReply(save: () => Project): Result {
   } catch (error) {
     const reason =
       error instanceof Conflict ? "conflict" : error instanceof PrefixTaken ? "taken" : "storage";
-    return { ok: false, reason };
+    return { ok: false, reason, ...(reason === "storage" ? storageWhy(error) : {}) };
   }
 }
 const problemOf = (error: unknown): FolderProblem => {
@@ -150,7 +150,8 @@ export function projectsDesk({
       changed(cmd.projectId, true);
       return { type: "gone" };
     } catch (error) {
-      return { type: "error", reason: error instanceof Conflict ? "unknown" : "storage" };
+      if (error instanceof Conflict) return { type: "error", reason: "unknown" };
+      return { type: "error", reason: "storage", ...storageWhy(error) };
     }
   }
   /** The folder the page has the ID of, until Hub forgets it. Only the window may name one, so no `client`. */

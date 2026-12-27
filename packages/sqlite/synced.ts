@@ -106,6 +106,10 @@ const standing = z.strictObject({
    * that. Whoever finds it like that asks once more.
    */
   ending: z.literal(true).optional(),
+  /** The owner said that it goes back to the server, and that isn't done yet. */
+  back: z.literal(true).optional(),
+  /** What the first copy takes the place of, where the owner said so. */
+  instead: z.strictObject({ id: z.uuid(), revision: z.int(), said: z.int() }).optional(),
   /** Why it stopped, and how it was before. */
   why: stopped.optional(),
   was: z.enum(modes).optional(),
@@ -113,6 +117,8 @@ const standing = z.strictObject({
   seen: z.string().optional(),
 });
 type Standing = z.infer<typeof standing>;
+/** The copy on the server that a new one takes the place of, and how far the owner saw it. */
+export type Instead = NonNullable<Standing["instead"]>;
 export type Synced = Standing & { id: string; mode: Mode; at: Reached };
 
 /** One write of an attempt, as it was made: the entries it added, and the request that asked for it. */
@@ -494,6 +500,18 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
     };
   }
 
+  function unlists(id: string, now: Synced, to: Pick<Reached, "revision" | "said">) {
+    list.cut(id, "entry", to.revision);
+    list.cut(id, "message", to.said);
+    db.prepare("DELETE FROM synced_range WHERE projectId=? AND (revision>? OR said>?)").run(
+      ...[id, to.revision, to.said],
+    );
+    const { revision, said } = to;
+    const chains = list.chainsAt(id)(to);
+    if (!chains) throw Error("A part of the list is missing");
+    save({ ...now, at: { revision, said, ...chains } });
+  }
+
   return {
     /** What the writers of the catalog ask and say. */
     writer: {
@@ -523,9 +541,12 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       },
       /** A request that is on its way to the server isn't done and isn't new. */
       isHeld(requestId: string) {
-        for (const { projectId } of heldIds.all())
-          if (held(String(projectId))?.requests.includes(requestId))
-            throw waitFor(String(projectId));
+        for (const { projectId } of heldIds.all()) {
+          const id = String(projectId);
+          if (!held(id)?.requests.includes(requestId)) continue;
+          // Whoever asks for that very one hears that it may be there already.
+          throw refusing?.projectId === id ? new SyncClosed(id, "unsure") : waitFor(id);
+        }
       },
       cloudWork(id: string): Project["cloudWork"] {
         const one = cloudRow.get(id);
@@ -575,6 +596,14 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         const record = JSON.stringify(pending.parse({ ...rest, ...by }));
         db.prepare("INSERT INTO sync_pending VALUES(?,?,?)").run(id, record, changes ?? null);
       });
+    },
+    /** What stands for an access of this computer in everything that leaves it. */
+    aliasFor(access: string): string {
+      const known = aliasOf.get(access)?.alias;
+      if (known) return String(known);
+      const alias = randomUUID();
+      remember({ aliases: new Map([[access, alias]]), paths: new Map() });
+      return alias;
     },
     /** The projects with a change that has no answer yet. */
     waiting: () => heldIds.all().map(({ projectId }) => String(projectId)),
@@ -685,7 +714,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
      * The first copy begins, or a new one in place of what the server has or lost. What is written
      * here from now on goes into the list, and then out.
      */
-    begin: (id: string, of: CopyOf) =>
+    begin: (id: string, of: CopyOf, instead?: Instead) =>
       writes(id, () => {
         const p = get(id);
         if (!p) throw new Conflict("unknown");
@@ -703,7 +732,8 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
           );
           shelf.persist(next, null, null, p.revision);
         }
-        save({ id, mode: "first", at: synced(id)?.at ?? nothing, of });
+        const at = synced(id)?.at ?? nothing;
+        save({ id, mode: "first", at, of, ...(instead ? { instead } : {}) });
       }),
     /**
      * Adds to the list what is here and not in it yet, at most a part of it, and signs that this
@@ -745,6 +775,18 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       }),
     alike,
     /**
+     * Takes everything after a point off the list again, so that it's signed anew. What this computer
+     * signed with a key that it doesn't have any more counts for nothing.
+     */
+    unlist: (id: string, to: Pick<Reached, "revision" | "said">) =>
+      transaction(db, () => unlists(id, having(id), to)),
+    /** The short names that a project had before, by which its work is still found. */
+    former: (id: string) =>
+      db
+        .prepare("SELECT key FROM project_key WHERE projectId=? AND current=0 ORDER BY key")
+        .all(id)
+        .map(({ key }) => String(key)),
+    /**
      * Takes a project back to where it still was the same as on the server, so that what is there can
      * take the place of the rest. The owner decided that, and Hub has made a backup before.
      */
@@ -783,14 +825,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         shelf.talked(id);
         if (!now) return;
         if (to.revision > now.at.revision || to.said > now.at.said) return;
-        list.cut(id, "entry", to.revision);
-        list.cut(id, "message", to.said);
-        db.prepare("DELETE FROM synced_range WHERE projectId=? AND (revision>? OR said>?)").run(
-          ...[id, to.revision, to.said],
-        );
-        const chains = list.chainsAt(id)(to);
-        if (!chains) throw Error("A part of the list is missing");
-        save({ ...now, at: { ...to, ...chains } });
+        unlists(id, now, to);
       }),
     /** Opens work from the cloud to the agents here, all of a project's or one item as it is now. */
     allowCloud: (id: string, what: { all: boolean } | { item: string }) =>

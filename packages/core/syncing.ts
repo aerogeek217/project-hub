@@ -12,8 +12,11 @@ export const modes = ["on", "first", "here", "away", "stopped"] as const;
  * something doesn't fit, and the owner has to say what to do. Only the first three can be changed.
  */
 export type Mode = (typeof modes)[number];
-/** What else can stop a project: the server doesn't take it, or keeps something of it to itself. */
-export const others = ["refused", "withheld"] as const;
+/**
+ * What else can stop a project: the server doesn't take it, keeps something of it to itself, or gave
+ * it to another computer while this one had it alone.
+ */
+export const others = ["refused", "withheld", "taken"] as const;
 /** Why a project stopped, and what it was about. */
 export type Stopped = {
   doubt: Doubt | (typeof others)[number];
@@ -47,6 +50,9 @@ export type Closed =
   | "away"
   | "stopped"
   | "offline"
+  /** The server's limit for today is used up, which goes by by itself. */
+  | "today"
+  /** The server has no more room for this one project, which doesn't. */
   | "full"
   | "unsure"
   | "out"
@@ -61,7 +67,8 @@ export const closedWords: Record<Closed, string> = {
   away: "This project is only on another computer for now. Here you can only read it.",
   stopped: `Hub stopped syncing this project because something doesn't fit. ${readOnly} until you've decided what to do.`,
   offline: `Hub can't reach your server. ${readOnly} until the connection is back.`,
-  full: `Today's limit on your server is used up. ${readOnly} until it goes on. Nothing is lost.`,
+  today: `Today's limit on your server is used up. ${readOnly} until it goes on. Nothing is lost.`,
+  full: `This project takes all the room that your server has for one. ${readOnly} until you move it to this computer.`,
   unsure:
     "Hub sent this to your server and got no answer, so it can't say yet whether it was saved. Hub keeps asking. Please look again in a moment before you do it once more.",
   out: `This computer is no longer connected to your server. ${readOnly} until you connect it again or stop syncing the project.`,
@@ -78,7 +85,8 @@ const agentWords: Record<Closed, string> = {
   away: `This project is only on another computer of the owner's for now. ${reads} until the owner moves it back.`,
   stopped: `Hub stopped syncing this project because something doesn't fit. ${reads} until the owner has decided what to do.`,
   offline: `Hub can't reach the owner's server. ${reads} until the connection is back. Try again later.`,
-  full: `Today's limit on the owner's server is used up. ${reads} until it goes on. Try again later.`,
+  today: `Today's limit on the owner's server is used up. ${reads} until it goes on. Try again later.`,
+  full: `This project takes all the room that the owner's server has for one. ${reads}. Tell the owner.`,
   unsure:
     "Hub sent this to the owner's server and got no answer, so nobody knows yet whether it was saved. Send the same request with the same requestId again in a moment, and Hub tells you.",
   out: `This computer is no longer connected to the owner's server. ${reads}. Tell the owner.`,
@@ -89,6 +97,14 @@ const agentWords: Record<Closed, string> = {
     "This project syncs, so only the owner can take it out of Hub, once it's on this computer alone.",
   shared: closedWords.shared,
 };
+/**
+ * Does something that may write, and gives what came of it once that counts. Where a project syncs,
+ * its change goes to the server first, so `run` can be called again on what is there by then
+ * (ADR 0099). It has to do everything at once, and nothing that can't be done twice.
+ */
+export type Through = <T>(run: () => T) => Promise<T>;
+/** As long as nothing syncs, everything is saved there and then. */
+export const atOnce: Through = async (run) => run();
 export class SyncClosed extends Error {
   constructor(
     readonly projectId: string,

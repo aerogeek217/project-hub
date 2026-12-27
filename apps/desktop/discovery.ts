@@ -32,6 +32,7 @@ import { masked } from "../../packages/core/closing";
 import { duplicate, locationKeys } from "../../packages/core/locations";
 import { hadFolder } from "../../packages/core/projectFolder";
 import { titled } from "../../packages/core/pulls";
+import { atOnce, SyncClosed, type Through } from "../../packages/core/syncing";
 import { untouched } from "../../packages/core/untouched";
 import { readPreview } from "../../packages/platform/discovery";
 import { compareTip, github } from "../../packages/platform/github";
@@ -116,6 +117,8 @@ export function discoverySession(
   options?: ProviderOptions,
   /** The folder the owner chose for a new project, by its ID (B145). */
   chosen: (id: string) => Location | undefined = () => undefined,
+  /** Sends what changes a project that syncs to the server first (B106). */
+  through: Through = atOnce,
 ) {
   const watchFile = options && join(options.profile, "watch-v1.json");
   const getWatches = () => readWatches(watchFile);
@@ -592,11 +595,15 @@ export function discoverySession(
       if (!newest()) return changed;
       const data = sync ? await github(cmd.repo, request) : null;
       if (typeof data === "string") return { kind: "error", reason: data };
-      p.authorize();
-      const now = newest();
-      if (!now) return changed;
-      return { kind: "project", project: store.recordRemote(now.id, now.revision, data) };
+      const saved = await through(() => {
+        p.authorize();
+        const now = newest();
+        return now && store.recordRemote(now.id, now.revision, data);
+      });
+      return saved ? { kind: "project", project: saved } : changed;
     } catch (error) {
+      if (error instanceof SyncClosed)
+        return { kind: "error", reason: "offline", why: error.message };
       return error instanceof Conflict ? changed : { kind: "error", reason: "unsafe" };
     } finally {
       if (poll) polling = false;

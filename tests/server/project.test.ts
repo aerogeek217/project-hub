@@ -389,7 +389,10 @@ describe.each(parts)("over %s", (_, make) => {
     const kinds = [undefined, 1].map((returns) => {
       const store = new ProjectStore(make(), from.id);
       copied(store);
-      const ask = calls(store, who("work", "Builder", returns ? { returns } : {}));
+      const ask = calls(
+        store,
+        who("work", "Builder", returns ? { returns: { [from.id]: returns } } : {}),
+      );
       expect(ask("claim", { id })).toMatchObject({ ok: true });
       const done = {
         note: "Ready",

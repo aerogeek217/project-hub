@@ -1,0 +1,152 @@
+import { describe, expect, test } from "vitest";
+import { SyncClosed } from "../packages/core/syncing";
+import { brokenConnection, type On, two } from "./fixtures/syncDesk";
+
+const comment = (id: string, note: string) => ({ type: "comment", id, note });
+/** The comments of a project, in order. */
+const notes = (at: On, id: string) =>
+  at.get(id).history.flatMap(({ work }) => (work?.type === "comment" ? [work.note] : []));
+const why = async (run: Promise<unknown>) => {
+  const error = await run.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  if (!(error instanceof SyncClosed)) throw error ?? Error("It went through");
+  return error.closed;
+};
+const isChange = (request: Request) => new URL(request.url).pathname.endsWith("/changes");
+
+describe("a project that syncs", () => {
+  test("the first copy goes, and another computer that the owner let in gets it", async () => {
+    const { desk, laptop, id } = await two();
+    expect([desk.mode(id), laptop.mode(id)]).toEqual(["on", "on"]);
+    expect(laptop.at(id)).toEqual(desk.at(id));
+    expect(laptop.get(id).history.length).toBe(desk.get(id).history.length);
+    expect([desk.failures, laptop.failures]).toEqual([[], []]);
+  });
+
+  test("a change goes to the server, and to the other computer with its next look", async () => {
+    const { desk, laptop, id, item, topic } = await two();
+    await desk.does(id, comment(item, "Which hinge?"));
+    await desk.tells(id, topic, { type: "reply", body: "Not that one" });
+    expect(desk.at(id)).not.toEqual(laptop.at(id));
+    await laptop.desk.look();
+    expect(laptop.at(id)).toEqual(desk.at(id));
+    // This one didn't look, so it hears of it from the server when it writes.
+    await laptop.does(id, comment(item, "The left one."), "Builder");
+    await desk.does(id, comment(item, "Fine."));
+    await laptop.desk.look();
+    for (const at of [desk, laptop]) {
+      expect(notes(at, id)).toEqual(["Which hinge?", "The left one.", "Fine."]);
+      expect(at.failures).toEqual([]);
+    }
+    expect(laptop.at(id)).toEqual(desk.at(id));
+  });
+
+  test("two that claim the same work at once: one has it, and the other is told", async () => {
+    const { desk, laptop, id } = await two();
+    const item = await desk.does(id, {
+      type: "create",
+      fields: { kind: "Issue", title: "The latch", stage: "To do" },
+    });
+    await laptop.desk.look();
+    const claims = (at: On, name: string) =>
+      at.does(id, { type: "claim", id: item, worker: { kind: "Agent", name } }, name);
+    const all = await Promise.allSettled([claims(desk, "Builder"), claims(laptop, "Painter")]);
+    expect(all.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+    await desk.desk.look();
+    await laptop.desk.look();
+    expect(laptop.at(id)).toEqual(desk.at(id));
+    const claimed = desk.get(id).history.filter(({ work }) => work?.type === "claim");
+    expect(claimed).toHaveLength(2);
+  });
+
+  test("a change is there once, whatever became of the answer to it", async () => {
+    const { desk, id, item } = await two();
+    let left = 1;
+    desk.net.after = (request) => {
+      if (isChange(request) && left-- > 0) throw brokenConnection();
+    };
+    await desk.does(id, comment(item, "One"));
+    expect(notes(desk, id)).toEqual(["One"]);
+    // Neither of two tries got an answer. Nobody knows, so it's neither there nor gone.
+    left = 9;
+    const request = crypto.randomUUID();
+    expect(await why(desk.does(id, comment(item, "Two"), undefined, request))).toBe("unsure");
+    expect(notes(desk, id)).toEqual(["One"]);
+    expect(await why(desk.does(id, comment(item, "Three")))).toBe("offline");
+    left = 0;
+    // Whoever asks for the same once more hears that it was saved, and it's there once.
+    await desk.does(id, comment(item, "Two"), undefined, request);
+    await desk.does(id, comment(item, "Three"));
+    expect(notes(desk, id)).toEqual(["One", "Two", "Three"]);
+    expect(desk.failures).toEqual([]);
+  });
+
+  test("one that waits counts with the next look, also after Hub was closed", async () => {
+    const { desk, laptop, id, item } = await two();
+    desk.net.after = (request) => {
+      if (isChange(request)) throw brokenConnection();
+    };
+    await why(desk.does(id, comment(item, "Lost and found")));
+    desk.restarts();
+    desk.net.after = undefined;
+    // Another computer went on with it meanwhile.
+    await laptop.does(id, comment(item, "And more"));
+    await desk.desk.look();
+    expect(notes(desk, id)).toEqual(["Lost and found", "And more"]);
+    // One that never got there isn't made by itself later on.
+    desk.net.before = (request) => {
+      if (isChange(request)) throw brokenConnection();
+    };
+    await why(desk.does(id, comment(item, "Never came")));
+    desk.restarts();
+    desk.net.before = undefined;
+    await laptop.does(id, comment(item, "Something else"));
+    await desk.desk.look();
+    expect(notes(desk, id)).toEqual(["Lost and found", "And more", "Something else"]);
+    await desk.does(id, comment(item, "Last"));
+    expect(desk.failures).toEqual([]);
+  });
+
+  test("without the server a project can be read, and everything else goes on", async () => {
+    const { desk, id, item } = await two();
+    const alone = desk.project("Attic", "AT");
+    desk.net.down = true;
+    expect(await why(desk.does(id, comment(item, "Hello?")))).toBe("offline");
+    expect(
+      await why(desk.tells(id, null, { type: "start", kind: "update", subject: "A", body: "B" })),
+    ).toBe("offline");
+    await desk.does(alone.id, comment(alone.item, "Dusty"));
+    expect(notes(desk, alone.id)).toEqual(["Dusty"]);
+    expect(await desk.desk.look()).toMatchObject({ why: "offline" });
+    desk.net.down = false;
+    await desk.does(id, comment(item, "Hello!"));
+    expect(notes(desk, id)).toEqual(["Hello!"]);
+    expect(await desk.desk.look()).toBeUndefined();
+  });
+
+  test("nothing of a project that doesn't sync is sent", async () => {
+    const { desk, item, id } = await two();
+    const alone = desk.project("Attic of secrets", "AT");
+    await desk.does(alone.id, comment(alone.item, "Under the third board"));
+    await desk.does(id, comment(item, "Oil it"));
+    await desk.desk.look();
+    const all = desk.net.sent.join("\n") + desk.net.bodies.join("\n");
+    expect(all).toContain("Oil it");
+    for (const text of [alone.id, "Attic", "third board"]) expect(all).not.toContain(text);
+  });
+
+  test("at the end of the day's limit it says until when, and goes on after that", async () => {
+    const { desk, id, item } = await two();
+    // Cloudflare's page, which comes before the server hears of anything.
+    desk.net.before = () => new Response("error code: 1027", { status: 429 });
+    expect(await why(desk.does(id, comment(item, "One more")))).toBe("today");
+    const { until } = desk.desk.trouble() ?? {};
+    expect(new Date(until ?? 0).toISOString()).toMatch(/T00:00:00.000Z$/);
+    desk.net.before = undefined;
+    await desk.does(id, comment(item, "One more"));
+    expect(notes(desk, id)).toEqual(["One more"]);
+    expect(desk.desk.trouble()).toBeUndefined();
+  });
+});

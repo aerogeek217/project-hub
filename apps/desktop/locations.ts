@@ -6,9 +6,10 @@ import {
   LocationError,
   locationAction,
 } from "../../packages/contracts/locations";
-import { Conflict } from "../../packages/core";
+import { Conflict, storageWhy } from "../../packages/core";
 import { previousLocation, propose, sameDirectory } from "../../packages/core/locations";
 import { titled } from "../../packages/core/pulls";
+import { atOnce, type Through } from "../../packages/core/syncing";
 import { untouched } from "../../packages/core/untouched";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 
@@ -34,6 +35,7 @@ export async function manageLocation(
   store: Store,
   input: unknown,
   prompts: Prompts,
+  through: Through = atOnce,
 ): Promise<LocationResult> {
   const parsed = locationAction.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
@@ -69,14 +71,16 @@ export async function manageLocation(
       const state = await checkLocation(candidate);
       if (state !== "available") return { ok: false, reason: state };
     }
-    prompts.authorize?.();
-    const { revision } = newest(current.revision);
-    const project = store.setLocation({ ...action, expectedRevision: revision }, candidate);
+    const project = await through(() => {
+      prompts.authorize?.();
+      const { revision } = newest(current.revision);
+      return store.setLocation({ ...action, expectedRevision: revision }, candidate);
+    });
     return { ok: true, project };
   } catch (error) {
     if (error instanceof Conflict) return { ok: false, reason: "conflict" };
     if (error instanceof LocationError && error.code !== "available")
       return { ok: false, reason: error.code };
-    return { ok: false, reason: "storage" };
+    return { ok: false, reason: "storage", ...storageWhy(error) };
   }
 }

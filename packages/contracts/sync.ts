@@ -199,14 +199,16 @@ export type Mark = z.infer<typeof mark>;
 
 /**
  * What the rules go by that isn't in a project: the owner's lists and defaults, after how many
- * returns by agents its work goes to the owner, and whether all agents are paused. One computer
- * after the other can change it, and `n` goes up by one each time.
+ * returns by agents the work of a project goes to the owner, and whether all agents are paused. And
+ * which computers the owner said to get a copy of a project. One computer after the other can change
+ * it, and `n` goes up by one each time.
  */
 export const shared = z.strictObject({
   n: z.int().positive(),
   lists: preferences,
-  returns: returns.optional(),
+  returns: z.record(projectId, returns).optional(),
   paused: z.boolean(),
+  copies: z.record(projectId, computerKey.array().max(500)).optional(),
 });
 export type Shared = z.infer<typeof shared>;
 export const signedShared = z.strictObject({
