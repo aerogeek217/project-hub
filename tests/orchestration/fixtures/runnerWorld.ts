@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import { freemem, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { afterAll } from "vitest";
 import { AgentRules } from "../../../apps/desktop/agentRules";
 import { agentName, Sessions, workReply } from "../../../apps/desktop/agents";
 import { rulesHere } from "../../../apps/desktop/rules";
@@ -61,21 +63,22 @@ export async function until<T>(
 export const git = (folder: string, ...args: string[]) =>
   execFileSync("git", ["-C", folder, ...args], { encoding: "utf8", stdio: "pipe" }).trim();
 
-export async function world(
-  more: {
-    settings?: (paths: { command: string[]; grants: Record<string, string> }) => object;
-    level?: ReviewLevel;
-    env?: NodeJS.ProcessEnv;
-  } = {},
-) {
-  const dir = mkdtempSync(join(tmpdir(), "hub-runner-"));
-  const [repo, plans, state] = [join(dir, "repo"), join(dir, "plans"), join(dir, "state")];
-  mkdirSync(repo);
-  mkdirSync(plans);
+/** The repository that every test starts from. */
+let first: string | undefined;
+afterAll(() => {
+  if (first) rmSync(first, { recursive: true, force: true });
+});
+/**
+ * Git makes it once for each file of tests, and each test gets a copy. It took eight calls for each
+ * test, about 450 in all, and one of them that failed without a word failed the test.
+ */
+function firstCommit() {
+  if (first) return first;
+  const repo = mkdtempSync(join(tmpdir(), "hub-runner-first-"));
   try {
     git(repo, "init", "-q", "-b", "main");
   } catch (error) {
-    // It ended once with 1 and no word on Windows, so it says what there was.
+    // It ended with 1 and no word twice on Windows, so it says what there was.
     const { status, signal, stderr } = error as {
       status?: number;
       signal?: string;
@@ -103,6 +106,21 @@ export async function world(
   writeFileSync(join(repo, "readme.txt"), "made up\n");
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "Start");
+  first = repo;
+  return repo;
+}
+
+export async function world(
+  more: {
+    settings?: (paths: { command: string[]; grants: Record<string, string> }) => object;
+    level?: ReviewLevel;
+    env?: NodeJS.ProcessEnv;
+  } = {},
+) {
+  const dir = mkdtempSync(join(tmpdir(), "hub-runner-"));
+  const [repo, plans, state] = [join(dir, "repo"), join(dir, "plans"), join(dir, "state")];
+  cpSync(firstCommit(), repo, { recursive: true, preserveTimestamps: true });
+  mkdirSync(plans);
 
   /** The agents' channels, once they are open: what waits to be sorted depends on who is there. */
   let channels: Sessions | undefined;

@@ -768,6 +768,35 @@ test("a request can be answered by keyboard at 360 pixels, with no sideways scro
   await expect(button(page, "Send back to fix…")).toBeFocused();
 });
 
+for (const [where, scrolled] of [
+  ["its title", false],
+  ["what the bar says, while the title is scrolled away", true],
+] as const)
+  test(`Undo in the issue's panel puts the focus on ${where} (B166)`, async ({ page }) => {
+    await openDemo(page);
+    await openProject(page, "Macro Pad");
+    await allWork(page);
+    await issueRow(page, "Label the function row").click();
+    await fold(page, "Questions and reviews");
+    await fold(page, "History");
+    await press(page, "Approve and close");
+    // The test says where the panel is scrolled to. Left alone, a few pixels decided it.
+    const name = issue(page).getByRole("heading", { name: "Label the function row", exact: true });
+    await name.evaluate((title, away) => {
+      let box = title.parentElement;
+      while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
+      if (!box || box.scrollHeight - box.clientHeight < 200) throw Error("Nothing to scroll");
+      box.scrollTop = away ? box.scrollHeight : 0;
+    }, scrolled);
+    if (scrolled) await expect(name).not.toBeInViewport();
+    else await expect(name).toBeInViewport({ ratio: 1 });
+    await bar(page).getByRole("button", { name: "Undo" }).click();
+    await expect(
+      issue(page).getByRole("button", { name: "Approve and close", exact: true }),
+    ).toBeVisible();
+    await expect(scrolled ? bar(page).locator(".answer-text") : name).toBeFocused();
+  });
+
 test("the panel passes and fails an open check, and keeps Accept and Return for older reviews (B60)", async ({
   page,
 }) => {
