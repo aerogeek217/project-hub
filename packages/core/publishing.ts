@@ -11,7 +11,7 @@ import { dayOf } from "./dates";
 import type { Prompt } from "./githubKey";
 import { chosenIn, leadsAll } from "./levelPage";
 import type { Standard } from "./levels";
-import { titled } from "./plainLine";
+import { quotable, titled } from "./plainLine";
 import { openPackage } from "./workSession";
 
 /**
@@ -20,7 +20,7 @@ import { openPackage } from "./workSession";
  */
 
 /** The site's own names, which no project can have. */
-const taken = new Set(["www", "admin", "publish", "landing", "mail"]);
+const taken = new Set(["www", "admin", "publish", "landing", "mail", "projects"]);
 export const goodName = (name: string) => siteName.safeParse(name).success && !taken.has(name);
 /** A name to start from, by the project's title. */
 export function nameFor(title: string) {
@@ -48,8 +48,11 @@ export function siteKeyIn(text: string) {
 /** A path as the site takes it: with `/`, and no part that is empty, hidden or leads upward. */
 export const goodPath = (path: string) =>
   path.length <= publishLimits.path &&
-  !/[\\\p{Cc}]/u.test(path) &&
+  !/[\\\p{Cc}\p{Bidi_Control}]/u.test(path) &&
   path.split("/").every((part) => part && !part.startsWith("."));
+/** Installers and the like. The website makes the page for a project that is nothing else. */
+export const isInstaller = (path: string) =>
+  !path.includes("/") && /\.(?:dmg|pkg|exe|msi|msix|appimage|deb|rpm|apk|zip)$/i.test(path);
 /**
  * The text whose fingerprint says whether two sets of files are the same. The site makes the same
  * one of what it has checked, so nobody can tell Hub that other files are online than there are.
@@ -61,7 +64,7 @@ export const filesText = (files: readonly { path: string; pieces: readonly strin
     .join("");
 /** Names that keys and password files usually have. It catches a slip and proves nothing. */
 export const privateName = (path: string) =>
-  /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)|(?:credentials?|secrets?)\.(?:json|ya?ml|toml|txt)|[^/]+\.(?:p12|pfx|ppk|jks|keystore|kdbx))$/i.test(
+  /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)|(?:credentials?|secrets?)\.(?:json|ya?ml|toml|txt|zip)|[^/]+\.(?:p12|pfx|ppk|jks|keystore|kdbx))(?:\.zip)?$/i.test(
     path,
   );
 /** How a private key starts, whatever its file is called. */
@@ -93,19 +96,32 @@ export const removeKeyPrompt = (domain: string): Prompt => ({
   ),
   yes: "Remove key",
 });
+/** A file's name in a prompt. Its ending says what it is, so a long one is cut in the middle. */
+function fileNamed(name: string) {
+  const line = [...quotable(name, publishLimits.path)];
+  return `“${line.length > 80 ? [...line.slice(0, 50), "…", ...line.slice(-29)].join("") : line.join("")}”`;
+}
 /** `there` is what is online under that name now, if anything is. */
 export function choosePrompt(
   title: string,
   place: PublishedPlace,
   there: SiteProject | null,
   before: PublishedPlace | undefined,
+  /** The names of what is picked, for installers. */
+  names: readonly string[] = [],
 ): Prompt {
-  const what = place.kind === "folder" ? "everything in this folder" : "this file";
+  const what = place.installers
+    ? "the installers in this folder"
+    : place.kind === "folder"
+      ? "everything in this folder"
+      : "this file";
   return {
     message: `Publish ${titled(title)} at ${addressOf(place)}?`,
     detail: paragraphs(
       place.path,
       `From now on Publish puts ${what} there. Hidden files stay out. Nothing is uploaded yet.`,
+      place.installers &&
+        `Your friends run these on their own computers, and Hub doesn't check them. Now in the folder: ${names.map(fileNamed).join(", ")}.`,
       there
         ? `${titled(there.title)} is at that address now, since ${dayOf(Date.parse(there.at))}. The first time you publish, this replaces it. ${there.shared === "none" ? "It has no link yet." : "Its link stays the same."}`
         : "Nobody can open it until you make a link for it on the site's admin page.",
@@ -130,15 +146,23 @@ export const publishStops: Record<PublishStop, string> = {
   refused: "The site doesn't take this key any more. Make a new one on the admin page.",
   offline: "Hub can't reach the site. Check your connection and try again.",
   site: "The site couldn't do that. Try again in a few minutes.",
+  declined: "Your website doesn't take these files. It may need an update first.",
   replaced: "Something else was published there meanwhile. Look at it, then try again.",
   unset: "The owner hasn't chosen what to publish yet.",
   name: "Use small letters, numbers and single hyphens, such as my-boat. A few names, such as admin, are taken.",
   taken: "Another project in Hub has this address. Choose another one.",
   missing: "What you chose isn't there any more. Build the project again, or choose another place.",
-  noindex: "There is no index.html in this folder. Choose the folder with the finished pages.",
+  noindex:
+    "This folder has no index.html, and no installer such as .dmg or .exe directly in it. Choose the folder with the finished pages or the installers.",
+  installers: `A folder of installers can have ${publishLimits.installers} of them. Take the old ones out.`,
+  mixed:
+    "There are other files beside the installers. Put the installers in a folder of their own.",
+  switched:
+    "This folder has installers now and had pages when it was chosen, or the other way around. Choose it again if that's right.",
   source:
     "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
-  unsafe: "Hub can't publish this one, because of its name or because it leads somewhere else.",
+  unsafe:
+    "Hub can't publish this one. Its name has a sign that isn't allowed, maybe a hidden one, or it leads somewhere else.",
   private: "This looks like a key or a password, so Hub doesn't publish it. Take it out first.",
   many: `There are more than ${publishLimits.files.toLocaleString("en")} files in it, so this may be the wrong folder.`,
   large: `That is too large. A file can have ${limitMb(publishLimits.file)}, and a project ${limitMb(publishLimits.project)}.`,
