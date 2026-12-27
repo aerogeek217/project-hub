@@ -111,6 +111,7 @@ import {
 import { facts, rollupOf, tasksOf } from "./rollup";
 import { searchReply, searchWords } from "./searchReply";
 import { stoppedSays } from "./stopWaits";
+import { SyncClosed } from "./syncing";
 import { agentTasks, setAside, sortedByHub, takenIn } from "./tiers";
 import { type There, waitsAbove, withAsker } from "./trail";
 import { triageWords } from "./triage";
@@ -2786,6 +2787,8 @@ function answerTo(
         "internal",
         `${error.message} Tell the owner, and don't delete anything yourself.`,
       );
+    if (error instanceof SyncClosed)
+      return fail(error.closed === "unsure" ? "internal" : "unavailable", error.forAgents);
     if (!(error instanceof WorkError)) return fail("internal");
     // Say which prerequisites are open, why the item is held (B70), or who holds
     // what it writes (B72).

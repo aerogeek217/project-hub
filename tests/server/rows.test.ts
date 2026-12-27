@@ -90,7 +90,7 @@ describe.each(parts)("the statements of the server, over %s", (_, make) => {
       return JSON.stringify([
         ...[talk.topics(), shelf.receipts?.(id), shelf.acknowledgements?.(id)],
         ...[shelf.alertAcknowledgements?.(id), readers.map((one) => shelf.watches?.(id, one))],
-        talk.topics().map(([first]) => shelf.dealtIn?.(first?.id ?? "")),
+        talk.topics().map(([first]) => shelf.dealtIn?.(first?.id ?? "", from.id)),
       ]);
     };
     const before = says();

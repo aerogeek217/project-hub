@@ -54,7 +54,7 @@ export function workWrong(value: unknown): string | undefined {
  */
 export function workFailure(e: unknown, agent = true): WorkResult {
   if (e instanceof Conflict) return { ok: false, reason: "conflict" };
-  if (!(e instanceof WorkError)) return { ok: false, reason: "storage", ...storageWhy(e) };
+  if (!(e instanceof WorkError)) return { ok: false, reason: "storage", ...storageWhy(e, agent) };
   const why = agent ? whyNot(e.reason, e.why) : e.why;
   return { ok: false, reason: e.reason, ...(why ? { why } : {}) };
 }

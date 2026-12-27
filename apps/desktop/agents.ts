@@ -193,7 +193,7 @@ export async function planReply(
       return { ok: false, reason: "forbidden", why: e.why };
     if (e instanceof Conflict) return { ok: false, reason: "conflict" };
     if (e instanceof InvalidPlan) return { ok: false, reason: "invalid" };
-    return { ok: false, reason: "storage", ...storageWhy(e) };
+    return { ok: false, reason: "storage", ...storageWhy(e, agentName(caller) !== undefined) };
   }
 }
 /**

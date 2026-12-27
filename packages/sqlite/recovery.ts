@@ -22,6 +22,7 @@ import { z } from "zod";
 import { computerColumns } from "./computer";
 import { rulesColumns } from "./rules";
 import { compareIn, stateColumns } from "./state";
+import { syncColumns } from "./synced";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const manifest = z.strictObject({
@@ -75,6 +76,7 @@ const manifest = z.strictObject({
     z.literal(46),
     z.literal(47),
     z.literal(48),
+    z.literal(49),
   ]),
   database: digest,
   artifacts: digest.array().max(10000),
@@ -255,12 +257,14 @@ function inspect(file: string, keys: string[]) {
         version !== 45 &&
         version !== 46 &&
         version !== 47 &&
-        version !== 48) ||
+        version !== 48 &&
+        version !== 49) ||
       db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
       db.prepare("PRAGMA foreign_key_check").get()
     )
       throw Error("Invalid catalog");
     db.prepare("SELECT id,title,status,brief FROM project").get();
+    if (version >= 49) for (const columns of syncColumns) db.prepare(columns).get();
     if (version >= 45) db.prepare(computerColumns).get();
     if (version >= 44) for (const columns of stateColumns) db.prepare(columns).get();
     if (version >= 40) db.prepare(rulesColumns).get();

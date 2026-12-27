@@ -11,6 +11,7 @@ import { inspectLocation } from "../packages/platform/locations";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { mayHoldPath, wouldSend } from "../packages/sqlite/send";
+import { keepsHere } from "./fixtures/keeps";
 import { resaved } from "./fixtures/saved";
 
 /*
@@ -103,7 +104,7 @@ function searched(file = path) {
     const ids = db.prepare("SELECT id FROM project ORDER BY id").all();
     return ids.map(({ id: one }) => {
       const id = String(one);
-      const sent = wouldSend(db, id);
+      const sent = wouldSend(db, id, keepsHere());
       const secrets = secretsOf(db, id);
       // The search finds all of it where it is, or it would prove nothing.
       const here = ["project_location", "computer_entry"].map((table) =>
@@ -115,7 +116,7 @@ function searched(file = path) {
       expect(never.filter((key) => keys.has(key))).toEqual([]);
       // The rest is there, with every revision.
       const { revision } = db.prepare("SELECT revision FROM project WHERE id=?").get(id) ?? {};
-      expect(sent?.history.map((row) => row.revision)).toEqual(
+      expect(sent?.entries.map((text) => JSON.parse(text).revision)).toEqual(
         Array.from({ length: Number(revision) }, (_, i) => i + 1),
       );
       return { id, sent, secrets };
@@ -190,7 +191,7 @@ test("a new catalog would send nothing of its folders and launches", async () =>
   work(loom, { type: "undo", event: now(loom).revision });
   expect(now(loom).history.at(-2)?.undone).toBeDefined();
   store.remove(loom);
-  expect(raw((db) => wouldSend(db, loom))).toBeUndefined();
+  expect(raw((db) => wouldSend(db, loom, keepsHere()))).toBeUndefined();
   store.putBack(loom);
   move(loom, { action: "relink", ...first }, place("\\\\nas\\Marzipan\\Loom", "8800154"));
 
@@ -435,11 +436,21 @@ test("where agents give whole paths besides their texts is on the list for B106,
     work({ type: "review", id, note: "Sealed", release: true, verify, candidate }, "B");
   }
   store.close();
-  const sent = raw((db) => wouldSend(db, loom));
-  // A path in another field stops here, so that somebody decides about that one too.
-  expect([...new Set(fieldsWith(sent, "Quince"))].sort()).toEqual([...mayHoldPath]);
+  const sent = raw((db) => wouldSend(db, loom, keepsHere()));
+  // They are in these fields, and in none that somebody hasn't thought about.
+  const stored = raw((db) => db.prepare("SELECT record FROM history WHERE projectId=?").all(loom));
+  const here = stored.map(({ record }) => JSON.parse(String(record)));
+  expect([...new Set(fieldsWith(here, "Quince"))].sort()).toEqual([...mayHoldPath]);
+  // What goes has none of it, and says that something was there.
+  expect(
+    fieldsWith(
+      sent?.entries.map((text) => JSON.parse(text)),
+      "Quince",
+    ),
+  ).toEqual([]);
+  expect(sent?.entries.join()).toContain("a path on another computer, left out by Hub");
   // Which session it was goes along with each entry: the server needs it to know that agent again.
-  const entries = sent?.history.map(({ record }) => JSON.parse(String(record))) ?? [];
+  const entries = sent?.entries.map((text) => JSON.parse(text)) ?? [];
   const agents = entries.filter(({ actor }) => actor === "Agent");
   expect(agents.map((one) => one.session)).toEqual(Array(4).fill(session));
 });
@@ -461,9 +472,9 @@ test("a new field of an entry stays on the computer until someone has thought ab
     db.exec("BEGIN");
     const add = "UPDATE state_block SET lines=json_set(lines,'$[4].folder','D:\\Quince')";
     db.exec(`${add}`);
-    expect(() => wouldSend(db, id)).toThrow();
+    expect(() => wouldSend(db, id, keepsHere())).toThrow();
     db.exec("ROLLBACK");
-    expect(wouldSend(db, id)?.keys).toEqual([{ key: "GS", current: 1 }]);
-    expect(wouldSend(db, "nobody")).toBeUndefined();
+    expect(wouldSend(db, id, keepsHere())).toMatchObject({ former: [], messages: [] });
+    expect(wouldSend(db, "nobody", keepsHere())).toBeUndefined();
   });
 });

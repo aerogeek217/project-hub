@@ -1,6 +1,6 @@
 # 0098 · What counts as the owner's when it comes through the server
 
-Accepted for B106 (PH-23), with S05, S06, S08 and S09. It replaces the seven rules on signatures that [ADR 0090](0090-sync-through-a-light-server.md) had, and says how each is met now. **Built:** what is signed and checked, on both sides, and the rule that every agent on a computer goes by. **Not built yet:** the catalog that keeps it, the app that sends and receives, and everything the owner sees of it. So nothing in Hub uses this today, and no real signature has been made.
+Accepted for B106 (PH-23), with S05, S06, S08 and S09. It replaces the seven rules on signatures that [ADR 0090](0090-sync-through-a-light-server.md) had, and says how each is met now. **Built:** what is signed and checked, on both sides, the rule that every agent on a computer goes by, and the catalog that keeps it ([ADR 0099](0099-a-change-goes-to-the-server-first.md)). **Not built yet:** the app that sends and receives, and everything the owner sees of it. So nothing in Hub uses this today, and no real signature has been made.
 
 **Problem.** The server passes on what was written on the owner's computers and what agents in the cloud wrote. Only its word says which is which. One that was taken over could write that the owner handed out some work, and an agent on a computer would do it. So a computer has to find out by itself what the owner said, from bytes that it doesn't trust.
 
@@ -91,8 +91,8 @@ The server keeps the digests of the latest 2,000 and one hash for all before tho
 | 8 | A change fitted another server | The address, the ID and the number of the copy are signed (1, 2) |
 | 9 | Two computers could each sign settings 2 | The hash of the ones before is signed, and older ones aren't taken (7) |
 | 10 | A damaged project couldn't be replaced | A first copy can take the place of the one that is there, if the computer that sends it has seen all of that one (2). The owner confirms that in Hub, which is still to come |
-| 11 | A key could write an entry that a computer can't read | A path that doesn't fit its field stays a placeholder, and the chain is made of the texts as they came. The catalog has to keep those texts, which is still to come |
-| 12 | A write whose answer was lost could count twice | The server knows it by its signature. The computer has to save the signed change before it sends it, which is still to come |
+| 11 | A key could write an entry that a computer can't read | A path that doesn't fit its field stays a placeholder, and the chain is made of the texts as they came, which the catalog keeps beside the history (ADR 0099) |
+| 12 | A write whose answer was lost could count twice | The server knows it by its signature. The computer saves the signed change before it sends it, and sends exactly that one again (ADR 0099) |
 | 13 | Nobody compared a change with Hub's rules | "Before" has to be the last "after", and the kind of entry is signed (1) |
 
 Of the smaller ones: the least of each number counts when two removed the same computer. *Vouched* is gone. Whom a removed computer had let in stays only when the owner says so for each.
@@ -120,4 +120,4 @@ Of the smaller ones: the least of each number counts when two removed the same c
 
 **How it's tested.** The 34 tests of the check. With the changes 25 of them failed, and each of those is rewritten to the rule above. The other nine describe what held from the start. A server that was taken over tells every lie from S08, and each is found with the right reason (`tests/arriving.test.ts`). What a key can have written is tried with every kind of entry, true and made up (`tests/by-key.test.ts`). So are 400 random changes to what it gives. Every tool of an agent on a computer is asked for the words of the cloud, and gives none (`tests/from-cloud-tools.test.ts`). On the server, over both storage parts: first copies, copies in place of another, moves, changes at the same point and changes sent twice, also after it was killed.
 
-**Migration.** None. No schema change, and no table in the catalog keeps any of this yet. The server runs nowhere. **Roll back** by reverting the commit.
+**Migration.** None by itself. The tables that keep it came with schema 49 (ADR 0099). The server runs nowhere. **Roll back** by reverting the commit.

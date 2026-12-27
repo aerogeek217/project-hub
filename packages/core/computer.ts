@@ -27,10 +27,13 @@ export function apart<T extends object>(entry: T): { entry: T; kind?: Kind; deta
   if (!kind || more) return { entry };
   return { entry: inPlace(entry, kind, { computer: kind }) as T, kind, detail: has[kind] };
 }
+const isElsewhere = (detail: unknown) =>
+  !!detail && typeof detail === "object" && "elsewhere" in detail && detail.elsewhere === true;
 /** An entry with what the computer kept of it, which has to be of the kind that the marker says. */
 export function together(entry: Entry, detail: unknown): Entry {
   const { computer } = entry;
-  if (!computer) return entry;
+  // Of one that another computer wrote this one knows no more than the marker says (B106).
+  if (!computer || isElsewhere(detail)) return entry;
   const kept = computer === "location" ? locationDelta.parse(detail) : launchEvent.parse(detail);
   return inPlace(entry, "computer", { [computer]: kept }) as Entry;
 }

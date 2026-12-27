@@ -10,6 +10,7 @@ import { listSince } from "../packages/core/since";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { wouldSend } from "../packages/sqlite/send";
+import { keepsHere } from "./fixtures/keeps";
 
 let dir = "";
 let path = "";
@@ -74,7 +75,7 @@ test("once the disk gives the details again, Hub no longer says that they are mi
   await states.look();
   const { differs } = await states.answer({ type: "check" });
   expect(differs).toEqual([]);
-  expect(() => raw((db) => wouldSend(db, id))).not.toThrow();
+  expect(() => raw((db) => wouldSend(db, id, keepsHere()))).not.toThrow();
   store.close();
 });
 

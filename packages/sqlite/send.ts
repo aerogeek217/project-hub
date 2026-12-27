@@ -1,12 +1,16 @@
 import type { DatabaseSync } from "node:sqlite";
+import { type DiscussionEntry, discussionEntry } from "../contracts/discussions";
+import { textOf } from "../core/arriving";
+import type { Entry } from "../core/light";
+import { type Keeps, outside, talkOutside } from "../core/outside";
 import { savedState } from "./state";
 
 /*
- * What may leave this computer of a project (B104, PH-21, ADR 0092). Nothing is sent today. Once
- * something is, **`wouldSend` is where it has to come from, and nothing else may read a project to
- * send it.** tests/would-send.test.ts searches what this gives for every path, so it says something
- * of what is sent only as long as that comes from here. Discussions, rules and pictures aren't in
- * it. Whoever sends those adds them here, with a test.
+ * What may leave this computer of a project (B104, B106, ADR 0092, ADR 0098). **Everything that is
+ * sent comes from here, and nothing else may read a project to send it.** tests/would-send.test.ts
+ * searches what `wouldSend` gives for every path, and synced.ts makes what it sends with the same
+ * two functions, so that search says something of what is sent. The owner's rules and lists go by
+ * themselves (apps/desktop/syncing.ts), and pictures by the names of their files.
  */
 
 /**
@@ -19,50 +23,94 @@ const inEntry = new Set([
 ]);
 /**
  * Fields of the work in an entry in which an agent names a build, what it tested or what it writes,
- * and gives a whole path for that often enough. **They go as they are today.** Before anything is
- * sent, what looks like a whole path in them has to stay here (B106, ADR 0090). What people and
- * agents write as text isn't among them: that goes as it was written.
+ * and gives a whole path for that often enough. **A whole path in one of them stays here,** and what
+ * goes says so in its place (packages/core/outside.ts). What people and agents write as text isn't
+ * among them: that goes as it was written, and Hub tells the owner of it before the first copy.
  */
 export const mayHoldPath = ["build", "candidate", "resources", "retest.from", "retest.to"] as const;
-/** The same for a line of the saved state, which says what changed in place of before and after. */
-const inLine = new Set([...inEntry, "fields", "item"]);
-function only(record: object, may: ReadonlySet<string>) {
-  const other = Object.keys(record).find((key) => !may.has(key));
+
+/** An entry of the history, from how it is stored to how it goes. */
+export function sentEntry(record: string, keeps: Keeps): string {
+  const entry: Entry = JSON.parse(record);
+  const other = Object.keys(entry).find((key) => !inEntry.has(key));
   if (other) throw Error(`"${other}" in an entry stays on this computer`);
+  return JSON.stringify(outside(entry, keeps));
+}
+/** The same for what is said in a topic, which goes with the topic it is in. */
+export function sentMessage(topic: string, record: string, keeps: Keeps): string {
+  const entry: DiscussionEntry = JSON.parse(record);
+  if (staysHere(entry)) throw Error("A topic that is shared stays on this computer");
+  return textOf(topic, talkOutside(entry, keeps));
 }
 
 /**
- * All that may be sent of a project in Hub, as it is stored, or nothing for one that isn't in Hub.
- * It throws for a project whose saved state or folders don't fit its history, until that is settled.
- * It compares all of it first, and reads it in the same transaction, so that nothing else can go.
+ * Whether something in a topic is from another project or for one. Such a topic stays on this
+ * computer for good, with all that is in it, since the other project may not sync (PH-14).
+ */
+export const staysHere = (entry: DiscussionEntry) =>
+  entry.type === "share" ||
+  entry.type === "unshare" ||
+  ("project" in entry && !!entry.project) ||
+  (entry.by.kind === "Agent" && !!entry.by.project);
+/** The topics of project `?1` that stay. */
+const staying = `SELECT discussionId FROM discussion WHERE projectId=?1 AND (
+  json_extract(record,'$.type') IN ('share','unshare') OR json_extract(record,'$.project') IS NOT NULL
+  OR json_extract(record,'$.by.project') IS NOT NULL)`;
+/** What is said in those that go, in the order in which it was stored, after the first so many. */
+export const goingMessages = `SELECT requestId,discussionId,record FROM discussion
+ WHERE projectId=?1 AND discussionId NOT IN (${staying}) ORDER BY place LIMIT ?3 OFFSET ?2`;
+
+/** The files of a project's cover and of what it keeps, by what they are named after. */
+function* picturesIn({ after, work }: Entry): Generator<string> {
+  if (after.cover) yield after.cover;
+  if (work && "kept" in work && work.kept) yield work.kept.artifact;
+}
+export const picturesOf = (entries: Iterable<Entry>) => [
+  ...new Set([...entries].flatMap((entry) => [...picturesIn(entry)])),
+];
+
+/**
+ * All that would be sent of a project in Hub, or nothing for one that isn't in Hub. It throws for a
+ * project whose saved state or folders don't fit its history, until that is settled. It compares all
+ * of it first, and reads it in the same transaction, so that nothing else can go.
  *
  * Title, status and the rest are in the last entry, which is compared, so the project's row isn't
  * sent. Neither are its folders (`project_location`), what the computer keeps of the history
- * (`computer_entry`), the requests and commands that writes came with, and what Tools & runs left
- * (`operations`).
+ * (`computer_entry`), the requests and commands that writes came with, the saved state, which the
+ * server works out itself, and what Tools & runs left (`operations`).
  */
-export function wouldSend(db: DatabaseSync, projectId: string) {
-  const all = (sql: string) => db.prepare(sql).all(projectId);
+export function wouldSend(db: DatabaseSync, projectId: string, keeps: Keeps) {
   db.exec("SAVEPOINT sending");
   try {
-    const [project] = all(
-      `SELECT id,revision FROM project
-        WHERE id=? AND id NOT IN (SELECT projectId FROM removed_project)`,
-    );
+    const project = db
+      .prepare(
+        `SELECT id,revision FROM project
+          WHERE id=? AND id NOT IN (SELECT projectId FROM removed_project)`,
+      )
+      .get(projectId);
     if (!project) return undefined;
-    const state = savedState(db);
-    const known = state.differs().some((one) => one.projectId === projectId);
-    if (known || state.compared(projectId)) throw Error("This project doesn't fit its history");
-    const history = all("SELECT revision,record FROM history WHERE projectId=? ORDER BY revision");
-    for (const { record } of history) only(JSON.parse(String(record)), inEntry);
-    const lines = all(
-      "SELECT block,lines,digest FROM state_block WHERE projectId=? ORDER BY block",
+    fitsHistory(db, projectId);
+    const rows = db.prepare("SELECT record FROM history WHERE projectId=? ORDER BY revision");
+    const entries = rows.all(projectId).map(({ record }) => sentEntry(String(record), keeps));
+    const said = db.prepare(goingMessages).all(projectId, 0, -1);
+    const messages = said.map((row) =>
+      sentMessage(String(row.discussionId), String(row.record), keeps),
     );
-    for (const block of lines)
-      for (const line of JSON.parse(String(block.lines))) only(line, inLine);
-    const keys = all("SELECT key,current FROM project_key WHERE projectId=? ORDER BY key");
-    return { ...project, keys, history, state: lines };
+    const former = db.prepare("SELECT key FROM project_key WHERE projectId=? AND current=0");
+    return {
+      ...{ id: projectId, revision: Number(project.revision), entries, messages },
+      former: former.all(projectId).map(({ key }) => String(key)),
+      pictures: picturesOf(entries.map((text): Entry => JSON.parse(text))),
+    };
   } finally {
     db.exec("RELEASE sending");
   }
 }
+/** Throws unless a project's saved state and folders fit its history. */
+export function fitsHistory(db: DatabaseSync, projectId: string) {
+  const state = savedState(db);
+  const known = state.differs().some((one) => one.projectId === projectId);
+  if (known || state.compared(projectId)) throw Error("This project doesn't fit its history");
+}
+/** What is said, as the catalog stores it. */
+export const saidIn = (record: string) => discussionEntry.parse(JSON.parse(record));

@@ -113,7 +113,7 @@ test("nothing of a removed project is in anything Hub reads of the others (B145)
     itsGuests: store.shared(h.synth),
     toRadio: store.shared(h.radio),
     last: store.lastDiscussed(h.synth),
-    with: store.discussionWith(h.ofSynth),
+    with: store.discussionWith(h.ofSynth, h.radio),
     after: store.discussedSince(h.synth, null, 100),
     afterInRadio: store
       .discussedSince(h.radio, null, 100)
@@ -122,7 +122,7 @@ test("nothing of a removed project is in anything Hub reads of the others (B145)
     watches: store.watches(h.synth, "Builder"),
     dealt: store.acknowledgements(h.synth),
     alerts: store.alertAcknowledgements(h.synth),
-    dealtIn: store.dealtIn(h.ofRadio),
+    dealtIn: store.dealtIn(h.ofRadio, h.radio),
   });
   const before = reads();
   for (const [name, value] of Object.entries(before))
@@ -363,7 +363,7 @@ test("schema 38 backs up schema 37 for rollback, and converts nothing (B145)", a
       db.close();
       return n;
     };
-    expect(version(path)).toBe(48);
+    expect(version(path)).toBe(49);
     const [name = "", ...more] = readdirSync(`${path}.backups`);
     expect([name.includes("-migration-"), more]).toEqual([true, []]);
     const backup = join(`${path}.backups`, name);

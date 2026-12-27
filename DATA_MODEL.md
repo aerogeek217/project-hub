@@ -1,6 +1,6 @@
 # Data model
 
-The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 48. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
+The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 49. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
 
 | Read | For |
 |---|---|
@@ -26,12 +26,18 @@ The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at
 | definitions | One row with a revision: statuses, each with whether it counts as completed and whether agents leave its projects alone (`resting`), priorities, stages, kinds, lanes, categories and tags, and the default review level with the agent that coordinates, if the owner named one (ADR 0018, 0021, 0078) |
 | operations | What Tools & runs left, as one record for each project. Nothing writes it now, and only the export reads it (ADR 0067) |
 | inference_usage | What the simulated drafts used of their made-up money: day, task, model, cents and status. Nothing writes it now, only the check of a catalog looks whether it is there, and it isn't in an export (ADR 0085) |
-| discussion | One row for each entry of a discussion, only added: `requestId` (primary key), `discussionId` with `revision` (unique), `projectId`, `record`, `command`, and `place`, its order over the whole catalog, which is never shown (ADR 0052, 0058). The index `discussion_share` finds what is shared with a project |
+| discussion | One row for each entry of a discussion, only added: `projectId` with `requestId` (primary key), and with `discussionId` and `revision` (unique), `record`, `command`, and `place`, its order over the whole catalog, which is never shown (ADR 0052, 0058). Two projects can have the same IDs (ADR 0099). One that came from the server has an empty `command`. The index `discussion_share` finds what is shared with a project |
 | discussion_receipt, discussion_watch | When Hub first gave an entry to a reader, and who follows or mutes a discussion. `reader` is `owner`, `agent/` and a name in lower case, or for a guest `agent:`, its project's ID, `/` and the name (ADR 0059, 0060). A row of `session:` with a grant and session is what that session was given. Hub deletes those of a session that was given nothing for 30 days, and they aren't in an export (ADR 0079) |
 | acknowledgement | The feed events an agent has dealt with: `requestId`, `projectId`, `event` (a history revision), `agent`, `client`, `at`. One for each event and agent, and the first stands (ADR 0053). When the owner has taken back an answer that had settled the event, one from while that stood no longer counts, and the agent's next replaces it (ADR 0082) |
 | alert_acknowledgement | The same for alerts and discussion rows, by `item` and the name of the `event`, such as `ready@41` or `stopped@52`. `item` is the item, the work session or the discussion (ADR 0056) |
 | removed_project | `projectId` and `at`, for each project the owner took out of Hub. Every read and write leaves those out. Nothing else of them changes, and restoring one deletes its row (ADR 0072) |
 | project_search | A full-text index of title and brief, kept in step on every write |
+| synced_project | One row for each project that syncs or did (ADR 0099): `mode` (on, first, here, away, stopped), how far the list in synced_text goes with the hash of each of its two chains, and in `record` the server, the copy there, who has the project alone and why it stopped |
+| synced_text, synced_range | What was sent and what came, letter for letter: entries and messages, at least 256 of them or 2 MB packed in one row where a list is that long, with the chain at its end. And which computer signed which part of it, with the signature |
+| sync_pending | A change that the server hasn't answered yet, one for a project at most: what was signed, and all it takes to write it here |
+| sync_alias, sync_path | The random UUID that stands for an agent's access where something is sent, and the path for each sign that stands for one |
+| cloud_work | Which work from the cloud the owner opened to the agents on this computer, for each project |
+| sync_own | One row: the secret for sync_path, and which of the owner's lists on the server the ones here are |
 
 A request ID is used once across history, discussions and acknowledgements. An acknowledgement or a discussion entry doesn't move the project's revision.
 
@@ -136,8 +142,9 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | 46 | The status with the ID Doing is called In progress (B183, ADR 0078). No table change. It is renamed in definitions, once, if its name is still exactly "Doing" and no other status has the new name, whatever its capitals. The ID and the history stay |
 | 47 | `outcome` and `command` in the end of a wait (B186, ADR 0089). No table change, and nothing is converted |
 | 48 | `computerOnly` on an item (B191, ADR 0097). No table change, and nothing is converted |
+| 49 | The tables of projects that sync (B106, ADR 0099), all empty. discussion and discussion_receipt are built anew with the same rows, and their key begins with the project |
 
-Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, 36 adds a `triage` entry for each plain idea in Later, 46 renames a status in definitions, and 45 is the only one that writes entries of the history anew. The entries of 36 aren't in the feed and don't count as activity. B59 and B61 needed no step.
+Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, 49 builds their table anew without changing a row, 36 adds a `triage` entry for each plain idea in Later, 46 renames a status in definitions, and 45 is the only one that writes entries of the history anew. The entries of 36 aren't in the feed and don't count as activity. B59 and B61 needed no step.
 
 ## Upgrading and going back
 

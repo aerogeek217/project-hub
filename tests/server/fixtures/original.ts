@@ -6,6 +6,7 @@ import { gzipSync } from "node:zlib";
 import { chained } from "../../../packages/platform/signing";
 import { openCatalog } from "../../../packages/sqlite/index";
 import { wouldSend } from "../../../packages/sqlite/send";
+import { keepsHere } from "../../fixtures/keeps";
 
 /** A computer's catalog with one made-up project, and what that computer would send of it. */
 export async function original() {
@@ -38,7 +39,8 @@ export async function original() {
     texts: () => {
       const db = new DatabaseSync(path);
       try {
-        return (wouldSend(db, id)?.history ?? []).map(({ record }) => String(record));
+        // Its accesses go as they are, so that a test finds them again.
+        return wouldSend(db, id, { ...keepsHere(), alias: (access) => access })?.entries ?? [];
       } finally {
         db.close();
       }
