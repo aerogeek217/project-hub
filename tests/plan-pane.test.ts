@@ -614,15 +614,14 @@ test("a choice of level says what becomes of the plans that wait, and of started
   const line = (own: ReviewLevel) => waitingLine(b.state.p, { own, areas: {} }, undefined, now);
   expect(line("delegated")).toBeUndefined();
   send();
-  const one =
-    "The plan waiting for you stays in the Inbox, but an agent can start without your answer.";
+  const one = "1 plan is waiting for you. An agent can start without your answer now.";
   expect(line("delegated")).toBe(one);
   expect(line("checkpoints")).toBe(one);
   expect(line("hands-on")).toBeUndefined();
   const second = b.act(issue("Fit the jack"));
   const plan = send(second);
   expect(line("delegated")).toBe(
-    "The 2 plans waiting for you stay in the Inbox, but agents can start without your answer.",
+    "2 plans are waiting for you. Agents can start without your answer now.",
   );
   go(plan);
   claim(second);
@@ -637,7 +636,7 @@ test("a choice of level says what becomes of the plans that wait, and of started
   );
   level("delegated");
   // With nothing to check, the work that goes on is all there is to say.
-  expect(line("hands-on")).toBe("Agents go on with what they've started, without a plan.");
+  expect(line("hands-on")).toBe("Agents go on with what they've started, without asking you.");
   expect(line("checkpoints")).toBeUndefined();
   b.act({ type: "release", id: second }, asBuilder);
   b.move(second, { stage: "To do" });

@@ -1,4 +1,4 @@
-# 0094 · Publish a project to your own website
+# 0201 · Publish a project to your own website
 
 Accepted for B201, PH-113 and H44. The website itself is another repository.
 
@@ -8,7 +8,7 @@ Accepted for B201, PH-113 and H44. The website itself is another repository.
 
 - Friends open a secret link. They don't sign in and type no PIN.
 - Hub has a key that can only publish. It is made on the website's own admin page, once for each computer.
-- A coordinator may publish too, but only where it may also check finished work.
+- A coordinator may publish too, but only where it may also approve finished work.
 - Nothing has to be set up at the host for each project.
 
 **Decision.**
@@ -21,7 +21,7 @@ Accepted for B201, PH-113 and H44. The website itself is another repository.
 - **A new project is closed** until the owner makes a link on the admin page. Hub says whether a project has one, and gives the admin page's address to copy, never the link.
 - **An agent may publish** when the owner chose it by name as the project's coordinator and the project isn't Hands-on. The project as a whole decides, since all of it is published: a setting of an epic or a work session doesn't count. It can publish only what the owner picked. It asks with `publish` in `desktop`, at tools level 39.
 - **What Hub remembers** is in two files of the profile, because folders and keys belong to one computer. The catalog, its schema and backups don't change.
-- **Texts about how much the owner checks are shorter.** Each level is one or two sentences, and the rest is in a tooltip beside it.
+- **The window about review levels asks one question,** "Who approves finished work?", with short answers in everyday words. A first version kept the long texts in tooltips, and the owner turned that down: too much text, and a title that says nothing. What was cut is in the guide.
 
 **Rejected.** A key of the host in Hub: it could change the website itself and whatever else the owner has there, and each project would need settings. Links in Hub: the key could then open every project, and each computer would hold them. A public repository that publishes itself: friends only, the owner said. Building in Hub: it would run commands from a project's folder. Asking before each upload: the owner has said what goes where, and an agent that may close their work can already change what they see.
 

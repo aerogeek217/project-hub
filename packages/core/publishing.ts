@@ -14,7 +14,7 @@ import { levelsIn } from "./levels";
 import { titled } from "./plainLine";
 
 /**
- * Publishing a project to the owner's own site (PH-113, ADR 0094): the names, who may do it, and
+ * Publishing a project to the owner's own site (PH-113, ADR 0201): the names, who may do it, and
  * everything that the owner and agents read about it.
  */
 

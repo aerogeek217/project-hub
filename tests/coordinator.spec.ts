@@ -21,8 +21,7 @@ import { awayZone } from "./fixtures/zones";
 
 /* The one agent that finishes what others did (B138, W25), on screen. A stubbed desktop answers by
    the rules every write follows, on a synthetic project. */
-const only =
-  "Only Planner may finish what other agents did. It may also publish what you've set up.";
+const only = "Planner can also publish this project.";
 const gone = "Planner isn't connected, so finished work comes to you.";
 /** With access, and silent since five hours before the page opens (B89). */
 const quiet = "Planner hasn't been heard from since 7:00 AM";
@@ -30,7 +29,7 @@ const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/coordinator-${name}.png` });
 
 const checks = (page: Page) => view(page).locator(".checks-button");
-const dialog = (page: Page) => page.getByRole("dialog", { name: "How much you check in Synth" });
+const dialog = (page: Page) => page.getByRole("dialog", { name: "Who approves finished work?" });
 const starting = (page: Page) =>
   page.getByRole("dialog", { name: "Start a work session in Synth" });
 
@@ -61,22 +60,18 @@ test("the owner names who may finish work, for a project and for all of them (B1
   await open(page, d);
   await openProject(page);
   await checks(page).click();
-  const lead = dialog(page).getByRole("combobox", { name: "Coordinator" });
+  const lead = dialog(page).getByRole("combobox", { name: "Which agent?" });
   await expect(lead.locator("option")).toHaveText([
-    "Same as my other projects (any agent with full access)",
+    "Same as my other projects (any agent)",
     "Planner",
     "Scout",
   ]);
   await lead.selectOption("Planner");
   await expect(dialog(page)).toContainText(only);
   // Where only the owner finishes work there's nobody to choose.
-  await dialog(page)
-    .getByRole("radio", { name: /^You check everything/ })
-    .check();
+  await dialog(page).getByRole("radio", { name: "You, always", exact: true }).check();
   await expect(lead).toHaveCount(0);
-  await dialog(page)
-    .getByRole("radio", { name: /^Your coordinator checks/ })
-    .check();
+  await dialog(page).getByRole("radio", { name: "An agent", exact: true }).check();
   await expect(lead).toHaveValue("Planner");
   await lead.scrollIntoViewIfNeeded();
   await shot(page, "check");
@@ -98,10 +93,10 @@ test("the owner names who may finish work, for a project and for all of them (B1
 
   await settingsButton(page).click();
   const box = page.getByRole("dialog", { name: "Settings" });
-  await box.getByRole("button", { name: "How much you check", exact: true }).click();
-  await expect(box).toContainText(/finished work, .?Planner.? coordinates/);
-  const every = box.getByRole("combobox", { name: "Coordinator" });
-  await expect(every.locator("option")).toHaveText(["Any agent with full access", "Scout"]);
+  await box.getByRole("button", { name: "Who approves work", exact: true }).click();
+  await expect(box).toContainText(/finished work, the agent is .?Planner/);
+  const every = box.getByRole("combobox", { name: "Which agent?" });
+  await expect(every.locator("option")).toHaveText(["Any agent", "Scout"]);
   await every.selectOption("Scout");
   await shot(page, "settings");
   await box.getByRole("button", { name: "Save settings", exact: true }).click();
@@ -132,8 +127,8 @@ test("some work is left to one agent, all on one screen (B138)", async ({ page }
   await expect(lead).toHaveValue("Planner");
   // The box is gone with an epic picked, so the focus is on what comes next.
   await expect(lead).toBeFocused();
-  const level = start.getByRole("combobox", { name: "How much you check" });
-  await expect(level.locator("option:checked")).toHaveText("Planner checks finished work");
+  const level = start.getByRole("combobox", { name: "Who approves finished work?" });
+  await expect(level.locator("option:checked")).toHaveText("Planner");
   await start.getByRole("button", { name: "Start now" }).click();
   await expect(start.getByRole("alert")).toHaveText("Say how long, or until when.");
   await start.getByRole("button", { name: "8 hours" }).click();
@@ -143,12 +138,12 @@ test("some work is left to one agent, all on one screen (B138)", async ({ page }
   );
   const says = start.locator(".session-effect");
   await expect(says).toContainText(
-    "Until the session ends, only you and Planner can finish this work. The rest of the project stays as it is.",
+    "Until the session ends, only you and Planner can approve this work. The rest of the project stays as it is.",
   );
   await expect(says).toContainText("That's 8 h from now.");
   // Nothing of it has to be scrolled, also with the longest words there can be.
-  await level.selectOption("You check finished work");
-  await level.selectOption("Planner checks finished work");
+  await level.selectOption("You, except small things");
+  await level.selectOption("Planner");
   expect(await hidden(page)).toBe(0);
   await shot(page, "start");
   await start.getByRole("button", { name: "Start now" }).click();
@@ -162,7 +157,7 @@ test("some work is left to one agent, all on one screen (B138)", async ({ page }
   });
   const left = view(page).locator(".session-facts > div").filter({ hasText: "Work in this" });
   await expect(left.locator("dd")).toHaveText(
-    "Checkout redesign9 open issues. Planner checks finished work.",
+    "Checkout redesign9 open issues. Planner approves finished work.",
   );
   await expect(view(page).getByRole("heading", { name: "Work session" })).toBeFocused();
   await shot(page, "open");
@@ -207,7 +202,7 @@ test("a few issues are picked by number or name, and the start says what it chan
   await expect(start.getByRole("alert")).toHaveText("Choose the agent that coordinates this work.");
   await lead.selectOption("Planner");
   await expect(start).toContainText(
-    "You check everything in Checkout redesign now. Until this session ends, Planner checks finished work, and agents start without a plan.",
+    "You approve everything in Checkout redesign now. Until this session ends, Planner approves finished work, and agents start without asking you.",
   );
   await expect(start).toContainText("SY-10, marked “I check this myself”");
   expect(await hidden(page)).toBe(0);
@@ -218,17 +213,17 @@ test("a few issues are picked by number or name, and the start says what it chan
   await view(page).getByRole("button", { name: "Start a work session" }).click();
   await expect(start.getByRole("list", { name: "Picked for this session" })).toContainText("SY-10");
   await start
-    .getByRole("combobox", { name: "How much you check" })
-    .selectOption("You check everything");
-  await expect(start).toContainText("Until the session ends, only you can finish this work.");
-  await expect(start).not.toContainText("agents start without a plan");
+    .getByRole("combobox", { name: "Who approves finished work?" })
+    .selectOption("You, always");
+  await expect(start).toContainText("Until the session ends, only you can approve this work.");
+  await expect(start).not.toContainText("agents start without asking you");
   await start.getByRole("button", { name: "Start now" }).click();
   await expect(start).toHaveCount(0);
   expect(d.sent.at(-1)).toMatchObject({
     action: { package: { level: "hands-on", items: [ids[0], mine] } },
   });
   await expect(view(page).locator(".session-facts")).toContainText(
-    "2 issues2 open issues. You check everything.",
+    "2 issues2 open issues. You approve everything.",
   );
 });
 
@@ -241,7 +236,7 @@ test("a start with no agent to choose, or one that isn't there, says so on a nar
   await begin(page);
   const start = starting(page);
   const none =
-    "There's no agent to choose yet. Give one full access under Agent access, and its name shows here.";
+    "There's no agent to choose yet. Give one full access in Settings, under Agent access.";
   await expect(start).toContainText(none);
   await find(page).fill("sy-1");
   await find(page).press("Enter");
@@ -269,7 +264,7 @@ test("the buttons of a start stay in sight in a narrow or a low window (B138)", 
   const start = starting(page);
   await find(page).fill("sy-1");
   await find(page).press("Enter");
-  const level = start.getByRole("combobox", { name: "How much you check" });
+  const level = start.getByRole("combobox", { name: "Who approves finished work?" });
   await start.getByRole("button", { name: "Start now" }).click();
   const parts = [
     start.getByRole("button", { name: "Cancel" }),

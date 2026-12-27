@@ -18,7 +18,7 @@ import { metadata } from "./github";
 import { inspectLocation } from "./locations";
 
 /**
- * Reads the files the owner chose to publish, and sends them to their site (PH-113, ADR 0094). It
+ * Reads the files the owner chose to publish, and sends them to their site (PH-113, ADR 0201). It
  * reads only regular files under that place, follows no link, runs nothing and writes nothing. It
  * speaks to `publish.` of the key's own domain and to nothing else.
  */

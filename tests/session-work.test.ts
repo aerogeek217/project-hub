@@ -274,18 +274,18 @@ test("the Details move only for what shows of it, and say what the session has o
       { view: undefined, requirements: false, sessions },
       b.state.standard,
     );
-  expect(label()).toBe("You check finished work");
+  expect(label()).toBe("You approve finished work");
   start();
-  expect(label()).toBe("You check finished work, except in the work session");
+  expect(label()).toBe("You approve finished work, except in the work session");
   b.act({ type: "level", level: "hands-on", capability: b.act(epic("Search")) });
-  expect(label()).toBe("You check finished work, except in 1 epic and in the work session");
+  expect(label()).toBe("You approve finished work, except in 1 epic and in the work session");
   // It is no exception where the project says the same.
   b.act({ type: "level", level: "delegated" });
-  expect(label()).toBe("Your coordinator checks finished work, except in 1 epic");
+  expect(label()).toBe("An agent approves finished work, except in 1 epic");
   b.act({ type: "level", level: null });
   send(b, ids[0] ?? "");
   b.state.now = later(5);
-  expect(label()).toBe("You check finished work, except in 1 epic");
+  expect(label()).toBe("You approve finished work, except in 1 epic");
   // What waits is part of what the open fold shows, and of nothing while it is folded.
   expect(seen()).not.toBe(seen({ needs: [] }));
   expect(seen({}, false)).toBe(seen({ needs: [] }, false));

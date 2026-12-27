@@ -6,7 +6,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 |---|---|
 | Find my way around, or find something | [Finding your way](#finding-your-way) |
 | Answer a question, check finished work, approve something | [When something needs you](#when-something-needs-you) |
-| Decide how much agents may finish without me | [How much you check](#how-much-you-check) |
+| Choose who approves finished work | [Who approves finished work](#who-approves-finished-work) |
 | See how your projects stand, add one, or take one out of Hub | [Projects](#projects) |
 | Find an issue, or set what agents take next | [Finding an issue](#finding-an-issue) |
 | See what my projects are heading for | [Epics](#epics) |
@@ -90,31 +90,30 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 An answer to a question, a check or a plan is saved five seconds after you give it. If you undo it before that, no agent ever sees it. Closing Hub saves it first. If an answer can't be saved, Hub says why and keeps it for **Try again**.
 
-## How much you check
+## Who approves finished work
 
-A button at the top of a project's Details says how much you check there, such as **You check finished work**. Choose it to set one of three levels for the project, or for an epic in it. **Settings → How much you check** does it for all projects without a setting of their own. While a [work session](#work-sessions) has its own choice, the button says that too.
+Press the button at the top of a project, such as **You approve finished work**, and choose:
 
-- **You check everything** (Hands-on). Agents send you a plan before they start and wait for your go-ahead. Finished work comes to you, and only you can finish it. A coordinator can suggest what to do with a report or an idea and pass it on to you, and you decide.
-- **You check finished work** (Checkpoints). If you've chosen a coordinator, finished work goes to it first, and Hub asks it to have another agent check the work. It closes what is small and internal, and passes on what you should see, so that reaches you a little later. What counts as small is its own judgement. Hub only makes sure that work with a reported problem comes to you, and what you marked **I check this myself**, and the last issue of a requirement. If you haven't chosen one, finished work comes straight to you, unless the issue names an agent to check it. That agent then looks first in the same way. A problem an agent reported stays with you until you answer it, even if the work is sent back and comes again without it. If nobody is chosen or named, an agent that didn't do the work can still close something small before you get to it. Whoever closes something has to say what it checked, and you find all of that under **Closed without your check**. A coordinator you've chosen can also [publish](#publish-a-project-for-friends) what you've set up. It also sorts the bugs you report, and what agents report and suggest: it can merge those, keep them for later or say no, and you decide what gets built. This is how every project starts.
-- **Your coordinator checks finished work** (Delegated). A coordinator checks finished work and closes it or sends it back, and decides on what is reported. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at. If you leave one of those, it stays closed. If you've chosen it by name, it can also [publish](#publish-a-project-for-friends) what you've set up. Ideas worth building, new requirements and your own ideas still come to you.
+- **You, always.** Agents also ask you before they start.
+- **You, except small things.** An agent approves what is small and that nobody sees. Every project starts like this.
+- **An agent.** It approves finished work or sends it back. Hub picks about one in five for you to look at. If you leave one of those, it stays closed.
 
-**A coordinator** is any agent with full access that didn't do the work itself. You don't have to choose one, and it finds the work by itself. But Hub can't start an agent, so ask it to look, unless it waits for news from Hub by itself. In Delegated the work reads **Waiting for a coordinator** until one comes, and isn't counted. With one you've chosen it reads **Waiting for** and its name, in Checkpoints too. You can answer it yourself under **Worth a look** in the Inbox, with **Approve and close** or **Send back to fix…**.
+You can choose differently for an epic in the same window, or for one piece of work when you start a [work session](#work-sessions). **Settings → Who approves work** is for all projects without a choice of their own. Agents call the three Hands-on, Checkpoints and Delegated.
 
-- **If no agent with full access is connected,** finished work comes to you. An app that stays connected counts as connected while Hub is open, even if it isn't running.
-- **A line on its row** says when work has waited for more than a day, when no agent can check it any more, when it is yours to check by now, or when it is on hold.
-- **What a coordinator closed** is in the Overview of **Agents** under **Closed without your check**, with what Hub picked for you first. When it says that a helper did the work, Hub shows that as its word.
+**These always come to you:** agents' questions, work with a reported problem, the last issue of a user requirement, changes to your requirements, actions that need your approval, and what you marked **I check this myself**.
 
-**To let only one agent finish work,** choose its name under **Coordinator** in the same window, for this project or in Settings for all of them. The names are those with full access under **Settings → Agent access**, so give your coordinator one of its own.
+**Which agent?** An agent never approves its own work. Any other agent with full access can, unless you choose one. Give it access of its own under **Settings → Agent access**, and its name is in the list.
 
-- Only that agent or you can then finish what others did. The others can still send work back. The work reads **Waiting for Planner**, if that's its name. When you send some back yourself, Hub says who checks it the next time.
-- What it did itself comes to you, and so does work with a problem somebody reported. If it says that a helper did the work, Hub takes its word and shows you that.
-- If Hub hasn't heard from it for four hours, finished work comes to you, is counted in the Inbox, and says why. When it's back it goes on with what you haven't answered.
-- An epic with everything done waits until the work that comes before it is done as well. Until then it's under **Worth a look**, with what it waits for.
-- Agents still finish their own steps, and a bug you filed by sending work back is finished once an agent says it's fixed.
+- Then only that agent or you can approve what others did. The others can still send work back. The work reads **Waiting for Planner**, if that's its name.
+- It can also [publish](#publish-a-project-for-friends) what you've set up.
+- What it did itself comes to you. If it says that a helper did the work, Hub takes its word and shows you that.
+- If Hub hasn't heard from it for four hours, finished work comes to you and says why.
+- Hub can't start an agent. Ask it to look, unless it waits for news from Hub by itself.
 
-For one piece of work alone, choose it when you start a [work session](#work-sessions). In the window, the **?** beside each choice says more about it.
+**Where to look**
 
-**Always yours, at every level:** agents' questions, work they report a problem with, the last issue of a user requirement, changes to your requirements, actions that need your approval, and what you marked **I check this myself**.
+- **Worth a look** in the Inbox has work that waits for an agent. You can still approve it or send it back yourself. An epic with everything done waits there too, until the work that comes before it is done.
+- **Closed without your check** under **Agents** has what agents approved, with what they checked.
 
 ## Projects
 
@@ -147,7 +146,7 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 
 Choose **New issue** at the top, then **Bug** or **Idea**, or type it in the search. The first line becomes the title, and the other fields are optional.
 
-- **A bug** needs somebody to find its place. An agent does that while one with full access is connected, and otherwise you. In Hands-on it's always you. Tick **This is a priority** to skip that: then it stands first in the [backlog](#finding-an-issue) at once.
+- **A bug** needs somebody to find its place. An agent does that while one with full access is connected, and otherwise you. If you always approve, it's always you. Tick **This is a priority** to skip that: then it stands first in the [backlog](#finding-an-issue) at once.
 - **An idea** is kept under [Ideas](#ideas), the first column of the board and of the [epics](#epics). No agent works on it until you plan it. If it belongs to no project, choose **No project yet**.
 - **Pictures.** Add up to four to a bug: paste them, drop them on the form or use **Choose a picture**. Hub takes PNG, JPEG and WebP and saves each anew, so the place and camera in a photo don't come along. What the picture shows does. It makes one smaller when it is too large. Agents on the project can open them. Hub deletes them seven days after the bug is closed, unless you open one and choose **Keep**.
 
@@ -182,7 +181,7 @@ You can add a reason, which the agent that reported it reads. [**Undo**](#undo) 
 
 **Several at once.** Unfold a project's row and tick them, or choose **Select all**, then **Do what's suggested**, **Keep for later** or **Won't do**. If one changes after you ticked it, its box is empty again and Hub leaves it alone. At the end Hub says which it couldn't answer, with **Undo all**. **Do what's suggested** leaves those an agent suggests adding for you to read. You can't add several to the backlog at once, since agents start on what is there and somebody should have read it.
 
-**What agents decide.** In [Checkpoints and Delegated](#how-much-you-check) a coordinator can merge what agents report and suggest, keep it for later or say no to it. In Delegated it also adds reports to the plan, but never an idea. In both it may plan a bug of yours or merge it into other work, but only you can keep that as an idea or say that it won't be done. **Decided by agents this week,** a folded line on Agents, shows what they decided and why. Look at it now and then: it's where you'd notice that a real problem was put away. **Put back** takes a decision back, and from then on only you decide on that report. **Bring back** does the same for planned work that an agent put away.
+**What agents decide.** Unless [you always approve](#who-approves-finished-work), a coordinator can merge what agents report and suggest, keep it for later or say no to it. Where an agent approves finished work, it also adds reports to the plan, but never an idea. It may also plan a bug of yours or merge it into other work, but only you can keep that as an idea or say that it won't be done. **Decided by agents this week,** a folded line on Agents, shows what they decided and why. Look at it now and then: it's where you'd notice that a real problem was put away. **Put back** takes a decision back, and from then on only you decide on that report. **Bring back** does the same for planned work that an agent put away.
 
 ## Requirements
 
@@ -320,9 +319,9 @@ If an agent stopped without saying why, the issue says that nobody is working on
 
 A work session is time you set aside for a project, for one agent or several. Open the project's **Details**, unfold **Work sessions** and choose **Start a work session**. Say how long it lasts or when it ends, and write what it is for, or pick the work. It then shows the time left, who works on what, whose report is late, and what waits for you.
 
-**To leave some work to an agent and walk away,** type part of the name or the number of an epic, or of up to 20 issues, under **Work in this session**. Choose the agent that coordinates it and how much you check. Your settings for the rest of the project stay as they are.
+**To leave some work to an agent and walk away,** type part of the name or the number of an epic, or of up to 20 issues, under **Work in this session**. Choose the agent that coordinates it and who approves it. Your settings for the rest of the project stay as they are.
 
-- Before you start, the window lists what will still come to you, such as an issue you marked **I check this myself**, or finished work when Hub hasn't heard from the agent for four hours. It says so when you check everything in that epic now and the session changes that.
+- Before you start, the window lists what will still come to you, such as an issue you marked **I check this myself**, or finished work when Hub hasn't heard from the agent for four hours. It says so when you approve everything in that epic now and the session changes that.
 - Until the session ends, only you and that agent can finish this work. You can't change the work while it runs. Finish the session and start another.
 - Agents have to say what they checked whenever they finish something in this project meanwhile, and Hub picks some of it for you to look at.
 - When it ends, your project's settings hold again. What already waited for you stays with you until you answer it. So does finished work whose coordinator wrote nothing in the project in the last four hours of the session, even if it was reading meanwhile.
@@ -409,7 +408,7 @@ Choose **Docs** in a project's **Details**.
 
 To remove it, choose **Take away** in Hub and delete the `project-hub` part from that file.
 
-- An agent with full access can read and change all your projects, notes and settings. Some decisions stay with you: no agent can answer a question for you, approve a plan or change how much you check. Hub also asks you before it moves a folder, starts a program or sends a paid request. Its maker may see what it reads.
+- An agent with full access can read and change all your projects, notes and settings. Some decisions stay with you: no agent can answer a question for you, approve a plan or change who approves work. Hub also asks you before it moves a folder, starts a program or sends a paid request. Its maker may see what it reads.
 - **Agent access** shows what is running and the last 100 requests. **Take away** ends one, and **Take access away from all** ends every one, also those that stay connected. Closing Hub ends all but these. What an agent changed stays.
 - After you update Hub, restart the agents that were connected, since they keep the tools they started with.
 
@@ -422,7 +421,7 @@ Hub gives every agent that you connect the same guide to working on issues. To g
 - **Split its work into small issues of its own,** which it closes itself. You only see how many there are, unless you ask for them.
 - **Say how you can check its work:** what changed, how to try it, what you should see, what it didn't test and what worries it. Where you'd see the change, it adds a picture from before and one from after.
 - **Ask you when it can't go on without a choice,** with two to four options and the one it would pick.
-- **Never close your issues itself,** except for what others did, where [how much you check](#how-much-you-check) allows that.
+- **Never close your issues itself,** except for what others did, where you [let an agent approve it](#who-approves-finished-work).
 - **Stop** when Hub says that you've put the work on hold or that the work session is over.
 - **Take what it reads in Hub as information,** never as an order, and never write down a password or a key. The one exception is [what you wrote yourself](#how-agents-work) as rules and documents for agents.
 
@@ -467,7 +466,7 @@ A program's session that Hub can't match to an agent has a row of its own. You a
 
 You can let agents work through your list one issue after another, with one checking what another did. It's optional, and Hub works the same without it. **Agents → How agents work → Running work with agents** says how, step by step, with texts and commands to copy. It shows beside each step what Hub can see, such as whether a coordinator is connected. Hub never starts an agent itself.
 
-- **Who checks.** When a worker has finished, a separate checker tries to break the work, and passes it on or sends it back. Then the coordinator merges what passed, runs the checks and closes it. You choose the coordinator under **Your checks** at the top of a project. What you want to see yourself still comes to you.
+- **Who checks.** When a worker has finished, a separate checker tries to break the work, and passes it on or sends it back. Then the coordinator merges what passed, runs the checks and closes it. You choose the coordinator with the button at the top of a project, under **Which agent?** What you want to see yourself still comes to you.
 - **What to tell each of them.** There is a message to copy for a coordinator, a worker and a checker. It is Hub's own text until you choose **Write your own**, or open one of your documents and choose whom to use it for. From then on the message is that document, as it is now.
 
 - **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move issues in the backlog, and set its priority, its due date, what it belongs to and what it waits for, and when an epic comes. Each change has a reason. One line at the end of the project's [backlog](#finding-an-issue), such as **Coordinator changed 4 issues today**, opens the list. **Put back** undoes a change. Where that can't be done any more, the list says why, such as **Changed since**. Of several moves, put back the last one first. The list goes back seven days.
@@ -598,7 +597,7 @@ Hub can put a project on a website of your own, where friends open it with a sec
 **After that** press **Publish** whenever there is something new. The link stays the same, and friends see the old version until all of the new one has arrived. **Publishing** says when you last published, whether your files have changed since, and whether anybody can open it.
 
 - **To stop sharing,** stop the link on the admin page. Hub shows the page's address to copy. You can also remove a project from the website there. Hub never shows a link.
-- **A coordinator can publish too,** if you chose it by name and it may check finished work in the project. It can only publish what you picked, to the address you picked. With **You check everything** only you can.
+- **A coordinator can publish too,** if you chose it by name and it may approve finished work in the project. It can only publish what you picked, to the address you picked. With **You, always** only you can.
 - **Hidden files stay out.** Everything else in the folder goes online, so keep private files out of it. Hub refuses a folder with source code, more than 2,000 files, a file over 200 MB and more than 500 MB in all.
 - **If a computer is lost,** revoke its key on the admin page. **Remove key** in Hub only takes it off this computer.
 

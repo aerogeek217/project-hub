@@ -346,7 +346,7 @@ export interface Portfolio {
    */
   links?(input: LinksRequest): Promise<LinksState>;
   /**
-   * Puts a project on the owner's own site, and says how it stands there (PH-113, ADR 0094); desktop
+   * Puts a project on the owner's own site, and says how it stands there (PH-113, ADR 0201); desktop
    * only, not a client method. Takes no path, address or key: the owner picks the files in the
    * system's own window, and the key comes from the clipboard after a native prompt.
    */

@@ -153,7 +153,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 36 | `inspect` takes `since`, and `project` a `revision` (ADR 0086). An older app refuses both as `invalid`. An older connector gets the shorter notes and `toCorrect` too, but in `project` a note that `inspect` doesn't give stays as long as it was |
 | 37 | `standard` takes `topic: "waiting"`, and the client has the command `wait` (ADR 0087). An older app refuses both as `invalid`, and the command says so |
 | 38 | `wait` in `progress` and `release`, the tool `endWait`, and the alert `look` (ADR 0089). An older connector gets `wait` in its replies and the alert too, but can't start or end one. An older app refuses all three as `invalid` |
-| 39 | `publish` in `desktop` (ADR 0094). An older app refuses it as `invalid` |
+| 39 | `publish` in `desktop` (ADR 0201). An older app refuses it as `invalid` |
 
 ## Tools
 
@@ -207,7 +207,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 - **`preferences`** has the owner's lists from Settings. An agent can add categories and tags to the end of theirs. Any other change is the owner's, and is `forbidden` with a `why`.
 - **`save` replaces all fields,** so read the project first and send them all.
 - **A native confirmation,** such as for a folder move, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes, or with `--answer-within` send it again when it says `waiting`. `busy` means that too many already wait, and that this one wasn't made. Otherwise it returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled`, or `expired` when the owner never confirmed it. If the grant is revoked or Hub closes, the client says `unavailable`.
-- **`publish`** puts a project on the owner's website, for friends (ADR 0094). It takes a `projectId`, and with `check: true` it only says how the project stands there. It is for the coordinator that the owner chose for the project by name, where it may check finished work, so not in `hands-on`. Any other agent gets `forbidden`. It sends what the owner picked, so build that first, and publish only work that is Done. After 20 seconds it answers even if Hub is still uploading: then ask again with `check`. It never gives a link, since those are the owner's.
+- **`publish`** puts a project on the owner's website, for friends (ADR 0201). It takes a `projectId`, and with `check: true` it only says how the project stands there. It is for the coordinator that the owner chose for the project by name, where it may check finished work, so not in `hands-on`. Any other agent gets `forbidden`. It sends what the owner picked, so build that first, and publish only work that is Done. After 20 seconds it answers even if Hub is still uploading: then ask again with `check`. It never gives a link, since those are the owner's.
 - **An agent can't** grant access, confirm a prompt, read a saved key or run commands on the disk. Each grant has its own scan selection. History shows writes under the agent's name (ADR 0041).
 
 ```powershell

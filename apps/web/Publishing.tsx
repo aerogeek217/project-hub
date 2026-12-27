@@ -19,7 +19,7 @@ import { Help } from "./Help";
 import { CopyText } from "./Requests";
 
 /**
- * Publishing a project to the owner's own site (PH-113, ADR 0094): a fold in its Details, and the
+ * Publishing a project to the owner's own site (PH-113, ADR 0201): a fold in its Details, and the
  * key in Settings. The files and the key are picked and confirmed in the system's own windows.
  */
 

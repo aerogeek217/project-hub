@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Publishing a project's finished files to the owner's own site (PH-113, ADR 0094). The site is told
+ * Publishing a project's finished files to the owner's own site (PH-113, ADR 0201). The site is told
  * by the key that the owner saved, so nothing here names one.
  */
 

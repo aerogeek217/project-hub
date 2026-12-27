@@ -31,7 +31,7 @@ import { goesBy } from "./fixtures/levels";
 import { asBuilder, bench, issue, now } from "./fixtures/requirements";
 import { RequirementDesk } from "./fixtures/requirements-desk";
 
-/* The one agent the owner names under "How much you check" (B138, W25): words, and how it is saved. */
+/* The one agent the owner names under "Who approves finished work?" (B138, W25): words, and how it is saved. */
 const none: Chosen = { own: null, areas: {} };
 const planner = "Planner";
 const apart = (title: string) => `\u2068${title}\u2069`;
@@ -45,14 +45,15 @@ test("the choice names every agent with full access, and the chosen one also whe
   expect(leadChoices(["Scout", "Builder"], undefined)).toEqual(["Builder", "Scout"]);
   expect(leadChoices(["Scout"], planner)).toEqual(["Planner", "Scout"]);
   expect(leadChoices(["Scout", planner], planner)).toEqual(["Planner", "Scout"]);
-  expect(sameLead(undefined)).toBe("Same as my other projects (any agent with full access)");
+  expect(sameLead(undefined)).toBe("Same as my other projects (any agent)");
   expect(sameLead(setting("delegated", planner))).toBe("Same as my other projects (Planner)");
   // Nobody is called gone before Hub knows who is there.
-  const only =
-    "Only Planner may finish what other agents did. It may also publish what you've set up.";
+  const only = "Planner can also publish this project.";
   expect(leadWords(undefined, [])).toBeUndefined();
   expect(leadWords(planner, undefined)).toBe(only);
   expect(leadWords(planner, [{ name: planner, sessions: [] }])).toBe(only);
+  // In Settings the choice is for all of them.
+  expect(leadWords(planner, undefined, true)).toBe("Planner can also publish your projects.");
   const gone = "Planner isn't connected, so finished work comes to you.";
   expect(leadWords(planner, [])).toBe(gone);
   expect(leadWords(planner, [{ name: "planner", sessions: [] }])).toBe(gone);
@@ -100,7 +101,7 @@ test("a project's coordinator is saved with its level, and taken away again", as
   const only: Chosen = { own: null, areas: {}, coordinator: "Scout" };
   expect(await save(chosenIn(d.p), only)).toMatchObject({ ok: true });
   expect(chosenIn(d.p)).toEqual(only);
-  expect(ownSettings([d.p])).toMatchObject([{ text: `${apart("Scout")} coordinates` }]);
+  expect(ownSettings([d.p])).toMatchObject([{ text: `the agent is ${apart("Scout")}` }]);
 });
 
 test("what another window named meanwhile is said, and never overwritten unseen", async () => {
@@ -112,10 +113,10 @@ test("what another window named meanwhile is said, and never overwritten unseen"
   expect(levelsIn(d.p).coordinator).toBe("Scout");
   const is = chosenIn(d.p);
   expect(movedWords(d.p, none, is)).toBe(
-    `How much you check here changed while you had this open. ${apart("Scout")} is the coordinator now.`,
+    `This changed while you had it open. ${apart("Scout")} is the agent for it now.`,
   );
   expect(movedWords(d.p, is, none)).toContain(
-    "The coordinator is the same as in your other projects now.",
+    "The agent is the same as in your other projects now.",
   );
   // What the owner chose goes on top of it, and what they left alone stays as it is there.
   expect(rebased(none, led, is)).toEqual(led);
@@ -208,15 +209,13 @@ test("what a choice means for work that waits names the agent, and not what it d
     b.deliver(id, as);
   const line = (own: ReviewLevel) =>
     waitingLine(b.state.p, { own, areas: {}, coordinator: planner }, undefined, now);
-  expect(line("checkpoints")).toBe(
-    "2 finished issues are waiting for Planner, who can still close some of them and leave the rest to you. Until then you can see 1 of them in the Inbox.",
-  );
-  expect(line("hands-on")).toContain("are waiting for Planner, who can't close them any more");
+  expect(line("checkpoints")).toBe("1 finished issue is in your Inbox too now.");
+  expect(line("hands-on")).toContain("2 finished issues are in your Inbox too now.");
   const was = setting("checkpoints");
   expect(defaultLine([b.state.p], setting("delegated"), "checkpoints", 0, planner)).toBeUndefined();
   b.act({ type: "level", level: null });
-  expect(defaultLine([b.state.p], setting("delegated"), was.level, 0, planner)).toContain(
-    "2 finished issues are waiting for Planner",
+  expect(defaultLine([b.state.p], setting("delegated"), was.level, 0, planner)).toBe(
+    "1 finished issue is in your Inbox too now.",
   );
 });
 

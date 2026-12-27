@@ -122,18 +122,16 @@ export function RunningWork({
         </p>
       </Step>
 
-      <Step n={4} title="Choose how much you check">
+      <Step n={4} title="Choose who approves finished work">
         <p>
-          That's <b>Your checks</b> at the top of each project. Choose your coordinator there too,
-          because then only that agent or you can close what others finish. The coordinator names
-          the checker on each issue. The checker looks first, and passes the work on or sends it
-          back.
+          You do that with the button at the top of each project, such as{" "}
+          <b>You approve finished work</b>. If you let an agent approve all of it or small things,
+          choose your coordinator there. Then only that agent or you can approve what others finish.
+          It has a separate checker look first.
         </p>
         <p>
-          On <b>Delegated</b> the coordinator then closes it. On <b>Checkpoints</b> it closes only
-          small things that nobody sees, and the rest comes to you. On <b>Hands-on</b> you check
-          everything. Questions, concerns, the last issue of a requirement and anything about
-          security or your data come to you at every level.
+          Questions, problems and anything about security or your data still come to you, whatever
+          you choose.
         </p>
         <Now seen={seen.levels} />
         <p>

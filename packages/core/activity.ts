@@ -209,9 +209,9 @@ function requirementDid({ act, requirement: r }: RequirementEvent) {
     : words;
 }
 const chose: Record<ReviewLevel, string> = {
-  "hands-on": "decided to check everything",
-  checkpoints: "decided to check finished work",
-  delegated: "left it to your coordinator to check finished work",
+  "hands-on": "decided to approve everything",
+  checkpoints: "decided to approve finished work",
+  delegated: "let an agent approve finished work",
 };
 /** How much the owner checks, for the project or an epic, which goes by its title now (B63). */
 function levelDid(
@@ -221,8 +221,8 @@ function levelDid(
   const epic = capability && title(capability);
   if (level) return `${chose[level]}${epic ? ` in ${epic}` : ""}`;
   return epic
-    ? `decided to check ${epic} like the rest of the project again`
-    : "decided to check this project like your others again";
+    ? `decided to treat ${epic} like the rest of the project again`
+    : "decided to treat this project like your others again";
 }
 /** The names in the sentence of an entry that stand outside quotation marks, for `Named`. */
 export function namesIn(entry: Entry): string[] {

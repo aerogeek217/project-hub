@@ -803,7 +803,7 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 
 ## Publishing
 
-Hub puts a project's finished files on the owner's own website, where anybody with its secret link can open them (H44, [ADR 0094](docs/adr/0094-publish-to-your-own-website.md), B201). This is the one place where Hub sends files to somebody else's computer.
+Hub puts a project's finished files on the owner's own website, where anybody with its secret link can open them (H44, [ADR 0201](docs/adr/0201-publish-to-your-own-website.md), B201). This is the one place where Hub sends files to somebody else's computer.
 
 **What leaves this computer**
 

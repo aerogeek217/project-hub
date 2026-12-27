@@ -491,7 +491,7 @@ app
     pulls.tidy();
     win.once("closed", () => pulls.stop());
     win.webContents.on("render-process-gone", () => pulls.cancel());
-    // Puts a project on the owner's own site (PH-113, ADR 0094). The window can only ask for it: the
+    // Puts a project on the owner's own site (PH-113, ADR 0201). The window can only ask for it: the
     // files are picked in the system's own window, and the key is sealed as the GitHub keys are.
     const publishing = publishingDesk({
       profile,
@@ -1000,7 +1000,7 @@ app
                 ]
               : [
                   `${action.name} can read everything in Hub, in the projects you add later too: private notes, plans, where your folders are, history, discussions and settings. It can change nearly all of that, create projects, close issues and share a discussion with another project.`,
-                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change how much you check. Hub also still asks you before a folder is moved, a program is started or a paid request is sent.",
+                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change who approves work. Hub also still asks you before a folder is moved, a program is started or a paid request is sent.",
                   action.type === "session"
                     ? "The access ends when you take it away or quit Hub."
                     : "The access lasts until you take it away. Hub keeps it in a file in its own folder that only your user account can read, and uses that file each time Hub starts. While Hub is open, any program that runs under your account can read the file and use the access. Taking the access away deletes the file.",

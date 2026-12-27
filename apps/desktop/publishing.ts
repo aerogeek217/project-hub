@@ -35,7 +35,7 @@ import type { Handler } from "./agents";
 import { type KeyVault, writePrivate } from "./githubKeys";
 
 /**
- * Puts projects on the owner's own site (PH-113, ADR 0094). What is published is what the owner
+ * Puts projects on the owner's own site (PH-113, ADR 0201). What is published is what the owner
  * picked in the system's own window, at the address they said yes to, with a key that they saved.
  * The key is sealed as the GitHub keys are and never leaves this process but to that site. Nothing
  * is sent by itself: only the owner's button, or the coordinator they let check finished work.
