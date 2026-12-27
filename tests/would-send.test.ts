@@ -352,7 +352,7 @@ test("each field of an entry that can hold a text is a text, a name, an ID, or o
     ...["cover", "key"].flatMap((one) => [`after.${one}`, `before.${one}`]),
     ...["artifacts.key", "from.session", "images.digest", "images.folder", "item.ref"],
     ...["kept.artifact", "kept.folder", "lease.client", "raise.grant"],
-    ...["requirement.ref", "session"],
+    ...["requirement.ref", "session", "key"],
   ];
   const known = new Set([...texts, ...names, ...ids]);
   const paths = textFields().filter((one) => !known.has(one));
@@ -413,7 +413,7 @@ test("a new field of an entry stays on the computer until someone has thought ab
   expect(goes.sort()).toEqual(
     [
       ...["actor", "after", "agent", "at", "before", "computer", "github", "part", "revision"],
-      ...["session", "work"],
+      ...["key", "session", "work"],
     ].sort(),
   );
   copyFileSync(join(__dirname, "fixtures/format-43.sqlite"), path);

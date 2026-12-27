@@ -11,7 +11,6 @@ import {
 } from "../contracts/work";
 import { gateWords, timeGate } from "./assignments";
 import { blockedBy } from "./blockers";
-import { closedSays } from "./computerOnly";
 import { itemKeys } from "./keys";
 import { heldByEpic, heldByEpicWords } from "./later";
 import { hubNames, type Names } from "./names";
@@ -28,6 +27,7 @@ import {
   planWords,
   takesPlans,
 } from "./plans";
+import { closedSays } from "./reach";
 import {
   deliveredHere,
   helperCounts,

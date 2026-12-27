@@ -40,7 +40,7 @@ export const computerWords = {
 
 type Items = ReadonlyMap<string, Item>;
 /** An item and everything above it, nearest first. An issue can be under another one. */
-function* upFrom(item: Item, items: Items) {
+export function* upFrom(item: Item, items: Items) {
   const seen = new Set<string>();
   for (let at: Item | undefined = item; at && !seen.has(at.id); ) {
     yield at;
@@ -67,19 +67,11 @@ function hasPart(client: string, item: Item, items: Items, now: number) {
 }
 
 /** Whether whoever asks is in the cloud and this isn't for them. */
-export const closedTo = (client: string | undefined, item: Item, items: Items, now: number) =>
+export const markedTo = (client: string | undefined, item: Item, items: Items, now: number) =>
   client !== undefined &&
   withKey(client) &&
   !!markedAt(item, items) &&
   !hasPart(client, item, items, now);
-/** Why whoever asks can't start on this, or undefined. */
-export const closedSays = (
-  p: Project,
-  client: string | undefined,
-  item: Item,
-  items: Items,
-  now: number,
-) => (closedTo(client, item, items, now) ? computerWords.closed(keyOf(p, item)) : undefined);
 const keyOf = (p: Project, item: Item) => itemKeys(p).get(item.id) ?? "This";
 
 /** Whether all that Hub knows by that name are agents in the cloud. */
@@ -175,8 +167,7 @@ export function markWrong(
     // What is in review may be closed here. Everything else is work, also if it ends at once.
     const works = is.stage !== "To do" && is.stage !== was?.stage;
     if (byHand && works && !(was?.stage === "Review" && is.stage === "Done")) {
-      const closed = closedSays(p, client, is, after, now);
-      if (closed) return forbidden(closed);
+      if (markedTo(client, is, after, now)) return forbidden(computerWords.closed(keyOf(p, is)));
     }
   }
   if (!at) return undefined;

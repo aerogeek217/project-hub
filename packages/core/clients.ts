@@ -25,7 +25,7 @@ import { type Alert, alertsFor, alertsOf, firstAlerts, isFor } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { apart } from "./computer";
-import { closedTo, computerWords, markedAt } from "./computerOnly";
+import { computerWords, markedAt } from "./computerOnly";
 import { queueFor, returnedBug } from "./control";
 import { coordinatingGuide } from "./coordinating";
 import { agentSays, waitsFor } from "./coordinators";
@@ -58,6 +58,7 @@ import {
   type ItemEvent,
   placeOf,
 } from "./feed";
+import { fromCloudWords, handedAt } from "./fromCloud";
 import { mayRead } from "./grantReads";
 import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
@@ -83,6 +84,7 @@ import {
 } from "./next";
 import { type Notes, notesAtOnce, wholeNotes } from "./notes";
 import { isPlan, planAsk, planWords } from "./plans";
+import { closedTo } from "./reach";
 import {
   forCoordinator,
   isCheck,
@@ -610,6 +612,7 @@ function readiness(
       : {}),
     ...closedGate(p, item, items),
     ...(markedAt(item, items) ? { computerOnly: true } : {}),
+    ...(handedAt(p, item) ? { fromCloud: true } : {}),
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
     ...(taken.length ? { reservedBy: reservations(p, taken, items, numbers) } : {}),
@@ -644,7 +647,7 @@ function canStart(
   if (item.stage !== "To do" && item.stage !== "Doing") return false;
   const held = !!item.lease && Date.parse(item.lease.until) > Date.now();
   if (held || unmet || hold || later || taken || closed || !takenIn(item)) return false;
-  if (waitsAbove(p, item, items) || closedTo(client, item, items, Date.now())) return false;
+  if (waitsAbove(p, item, items) || closedTo(p, client, item, items, Date.now())) return false;
   const wait = wakeWait(item, Date.now());
   if (wait && !wait.over) return false;
   return !claimWaits(p, item, items, standard);
@@ -1168,6 +1171,8 @@ function changeRow(
     at: e.at,
     by: author(e),
     ...(e.session ? { session: e.session } : {}),
+    // Whoever reads it knows that these words come from the cloud and give out no work here (B106).
+    ...(e.key ? { cloud: true } : {}),
     type: work?.type ?? e.computer ?? apart(e).kind ?? "project",
     // The revision at which the owner took this back, and what that changed (B166).
     ...(one.undone ? { undoneBy: one.undone.by } : {}),
@@ -1490,11 +1495,16 @@ function answerTo(
       const later = laterCount(projects, rankOf(kept));
       // What an agent in the cloud can't take it isn't offered, unless it hands out work (B191).
       const all = upNext(projects, kept);
-      const theirs = (row: NextRow) => !!row.bars?.some(({ reason }) => reason === "computer");
-      const rows = grant.full ? all : all.filter((row) => !theirs(row));
+      // Nor what came from the cloud an agent on a computer, until the owner opens it (B106).
+      const shut = (row: NextRow, by: string) => !!row.bars?.some(({ reason }) => reason === by);
+      const [theirs, fromCloud] = (["computer", "cloud"] as const).map((by) =>
+        grant.full ? [] : all.filter((row) => shut(row, by)),
+      ) as [NextRow[], NextRow[]];
+      const rows = all.filter((row) => !theirs.includes(row) && !fromCloud.includes(row));
       const says = [
         ...(later ? [laterSays(later, toolNames(kept))] : []),
-        ...(rows.length < all.length ? [computerWords.left(all.length - rows.length)] : []),
+        ...(theirs.length ? [computerWords.left(theirs.length)] : []),
+        ...(fromCloud.length ? [fromCloudWords.left(fromCloud.length)] : []),
       ];
       const shown = rows.slice(offset, offset + nextPage);
       return {
@@ -1701,6 +1711,7 @@ function answerTo(
           at,
           by: author(entry),
           ...(entry.session ? { session: entry.session } : {}),
+          ...(entry.key ? { cloud: true } : {}),
           type: work?.type,
           ...(work ? triagedIn(p, work) : {}),
           ...(outcome ? { outcome } : {}),
@@ -2013,7 +2024,7 @@ function answerTo(
       const items = workspace(p).items;
       const notFor = (id: string) => {
         const item = grant.full ? undefined : items.get(id);
-        return !!item && closedTo(client, item, items, now.getTime());
+        return !!item && closedTo(p, client, item, items, now.getTime());
       };
       const found = feedNow(p, standard, db.there?.(), reads).filter(
         (e) =>
