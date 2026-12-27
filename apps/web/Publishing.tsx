@@ -222,7 +222,8 @@ function Choose({ project, hub, close }: { project: Project; hub: Publish; close
         )}
         <Help label="What to choose">
           Choose the folder with the finished pages, often called dist or build, or one HTML file
-          that has everything in it. Hub doesn't build the project. Hidden files stay out.
+          that has everything in it. For an app that people install, choose a folder with nothing
+          but its installers. Hub doesn't build the project. Hidden files stay out.
         </Help>
       </div>
     </form>

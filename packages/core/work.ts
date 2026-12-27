@@ -39,7 +39,7 @@ import {
   unstarted,
 } from "./assignments";
 import { blockedBy, landed } from "./blockers";
-import { closedSays, freed, givenAway, losesMark, markWrong } from "./computerOnly";
+import { freed, givenAway, losesMark, markWrong } from "./computerOnly";
 import { asksFor, helperWords, helperWrong, lateWords, passesOn, standsIn } from "./coordinators";
 import { type Groomed, GroomRefused, groomed } from "./groom";
 import { imageFolders, imageKeys, imagesWrong, keptOf, namedByHub, picturesOn } from "./images";
@@ -71,6 +71,7 @@ import {
 import { hubNames } from "./names";
 import { askWrong, namedItself, namingWrong } from "./naming";
 import { isPlan, planChoice, planOver, planWords } from "./plans";
+import { closedSays } from "./reach";
 import {
   agentMayClose,
   answerOwed,
@@ -1658,8 +1659,11 @@ function update(
       task &&
       parent &&
       (item.stage === "Doing" || item.stage === "Review")
-    )
+    ) {
+      const closed = closedSays(p, client, parent, items, now.getTime());
+      if (closed) throw refused("forbidden", closed);
       refuseEarly(p, parent, items, now, true);
+    }
     validate(item, items, required, share());
     return [...composed, { type: a.type, item, ...(a.images ? { images: a.images } : {}) }];
   }

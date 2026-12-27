@@ -264,6 +264,12 @@ export function joinedDesk(o: JoinedOptions) {
     computers.filter(({ key }) => key !== mine && !seen.includes(key));
   const freshAgents = ({ agents, seenAgents }: JoinedFile) =>
     agents.filter(({ id }) => !seenAgents.includes(id));
+  /** Whether a key was made here and nobody ever saw it, since the answer with it was lost. */
+  const isLost = (one: AgentKey, file: JoinedFile) =>
+    one.by === file.key &&
+    isGood(one, now()) &&
+    !file.seenAgents.includes(one.id) &&
+    file.unsure.includes(plainName(one.name));
 
   function view(
     file: JoinedFile | undefined,
@@ -332,7 +338,7 @@ export function joinedDesk(o: JoinedOptions) {
       const file: JoinedFile = {
         ...{ version: 1, state: "waiting", address, name, key },
         ...{ sealed: bytes.toString("base64"), computers: [], seen: known?.seen ?? [] },
-        ...{ agents: [], seenAgents: known?.seenAgents ?? [], projects: [] },
+        ...{ agents: [], seenAgents: known?.seenAgents ?? [], projects: [], unsure: [] },
       };
       // The server has to answer before anything is kept, so a wrong address leaves nothing.
       const { waiting } = await send(file, "POST", "/v1/computers", joinAnswer, { name });
@@ -371,6 +377,13 @@ export function joinedDesk(o: JoinedOptions) {
       await send(file, "POST", "/v1/computers/remove", doneAnswer, { key });
       return who(file);
     },
+    // Nothing is signed yet, so the window isn't told of any trust and never asks for these (B106).
+    async confirm() {
+      throw new Stopped("refused");
+    },
+    async read() {
+      return load();
+    },
     async leave(_cmd, confirm) {
       const file = load();
       if (file?.state === "removed") {
@@ -406,34 +419,52 @@ export function joinedDesk(o: JoinedOptions) {
     },
     async makeKey(cmd, confirm, show) {
       const { name, level, projects, until, connector, replaces } = cmd;
-      const file = joinedNow();
+      let file = joinedNow();
       // The same again is the same key, so that no answer that got lost leaves one that nobody has.
       const of = JSON.stringify(cmd);
       const again = unsure?.of === of;
       const had = file.agents.find(({ id }) => id === replaces);
       if (!again && replaces && !(had && isGood(had, now()))) throw new Stopped("keyGone");
-      const taken = [
-        ...(o.names?.() ?? []),
-        ...file.agents.filter((one) => one !== had && isGood(one, now())).map((one) => one.name),
-      ];
-      if (!again && taken.some((one) => plainName(one) === plainName(name)))
-        throw new Stopped("keyNamed");
+      const same = (one: string) => plainName(one) === plainName(name);
+      const taken = file.agents.filter(
+        (one) => one !== had && isGood(one, now()) && same(one.name),
+      );
+      const free = taken.every((one) => isLost(one, file)) && !(o.names?.() ?? []).some(same);
+      if (!again && !free) throw new Stopped("keyNamed");
       const ends = endOfDay(until);
       if (!(ends > now())) throw new Stopped("keyEnds");
       const titles = projects.flatMap((id) => o.title?.(id) ?? []);
       const asked = { name, level, titles, others: projects.length - titles.length };
       if (!(await confirm(keyPrompt({ ...asked, ends, connector, replaces: !!replaces }))))
         return file;
+      // Written down first, so that this computer knows of it after a crash as well.
+      const others = file.unsure.filter((one) => one !== plainName(name));
+      file = { ...file, unsure: [...others.slice(-99), plainName(name)] };
+      try {
+        save(file);
+      } catch {
+        // The key can still be made. Only its name would count as taken if the answer got lost.
+      }
       if (!unsure || !again) unsure = { of, key: newAgentKey() };
       const { key } = unsure;
       const about = {
         ...{ name, level, projects, ends },
         ...(connector ? { addresses: connectorAddresses } : {}),
       };
-      const sent = { hash: hashOf(key), ...about, ...(replaces ? { replaces } : {}) };
+      const make = (instead = replaces) => {
+        const sent = { hash: hashOf(key), ...about, ...(instead ? { replaces: instead } : {}) };
+        return send(file, "POST", "/v1/keys", madeAnswer, sent);
+      };
       let id: string;
       try {
-        ({ id } = await send(file, "POST", "/v1/keys", madeAnswer, sent));
+        ({ id } = await make().catch(async (error) => {
+          if (!(error instanceof Stopped) || error.why !== "keyNamed") throw error;
+          // One that was made here and never shown takes the name. The new one comes in its place.
+          file = await who(file);
+          const lost = file.agents.find((one) => isLost(one, file) && same(one.name));
+          if (!lost) throw error;
+          return make(lost.id);
+        }));
       } catch (error) {
         // It stays the same key for the next try, whatever the answer was: a first try whose answer
         // got lost may have been stored, and what stops the second one says nothing of that.
@@ -447,10 +478,14 @@ export function joinedDesk(o: JoinedOptions) {
       const agents: AgentKey[] = [
         ...file.agents
           .filter((one) => one.id !== id)
-          .map((one) => (one.id === replaces ? { ...one, ...over } : one)),
+          .map((one) =>
+            one.id === replaces || (isLost(one, file) && same(one.name))
+              ? { ...one, ...over }
+              : one,
+          ),
         { id, ...about, made: now(), by: file.key },
       ];
-      const next = { ...file, agents };
+      const next = { ...file, agents, unsure: others };
       try {
         save(next);
       } catch {

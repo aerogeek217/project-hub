@@ -592,7 +592,7 @@ Hub can put a project on a website of your own, where friends open it with a sec
 
 1. Open the project's **Details** and expand **Publishing**.
 2. Change the address if you like. It becomes the first part of the web address.
-3. Press **Choose folder…** for the folder with the finished pages, often called dist or build, or **Choose HTML file…** for a single page. Hub doesn't build a project, so do that first.
+3. Press **Choose folder…** for the folder with the finished pages, often called dist or build, or **Choose HTML file…** for a single page. For an app that people install, see [below](#publish-an-app-that-people-install). Hub doesn't build a project, so do that first.
 4. Press **Publish**.
 5. On the admin page, make the link and send it to your friends. Until then nobody can open the project.
 
@@ -602,6 +602,16 @@ Hub can put a project on a website of your own, where friends open it with a sec
 - **An agent can publish too,** if you chose it by name and it approves all finished work: **An agent** for the project, and no epic or work session where you approve the work yourself. Otherwise only you can. It can only publish what you picked, to the address you picked. If you change your mind while it uploads, the old version stays.
 - **Hidden files stay out.** Everything else in the folder goes online, so keep private files out of it. Hub refuses a folder with source code or what looks like a key or a password file, more than 2,000 files, a file over 200 MB and more than 500 MB in all.
 - **If a computer is lost,** revoke its key on the admin page. **Remove key** in Hub only takes it off this computer.
+
+### Publish an app that people install
+
+Put all its installers directly in one folder, such as a .dmg for Mac beside an .exe for Windows, and choose that folder. Your website makes the page with the download buttons.
+
+- **Nothing else can be in the folder,** and no more than 10 installers. Hub names a file that is in the way. It takes dmg, pkg, exe, msi, msix, appimage, deb, rpm, apk and zip files.
+- **For a new version,** put the new installer in the folder, take the old one out and press **Publish**.
+- **Your friends run what they download,** and Hub doesn't check it. It doesn't look into a zip either, so make sure nothing private is in one. Whoever can write in that folder, an agent too, decides what your friends get.
+- **If the folder has pages later,** or a folder of pages has only installers, Hub doesn't publish it until you choose it again.
+- **If the app isn't signed,** their computer warns them, and a Mac doesn't open it until they allow it in System Settings. The page doesn't say so.
 
 ## Settings
 

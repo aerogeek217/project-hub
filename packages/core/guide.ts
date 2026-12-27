@@ -47,7 +47,7 @@ Links from a chat are off in this Hub. When you name an issue to the owner, writ
 
 /** What Hub is, for whoever is connected to it on a computer. */
 export const intro =
-  "The owner tracks their projects in Project Hub, a desktop app, and these tools connect you to it. Hub is the record of what is planned, in work and done, and the owner follows your work there. You do not need Hub's context folder: these tools give you what is in it. If you also have the tools of `project-hub-cloud`, use only these. Some apps show only the start of this guide: `standard` gives all of it.";
+  "The owner tracks their projects in Project Hub, and these tools connect you to it. Hub is the record of what is planned, in work and done, and the owner follows your work there. You don't need Hub's context folder: these tools have what is in it. If you also have the tools of `project-hub-cloud`, use these for every project they know. Some apps show only the start of this guide: `standard` gives all of it.";
 
 /** What a connected client reads: the guide for an agent that has Hub's tools. */
 export const agentGuide = `# Working with Project Hub

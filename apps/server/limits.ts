@@ -1,3 +1,5 @@
+import { soundMost } from "../../packages/core/arriving";
+
 /*
  * How much the server takes, each in one place. Cloudflare's own limits are the reason for most of
  * them: 2 MB for a row, 128 MB of memory for a project, and what the free plan gives in a day
@@ -7,7 +9,7 @@ export const limits = {
   /** Bytes of a call by an agent. The largest text Hub takes is far smaller. */
   call: 256_000,
   /** How deep a call or a change is nested. What Hub sends has less than ten levels. */
-  deep: 40,
+  deep: soundMost.deep,
   /** Bytes of one part of a project's first copy, packed, and what it may be once it's unpacked. */
   part: 4_000_000,
   unpacked: 12_000_000,
@@ -29,9 +31,9 @@ export const limits = {
   settings: 256_000,
   rules: 4_000_000,
   news: 1_000_000,
-  statement: 1_000_000,
+  says: 1_000_000,
   /** Bytes of one entry of a history, as text. */
-  entry: 1_000_000,
+  entry: soundMost.bytes,
   /** Calls with one key in a minute. */
   minute: 120,
   /**
@@ -39,6 +41,12 @@ export const limits = {
    * a second or more, and nobody else is answered meanwhile.
    */
   searches: { key: 10, all: 20 },
+  /**
+   * Bytes of the memory for which messages the sessions of one key were given in a project. Past it,
+   * the one that was given nothing for the longest is forgotten, and hears of them once more if it's
+   * still there. That's some 70 sessions with 50 messages each.
+   */
+  given: 1_000_000,
 } as const;
 
 /** What something takes from the host. */
@@ -95,7 +103,7 @@ export const changes = { write: 14, look: 6 } as const;
  * What a project can have: bytes of its database, and of the memory it takes while somebody works
  * with it (weigh.ts). There are three steps for each. A first copy leaves room for agents, and keys
  * stop where the owner's computers can still write. A made-up project of 50,000 entries has 53 MB
- * and counts as 59 MB of the memory.
+ * and counts as 60 MB of the memory.
  *
  * Cloudflare ends the program at 128 MB of memory, and what a call makes and throws away comes on
  * top. All projects that are in one program together stay under the last of these three as well.
@@ -105,11 +113,6 @@ export const stored = {
   memory: { copy: 80_000_000, keys: 84_000_000, all: 92_000_000 },
 } as const;
 
-/** Whether something is nested deeper than that. A host can't pass on what is some thousand levels deep. */
-export const nested = (value: unknown, most: number): boolean =>
-  value !== null &&
-  typeof value === "object" &&
-  (most === 0 || Object.values(value).some((one) => nested(one, most - 1)));
 /** How full a row gets: so many entries, or this many bytes, whichever comes first. */
 export const rows = {
   history: { entries: 64, bytes: 250_000 },

@@ -113,12 +113,13 @@ describe("a project at its limits", { timeout: 300_000 }, () => {
   };
 
   test.each([
-    ["many entries", 90_000],
-    ["long messages", 1_000],
+    ["many entries", 90_000, 3_600],
+    ["many issues", 45_000, 45_000],
+    ["long messages", 1_000, 40],
   ])(
     "with %s, keys stop where the owner goes on, and everything answers",
-    async (name, entries) => {
-      const { p } = longLog({ issues: entries / 25, entries, topics: 0 });
+    async (name, entries, issues) => {
+      const { p } = longLog({ issues, entries, topics: 0 });
       const texts = p.history.map((entry) => JSON.stringify(event.parse(entry)));
       const { id } = p;
       // The first is more than the server takes, and says so. What fits comes in its place.

@@ -2,13 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { limits } from "../../apps/server/limits";
 import { signedHeads } from "../../packages/contracts/computers";
 import { format } from "../../packages/contracts/format";
+import { nothing } from "../../packages/core/synced";
 import {
   type ComputerKey,
   codeFor,
   newComputerKey,
   signedHeaders,
 } from "../../packages/platform/signing";
-import { computer, shared } from "./fixtures/computer";
+import { computer, onTop, shared } from "./fixtures/computer";
 import { keyWith } from "./fixtures/keys";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { ownerDoes } from "./fixtures/owner";
@@ -27,6 +28,7 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
   let key = "";
   beforeAll(async () => {
     server = await real(codeFor(desk.key));
+    me = computer(desk, server.url);
     from = await original();
     path = `/v1/projects/${from.id}`;
     for (const title of ["Hang the door", "Fix the roof"]) from.issue(title);
@@ -60,7 +62,7 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
   const standing = async () => (await said(send(desk, "GET", path))).at;
   const newer = (who: ComputerKey, after = 0, messages = 0) =>
     said(send(who, "GET", `${path}/newer?after=${after}&said=${messages}&format=${format}`));
-  const me = computer(desk);
+  let me: ReturnType<typeof computer>;
 
   test("a key that nobody holds is refused, though this program takes any signature for it", async () => {
     const one = Buffer.alloc(32);
@@ -104,6 +106,10 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     // Nobody sees it before it's whole.
     expect(await newer(laptop)).toMatchObject({ ok: false });
     expect(await said(put(half + 1, texts.slice(half)))).toMatchObject({ ok: true });
+    const wrote = JSON.stringify(me.wrote(from.id, nothing, onTop(nothing, texts)));
+    const signed = `${path}/copy?from=1&format=${format}&what=written`;
+    const part = new Uint8Array(packed([wrote]));
+    expect(await said(send(desk, "PUT", signed, part))).toMatchObject({ ok: true });
     const end = JSON.stringify(me.ends(from.id, texts));
     expect(await said(send(desk, "POST", `${path}/copied`, end))).toMatchObject({ ok: true });
     expect(await newer(laptop)).toMatchObject({
@@ -160,7 +166,7 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     const fields = { kind: "Issue", title: "Paint the walls" };
     const action = { type: "create", fields };
     const change = JSON.stringify(
-      ownerDoes(computer(laptop), await newer(laptop), from.id, action).change,
+      ownerDoes(computer(laptop, server.url), await newer(laptop), from.id, action).change,
     );
     expect(await said(send(laptop, "POST", `${path}/changes`, change))).toMatchObject({ ok: true });
     expect(await said(send(laptop, "POST", `${path}/changes`, change))).toMatchObject({ ok: true });

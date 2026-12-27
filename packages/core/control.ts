@@ -8,7 +8,7 @@ import {
 } from "../contracts/work";
 import { alike } from "./alike";
 import { sentBy } from "./checks";
-import { closedTo, markedAt } from "./computerOnly";
+import { markedAt } from "./computerOnly";
 import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
@@ -19,6 +19,7 @@ import { hubNames, type Names } from "./names";
 import { barsOn, byPriority, plannedWork, type Rank } from "./next";
 import { hasReply, textAsks } from "./ownerAsks";
 import type { PlanState } from "./plans";
+import { closedTo } from "./reach";
 import {
   forCoordinator,
   heldQuestion,
@@ -505,7 +506,7 @@ export function queueFor(
       if (only && later) continue;
       // Nor is work that is only for the owner's computer for an agent in the cloud, unless it has
       // it, is to check it, has to wake someone, or asked something that has an answer (B191).
-      const closed = closedTo(client, item, items, now);
+      const closed = closedTo(p, client, item, items, now);
       if (closed && !answered && !review && !decide && !wakesIt) continue;
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write

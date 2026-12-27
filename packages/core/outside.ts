@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { DiscussionEntry } from "../contracts/discussions";
 import { textLimits } from "../contracts/requests";
+import { workEvent } from "../contracts/work";
 import { withKey } from "./index";
 
 /*
@@ -122,10 +123,15 @@ export function outside<T extends Pick<Entry, "work">>(entry: T, keeps: Keeps): 
   const work = changed(entry.work, "work", "", does.out(keeps)) as T["work"];
   return work === entry.work ? entry : { ...entry, work };
 }
-/** The same entry as this computer has it. */
+/**
+ * The same entry as this computer has it. Whoever wrote it can have put something around what stands
+ * for a path, so that the path has no room there or isn't one that the field takes. Then it stays as
+ * it came, or nothing could read the entry.
+ */
 export function inside<T extends Pick<Entry, "work">>(entry: T, known: Known): T {
   const work = changed(entry.work, "work", "", does.back(known)) as T["work"];
-  return work === entry.work ? entry : { ...entry, work };
+  if (work === entry.work || !workEvent.safeParse(work).success) return entry;
+  return { ...entry, work };
 }
 /** The same for what is said in a topic. */
 export const talkOutside = (entry: DiscussionEntry, keeps: Keeps) =>

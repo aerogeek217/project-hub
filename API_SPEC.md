@@ -112,7 +112,7 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 
 ## The server for synced projects
 
-It runs nowhere yet (ADR 0094). Everything is JSON over HTTPS. Outside of MCP, every answer has `ok`, and a refusal has a `reason` and a sentence in `why`. The contracts are in packages/contracts: server.ts, computers.ts and keys.ts.
+It runs nowhere yet (ADR 0094). Everything is JSON over HTTPS. Outside of MCP, every answer has `ok`, and a refusal has a `reason` and a sentence in `why`. The contracts are in packages/contracts: server.ts, sync.ts, desk.ts, computers.ts and keys.ts.
 
 | Address | Who | What it does |
 |---|---|---|
@@ -121,12 +121,14 @@ It runs nowhere yet (ADR 0094). Everything is JSON over HTTPS. Outside of MCP, e
 | `POST /v1/projects/<id>/calls` | A key | One call in the envelope above, with a session |
 | `GET`, `POST /v1/computers`, `…/waiting`, `…/approve`, `…/remove` | A joined computer. Asking to join, the one that asks | Who has joined, asking to join, letting one in and removing one |
 | `GET`, `POST /v1/keys`, `…/end` | A joined computer | The list of keys, taking in a new one by its hash, and revoking one |
-| `GET /v1/projects` | A joined computer | The IDs of the projects on the server |
-| `/v1/projects/<id>` with `copy`, `copied`, `settings`, `history`, `changes` | A joined computer | How far the project is, the first copy, the owner's lists and defaults, what is new, and a change as the owner |
+| `GET /v1/projects` | A joined computer | The IDs of the projects that a key can be for |
+| `POST /v1/news` | A joined computer | How far each project is, which one is only on one computer, a number each for the settings and for what the computers say of each other, whose rules the server has, and every key and agent. It says which agents are on it, and with a mark how far it is |
+| `GET`, `PUT /v1/settings`, `PUT /v1/rules`, `GET`, `POST /v1/says` | A joined computer | The owner's lists and defaults with Pause all agents, signed, with the digests of up to 2,000 before them in `passed` and one hash for the older ones in `since`. Their rules for agents, which only go up. What each computer says of the others, and the marks, all signed |
+| `/v1/projects/<id>` with `newer`, `changes`, `copy`, `copied`, `moves`, `pictures` | A joined computer | How far the project is, what is new with the signed ranges, a finished and signed change, a first copy in parts and its end, who has the project to itself, and covers and pictures by their digest. A copy has an ID and a number, and one in place of another names that one in `instead` and says in `seen` and `seenSaid` how far it has it. `DELETE` takes the project off the server |
 
 - **A key** is `Authorization: Bearer hub_…`. Without a good one the answer is 401, from an address it isn't for 403, for another project 404 and with too many calls 429 with `retry-after`. An agent reads why in the result of its tool call where its program shows no other refusal.
 - **MCP** takes the revisions 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26, with or without `initialize`. The newest needs its headers, and -32020 says that one differs from the message, -32022 that nobody speaks that revision here. Batches are refused.
-- **A computer** signs each request (ADR 0095).
+- **A computer** signs each request (ADR 0095), and what it writes in a project as well (ADR 0098).
 
 ## Discovery
 

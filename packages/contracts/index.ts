@@ -126,6 +126,17 @@ export const event = z
   });
 export const project = fields.extend({
   locations: location.array().max(64).default([]),
+  /**
+   * What of this project's work that was handed out in the cloud agents on this computer may take
+   * (B106): all of it, or single items, each as it was at that entry. Like the folders it belongs to
+   * this computer, so no entry has it and it never leaves. Without it they may take none.
+   */
+  cloudWork: z
+    .strictObject({
+      all: z.literal(true).optional(),
+      items: z.record(z.string(), z.int().positive()).optional(),
+    })
+    .optional(),
   id: z.string().min(1),
   revision: z.number().int().positive(),
   history: event.array().transform((all) => standing(all)),

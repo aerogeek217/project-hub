@@ -621,7 +621,7 @@ test("connected agents get the same workflow guide the folder's README carries (
     expect(agentGuide).toContain(part);
   }
   expect(agentGuide.startsWith("# Working with Project Hub")).toBe(true);
-  expect(agentGuide).toContain("You do not need Hub's context folder");
+  expect(agentGuide).toContain("You don't need Hub's context folder");
   expect(agentGuide).toContain("Only the owner marks an issue Done");
   // Two tiers (B59): steps go in tasks and findings go to triage, never as peer issues.
   expect(agentGuide).toContain("`task` adds a step of your own work under the issue you hold");

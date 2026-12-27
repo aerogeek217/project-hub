@@ -1,12 +1,13 @@
 import type { Project } from "../contracts";
 import { leftAlone, type ProjectStatus } from "../contracts/preferences";
 import type { Item, ReviewSetting } from "../contracts/work";
-import { closedTo, markedAt } from "./computerOnly";
+import { markedAt } from "./computerOnly";
 import { counted, nextUpCompare } from "./focus";
 import { itemKeys } from "./keys";
 import { epicOf, heldByEpic, type Inactive, restsWith } from "./later";
 import { claimWaits } from "./levels";
 import { hubNames, type Names } from "./names";
+import { closedTo } from "./reach";
 import { agentTasks, perProject, takenIn } from "./tiers";
 import { waitsAbove } from "./trail";
 import { blockedBy, gateOf, reservedBy, scopeRequired, sharing, workspace } from "./work";
@@ -85,6 +86,7 @@ export const plannedWork = (p: Project, rank: Rank, now = Date.now()): Item[] =>
 
 export const barReasons = [
   "computer",
+  "cloud",
   "inactive",
   "claimed",
   "assigned",
@@ -118,7 +120,8 @@ export function barsOn(
   const keys = itemKeys(p);
   const named = (ids: readonly string[]) => ids.map((id) => keys.get(id) ?? id);
   const bars: Bar[] = [];
-  if (closedTo(client, item, items, now)) bars.push({ reason: "computer" });
+  const closed = closedTo(p, client, item, items, now);
+  if (closed) bars.push({ reason: closed });
   const live = !!item.lease && Date.parse(item.lease.until) > now;
   if (live) bars.push({ reason: "claimed", ...(item.worker ? { by: [item.worker.name] } : {}) });
   // Handed to someone, or given to them: theirs, also before they have claimed it.
