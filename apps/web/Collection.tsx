@@ -1,6 +1,5 @@
 import { ArrowLeft, ClipboardCheck } from "lucide-react";
 import { type ReactNode, useCallback, useContext, useRef, useState } from "react";
-import type { DiscoveryResult } from "../../packages/contracts";
 import {
   type Candidate,
   type Directory,
@@ -12,6 +11,7 @@ import {
 import { display, labelIds, type Preferences } from "../../packages/contracts/preferences";
 import { classify } from "../../packages/core/discovery";
 import { demo, discover } from "./catalog";
+import { failure } from "./discoveryWords";
 import { Help } from "./Help";
 import { ImportTree, retainedChecks } from "./ImportTree";
 import { Labels } from "./Labels";
@@ -87,7 +87,6 @@ export function Collection({
   focus,
   review,
   select,
-  failure,
   imported,
   busy,
   message,
@@ -106,7 +105,6 @@ export function Collection({
   ) => ReactNode;
   select: (item?: Candidate) => void;
   /** Why something didn't work, in Hub's words. */
-  failure: (result: DiscoveryResult) => string;
   imported: (ids: Set<string>, projects: import("../../packages/contracts").Project[]) => void;
   busy: (v: boolean) => void;
   message: (s: string) => void;

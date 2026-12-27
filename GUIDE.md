@@ -597,13 +597,15 @@ Hub can ask OpenAI or Claude for a title for an issue, for what a project's deta
 
 1. Open **Settings → AI providers**, select **Use AI**, choose a provider, and enter its model and prices. Set the **Daily request limit** and the **Daily budget (US cents)**. Zero allows none.
 2. Choose what it may be used for: categories, tags, covers, titles for issues, a project's details. Then **Save settings**.
-3. Turn off clipboard history and sync, copy your key and choose **Paste key**. Hub keeps it encrypted. **Replace key** and **Remove key** change it here, but you have to revoke it with the provider yourself. A Mac may ask once whether Hub can use its Keychain. **Test connection** sends none of your data.
+3. Turn off clipboard history and sync, copy your key and choose **Paste key**. Hub keeps it encrypted. **Replace key** and **Remove key** change it here, but you have to revoke it with the provider yourself. A Mac may ask once whether Hub can use its Keychain. **Test connection** checks only the key and the model's name, so it doesn't show whether a suggestion would work. It sends none of your data.
 
 Under Import projects, select up to 25 and expand **Categorize selection with AI**. Hub sends folder names and what kind of project it found, and shows you the cost first. **Design a cover** sends only the project's title. Look at the result before you keep it.
 
 **Suggest a title** is in the form for a new bug or idea, and beside the title of the bug when you send work back. It needs **Suggest titles for issues** and a saved key. Here Hub doesn't ask first: pressing it sends what you typed, with the title of the issue or requirement it's about, and nothing goes out before you press. If you go on typing meanwhile, that stays. You can change the suggestion, or remove it with **Undo**.
 
 **Suggest details** is in **New project** and **Edit project**. It needs **Suggest a project's details** and a saved key. Hub shows you everything first: the title, what you've written, the names of your categories and tags, and the start of the project's readme if it has one, also for a new project that starts from a folder. The suggestions stand beside the form. **Use this** puts one into its field, **Undo** takes it out, and nothing is saved until you save the project. If you choose another folder for a new project, suggestions about the first one go with it.
+
+Many models think before they answer, and you pay for that too. Hub asks for as little of it as it can and allows up to 4,096 tokens for thinking and answer together. The cost Hub shows you first is for all of them, so most requests cost less. If an answer is cut off there, Hub says so and uses none of it. Try again, or choose another model.
 
 Settings shows today's requests and an estimate of what they cost. The provider's bill is what counts, so set a limit there too. It is separate from any chat or coding subscription.
 

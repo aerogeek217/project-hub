@@ -1081,7 +1081,7 @@ test("a title is suggested for a bug, and stays the owner's to change or take ba
   await suggest.click();
   await expect.poll(() => ai.asked.length).toBe(3);
   ai.answer();
-  await expect(line).toHaveText(/^Hub has reached your limit for today\./);
+  await expect(line).toHaveText(/^This request could go past your limit for today\./);
   await suggest.click();
   await expect.poll(() => ai.asked.length).toBe(4);
   await box(page, "Title").fill("Hum at night");

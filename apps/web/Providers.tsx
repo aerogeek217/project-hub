@@ -23,7 +23,7 @@ export function Providers() {
       if (cmd.action !== "ai")
         say(
           cmd.action === "testAI"
-            ? "The connection works, and your key can use this model."
+            ? "Your key works, and the provider has this model. Hub didn't ask for a suggestion."
             : cmd.action === "removeKey"
               ? "The key is removed."
               : cmd.action === "storeKey"
@@ -217,8 +217,8 @@ export function Providers() {
             ? "Copy a key before you press Paste key or Replace key, because Hub takes it from the clipboard. Hub keeps your keys encrypted for your user account."
             : "This computer can't keep a key safe, so Hub won't save one."}{" "}
           Without a saved key, you copy the key for each request, and Hub can't suggest titles. Turn
-          off the clipboard's history and sync before you copy one. Testing the connection sends
-          nothing about your projects.
+          off the clipboard's history and sync before you copy one. Testing the connection checks
+          only the key and the model's name, and sends nothing about your projects.
         </small>
         <footer>
           <small role="status">

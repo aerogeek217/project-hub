@@ -309,6 +309,27 @@ export async function askDetails(
 
 /** The most Hub sends in a request that the owner looks at first. */
 const shownBytes = 4096;
+/**
+ * The most tokens of one request, which is what Hub sets aside for it. What a model thinks before
+ * it answers counts as output, so there is room for more than the short answers Hub asks for.
+ */
+const most = { input: 8192, output: 4096 };
+/** How long Hub waits for an answer. One of the most tokens can take most of a minute. */
+const patience = 60000;
+/**
+ * Whether this model can be told to think little (B200). Hub's questions are small, and thinking
+ * costs time and money. Providers refuse the setting for a model that doesn't have it, so one that
+ * Hub can't tell by its name is asked without it.
+ */
+export function thinksLittle(provider: Provider, model: string) {
+  if (provider === "OpenAI")
+    return /^gpt-([5-9]|[1-9]\d)(?!\d)/.test(model) && !/-(pro|chat)\b/.test(model);
+  // A longer number after the version is a date.
+  const [, family, major, minor = 0] =
+    /^claude-([a-z]+)-(\d+)(?:-(\d\d?))?(?!\d)/.exec(model) ?? [];
+  const version = Number(major) * 100 + Number(minor);
+  return version >= 406 || (family === "opus" && version === 405);
+}
 interface Question {
   feature: "categories" | "tags" | "covers" | "titles" | "details";
   data: unknown;
@@ -339,7 +360,7 @@ async function paid(
   const file = ledger(options.profile);
   const before = today(options.profile);
   const cost = (input: number, output: number) => Math.ceil(input * inRate + output * outRate);
-  const maximum = cost(8192, 768);
+  const maximum = cost(most.input, most.output);
   if (before.count >= config.attempts || before.micros + maximum > config.dailyCents * 10000)
     return quota;
   const saved = existsSync(keyPath(options.profile, provider));
@@ -350,7 +371,7 @@ async function paid(
       `Send this to ${provider}?`,
       [
         url,
-        `This is paid request ${before.count + 1} of ${config.attempts} today, counted from midnight UTC. ${model} may answer with up to 768 tokens, which costs up to ${(maximum / 1000000).toFixed(6)} US dollars at the prices you entered. ${provider} may charge something else.`,
+        `This is paid request ${before.count + 1} of ${config.attempts} today, counted from midnight UTC. ${model} may think and answer with up to ${most.output.toLocaleString("en")} tokens, which costs up to ${(maximum / 1000000).toFixed(6)} US dollars at the prices you entered. ${provider} may charge something else.`,
         saved
           ? "Hub uses your saved key."
           : "Hub takes the key you copied and clears the clipboard, whose history may keep a copy.",
@@ -380,23 +401,32 @@ async function paid(
     unconfirmed: current.unconfirmed + 1,
   };
   saveSetting(file, held);
+  const little = thinksLittle(provider, model);
   const response = await request(url, {
     method: "POST",
     credentials: "omit",
     redirect: "error",
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(patience),
     headers: {
       "Content-Type": "application/json",
       ...headers(provider, key),
     },
     body: JSON.stringify(
       ai
-        ? { model, store: false, instructions, input, max_output_tokens: 768 }
+        ? {
+            model,
+            store: false,
+            instructions,
+            input,
+            max_output_tokens: most.output,
+            ...(little ? { reasoning: { effort: "low" } } : {}),
+          }
         : {
             model,
             system: instructions,
             messages: [{ role: "user", content: input }],
-            max_tokens: 768,
+            max_tokens: most.output,
+            ...(little ? { output_config: { effort: "low" } } : {}),
           },
     ),
   });
@@ -423,6 +453,11 @@ async function paid(
       unconfirmed: latest.unconfirmed - 1,
     });
   }
+  // It ran out of tokens, maybe before it wrote a word. Half an answer isn't one.
+  const cut = ai
+    ? result.incomplete_details?.reason === "max_output_tokens"
+    : result.stop_reason === "max_tokens";
+  if (cut) return { kind: "error", reason: "cut" };
   const parts = ai
     ? result.output.flatMap((v: { content?: unknown[] }) => v.content ?? [])
     : result.content;

@@ -320,6 +320,7 @@ test("a title is suggested for the bug when work goes back (B146)", async ({ pag
   const ai = await suggests(page, "title", [
     { kind: "title", title: "The sweep clicks in fast songs" },
     { kind: "error", reason: "provider" },
+    { kind: "error", reason: "cut" },
   ]);
   await openRow(page, /Review.*Filter sweep/s);
   await button(page, "Send back to fix…").click();
@@ -357,6 +358,14 @@ test("a title is suggested for the bug when work goes back (B146)", async ({ pag
   ai.answer();
   await expect(details(page).locator(".suggest [role=status]")).toHaveText(
     "Claude gave no title that Hub can use. Try again, or write one yourself.",
+  );
+  await expect(bug).toHaveValue("It clicks. On the left side.");
+  // One that was cut off says so, and what can be done about it (B200).
+  await button(page, "Suggest a title").click();
+  await expect.poll(() => ai.asked.length).toBe(3);
+  ai.answer();
+  await expect(details(page).locator(".suggest [role=status]")).toHaveText(
+    "The answer from Claude was too long for one request and was cut off. Try again, or choose another model in Settings, under AI providers. You may still pay for this one.",
   );
   await expect(bug).toHaveValue("It clicks. On the left side.");
 });
