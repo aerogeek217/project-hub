@@ -50,5 +50,19 @@ export async function original() {
   };
 }
 export type Original = Awaited<ReturnType<typeof original>>;
+/** A computer's project that every tool has something to do in. */
+export async function busy() {
+  const from = await original();
+  for (const title of ["Hang the door", "Fix the roof", "Paint the walls"])
+    from.issue(title, { stage: "To do" });
+  from.work({ type: "level", level: "delegated" });
+  const length = { type: "minutes", minutes: 60 };
+  const more = { objectives: ["Water"], coordinator: null, timeZone: "UTC", length };
+  const { history } = from.work({ type: "session", action: { type: "start", ...more } });
+  const made = history.at(-1)?.work;
+  const id = made && "session" in made ? made.session.id : "";
+  from.work({ type: "session", action: { type: "finish", id } });
+  return from;
+}
 export const packed = (texts: readonly string[]) => gzipSync(`${texts.join("\n")}\n`);
 export const chainOf = (texts: readonly string[]) => texts.reduce(chained, "");

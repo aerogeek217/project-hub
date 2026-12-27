@@ -9,6 +9,7 @@ import type { agentCall, Level } from "../../packages/contracts/server";
 import { AccessStore } from "./access";
 import type { Computers } from "./computers";
 import type { Keys } from "./keys";
+import type { Paid } from "./meter";
 import { type Agent, ProjectStore } from "./project";
 import { type Host, serve, serveWords } from "./serve";
 import type { Row, Storage, Value } from "./storage";
@@ -34,6 +35,9 @@ export function storageOf(storage: Pick<DurableObjectStorage, "sql" | "transacti
       return all as Row[] as { [name: string]: Value }[];
     },
     once: (write) => storage.transactionSync(write),
+    get size() {
+      return storage.sql.databaseSize;
+    },
   };
 }
 
@@ -46,34 +50,34 @@ export type Env = {
 export class HubProject extends DurableObject<Env> {
   #kept: { id: string; store: ProjectStore } | undefined;
   /** The object's name is the project's ID, and whoever calls says it. */
-  #store(id: string) {
+  protected store(id: string) {
     if (this.#kept?.id !== id)
       this.#kept = { id, store: new ProjectStore(storageOf(this.ctx.storage), id) };
     return this.#kept.store;
   }
   stands(id: string) {
-    return this.#store(id).stands();
+    return this.store(id).stands();
   }
-  ask(id: string, agent: Agent, call: z.infer<typeof agentCall>) {
-    return this.#store(id).ask(agent, call);
+  ask(id: string, agent: Agent, call: z.infer<typeof agentCall>, paid?: Paid) {
+    return this.store(id).asks(agent, call, paid);
   }
   keyed(id: string, prefix: string) {
-    return this.#store(id).keyed(prefix);
+    return this.store(id).keyed(prefix);
   }
   change(id: string, input: unknown) {
-    return this.#store(id).change(input);
+    return this.store(id).change(input);
   }
   configure(id: string, input: unknown) {
-    return this.#store(id).configure(input);
+    return this.store(id).configure(input);
   }
   after(id: string, revision: number, knows: number) {
-    return this.#store(id).after(revision, knows);
+    return this.store(id).after(revision, knows);
   }
   copy(id: string, from: number, packed: Uint8Array, knows: number) {
-    return this.#store(id).copy(from, packed, knows);
+    return this.store(id).copy(from, packed, knows);
   }
   finish(id: string, input: unknown) {
-    return this.#store(id).finish(input);
+    return this.store(id).finish(input);
   }
 }
 export class HubAccess extends DurableObject<Env> {
@@ -94,8 +98,8 @@ export class HubAccess extends DurableObject<Env> {
   endKey(...said: Parameters<Keys["end"]>) {
     return this.#store.keys.end(...said);
   }
-  holds(...said: Parameters<Keys["holds"]>) {
-    return this.#store.keys.holds(...said);
+  spend(...said: Parameters<Keys["spend"]>) {
+    return this.#store.keys.spend(...said);
   }
   keys(...said: Parameters<Keys["list"]>) {
     return this.#store.keys.list(...said);
@@ -136,7 +140,7 @@ export function hostOf({ PROJECT, ACCESS }: Env): Host {
     ...{ access, computers: access },
     keys: {
       enter: (...said) => access.enter(...said),
-      holds: (...said) => access.holds(...said),
+      spend: (...said) => access.spend(...said),
       make: (...said) => access.makeKey(...said),
       end: (...said) => access.endKey(...said),
       list: (...said) => access.keys(...said),
@@ -147,7 +151,7 @@ export function hostOf({ PROJECT, ACCESS }: Env): Host {
       const object = PROJECT.get(PROJECT.idFromName(id));
       return {
         stands: () => object.stands(id),
-        ask: (agent, call) => object.ask(id, agent, call),
+        asks: (agent, call, paid) => object.ask(id, agent, call, paid),
         keyed: (prefix) => object.keyed(id, prefix),
         change: (input) => object.change(id, input),
         configure: (input) => object.configure(id, input),

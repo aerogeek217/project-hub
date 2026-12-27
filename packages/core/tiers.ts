@@ -10,6 +10,15 @@ import { readingOf } from "./readings";
  * work rules can use it without an import cycle.
  */
 
+/** The last value for each project ID, of each projection that is kept. */
+const allById: { delete(id: string): void }[] = [];
+/**
+ * Lets go of what is kept for a project beyond its own object, for a program that has more of them
+ * than its memory holds (B102). Whatever is asked for next is worked out again.
+ */
+export function forgetProject(id: string) {
+  for (const byId of allById) byId.delete(id);
+}
 /**
  * Cache a pure projection per project object and, because a reload gives every
  * project a new object, by ID and a stamp of the history it came from.
@@ -20,6 +29,7 @@ import { readingOf } from "./readings";
 export function perProject<T>(compute: (p: Project) => T): (p: Project) => T {
   const cache = new WeakMap<Project, T>();
   const byId = new Map<string, { stamp: string; value: T }>();
+  allById.push(byId);
   return (p) => {
     const hit = cache.get(p);
     if (hit !== undefined) return hit;

@@ -18,11 +18,13 @@ import { crewIn, saidBy, toldAlready, withTold } from "../../packages/core/crew"
 import { fold } from "../../packages/core/discussions";
 import { askWho } from "../../packages/core/guide";
 import { hearsBack, takenBackIn } from "../../packages/core/hearsBack";
+import { shortHistory } from "../../packages/core/known";
 import { noChange, projectRow, projectSaid } from "../../packages/core/projectTool";
 import type { There } from "../../packages/core/trail";
 import { thereMs } from "../../packages/core/waits";
 import { agentWork, workSaid, workWrong } from "../../packages/core/workTool";
 import { wrongInput } from "../../packages/core/wrongInput";
+import { limits } from "./limits";
 
 /*
  * One call by an agent in the cloud, about one project (B105, ADR 0096): the issue tools through the
@@ -144,6 +146,16 @@ export type Place = {
   introduced(client: string): boolean;
 };
 export const toldList = told.array();
+const long =
+  "This project's history is too long for one answer. Ask with since for what came after a revision, fifty changes at a time, or with revision for one change.";
+/** Whether all of it is more than one answer can be. It looks at each entry as it would be sent. */
+function isLong(p: Project): boolean {
+  let size = 0;
+  return p.history.some((entry) => {
+    size += JSON.stringify(shortHistory({ ...p, history: [entry] }, () => false).history).length;
+    return size > limits.reply;
+  });
+}
 
 export function answer(call: Asked, place: Place): Answer {
   const { operation, payload, requestId } = call;
@@ -199,6 +211,8 @@ export function answer(call: Asked, place: Place): Answer {
   if (operation === "project") {
     const { data, error } = tools.project.omit({ projectId: true }).safeParse(payload);
     if (error) return invalid(error, ["since", "revision"]);
+    if (data.since === undefined && data.revision === undefined && isLong(p))
+      return fail("limited", long);
     const reader = { holder: grant.client, requestId, heard: owner.heardBack, whole: true };
     return projectSaid(owner, p, data, reader) ?? fail("unavailable", noChange);
   }

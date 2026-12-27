@@ -14,9 +14,11 @@ import { digestOf } from "../../packages/platform/signing";
 import type { AccessStore } from "./access";
 import { type Computers, computerWords } from "./computers";
 import { type Entered, type Keys, keyWords, type Turned } from "./keys";
-import { limits, nested } from "./limits";
-import { refused, speak } from "./mcp";
+import { changes, limits, nested, prices } from "./limits";
+import { type Pays, refused, speak } from "./mcp";
+import type { Paid } from "./meter";
 import type { ProjectStore } from "./project";
+import { looks } from "./tools";
 
 /*
  * Every address of the server (B102, ADR 0094). It checks who asks and how much they send, and hands
@@ -32,7 +34,7 @@ type Door<T> = {
 };
 export interface Host {
   access: Door<Pick<AccessStore, "tools">>;
-  keys: Door<Pick<Keys, "enter" | "holds" | "make" | "end" | "list" | "arrived" | "projects">>;
+  keys: Door<Pick<Keys, "enter" | "spend" | "make" | "end" | "list" | "arrived" | "projects">>;
   computers: Door<
     Pick<Computers, "signed" | "isIn" | "join" | "waiting" | "approve" | "remove" | "list">
   >;
@@ -41,7 +43,7 @@ export interface Host {
   ): Door<
     Pick<
       ProjectStore,
-      "stands" | "ask" | "keyed" | "change" | "configure" | "after" | "copy" | "finish"
+      "stands" | "asks" | "keyed" | "change" | "configure" | "after" | "copy" | "finish"
     >
   >;
   /** Something went wrong that nobody expects. It isn't given what was sent, or by whom. */
@@ -156,22 +158,83 @@ async function entry(
   if (!key) return no(401, "unauthorized", serveWords.noKey, ask);
   if (!looksLikeKey(key)) return no(401, "unauthorized", keyWords.unknown, ask);
   const entered = await host.keys.enter(hashOf(key), project, from, now);
-  if (entered.ok || entered.status !== 401) return entered;
-  return no(401, "unauthorized", entered.why, ask);
+  return entered;
 }
 /** So long the rest of a call can take before its key is looked at again, in milliseconds. */
 const atOnce = 1_000;
+/** A key can't go on in the middle of a call: it ended, or its day is used up. */
+class Stopped extends Error {
+  readonly turned: Turned;
+  constructor(turned: Turned) {
+    super(turned.why);
+    this.turned = turned;
+  }
+}
+/** What takes more than its call paid as it came in is paid for here, before it runs. */
+const payer =
+  (host: Host, { key }: { key: string }): Pays =>
+  async (cost) => {
+    const done = await host.keys.spend(key, cost, Date.now());
+    if (!done.ok) throw new Stopped(done);
+  };
+/** Another look at the store for access, which counts what is paid. */
+const again = { requests: 1, read: 0, written: 1, bytes: 0 } as const;
 /**
- * The answer when a key stopped working while the rest of what came with it was on its way. Whoever
+ * Stops a call whose key stopped working while the rest of what came with it was on its way. Whoever
  * has it can hold back the end for minutes. What came at once isn't looked at twice, since a host
  * counts each look as another request.
  */
-async function overSince(host: Host, { key }: { key: string }, began: number) {
-  const now = Date.now();
-  if (now - began < atOnce || (await host.keys.holds(key, now))) return undefined;
-  return no(401, "unauthorized", keyWords.unknown, { "www-authenticate": "Bearer" });
+async function still(pays: Pays, began: number) {
+  if (Date.now() - began >= atOnce) await pays(again);
+}
+/** What was paid for one call to a project that only looks. */
+const look: Paid = { read: prices.look.read, written: 0, bytes: 0 };
+/**
+ * One call to one project. When it needs more than was paid for it, that is paid first and it's asked
+ * again. When it fails, it's asked once more, as when the host let go of the project in the middle.
+ * A write counts once by its request.
+ */
+async function asks(
+  ask: (paid: Paid) => ReturnType<ReturnType<Host["project"]>["asks"]>,
+  pays: Pays,
+  paid: Paid,
+  failed: (error: unknown) => void,
+): Promise<string> {
+  let has = paid;
+  let first: unknown;
+  for (let tries = 0; tries < 6; tries++) {
+    try {
+      const said = await ask(has);
+      if (typeof said === "string") return said;
+      const { needs } = said;
+      const [written, bytes] = [needs.written - has.written, needs.bytes - has.bytes];
+      await pays({ requests: 2, read: needs.read, written: written + 1, bytes });
+      has = needs;
+    } catch (error) {
+      // Once a try has failed, nobody knows whether it counted, and that is what has to be said,
+      // also when the key has ended since or can't pay for the next one.
+      if (first) throw error instanceof Stopped ? first : error;
+      if (error instanceof Stopped) throw error;
+      first = error;
+      failed(error);
+      try {
+        await pays({ ...has, requests: 2, written: has.written + 1 });
+      } catch {
+        throw first;
+      }
+    }
+  }
+  throw Error("A call needed more each time");
+}
+/** Pays for a write, which is any call that doesn't only look. */
+async function forWrite(pays: Pays, operation: unknown): Promise<Paid> {
+  if (looks(operation)) return look;
+  const { bytes } = prices.write;
+  await pays({ ...prices.write, written: prices.write.written + changes.write });
+  return { ...look, written: changes.write, bytes };
 }
 const turned = ({ status, why, after }: Turned) => {
+  if (status === 401) return no(401, "unauthorized", why, { "www-authenticate": "Bearer" });
   if (status === 429) return no(429, "limited", why, { "retry-after": String(after ?? 60) });
   return no(status, status === 404 ? "unavailable" : "forbidden", why);
 };
@@ -188,29 +251,45 @@ async function spoken(request: Request, host: Host, caller: Caller): Promise<Res
   if (!body) return no(413, "large", serveWords.large);
   const read = parsed(body);
   if ("no" in read) return no(400, "invalid", read.no);
-  if (!entered.ok) {
+  const stops = (why: Turned) => {
     // An agent reads what a tool says, and its program may keep any other refusal to itself.
     const { id, method } = Object(read.value) as { id?: unknown; method?: unknown };
-    if (method !== "tools/call" || id === undefined) return turned(entered);
-    const content = [{ type: "text", text: refused("limited", entered.why) }];
+    if (why.status !== 429 || method !== "tools/call" || id === undefined) return turned(why);
+    const content = [{ type: "text", text: refused("limited", why.why) }];
     return json(200, JSON.stringify({ jsonrpc: "2.0", id, result: { content, isError: true } }));
-  }
+  };
+  if (!entered.ok) return stops(entered);
   const { agent } = entered;
-  const over = await overSince(host, agent, began);
-  if (over) return over;
-  const said = await speak(read.value, {
-    ...{ agent, headers: request.headers },
-    tools: (several) => host.access.tools(agent.level, several),
-    keyed: (project, prefix) => host.project(project).keyed(prefix),
-    async ask(project, call) {
-      try {
-        return await twice(host, () => host.project(project).ask(agent, call));
-      } catch (error) {
-        host.failed(error);
-        return refused("internal", serveWords.failed);
-      }
-    },
-  });
+  const pays = payer(host, agent);
+  const failed = (error: unknown) => host.failed(error);
+  let said: Awaited<ReturnType<typeof speak>>;
+  try {
+    await still(pays, began);
+    said = await speak(read.value, {
+      ...{ agent, headers: request.headers, pays },
+      tools: (several) => host.access.tools(agent.level, several),
+      keyed: (project, prefix) => host.project(project).keyed(prefix),
+      failed,
+      async ask(project, call, prepaid) {
+        try {
+          const paid = prepaid ?? (await forWrite(pays, Object(call.call).operation));
+          return await asks(
+            (has) => host.project(project).asks(agent, call, has),
+            pays,
+            paid,
+            failed,
+          );
+        } catch (error) {
+          if (error instanceof Stopped) throw error;
+          host.failed(error);
+          return refused("internal", serveWords.failed);
+        }
+      },
+    });
+  } catch (error) {
+    if (error instanceof Stopped) return stops(error.turned);
+    throw error;
+  }
   return said.body === undefined
     ? new Response(null, { status: said.status, headers })
     : json(said.status, said.body);
@@ -227,9 +306,17 @@ async function called(request: Request, host: Host, id: string, caller: Caller) 
   if ("no" in read) return no(400, "invalid", read.no);
   const { success, data } = agentCall.safeParse(read.value);
   if (!success) return no(400, "invalid", "Send a call, and the session it comes from.");
-  const over = await overSince(host, entered.agent, began);
-  if (over) return over;
-  return json(200, await twice(host, () => host.project(id).ask(entered.agent, data)));
+  const { agent } = entered;
+  const pays = payer(host, agent);
+  try {
+    await still(pays, began);
+    const paid = await forWrite(pays, Object(data.call).operation);
+    const ask = (has: Paid) => host.project(id).asks(agent, data, has);
+    return json(200, await asks(ask, pays, paid, (error) => host.failed(error)));
+  } catch (error) {
+    if (error instanceof Stopped) return turned(error.turned);
+    throw error;
+  }
 }
 
 /** What the headers say of who signed this, or nothing when a computer couldn't have written them. */
@@ -416,4 +503,5 @@ const statusOf: Record<string, number> = {
   damaged: 500,
   older: 426,
   newer: 426,
+  full: 507,
 };

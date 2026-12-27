@@ -345,7 +345,7 @@ describe.each(parts)("over %s", (_, make) => {
         const storage = make(db);
         const store = new ProjectStore(
           {
-            used: storage.used,
+            ...{ used: storage.used, size: 0 },
             once: (write) => storage.once(write),
             run(sql, ...values) {
               if (/^\s*(INSERT|UPDATE|DELETE)/.test(sql) && --left === 0)
@@ -426,7 +426,7 @@ describe.each(parts)("over %s", (_, make) => {
     let broken = false;
     const store = new ProjectStore(
       {
-        used: storage.used,
+        ...{ used: storage.used, size: 0 },
         once: (write) => storage.once(write),
         run(sql, ...values) {
           if (broken && sql.startsWith("INSERT")) throw Error("The disk is full");
@@ -467,7 +467,7 @@ describe.each(parts)("over %s", (_, make) => {
     let between: (() => void) | undefined;
     const slow = new ProjectStore(
       {
-        used: storage.used,
+        ...{ used: storage.used, size: 0 },
         once: (write) => storage.once(write),
         run(sql, ...values) {
           const rows = storage.run(sql, ...values);
@@ -588,16 +588,17 @@ describe.each(parts)("over %s", (_, make) => {
     expect(store.copy(3, packed([deep]), format)).toMatchObject({ why: /nested/ });
   });
 
-  test("entries that came since it was read go out of memory after so many", () => {
+  test("notes that came since it was read go out of memory after so many entries", () => {
     const id = from.issue("Door");
     const storage = make();
-    let reads = 0;
+    let [reads, notes] = [0, 0];
     const store = new ProjectStore(
       {
-        used: storage.used,
+        ...{ used: storage.used, size: 0 },
         once: (write) => storage.once(write),
         run(sql, ...values) {
           if (sql.includes("FROM state WHERE first=?")) reads++;
+          if (sql.includes("FROM history")) notes++;
           return storage.run(sql, ...values);
         },
       },
@@ -606,10 +607,16 @@ describe.each(parts)("over %s", (_, make) => {
     );
     copied(store);
     expect(calls(store)("claim", { id }).ok).toBe(true);
-    for (let i = 0; i < 20; i++)
-      expect(calls(store)("progress", { id, note: `Note ${i}` }).ok).toBe(true);
-    expect(reads).toBeGreaterThanOrEqual(5);
-    expect(reads).toBeLessThan(8);
+    for (let i = 0; i < 20; i++) {
+      const note = `Note ${i}: ${"it squeaks. ".repeat(100)}`;
+      expect(calls(store)("progress", { id, note }).ok).toBe(true);
+    }
+    // They're cut where they are, and nothing is read again for that.
+    expect(reads).toBeLessThan(3);
+    // A search needs them whole, and has to read them from then on.
+    notes = 0;
+    expect(calls(store)("search", { words: "squeaks" })).toMatchObject({ ok: true });
+    expect(notes).toBeGreaterThan(0);
     expect(textsOf(store)).toHaveLength(23);
   });
 });

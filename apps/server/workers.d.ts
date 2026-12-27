@@ -10,7 +10,10 @@ declare module "cloudflare:workers" {
     readonly rowsWritten: number;
   }
   export interface DurableObjectStorage {
-    readonly sql: { exec(query: string, ...values: SqlValue[]): SqlCursor };
+    readonly sql: {
+      exec(query: string, ...values: SqlValue[]): SqlCursor;
+      readonly databaseSize: number;
+    };
     transactionSync<T>(run: () => T): T;
   }
   export interface DurableObjectState {

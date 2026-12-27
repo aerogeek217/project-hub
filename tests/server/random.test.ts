@@ -1,4 +1,6 @@
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { Meter } from "../../apps/server/meter";
+import { Talk } from "../../apps/server/talk";
 import type { Project } from "../../packages/contracts";
 import { tools, toolsLevel } from "../../packages/contracts/clients";
 import { format } from "../../packages/contracts/format";
@@ -309,15 +311,13 @@ test.each(parts.flatMap(([name, make]) => seeds.map((seed) => ({ name, seed, mak
           said.push(requestId);
         }
       }
-      // Whoever was given a message has it on both.
-      const given = storage.run(
-        "SELECT entry,reader,revision FROM given WHERE reader NOT LIKE 'session:%'",
-      );
-      const inOrder = (all: object[]) => all.map((one) => JSON.stringify(one)).sort();
-      const had = (from.store.receipts?.(id) ?? []).map(({ entry, reader, revision }) => ({
-        ...{ entry, reader, revision },
-      }));
-      expect([step, inOrder(given)]).toEqual([step, inOrder(had)]);
+      // Whoever was given a message has it on both, by what is stored and not by what is in memory.
+      const stored = new Talk(new Meter(storage), id).shelf(() => {});
+      const given = ({ receipts }: Pick<typeof stored, "receipts">) =>
+        (receipts?.(id) ?? [])
+          .map(({ entry, reader, revision }) => JSON.stringify([entry, reader, revision]))
+          .sort();
+      expect([step, given(stored)]).toEqual([step, given(from.store)]);
       const { chain } = there.look() as Standing;
       if (chain !== chainOf(from.texts())) {
         const { page } = there.after(0, format) as unknown as { page: unknown };

@@ -28,8 +28,10 @@ const inputs: Partial<Record<Tool, z.ZodObject>> = {
 };
 /** Which of them say nothing of one project. */
 const anywhere: ReadonlySet<Tool> = new Set<Tool>(["standard", "rules", "projects", "schema"]);
+/** Which of them change nothing in a project, but for what the server keeps of who was told what. */
+export const looks = (tool: unknown) => looking.has(tool as Tool) || tool === "me";
 /** Which of them need no request ID of their own. */
-export const withoutId = (tool: Tool) => looking.has(tool) || tool === "me" || tool === "desktop";
+export const withoutId = (tool: Tool) => looks(tool) || tool === "desktop";
 
 function toolOf(name: Tool, several: boolean) {
   const schema: z.ZodObject = inputs[name] ?? tools[name];

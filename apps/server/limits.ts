@@ -1,6 +1,6 @@
 /*
  * How much the server takes, each in one place. Cloudflare's own limits are the reason for most of
- * them: 2 MB for a row, 128 MB of memory for a project, and 100,000 requests a day on the free plan
+ * them: 2 MB for a row, 128 MB of memory for a project, and what the free plan gives in a day
  * (docs/b101-trial-2026-12-26.md).
  */
 export const limits = {
@@ -13,14 +13,89 @@ export const limits = {
   unpacked: 12_000_000,
   /** Bytes of what a computer says of a new key, with all its projects. */
   key: 20_000,
+  /**
+   * Letters of a whole project as one answer. Cloudflare passes on 32 MB at the most, each letter can
+   * take two bytes, and the answer is in memory several times on its way. An agent has no use for a
+   * longer one either.
+   */
+  reply: 2_000_000,
   /** Bytes of the owner's lists and defaults. */
   settings: 256_000,
   /** Bytes of one entry of a history, as text. */
   entry: 1_000_000,
-  /** Calls with one key, in a minute and in a day. */
+  /** Calls with one key in a minute. */
   minute: 120,
-  day: 20_000,
+  /**
+   * Searches in a project in a minute, with one key and with all of them. In a long project one takes
+   * a second or more, and nobody else is answered meanwhile.
+   */
+  searches: { key: 10, all: 20 },
 } as const;
+
+/** What something takes from the host. */
+export type Cost = {
+  /** Requests to an object. A call is one to the store for access and one to a project, or more. */
+  requests: number;
+  /** Rows read and written. A row in an index counts as well. */
+  read: number;
+  written: number;
+  /** Bytes that stay, as text, which is more than they take once they're packed. */
+  bytes: number;
+};
+/** What Cloudflare's free plan gives a whole account in a day, from midnight to midnight UTC. */
+export const plan = { requests: 100_000, read: 5_000_000, written: 100_000 } as const;
+/** And the bytes it keeps for the account, of all projects together. */
+export const planStores = 5_000_000_000;
+/** The plan has no limit for the bytes of a day, so this one is Hub's. */
+const day = { ...plan, bytes: 160_000_000 } as const;
+const part = (share: number): Cost => ({
+  ...{ requests: day.requests * share, read: day.read * share },
+  ...{ written: day.written * share, bytes: day.bytes * share },
+});
+/**
+ * What keys can use of a day. All of them together get half of the plan's day, so the other half is
+ * left for the owner's computers, whatever is done with keys. One key gets a quarter of what all of
+ * them get, so that no single one stops the others. In numbers, one key has 12,500 requests, 12,500
+ * rows written, 625,000 rows read and 20 MB, and all together have four times that.
+ */
+export const days = { all: part(1 / 2), key: part(1 / 8) } as const;
+/**
+ * What a call pays before anything runs, so that no number of calls side by side gets past a limit.
+ * tests/server/measured.test.ts compares it with what each tool really takes, as Cloudflare's own
+ * program counts that, and fails when one takes more than it paid.
+ *
+ * One that only looks pays `look`, and one that writes pays `write` and the rows in `changes` on
+ * top. A key's day is then 6,250 looks by its requests, or 781 writes by its rows. What costs more,
+ * such as the first look at a long project after a quiet moment, is asked for by the project before
+ * it does it, and paid for in the same way (meter.ts).
+ */
+export const prices = {
+  /** The way in and one project. The written row is this very count. */
+  look: { requests: 2, read: 80, written: 1, bytes: 0 },
+  /** The second count, and what short texts take. */
+  write: { requests: 1, read: 0, written: 1, bytes: 20_000 },
+  /** Asking a project whether it has a short name. */
+  find: { requests: 1, read: 20, written: 0, bytes: 0 },
+} as const satisfies Record<string, Cost>;
+/**
+ * So many rows of a project a call can change: one that writes, and one that looks and is given
+ * news. Most writes change 5 of them. A full row that ends and the next one that begins are two.
+ */
+export const changes = { write: 14, look: 6 } as const;
+/**
+ * What a project can have: bytes of its database, and of the memory it takes while somebody works
+ * with it (weigh.ts). There are three steps for each. A first copy leaves room for agents, and keys
+ * stop where the owner's computers can still write. A made-up project of 50,000 entries has 53 MB
+ * and counts as 59 MB of the memory.
+ *
+ * Cloudflare ends the program at 128 MB of memory, and what a call makes and throws away comes on
+ * top. All projects that are in one program together stay under the last of these three as well.
+ */
+export const stored = {
+  bytes: { copy: 80_000_000, keys: 85_000_000, all: 110_000_000 },
+  memory: { copy: 80_000_000, keys: 84_000_000, all: 92_000_000 },
+} as const;
+
 /** Whether something is nested deeper than that. A host can't pass on what is some thousand levels deep. */
 export const nested = (value: unknown, most: number): boolean =>
   value !== null &&
@@ -30,6 +105,8 @@ export const nested = (value: unknown, most: number): boolean =>
 export const rows = {
   history: { entries: 64, bytes: 250_000 },
   state: { entries: 256, bytes: 250_000 },
+  /** What is said in a project, and what each reader was given of it. */
+  talk: { entries: 256, bytes: 250_000 },
 } as const;
 /** Of so many entries, the newest, the notes stay in memory. Older ones are read when a rule asks. */
 export const recent = 1000;

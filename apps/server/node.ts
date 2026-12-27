@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
 import { AccessStore } from "./access";
+import { counter } from "./counter";
 import { ProjectStore } from "./project";
 import { type Host, serve } from "./serve";
 import type { Row, Storage } from "./storage";
@@ -17,16 +18,23 @@ import type { Row, Storage } from "./storage";
  */
 export function storageOf(db: DatabaseSync): Storage {
   const used = { read: 0, written: 0 };
+  const count = counter(db);
+  const bytes = db.prepare(
+    "SELECT (page_count-freelist_count)*page_size AS n FROM pragma_page_count,pragma_freelist_count,pragma_page_size",
+  );
   return {
     used,
+    get size() {
+      return Number(bytes.get()?.n);
+    },
     run(sql, ...values) {
       const statement = db.prepare(sql);
-      if (!statement.columns().length) {
-        used.written += Number(statement.run(...values).changes);
-        return [];
-      }
-      const all = statement.all(...values) as Row[];
-      used.read += all.length;
+      const gives = statement.columns().length > 0;
+      const all = gives ? (statement.all(...values) as Row[]) : [];
+      const changes = gives ? 0 : Number(statement.run(...values).changes);
+      const { read, written } = count(sql, all.length, changes);
+      used.read += read;
+      used.written += written;
       return all;
     },
     once(write) {

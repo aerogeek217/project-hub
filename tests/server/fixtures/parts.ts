@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { storageOf as onCloudflare } from "../../../apps/server/cloudflare";
+import { counter } from "../../../apps/server/counter";
 import { storageOf as onNode } from "../../../apps/server/node";
 import type { Storage } from "../../../apps/server/storage";
 
@@ -14,12 +15,19 @@ const sizeOf = (value: unknown) =>
 /**
  * What an object on Cloudflare has as its storage, over Node's SQLite: bytes come back as an
  * ArrayBuffer, a statement can't begin or end a transaction, and nothing is larger than it may be
- * there. The real one is tried too, in workerd (docs/adr/0094).
+ * there. It counts rows by the plan of each statement, and never fewer than Cloudflare does. The real
+ * one is tried too, in workerd (docs/adr/0094).
  */
 export function object(db = new DatabaseSync(":memory:")) {
   let inside = false;
+  const count = counter(db);
   return {
     sql: {
+      get databaseSize() {
+        const sql =
+          "SELECT (page_count-freelist_count)*page_size AS n FROM pragma_page_count,pragma_freelist_count,pragma_page_size";
+        return Number(db.prepare(sql).get()?.n);
+      },
       exec(query: string, ...values: (string | number | null | ArrayBuffer | Uint8Array)[]) {
         if (/^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|PRAGMA|ATTACH)\b/i.test(query))
           throw Error("not authorized: SQLITE_AUTH");
@@ -35,10 +43,11 @@ export function object(db = new DatabaseSync(":memory:")) {
           for (const [name, value] of Object.entries(row))
             if (value instanceof Uint8Array)
               (row as Record<string, unknown>)[name] = value.slice().buffer;
+        const { read, written } = count(query, rows.length, changes);
         return {
           toArray: () => rows as Record<string, string | number | null | ArrayBuffer>[],
-          rowsRead: rows.length,
-          rowsWritten: changes,
+          rowsRead: read,
+          rowsWritten: written,
         };
       },
     },

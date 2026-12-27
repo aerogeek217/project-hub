@@ -1,11 +1,12 @@
-import { randomUUID } from "node:crypto";
 import { type DiscussionEntry, discussionEntry } from "../../packages/contracts/discussions";
 import { Conflict } from "../../packages/core";
 import type { AlertAcknowledgement, Owner } from "../../packages/core/clients";
 import type { DiscussionShelf } from "../../packages/core/discussionReading";
 import type { HeardBack, SaidBack } from "../../packages/core/hearsBack";
 import { Damaged, jsonOf, sealOf } from "./log";
-import type { Storage } from "./storage";
+import { Full, type Meter } from "./meter";
+import { Pack } from "./pack";
+import { weigh } from "./weigh";
 
 /*
  * What is said in one project on the server (B105, ADR 0096): its topics, what each reader was given
@@ -13,94 +14,279 @@ import type { Storage } from "./storage";
  * answers the owner took back. It stands beside the history and doesn't count in the project's
  * revision, as on a computer (ADR 0052). What core asks of it is in `DiscussionShelf`. A topic is
  * never shared with another project here.
+ *
+ * The rules ask for nearly all of it with each claim and each report, so it's in memory once
+ * somebody asked, and packed on the disk (pack.ts): messages in one table, and in another what
+ * readers were given and did. There each line says what happened, and a later one counts.
  */
-const tables = [
-  `CREATE TABLE IF NOT EXISTS said(place INTEGER PRIMARY KEY,request TEXT NOT NULL UNIQUE,topic TEXT NOT NULL,
-   revision INTEGER NOT NULL,record TEXT NOT NULL,command TEXT NOT NULL,seal TEXT NOT NULL,UNIQUE(topic,revision)) STRICT`,
-  `CREATE TABLE IF NOT EXISTS given(entry TEXT NOT NULL,reader TEXT NOT NULL,topic TEXT NOT NULL,
-   revision INTEGER NOT NULL,at TEXT NOT NULL,PRIMARY KEY(entry,reader)) STRICT,WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS watched(topic TEXT NOT NULL,reader TEXT NOT NULL,
-   how TEXT NOT NULL CHECK(how IN ('follow','mute')),revision INTEGER NOT NULL,PRIMARY KEY(topic,reader)) STRICT,WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS dealt(request TEXT PRIMARY KEY,event INTEGER NOT NULL,agent TEXT NOT NULL,
-   client TEXT NOT NULL,at TEXT NOT NULL,UNIQUE(event,agent)) STRICT`,
-  `CREATE TABLE IF NOT EXISTS dealt_alert(request TEXT PRIMARY KEY,item TEXT NOT NULL,event TEXT NOT NULL,
-   agent TEXT NOT NULL,client TEXT NOT NULL,at TEXT NOT NULL,UNIQUE(item,event,agent)) STRICT`,
-  "CREATE TABLE IF NOT EXISTS taken_back(access TEXT PRIMARY KEY,told TEXT NOT NULL) STRICT",
-];
-/** So many messages are read at once, so that they are never in memory twice as a whole. */
-const page = 500;
 /** What a session was given matters while it runs, and a computer keeps it as long. */
 const sessionsKept = 30 * 24 * 60 * 60 * 1000;
-type Said = { request: string; topic: string; entry: DiscussionEntry };
+/** So many lines are about sessions that are long over before the others are written anew. */
+const overMost = 256;
+/** A message, and the row it's in, where the command is that it came with. */
+type Said = { request: string; topic: string; entry: DiscussionEntry; row: number };
 export type Write = { request: string; topic: string; entry: DiscussionEntry; command: string };
-const sealed = ({ request, topic, revision, record, command }: Record<string, unknown>) =>
-  sealOf(String(request), JSON.stringify([topic, revision, record, command]));
+type Given = { entry: string; reader: string; topic: string; revision: number; at: string };
+type Watched = { topic: string; how: "follow" | "mute"; revision: number };
+/** Which agent dealt with something and when, and with which key and in which session. */
+type By = { agent: string; client: string; at: string };
+type Dealt = By & { request: string; event: number };
+type DealtAlert = By & { request: string; item: string; event: string };
+/** What happened with a reader, as a line. */
+type Line =
+  | ["given", reader: string, at: string, all: [entry: string, topic: string, revision: number][]]
+  | ["watch", topic: string, reader: string, how: Watched["how"] | null, revision: number]
+  | ["dealt", request: string, event: number, by: By]
+  | ["alert", request: string, by: By, all: [item: string, event: string][]];
+type Readers = {
+  /** By reader and then by message. */
+  given: Map<string, Map<string, Given>>;
+  watched: Map<string, Map<string, Watched>>;
+  /** By event and agent, whose newest word counts. */
+  dealt: Map<string, Dealt>;
+  alerts: Map<string, DealtAlert>;
+  /** Every request that wrote one of these and still counts. */
+  requests: Set<string>;
+};
+const bytes = (text: string) => Buffer.byteLength(text);
+const isSession = (reader: string) => reader.startsWith("session:");
+const later = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const mentions = "mentions@";
+/** What a line about readers takes of the memory. Each message somebody was given is one there. */
+function weightOf(line: Line): number {
+  const all = line[0] === "given" ? line[3] : line[0] === "alert" ? line[3] : [];
+  return 150 + weigh(line) + 100 * all.length;
+}
+/** Puts one line on top of what the ones before it say. */
+function reads(to: Readers, line: Line) {
+  const [kind] = line;
+  if (kind === "given") {
+    const [, reader, at, all] = line;
+    const had = to.given.get(reader) ?? new Map<string, Given>();
+    for (const [entry, topic, revision] of all)
+      if (!had.has(entry)) had.set(entry, { entry, reader, topic, revision, at });
+    to.given.set(reader, had);
+  } else if (kind === "watch") {
+    const [, topic, reader, how, revision] = line;
+    const had = to.watched.get(reader) ?? new Map<string, Watched>();
+    if (how) had.set(topic, { topic, how, revision });
+    else had.delete(topic);
+    to.watched.set(reader, had);
+  } else if (kind === "dealt") {
+    const [, request, event, by] = line;
+    const key = `${event} ${by.agent}`;
+    const had = to.dealt.get(key);
+    if (had) to.requests.delete(had.request);
+    to.dealt.set(key, { request, event, ...by });
+    to.requests.add(request);
+  } else if (kind === "alert") {
+    const [, request, by, all] = line;
+    for (const [item, event] of all)
+      to.alerts.set(JSON.stringify([item, event, by.agent]), { request, item, event, ...by });
+    to.requests.add(request);
+  } else throw new Damaged("What a reader did is of a kind that nobody knows");
+}
 
 export class Talk {
-  readonly #at: Storage;
+  readonly #at: Meter;
   readonly #id: string;
+  readonly #messages: Pack;
+  readonly #lines: Pack;
   /** Every message in the order in which it came, once somebody asked. */
   #said: Said[] | undefined;
   #topics: Map<string, DiscussionEntry[]> | undefined;
+  #readers: Readers | undefined;
+  /** What happened in this call and isn't written yet. */
+  #waits: Line[] = [];
+  /** What each of the two takes of the memory. */
+  #weight = { said: 0, readers: 0 };
+  /** How many lines are about sessions that are over, and how many there are. */
+  #over = { over: 0, all: 0 };
+  /** What `receipts` gives and what any session was given, until somebody was given more. */
+  #receipts: Given[] | undefined;
+  #heard: Set<string> | undefined;
   #open = false;
-  #tidied = false;
-  constructor(at: Storage, id: string) {
+  constructor(at: Meter, id: string) {
     this.#at = at;
     this.#id = id;
+    this.#messages = new Pack(at, "messages");
+    this.#lines = new Pack(at, "readers");
   }
   /** Its tables. Only a project whose copy is complete gets them. */
   open() {
     if (this.#open) return;
-    const [there] = this.#at.run("SELECT 1 FROM sqlite_master WHERE name='taken_back'");
-    if (!there)
+    const there = this.#at.run("SELECT name FROM sqlite_master WHERE type='table'");
+    const has = new Set(there.map(({ name }) => String(name)));
+    if (!has.has("readers"))
       this.#at.once(() => {
-        for (const table of tables) this.#at.run(table);
+        this.#messages.make();
+        this.#lines.make();
+        this.#at.run(
+          "CREATE TABLE IF NOT EXISTS taken_back(access TEXT PRIMARY KEY,told TEXT NOT NULL) STRICT",
+        );
+        if (has.has("said")) this.#packs();
       });
     this.#open = true;
   }
-  /** Lets go of what sessions were given that are long over, once while this is in memory. */
-  #tidy() {
-    if (this.#tidied) return;
-    this.#tidied = true;
-    this.#at.run(
-      "DELETE FROM given WHERE reader IN (SELECT reader FROM given WHERE reader LIKE 'session:%' GROUP BY reader HAVING MAX(at)<?)",
-      new Date(Date.now() - sessionsKept).toISOString(),
+  /** What was a row for each message and each reader before is packed, once for a project. */
+  #packs() {
+    const all = (sql: string) => this.#at.run(sql);
+    const said = all("SELECT * FROM said ORDER BY place");
+    for (const row of said) {
+      const { request, topic, revision, record, command } = row;
+      if (row.seal !== sealOf(String(request), JSON.stringify([topic, revision, record, command])))
+        throw new Damaged("A message isn't what was written");
+    }
+    this.#messages.add(
+      said.map((row) => [row.request, row.topic, jsonOf(String(row.record)), row.command]),
     );
+    this.#lines.add([
+      ...all("SELECT * FROM given ORDER BY at,entry,reader").map((row) => [
+        ...["given", row.reader, row.at],
+        [[row.entry, row.topic, row.revision]],
+      ]),
+      ...all("SELECT * FROM watched").map((row) => [
+        ...["watch", row.topic, row.reader, row.how, row.revision],
+      ]),
+      ...all("SELECT * FROM dealt").map((row) => [
+        ...["dealt", row.request, row.event],
+        { agent: row.agent, client: row.client, at: row.at },
+      ]),
+      ...all("SELECT * FROM dealt_alert").map((row) => [
+        ...["alert", row.request],
+        { agent: row.agent, client: row.client, at: row.at },
+        [[row.item, row.event]],
+      ]),
+    ]);
+    // What was in the last one matters for three minutes (again.ts).
+    for (const table of ["said", "given", "watched", "dealt", "dealt_alert", "lately"])
+      this.#at.run(`DROP TABLE IF EXISTS ${table}`);
+  }
+  /** What it takes of the memory while it's there. */
+  get weight(): number {
+    return this.#weight.said + this.#weight.readers;
+  }
+  /** How many rows are read when somebody asks for what isn't in memory yet. */
+  costs(): number {
+    this.open();
+    return (this.#said ? 0 : this.#messages.size()) + (this.#readers ? 0 : this.#lines.size()) + 4;
   }
   /** After a write that failed, what is in memory may not be what is stored. */
   forget() {
     this.#said = undefined;
     this.#topics = undefined;
+    this.#readers = undefined;
+    this.#receipts = undefined;
+    this.#heard = undefined;
+    this.#waits = [];
+    this.#weight = { said: 0, readers: 0 };
+    this.#messages.forget();
+    this.#lines.forget();
   }
 
   #all(): Said[] {
     this.open();
     if (this.#said) return this.#said;
+    this.#at.expects(this.costs());
     const said: Said[] = [];
     const topics = new Map<string, DiscussionEntry[]>();
-    for (let place = 0; ; ) {
-      const rows = this.#at.run(
-        "SELECT place,request,topic,revision,record,command,seal FROM said WHERE place>? ORDER BY place LIMIT ?",
-        place,
-        page,
-      );
-      for (const row of rows) {
-        const { data: entry } = discussionEntry.safeParse(jsonOf(String(row.record)));
-        const topic = String(row.topic);
-        const before = topics.get(topic) ?? [];
-        const next = entry?.revision === before.length + 1 && row.revision === entry.revision;
-        if (!entry || !next || row.place !== place + 1 || sealed(row) !== row.seal)
-          throw new Damaged("A message isn't what was written");
-        place = Number(row.place);
-        before.push(entry);
-        topics.set(topic, before);
-        said.push({ request: String(row.request), topic, entry });
-      }
-      if (rows.length < page) break;
+    let weight = 0;
+    for (const { line, n: row } of this.#messages.all()) {
+      const [request, topic, record] = Array.isArray(line) ? line : [];
+      const { data: entry } = discussionEntry.safeParse(record);
+      const before = topics.get(topic) ?? [];
+      if (typeof request !== "string" || entry?.revision !== before.length + 1)
+        throw new Damaged("A message isn't what was written");
+      before.push(entry);
+      topics.set(topic, before);
+      said.push({ request, topic, entry, row });
+      weight += weigh([request, topic, record]);
     }
+    this.#weight.said = weight;
     this.#topics = topics;
     this.#said = said;
     return said;
+  }
+  /** What readers were given and did. What sessions were given that are long over isn't in it. */
+  #read(): Readers {
+    this.open();
+    if (this.#readers) return this.#readers;
+    this.#at.expects(this.costs());
+    const to: Readers = {
+      ...{ given: new Map(), watched: new Map(), dealt: new Map(), alerts: new Map() },
+      requests: new Set(),
+    };
+    /** Of each session, when it was last given something, and in how many lines. */
+    const sessions = new Map<string, { last: string; lines: number; weight: number }>();
+    let lines = 0;
+    let weight = 0;
+    for (const { line } of this.#lines.all()) {
+      reads(to, line as Line);
+      const takes = weightOf(line as Line);
+      weight += takes;
+      lines++;
+      const [kind, reader, at] = line as Line;
+      if (kind !== "given" || !isSession(reader)) continue;
+      const had = sessions.get(reader) ?? { last: "", lines: 0, weight: 0 };
+      sessions.set(reader, { last: at, lines: had.lines + 1, weight: had.weight + takes });
+    }
+    const since = new Date(Date.now() - sessionsKept).toISOString();
+    let over = 0;
+    for (const [reader, { last, lines, weight: takes }] of sessions) {
+      if (last >= since) continue;
+      to.given.delete(reader);
+      over += lines;
+      weight -= takes;
+    }
+    this.#weight.readers = weight;
+    this.#over = { over, all: lines };
+    this.#readers = to;
+    return to;
+  }
+  /** What happened with readers. It counts from now on, and is written when the call ends. */
+  #happened(...lines: Line[]) {
+    const to = this.#read();
+    this.#at.writes(this.#anew() ? 2 * this.#lines.size() : 0, bytes(JSON.stringify(lines)));
+    for (const line of lines) {
+      reads(to, line);
+      this.#weight.readers += weightOf(line);
+    }
+    this.#waits.push(...lines);
+    this.#receipts = undefined;
+    this.#heard = undefined;
+  }
+  /** Whether most of what is there is about sessions that are over, which would be read each time. */
+  #anew = () => this.#over.over >= overMost && this.#over.over * 2 > this.#over.all;
+  /**
+   * Writes what happened with readers in this call, all in one. A reply gives a reader ten messages
+   * at a time, each to its session and to its name, and each of these would be a write.
+   */
+  settle() {
+    const [lines, to] = [this.#waits, this.#readers];
+    if (!lines.length || !to) return;
+    this.#waits = [];
+    const anew = this.#anew();
+    if (anew) this.#at.once(() => this.#lines.again(this.#still(to)));
+    else this.#lines.add(lines);
+    const { over, all } = this.#over;
+    this.#over = anew ? { over: 0, all: 0 } : { over, all: all + lines.length };
+  }
+  /** All that counts still, as lines. */
+  #still({ given, watched, dealt, alerts }: Readers): Line[] {
+    const by = ({ agent, client, at }: By): By => ({ agent, client, at });
+    return [
+      ...[...given].flatMap(([reader, all]) => {
+        const at = new Map<string, [string, string, number][]>();
+        for (const one of all.values())
+          at.set(one.at, [...(at.get(one.at) ?? []), [one.entry, one.topic, one.revision]]);
+        return [...at].map(([when, some]): Line => ["given", reader, when, some]);
+      }),
+      ...[...watched].flatMap(([reader, all]) =>
+        [...all.values()].map((w): Line => ["watch", w.topic, reader, w.how, w.revision]),
+      ),
+      ...[...dealt.values()].map((d): Line => ["dealt", d.request, d.event, by(d)]),
+      ...[...alerts.values()].map((a): Line => ["alert", a.request, by(a), [[a.item, a.event]]]),
+    ];
   }
   /** The topics, or one of them, each as its messages in order. */
   topics(only?: string): DiscussionEntry[][] {
@@ -112,36 +298,29 @@ export class Talk {
   /** The message that came with a request, and the command as it was sent. */
   sent(request: string): { entry: DiscussionEntry; command: string } | undefined {
     const found = this.#all().find((one) => one.request === request);
-    const [row] = found ? this.#at.run("SELECT command FROM said WHERE request=?", request) : [];
-    return found && row && { entry: found.entry, command: String(row.command) };
+    if (!found) return undefined;
+    const lines = this.#messages.row(found.row) as unknown[][];
+    const line = lines.find(([one]) => one === request);
+    if (!line) throw new Damaged("A message isn't where it was written");
+    return { entry: found.entry, command: String(line[3]) };
   }
   /** Whether a request ID has named one of these writes. One ID is one write (PH-12). */
   used(request: string): boolean {
-    this.open();
-    return ["said", "dealt", "dealt_alert"].some(
-      (table) => this.#at.run(`SELECT 1 FROM ${table} WHERE request=?`, request).length,
-    );
+    return this.#read().requests.has(request) || this.#all().some((one) => one.request === request);
   }
-  /** Writes one message. Whoever calls does it in one with what else belongs to it, then says `kept`. */
-  put({ request, topic, entry, command }: Write) {
-    const place = this.#all().length + 1;
-    const row = {
-      request,
-      topic,
-      revision: entry.revision,
-      record: JSON.stringify(entry),
-      command,
+  /**
+   * Writes one message, and gives what to do once it's stored. Whoever calls does it in one with
+   * what else belongs to it.
+   */
+  put({ request, topic, entry, command }: Write): () => void {
+    this.#all();
+    const row = this.#messages.add([[request, topic, entry, command]]);
+    return () => {
+      this.#all().push({ request, topic, entry, row });
+      this.#weight.said += weigh([request, topic, entry]);
+      const topics = this.#topics as Map<string, DiscussionEntry[]>;
+      topics.set(topic, [...(topics.get(topic) ?? []), entry]);
     };
-    this.#at.run(
-      "INSERT INTO said VALUES(?,?,?,?,?,?,?)",
-      ...[place, request, topic, row.revision, row.record, command, sealed(row)],
-    );
-  }
-  /** The write above is stored. */
-  kept({ request, topic, entry }: Write) {
-    this.#all().push({ request, topic, entry });
-    const topics = this.#topics as Map<string, DiscussionEntry[]>;
-    topics.set(topic, [...(topics.get(topic) ?? []), entry]);
   }
 
   /** What each key was told of answers that the owner took back (B166). */
@@ -156,10 +335,18 @@ export class Talk {
       },
       keep: (all) => {
         this.open();
+        const told = JSON.stringify(all);
+        try {
+          this.#at.writes(0, told.length);
+        } catch (error) {
+          // It hears of it once more, which is less than not to hear anything.
+          if (error instanceof Full) return;
+          throw error;
+        }
         this.#at.run(
           "INSERT INTO taken_back VALUES(?,?) ON CONFLICT DO UPDATE SET told=excluded.told",
           access,
-          JSON.stringify(all),
+          told,
         );
       },
     };
@@ -171,21 +358,19 @@ export class Talk {
   ): DiscussionShelf &
     Pick<Owner, "acknowledgements" | "acknowledge" | "acknowledgeAlert" | "acknowledgeMentions"> {
     const mine = (projectId: string) => projectId === this.#id;
-    const run = (sql: string, ...values: (string | number | null)[]) => {
-      this.open();
-      return this.#at.run(sql, ...values);
-    };
     const only = (projectId: string) => {
       if (!mine(projectId)) throw new Conflict("unknown");
     };
     const row = ({ topic, entry }: Said) => ({ discussion: topic, entry });
-    const dealtWith = (all: ReturnType<Storage["run"]>): AlertAcknowledgement[] =>
-      all.map((one) => ({
-        id: String(one.item),
-        event: String(one.event),
-        agent: String(one.agent),
-        at: String(one.at),
-      }));
+    /** Those that somebody dealt with, in the order of `by`. */
+    const alerts = (which: (one: DealtAlert) => boolean, by: (one: DealtAlert) => string[]) =>
+      [...this.#read().alerts.values()]
+        .filter(which)
+        .sort((a, b) => {
+          const [first, second] = [by(a), by(b)];
+          return first.reduce((sum, part, i) => sum || later(part, second[i] ?? ""), 0);
+        })
+        .map(({ item: id, event, agent, at }): AlertAcknowledgement => ({ id, event, agent, at }));
     return {
       discussions: (projectId, one) => (mine(projectId) ? this.topics(one) : []),
       lastDiscussed: (projectId, others = []) =>
@@ -218,145 +403,117 @@ export class Talk {
           .reverse()
           .map(row);
       },
-      receipts: (projectId, topic) =>
-        mine(projectId)
-          ? run(
-              "SELECT entry,reader,revision,at FROM given WHERE (? IS NULL OR topic=?) AND reader NOT LIKE 'session:%' ORDER BY at,entry,reader",
-              ...[topic ?? null, topic ?? null],
-            ).map((one) => ({
-              entry: String(one.entry),
-              reader: String(one.reader),
-              revision: Number(one.revision),
-              at: String(one.at),
-            }))
-          : [],
-      heard: (projectId, session) =>
-        mine(projectId)
-          ? run(
-              "SELECT entry,MAX(CASE WHEN reader=? THEN revision END) revision,MAX(CASE WHEN reader=? THEN at END) at FROM given WHERE reader LIKE 'session:%' GROUP BY entry",
-              ...[session, session],
-            ).map((one) => ({
-              entry: String(one.entry),
-              revision: one.revision === null ? null : Number(one.revision),
-              at: one.at === null ? null : String(one.at),
-            }))
-          : [],
+      receipts: (projectId, topic) => {
+        if (!mine(projectId)) return [];
+        this.#receipts ??= [...this.#read().given]
+          .flatMap(([reader, all]) => (isSession(reader) ? [] : [...all.values()]))
+          .sort(
+            (a, b) => later(a.at, b.at) || later(a.entry, b.entry) || later(a.reader, b.reader),
+          );
+        return this.#receipts
+          .filter((one) => topic === undefined || one.topic === topic)
+          .map(({ entry, reader, revision, at }) => ({ entry, reader, revision, at }));
+      },
+      heard: (projectId, session) => {
+        if (!mine(projectId)) return [];
+        const { given } = this.#read();
+        const own = given.get(session);
+        this.#heard ??= new Set(
+          [...given].flatMap(([reader, all]) => (isSession(reader) ? [...all.keys()] : [])),
+        );
+        return [...this.#heard].map((entry) => {
+          const { revision = null, at = null } = own?.get(entry) ?? {};
+          return { entry, revision, at };
+        });
+      },
       // The first time stands, so giving one again writes nothing (PH-15).
       receive: (projectId, reader, given) => {
         if (!mine(projectId)) return;
-        const fresh = given.filter(
-          ({ entry }) =>
-            !run("SELECT 1 FROM given WHERE entry=? AND reader=?", entry, reader).length,
-        );
-        if (!fresh.length) return;
-        const at = new Date().toISOString();
-        this.#at.once(() => {
-          this.#tidy();
-          for (const { entry, discussion, revision } of fresh)
-            run(
-              "INSERT OR IGNORE INTO given VALUES(?,?,?,?,?)",
-              entry,
-              reader,
-              discussion,
-              revision,
-              at,
-            );
-        });
+        const had = this.#read().given.get(reader);
+        const fresh = new Map(given.map((one) => [one.entry, one]));
+        for (const entry of fresh.keys()) if (had?.has(entry)) fresh.delete(entry);
+        if (!fresh.size) return;
+        this.#happened([
+          ...(["given", reader, new Date().toISOString()] as const),
+          [...fresh.values()].map((one) => [one.entry, one.discussion, one.revision]),
+        ]);
       },
       watches: (projectId, reader) =>
         mine(projectId)
-          ? run("SELECT topic,how,revision FROM watched WHERE reader=? ORDER BY topic", reader).map(
-              (one) => ({
-                discussion: String(one.topic),
-                how: one.how === "mute" ? ("mute" as const) : ("follow" as const),
-                from: Number(one.revision),
-              }),
-            )
+          ? [...(this.#read().watched.get(reader)?.values() ?? [])]
+              .sort((a, b) => later(a.topic, b.topic))
+              .map(({ topic, how, revision }) => ({ discussion: topic, how, from: revision }))
           : [],
       watch: (projectId, reader, topic, how) => {
         only(projectId);
         const last = this.topics(topic)[0]?.length;
         if (!last) throw new Conflict("unknown");
-        if (how)
-          // Following again keeps where it started, so nothing between is lost.
-          run(
-            "INSERT INTO watched VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET how=excluded.how,revision=excluded.revision WHERE how<>excluded.how",
-            ...[topic, reader, how, last],
-          );
-        else run("DELETE FROM watched WHERE topic=? AND reader=?", topic, reader);
+        // Following again keeps where it started, so nothing between is lost.
+        if (this.#read().watched.get(reader)?.get(topic)?.how === (how ?? undefined)) return;
+        this.#happened(["watch", topic, reader, how, last]);
       },
       acknowledgements: (projectId) =>
         mine(projectId)
-          ? run("SELECT event,agent,at FROM dealt ORDER BY event,at,agent").map((one) => ({
-              event: Number(one.event),
-              agent: String(one.agent),
-              at: String(one.at),
-            }))
+          ? [...this.#read().dealt.values()]
+              .sort((a, b) => a.event - b.event || later(a.at, b.at) || later(a.agent, b.agent))
+              .map(({ event, agent, at }) => ({ event, agent, at }))
           : [],
       // An agent's first word on an event stands, unless the event has waited again since (B166).
       acknowledge: ({ requestId, projectId, event }, client, agent, anew = false) => {
         only(projectId);
-        const [sent] = run("SELECT event,agent FROM dealt WHERE request=?", requestId);
+        const { dealt } = this.#read();
+        const sent = [...dealt.values()].find(({ request }) => request === requestId);
         if (sent && (sent.event !== event || sent.agent !== agent)) throw new Conflict("replayed");
-        const [had] = run("SELECT at FROM dealt WHERE event=? AND agent=?", event, agent);
-        if (had && (!anew || sent)) return { event, agent, at: String(had.at) };
+        const had = dealt.get(`${event} ${agent}`);
+        if (had && (!anew || sent)) return { event, agent, at: had.at };
         free(requestId);
         const at = new Date().toISOString();
-        this.#at.once(() => {
-          run("DELETE FROM dealt WHERE event=? AND agent=?", event, agent);
-          run("INSERT INTO dealt VALUES(?,?,?,?,?)", requestId, event, agent, client, at);
-        });
+        this.#happened(["dealt", requestId, event, { agent, client, at }]);
         return { event, agent, at };
       },
       alertAcknowledgements: (projectId) =>
         mine(projectId)
-          ? dealtWith(
-              run(
-                "SELECT item,event,agent,at FROM dealt_alert WHERE event NOT LIKE 'mentions@%' ORDER BY at,item,event,agent",
-              ),
+          ? alerts(
+              ({ event }) => !event.startsWith(mentions),
+              ({ at, item, event, agent }) => [at, item, event, agent],
             )
           : [],
       dealtIn: (topic) =>
-        dealtWith(
-          run(
-            "SELECT item,event,agent,at FROM dealt_alert WHERE item=? ORDER BY at,event,agent",
-            topic,
-          ),
+        alerts(
+          ({ item }) => item === topic,
+          ({ at, event, agent }) => [at, event, agent],
         ).map((one) => ({ projectId: this.#id, ...one })),
       acknowledgeAlert: ({ requestId, projectId, id, event }, client, agent) => {
         only(projectId);
-        const [sent] = run("SELECT item,event,agent FROM dealt_alert WHERE request=?", requestId);
+        const all = this.#read().alerts;
+        // Of mentions the last one is the request itself.
+        const sent = [...all.values()].filter(({ request }) => request === requestId).at(-1);
         if (sent && (sent.item !== id || sent.event !== event || sent.agent !== agent))
           throw new Conflict("replayed");
-        const [had] = run(
-          "SELECT at FROM dealt_alert WHERE item=? AND event=? AND agent=?",
-          ...[id, event, agent],
-        );
-        if (had) return { id, event, agent, at: String(had.at) };
+        const had = all.get(JSON.stringify([id, event, agent]));
+        if (had) return { id, event, agent, at: had.at };
         free(requestId);
         const at = new Date().toISOString();
-        run("INSERT INTO dealt_alert VALUES(?,?,?,?,?,?)", requestId, id, event, agent, client, at);
+        this.#happened(["alert", requestId, { agent, client, at }, [[id, event]]]);
         return { id, event, agent, at };
       },
-      // The request has a row too, which says what came of it, so that a retry gets that (B188).
+      // The request is among them too, and says what came of it, so that a retry gets that (B188).
       acknowledgeMentions: ({ requestId, projectId, until, all, left }, client, agent) => {
         only(projectId);
-        const asked = `mentions@${new Date(until).toISOString()}@`;
-        const [sent] = run("SELECT event,agent FROM dealt_alert WHERE request=?", requestId);
+        const asked = `${mentions}${new Date(until).toISOString()}@`;
+        const sent = [...this.#read().alerts.values()].find(({ item }) => item === requestId);
         if (sent) {
-          const event = String(sent.event);
-          if (sent.agent !== agent || !event.startsWith(asked)) throw new Conflict("replayed");
-          const [marked = 0, rest = 0] = event.slice(asked.length).split("/").map(Number);
+          if (sent.agent !== agent || !sent.event.startsWith(asked)) throw new Conflict("replayed");
+          const [marked = 0, rest = 0] = sent.event.slice(asked.length).split("/").map(Number);
           return { marked, left: rest };
         }
         free(requestId);
         const at = new Date().toISOString();
-        const put = (request: string, id: string, event: string) =>
-          run("INSERT INTO dealt_alert VALUES(?,?,?,?,?,?)", request, id, event, agent, client, at);
-        this.#at.once(() => {
-          for (const { id, event } of all) put(randomUUID(), id, event);
-          put(requestId, requestId, `${asked}${all.length}/${left}`);
-        });
+        const what = `${asked}${all.length}/${left}`;
+        this.#happened([
+          ...(["alert", requestId, { agent, client, at }] as const),
+          [...all.map((one): [string, string] => [one.id, one.event]), [requestId, what]],
+        ]);
         return { marked: all.length, left };
       },
     };

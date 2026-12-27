@@ -7,6 +7,7 @@ import {
   type Entry,
   entryOf,
   inLine,
+  type Line,
   lineOf,
   type Seen,
   same,
@@ -14,6 +15,7 @@ import {
 } from "../../packages/core/light";
 import { limits, nested, recent, rows } from "./limits";
 import type { Row, Storage } from "./storage";
+import { weigh } from "./weigh";
 
 /*
  * One project's history on the server (B102, ADR 0094), in two tables beside each other. `history`
@@ -33,6 +35,13 @@ const headIn = z.strictObject({
   chain: z.string(),
   /** Whether the first copy is complete. Until then nobody but the computer that sends it sees it. */
   whole: z.boolean(),
+  /** In how many rows it is, so that it's known what reading it takes. */
+  rows: z.strictObject({ history: z.int(), state: z.int() }).optional(),
+  /**
+   * About how many bytes of memory it takes while somebody works with it. That has every note as a
+   * whole, since a search holds all of them for a moment.
+   */
+  weight: z.int().optional(),
 });
 export type Head = z.infer<typeof headIn>;
 /** What was stored isn't there as it was written. Nothing is read from it then, and nothing added. */
@@ -124,19 +133,37 @@ type Tail = { first: number; count: number; text: string };
 const fullLines = (count: number, size: number) =>
   count >= rows.state.entries || size >= rows.state.bytes;
 
+/** What each entry takes besides what its line says, most of it what the rules keep about it. */
+const eachEntry = 200;
+/** What an entry with that line takes of the memory, and its note as a whole. */
+function weightOf(line: Line, { work }: Pick<Entry, "work"> = {}): number {
+  const { note } = (line.work ?? {}) as { note?: string | { start: string; length: number } };
+  const all = eachEntry + weigh(line);
+  if (typeof note !== "object") return all;
+  const whole = work && "note" in work ? work.note : undefined;
+  // The start is on the disk most of the time. Where nothing else is known, a letter that makes all
+  // of it twice as long can be further on.
+  return all - weigh(note.start) + (typeof whole === "string" ? weigh(whole) : 2 * note.length);
+}
+
 export class Log {
   readonly #at: Storage;
   /** What the lines up to that chain say, for the next one. Gone after a write that failed. */
-  #seen: { seen: Seen; chain: string } | undefined;
+  #seen: { seen: Seen; chain: string; weight: number } | undefined;
   /** The row of the state that a note's start was last read from. */
   #near:
     | { first: number; last: number; lines: { work?: { note?: { start?: string } } }[] }
     | undefined;
   /** Of so many entries, the newest, the notes are kept in memory. */
   readonly #recent: number;
-  constructor(at: Storage, keep = recent) {
+  /** Is told how many rows are read next, where that can be many. */
+  readonly #expects: (rows: number) => void;
+  /** Its tables are there. They never go again. */
+  #there = false;
+  constructor(at: Storage, keep = recent, expects: (rows: number) => void = () => {}) {
     this.#at = at;
     this.#recent = keep;
+    this.#expects = expects;
   }
 
   /**
@@ -144,17 +171,25 @@ export class Log {
    * is written with the tables, so where they are and it isn't, something is lost.
    */
   head(): Head | undefined {
-    const has = this.#at.run("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'");
-    if (!has.length) return undefined;
+    this.#there ||=
+      this.#at.run("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").length > 0;
+    if (!this.#there) return undefined;
     const { data } = headIn.safeParse(this.meta("head"));
     if (!data) throw new Damaged("Another version wrote how far it is");
     return data;
   }
   /** What was kept under that name, once it's what was written. */
   meta(name: string): unknown {
+    const value = this.metaIf(name);
+    if (value === undefined) throw new Damaged(`Its ${name} is gone`);
+    return value;
+  }
+  /** The same, or nothing where nothing was ever kept under it. */
+  metaIf(name: string): unknown {
     const [row] = this.#at.run("SELECT value,digest FROM meta WHERE name=?", name);
-    const value = String(row?.value);
-    if (!row || sealOf(name, value) !== row.digest) throw new Damaged(`Its ${name} is gone`);
+    if (!row) return undefined;
+    const value = String(row.value);
+    if (sealOf(name, value) !== row.digest) throw new Damaged(`Its ${name} isn't as written`);
     return jsonOf(value);
   }
   setMeta(name: string, is: unknown) {
@@ -166,6 +201,16 @@ export class Log {
     );
   }
 
+  /** In how many rows it is. One from before that was kept is counted once more each time. */
+  rowsOf({ rows }: Head) {
+    const count = (table: string) =>
+      Number(this.#at.run(`SELECT COUNT(*) AS n FROM ${table}`)[0]?.n ?? 0);
+    return rows ?? { history: count("history"), state: count("state") };
+  }
+  /** What it takes of the memory while it's there. */
+  get weight(): number {
+    return this.#seen?.weight ?? 0;
+  }
   /** Every entry, from the lines. Nobody may change one, since what didn't change is shared. */
   read(head: Head): Entry[] {
     this.#ends(head);
@@ -180,8 +225,8 @@ export class Log {
   /** Undefined where the lines aren't what was written. */
   #lines(head: Head): Entry[] | undefined {
     const seen = seenNothing();
+    let weight = 0;
     const history: Entry[] = [];
-    const start = (revision: number) => this.#startOf(revision);
     while (history.length < head.revision) {
       const first = history.length + 1;
       const [row] = this.#at.run("SELECT last,lines,digest FROM state WHERE first=?", first);
@@ -191,20 +236,40 @@ export class Log {
       for (const line of read) {
         const revision = history.length + 1;
         const entry = entryOf(line, revision, seen);
+        weight += weightOf(line);
         const { work } = entry;
-        if (revision <= head.revision - this.#recent && work && "note" in work) {
-          const { note } = work;
-          // The entry was made for this line, so nobody else has it yet.
-          if (typeof note === "object")
-            work.note = new FarNote(start, revision, note.length) as typeof note;
-        }
+        // The entry was made for this line, so nobody else has it yet.
+        if (revision <= head.revision - this.#recent && work && "note" in work)
+          work.note = this.#far(revision, work.note);
         history.push(entry);
       }
       if (history.length !== row?.last) return undefined;
     }
     if (history.length !== head.revision) return undefined;
-    this.#seen = { seen, chain: head.chain };
+    // What it knew as it wrote them is closer than what the lines alone say.
+    this.#seen = { seen, chain: head.chain, weight: head.weight ?? weight };
     return standing(history);
+  }
+  /** What stays in memory of an old entry's note, once that is only the start of it. */
+  #far<T>(revision: number, note: T): T {
+    if (!note || typeof note !== "object" || note instanceof FarNote) return note;
+    const { length } = note as T & { length: number };
+    return new FarNote((at) => this.#startOf(at), revision, length) as T;
+  }
+  /**
+   * The same history with no more of its notes than reading it would give. Entries that were written
+   * since have all of theirs.
+   */
+  slims(history: Entry[]): Entry[] {
+    return history.map((entry) => {
+      const { revision, undone } = entry;
+      const work = undone ? undefined : inLine(entry).work;
+      const had = entry.work && "note" in entry.work ? entry.work.note : undefined;
+      if (!work || !("note" in work)) return entry;
+      const old = revision <= history.length - this.#recent;
+      const note = old ? this.#far(revision, work.note) : work.note;
+      return note === had ? entry : ({ ...entry, work: { ...work, note } } as Entry);
+    });
   }
   /** The lines worked out anew from the history, which has to be what the chain says. */
   #again(head: Head): Entry[] {
@@ -215,8 +280,9 @@ export class Log {
       const seen = seenNothing();
       let revision = 0;
       let chain = "";
+      let row: Piece | undefined;
       while (revision < head.revision) {
-        const row = this.#row(revision + 1);
+        row = this.#row(revision + 1, row);
         if (row?.first !== revision + 1) throw new Damaged("A part of the history is missing");
         const entries = linesOf(row.text).map((text) => event.parse(JSON.parse(text)) as Entry);
         const tail = this.#tail(revision);
@@ -236,7 +302,11 @@ export class Log {
    * Writes entries behind the others. What else belongs to the same write, `beside` does. When it
    * throws, nothing of all that is there, and the project has to be read again.
    */
-  add(head: Head, added: readonly { entry: Entry; text: string }[], beside: () => void): Head {
+  add(
+    head: Head,
+    added: readonly { entry: Entry; text: string }[],
+    beside: (head: Head) => void,
+  ): Head {
     // Another one can have written since, and what this one has in mind is of an earlier state.
     if (this.#seen?.chain !== head.chain) this.read(head);
     // The lines are read as a project is first asked for. What became of them since shows here.
@@ -245,7 +315,7 @@ export class Log {
       this.#again(head);
       tail = this.#tail(head.revision);
     }
-    const seen = this.#seen?.seen;
+    const { seen, weight = 0 } = this.#seen ?? {};
     if (!seen || !tail) throw Error("The project has to be read first");
     this.#seen = undefined;
     const next = this.#at.once(() => {
@@ -253,23 +323,28 @@ export class Log {
       const now = this.head();
       if (now?.revision !== head.revision || now.chain !== head.chain)
         throw Error("Somebody else wrote to this project");
-      const chain = this.#putTexts(added, head);
-      this.#putLines(
+      const had = this.rowsOf(head);
+      const { chain, more: history } = this.#putTexts(added, head);
+      const lines = this.#putLines(
         added.map(({ entry }) => entry),
         seen,
         head.revision,
         tail,
       );
-      const after = { ...head, revision: head.revision + added.length, chain };
+      const rows = { history: had.history + history, state: had.state + lines.more };
+      const revision = head.revision + added.length;
+      const after = { ...head, revision, chain, rows, weight: weight + lines.weight };
       this.setMeta("head", after);
-      beside();
+      beside(after);
       return after;
     });
-    this.#seen = { seen, chain: next.chain };
+    this.#seen = { seen, chain: next.chain, weight: next.weight };
     return next;
   }
+  /** Gives the chain after them, and how many rows they began. */
   #putTexts(added: readonly { text: string }[], head: Head) {
     this.#ends(head);
+    let more = 0;
     let { chain } = head;
     const [last] = this.#at.run(
       "SELECT first,last,chain,open,packed FROM history ORDER BY first DESC LIMIT 1",
@@ -290,6 +365,7 @@ export class Log {
         full ? null : text,
         full ? gzipSync(text) : null,
       );
+      if (first !== had?.first) more++;
       first += texts.length;
       texts = [];
       size = 0;
@@ -301,7 +377,7 @@ export class Log {
       if (texts.length >= rows.history.entries || size >= rows.history.bytes) put(true);
     }
     if (texts.length) put(false);
-    return chain;
+    return { chain, more };
   }
   /**
    * The row of lines that the next one goes into, without the end of its text, so that what is in it
@@ -319,9 +395,12 @@ export class Log {
       ? { first, count, text: String(lines).slice(0, -1) }
       : { first: revision + 1, count: 0, text: "" };
   }
+  /** Gives how many rows they began, and what they take of the memory. */
   #putLines(entries: readonly Entry[], seen: Seen, revision: number, tail: Tail) {
+    let weight = 0;
     let { first, count, text } = tail;
     let size = bytes(text);
+    let more = 0;
     const put = () => {
       const lines = `${text}]`;
       this.#at.run(
@@ -332,11 +411,14 @@ export class Log {
         lines,
         sealOf(first, lines),
       );
+      if (first !== tail.first || !tail.count) more++;
     };
     // Each line is read back before it counts, on what was read back before it.
     const reads: Seen = { fields: seen.fields, items: new Map(seen.items) };
     for (const [i, entry] of entries.entries()) {
-      const line = JSON.stringify(lineOf(entry, seen));
+      const made = lineOf(entry, seen);
+      const line = JSON.stringify(made);
+      weight += weightOf(made, entry);
       if (!same(entryOf(JSON.parse(line), revision + 1 + i, reads), inLine(entry)))
         throw Error("The line doesn't give its entry");
       text += `${count ? ",\n" : "["}${line}`;
@@ -350,25 +432,32 @@ export class Log {
       size = 0;
     }
     if (count) put();
+    return { more, weight };
   }
 
-  /** The row of the history that has an entry, as text, once it's what was written. */
-  #row(revision: number): Piece | undefined {
+  /**
+   * The row of the history that has an entry, as text, once it's what was written. `had` is one that
+   * was read before, which saves another look when it's the one right in front.
+   */
+  #row(revision: number, had?: Piece): Piece | undefined {
     const [row] = this.#at.run(
       "SELECT first,last,chain,open,packed FROM history WHERE first<=? ORDER BY first DESC LIMIT 1",
       revision,
     );
-    if (row && Number(row.last) >= revision) return this.#checked(row);
+    if (row && Number(row.last) >= revision) return this.#checked(row, had);
     if (this.#at.run("SELECT 1 FROM history WHERE first>? LIMIT 1", revision).length)
       throw new Damaged("A part of the history is missing");
     return undefined;
   }
-  #checked({ open, packed, ...row }: Row): Piece {
+  #checked({ open, packed, ...row }: Row, had?: Pick<Piece, "last" | "chain">): Piece {
     const [first, last, chain] = [Number(row.first), Number(row.last), String(row.chain)];
-    const [before] = this.#at.run(
-      "SELECT last,chain FROM history WHERE first<? ORDER BY first DESC LIMIT 1",
-      first,
-    );
+    const [before] =
+      had?.last === first - 1
+        ? [had]
+        : this.#at.run(
+            "SELECT last,chain FROM history WHERE first<? ORDER BY first DESC LIMIT 1",
+            first,
+          );
     let text: string;
     try {
       text = packed instanceof Uint8Array ? textOf(packed) : String(open);
@@ -392,7 +481,7 @@ export class Log {
     const out: Uint8Array[] = [];
     let size = 0;
     let first: number | undefined;
-    let reached = { last: revision, chain: "" };
+    let reached: { last: number; chain: string } = { last: revision, chain: "" };
     while (size < most && reached.last < head.revision) {
       const [row] = this.#at.run(
         "SELECT first,last,chain,open,packed FROM history WHERE first<=? ORDER BY first DESC LIMIT 1",
@@ -400,7 +489,7 @@ export class Log {
       );
       if (!row || Number(row.last) <= reached.last)
         throw new Damaged("A part of the history is missing");
-      const { text, ...piece } = this.#checked(row);
+      const { text, ...piece } = this.#checked(row, first === undefined ? undefined : reached);
       const packed = row.packed instanceof Uint8Array ? row.packed : gzipSync(text);
       if (out.length && size + packed.length > most) break;
       first ??= piece.first;
@@ -417,11 +506,14 @@ export class Log {
     const out = new Map<number, string>();
     const head = this.head();
     if (head) this.#ends(head);
+    // A row takes a look at the one in front of it too, unless that was read just before.
+    const most = head ? this.rowsOf(head).history + 1 : 0;
+    this.#expects(Math.min(2 * revisions.length, most));
     let row: Piece | undefined;
     let texts: string[] = [];
     for (const revision of [...revisions].sort((a, b) => a - b)) {
       if (!row || revision > row.last) {
-        row = this.#row(revision);
+        row = this.#row(revision, row);
         texts = row ? linesOf(row.text) : [];
       }
       const text = row && texts[revision - row.first];
@@ -471,6 +563,11 @@ export class Log {
     const text = row && linesOf(row.text)[revision - row.first];
     return text ? (event.parse(JSON.parse(text)).after.key ?? undefined) : undefined;
   }
+  /** Lets go of everything it has in memory. */
+  forget() {
+    this.#seen = undefined;
+    this.#near = undefined;
+  }
   /** Lets go of what was only kept for one call. */
   rest() {
     this.#near = undefined;
@@ -478,10 +575,10 @@ export class Log {
 
   /** Begins a first copy, in place of one that was never finished. */
   begin(format: number): Head {
-    const head: Head = { tables, format, revision: 0, chain: "", whole: false };
+    const rows = { history: 0, state: 0 };
+    const head: Head = { tables, format, revision: 0, chain: "", whole: false, rows, weight: 0 };
     this.#at.once(() => {
-      for (const table of ["meta", "history", "state", "sent"])
-        this.#at.run(`DROP TABLE IF EXISTS ${table}`);
+      this.#empty();
       this.#at.run(
         "CREATE TABLE meta(name TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL,digest TEXT NOT NULL) WITHOUT ROWID",
       );
@@ -497,17 +594,27 @@ export class Log {
       );
       this.setMeta("head", head);
     });
-    this.#seen = { seen: seenNothing(), chain: head.chain };
+    this.#seen = { seen: seenNothing(), chain: head.chain, weight: 0 };
     this.#near = undefined;
     return head;
+  }
+  /** Lets go of a first copy that can't be finished, so that it takes no room. */
+  drop() {
+    this.#at.once(() => this.#empty());
+    this.#there = false;
+    this.#seen = undefined;
+  }
+  #empty() {
+    for (const table of ["meta", "history", "state", "sent"])
+      this.#at.run(`DROP TABLE IF EXISTS ${table}`);
   }
   /** Whether the whole history is what was written, each row of it. It reads one at a time. */
   sound(head: Head): boolean {
     try {
-      for (let at = 0; at < head.revision; ) {
-        const row = this.#row(at + 1);
+      let row: Piece | undefined;
+      for (let at = 0; at < head.revision; at = row.last) {
+        row = this.#row(at + 1, row);
         if (row?.first !== at + 1) return false;
-        at = row.last;
       }
       this.#ends(head);
       return true;

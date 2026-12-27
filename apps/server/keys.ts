@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { type AgentKey, isWithin, type NewKey, plainName } from "../../packages/contracts/keys";
 import { keyMark } from "../../packages/core";
 import { computerWords } from "./computers";
-import { limits } from "./limits";
+import { Days, sum, type Wait } from "./days";
+import { type Cost, prices } from "./limits";
 import type { Agent } from "./project";
-import type { Storage } from "./storage";
+import type { Row, Storage } from "./storage";
 
 /*
  * The keys of agents (B105, ADR 0096), in the store for access. A key is stored as its hash, so
@@ -19,7 +20,8 @@ export const keyWords = {
   address:
     "This key works only from the addresses that the owner chose for it, and this call came from another one. Tell the owner.",
   minute: "That's too many calls in a minute. Wait a little, and send this again.",
-  day: "This key has made all of its calls for today. It can go on after midnight UTC.",
+  day: "This key has used up its share of what the server can do in a day. It can go on after midnight UTC, also with reading.",
+  all: "All keys together have used up their share of what the server can do in a day. This one can go on after midnight UTC, also with reading. The rest of the day is kept for the owner's computers.",
   named:
     "An agent with that name has a key already. Give this one another name, or end the other key first.",
   over: "That key has ended. Make another one.",
@@ -48,26 +50,41 @@ export const mostMade = 20;
 export const mostOver = 100;
 const day = 24 * 60 * 60_000;
 export const longest = 366 * day;
-const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
+type Known = { id: string; made: number };
+/** In the order in which they were made. */
+const inOrder = (a: Known, b: Known) => a.made - b.made || (a.id < b.id ? -1 : 1);
+const waits = ({ why, after }: Wait): Turned => ({
+  ...{ ok: false, status: 429, why: keyWords[why], after },
+});
 const list = (json: unknown) => JSON.parse(String(json)) as string[];
 
 export class Keys {
   readonly #at: Storage;
   readonly #isIn: (computer: string) => boolean;
-  constructor(at: Storage, isIn: (computer: string) => boolean) {
+  readonly #days: Days;
+  /**
+   * Every key that isn't ended, once somebody asked. Each call needs all of them, and nobody else
+   * writes them.
+   */
+  #open: (Row & Known & { ends: number })[] | undefined;
+  /** The rows that were read as the host started this, which the next call pays for. */
+  #began: number;
+  /** `began` is how many rows had been read before the host started all this. */
+  constructor(at: Storage, isIn: (computer: string) => boolean, began = at.used.read) {
     this.#at = at;
     this.#isIn = isIn;
     at.once(() => {
       at.run(
         "CREATE TABLE IF NOT EXISTS agent_key(hash TEXT PRIMARY KEY NOT NULL,id TEXT UNIQUE NOT NULL,name TEXT NOT NULL,level TEXT NOT NULL,projects TEXT NOT NULL,addresses TEXT,made INTEGER NOT NULL,madeBy TEXT NOT NULL,ends INTEGER NOT NULL,ended INTEGER,endedBy TEXT) WITHOUT ROWID",
       );
-      at.run(
-        "CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY NOT NULL,day TEXT NOT NULL,today INTEGER NOT NULL,since INTEGER NOT NULL,minute INTEGER NOT NULL) WITHOUT ROWID",
-      );
+      // Each call asks for all that are in force, and those that are over stay for good.
+      at.run("CREATE INDEX IF NOT EXISTS agent_key_ends ON agent_key(ended,ends)");
       at.run(
         "CREATE TABLE IF NOT EXISTS project(id TEXT PRIMARY KEY NOT NULL,at INTEGER NOT NULL) WITHOUT ROWID",
       );
     });
+    this.#days = new Days(at);
+    this.#began = at.used.read - began;
   }
 
   /** A project's first copy is complete, so keys can be made for it. */
@@ -101,7 +118,13 @@ export class Keys {
     const id = `${keyMark}${randomUUID()}`;
     const about = [name, level, JSON.stringify(projects)];
     const only = addresses ? JSON.stringify(addresses) : null;
+    // An agent that ran out of its day doesn't get another one with another key.
+    const listed = this.list(now);
+    const named = listed.filter((one) => plainName(one.name) === plainName(name));
+    const before = replaces ?? named.sort((a, b) => a.made - b.made).at(-1)?.id;
+    this.#open = undefined;
     this.#at.once(() => {
+      this.#days.begins(id, before, new Set(listed.map((one) => one.id)));
       if (replaces !== undefined) this.#over(replaces, by, now);
       this.#at.run(
         "INSERT INTO agent_key VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL)",
@@ -118,49 +141,76 @@ export class Keys {
     return { ok: true };
   }
   #over(id: string, by: string, now: number) {
+    this.#open = undefined;
     this.#at.run(
       "UPDATE agent_key SET ended=?,endedBy=? WHERE id=? AND ended IS NULL",
       ...[now, by, id],
     );
   }
-  /** Whether a key that came in is still good. It isn't counted as another call. */
-  holds(id: string, now: number): boolean {
+  /**
+   * Takes from the day what a call needs beyond what it paid as it came in, before that runs. It
+   * looks at the key anew too: whoever has it can hold back the rest of a call for minutes.
+   */
+  spend(id: string, cost: Cost, now: number): { ok: true } | Turned {
+    const before = this.#at.used.read;
     const sql = "SELECT 1 FROM agent_key WHERE id=? AND ended IS NULL AND ends>?";
-    return this.#at.run(sql, id, now).length > 0;
+    if (!this.#at.run(sql, id, now).length)
+      return { ok: false, status: 401, why: keyWords.unknown };
+    const wait = this.#days.takes(id, this.#and(cost, before), now);
+    return wait ? waits(wait) : { ok: true };
+  }
+  /** With the rows that this store itself read since then, and the one with the day, read twice. */
+  #and(cost: Cost, before: number): Cost {
+    const read = this.#at.used.read - before + this.#began + 2;
+    this.#began = 0;
+    return sum(cost, { requests: 0, read, written: 0, bytes: 0 });
   }
   #inForce(now: number) {
-    return this.#at.run(
-      "SELECT agent_key.id,name,level,projects,made,since FROM agent_key LEFT JOIN calls ON calls.id=agent_key.id WHERE ended IS NULL AND ends>? ORDER BY made,agent_key.id",
-      now,
-    );
+    this.#open ??= this.#at
+      .run(
+        "SELECT id,name,level,projects,made,ends FROM agent_key WHERE ended IS NULL AND ends>?",
+        now,
+      )
+      .map((row) => ({
+        ...(row as Row & Known),
+        ...{ id: String(row.id), made: Number(row.made), ends: Number(row.ends) },
+      }))
+      .sort(inOrder);
+    return this.#open.filter(({ ends }) => ends > now);
   }
   /** All that are in force, and the newest of those that are over, so that none goes unseen. */
   list(now: number): AgentKey[] {
-    return this.#at
-      .run(
-        `SELECT agent_key.*,since FROM agent_key LEFT JOIN calls ON calls.id=agent_key.id
-         WHERE (ended IS NULL AND ends>?) OR hash IN (SELECT hash FROM agent_key
-         WHERE ended IS NOT NULL OR ends<=? ORDER BY COALESCE(ended,ends) DESC,hash LIMIT ?)
-         ORDER BY made,agent_key.id`,
-        ...[now, now, mostOver],
-      )
-      .map((row) => ({
-        ...{ id: String(row.id), name: String(row.name), level: row.level as AgentKey["level"] },
-        ...{ projects: list(row.projects), ends: Number(row.ends) },
-        ...(row.addresses === null ? {} : { addresses: list(row.addresses) }),
-        ...{ made: Number(row.made), by: String(row.madeBy) },
-        ...(row.ended === null ? {} : { ended: Number(row.ended) }),
-        ...(row.endedBy === null ? {} : { endedBy: String(row.endedBy) }),
-        ...(row.since === null ? {} : { last: Number(row.since) }),
-      }));
+    const some = (where: string, ...of: number[]) =>
+      this.#at.run(`SELECT * FROM agent_key WHERE ${where}`, ...of);
+    const over = [
+      ...some("ended>0 ORDER BY ended DESC LIMIT ?", mostOver),
+      ...some("ended IS NULL AND ends<=? ORDER BY ends DESC LIMIT ?", now, mostOver),
+    ].sort((a, b) => Number(b.ended ?? b.ends) - Number(a.ended ?? a.ends));
+    const heard = this.#days.heard();
+    return [...some("ended IS NULL AND ends>?", now), ...over.slice(0, mostOver)]
+      .map((row) => ({ ...row, id: String(row.id), made: Number(row.made) }) as Row & Known)
+      .sort(inOrder)
+      .map((row) => {
+        const last = heard.get(row.id);
+        return {
+          ...{ id: row.id, name: String(row.name), level: row.level as AgentKey["level"] },
+          ...{ projects: list(row.projects), ends: Number(row.ends) },
+          ...(row.addresses === null ? {} : { addresses: list(row.addresses) }),
+          ...{ made: row.made, by: String(row.madeBy) },
+          ...(row.ended === null ? {} : { ended: Number(row.ended) }),
+          ...(row.endedBy === null ? {} : { endedBy: String(row.endedBy) }),
+          ...(last === undefined ? {} : { last: Math.max(last, row.made) }),
+        };
+      });
   }
 
   /**
-   * Whether a key is good, for that project if one is named, counted as a call with it. It is given
-   * as its hash, so that the key itself goes no further than the entry. `from` is the address the
+   * Whether a key is good, for that project if one is named. The call is counted, and pays for a look
+   * before anything else runs, so calls side by side each find what is left. It is given as its hash, so that the key itself goes no further than the entry. `from` is the address the
    * call came from, where the host says it.
    */
   enter(hash: string, project: string | null, from: string | null, now: number): Entered {
+    const before = this.#at.used.read;
     const [row] = this.#at.run(
       "SELECT id,name,level,projects,addresses,made,ends FROM agent_key WHERE hash=? AND ended IS NULL AND ends>?",
       hash,
@@ -171,50 +221,32 @@ export class Keys {
     if (row.addresses !== null && !isWithin(from ?? undefined, list(row.addresses)))
       return { ok: false, status: 403, why: keyWords.address };
     const id = String(row.id);
-    const count = this.#countOf(id, now);
-    if (count.minute >= limits.minute) {
-      const after = Math.max(1, Math.ceil((count.since + 60_000 - now) / 1000));
-      return { ok: false, status: 429, why: keyWords.minute, after };
-    }
-    if (count.today >= limits.day) {
-      const left = Date.parse(`${count.day}T00:00:00Z`) + day - now;
-      return { ok: false, status: 429, why: keyWords.day, after: Math.ceil(left / 1000) };
-    }
-    // Every call is stored. A host lets go of this after a few quiet seconds, and with it of
-    // whatever it only had in memory, so a count kept there would begin anew each time.
-    this.#at.run(
-      `INSERT INTO calls VALUES(?,?,?,?,?) ON CONFLICT DO UPDATE SET
-       day=excluded.day,today=excluded.today,since=excluded.since,minute=excluded.minute`,
-      ...[id, count.day, count.today + 1, count.since, count.minute + 1],
-    );
+    const over = this.#days.over(id, prices.look, now);
+    if (over) return waits(over);
+    const inForce = this.#inForce(now);
+    const wait = this.#days.takes(id, this.#and(prices.look, before), now, true);
+    if (wait) return waits(wait);
+    const heard = this.#days.heard();
     const projects = list(row.projects);
     if (project !== null && !projects.includes(project))
       return { ok: false, status: 404, why: keyWords.elsewhere };
     const agent = { key: id, name: String(row.name), level: row.level as Agent["level"] };
     // The others with a key for one of these projects, so that the rules know who is there.
-    const crew = this.#inForce(now).flatMap((one) => {
+    const crew = inForce.flatMap((one) => {
       const shared = list(one.projects).filter((id) => projects.includes(id));
       if (!shared.length) return [];
-      const last = one.since === null ? undefined : Number(one.since);
+      const last = heard.get(one.id);
       return [
         {
-          ...{ key: String(one.id), name: String(one.name) },
+          ...{ key: one.id, name: String(one.name) },
           ...{ level: one.level as Agent["level"], projects: shared },
-          ...{ made: Number(one.made), ...(last === undefined ? {} : { last }) },
+          ...{ made: one.made },
+          // Its last minute can have begun with the key that it took the place of.
+          ...(last === undefined ? {} : { last: Math.max(last, one.made) }),
         },
       ];
     });
     const [made, ends] = [Number(row.made), Number(row.ends)];
     return { ok: true, agent: { ...agent, made, ends, projects, crew } };
-  }
-  /** The calls with a key so far, in this minute and today. */
-  #countOf(id: string, now: number) {
-    const [had] = this.#at.run("SELECT day,today,since,minute FROM calls WHERE id=?", id);
-    const [today, since] = [dayOf(now), Number(had?.since ?? 0)];
-    const same = had && now >= since && now - since < 60_000;
-    return {
-      ...{ day: today, today: had?.day === today ? Number(had.today) : 0 },
-      ...(same ? { since, minute: Number(had.minute) } : { since: now, minute: 0 }),
-    };
   }
 }

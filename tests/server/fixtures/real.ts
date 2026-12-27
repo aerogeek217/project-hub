@@ -27,13 +27,14 @@ const freePort = () =>
  * The server in workerd, the program that Cloudflare runs it with, on this computer and with nothing
  * from outside (B102). Its storage is a folder that goes with the test.
  */
-export async function real(setup: string) {
+export async function real(setup: string, counts = false) {
+  const entry = counts ? "counted" : "cloudflare";
+  const file = counts ? "./counted.ts" : "../../../apps/server/cloudflare.ts";
   const dir = mkdtempSync(join(tmpdir(), "hub-real-"));
   mkdirSync(join(dir, "disk"));
-  await bundle(dir, [
-    fileURLToPath(new URL("../../../apps/server/cloudflare.ts", import.meta.url)),
-  ]);
+  await bundle(dir, [fileURLToPath(new URL(file, import.meta.url))]);
   const port = await freePort();
+  const inspector = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const objects = [
     ["PROJECT", "HubProject"],
@@ -47,10 +48,10 @@ export async function real(setup: string) {
 const config :Workerd.Config = (
   services = [(name = "main", worker = .hub), (name = "disk", disk = (path = "disk", writable = true))],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")],
-  v8Flags = ["--max-old-space-size=128"]
+  v8Flags = ["--max-old-space-size=128"${counts ? ', "--expose-gc"' : ""}]
 );
 const hub :Workerd.Worker = (
-  modules = [(name = "hub.mjs", esModule = embed "cloudflare.mjs")],
+  modules = [(name = "hub.mjs", esModule = embed "${entry}.mjs")],
   compatibilityDate = "${compatibilityDate}",
   compatibilityFlags = ["nodejs_compat"],
   bindings = [${list((name, of) => `(name = "${name}", durableObjectNamespace = "${of}")`)}, (name = "HUB_SETUP_CODE", text = "${setup}")],
@@ -62,7 +63,8 @@ const hub :Workerd.Worker = (
   let child: ChildProcess | undefined;
   let said = "";
   async function start() {
-    const run = spawn(program, ["serve", "server.capnp", "--experimental"], { cwd: dir });
+    const more = ["--experimental", `--inspector-addr=127.0.0.1:${inspector}`];
+    const run = spawn(program, ["serve", "server.capnp", ...more], { cwd: dir });
     child = run;
     said = "";
     for (const stream of [run.stdout, run.stderr])
@@ -103,6 +105,18 @@ const hub :Workerd.Worker = (
     url,
     /** What the program wrote, which is nothing of what was sent. */
     said: () => said,
+    /** The bytes in its memory that can't be cleaned up, by its debugger. Only where it counts. */
+    async memory(): Promise<number> {
+      await fetch(`${url}/clean`);
+      const socket = new WebSocket(`ws://127.0.0.1:${inspector}/main`);
+      const said = await new Promise<{ result: { usedSize: number } }>((done, failed) => {
+        socket.onerror = () => failed(Error("The debugger doesn't answer"));
+        socket.onmessage = ({ data }) => done(JSON.parse(String(data)));
+        socket.onopen = () => socket.send('{"id":1,"method":"Runtime.getHeapUsage"}');
+      });
+      socket.close();
+      return said.result.usedSize;
+    },
     /** Crashes it, and starts it again on the same storage. */
     async again() {
       await kill();

@@ -1,4 +1,5 @@
-import type { Storage } from "./storage";
+import type { Log } from "./log";
+import { Full } from "./meter";
 
 /*
  * What each session wrote lately, so that the same write sent again counts once, though it comes as
@@ -16,48 +17,45 @@ const kept = 24 * 60 * 60_000;
 
 /** A write that went through, when, and the project's revisions around it. */
 export type Written = { first: string; at: number; before: number; after: number };
+type Lately = Written & { client: string; request: string; digest: string };
+/** So many are kept at the most, the newest, so that nobody can make that row too large. */
+const most = 1_000;
+/** Where it's kept: one short list in a single row, which each write replaces. */
+const name = "lately";
 export class Again {
-  readonly #at: Storage;
-  #open = false;
-  constructor(at: Storage) {
-    this.#at = at;
+  readonly #log: Log;
+  constructor(log: Log) {
+    this.#log = log;
   }
-  #run: Storage["run"] = (sql, ...values) => {
-    if (!this.#open)
-      this.#at.run(
-        "CREATE TABLE IF NOT EXISTS lately(id INTEGER PRIMARY KEY,client TEXT NOT NULL,request TEXT NOT NULL,first TEXT NOT NULL,digest TEXT NOT NULL,at INTEGER NOT NULL,before INTEGER NOT NULL,after INTEGER NOT NULL,UNIQUE(client,request)) STRICT",
-      );
-    this.#open = true;
-    return this.#at.run(sql, ...values);
-  };
+  #all(): Lately[] {
+    return (this.#log.metaIf(name) as Lately[] | undefined) ?? [];
+  }
   /** What that request was answered from before, when that was another one. */
   stands(client: string, request: string): string | undefined {
-    const [had] = this.#run(
-      "SELECT first FROM lately WHERE client=? AND request=? AND first<>request",
-      ...[client, request],
-    );
-    return had && String(had.first);
+    return this.#all().find(
+      (one) => one.client === client && one.request === request && one.first !== request,
+    )?.first;
   }
   /** The same write from a moment ago. */
   same(client: string, digest: string, request: string, now: number): Written | undefined {
-    const [had] = this.#run(
-      "SELECT first,at,before,after FROM lately WHERE client=? AND digest=? ORDER BY id DESC LIMIT 1",
-      ...[client, digest],
-    );
-    if (!had || had.first === request || Math.abs(now - Number(had.at)) >= againMs)
-      return undefined;
-    const [at, before, after] = [Number(had.at), Number(had.before), Number(had.after)];
-    return { first: String(had.first), at, before, after };
+    const had = this.#all()
+      .filter((one) => one.client === client && one.digest === digest)
+      .at(-1);
+    return had && had.first !== request && Math.abs(now - had.at) < againMs ? had : undefined;
   }
   keep(client: string, digest: string, request: string, one: Written, now: number) {
     const { first, at, before, after } = one;
-    this.#run(
-      "DELETE FROM lately WHERE at<? AND (first=request OR at<?)",
-      ...[now - againMs, now - kept],
+    const all = this.#all().filter(
+      (one) => one.at >= now - (one.first === one.request ? againMs : kept),
     );
-    this.#run(
-      "INSERT OR IGNORE INTO lately(client,request,first,digest,at,before,after) VALUES(?,?,?,?,?,?,?)",
-      ...[client, request, first, digest, at, before, after],
-    );
+    if (all.some((one) => one.client === client && one.request === request)) return;
+    const written = { client, request, first, digest, at, before, after };
+    try {
+      this.#log.setMeta(name, [...all.slice(1 - most), written]);
+    } catch (error) {
+      // The write itself counted, and that is what has to be said. A project that has no more room
+      // only forgets that this one was the same.
+      if (!(error instanceof Full)) throw error;
+    }
   }
 }

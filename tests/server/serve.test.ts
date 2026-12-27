@@ -5,7 +5,7 @@ import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AccessStore } from "../../apps/server/access";
 import { keyWords } from "../../apps/server/keys";
-import { limits } from "../../apps/server/limits";
+import { days, limits, prices } from "../../apps/server/limits";
 import { listen, storesIn } from "../../apps/server/node";
 import { type Host, serve, serveWords } from "../../apps/server/serve";
 import { type SignedHead, signedHeads } from "../../packages/contracts/computers";
@@ -301,9 +301,9 @@ test("a key that is ended while a call with it is on its way does nothing more",
     ...{ enter: (...of) => keys.enter(...of), list: (at) => keys.list(at) },
     ...{ make: (...of) => keys.make(...of), end: (...of) => keys.end(...of) },
     ...{ arrived: (...of) => keys.arrived(...of), projects: (...of) => keys.projects(...of) },
-    holds: (...of) => {
+    spend: (...of) => {
       looks++;
-      return keys.holds(...of);
+      return keys.spend(...of);
     },
   };
   const claim = { id: door, requestId: uuid(), expectedRevision: texts.length };
@@ -349,14 +349,15 @@ test("a key that is ended while a call with it is on its way does nothing more",
   }
   expect(looks).toBe(2);
   expect(stores.project(from.id).look()?.revision).toBe(texts.length);
-  // One that is still good goes on however slow the line is, and a quick one isn't looked at twice.
+  // One that is still good goes on however slow the line is. A slow one is looked at once more than
+  // a quick one, which pays for its write and no more.
   const { key } = keyFor([from.id]);
   const [path = "", asked = {}] = Object.entries(asks)[0] ?? [];
   expect(await held(path, asked, 5_000, () => {}, key)).toMatchObject({ status: 200 });
   expect(stores.project(from.id).look()?.revision).toBe(texts.length + 1);
-  expect(looks).toBe(3);
+  expect(looks).toBe(4);
   expect((await held(path, asked, 0, () => {}, key)).status).toBe(200);
-  expect(looks).toBe(3);
+  expect(looks).toBe(5);
   expect(failures).toEqual([]);
 });
 
@@ -404,7 +405,7 @@ test("when the host lets a project go in the middle, the call is made once more 
       ...{ after: (n, knows) => store.after(n, knows) },
       copy: (n, part, knows) => store.copy(n, part, knows),
       keyed: (prefix) => store.keyed(prefix),
-      ask(agent, one) {
+      async asks(agent, one) {
         const reply = store.ask(agent, one);
         // It was written, and then the answer never came.
         if (++times === 1) throw Error("Durable Object reset");
@@ -421,7 +422,7 @@ test("when the host lets a project go in the middle, the call is made once more 
   const { project } = host;
   host.project = (one) => ({
     ...project(one),
-    ask() {
+    async asks() {
       throw Error("Storage is full");
     },
   });
@@ -516,7 +517,7 @@ describe.each(parts)("access over %s", (_, make) => {
     const { key } = keyIn(access, computer.key, now, { level: "read" });
     let at = now;
     let last = enters(access, key, at);
-    for (let i = 1; i < limits.day; i++) {
+    for (let i = 1; i < days.key.requests / prices.look.requests; i++) {
       if (i % limits.minute === 0) at += 60_000;
       last = enters(access, key, at);
     }

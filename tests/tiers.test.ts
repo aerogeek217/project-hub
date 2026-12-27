@@ -18,7 +18,7 @@ import { agentMark, chipState, inWork, stageText } from "../packages/core/projec
 import { requirementRows } from "../packages/core/requirementPage";
 import { facts, isTop, rollupOf, rollupWords, shownUnder, tasksOf } from "../packages/core/rollup";
 import { paletteSearch } from "../packages/core/shell";
-import { agentTasks, isAgentTask } from "../packages/core/tiers";
+import { agentTasks, forgetProject, isAgentTask, perProject } from "../packages/core/tiers";
 import { applyWork, blockedBy, workspace } from "../packages/core/work";
 import { crewRow, titles as worksOf } from "./fixtures/crew";
 import { noDefault } from "./fixtures/levels";
@@ -500,4 +500,25 @@ test("views mark agent tasks, word roll-ups and list the owner's own subtasks (B
     "Agent subtasks: 2 of 5 done, 1 blocked",
   );
   expect(rollupWords(rollupOf(b.p, b.item(ids.docs)))).toBeNull();
+});
+
+test("what is kept for a project beyond its object goes when a program lets go of it", () => {
+  const { p } = new Build("Shed");
+  const { p: other } = new Build("Barn");
+  let times = 0;
+  const counts = perProject(({ history }) => {
+    times++;
+    return [...history];
+  });
+  const first = counts(p);
+  counts(other);
+  // A reload gives the project a new object, and nothing is worked out again.
+  expect(counts({ ...p })).toBe(first);
+  expect(times).toBe(2);
+  forgetProject(p.id);
+  const again = counts({ ...p });
+  expect(again).not.toBe(first);
+  expect(again).toEqual(first);
+  counts({ ...other });
+  expect(times).toBe(3);
 });

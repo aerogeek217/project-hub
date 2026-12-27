@@ -13,8 +13,9 @@ export class AccessStore {
   readonly keys: Keys;
   /** `setup` is the code in the settings of the host, which lets one computer in. */
   constructor(at: Storage, setup?: string) {
+    const { read } = at.used;
     this.computers = new Computers(at, setup);
-    this.keys = new Keys(at, (computer) => this.computers.isIn(computer));
+    this.keys = new Keys(at, (computer) => this.computers.isIn(computer), read);
   }
   /**
    * The tools of a key with that level, as the text that lists them. It is worked out here once,
