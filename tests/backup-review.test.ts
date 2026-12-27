@@ -2,12 +2,14 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -23,6 +25,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { list } from "../packages/core";
 import { openCatalog } from "../packages/sqlite/index";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import { fromLsof, fromProc, openIn } from "./fixtures/openFiles";
 
 /*
  * A second look at backups that are read, hashed and copied in parts (B185, PH-102, C06): damaged
@@ -83,16 +86,7 @@ async function profile(size: number) {
 }
 const picture = digestOf(Buffer.from("a made-up picture"));
 /** Files of these tests that are still open, where the system can say it. */
-const open = () =>
-  process.platform === "linux"
-    ? readdirSync("/proc/self/fd").flatMap((fd) => {
-        try {
-          return dirs.filter((dir) => readlinkSync(`/proc/self/fd/${fd}`).startsWith(dir));
-        } catch {
-          return [];
-        }
-      })
-    : [];
+const open = () => dirs.flatMap((dir) => openIn(dir) ?? []);
 const partial = (path: string) =>
   readdirSync(`${path}.backups`).filter((name) => name.startsWith(".partial-"));
 
@@ -141,6 +135,24 @@ test.skipIf(process.platform === "win32")(
       ]);
       expect(open()).toEqual([]);
     }
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "these tests see a file that is open, on Linux and on a Mac",
+  () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "hub-open-")));
+    dirs.push(dir);
+    const file = join(dir, "open");
+    const ways = [undefined];
+    const all = process.platform === "linux" ? [undefined, fromProc] : ways;
+    const lsof = ["/usr/sbin/lsof", "/usr/bin/lsof"].find((one) => existsSync(one));
+    const each = lsof ? [...all, () => fromLsof(lsof)] : all;
+    for (const way of each) expect(openIn(dir, way)).toEqual([]);
+    const fd = openSync(file, "w");
+    for (const way of each) expect(openIn(dir, way)).toEqual([file]);
+    closeSync(fd);
+    for (const way of each) expect(openIn(dir, way)).toEqual([]);
   },
 );
 

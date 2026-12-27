@@ -2,8 +2,7 @@ import type { Project } from "../contracts";
 import type { Item, ReviewLevel, ReviewSetting } from "../contracts/work";
 import { sessionLimits } from "../contracts/workSession";
 import { itemKeys } from "./keys";
-import { levelLine } from "./levelPage";
-import { heard, levelNames, levelOf, levelsIn, openWork, type Standard } from "./levels";
+import { heard, levelOf, levelsIn, openWork, type Standard } from "./levels";
 import { listed, openOn } from "./requests";
 import { lastPieceOf } from "./requirements";
 import { agentTasks, takenIn } from "./tiers";
@@ -84,12 +83,9 @@ export function workName(p: Project, picked: readonly string[]) {
 }
 /** How much the owner reviews in the work of a session, under its name. */
 export function checksIn({ level, coordinator }: { level: ReviewLevel; coordinator: string }) {
-  if (level === "hands-on") return `${levelLine(level)}.`;
-  const says =
-    level === "delegated"
-      ? "reviews finished work."
-      : "looks at finished work first and closes small things. You review the rest.";
-  return `${levelNames[level]}: ${coordinator} ${says}`;
+  if (level === "hands-on") return "You approve everything.";
+  if (level === "delegated") return `${coordinator} approves finished work.`;
+  return `${coordinator} approves small things. You approve the rest.`;
 }
 /** The goals of a session whose owner wrote none: the names of the work they picked. */
 export function goalsFrom(p: Project, picked: readonly string[]) {
@@ -162,14 +158,14 @@ export function beforeStart(
   return {
     ...(strict.size
       ? {
-          changes: `You review everything in ${some([...strict])} now. Until this session ends, ${who} ${
-            level === "delegated" ? "reviews finished work" : "looks at finished work first"
-          }, and agents start without a plan.`,
+          changes: `You approve everything in ${some([...strict])} now. Until this session ends, ${who} ${
+            level === "delegated" ? "approves finished work" : "approves small things"
+          }, and agents start without asking you.`,
         }
       : {}),
     yours: [
       ...(level === "checkpoints"
-        ? [`Finished work once ${who} has looked at it, except small things it closes`]
+        ? [`Finished work, except small things that ${who} approves`]
         : []),
       asks,
       `What ${who} did itself${level === "checkpoints" ? "" : " or leaves to you"}`,

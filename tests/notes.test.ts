@@ -151,7 +151,7 @@ test("the tools level rises with the tools, and the release matches the package 
     .digest("hex")
     .slice(0, 16);
   // When this fails the tools changed: raise `toolsLevel` and record the new pair here.
-  expect({ level: toolsLevel, shape }).toEqual({ level: 39, shape: "f86337f5a7c33f4b" });
+  expect({ level: toolsLevel, shape }).toEqual({ level: 40, shape: "84240f0774287595" });
   expect(release).toBe(JSON.parse(readFileSync("package.json", "utf8")).version);
 });
 

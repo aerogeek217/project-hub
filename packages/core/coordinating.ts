@@ -10,17 +10,17 @@ This is for an agent with full access that files work for others, hands it out o
 ## Each round, in this order
 
 1. \`queue\`: if the wait of a released issue is over, say so with \`endWait\` and start an agent on it. Then settle \`review\`, sort \`triage\` and answer \`asked\`, in that order. \`says\` on each row tells you how. You \`close\` finished work, \`return\` it, or hand it to the owner with \`answer\` and \`approved\`, always with a \`note\`. Look again after each.
-2. \`feed\` with \`waiting: true\`: blockers, late reports, work that has stopped, and work that can start now.
+2. \`feed\` with \`waiting: true\`: blockers, late reports, and work that has stopped or can start now.
 3. \`next\`: keep the first few items ready. Before you hand one out, name who reviews it. \`whoChecks\` in \`inspect\` then says who does and why.
 4. While something waits for the owner, go on with other work.
-5. Nothing left? Don't look on a timer: \`standard\` with \`topic: "waiting"\` gives a command that wakes you.
+5. Chosen by name for all finished work? \`desktop\` with \`publish\` puts approved work online.
+6. Nothing left? Don't look on a timer: \`standard\` with \`topic: "waiting"\` gives a command that wakes you.
 
 ## A ticket, a task or a message
 
 - A ticket, with \`issue\`, is for a result of its own: a bug, a follow-up, something another agent could do. \`search\` for the same one first. It waits in triage.
 - A task, with \`task\`, is a step of the issue you hold. Nobody reviews one on its own.
-- A message, with \`discuss\`, is for a question, an answer or news. Write one about an issue on that issue. Nothing gets done because of it, so file a ticket if something should.
-- An old topic about one issue can go there too: \`discuss\` with \`move\`.
+- A message, with \`discuss\`, is for a question, an answer or news. Write one about an issue on that issue, and \`move\` an old topic there. Nothing gets done because of it: for that, file a ticket.
 
 ## Who reviews what
 
@@ -30,7 +30,7 @@ This is for an agent with full access that files work for others, hands it out o
 
 Where the owner chose a coordinator, no other agent closes what others finish. As that coordinator, have a separate reviewer look first: name one on the ticket. It tries to break the work, and passes it on or sends it back. Wait for that: the row says \`wait\` until then, or until Hub hasn't heard from the reviewer for four hours and you go on yourself. Then you merge what passed, run the tests, and close it or hand it to the owner.
 
-Name the reviewer before anyone claims the ticket, because a claim keeps others from changing it: \`groom\` with its \`id\`, \`change\` \`{"field":"reviewer","from":null,"to":"Scout"}\` and a \`note\` that says why. \`from\` is who is named now. At \`checkpoints\` with no coordinator chosen, do that for small internal work, so it needn't go to the owner. Only the owner or a coordinator may, never the agent that does the work. The reviewer needs full access and another name than the worker, because all sessions under one name count as one agent. \`whoChecks\` in the reply says what came of it, also when that agent can't do it.
+Name the reviewer before anyone claims the ticket, because a claim keeps others from changing it: \`groom\` with its \`id\`, \`change\` \`{"field":"reviewer","from":null,"to":"Scout"}\` and a \`note\` that says why. \`from\` is who is named now. At \`checkpoints\` with no coordinator chosen, do that for small internal work, so it needn't go to the owner. Only the owner or a coordinator may, never the agent that does the work. The reviewer needs full access and another name than the worker, because all sessions under one name count as one agent. \`whoChecks\` in the reply says what came of it.
 
 ## What always goes to the owner
 

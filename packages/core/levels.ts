@@ -141,7 +141,7 @@ export type Standing = {
   coordinator?: string;
 };
 
-/** The levels by name, as the owner reads them. */
+/** The levels by name, as agents and exports have them. The owner's words are in levelPage.ts. */
 export const levelNames: Record<ReviewLevel, string> = {
   "hands-on": "Hands-on",
   checkpoints: "Checkpoints",
@@ -152,8 +152,8 @@ export const levelWords = {
   set: "Only the owner sets the review level.",
   lists:
     "Only the owner changes the lists in Settings, such as the issue types and the order of priorities. You can add a category or a tag to the end of its list. Ask the owner for anything else.",
-  same: "That changes nothing about the review level here.",
-  area: "Set the review level for the project, or for one of its areas: a top-level epic you have taken in.",
+  same: "That changes nothing about who approves finished work here.",
+  area: "Choose who approves finished work for the project, or for one of its areas: a top-level epic you have taken in.",
   package: "Pick one epic or up to 20 issues that are still in this project.",
   packageDone: "There's no open issue in there. Pick work that still has something to do.",
   add: "Only the owner adds work here. Send it to their triage with issue.",

@@ -3,13 +3,11 @@ import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState
 import type { Project } from "../../packages/contracts";
 import { type ReviewLevel, type ReviewSetting, reviewLevels } from "../../packages/contracts/work";
 import {
-  alwaysYours,
   anyLead,
   applying,
   areaChoices,
   checksLabel,
   chosenIn,
-  closedLine,
   connectedLine,
   defaultLine,
   type LevelsSaved,
@@ -17,15 +15,13 @@ import {
   leadCounts,
   leadIn,
   leading,
+  leadsAll,
   leadWords,
-  levelLine,
-  levelMeans,
+  levelAsk,
+  levelPicks,
   levelRefusal,
-  levelSays,
   lostWords,
-  mixedLine,
   movedWords,
-  noLeads,
   ownSettings,
   rebased,
   sameChosen,
@@ -36,7 +32,7 @@ import {
   settable,
   waitingLine,
 } from "../../packages/core/levelPage";
-import { levelNames } from "../../packages/core/levels";
+import { openPackage } from "../../packages/core/workSession";
 import { firstClick } from "./press";
 import { useSend } from "./Requirements";
 import { showDialog } from "./showDialog";
@@ -51,14 +47,8 @@ import { Checked, Connected, Leads } from "./Waiting";
 export const unsavedLevels =
   "You haven't saved what you chose. Save it, or press Cancel to leave things as they were.";
 
-/** `says` is what a level is, small beside its name. */
-type Choice<T> = { value: T; name: string; says?: string; means: string };
-const levels = reviewLevels.map((value) => ({
-  value,
-  name: levelNames[value],
-  says: levelSays[value],
-  means: levelMeans[value],
-}));
+type Choice<T> = { value: T; name: string; means: string };
+const levels = reviewLevels.map((value) => ({ value, ...levelPicks[value] }));
 /** Levels to choose from, each a radio button that goes by its name and is described by what it means. */
 function Choices<T extends string | null>({
   title,
@@ -88,10 +78,7 @@ function Choices<T extends string | null>({
               onChange={() => choose(c.value)}
             />
             <span>
-              <b id={at}>
-                {c.name} {c.says && <small>{c.says}</small>}
-              </b>{" "}
-              <span id={`${at}-means`}>{c.means}</span>
+              <b id={at}>{c.name}</b> <span id={`${at}-means`}>{c.means}</span>
             </span>
           </label>
         );
@@ -108,21 +95,25 @@ export function Coordinator({
   none,
   value,
   leads,
+  publishes,
   choose,
 }: {
   none: string;
   value: string | undefined;
   leads: string | undefined;
+  /** What it can publish too, by the other choices. */
+  publishes?: "this project" | "your projects" | undefined;
   choose: (name: string | undefined) => void;
 }) {
   const id = useId();
   const names = useContext(Leads);
   const there = useContext(Connected);
   const choices = leadChoices(names, value);
-  const says = leadWords(leads, there) ?? (names && !choices.length ? noLeads : undefined);
+  // With nobody to choose, the window has one question less.
+  if (names && !choices.length) return null;
   return (
     <div className="levels-lead">
-      <label htmlFor={id}>Coordinator</label>
+      <label htmlFor={id}>Which agent?</label>
       <select
         id={id}
         value={value ?? ""}
@@ -137,7 +128,7 @@ export function Coordinator({
         ))}
       </select>
       <p id={`${id}-says`} role="status">
-        {says}
+        {leadWords(leads, there, publishes)}
       </p>
     </div>
   );
@@ -264,7 +255,6 @@ function LevelsDialog({
   const areas = areaChoices(project, { ...next, areas: { ...base.areas, ...next.areas } });
   const own = Object.keys(next.areas).length;
   const lead = leading(next, standard);
-  const closed = closedLine(project, now.getTime());
   const lost = lostWords(project, base, draft);
   // The notice of other levels says why it stopped and what to do, so only what was saved is left.
   const error = moved ? failed?.partly : failed?.text;
@@ -286,15 +276,12 @@ function LevelsDialog({
       }}
     >
       <div className="levels-head">
-        <h2 id={`${id}-title`}>
-          Review level for <bdi>{project.title}</bdi>
-        </h2>
+        <h2 id={`${id}-title`}>{levelAsk}</h2>
         <button type="button" className="soft" aria-label="Close" onClick={leave}>
           <X size={18} />
         </button>
       </div>
       <div className="levels-body" inert={saving}>
-        {closed && <p>{closed}</p>}
         <Choices
           title={<span className="sr-only">For this project</span>}
           choices={[
@@ -309,6 +296,11 @@ function LevelsDialog({
             none={sameLead(standard)}
             value={next.coordinator}
             leads={lead}
+            publishes={
+              leadsAll(next, standard, openPackage(project, now.getTime()))
+                ? "this project"
+                : undefined
+            }
             choose={(name) => {
               setDraft(leadIn(next, name));
               setAsked(false);
@@ -317,20 +309,14 @@ function LevelsDialog({
           />
         )}
         <p role="status">
-          {[
-            lead === undefined &&
-              connectedLine([applying(next, standard), ...Object.values(next.areas)], coordinator),
-            mixedLine(next, standard),
-          ]
-            .filter(Boolean)
-            .join(" ")}
+          {lead === undefined &&
+            connectedLine([applying(next, standard), ...Object.values(next.areas)], coordinator)}
         </p>
-        <p>{alwaysYours}</p>
         {areas.length > 0 && (
           <details open={listed}>
             <summary>
               Epics
-              {own > 0 && `, ${own} with ${own === 1 ? "its own setting" : "their own settings"}`}
+              {own > 0 && ` (${own} different)`}
             </summary>
             {areas.map((area) => {
               const had = base.areas[area.id];
@@ -344,11 +330,11 @@ function LevelsDialog({
                     }
                   >
                     <option value="">
-                      {area.gone ? "No setting of its own" : "Same as the project"}
+                      {area.gone ? "No choice of its own" : "Same as the project"}
                     </option>
                     {(area.gone ? (had ? [had] : []) : reviewLevels).map((level) => (
                       <option key={level} value={level}>
-                        {levelLine(level)}
+                        {levelPicks[level].name}
                       </option>
                     ))}
                   </select>
@@ -430,9 +416,9 @@ export function LevelSettings({
   );
   return (
     <div className="reading levels-body levels-settings">
-      <h3>Review level</h3>
+      <h3>{levelAsk}</h3>
       <Choices
-        title="For every project that doesn't have its own setting"
+        title="In every project without a choice of its own"
         choices={levels}
         value={level}
         choose={(level) => choose({ ...review, level })}
@@ -442,29 +428,27 @@ export function LevelSettings({
           none={anyLead}
           value={lead}
           leads={lead}
+          publishes={level === "delegated" ? "your projects" : undefined}
           choose={(name) => choose(name === undefined ? { level } : { level, coordinator: name })}
         />
       )}
       <p role="status">
         {(lead === undefined ? connectedLine([level], coordinator) : undefined) ?? leaves}
       </p>
-      <p>{alwaysYours}</p>
-      <h4>Projects with their own setting</h4>
-      <p>
-        {own.length ? "You can change these" : "None yet. You can choose it"} in the project's
-        Details, with the button that shows the review level.
-      </p>
       {own.length > 0 && (
-        <ul>
-          {own.map((p) => (
-            <li key={p.id}>
-              <b>
-                <bdi>{p.title}</bdi>
-              </b>{" "}
-              {p.text}
-            </li>
-          ))}
-        </ul>
+        <>
+          <h4>Projects with their own choice</h4>
+          <ul>
+            {own.map((p) => (
+              <li key={p.id}>
+                <b>
+                  <bdi>{p.title}</bdi>
+                </b>{" "}
+                {p.text}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );

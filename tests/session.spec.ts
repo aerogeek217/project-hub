@@ -123,8 +123,8 @@ test("work isn't free to start before its plan is approved, on the panel and the
   await expect(waits).toContainText("Ready to start since 9:40 AM");
   await settingsButton(page).click();
   const box = page.getByRole("dialog", { name: "Settings" });
-  await box.getByRole("button", { name: "Review level", exact: true }).click();
-  await box.getByRole("radio", { name: "Hands-on You review everything", exact: true }).check();
+  await box.getByRole("button", { name: "Who approves work", exact: true }).click();
+  await box.getByRole("radio", { name: "You, always", exact: true }).check();
   await box.getByRole("button", { name: "Save settings", exact: true }).click();
   await expect(box).toHaveCount(0);
   await expect(waits).toContainText("Needs a plan that you've approved");

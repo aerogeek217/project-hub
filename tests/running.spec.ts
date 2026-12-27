@@ -234,7 +234,9 @@ test("the page says how to run work with agents, and its settings are off at fir
   const guide = page.getByRole("region", { name: "Running work with agents" });
   await expect(guide).toContainText("It's optional.");
   await expect(guide).toContainText("Worker, Reviewer and Coordinator have full access now.");
-  await expect(guide).toContainText("No project is on Delegated now.");
+  await expect(guide).toContainText(
+    "You haven't let an agent approve finished work in any project yet.",
+  );
   await expect(guide).toContainText("No runner has reported yet.");
   // Looking changes nothing.
   expect(await asked(page)).toEqual([]);

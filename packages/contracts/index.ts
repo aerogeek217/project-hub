@@ -304,6 +304,7 @@ import type { LinksRequest, LinksState } from "./links";
 import { listing, type MoveCommand, moveError } from "./moves";
 import type { PictureRequest, PictureResult } from "./pictures";
 import type { ProjectsRequest, ProjectsResult } from "./projects";
+import type { PublishingRequest, PublishingState } from "./publishing";
 import type { GithubKeysRequest, GithubKeysResult, PullsRequest, PullsResult } from "./pulls";
 import type { RulesRequest, RulesResult } from "./rules";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
@@ -407,6 +408,12 @@ export interface Portfolio {
    * not a client method. When a link opens, main fires `linkEvent` on the page's window.
    */
   links?(input: LinksRequest): Promise<LinksState>;
+  /**
+   * Puts a project on the owner's own site, and says how it stands there (PH-113, ADR 0201); desktop
+   * only, not a client method. Takes no path, address or key: the owner picks the files in the
+   * system's own window, and the key comes from the clipboard after a native prompt.
+   */
+  publishing?(input: PublishingRequest): Promise<PublishingState>;
   /**
    * Starts a project from a folder, takes one out of Hub and puts it back (B145, ADR 0072);
    * desktop only, not a client method. Takes the ID of a folder that main read, never a path.

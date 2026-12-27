@@ -14,11 +14,14 @@ type Words = [old: string, now: string][];
 export const groups: Record<string, { words?: Words; alone?: Words }> = {
   "A. Review instead of check": {
     words: [
-      ["How much you check", "Review level"],
-      ["how much you check", "the review level"],
-      ["You check everything", "You review everything"],
-      ["You check finished work", "You review finished work"],
-      ["Your coordinator checks finished work", "Your coordinator reviews finished work"],
+      ["How much you check", "Who approves finished work"],
+      ["how much you check", "who approves finished work"],
+      ["You check everything", "You approve everything"],
+      ["You check finished work", "You approve finished work"],
+      ["Your coordinator checks finished work", "An agent approves finished work"],
+      // What the levels said at first, until the owner asked for shorter answers (B201).
+      ["You review everything", "You approve everything"],
+      ["Your coordinator reviews finished work", "An agent approves finished work"],
       ["I check this myself", "Require my review"],
       ["Check it myself", "Review it myself"],
       ["Ready to check", "Ready for review"],
@@ -34,7 +37,7 @@ export const groups: Record<string, { words?: Words; alone?: Words }> = {
       ["waiting for your check", "needs your review"],
       ["not checked by you", "not reviewed"],
       ["not checked yet", "not reviewed"],
-      ["Your checks", "the review level, such as Checkpoints"],
+      ["Your checks", "the button that says who approves finished work"],
     ],
     alone: [["Check it", "Review"]],
   },
@@ -247,7 +250,7 @@ export const groups: Record<string, { words?: Words; alone?: Words }> = {
       ["See what to confirm", "Show changes"],
       ["What starts to count", "Added"],
       ["What is no longer here", "Removed"],
-      ["Choose how much you check", "Set the review level"],
+      ["Choose how much you check", "Choose who approves finished work"],
       ["Bring an issue to me after", "Escalate to me after"],
       ["Keep Hub open when I close its window", "Keep running in the background"],
     ],

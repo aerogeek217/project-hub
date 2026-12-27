@@ -16,7 +16,7 @@ Read this first part, then the sections your change concerns:
 | [Requests](#requests), [Requirements](#requirements) | Questions, reviews, closing the owner's work, and what the product must do |
 | [Review settings](#review-settings) | Hands-on, Checkpoints and Delegated, plans, spot checks, [Triage](#triage) and [Ideas](#ideas) |
 | [Planning](#planning) | The planning journal |
-| [Discovery and repositories](#discovery-and-repositories), [Git without Git](#git-without-git), [Pull requests](#pull-requests), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, what Hub reads of a repository, GitHub, AI providers and keys |
+| [Discovery and repositories](#discovery-and-repositories), [Git without Git](#git-without-git), [Pull requests](#pull-requests), [Publishing](#publishing), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, what Hub reads of a repository, GitHub, the owner's website, AI providers and keys |
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
 | [Harness sessions](#harness-sessions) | Sessions of Claude Code, Codex and Antigravity, answering Claude Code, and the context folder |
 | [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
@@ -803,6 +803,46 @@ Hub shows the pull requests of a review or an issue with their state and checks 
 
 **What Hub keeps** is one owner-only file in the profile, and one beside it for the branch each pull request goes into, apart from the sealed keys: permissions, which linked repositories are private, and what it last read. At most 50 pull requests for each project and 1 MiB in all. A file that is damaged, too large, a link or of an unknown version allows nothing. A program that runs as the owner can edit it, and can unseal a saved key. None of it enters the catalog, backups, exports, the context folder, logs or agent replies. All an agent can notice is that a commit GitHub called merged isn't among those that are missing (see [Git without Git](#git-without-git)).
 
+## Publishing
+
+Hub puts a project's finished files on the owner's own website, where anyone with its secret link can open them (H44, [ADR 0201](docs/adr/0201-publish-to-your-own-website.md), B201). This is the one place where Hub sends files to someone else's computer.
+
+**What leaves this computer**
+
+- Only the folder or the HTML file that the owner picked in the system's own window, after a native prompt with cancel as the default that shows the path, the address and what is there now. The page sends a project's ID, a kind and a name, never a path. An agent sends only the ID.
+- With it go the project's title, the paths inside the folder, sizes, fingerprints, and who published: "Owner" or the name of the agent's access. No path of this computer, no key and nothing else of the catalog.
+- Hub reads everything anew at each Publish. A link, a junction, a special file or a file with a second name (a hard link) stops it, and so does a file that changes while it is read. After opening a file Hub looks at the way to it once more, so a folder that became a link meanwhile is noticed.
+- Names that start with a dot stay out. A folder with `package.json` or `node_modules` is refused as source code, and a file that starts like a private key or is named like a password file as private. That catches a slip and proves nothing: whatever else is in the folder goes online, a private file too.
+- Nothing is sent by itself: no timer, and nothing at the start. The window asks the website how a project stands only when the owner opens Publishing.
+
+**Where Hub connects**
+
+- Only Electron main connects, only over HTTPS and only to `publish.` at the website that the saved key names. It sends no cookies and follows no redirect, and what it reads is limited in size and time. The prompt for saving shows the website's name, since whoever makes a key decides where the files go. Save only a key from your own admin page.
+- An upload goes only to the website that the owner picked the files for. A key for another one, saved meanwhile, ends it.
+- What the website answers is untrusted. Hub checks its form, cuts titles, and shows them as text.
+
+**What the website checks**
+
+- It keeps each piece of a file under the fingerprint of its content, and works that out itself. So nobody can change what is online by sending something else under its name, not even with the key, and publishing again always puts back the right files.
+- It also works out the digest that tells Hub which files are online. Hub compares that one with the files here.
+- The new version goes online in one last step. Without an answer to that, Hub says that it doesn't know which version is online.
+
+**The key**
+
+- It can list projects, with whether each has a link, and replace the files of one. It can't make, read or stop a link, delete a project or reach the host's account. The website keeps only its fingerprint.
+- It is sealed like the [other keys](#stored-provider-credentials), and there is no plain storage. Only main unseals it, for each use. It never enters the window, a reply, an error, a log, the catalog, backups, exports or anything an agent can read.
+- What the owner picked is sealed too, with its own fingerprint, and read once at the start. Otherwise a program that can write in the profile, an agent with a shell among them, could point Hub at another folder.
+- Removing the key in Hub ends an upload under way, but doesn't revoke it. For a computer that is lost, revoke it on the admin page.
+
+**Which agents**
+
+- Only one with full access that the owner chose by name as the project's coordinator, and only while it may approve all of the finished work there, since all of the project is published. So the project has to be Delegated. An epic with a stricter setting, or an open work session that leaves work to the owner or another agent, takes the right away.
+- Hub checks this at each call, and again before each request of an upload, the last one too. If the owner revokes its access, pauses agents, changes the setting or takes the project out of Hub, the upload ends and the old version stays.
+- It can publish what the owner picked and read how that stands. It can't pick, change the address, save or remove a key, or stop an upload. Whoever can write in the picked folder decides what goes online, so an agent that builds the project does too.
+- Other agents get `forbidden`, and no agent ever gets a link.
+
+**What stays possible, and is accepted.** A link can be passed on until the owner stops it. A program that runs as the owner can unseal the key and replace what is online. The website keeps no earlier version, so a wrong upload is put right by publishing again. The pages run as they are in a friend's browser, each project under a name of its own.
+
 ## Harness issue tracking and shortcuts
 
 - Revoke a grant before you change harnesses, and keep private data out of issue text.
@@ -873,7 +913,7 @@ Turning links off ends all but the third.
 
 ## Stored provider credentials
 
-- Only the Windows and macOS apps keep API keys, for AI providers and for private GitHub repositories. After native consent Hub takes the key from the clipboard and seals it for the current user, with DPAPI on Windows or the login Keychain on macOS. After an update macOS can ask once to allow Keychain access. Without it saved keys can't be read until they are saved again (ADR 0034).
+- Only the Windows and macOS apps keep API keys, for AI providers, for private GitHub repositories and for the owner's website. After native consent Hub takes the key from the clipboard and seals it for the current user, with DPAPI on Windows or the login Keychain on macOS. After an update macOS can ask once to allow Keychain access. Without it saved keys can't be read until they are saved again (ADR 0034).
 - Keep the profile private, Local State, sealed files and usage data included. Snapshots and exports leave those out. Programs that run as the same user can still reach the keys.
 - Removing a key doesn't revoke it. Revoke an exposed one at the provider. **Settings → AI providers** turns AI requests off.
 - A connection test sends the model ID and the key to the provider, after confirmation. Prices are estimates, so set a billing limit there. See [ADR 0020](docs/adr/0020-provider-settings.md).

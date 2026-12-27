@@ -196,10 +196,8 @@ test("going from Delegated to Checkpoints leaves finished work with the coordina
   send(b, id);
   const line = () =>
     waitingLine(b.state.p, { ...chosenIn(b.state.p), own: "checkpoints" }, undefined, b.state.now);
-  // It isn't on the Inbox after that either, so the owner isn't told to look for it there.
-  expect(line()).toBe(
-    "1 finished issue is waiting for Planner, who can still close it if it's small, or leave it to you.",
-  );
+  // It isn't in the Inbox after that either, so the owner isn't told to look for it there.
+  expect(line()).toBeUndefined();
   b.act(choose("Planner", "checkpoints"));
   expect([inInbox(b, id), !!row(b, id, planner)?.review]).toEqual([false, true]);
 });

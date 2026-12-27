@@ -5,7 +5,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -13,12 +12,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, test, vi } from "vitest";
 import { exportCatalog, jsonParts } from "../packages/sqlite/export";
 import { openCatalog } from "../packages/sqlite/index";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import { openIn } from "./fixtures/openFiles";
 
 /*
  * A third look at large backups (B185, PH-102, C06): a catalog that somebody always writes to, what
@@ -108,18 +108,13 @@ test("a copy that starts anew has closed its files first, and leaves no journal 
   };
   const seen: string[][] = [];
   on.stopped = (copy) => {
-    const open = readdirSync("/proc/self/fd").flatMap((fd) => {
-      try {
-        return [readlinkSync(`/proc/self/fd/${fd}`)].filter((at) => at.startsWith(copy));
-      } catch {
-        return [];
-      }
-    });
-    seen.push([...open, ...readdirSync(join(copy, "..")).filter((one) => one.includes("-"))]);
+    const folder = dirname(copy);
+    const journals = readdirSync(folder).filter((one) => one.includes("-"));
+    seen.push([...(openIn(folder) ?? []), ...journals]);
   };
   const backup = await saveBackup(path);
   other.close();
-  if (process.platform === "linux") expect(seen).toEqual([[], []]);
+  if (process.platform !== "win32") expect(seen).toEqual([[], []]);
   restoreBackup(backup, join(dir, "restored"));
   expect(readdirSync(backup).sort()).toEqual(["artifacts", "catalog.sqlite", "manifest.json"]);
 });
