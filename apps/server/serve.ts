@@ -1,6 +1,6 @@
 import { agentCall } from "../../packages/contracts/server";
 import { type AccessStore, accessWords, hashOf, looksLikeKey } from "./access";
-import { limits } from "./limits";
+import { limits, nested } from "./limits";
 import type { ProjectStore } from "./project";
 
 /*
@@ -33,6 +33,7 @@ export const serveWords = {
   noKey: "Send the key that the owner made for you, as a bearer token in the Authorization header.",
   large: "That's too large.",
   json: "That isn't JSON.",
+  deep: "That is nested deeper than anything Hub sends.",
   failed:
     "Something went wrong, and nobody knows whether this counted. Send it again with the same requestId, and it counts once.",
   computer: "Only a computer that has joined this server can do that.",
@@ -67,19 +68,14 @@ async function bodyOf(request: Request, most: number): Promise<Uint8Array | unde
   }
   return Buffer.concat(parts, size);
 }
-const parsed = (body: Uint8Array): { value: unknown } | undefined => {
+const parsed = (body: Uint8Array): { value: unknown } | { no: string } => {
   try {
     const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-    return nested(value, limits.deep) ? undefined : { value };
+    return nested(value, limits.deep) ? { no: serveWords.deep } : { value };
   } catch {
-    return undefined;
+    return { no: serveWords.json };
   }
 };
-/** Whether something is nested deeper than that. A host can't pass such a value on. */
-const nested = (value: unknown, most: number): boolean =>
-  value !== null &&
-  typeof value === "object" &&
-  (most === 0 || Object.values(value).some((one) => nested(one, most - 1)));
 /** Once more when it fails, as when the host let go of the project. A write counts once by its request. */
 async function twice<T>(host: Host, run: () => T | Promise<T>): Promise<T> {
   try {
@@ -124,7 +120,7 @@ async function called(request: Request, host: Host, id: string, now: number) {
   const body = await bodyOf(request, limits.call);
   if (!body) return no(413, "large", serveWords.large);
   const read = parsed(body);
-  if (!read) return no(400, "invalid", serveWords.json);
+  if ("no" in read) return no(400, "invalid", read.no);
   const { success, data } = agentCall.safeParse(read.value);
   if (!success) return no(400, "invalid", "Send a call, and the session it comes from.");
   return json(200, await twice(host, () => host.project(id).ask(entered.agent, data)));
@@ -184,7 +180,7 @@ async function fromComputer(
     return answer(await project.copy(from, body, knows));
   }
   const read = parsed(body);
-  if (!read) return no(400, "invalid", serveWords.json);
+  if ("no" in read) return no(400, "invalid", read.no);
   if (route === "POST changes") return answer(await twice(host, () => project.change(read.value)));
   if (route === "PUT settings") return answer(await project.configure(read.value));
   return answer(await project.finish(read.value));

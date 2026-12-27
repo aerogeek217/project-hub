@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 // @ts-expect-error It is a script of the build, without types.
 import { bundle } from "../../apps/server/bundle.mjs";
@@ -45,13 +45,34 @@ test.each([
   ["new WebSocketPair()", "WebSocketPair"],
   ['Bun.file("x")', "Bun"],
   ['Deno.readTextFile("x")', "Deno"],
-  ["import.meta.resolve(name)", "import_meta_resolve"],
-  ["import.meta.url", "import_meta_url"],
+  ["import.meta.resolve(name)", "import.meta"],
+  ["import.meta.url", "import.meta"],
+  ["globalThis.caches", "caches"],
+  ["(({ getBuiltinModule }) => getBuiltinModule(name))(process)", "getBuiltinModule"],
 ])("%s can't be built into the server, though nothing imports it", async (code, says) => {
   const entry = join(dir, "x.ts");
   writeFileSync(entry, `const name = String(Date.now());\nconsole.log(name, ${code});\n`);
   await expect(bundle(join(dir, "out"), [entry])).rejects.toThrow(says);
   expect(existsSync(join(dir, "out"))).toBe(false);
+});
+test("only the build itself begins with a host's file, and nothing imports one", async () => {
+  const entry = join(dir, "x.ts");
+  for (const host of ["node", "cloudflare"]) {
+    const from = join(process.cwd(), "apps/server", host).replaceAll("\\", "/");
+    const path = relative(dir, from).replaceAll("\\", "/");
+    writeFileSync(entry, `import * as one from "${path}";\nconsole.log(one);\n`);
+    await expect(bundle(join(dir, "out"), [entry])).rejects.toThrow("for one host");
+  }
+});
+test("what only reads like it is no reason to refuse", async () => {
+  const entry = join(dir, "x.ts");
+  const says = "the import (it takes a while) of caches";
+  const code = `import { randomInt } from "node:crypto";
+class Files { import(name: string) { return name + ${JSON.stringify(says)}; } }
+// import(name), caches, require(name)
+console.log(new Files().import("x"), randomInt(2), (await import("node:crypto")).randomInt(2));\n`;
+  writeFileSync(entry, code);
+  await expect(bundle(join(dir, "out"), [entry])).resolves.toBeDefined();
 });
 test("nothing comes from an address on the web", async () => {
   const entry = join(dir, "x.ts");

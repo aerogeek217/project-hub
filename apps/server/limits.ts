@@ -19,6 +19,11 @@ export const limits = {
   minute: 120,
   day: 20_000,
 } as const;
+/** Whether something is nested deeper than that. A host can't pass on what is some thousand levels deep. */
+export const nested = (value: unknown, most: number): boolean =>
+  value !== null &&
+  typeof value === "object" &&
+  (most === 0 || Object.values(value).some((one) => nested(one, most - 1)));
 /** How full a row gets: so many entries, or this many bytes, whichever comes first. */
 export const rows = {
   history: { entries: 64, bytes: 250_000 },

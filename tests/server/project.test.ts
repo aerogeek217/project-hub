@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { Log } from "../../apps/server/log";
 import { type Agent, ProjectStore, words } from "../../apps/server/project";
 import type { operations } from "../../packages/contracts/clients";
 import { format } from "../../packages/contracts/format";
@@ -196,12 +197,8 @@ describe.each(parts)("over %s", (_, make) => {
     expect(store.after(0, format - 1)).toMatchObject({ ok: false, reason: "older" });
     expect(store.after(0, format + 1)).toMatchObject({ ok: true });
     // A newer server wrote to it, and this one was put back.
-    const head = JSON.parse(
-      String(db.prepare("SELECT value FROM meta WHERE name='head'").get()?.value),
-    );
-    db.prepare("UPDATE meta SET value=? WHERE name='head'").run(
-      JSON.stringify({ ...head, format: format + 1 }),
-    );
+    const log = new Log(make(db));
+    log.setMeta("head", { ...log.head(), format: format + 1 });
     const older = new ProjectStore(make(db), from.id);
     expect(calls(older)("list")).toMatchObject({ ok: false, why: words.serverOlder });
     expect(older.change({}).ok).toBe(false);
@@ -465,5 +462,159 @@ describe.each(parts)("over %s", (_, make) => {
     expect(calls(other)("progress", { id, note: "It hangs." })).toMatchObject({ ok: true });
     expect(calls(one)("release", { id })).toMatchObject({ ok: true });
     expect(new ProjectStore(storage, from.id).look()).toMatchObject({ revision: 5 });
+    one.configure({ lists: defaults(), returns: 7 });
+    expect(other.settings().returns).toBe(7);
+  });
+
+  test("a change decided on what somebody else has written over is never saved", () => {
+    const id = from.issue("Door");
+    const storage = make();
+    let between: (() => void) | undefined;
+    const slow = new ProjectStore(
+      {
+        used: storage.used,
+        once: (write) => storage.once(write),
+        run(sql, ...values) {
+          const rows = storage.run(sql, ...values);
+          // After it read the project, and before it saves what it decided by that.
+          if (sql.includes("FROM sent")) {
+            between?.();
+            between = undefined;
+          }
+          return rows;
+        },
+      },
+      from.id,
+    );
+    const other = new ProjectStore(storage, from.id);
+    copied(slow);
+    between = () => expect(calls(other)("claim", { id })).toMatchObject({ ok: true });
+    const ask = calls(slow, who("work", "Late"), "s2");
+    const requestId = uuid();
+    expect(() => ask("claim", { id }, requestId)).toThrow("Somebody else wrote");
+    expect(slow.look()).toMatchObject({ revision: 3 });
+    // Sent again it's decided anew, on what is there now.
+    expect(ask("claim", { id }, requestId)).toMatchObject({ ok: false });
+    expect(slow.look()).toMatchObject({ revision: 3 });
+  });
+
+  test("whatever is lost beside the history is said, and nothing is made up for it", () => {
+    const id = from.issue("Door");
+    const damages: [string, ("change" | "former" | "stands")[]][] = [
+      ["UPDATE meta SET value=replace(value,'\"revision\":3','\"revision\":2')", ["stands"]],
+      [`UPDATE meta SET value=replace(value,'"chain":"','"chain":"x')`, ["stands"]],
+      ["UPDATE meta SET value=replace(value,'true','false')", ["stands"]],
+      ["UPDATE meta SET value='[]' WHERE name='former'", ["former"]],
+      ["DELETE FROM meta WHERE name='former'", ["former"]],
+      ["UPDATE sent SET revision=2", ["change"]],
+    ];
+    for (const [damage, lost] of damages) {
+      const db = new DatabaseSync(":memory:");
+      const store = new ProjectStore(make(db), from.id);
+      const texts = from.texts();
+      store.copy(1, packed(texts), format);
+      const end = { revision: 2, chain: chainOf(texts), settings: { lists: defaults() } };
+      store.finish({ ...end, former: ["OLD"] });
+      const requestId = uuid();
+      const claim = () => calls(store)("claim", { id }, requestId);
+      expect(claim()).toMatchObject({ ok: true });
+      db.exec(damage);
+      const damaged = { ok: false, reason: "damaged" };
+      const all = {
+        stands: [store.stands(), store.after(0, format), store.copy(1, packed(texts), format)],
+        former: [calls(store)("inspect", { id: "OLD-1" })],
+        // The same request needs the same expected revision, which is no longer the newest.
+        change: [
+          JSON.parse(
+            store.ask(who("work"), {
+              session: "s1",
+              call: {
+                ...{ schemaVersion: 1, requestId, operation: "claim" },
+                payload: { id, expectedRevision: 2 },
+              },
+            }),
+          ),
+        ],
+      };
+      for (const [of, answers] of Object.entries(all))
+        for (const [i, answer] of answers.entries()) {
+          const why = `${damage} ${of} ${i}`;
+          if (lost.includes(of as never) || lost.includes("stands"))
+            expect(answer, why).toMatchObject(damaged);
+          else if (of !== "stands" || i < 2) expect(answer, why).toMatchObject({ ok: true });
+        }
+      expect(db.prepare("SELECT max(last) AS n FROM history").get()).toEqual({ n: 3 });
+    }
+  });
+
+  test("a row of the history that is lost while the project is in use is said, not left out", () => {
+    const id = from.issue("Door", { description: "It hangs." });
+    const worker = { kind: "Agent" as const, name: "Builder" };
+    // An agent's long report is kept in the lines only with its start.
+    const note = "It squeaks. ".repeat(100);
+    from.work({ type: "claim", id, note, worker }, "g/s", "Builder");
+    from.issue("Gate");
+    const db = new DatabaseSync(":memory:");
+    const store = new ProjectStore(make(db), from.id, 1);
+    copied(store);
+    const inspect = () => calls(store)("inspect", { id });
+    expect(inspect()).toMatchObject({ ok: true });
+    db.exec("DELETE FROM history");
+    expect(inspect()).toMatchObject({ ok: false, reason: "damaged", why: words.damaged });
+  });
+
+  test("a copy that was damaged on the way isn't finished, and can be sent again", () => {
+    for (let i = 0; i < 70; i++) from.issue(`Issue ${i}`);
+    const texts = from.texts();
+    const db = new DatabaseSync(":memory:");
+    const store = new ProjectStore(make(db), from.id);
+    store.copy(1, packed(texts), format);
+    const end = {
+      revision: texts.length,
+      chain: chainOf(texts),
+      settings: { lists: defaults() },
+    };
+    db.exec("UPDATE history SET last=last-1 WHERE first=1");
+    expect(store.finish(end)).toMatchObject({ ok: false, reason: "differs" });
+    expect(store.look()).toMatchObject({ whole: false });
+    expect(copied(store)).toMatchObject({ ok: true, at: { whole: true } });
+  });
+
+  test("a part that can't be taken leaves an unfinished copy as it was", () => {
+    from.issue("Door");
+    const store = new ProjectStore(make(), from.id);
+    const texts = from.texts();
+    store.copy(1, packed(texts), format);
+    const deep = `{"a":${"[".repeat(200_000)}${"]".repeat(200_000)}}`;
+    for (const wrong of [Buffer.from("no"), packed(["{"]), packed([deep])]) {
+      const done = store.copy(1, wrong, format);
+      expect(done).toMatchObject({ ok: false, reason: "invalid", at: { revision: 2 } });
+    }
+    expect(store.copy(3, packed([deep]), format)).toMatchObject({ why: /nested/ });
+  });
+
+  test("entries that came since it was read go out of memory after so many", () => {
+    const id = from.issue("Door");
+    const storage = make();
+    let reads = 0;
+    const store = new ProjectStore(
+      {
+        used: storage.used,
+        once: (write) => storage.once(write),
+        run(sql, ...values) {
+          if (sql.includes("FROM state WHERE first=?")) reads++;
+          return storage.run(sql, ...values);
+        },
+      },
+      from.id,
+      4,
+    );
+    copied(store);
+    expect(calls(store)("claim", { id }).ok).toBe(true);
+    for (let i = 0; i < 20; i++)
+      expect(calls(store)("progress", { id, note: `Note ${i}` }).ok).toBe(true);
+    expect(reads).toBeGreaterThanOrEqual(5);
+    expect(reads).toBeLessThan(8);
+    expect(textsOf(store)).toHaveLength(23);
   });
 });

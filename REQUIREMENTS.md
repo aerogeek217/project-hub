@@ -119,7 +119,7 @@ From [ADR 0044](docs/adr/0044-owner-workflow.md), with the screens in UX_SPEC. A
 
 ## Hosted sync
 
-From [ADR 0090](docs/adr/0090-sync-through-a-light-server.md), with the rules in [SECURITY](SECURITY.md#hosted-sync). **None of it is built, and Hub has no server.** Each row names the backlog rows that build it, and turns into a release test then. A project that isn't synced keeps S01. Hub on a phone isn't in the first version (B111). Use made-up projects. Tests run against a server on the test's computer, and only B101 and B107 use a real host.
+From [ADR 0090](docs/adr/0090-sync-through-a-light-server.md), with the rules in [SECURITY](SECURITY.md#hosted-sync). **The server is built (B102) and runs nowhere, and nothing in the app uses it.** Each row names the backlog rows that build it, and turns into a release test then. A project that isn't synced keeps S01. Hub on a phone isn't in the first version (B111). Use made-up projects. Tests run against a server on the test's computer, and only B101 and B107 use a real host.
 
 | ID | Status | Requirement | Acceptance test |
 |---|---|---|---|

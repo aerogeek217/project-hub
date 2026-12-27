@@ -12,7 +12,7 @@ import {
   same,
   seenNothing,
 } from "../../packages/core/light";
-import { limits, recent, rows } from "./limits";
+import { limits, nested, recent, rows } from "./limits";
 import type { Row, Storage } from "./storage";
 
 /*
@@ -43,8 +43,9 @@ export class Refused extends Error {}
 const base64 = (hash: ReturnType<typeof createHash>) => hash.digest("base64url");
 export const chained = (chain: string, text: string) =>
   base64(createHash("sha256").update(chain).update("\n").update(text));
-const digestOf = (first: number, lines: string) =>
-  base64(createHash("sha256").update(`${first}\n`).update(lines));
+/** Of a stored text and what it's kept under, so that neither can have become another. */
+export const sealOf = (under: string | number, text: string) =>
+  base64(createHash("sha256").update(`${under}\n`).update(text));
 /** What a stored text says, or undefined where it isn't JSON or isn't there. */
 export const jsonOf = (text: string | undefined): unknown => {
   try {
@@ -103,6 +104,7 @@ export function entryIn(text: string, revision: number): Entry {
     throw no("isn't JSON.");
   }
   // A field that is there twice would hide the first one from every check below.
+  if (nested(raw, limits.deep)) throw no("is nested too deep.");
   if (JSON.stringify(raw) !== text) throw no("isn't written as Hub writes it.");
   const { success, data: entry } = event.safeParse(raw);
   if (!success || !keeps(raw, entry)) throw no("isn't of a kind that this server knows.");
@@ -128,7 +130,7 @@ export class Log {
   #seen: { seen: Seen; chain: string } | undefined;
   /** The row of the state that a note's start was last read from. */
   #near:
-    | { first: number; last: number; lines: { work: { note: { start: string } } }[] }
+    | { first: number; last: number; lines: { work?: { note?: { start?: string } } }[] }
     | undefined;
   /** Of so many entries, the newest, the notes are kept in memory. */
   readonly #recent: number;
@@ -144,19 +146,23 @@ export class Log {
   head(): Head | undefined {
     const has = this.#at.run("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'");
     if (!has.length) return undefined;
-    const { data } = headIn.safeParse(jsonOf(this.meta("head")));
-    if (!data) throw new Damaged("It doesn't say how far it is, or another version wrote it");
+    const { data } = headIn.safeParse(this.meta("head"));
+    if (!data) throw new Damaged("Another version wrote how far it is");
     return data;
   }
-  meta(name: string): string | undefined {
-    const [row] = this.#at.run("SELECT value FROM meta WHERE name=?", name);
-    return row && String(row.value);
+  /** What was kept under that name, once it's what was written. */
+  meta(name: string): unknown {
+    const [row] = this.#at.run("SELECT value,digest FROM meta WHERE name=?", name);
+    const value = String(row?.value);
+    if (!row || sealOf(name, value) !== row.digest) throw new Damaged(`Its ${name} is gone`);
+    return jsonOf(value);
   }
-  setMeta(name: string, value: string) {
+  setMeta(name: string, is: unknown) {
+    const value = JSON.stringify(is);
     this.#at.run(
-      "INSERT INTO meta VALUES(?,?) ON CONFLICT DO UPDATE SET value=excluded.value",
-      name,
-      value,
+      `INSERT INTO meta VALUES(?,?,?) ON CONFLICT DO UPDATE SET
+       value=excluded.value,digest=excluded.digest`,
+      ...[name, value, sealOf(name, value)],
     );
   }
 
@@ -180,7 +186,7 @@ export class Log {
       const first = history.length + 1;
       const [row] = this.#at.run("SELECT last,lines,digest FROM state WHERE first=?", first);
       const lines = String(row?.lines);
-      const read = row && digestOf(first, lines) === row.digest ? jsonOf(lines) : undefined;
+      const read = row && sealOf(first, lines) === row.digest ? jsonOf(lines) : undefined;
       if (!Array.isArray(read)) return undefined;
       for (const line of read) {
         const revision = history.length + 1;
@@ -255,7 +261,7 @@ export class Log {
         tail,
       );
       const after = { ...head, revision: head.revision + added.length, chain };
-      this.setMeta("head", JSON.stringify(after));
+      this.setMeta("head", after);
       beside();
       return after;
     });
@@ -307,7 +313,7 @@ export class Log {
     );
     const [first, last, lines] = [Number(had?.first ?? 1), Number(had?.last ?? 0), had?.lines];
     if (last !== revision) return undefined;
-    if (had && digestOf(first, String(lines)) !== had.digest) return undefined;
+    if (had && sealOf(first, String(lines)) !== had.digest) return undefined;
     const count = last - first + 1;
     return had && !fullLines(count, bytes(String(lines)))
       ? { first, count, text: String(lines).slice(0, -1) }
@@ -324,7 +330,7 @@ export class Log {
         first,
         first + count - 1,
         lines,
-        digestOf(first, lines),
+        sealOf(first, lines),
       );
     };
     // Each line is read back before it counts, on what was read back before it.
@@ -406,9 +412,11 @@ export class Log {
     }
     return first === undefined ? undefined : { first, ...reached, packed: joined(out, size) };
   }
-  /** The whole notes of these entries. One that has none, or that isn't there, isn't in it. */
+  /** The whole notes of these entries. One that has none, or that never was, isn't in it. */
   notes(revisions: readonly number[]): Map<number, string> {
     const out = new Map<number, string>();
+    const head = this.head();
+    if (head) this.#ends(head);
     let row: Piece | undefined;
     let texts: string[] = [];
     for (const revision of [...revisions].sort((a, b) => a - b)) {
@@ -425,15 +433,17 @@ export class Log {
   #startOf(revision: number): string {
     if (!this.#near || revision < this.#near.first || revision > this.#near.last) {
       const [row] = this.#at.run(
-        "SELECT first,last,lines,digest FROM state WHERE first<=? ORDER BY first DESC LIMIT 1",
+        "SELECT first,lines,digest FROM state WHERE first<=? ORDER BY first DESC LIMIT 1",
         revision,
       );
-      const [first, last, lines] = [Number(row?.first), Number(row?.last), String(row?.lines)];
-      if (!row || last < revision || digestOf(first, lines) !== row.digest)
-        return this.#startIn(revision);
-      this.#near = { first, last, lines: JSON.parse(lines) };
+      const [first, text] = [Number(row?.first), String(row?.lines)];
+      const lines = row && sealOf(first, text) === row.digest ? JSON.parse(text) : [];
+      if (first + lines.length <= revision) return this.#startIn(revision);
+      this.#near = { first, last: first + lines.length - 1, lines };
     }
-    return this.#near.lines[revision - this.#near.first]?.work.note.start ?? "";
+    return (
+      this.#near.lines[revision - this.#near.first]?.work?.note?.start ?? this.#startIn(revision)
+    );
   }
   /** The same from the history, where the line isn't what was written. */
   #startIn(revision: number): string {
@@ -467,7 +477,7 @@ export class Log {
       for (const table of ["meta", "history", "state", "sent"])
         this.#at.run(`DROP TABLE IF EXISTS ${table}`);
       this.#at.run(
-        "CREATE TABLE meta(name TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL) WITHOUT ROWID",
+        "CREATE TABLE meta(name TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL,digest TEXT NOT NULL) WITHOUT ROWID",
       );
       this.#at.run(
         "CREATE TABLE history(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,chain TEXT NOT NULL,open TEXT,packed BLOB)",
@@ -477,16 +487,35 @@ export class Log {
       );
       // The request that each write came with, so that one sent again counts once.
       this.#at.run(
-        "CREATE TABLE sent(request TEXT PRIMARY KEY NOT NULL,revision INTEGER NOT NULL,digest TEXT NOT NULL) WITHOUT ROWID",
+        "CREATE TABLE sent(request TEXT PRIMARY KEY NOT NULL,revision INTEGER NOT NULL,digest TEXT NOT NULL,seal TEXT NOT NULL) WITHOUT ROWID",
       );
-      this.setMeta("head", JSON.stringify(head));
+      this.setMeta("head", head);
     });
     this.#seen = { seen: seenNothing(), chain: head.chain };
     this.#near = undefined;
     return head;
   }
+  /** Whether the whole history is what was written, each row of it. It reads one at a time. */
+  sound(head: Head): boolean {
+    try {
+      for (let at = 0; at < head.revision; ) {
+        const row = this.#row(at + 1);
+        if (row?.first !== at + 1) return false;
+        at = row.last;
+      }
+      this.#ends(head);
+      return true;
+    } catch (error) {
+      if (error instanceof Damaged) return false;
+      throw error;
+    }
+  }
   /** The next entries of a first copy, packed as `after` gives them. */
   take(head: Head, packed: Uint8Array): Head {
+    return this.add(head, this.entriesIn(packed, head.revision + 1), () => {});
+  }
+  /** What such a part has in it, from that entry on, or why it can't be taken. */
+  entriesIn(packed: Uint8Array, from: number) {
     let text: string;
     try {
       text = gunzipSync(packed, { maxOutputLength: limits.unpacked }).toString();
@@ -495,11 +524,7 @@ export class Log {
     }
     const texts = linesOf(text);
     if (!texts.length || !text.endsWith("\n")) throw new Refused("This part has no whole entry.");
-    const added = texts.map((one, i) => ({
-      text: one,
-      entry: entryIn(one, head.revision + 1 + i),
-    }));
-    return this.add(head, added, () => {});
+    return texts.map((text, i) => ({ text, entry: entryIn(text, from + i) }));
   }
 }
 function joined(all: readonly Uint8Array[], size: number) {

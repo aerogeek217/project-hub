@@ -158,6 +158,8 @@ describe.each(parts)("over %s", (_, make) => {
       ["UPDATE history SET chain='x' WHERE first>1", []],
       ['UPDATE meta SET value=replace(value,\'"chain":"\',\'"chain":"x\')', []],
       ["DELETE FROM history WHERE first>1", []],
+      ["UPDATE history SET last=last-1 WHERE first=1", ["read"]],
+      ["UPDATE history SET last=last+1,first=2 WHERE first=1", ["read"]],
       ["DELETE FROM meta", []],
       ["UPDATE meta SET value='{' WHERE name='head'", []],
     ];

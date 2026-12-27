@@ -169,6 +169,12 @@ test("the key itself is nowhere on the disk, and in no answer", async () => {
   expect(await call(key, "list")).toMatchObject({ status: 200, body: { ok: true } });
 });
 
+test("a second server doesn't get at the files of the first", () => {
+  expect(() => storesIn(dir)).toThrow("locked");
+  stores.close();
+  stores = storesIn(dir);
+  expect(stores.access.enter("nobody", "p", Date.now())).toMatchObject({ ok: false });
+});
 test("too many calls are turned away and told when to come back", async () => {
   await copied();
   const { key } = keyFor([from.id]);
@@ -198,10 +204,12 @@ test("what is too large, broken or not a call at all is refused before it counts
     "{}",
     `{"session":"a b","call":{}}`,
     new Uint8Array([255]),
-    // Cloudflare can't pass on what is nested as deep as this, and the caller has to hear why.
-    `{"session":"s","call":${"[".repeat(5_000)}${"]".repeat(5_000)}}`,
   ])
     expect((await send("POST", to, body, auth)).status).toBe(400);
+  // Cloudflare can't pass on what is nested as deep as this, and the caller has to hear why.
+  const deep = `{"session":"s","call":${"[".repeat(5_000)}${"]".repeat(5_000)}}`;
+  const nested = await send("POST", to, deep, auth);
+  expect([nested.status, await nested.json()]).toMatchObject([400, { why: serveWords.deep }]);
   // The same words as on a computer for a call that is wrong inside.
   const wrong = await send("POST", to, JSON.stringify({ session: "s", call: { a: 1 } }), auth);
   expect(wrong.status).toBe(200);
@@ -358,7 +366,9 @@ describe.each(parts)("access over %s", (_, make) => {
     for (let i = 0; i < limits.minute; i++) expect(enter(now + i * 100)).toBe(true);
     expect(enter(now + 59_999)).toBe(false);
     expect(enter(now + 60_000)).toBe(true);
-    // A clock that was set back doesn't keep it out for longer than a minute.
+    // A clock that is set back doesn't keep it out for longer than a minute.
+    for (let i = 1; i < limits.minute; i++) expect(enter(now + 60_000 + i * 100)).toBe(true);
+    expect(enter(now + 80_000)).toBe(false);
     expect(enter(now - 3_600_000)).toBe(true);
   });
   test("only a name, a level and projects make a key", () => {

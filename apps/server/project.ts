@@ -18,7 +18,7 @@ import { spotEvery } from "../../packages/core/levels";
 import { endClaimWaits, WorkError } from "../../packages/core/work";
 import { asWritten, sameWork, workOf, writeWork } from "../../packages/core/writes";
 import { recent } from "./limits";
-import { Damaged, type Head, jsonOf, Log, Refused } from "./log";
+import { Damaged, type Head, Log, Refused, sealOf } from "./log";
 import type { Storage } from "./storage";
 
 /*
@@ -68,11 +68,13 @@ export class ProjectStore {
   #project: { is: Project; chain: string } | undefined;
   /** How many entries came since it was read. They stay in memory whole, so it's read anew at times. */
   #since = 0;
-  #settings: Settings | undefined;
-  constructor(at: Storage, id: string) {
+  readonly #recent: number;
+  /** Of so many entries, the newest, the notes stay in memory. */
+  constructor(at: Storage, id: string, keep = recent) {
     this.#at = at;
     this.#id = id;
-    this.#log = new Log(at);
+    this.#recent = keep;
+    this.#log = new Log(at, keep);
   }
 
   /** How far it is, or why nobody can say. */
@@ -119,18 +121,18 @@ export class ProjectStore {
     const added = next.history.slice(had).map((entry) => ({ entry, text: JSON.stringify(entry) }));
     // The server's kinds of entries are in it from now on.
     const { chain } = this.#log.add({ ...head, format }, added, () => {
-      this.#at.run("INSERT INTO sent VALUES(?,?,?)", sent.request, sent.revision, sent.digest);
+      const { request, revision, digest } = sent;
+      const seal = sealOf(request, `${revision} ${digest}`);
+      this.#at.run("INSERT INTO sent VALUES(?,?,?,?)", request, revision, digest, seal);
     });
     this.#since += added.length;
-    if (this.#since < recent) this.#project = { is: next, chain };
+    if (this.#since < this.#recent) this.#project = { is: next, chain };
     return next;
   }
   /** The owner's lists and defaults, as a computer sent them last. */
   settings(): Settings {
-    if (this.#settings) return this.#settings;
-    const { data } = settings.safeParse(jsonOf(this.#log.meta("settings")));
-    if (!data) throw new Damaged("The owner's settings are gone");
-    this.#settings = data;
+    const { data } = settings.safeParse(this.#log.meta("settings"));
+    if (!data) throw new Damaged("Another version wrote the owner's settings");
     return data;
   }
   /** Writes by the same rules as the catalog on a computer does, and a request sent again counts once. */
@@ -147,8 +149,10 @@ export class ProjectStore {
       .digest("base64url");
     const p = this.#get();
     if (cmd.projectId !== p.id) throw new Conflict("unknown");
-    const [had] = this.#at.run("SELECT revision,digest FROM sent WHERE request=?", cmd.requestId);
+    const [had] = this.#at.run("SELECT * FROM sent WHERE request=?", cmd.requestId);
     if (had) {
+      if (had.seal !== sealOf(cmd.requestId, `${had.revision} ${had.digest}`))
+        throw new Damaged("What became of this request is gone");
       if (had.digest !== digest) throw new Conflict("replayed");
       return asWritten(p, Number(had.revision));
     }
@@ -193,8 +197,7 @@ export class ProjectStore {
   }
   /** The short names it had before it came here. */
   #former(): readonly string[] {
-    const { data } = copied.shape.former.safeParse(jsonOf(this.#log.meta("former")));
-    return data ?? [];
+    return copied.shape.former.parse(this.#log.meta("former")) ?? [];
   }
   #there() {
     try {
@@ -248,8 +251,7 @@ export class ProjectStore {
     return this.#safely((): Moved => {
       const head = this.#head();
       const next = settings.parse(input);
-      this.#at.once(() => this.#log.setMeta("settings", JSON.stringify(next)));
-      this.#settings = next;
+      this.#at.once(() => this.#log.setMeta("settings", next));
       return { ok: true, at: standingOf(head) };
     });
   }
@@ -273,13 +275,14 @@ export class ProjectStore {
       if (had?.whole) return no("there", words.there);
       if (from !== 1 && (!had || from !== had.revision + 1)) return no("order");
       this.#project = undefined;
-      this.#settings = undefined;
+      // What can't be taken is refused before anything of an unfinished copy goes.
+      const added = this.#log.entriesIn(packed, from);
       // A computer that was updated in the middle can have sent newer kinds of entries since.
       const head =
         from === 1 || !had
           ? this.#log.begin(knows)
           : { ...had, format: Math.max(had.format, knows) };
-      return { ok: true, at: standingOf(this.#log.take(head, packed)) };
+      return { ok: true, at: standingOf(this.#log.add(head, added, () => {})) };
     });
     const at = done.ok ? undefined : this.look();
     return at ? { ...done, at } : done;
@@ -297,14 +300,14 @@ export class ProjectStore {
         return this.#log.chainAt(revision) === chain
           ? { ok: true, at: standingOf(head) }
           : no("there", words.there);
-      if (head.revision !== revision || head.chain !== chain) return no("differs", words.notSame);
+      if (head.revision !== revision || head.chain !== chain || !this.#log.sound(head))
+        return no("differs", words.notSame);
       const whole = { ...head, whole: true };
       this.#at.once(() => {
-        this.#log.setMeta("settings", JSON.stringify(sent));
-        this.#log.setMeta("former", JSON.stringify(former));
-        this.#log.setMeta("head", JSON.stringify(whole));
+        this.#log.setMeta("settings", sent);
+        this.#log.setMeta("former", former);
+        this.#log.setMeta("head", whole);
       });
-      this.#settings = sent;
       return { ok: true, at: standingOf(whole) };
     });
   }

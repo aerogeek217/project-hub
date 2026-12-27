@@ -49,7 +49,10 @@ export function storesIn(folder: string) {
   mkdirSync(join(folder, "projects"), { recursive: true });
   const open = (...path: string[]) => {
     const db = new DatabaseSync(join(folder, ...path));
-    db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=3000");
+    // Only one server at a time has these files, since each keeps what it read in memory.
+    db.exec(
+      "PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=1000",
+    );
     return db;
   };
   const files = [open("access.sqlite")];
