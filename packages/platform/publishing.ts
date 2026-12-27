@@ -14,7 +14,7 @@ import {
   siteProjects,
 } from "../contracts/publishing";
 import { plainLine } from "../core/plainLine";
-import { filesText, goodPath, privateName, privateStart } from "../core/publishing";
+import { filesText, goodPath, isInstaller, privateName, privateStart } from "../core/publishing";
 import { metadata } from "./github";
 import { inspectLocation } from "./locations";
 
@@ -144,7 +144,12 @@ export async function readPlace(
       kind === "folder" ? await listed(path) : [{ path: "index.html", at: path, folders: [root] }];
     if (!found.length) stop("empty");
     if (!found.every(({ folders: [first] }) => first && same(first, root))) stop("moved");
-    if (!found.some((one) => one.path === "index.html")) stop("noindex");
+    if (!found.some((one) => one.path === "index.html")) {
+      const others = found.filter((one) => !isInstaller(one.path));
+      if (others.length === found.length) stop("noindex");
+      if (others[0]) stop("mixed", others[0].path);
+      if (found.length > publishLimits.installers) stop("installers");
+    }
     if (found.some((one) => one.path === "package.json" || one.path.startsWith("node_modules/")))
       stop("source");
     const files: ReadFile[] = [];

@@ -11,6 +11,8 @@ export const publishLimits = {
   file: 200 * 1024 * 1024,
   project: 500 * 1024 * 1024,
   path: 500,
+  /** In a folder that has nothing else. */
+  installers: 10,
   piece: 1024 * 1024,
   /** Of all files together: the last piece of each may be a small one. */
   pieces: 2500,
@@ -93,6 +95,8 @@ export const publishStop = z.enum([
   "taken",
   "missing",
   "noindex",
+  "installers",
+  "mixed",
   "source",
   "unsafe",
   "private",

@@ -813,6 +813,7 @@ Hub puts a project's finished files on the owner's own website, where anyone wit
 - With it go the project's title, the paths inside the folder, sizes, fingerprints, and who published: "Owner" or the name of the agent's access. No path of this computer, no key and nothing else of the catalog.
 - Hub reads everything anew at each Publish. A link, a junction, a special file or a file with a second name (a hard link) stops it, and so does a file that changes while it is read. After opening a file Hub looks at the way to it once more, so a folder that became a link meanwhile is noticed.
 - Names that start with a dot stay out. A folder with `package.json` or `node_modules` is refused as source code, and a file that starts like a private key or is named like a password file as private. That catches a slip and proves nothing: whatever else is in the folder goes online, a private file too.
+- A folder without `index.html` goes out only if it has nothing but installers, at most 10 and all directly in it (PH-140). Hub goes by the ending of the name. It doesn't open, check or run an installer, and doesn't say whether it is signed.
 - Nothing is sent by itself: no timer, and nothing at the start. The window asks the website how a project stands only when the owner opens Publishing.
 
 **Where Hub connects**
@@ -838,7 +839,7 @@ Hub puts a project's finished files on the owner's own website, where anyone wit
 
 - Only one with full access that the owner chose by name as the project's coordinator, and only while it may approve all of the finished work there, since all of the project is published. So the project has to be Delegated. An epic with a stricter setting, or an open work session that leaves work to the owner or another agent, takes the right away.
 - Hub checks this at each call, and again before each request of an upload, the last one too. If the owner revokes its access, pauses agents, changes the setting or takes the project out of Hub, the upload ends and the old version stays.
-- It can publish what the owner picked and read how that stands. It can't pick, change the address, save or remove a key, or stop an upload. Whoever can write in the picked folder decides what goes online, so an agent that builds the project does too.
+- It can publish what the owner picked and read how that stands. It can't pick, change the address, save or remove a key, or stop an upload. Whoever can write in the picked folder decides what goes online, so an agent that builds the project does too. With installers that means what friends run on their own computers.
 - Other agents get `forbidden`, and no agent ever gets a link.
 
 **What stays possible, and is accepted.** A link can be passed on until the owner stops it. A program that runs as the owner can unseal the key and replace what is online. The website keeps no earlier version, so a wrong upload is put right by publishing again. The pages run as they are in a friend's browser, each project under a name of its own.

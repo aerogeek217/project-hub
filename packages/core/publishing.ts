@@ -20,7 +20,7 @@ import { openPackage } from "./workSession";
  */
 
 /** The site's own names, which no project can have. */
-const taken = new Set(["www", "admin", "publish", "landing", "mail"]);
+const taken = new Set(["www", "admin", "publish", "landing", "mail", "projects"]);
 export const goodName = (name: string) => siteName.safeParse(name).success && !taken.has(name);
 /** A name to start from, by the project's title. */
 export function nameFor(title: string) {
@@ -50,6 +50,9 @@ export const goodPath = (path: string) =>
   path.length <= publishLimits.path &&
   !/[\\\p{Cc}]/u.test(path) &&
   path.split("/").every((part) => part && !part.startsWith("."));
+/** Installers and the like. The website makes the page for a project that is nothing else. */
+export const isInstaller = (path: string) =>
+  !path.includes("/") && /\.(?:dmg|pkg|exe|msi|msix|appimage|deb|rpm|apk|zip)$/i.test(path);
 /**
  * The text whose fingerprint says whether two sets of files are the same. The site makes the same
  * one of what it has checked, so nobody can tell Hub that other files are online than there are.
@@ -135,7 +138,11 @@ export const publishStops: Record<PublishStop, string> = {
   name: "Use small letters, numbers and single hyphens, such as my-boat. A few names, such as admin, are taken.",
   taken: "Another project in Hub has this address. Choose another one.",
   missing: "What you chose isn't there any more. Build the project again, or choose another place.",
-  noindex: "There is no index.html in this folder. Choose the folder with the finished pages.",
+  noindex:
+    "There is no index.html in this folder. Choose the folder with the finished pages, or one with nothing but installers.",
+  installers: `A folder of installers can have ${publishLimits.installers} of them. Take the old ones out.`,
+  mixed:
+    "There are other files beside the installers. Put the installers in a folder of their own.",
   source:
     "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
   unsafe: "Hub can't publish this one, because of its name or because it leads somewhere else.",

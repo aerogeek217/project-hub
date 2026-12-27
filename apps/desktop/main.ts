@@ -530,7 +530,7 @@ app
           const picked = await dialog.showOpenDialog(win, {
             title:
               kind === "folder"
-                ? "Choose the folder with the finished pages"
+                ? "Choose the folder with the finished pages or the installers"
                 : "Choose the HTML file",
             properties: [kind === "folder" ? "openDirectory" : "openFile", "dontAddToRecent"],
             ...(kind === "file"

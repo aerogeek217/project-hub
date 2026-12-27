@@ -355,6 +355,30 @@ test("one HTML file is a project too", async () => {
   expect(h.site.online.get("sail")?.files).toEqual({ "index.html": "Sail" });
 });
 
+test("a folder with nothing but installers is a project too", async () => {
+  const h = hub();
+  const files = { "Boat 1.2-arm64.dmg": "Mac", "Boat Setup 1.2.EXE": "Windows" };
+  const at = await h.ready({ ...files, ".DS_Store": "x" } as never);
+  await h.publish();
+  expect(h.site.online.get("boat")?.files).toEqual(files);
+
+  // Hub names another file that is in the way, and says when there are too many. What is online stays.
+  const stops = async (more: Record<string, string>) => {
+    write(at, more);
+    const { stopped, about } = await h.publish();
+    for (const name of Object.keys(more))
+      rmSync(join(at, name.split("/")[0] ?? ""), { recursive: true });
+    return [stopped, about].filter(Boolean).join(" ");
+  };
+  expect(await stops({ "latest-mac.yml": "x" })).toBe("mixed latest-mac.yml");
+  expect(await stops({ "old/Boat 1.1.dmg": "x" })).toBe("mixed old/Boat 1.1.dmg");
+  expect(await stops({ "signing.p12": "x" })).toBe("private signing.p12");
+  expect(await stops({ "keys.zip": "-----BEGIN RSA PRIVATE KEY-----" })).toBe("private keys.zip");
+  const many = Object.fromEntries(Array.from({ length: 9 }, (_, n) => [`Boat 1.${n}.msi`, "x"]));
+  expect(await stops(many)).toBe("installers");
+  expect(h.site.online.get("boat")?.files).toEqual(files);
+});
+
 test("hidden files stay out, and what isn't finished pages is refused before anything is sent", async () => {
   const h = hub();
   await h.ready({
@@ -459,7 +483,7 @@ test("an address belongs to one project, and the owner reads what is replaced th
   await h.publish();
   const to = { type: "choose", kind: "folder" } as const;
   expect((await h.ask({ ...to, projectId: "other", name: "boat" })).stopped).toBe("taken");
-  for (const name of ["admin", "www", "publish", "My Boat", "a--b", "-a", "a.b", ""])
+  for (const name of ["admin", "www", "publish", "projects", "My Boat", "a--b", "-a", "a.b", ""])
     expect((await h.ask({ ...to, projectId: "other", name })).stopped, name).toBe("name");
   // From another computer the same address is there already.
   await h.ask({ type: "forget", projectId: "boat" });
