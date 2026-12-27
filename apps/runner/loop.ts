@@ -212,7 +212,7 @@ export class Runner {
   /** It couldn't write its file, or a program couldn't be ended. The owner has to look at that. */
   trouble = false;
   /** Why Hub didn't take the last release, when it answered. */
-  private refusal?: "paused" | "refused";
+  private refusal?: "paused" | "later" | "refused";
   /** When the clock was last looked at. */
   private looked: number;
   /** Cleared for `--once` after its one pass. */
@@ -740,7 +740,7 @@ export class Runner {
     return this.why === "time" ? notes.time : notes.owner;
   }
   private notTaken(how: Written["how"]) {
-    if (how !== "paused" && how !== "refused") return false;
+    if (how === "done" || how === "gone") return false;
     this.refusal = how;
     return true;
   }
@@ -759,14 +759,14 @@ export class Runner {
         const note = a.tell ? notes.open : this.stopNote;
         const { how } = await this.hub.release(who, a.projectId, a.id, note);
         // What Hub refuses for another reason is tried once more by the next pass or start.
-        if (this.notTaken(how) && (how === "paused" || this.stopping)) continue;
+        if (this.notTaken(how) && (how !== "refused" || this.stopping)) continue;
         delete a.owes;
         this.save();
       }
       if (!a.tell) continue;
       const note = a.role === "worker" ? notes.gaveUp(a.tries) : notes.gaveUpCheck(a.tries);
       const { how, revision } = await this.hub.comment(this.who(a), a.projectId, a.id, note);
-      if (how === "paused") continue;
+      if (how === "paused" || how === "later") continue;
       delete a.tell;
       a.left = revision;
       this.save();
@@ -1196,6 +1196,7 @@ export class Runner {
       }
     }
     this.save();
+    if (this.refusal === "later") return "its project can only be read in Hub for now";
     return this.refusal === "paused" ? "agents are paused in Hub" : "Hub refused to release it";
   }
   /** Names what a stop couldn't do. */

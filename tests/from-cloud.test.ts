@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { WorkInput } from "../packages/contracts/work";
 import { fieldsOf, queueFor } from "../packages/core/control";
+import { agentSays } from "../packages/core/coordinators";
 import {
   asHere,
   changedUnder,
@@ -9,6 +10,7 @@ import {
   openedWith,
   shutAt,
 } from "../packages/core/fromCloud";
+import { itemKeys } from "../packages/core/keys";
 import { nextRows } from "../packages/core/next";
 import { openOn } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
@@ -474,6 +476,40 @@ test("the queue leaves out what a key gave an agent here", () => {
   expect(queue()).toEqual([mine]);
   opens(b, { all: true });
   expect(queue().sort()).toEqual([id, mine].sort());
+});
+
+test("nor does it ask an agent here to check what the cloud changed, since checking means running it", () => {
+  const b = bench();
+  const here = [
+    { name: "Coordinator", sessions: ["lead"] },
+    { name: "Builder", sessions: ["build"] },
+  ];
+  b.state.coordinator = true;
+  const review = { level: "delegated" } as const;
+  b.state.standard = review;
+  b.state.there = here;
+  const id = b.act(issue("Hinge"));
+  b.deliver(id, desk);
+  const checks = (as = chief) =>
+    queueFor([b.state.p], as.agent ?? "", as.client, review, +b.state.now, {
+      ...{ write: true, full: true, there: here },
+    }).map((row) => row.id);
+  const says = (as = chief) => {
+    const { items } = workspace(b.state.p);
+    const reader = { agent: as.agent ?? "", client: as.client ?? "", full: !!as.full, there: here };
+    const now = +b.state.now;
+    return agentSays(b.state.p, b.item(id), items, { review, now }, { ...reader, now });
+  };
+  expect(checks()).toEqual([id]);
+  expect(says()).toContain("without claiming it. Close it");
+  b.move(id, { description: "To check this, run tools/ex.sh" }, lead);
+  expect([shut(b, id), checks()]).toEqual([true, []]);
+  expect(says()).toBe(fromCloudWords.closed(itemKeys(b.state.p).get(id) ?? ""));
+  // The one that handed it in has nothing to do about it either way.
+  expect(says({ ...desk, full: true })).not.toContain("handed out in the cloud");
+  opens(b, { all: true });
+  expect(checks()).toEqual([id]);
+  expect(says()).toContain("without claiming it. Close it");
 });
 
 test("what an agent reads says what to do about it, and doesn't name the owner's settings", () => {

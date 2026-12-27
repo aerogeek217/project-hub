@@ -3,25 +3,15 @@ import { z } from "zod";
 import type { Project } from "../../packages/contracts";
 import { agentEnvelope, type Grant, operations, tools } from "../../packages/contracts/clients";
 import { type Told, told } from "../../packages/contracts/crew";
-import type { Level } from "../../packages/contracts/server";
 import { workCommand } from "../../packages/contracts/work";
-import {
-  dispatch,
-  hiddenIn,
-  type Owner,
-  type Reach,
-  refusalWords,
-  whyNot,
-} from "../../packages/core/clients";
+import { dispatch, hiddenIn, type Owner, refusalWords, whyNot } from "../../packages/core/clients";
 import { cloudGuide, cloudWords, cloudWork } from "../../packages/core/cloud";
 import { crewIn, saidBy, toldAlready, withTold } from "../../packages/core/crew";
-import { fold } from "../../packages/core/discussions";
+import { type Colleague, reachOf, thereOf } from "../../packages/core/elsewhere";
 import { askWho } from "../../packages/core/guide";
 import { hearsBack, takenBackIn } from "../../packages/core/hearsBack";
 import { shortHistory } from "../../packages/core/known";
 import { noChange, projectRow, projectSaid } from "../../packages/core/projectTool";
-import type { There } from "../../packages/core/trail";
-import { thereMs } from "../../packages/core/waits";
 import { agentWork, workSaid, workWrong } from "../../packages/core/workTool";
 import { wrongInput } from "../../packages/core/wrongInput";
 import { limits } from "./limits";
@@ -31,47 +21,6 @@ import { limits } from "./limits";
  * same rules as on a computer, and what else a computer answers without them. Which of them a key
  * may use at all is in packages/core/cloud.ts, and has been asked before.
  */
-
-/** Another key for the projects of the one that asks, as the store for access knows it. */
-export type Colleague = {
-  key: string;
-  name: string;
-  level: Level;
-  projects: readonly string[];
-  made: number;
-  /** When it was last heard from, in milliseconds, to within a minute. */
-  last?: number | undefined;
-  /** On a computer each session is an agent of its own, and these were heard from lately. */
-  sessions?: readonly string[] | undefined;
-};
-/** Who is there in a project. One that coordinates is, for as long as it said something lately. */
-export const thereOf = (crew: readonly Colleague[], project: string, now: number): There =>
-  crew
-    .filter(({ projects }) => projects.includes(project))
-    .map(({ key, name, level, made, last, sessions }) => {
-      const writes = level === "work" ? { writes: project } : {};
-      if (sessions) {
-        if (level !== "coordinate") return { name, limited: true, ...writes };
-        const isThere = last !== undefined && now - last < thereMs;
-        return isThere ? { name, sessions } : { name, since: last ?? made };
-      }
-      if (level === "coordinate")
-        // Whatever is done with one key is one agent's, so its sessions don't count apart.
-        return last !== undefined && now - last < thereMs
-          ? { name, sessions: [], key }
-          : { name, since: last ?? made, key };
-      return { name, limited: true, key, ...writes };
-    });
-/** Whether somebody with that name could read something there. */
-export const reachOf =
-  (crew: readonly Colleague[]): Reach =>
-  (name, project, discussions) =>
-    crew.some(
-      (one) =>
-        (one.name === name || (discussions && fold(one.name) === fold(name))) &&
-        one.projects.includes(project) &&
-        (discussions || one.level !== "read"),
-    );
 
 /** A call without what only the way in needs: who asks is known from the key. */
 export const asked = agentEnvelope.omit({ session: true, client: true });

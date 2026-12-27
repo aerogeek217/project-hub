@@ -1,4 +1,5 @@
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, onTestFinished, test } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
 import { manageLocation } from "../apps/desktop/locations";
@@ -6,7 +7,9 @@ import { projectsDesk } from "../apps/desktop/projects";
 import { rulesHere } from "../apps/desktop/rules";
 import { agentsHere, rulesFor } from "../apps/desktop/sharing";
 import { workflowStore } from "../apps/desktop/workflow";
-import { SyncClosed } from "../packages/core/syncing";
+import { mayStart } from "../apps/runner/choose";
+import { realHub, talk } from "../apps/runner/hub";
+import { closedToAgents, SyncClosed } from "../packages/core/syncing";
 import { callOwner } from "../packages/platform/channel";
 import { brokenConnection, computerOn, newServer, type On, two } from "./fixtures/syncDesk";
 import { uuid } from "./fixtures/syncing";
@@ -168,6 +171,90 @@ describe("agents and the owner's window with a project that syncs", () => {
       ...{ type: "error", reason: "storage" },
       why: new SyncClosed(id, "synced").message,
     });
+  });
+});
+
+describe("a project that can only be read for now", () => {
+  test("none of its work is offered, and whoever reads an issue is told why", async () => {
+    const { desk, id } = await two();
+    const other = desk.project("Tax papers", "TP");
+    const { sessions, asks } = await agentOn(desk, "Painter");
+    sessions.closed = (project) => {
+      const why = desk.desk.shut(project);
+      return why && closedToAgents[why];
+    };
+    const item = await desk.does(id, paint);
+    const mine = await desk.does(other.id, {
+      ...paint,
+      fields: { ...paint.fields, title: "Sort" },
+    });
+    const next = async (of: object = {}) => {
+      const reply = await asks("next", of);
+      return [(reply.items as { id: string }[]).map((row) => row.id).sort(), reply.says];
+    };
+    expect(await next()).toEqual([[item, mine].sort(), undefined]);
+    const read = () => asks("inspect", { projectId: id, id: item });
+    expect(await read()).not.toHaveProperty("readOnly");
+    desk.net.down = true;
+    await desk.desk.look();
+    expect(await next()).toEqual([[mine], expect.stringContaining(closedToAgents.offline)]);
+    expect(await next({ projectId: id })).toEqual([[], expect.any(String)]);
+    expect(await read()).toMatchObject({ ok: true, readOnly: closedToAgents.offline });
+    desk.net.down = false;
+    await desk.desk.look();
+    expect(await next()).toEqual([[item, mine].sort(), undefined]);
+  });
+  test("the runner starts nothing there, and lets go of its work once it can", async () => {
+    const { desk, id } = await two();
+    const { sessions } = await agentOn(desk, "Painter");
+    sessions.closed = (project) => (desk.desk.shut(project) ? "Not now" : undefined);
+    const item = await desk.does(id, paint);
+    const grantFile = join(desk.dir, "runner.txt");
+    writeFileSync(grantFile, (await sessions.open({ type: "session", name: "Runner" })).secret);
+    const who = { grantFile, session: "run-1" };
+    const hub = talk(realHub);
+    const expectedRevision = desk.get(id).revision;
+    await realHub.ask(who, "claim", { projectId: id, id: item, expectedRevision, note: "Begun" });
+    expect(await hub.inspect(who, id, item)).toMatchObject({ mine: true });
+    desk.net.down = true;
+    await desk.desk.look();
+    expect(mayStart("worker", await hub.inspect(who, id, item), "again")).toBe("wait");
+    expect(await hub.release(who, id, item, "It ran")).toMatchObject({ how: "later" });
+    desk.net.down = false;
+    await desk.desk.look();
+    expect(await hub.release(who, id, item, "It ran")).toMatchObject({ how: "done" });
+    expect(await hub.inspect(who, id, item)).toMatchObject({ mine: false });
+  });
+});
+
+describe("agents that work elsewhere", () => {
+  test("they are known by name in projects that sync, and only from computers that count", async () => {
+    const { server, desk, laptop, id } = await two();
+    const other = desk.project("Tax papers", "TP");
+    const { sessions } = await agentOn(desk, "Painter");
+    sessions.elsewhere = (project) => desk.desk.elsewhere(project);
+    const last = Date.now();
+    const about = { made: last - 1e6, last, projects: [id] };
+    laptop.own.agents = [
+      { ...about, id: uuid(), name: "Planner", level: "coordinate", sessions: ["session-7"] },
+      { ...about, id: uuid(), name: "Reader", level: "read", last: undefined },
+    ];
+    await laptop.desk.look();
+    await desk.desk.look();
+    const names = (project?: string) => sessions.there(project).map(({ name }) => name);
+    expect([names(id), names(other.id), names()]).toEqual([
+      ...[["Painter", "Planner", "Reader"], ["Painter"], ["Painter"]],
+    ]);
+    expect(sessions.there(id)).toMatchObject([
+      ...[{ name: "Painter" }, { name: "Planner", sessions: ["session-7"] }],
+      { name: "Reader", limited: true },
+    ]);
+    // Once the owner removed that computer, nothing is said of its agents any more.
+    const at = await desk.desk.server();
+    if (!at) throw Error("No server");
+    good(await server.signed("POST", "/v1/computers/remove", { key: laptop.me.key }, desk.me));
+    await desk.desk.trust.removes(at, laptop.me.key, laptop.name, []);
+    expect(names(id)).toEqual(["Painter"]);
   });
 });
 

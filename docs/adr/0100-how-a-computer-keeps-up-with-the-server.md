@@ -31,9 +31,11 @@ Accepted for B106 (PH-23), with S04 to S06 and S08. It says how Hub on a compute
 
 **8. The rules for agents come from one computer.** That is the first one that sent some, for as long as it counts and is in. Another one takes over once it's gone. Only text that the owner said yes to on that computer goes, and rules of projects that don't sync stay. The owner's rules can differ from one computer to the next, and two that send theirs in turn would change the rules in the cloud every minute.
 
-**9. Agents elsewhere are known by name.** Each computer says which agents it has that can reach a project that syncs, at which level, and when it last heard from them, to five minutes. The ID is the random one that stands for their access.
+**9. Agents elsewhere are known by name.** Each computer says which agents it has that can reach a project that syncs, at which level, and when it last heard from them, to five minutes. The ID is the random one that stands for their access. The others go by that where Hub asks who is there: who can check finished work, whom work waits for by name, and whom an agent can write to in the cloud. Names from a computer that doesn't count here are left out. A server that lies about it makes work wait for nobody, or not wait, and opens nothing: an agent still closes only what it may close.
 
 **10. Moving to a computer** needs an answer of the server before anything can be changed there, and the owner says whether the server keeps a copy to read. While the answer is out, nothing changes on any side. A folder of a project that syncs is moved only once the server could be asked. If it then refuses the change, the folder goes back. If no answer came, it stays, and Settings shows that move as unfinished until it's clear.
+
+**11. Agents hear when a project can only be read.** `next` leaves out its work and says why, and `inspect` has `readOnly` with the reason. A write is refused as `unavailable`, with what to do. The runner starts nothing there. A release or a note that it couldn't write it keeps, and writes once it can. Hub goes by what it heard at the last look, so an agent can still be offered something up to a minute after the connection broke. Then the claim is refused.
 
 **Decided on the way**
 
@@ -53,7 +55,7 @@ Accepted for B106 (PH-23), with S04 to S06 and S08. It says how Hub on a compute
 - `tests/syncing-desk.test.ts`: two computers write at once, answers get lost, and a server lies, repeats itself, leaves something out or is full.
 - `tests/syncing-moves.test.ts`: the first copy, moves and each of the owner's choices, cut off at every request and before every answer.
 - `tests/syncing-trust.test.ts`: codes, removals, marks, a server that holds something back, shared lists and pausing.
-- `tests/syncing-app.test.ts`: agents over their channel, ideas, folders, limits, rules and names of agents.
+- `tests/syncing-app.test.ts`: agents over their channel, the runner, ideas, folders, limits, rules, names of agents, and a project that can only be read.
 - `tests/syncing-joined.test.ts`: joining, confirming and removing as the owner does it, with a server on this computer.
 
 **Not checked:** Cloudflare itself, a real network that is slow, and more than four computers.

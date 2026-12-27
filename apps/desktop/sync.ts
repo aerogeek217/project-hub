@@ -1,6 +1,7 @@
 import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { AgentHere, CloudRules, News } from "../../packages/contracts/desk";
 import type { Listed } from "../../packages/contracts/sync";
+import type { Colleague } from "../../packages/core/elsewhere";
 import type { Closed } from "../../packages/core/syncing";
 import type { openCatalog } from "../../packages/sqlite";
 import type { Joined, Line } from "./calls";
@@ -251,6 +252,26 @@ export function syncDesk(o: SyncOptions) {
       if (mode === "away" || mode === "stopped") return mode;
       const ended = mode === "on" ? await desk.pull(id) : undefined;
       return ended?.is === "closed" ? ended.why : undefined;
+    },
+    /** Why this project can't be changed now, by what Hub heard last. */
+    shut(id: string): Closed | undefined {
+      const mode = sync.syncedAt(id)?.mode;
+      if (mode === "away" || mode === "stopped") return mode;
+      return mode === "on" ? trouble?.why : undefined;
+    },
+    /**
+     * Who else works in this project: agents with a key for the cloud, and those on computers that
+     * count here. The server says so, and Hub goes by it for words and for whom work waits.
+     */
+    elsewhere(id: string): Colleague[] {
+      const mode = sync.syncedAt(id)?.mode;
+      if (mode !== "on" && mode !== "away") return [];
+      const all = trust.trusted();
+      return (last?.agents ?? []).flatMap(({ id: key, computer, sessions, ...one }) => {
+        const by = computer === undefined ? undefined : all.get(computer);
+        if (!one.projects.includes(id) || (computer !== undefined && (!by || by.until))) return [];
+        return [{ ...one, key, ...(computer === undefined ? {} : { sessions: sessions ?? [] }) }];
+      });
     },
     /** Something of what all computers share that the owner changed here. */
     wants(change: Parameters<typeof trust.wants>[0]) {

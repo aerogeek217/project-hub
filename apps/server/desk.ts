@@ -20,6 +20,7 @@ import {
   saying,
   settled,
 } from "../../packages/contracts/sync";
+import type { Colleague } from "../../packages/core/elsewhere";
 import { aboutKey, type RuleRecord, type RulesView } from "../../packages/core/rules";
 import {
   atConnect,
@@ -32,7 +33,6 @@ import {
 import { markText, sayingText, settingsText, sharedText } from "../../packages/core/synced";
 import { follows, type SettingsChain, type Settled } from "../../packages/core/trust";
 import { chained, hashOf, signedIt } from "../../packages/platform/signing";
-import type { Colleague } from "./calls";
 import { computerWords } from "./computers";
 import type { Storage } from "./storage";
 

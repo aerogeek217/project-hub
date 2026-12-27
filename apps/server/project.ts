@@ -35,6 +35,7 @@ import { clockOff } from "../../packages/core/computers";
 import { keptTold } from "../../packages/core/crew";
 import { namesIn as namesInTalk } from "../../packages/core/discussionInbox";
 import { applyDiscussion, DiscussionError, readDiscussion } from "../../packages/core/discussions";
+import { type Colleague, thereOf } from "../../packages/core/elsewhere";
 import { HowOften } from "../../packages/core/howOften";
 import { agentsWrote, waitsForOwner } from "../../packages/core/issueTalk";
 import { prefixesOf } from "../../packages/core/keys";
@@ -56,11 +57,9 @@ import {
   answer,
   asked,
   asRequest,
-  type Colleague,
   digestOf,
   kindOf,
   requestOf,
-  thereOf,
   toldList,
 } from "./calls";
 import type { RulesHere } from "./desk";

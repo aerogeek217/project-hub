@@ -473,11 +473,11 @@ function threads(rows: Record<string, unknown>[]) {
 export async function openCatalog(
   path: string,
   platform: string = process.platform,
-  coordinator: () => boolean = () => false,
+  coordinator: (projectId: string) => boolean = () => false,
   /** After how many returns by agents a project's work goes to the owner, if they said so (B117). */
   returns: (projectId: string) => number | undefined = () => undefined,
   /** Who with full access Hub has heard from, for whom something in triage waits for (B129). */
-  there: () => There = () => [],
+  there: (projectId?: string) => There = () => [],
   /** The folders of this computer that a whole path can begin with, which never leave it (B106). */
   folders: () => readonly string[] = () => [],
 ) {
@@ -1203,8 +1203,8 @@ export async function openCatalog(
           const next = writeWork(current, cmd, {
             ...{ client, agent, full, now: new Date(), lists: prefs, wrote: wroteOn },
             pick: agent !== undefined && drawn(),
-            coordinator: agent !== undefined && coordinator(),
-            there: agent === undefined ? undefined : there(),
+            coordinator: agent !== undefined && coordinator(current.id),
+            there: agent === undefined ? undefined : there(current.id),
             returns: agent === undefined ? undefined : returns(current.id),
           });
           record(next, cmd.requestId, payload, current.revision);

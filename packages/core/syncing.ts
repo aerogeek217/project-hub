@@ -81,7 +81,7 @@ export const closedWords: Record<Closed, string> = {
 };
 const reads = "You can read it, but not change it";
 /** What agents are told, who can't do anything about most of it. */
-const agentWords: Record<Closed, string> = {
+export const closedToAgents: Record<Closed, string> = {
   away: `This project is only on another computer of the owner's for now. ${reads} until the owner moves it back.`,
   stopped: `Hub stopped syncing this project because something doesn't fit. ${reads} until the owner has decided what to do.`,
   offline: `Hub can't reach the owner's server. ${reads} until the connection is back. Try again later.`,
@@ -114,6 +114,6 @@ export class SyncClosed extends Error {
     super(closedWords[closed], options);
   }
   get forAgents() {
-    return agentWords[this.closed];
+    return closedToAgents[this.closed];
   }
 }

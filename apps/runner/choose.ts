@@ -175,6 +175,7 @@ export type Verdict =
 /** The last look at an item before a start. `look` is as the new run's session sees it. */
 export function mayStart(role: Candidate["role"], look: Look | undefined, why: Why): Verdict {
   if (!look || look.triage) return "drop";
+  if (look.readOnly) return "wait";
   if (role === "reviewer") return look.stage !== "Review" ? "drop" : look.hold ? "wait" : "go";
   if (look.stage !== "To do" && look.stage !== "Doing") return "drop";
   if (look.taken) return "drop";

@@ -190,9 +190,15 @@ export interface Owner extends DiscussionShelf {
   };
   /**
    * Who with full access Hub has heard from in the last hours, so that something in triage can
-   * wait for one of them (B64, B129). Left out it is nobody.
+   * wait for one of them (B64, B129). Left out it is nobody. In a project that syncs that includes
+   * agents elsewhere (B106).
    */
-  there?(): There;
+  there?(projectId?: string): There;
+  /**
+   * Why nothing can be written in a project now, such as while Hub can't reach the owner's server
+   * (B106). Left out everything can.
+   */
+  closed?(projectId: string): string | undefined;
   /**
    * Since when agents could work, in milliseconds: Hub has run since then, on a computer that was
    * awake, with agents free to go on. Infinite while the owner has paused them. Left out it is
@@ -1414,8 +1420,8 @@ function answerTo(
       inactive: inactive(),
     });
   // A program that calls says nothing of whether the agent is there (B186).
-  const there = () =>
-    withAsker(db.there?.(), {
+  const there = (project = projectId) =>
+    withAsker(db.there?.(project || undefined), {
       ...{ agent: creator.name, client },
       full: !!grant.full && !grant.command,
     });
@@ -1505,7 +1511,7 @@ function answerTo(
       const { write, full } = grant;
       const { review } = db.preferences();
       const now = Date.now();
-      const access = { write, full, there: there() };
+      const access = { write, full, there };
       const rows = queueFor(projects, creator.name, client, review, now, access);
       const items = rows.map((row) => {
         const p = projects.find((one) => one.id === row.projectId);
@@ -1545,12 +1551,18 @@ function answerTo(
     }
     if (operation === "next") {
       const { offset = 0 } = operations.next.parse(payload);
-      const projects = projectId
+      const found = projectId
         ? [db.get(projectId)].filter((p) => p !== undefined)
         : db.all
           ? list({ all: () => db.all?.() ?? [] }).projects
           : [];
-      if (projectId && !projects.length) return fail("unavailable");
+      if (projectId && !found.length) return fail("unavailable");
+      // Nobody starts on something in a project that can only be read (B106).
+      const closed = found.flatMap((p) => {
+        const says = db.closed?.(p.id);
+        return says ? [{ p, says: `${p.key ?? p.title}: ${says}` }] : [];
+      });
+      const projects = found.filter((p) => !closed.some((one) => one.p === p));
       const kept = db.preferences();
       const later = laterCount(projects, rankOf(kept));
       // What an agent in the cloud can't take it isn't offered, unless it hands out work (B191).
@@ -1565,6 +1577,7 @@ function answerTo(
         ...(later ? [laterSays(later, toolNames(kept))] : []),
         ...(theirs.length ? [computerWords.left(theirs.length)] : []),
         ...(fromCloud.length ? [fromCloudWords.left(fromCloud.length)] : []),
+        ...closed.map((one) => one.says),
       ];
       const shown = rows.slice(offset, offset + nextPage);
       return {
@@ -1881,6 +1894,7 @@ function answerTo(
         now: standard.now,
       };
       const plan = planOn(p, item, items, standard);
+      const readOnly = db.closed?.(p.id);
       const says = agentSays(p, item, items, standard, caller);
       const wait = waitRow(p, item, items, standard, caller.there, creator.name, client);
       // How it stands with triage (B64). What to do about it is in `levelSays`.
@@ -1899,6 +1913,7 @@ function answerTo(
         ...toldOf(p, item, items, standard),
         ...(item.reviewer ? { reviewer: item.reviewer.name } : {}),
         ...checksIt(p, id),
+        ...(readOnly ? { readOnly } : {}),
         ...(says ? { levelSays: says } : {}),
         // How it stands with the plan the owner approves before work starts there (B63).
         ...(plan ? { plan: plan.state } : {}),
@@ -2084,10 +2099,12 @@ function answerTo(
       // doesn't plan it (B191).
       const items = workspace(p).items;
       const notFor = (id: string) => {
-        const item = grant.full ? undefined : items.get(id);
-        return !!item && closedTo(p, client, item, items, now.getTime());
+        const item = items.get(id);
+        const closed = item && closedTo(p, client, item, items, now.getTime());
+        // To check what was handed out in the cloud means running it (B106).
+        return closed === "cloud" || (!!closed && !grant.full);
       };
-      const found = feedNow(p, standard, db.there?.(), reads).filter(
+      const found = feedNow(p, standard, db.there?.(p.id), reads).filter(
         (e) =>
           e.event > from &&
           !(e.kind === "handoff" && e.state === "waiting" && notFor(e.about)) &&

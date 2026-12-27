@@ -48,6 +48,7 @@ import {
 } from "../../packages/core/clients";
 import { crewIn, saidBy } from "../../packages/core/crew";
 import { fold } from "../../packages/core/discussions";
+import { type Colleague, reachOf, thereOf } from "../../packages/core/elsewhere";
 import { askWho, guideWithoutLinks } from "../../packages/core/guide";
 import { type HeardBack, hearsBack, takenBackIn } from "../../packages/core/hearsBack";
 import { HowOften } from "../../packages/core/howOften";
@@ -57,7 +58,7 @@ import { InvalidPlan, journalFor } from "../../packages/core/planning";
 import { noChange, projectRow, projectSaid } from "../../packages/core/projectTool";
 import { searchesMost, searchWords } from "../../packages/core/searchReply";
 import { atOnce, SyncClosed, type Through } from "../../packages/core/syncing";
-import { thereIn } from "../../packages/core/trail";
+import { type There, thereIn } from "../../packages/core/trail";
 import { endCommand, waitCommand, waitingGuide } from "../../packages/core/waiting";
 import { waitReply } from "../../packages/core/waitNews";
 import { thereMs } from "../../packages/core/waits";
@@ -357,17 +358,27 @@ export class Sessions {
   private changed(project: unknown) {
     this.changedIn.set(typeof project === "string" ? project : "", ++this.changes);
   }
+  /** Who else works in a project that syncs, on other computers and in the cloud (B106). */
+  elsewhere: (projectId: string) => readonly Colleague[] = () => [];
+  /** Why agents can only read a project now, in words for them (B106). */
+  closed: (projectId: string) => string | undefined = () => undefined;
   /** Whether any agent with full access is connected, so that finished work can wait for one (B63). */
-  coordinator() {
-    return [...this.active.values()].some(({ info }) => !info.scope);
+  coordinator(projectId?: string) {
+    return (
+      [...this.active.values()].some(({ info }) => !info.scope) ||
+      (projectId !== undefined &&
+        this.elsewhere(projectId).some(({ level }) => level === "coordinate"))
+    );
   }
   /**
    * Who with access Hub has heard from lately, for what waits to be sorted (B129) or checked (B138).
    * A remembered app is open from the start, and counts by when Hub heard from it last, also before
-   * that start (B89).
+   * that start (B89). For a project that syncs, those elsewhere are in it too.
    */
-  there() {
-    return thereIn(this.infos());
+  there(projectId?: string): There {
+    const here = thereIn(this.infos());
+    const others = projectId === undefined ? [] : this.elsewhere(projectId);
+    return others.length ? [...here, ...thereOf(others, projectId ?? "", this.now())] : here;
   }
   /**
    * When Hub last heard from each session of a grant, and under "" a call that named none, or the
@@ -508,6 +519,7 @@ export class Sessions {
    * feed (PH-8), or its discussions, which any grant for it can (PH-15).
    */
   private reaches(name: string, projectId: string, discussions = false) {
+    if (reachOf(this.elsewhere(projectId))(name, projectId, discussions)) return true;
     return [...this.active.values()].some(
       ({ info: { name: held, scope } }) =>
         (held === name || (discussions && fold(held) === fold(name))) &&
@@ -767,6 +779,7 @@ export class Sessions {
         const db: Owner = Object.create(this.db, {
           upSince: { value: () => this.upSince() },
           heardBack: { value: heard },
+          closed: { value: this.closed },
           ...(isRunner(client) ? { receive: { value: undefined } } : {}),
         });
         const listed = operation === "list" ? operations.list.safeParse(args).data : undefined;
@@ -989,7 +1002,7 @@ export class Sessions {
         this.changed(target ?? field(field(result, "project"), "id"));
       const who = { name: info.name, holder };
       const reply = written
-        ? workSaid(this.db, who, this.there(), written, result)
+        ? workSaid(this.db, who, this.there(written.projectId), written, result)
         : compact(result);
       return { ok: true, requestId, result: reply, ...hears };
     } catch (e) {

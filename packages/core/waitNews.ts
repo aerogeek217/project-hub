@@ -489,7 +489,7 @@ export function waitReply(db: Owner, grant: Grant, call: WaitCall, reach: Reach)
   const read = from === undefined ? undefined : p.history[from - 1];
   const looked = Math.min(now, payload.looked ?? since ?? Date.parse(read?.at ?? "1970-01-01"));
   const { statuses = defaults().statuses } = db.preferences();
-  const there = withAsker(db.there?.(), { agent: name, client, full }) ?? [];
+  const there = withAsker(db.there?.(p.id), { agent: name, client, full }) ?? [];
   const state: Then = { p, now, review: db.preferences().review, there };
   const then: Then | undefined =
     from === undefined

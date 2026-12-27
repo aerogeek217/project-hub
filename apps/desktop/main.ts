@@ -57,7 +57,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
 import { listSince, newOnly } from "../../packages/core/since";
-import { atOnce, SyncClosed, type Through } from "../../packages/core/syncing";
+import { atOnce, closedToAgents, SyncClosed, type Through } from "../../packages/core/syncing";
 import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { callOwner } from "../../packages/platform/channel";
@@ -145,8 +145,8 @@ app
     }
     const path = join(app.getPath("userData"), "catalog.sqlite");
     // Known once the agents' channels are open, further down (B63).
-    let coordinator = () => false;
-    let there: () => There = () => [];
+    let coordinator: (projectId: string) => boolean = () => false;
+    let there: (projectId?: string) => There = () => [];
     // Known once there is a window, further down (B141).
     let news = () => {};
     // Runs that are reported, and what the owner switched on for agents: never in the catalog (ADR 0065).
@@ -158,9 +158,9 @@ app
     const store = await openCatalog(
       smoke ? ":memory:" : path,
       process.platform,
-      () => coordinator(),
+      (projectId) => coordinator(projectId),
       (projectId) => workflow.returnLimit(projectId),
-      () => there(),
+      (projectId) => there(projectId),
     );
     if (!smoke) {
       const schedule = () =>
@@ -979,8 +979,13 @@ app
       if (args.length !== 1) throw Error("Invalid request");
       return rules.answer(args[0]);
     });
-    coordinator = () => agents.coordinator();
-    there = () => agents.there();
+    coordinator = (projectId) => agents.coordinator(projectId);
+    there = (projectId) => agents.there(projectId);
+    agents.elsewhere = (projectId) => synced.elsewhere(projectId);
+    agents.closed = (projectId) => {
+      const why = synced.shut(projectId);
+      return why && closedToAgents[why];
+    };
     // So that it knows of a computer that slept (B163).
     setInterval(() => agents.tick(), 60_000).unref();
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).

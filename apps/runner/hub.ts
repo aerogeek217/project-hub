@@ -119,6 +119,7 @@ const look = z
     hold: some.optional(),
     timeGate: some.optional(),
     later: some.optional(),
+    readOnly: some.optional(),
     plan: z.string().optional(),
     triage: some.optional(),
     wait: wakes,
@@ -173,8 +174,11 @@ const plain = z.object({
 /** How often a write is tried again when someone else changed the project in between. */
 const attempts = 5;
 export type Written = {
-  /** "gone" when there is nothing left to write to: no such item, or no claim to release. */
-  how: "done" | "gone" | "paused" | "refused";
+  /**
+   * "gone" when there is nothing left to write to: no such item, or no claim to release. "later"
+   * when the project can only be read now, such as while Hub can't reach the owner's server (B106).
+   */
+  how: "done" | "gone" | "paused" | "later" | "refused";
   /** The project's revision after it, or as it was last seen. */
   revision: number;
 };
@@ -245,6 +249,8 @@ export function talk(hub: Hub) {
       // A write that Hub takes adds one entry, on exactly the revision that was sent.
       if (reply.ok) return { how: "done", revision: revision + 1 };
       if (reply.reason === "paused") return { how: "paused", revision };
+      // It was there a moment ago, so it isn't gone.
+      if (reply.reason === "unavailable") return { how: "later", revision };
       if (reply.reason !== "conflict") break;
     }
     return { how: "refused", revision };
