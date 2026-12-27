@@ -444,6 +444,7 @@ describe.each(parts)("over %s", (_, make) => {
           {
             ...{ used: storage.used, size: 0 },
             once: (write) => storage.once(write),
+            empties: () => storage.empties(),
             run(sql, ...values) {
               if (/^\s*(INSERT|UPDATE|DELETE)/.test(sql) && --left === 0)
                 throw Error("The disk is full");
@@ -523,6 +524,7 @@ describe.each(parts)("over %s", (_, make) => {
       {
         ...{ used: storage.used, size: 0 },
         once: (write) => storage.once(write),
+        empties: () => storage.empties(),
         run(sql, ...values) {
           if (broken && sql.startsWith("INSERT")) throw Error("The disk is full");
           return storage.run(sql, ...values);
@@ -562,6 +564,7 @@ describe.each(parts)("over %s", (_, make) => {
       {
         ...{ used: storage.used, size: 0 },
         once: (write) => storage.once(write),
+        empties: () => storage.empties(),
         run(sql, ...values) {
           const rows = storage.run(sql, ...values);
           // After it read the project, and before it saves what it decided by that.
@@ -684,6 +687,7 @@ describe.each(parts)("over %s", (_, make) => {
       {
         ...{ used: storage.used, size: 0 },
         once: (write) => storage.once(write),
+        empties: () => storage.empties(),
         run(sql, ...values) {
           if (sql.includes("FROM state WHERE first=?")) reads++;
           if (sql.includes("FROM history")) notes++;
