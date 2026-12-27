@@ -4,6 +4,7 @@ import type { Project } from "../../packages/contracts";
 import { type ReviewLevel, type ReviewSetting, reviewLevels } from "../../packages/contracts/work";
 import {
   alwaysYours,
+  alwaysYoursAre,
   anyLead,
   applying,
   areaChoices,
@@ -17,8 +18,10 @@ import {
   leadCounts,
   leadIn,
   leading,
+  leadMore,
   leadWords,
   levelMeans,
+  levelMore,
   levelRefusal,
   levelSays,
   lostWords,
@@ -36,6 +39,7 @@ import {
   waitingLine,
 } from "../../packages/core/levelPage";
 import { levelNames } from "../../packages/core/levels";
+import { Help } from "./Help";
 import { firstClick } from "./press";
 import { useSend } from "./Requirements";
 import { showDialog } from "./showDialog";
@@ -51,12 +55,13 @@ export const unsavedLevels =
   "You haven't saved what you chose. Save it, or press Cancel to leave things as they were.";
 
 /** `called` is the name of a level, small beside what it is. */
-type Choice<T> = { value: T; name: string; called?: string; means: string };
+type Choice<T> = { value: T; name: string; called?: string; means: string; more?: string };
 const levels = reviewLevels.map((value) => ({
   value,
   name: levelSays[value],
   called: levelNames[value],
   means: levelMeans[value],
+  more: levelMore[value],
 }));
 /** Levels to choose from, each a radio button that goes by its name and is described by what it means. */
 function Choices<T extends string | null>({
@@ -77,22 +82,25 @@ function Choices<T extends string | null>({
       {choices.map((c) => {
         const at = `${id}-${c.value}`;
         return (
-          <label key={at}>
-            <input
-              type="radio"
-              name={id}
-              checked={value === c.value}
-              aria-labelledby={at}
-              aria-describedby={`${at}-means`}
-              onChange={() => choose(c.value)}
-            />
-            <span>
-              <b id={at}>
-                {c.name} {c.called && <small>{c.called}</small>}
-              </b>{" "}
-              <span id={`${at}-means`}>{c.means}</span>
-            </span>
-          </label>
+          <div className="levels-choice" key={at}>
+            <label>
+              <input
+                type="radio"
+                name={id}
+                checked={value === c.value}
+                aria-labelledby={at}
+                aria-describedby={`${at}-means`}
+                onChange={() => choose(c.value)}
+              />
+              <span>
+                <b id={at}>
+                  {c.name} {c.called && <small>{c.called}</small>}
+                </b>{" "}
+                <span id={`${at}-means`}>{c.means}</span>
+              </span>
+            </label>
+            {c.more && <Help label={`More about “${c.name}”`}>{c.more}</Help>}
+          </div>
         );
       })}
     </fieldset>
@@ -121,7 +129,10 @@ export function Coordinator({
   const says = leadWords(leads, there) ?? (names && !choices.length ? noLeads : undefined);
   return (
     <div className="levels-lead">
-      <label htmlFor={id}>Coordinator</label>
+      <span>
+        <label htmlFor={id}>Coordinator</label>
+        <Help label="What a coordinator may do">{leadMore}</Help>
+      </span>
       <select
         id={id}
         value={value ?? ""}
@@ -141,6 +152,14 @@ export function Coordinator({
     </div>
   );
 }
+
+/** What no choice here changes. */
+const Always = () => (
+  <p>
+    {alwaysYours}
+    <Help label="Which decisions always stay with you">{alwaysYoursAre}</Help>
+  </p>
+);
 
 /** What the owner checks in a project, in its top line. It opens the dialog that changes it. */
 export function ChecksButton({
@@ -279,7 +298,8 @@ function LevelsDialog({
       }}
       onKeyDown={(e) => {
         // Before the browser hears it: pressed twice, it would close a dialog that asks to stay.
-        if (e.key !== "Escape") return;
+        // The first one closes only the words that a button here shows.
+        if (e.key !== "Escape" || e.defaultPrevented) return;
         e.preventDefault();
         leave();
       }}
@@ -324,7 +344,7 @@ function LevelsDialog({
             .filter(Boolean)
             .join(" ")}
         </p>
-        <p>{alwaysYours}</p>
+        <Always />
         {areas.length > 0 && (
           <details open={listed}>
             <summary>
@@ -447,7 +467,7 @@ export function LevelSettings({
       <p role="status">
         {(lead === undefined ? connectedLine([level], coordinator) : undefined) ?? leaves}
       </p>
-      <p>{alwaysYours}</p>
+      <Always />
       <h4>Projects with their own setting</h4>
       <p>
         {own.length ? "You can change these" : "None yet. You can choose it"} in the project's

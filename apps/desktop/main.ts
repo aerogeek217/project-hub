@@ -90,6 +90,7 @@ import { newsTo } from "./news";
 import { placeDesk } from "./places";
 import { chooseProfile, profileTitle } from "./profile";
 import { projectsDesk, saveReply } from "./projects";
+import { publishAsked, publishingDesk } from "./publishing";
 import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
 import { rulesHere } from "./rules";
@@ -490,6 +491,56 @@ app
     pulls.tidy();
     win.once("closed", () => pulls.stop());
     win.webContents.on("render-process-gone", () => pulls.cancel());
+    // Puts a project on the owner's own site (PH-113, ADR 0094). The window can only ask for it: the
+    // files are picked in the system's own window, and the key is sealed as the GitHub keys are.
+    const publishing = publishingDesk({
+      profile,
+      readOnly: smoke,
+      vault: () => vault,
+      clipboard: {
+        read: async () => clipboard.readText(),
+        clear: async () => clipboard.clear(),
+      },
+      project: store.get,
+      review: () => store.preferences().review,
+      request: smoke ? askGithub : fetch,
+    });
+    win.once("closed", () => publishing.close());
+    ipcMain.handle("portfolio:publishing", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const state = await publishing.request(args[0], {
+        authorize: () => authorize(event),
+        confirm: async ({ message, detail, yes }) => {
+          if (smoke) return false;
+          const answer = await dialog.showMessageBox(win, {
+            type: "question",
+            message,
+            detail,
+            buttons: ["Cancel", yes],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          return answer.response === 1;
+        },
+        choose: async (kind) => {
+          if (smoke) return undefined;
+          const picked = await dialog.showOpenDialog(win, {
+            title:
+              kind === "folder"
+                ? "Choose the folder with the finished pages"
+                : "Choose the HTML file",
+            properties: [kind === "folder" ? "openDirectory" : "openFile", "dontAddToRecent"],
+            ...(kind === "file"
+              ? { filters: [{ name: "HTML", extensions: ["html", "htm"] }] }
+              : {}),
+          });
+          return picked.canceled ? undefined : picked.filePaths[0];
+        },
+      });
+      authorize(event);
+      return state;
+    });
     // Whether finished work is in the main branch (ADR 0081, B164). A worker reads the linked Git
     // folders, without Git and without the network, when the page or an agent asks.
     const commits = commitsSource({
@@ -749,6 +800,7 @@ app
         return false;
       }
     });
+    register("publish", publishAsked(publishing));
     register("checkLocations", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1 || typeof args[0] !== "string") throw Error("Invalid request");
@@ -1078,6 +1130,18 @@ app
         return r.stopped==="missing"&&r.repo==="demo/sample"})()`,
       );
       linkRepository();
+      // Publishing over the real channel (PH-113): no path, address or key comes from the window, and
+      // a smoke run has no key, so nothing is picked or sent.
+      const publishes = await win.webContents.executeJavaScript(
+        `(async()=>{const projectId=(await window.portfolio.list()).projects[0].id
+        const bad=[undefined,{type:"publish"},{type:"publish",projectId:"missing"},{type:"publish",projectId,path:"/"},{type:"choose",projectId,kind:"folder",name:"demo",path:"/"},{type:"choose",projectId,kind:"link",name:"demo"},{type:"saveKey",key:"x"},{type:"look",projectId,url:"https://example.com"}]
+        for(const input of bad)if(await window.portfolio.publishing(input).then(()=>true,()=>false))return false
+        for(const input of [{type:"status"},{type:"look",projectId},{type:"saveKey"},{type:"choose",projectId,kind:"folder",name:"demo"},{type:"publish",projectId},{type:"stop",projectId},{type:"forget",projectId},{type:"removeKey"}]){
+          const r=await window.portfolio.publishing(input)
+          if(r.secure||r.domain!==null||r.place||r.online||r.sending)return false}
+        return true})()`,
+      );
+      if (!publishes) throw Error("Publishing smoke failed: a wrong call got through");
       // The owner's rules for agents over the real channel (B156): made-up ones, in the memory of
       // this run. A wrong call and an old version change nothing, and earlier versions stay.
       const ruled = await win.webContents.executeJavaScript(

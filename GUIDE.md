@@ -95,8 +95,8 @@ An answer to a question, a check or a plan is saved five seconds after you give 
 A button at the top of a project's Details says how much you check there, such as **You check finished work**. Choose it to set one of three levels for the project, or for an epic in it. **Settings → How much you check** does it for all projects without a setting of their own. While a [work session](#work-sessions) has its own choice, the button says that too.
 
 - **You check everything** (Hands-on). Agents send you a plan before they start and wait for your go-ahead. Finished work comes to you, and only you can finish it. A coordinator can suggest what to do with a report or an idea and pass it on to you, and you decide.
-- **You check finished work** (Checkpoints). If you've chosen a coordinator, finished work goes to it first, and Hub asks it to have another agent check the work. It closes what is small and internal, and passes on what you should see, so that reaches you a little later. What counts as small is its own judgement. Hub only makes sure that work with a reported problem comes to you, and what you marked **I check this myself**, and the last issue of a requirement. If you haven't chosen one, finished work comes straight to you, unless the issue names an agent to check it. That agent then looks first in the same way. A problem an agent reported stays with you until you answer it, even if the work is sent back and comes again without it. If nobody is chosen or named, an agent that didn't do the work can still close something small before you get to it. Whoever closes something has to say what it checked, and you find all of that under **Closed without your check**. A coordinator also sorts the bugs you report, and what agents report and suggest: it can merge those, keep them for later or say no, and you decide what gets built. This is how every project starts.
-- **Your coordinator checks finished work** (Delegated). A coordinator checks finished work and closes it or sends it back, and decides on what is reported. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at. If you leave one of those, it stays closed. Ideas worth building, new requirements and your own ideas still come to you.
+- **You check finished work** (Checkpoints). If you've chosen a coordinator, finished work goes to it first, and Hub asks it to have another agent check the work. It closes what is small and internal, and passes on what you should see, so that reaches you a little later. What counts as small is its own judgement. Hub only makes sure that work with a reported problem comes to you, and what you marked **I check this myself**, and the last issue of a requirement. If you haven't chosen one, finished work comes straight to you, unless the issue names an agent to check it. That agent then looks first in the same way. A problem an agent reported stays with you until you answer it, even if the work is sent back and comes again without it. If nobody is chosen or named, an agent that didn't do the work can still close something small before you get to it. Whoever closes something has to say what it checked, and you find all of that under **Closed without your check**. A coordinator you've chosen can also [publish](#publish-a-project-for-friends) what you've set up. It also sorts the bugs you report, and what agents report and suggest: it can merge those, keep them for later or say no, and you decide what gets built. This is how every project starts.
+- **Your coordinator checks finished work** (Delegated). A coordinator checks finished work and closes it or sends it back, and decides on what is reported. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at. If you leave one of those, it stays closed. If you've chosen it by name, it can also [publish](#publish-a-project-for-friends) what you've set up. Ideas worth building, new requirements and your own ideas still come to you.
 
 **A coordinator** is any agent with full access that didn't do the work itself. You don't have to choose one, and it finds the work by itself. But Hub can't start an agent, so ask it to look, unless it waits for news from Hub by itself. In Delegated the work reads **Waiting for a coordinator** until one comes, and isn't counted. With one you've chosen it reads **Waiting for** and its name, in Checkpoints too. You can answer it yourself under **Worth a look** in the Inbox, with **Approve and close** or **Send back to fix…**.
 
@@ -112,7 +112,7 @@ A button at the top of a project's Details says how much you check there, such a
 - An epic with everything done waits until the work that comes before it is done as well. Until then it's under **Worth a look**, with what it waits for.
 - Agents still finish their own steps, and a bug you filed by sending work back is finished once an agent says it's fixed.
 
-For one piece of work alone, choose it when you start a [work session](#work-sessions).
+For one piece of work alone, choose it when you start a [work session](#work-sessions). In the window, the **?** beside each choice says more about it.
 
 **Always yours, at every level:** agents' questions, work they report a problem with, the last issue of a user requirement, changes to your requirements, actions that need your approval, and what you marked **I check this myself**.
 
@@ -577,6 +577,30 @@ Hub can show an agent's pull request beside the work, with whether its checks pa
 Hub then looks when you open a check or an issue, or press **Refresh**. **Turn off** stops it and deletes what was read.
 
 **For a private repository** choose **Use a private repository…** in the same place and follow the steps. You make a key on GitHub that can only read, copy it and choose **Save key from clipboard**. This works for your own repositories or those of an organization you are in, but not one you were only invited to. It needs Windows or a Mac with its Keychain. The key lasts 90 days, and the check tells you when it needs renewing. Removing it from Hub doesn't delete it on GitHub, so do that too. If Hub says that it couldn't delete something yet, it is off already. If you close Hub before it is done, do it again next time.
+
+## Publish a project for friends
+
+Hub can put a project on a website of your own, where friends open it with a secret link. They don't have to sign in. This needs a website that works with Hub, with an admin page where you make keys and links.
+
+**Once on each computer:**
+
+1. On your website's admin page, press **Create key**, and copy the key.
+2. In Hub open **Settings → Publishing** and press **Save key**. Hub locks the key away and clears the clipboard. It works on Windows, and on a Mac with its Keychain.
+
+**Once for each project:**
+
+1. Open the project's **Details** and unfold **Publishing**.
+2. Change the address if you like. It becomes the first part of the web address.
+3. Press **Choose folder…** for the folder with the finished pages, often called dist or build, or **Choose HTML file…** for a single page. Hub doesn't build a project, so do that first.
+4. Press **Publish**.
+5. On the admin page, make the link and send it to your friends. Until then nobody can open the project.
+
+**After that** press **Publish** whenever there is something new. The link stays the same, and friends see the old version until all of the new one has arrived. **Publishing** says when you last published, whether your files have changed since, and whether anybody can open it.
+
+- **To stop sharing,** stop the link on the admin page. Hub shows the page's address to copy. You can also remove a project from the website there. Hub never shows a link.
+- **A coordinator can publish too,** if you chose it by name and it may check finished work in the project. It can only publish what you picked, to the address you picked. With **You check everything** only you can.
+- **Hidden files stay out.** Everything else in the folder goes online, so keep private files out of it. Hub refuses a folder with source code, more than 2,000 files, a file over 200 MB and more than 500 MB in all.
+- **If a computer is lost,** revoke its key on the admin page. **Remove key** in Hub only takes it off this computer.
 
 ## Settings
 

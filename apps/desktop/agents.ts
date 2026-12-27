@@ -30,6 +30,7 @@ import {
   planningCommand,
 } from "../../packages/contracts/planning";
 import { type Preferences, preferences } from "../../packages/contracts/preferences";
+import { publishCall } from "../../packages/contracts/publishing";
 import { shortcut } from "../../packages/contracts/shortcuts";
 import { waitCall } from "../../packages/contracts/wait";
 import { type ReviewSetting, workCommand } from "../../packages/contracts/work";
@@ -312,6 +313,7 @@ export const inputs = {
   checkLocations: z.string().min(1),
   shortcut,
   backup: empty,
+  publish: publishCall,
 } satisfies Record<Method, z.ZodType>;
 
 /** Desktop methods that change nothing and spend nothing; answered while paused. */
@@ -1069,7 +1071,7 @@ export class Sessions {
       if (reason) return fail(reason, { ...(typeof why === "string" ? { why } : {}), ...hears });
       names(field(result, "project"));
       if (
-        !["planning", "cover", "checkLocations", "backup"].includes(method) &&
+        !["planning", "cover", "checkLocations", "backup", "publish"].includes(method) &&
         !(method === "preferences" && value === undefined)
       )
         this.changed(target ?? field(field(result, "project"), "id"));

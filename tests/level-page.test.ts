@@ -7,6 +7,7 @@ import { fieldsOf } from "../packages/core/control";
 import { leftWaiting } from "../packages/core/coordinatorPage";
 import {
   alwaysYours,
+  alwaysYoursAre,
   areaChoices,
   areaLine,
   type Chosen,
@@ -17,7 +18,9 @@ import {
   connectedLine,
   defaultLine,
   itemLine,
+  leadMore,
   levelMeans,
+  levelMore,
   levelRefusal,
   lostWords,
   mixedLine,
@@ -920,19 +923,26 @@ test("history says in words how much the owner set, and a cleared level is never
 test("the words promise only what is built (B63)", () => {
   const said = [
     ...Object.values(levelMeans),
-    alwaysYours,
+    ...Object.values(levelMore),
+    ...[alwaysYours, alwaysYoursAre, leadMore],
     ...reviewLevels.map((l) => sameMeans(standard(l))),
   ];
   // The owner names no agent, and is never told to.
   for (const text of said) expect(text).not.toMatch(/which agent/i);
   // Plans are for one level alone.
-  expect(levelMeans["hands-on"]).toMatch(/^Before an agent starts .* sends you a plan/);
+  expect(levelMeans["hands-on"]).toMatch(/^Before an agent starts, it sends you a plan/);
   for (const other of ["checkpoints", "delegated"] as const)
-    expect(levelMeans[other]).not.toMatch(/\bplans?\b/i);
+    expect(levelMeans[other] + levelMore[other]).not.toMatch(/\bplans?\b/i);
   expect(spotEvery).toBe(5);
   expect(levelMeans.delegated).toBe(
-    "Your coordinator closes the work or sends it back. You can look at everything afterwards, and Hub picks about one in five of the closed issues for you to look at. Your coordinator also decides on bugs. Ideas worth building, new requirements and your own ideas still come to you.",
+    "Your coordinator closes the work or sends it back. You can look at everything afterwards.",
   );
+  expect(levelMore.delegated).toContain("Hub picks about one in five of the closed issues");
+  // The page shows a line or two, and the button beside it the rest (PH-113).
+  for (const text of Object.values(levelMeans)) expect(text.length).toBeLessThan(130);
+  // Who may publish is said where the owner chooses, and what they keep to themselves.
+  expect(leadMore).toContain("only the files and the address you set");
+  expect(alwaysYoursAre).toContain("what can be published and where");
   expect(sameMeans(undefined)).toBe("At the moment, you check finished work.");
   expect(sameMeans(standard("hands-on"))).toBe("At the moment, you check everything.");
 });

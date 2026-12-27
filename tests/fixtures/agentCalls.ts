@@ -52,6 +52,10 @@ export function windowOf(h: RemovedHub, dir: string) {
     },
     shortcut: (caller, input) => shortcuts(input, prompts(caller) as never),
     backup: () => true,
+    publish: (_caller, { projectId }: { projectId: string }) => {
+      if (!store.get(projectId)) throw Error("Project unavailable");
+      return {};
+    },
   };
   const pictures = pictureDesk({ root: join(dir, "_hub"), catalog: store });
   const workflow = workflowStore({ profile: dir });
@@ -132,6 +136,7 @@ export function calls(p: string, h: RemovedHub, key?: string) {
     destinations: [],
     manageLocation: [{ action: "attach", kind: "folder", projectId: p, expectedRevision: 5 }],
     checkLocations: [p],
+    publish: [{ projectId: p, check: true }],
     shortcut: [{ type: "open", id: uuid(), projectId: p, revision: 5 }],
   };
   return [

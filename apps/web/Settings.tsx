@@ -21,12 +21,13 @@ import { references } from "../../packages/core/preferences";
 import { stillUsed } from "../../packages/core/removedUses";
 import { typeName } from "../../packages/core/typeName";
 import { ContextSettings } from "./ContextFolder";
-import { askProjects, demo, demoSettings, load, wholeProjects } from "./catalog";
+import { askProjects, demo, demoSettings, load, publishingReady, wholeProjects } from "./catalog";
 import { Help } from "./Help";
 import { LevelSettings, unsavedLevels } from "./Levels";
 import { LinkSettings } from "./LinkSettings";
 import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
+import { PublishingSettings } from "./Publishing";
 import { SureDialog } from "./SureDialog";
 import { holdsUnsaved, showDialog } from "./showDialog";
 import { WatchSettings } from "./Watches";
@@ -342,6 +343,16 @@ export function Settings({
               Context folder
             </button>
           )}
+          {publishingReady() && (
+            <button
+              type="button"
+              className="ticket"
+              aria-pressed={panel === "publishing"}
+              onClick={() => panelSet("publishing")}
+            >
+              Publishing
+            </button>
+          )}
           {!demo && window.portfolio?.links && (
             <button
               type="button"
@@ -412,6 +423,8 @@ export function Settings({
           <WatchSettings review={(id) => leave(() => review(id))} />
         ) : panel === "context" ? (
           <ContextSettings projects={projects} />
+        ) : panel === "publishing" ? (
+          <PublishingSettings />
         ) : panel === "links" ? (
           <LinkSettings />
         ) : panel === "backup" ? (

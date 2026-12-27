@@ -55,17 +55,30 @@ export const levelSays: Record<ReviewLevel, string> = {
 /** The same inside a sentence. */
 const saysIn = (level: ReviewLevel) =>
   `${levelSays[level].charAt(0).toLowerCase()}${levelSays[level].slice(1)}`;
-/** What each level means for the owner, after that. */
+/** What each level means for the owner, after that, in a line or two. */
 export const levelMeans: Record<ReviewLevel, string> = {
   "hands-on":
-    "Before an agent starts on one of your issues, it sends you a plan and waits for your go-ahead. None of your issues is finished until you've checked it, and you decide on everything agents report or suggest. Another agent can have a look first, but it can't answer for you.",
+    "Before an agent starts, it sends you a plan and waits for your go-ahead. Nothing is finished until you've checked it.",
   checkpoints:
-    "If you choose a coordinator, finished work goes to it before you. Hub asks it to have another agent check the work. It decides what's small and closes that itself, and you can see which. New features, changes you'd notice and anything it isn't sure about should still come to you. If you don't choose one, work comes to you, unless the issue names an agent to check it, or another agent closes something small first. A coordinator also finds the place for bugs you report, and may say no to what agents report or suggest. Nothing they suggest is built until you say so.",
+    "If you choose a coordinator, it closes what's small and brings you the rest. Otherwise finished work comes to you.",
   delegated:
-    "Your coordinator closes the work or sends it back. You can look at everything afterwards, and Hub picks about one in five of the closed issues for you to look at. Your coordinator also decides on bugs. Ideas worth building, new requirements and your own ideas still come to you.",
+    "Your coordinator closes the work or sends it back. You can look at everything afterwards.",
 };
-export const alwaysYours =
-  "Whatever you choose, only you can decide on these: agents' questions, work they report a problem with, the last issue of a User requirement, changes to your requirements, anything that needs your permission, and what you marked “I check this myself”.";
+/** The rest of it, behind the button beside each level. */
+export const levelMore: Record<ReviewLevel, string> = {
+  "hands-on":
+    "You also decide on everything agents report or suggest. Another agent can have a look first, but it can't answer for you. Only you can publish the project.",
+  checkpoints:
+    "A coordinator has another agent check the work first, and you can see what it closed. New features, changes you'd notice and anything it isn't sure about should still come to you. It also finds the place for bugs you report, and may say no to what agents report or suggest. Nothing they suggest is built until you say so. Without a coordinator, an agent that the issue names can check it, or another one closes something small first.",
+  delegated:
+    "Hub picks about one in five of the closed issues for you to look at. Your coordinator also decides on bugs. Ideas worth building, new requirements and your own ideas still come to you.",
+};
+/** What a coordinator may do, behind the button beside its name (PH-113). */
+export const leadMore =
+  "A coordinator finishes what other agents did. What it did itself comes to you. One that you choose by name can also publish the project, but only the files and the address you set under Publishing in the project's Details. If you choose nobody by name, only you publish.";
+export const alwaysYours = "Some decisions always stay with you.";
+export const alwaysYoursAre =
+  "Agents' questions, work they report a problem with, the last issue of a User requirement, changes to your requirements, anything that needs your permission, what can be published and where, and what you marked “I check this myself”.";
 /**
  * Said where the owner leaves work to a coordinator and none could come. `coordinator` is
  * whether an agent with full access is connected, and undefined while that isn't known.
@@ -104,7 +117,7 @@ export function leadWords(name: string | undefined, there: There | undefined) {
   if (name === undefined) return undefined;
   return there && !heard(there, name)
     ? `${awayWords(name, awayOf(there, name))}, so finished work comes to you.`
-    : `Only ${name} may finish what other agents did. What ${name} did itself comes to you.`;
+    : `Only ${name} may finish what other agents did. It may also publish what you've set up.`;
 }
 /** Said where there is nobody to choose. */
 export const noLeads =

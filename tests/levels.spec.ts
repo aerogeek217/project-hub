@@ -300,10 +300,23 @@ test("the settings work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("ArrowDown");
   await expect(radio(box, "Hands-on")).toBeChecked();
   await expect(radio(box, "Hands-on")).toHaveAccessibleDescription(
-    /^Before an agent starts on one of your issues, it sends you a plan/,
+    /^Before an agent starts, it sends you a plan/,
   );
+  // On the way to the epics, each question mark says more once it has the focus (B201).
+  for (const name of [
+    "More about “You check everything”",
+    "More about “You check finished work”",
+    "More about “Your coordinator checks finished work”",
+    "Which decisions always stay with you",
+  ]) {
+    await page.keyboard.press("Tab");
+    await expect(button(box, name)).toBeFocused();
+    await expect(box.getByRole("tooltip")).toHaveCount(1);
+    await expect(box.getByRole("tooltip")).toBeInViewport({ ratio: 1 });
+  }
   await page.keyboard.press("Tab");
   await expect(box.locator("summary")).toBeFocused();
+  await expect(box.getByRole("tooltip")).toHaveCount(0);
   await page.keyboard.press("Enter");
   await expect(area(box, `${long} 25`)).toBeVisible();
   await fits(page, 360, box);
@@ -1566,7 +1579,7 @@ test("the dialog says what becomes of a plan that waits (B63)", async ({ page })
   await checks(page).click();
   const box = dialog(page);
   await expect(radio(box, "Hands-on")).toHaveAccessibleDescription(
-    /^Before an agent starts on one of your issues, it sends you a plan and waits for your go-ahead\./,
+    /^Before an agent starts, it sends you a plan and waits for your go-ahead\./,
   );
   await expect(waits(page)).toBeEmpty();
   await radio(box, "Delegated").check();

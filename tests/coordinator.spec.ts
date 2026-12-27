@@ -21,7 +21,8 @@ import { awayZone } from "./fixtures/zones";
 
 /* The one agent that finishes what others did (B138, W25), on screen. A stubbed desktop answers by
    the rules every write follows, on a synthetic project. */
-const only = "Only Planner may finish what other agents did. What Planner did itself comes to you.";
+const only =
+  "Only Planner may finish what other agents did. It may also publish what you've set up.";
 const gone = "Planner isn't connected, so finished work comes to you.";
 /** With access, and silent since five hours before the page opens (B89). */
 const quiet = "Planner hasn't been heard from since 7:00 AM";

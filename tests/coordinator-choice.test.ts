@@ -49,7 +49,7 @@ test("the choice names every agent with full access, and the chosen one also whe
   expect(sameLead(setting("delegated", planner))).toBe("Same as my other projects (Planner)");
   // Nobody is called gone before Hub knows who is there.
   const only =
-    "Only Planner may finish what other agents did. What Planner did itself comes to you.";
+    "Only Planner may finish what other agents did. It may also publish what you've set up.";
   expect(leadWords(undefined, [])).toBeUndefined();
   expect(leadWords(planner, undefined)).toBe(only);
   expect(leadWords(planner, [{ name: planner, sessions: [] }])).toBe(only);
