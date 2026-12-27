@@ -125,10 +125,9 @@ export function RunningWork({
 
       <Step n={4} title="Choose who approves finished work">
         <p>
-          You do that with the button at the top of each project, such as{" "}
-          <b>You approve finished work</b>. If you let an agent approve all of it or small things,
-          also choose which agent. Then only that agent or you can approve what others finish. It
-          has a separate reviewer look first.
+          You do that at the top of each project, beside <b>Approval</b>. If you let an agent
+          approve all of it or small things, also choose which agent. Then only that agent or you
+          can approve what others finish. It has a separate reviewer look first.
         </p>
         <p>
           Questions, problems and anything about security or your data still come to you, whatever

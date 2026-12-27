@@ -9,9 +9,10 @@ import { listen, storesIn } from "../../apps/server/node";
 import { type Host, serve, serveWords } from "../../apps/server/serve";
 import { type SignedHead, signedHeads } from "../../packages/contracts/computers";
 import { format } from "../../packages/contracts/format";
+import { nothing } from "../../packages/core/synced";
 import { hashOf, looksLikeKey } from "../../packages/platform/agentKeys";
 import { type ComputerKey, codeFor, signedHeaders } from "../../packages/platform/signing";
-import { allNewer, shared, computer as signing } from "./fixtures/computer";
+import { allNewer, onTop, shared, computer as signing } from "./fixtures/computer";
 import { keyIn } from "./fixtures/keys";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
@@ -21,7 +22,7 @@ let dir = "";
 let from: Original;
 let stores: ReturnType<typeof storesIn>;
 /** The joined computer that signs what is sent, while there is one. */
-const me = signing();
+const me = signing(undefined, "http://127.0.0.1");
 const computer: ComputerKey = me;
 let joined = false;
 let failures: unknown[] = [];
@@ -93,8 +94,11 @@ async function copied() {
   const path = `/v1/projects/${from.id}`;
   const sent = await send("PUT", `${path}/copy?from=1&format=${format}`, packed(texts));
   expect(sent.status).toBe(200);
-  const settings = JSON.stringify(me.shares("http://127.0.0.1", shared(), now));
-  expect((await send("PUT", "/v1/settings", settings)).status).toBe(200);
+  const settings = me.shares("http://127.0.0.1", shared(), undefined, now);
+  expect((await send("PUT", "/v1/settings", JSON.stringify(settings))).status).toBe(200);
+  const wrote = JSON.stringify(me.wrote(from.id, nothing, onTop(nothing, texts)));
+  const signed = `${path}/copy?from=1&format=${format}&what=written`;
+  expect((await send("PUT", signed, packed([wrote]))).status).toBe(200);
   const end = JSON.stringify(me.ends(from.id, texts));
   expect((await send("POST", `${path}/copied`, end)).status).toBe(200);
   joined = false;
@@ -130,8 +134,8 @@ test("nothing but health is given to somebody without a key or a joined computer
     ["PUT", "/v1/settings", 401],
     ["GET", "/v1/rules", 404],
     ["PUT", "/v1/rules", 401],
-    ["GET", "/v1/statements", 401],
-    ["POST", "/v1/statements", 401],
+    ["GET", "/v1/says", 401],
+    ["POST", "/v1/says", 401],
     ["GET", `${path}/history?after=0&format=${format}`, 404],
     ["GET", `${path}/newer?after=0&said=0&format=${format}`, 401],
     ["POST", `${path}/changes`, 401],

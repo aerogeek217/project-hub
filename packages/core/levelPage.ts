@@ -1,6 +1,7 @@
 import type { Project, WorkResult } from "../contracts";
 import type { Preferences } from "../contracts/preferences";
 import { type Item, type ReviewLevel, type ReviewSetting, reviewLevels } from "../contracts/work";
+import { chose } from "./activity";
 import { ownerRows } from "./attention";
 import type { LeftWhy } from "./coordinatorPage";
 import { lately } from "./dates";
@@ -35,9 +36,10 @@ import {
   withTheOwner,
 } from "./requests";
 import { lastPieceOf, requirementKey, requirements } from "./requirements";
-import type { Sends } from "./sends";
+import type { Sends, Sent } from "./sends";
 import { agentTasks, takenIn } from "./tiers";
 import { type Away, awayOf, type There } from "./trail";
+import { undoUnsure } from "./undoNews";
 import { workspace } from "./work";
 import { openPackage } from "./workSession";
 
@@ -46,7 +48,7 @@ import { openPackage } from "./workSession";
  * (B63, ADR 0044). The rules themselves are in levels.ts.
  */
 
-/** What each level is, as a sentence, such as on the button at the top of a project. */
+/** What each level is, as a sentence. */
 export const levelSays: Record<ReviewLevel, string> = {
   "hands-on": "You approve everything",
   checkpoints: "You approve finished work",
@@ -215,20 +217,18 @@ export function lostWords(p: Project, was: Chosen, next: Chosen) {
     : `${listed(titles)} are no longer epics of this project, so they can't have their own choices.`;
 }
 
-/**
- * The button in a project's Details: "You approve finished work, except in 2 epics". Or in the work
- * session, for as long as one runs that has another choice for its own work (B138).
- */
-export function checksLabel(p: Project, standard: ReviewSetting | undefined, now: number) {
+/** Beside the choice at the top of a project: what in it has another one, such as "except in 2 epics". */
+export function exceptLine(p: Project, standard: ReviewSetting | undefined, now: number) {
   const chosen = chosenIn(p);
   const level = applying(chosen, standard);
   const n = Object.values(chosen.areas).filter((own) => own !== level).length;
+  // A work session can have one for its own work, for as long as it runs (B138).
   const own = openPackage(p, now)?.level;
   const except = [
     n && `in ${n === 1 ? "1 epic" : `${n} epics`}`,
     own && own !== level && "in the work session",
   ].filter((one) => !!one);
-  return `${levelSays[level]}${except.length ? `, except ${except.join(" and ")}` : ""}`;
+  return except.length ? `except ${except.join(" and ")}` : undefined;
 }
 /** The line under an epic in the list, when it has a level of its own. */
 export function areaLine(p: Project, area: string) {
@@ -684,6 +684,91 @@ function failedWords(
     ? `Saved for ${listed(saved)}, but not for ${listed([failed, ...rest])}.`
     : "Nothing was saved.";
   return say(what, text === gone ? `${failed} is no longer an epic of this project.` : text);
+}
+
+/** What a choice at the top of a project is saved with. */
+export type PickDesk = {
+  standard: ReviewSetting | undefined;
+  now: Date;
+  send: Sends["send"];
+};
+export type Picked = {
+  ok: boolean;
+  /** What the bar says of it. */
+  text: string;
+  /** The project after that, as far as this knows. */
+  project: Project;
+  /** Trying it again can help. */
+  again?: true;
+};
+/** Sets the project's level alone, where that is still the one the owner saw. */
+async function setOwn(p: Project, level: ReviewLevel | null, { standard, send }: PickDesk) {
+  const was = chosenIn(p);
+  const sent: Sent[] = [];
+  const saved = await saveLevels(p, was, setIn(was, undefined, level), standard, async (...one) => {
+    const answer = await send(...one);
+    sent.push(answer);
+    return answer;
+  });
+  const last = sent.at(-1);
+  const project = last?.project ?? p;
+  return {
+    ...{ ok: saved.ok, project },
+    unsure: last?.ok === false && last.unsure !== undefined,
+    moved: !saved.ok && !sameChosen(chosenIn(project), was),
+  };
+}
+const inProject = (p: Project) => quoted(p.title, 60);
+const pickMoved = (p: Project) =>
+  `Something else was chosen for ${inProject(p)} meanwhile, so Hub left that.`;
+/**
+ * Saves one press on a choice at the top of a project (PH-117). It counts at once, so what it means
+ * for the work that waits is said with it. `nobody` says that no agent is there to approve.
+ */
+export async function pickLevel(
+  p: Project,
+  level: ReviewLevel | null,
+  desk: PickDesk,
+  nobody?: string,
+): Promise<Picked> {
+  const next = setIn(chosenIn(p), undefined, level);
+  const means = nobody ?? waitingLine(p, next, desk.standard, desk.now);
+  const { ok, project, unsure, moved } = await setOwn(p, level, desk);
+  const name = inProject(p);
+  if (ok) {
+    const did = level
+      ? `You ${chose[level]} in ${name}.`
+      : `You decided to treat ${name} like your other projects.`;
+    return { ok, project, text: [did, means].filter(Boolean).join(" ") };
+  }
+  if (moved) return { ok, project, text: pickMoved(p) };
+  const couldnt = unsure ? "couldn't confirm" : "couldn't save";
+  return {
+    ok,
+    project,
+    text: `Hub ${couldnt} who approves finished work in ${name}.`,
+    again: true,
+  };
+}
+/** Takes that back, unless something else is chosen by now. `picked` is what it was. */
+export async function unpickLevel(
+  p: Project,
+  picked: ReviewLevel | null,
+  before: ReviewLevel | null,
+  desk: PickDesk,
+): Promise<Picked> {
+  if (chosenIn(p).own !== picked) return { ok: false, project: p, text: pickMoved(p) };
+  const { ok, project, unsure, moved } = await setOwn(p, before, desk);
+  const name = inProject(p);
+  if (ok) {
+    const again = before
+      ? `${levelSays[before]} in ${name} again.`
+      : `${name} is the same as your other projects again.`;
+    return { ok, project, text: `Undone. ${again}` };
+  }
+  if (moved) return { ok, project, text: pickMoved(p) };
+  const text = unsure ? undoUnsure : `Hub couldn't undo that for ${name}.`;
+  return { ok, project, text, again: true };
 }
 
 /** What changed about the levels elsewhere while the owner was choosing. */

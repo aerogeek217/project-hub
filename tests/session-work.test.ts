@@ -6,7 +6,7 @@ import { ownersNow } from "../packages/core/coordinatorPage";
 import { type DetailsFrom, detailsPlaces } from "../packages/core/detailsPage";
 import { focus } from "../packages/core/focus";
 import { inboxRows } from "../packages/core/inboxPage";
-import { checksLabel } from "../packages/core/levelPage";
+import { exceptLine } from "../packages/core/levelPage";
 import { needsYou } from "../packages/core/now";
 import { openOn } from "../packages/core/requests";
 import {
@@ -264,7 +264,7 @@ test("what is on hold is told of, and what is left is counted besides all that",
 
 test("the Details move only for what shows of it, and say what the session has of its own", () => {
   const { b, ids, start } = away();
-  const label = () => checksLabel(b.state.p, b.state.standard, +b.state.now);
+  const except = () => exceptLine(b.state.p, b.state.standard, +b.state.now);
   const seen = (more: Partial<DetailsFrom> = {}, sessions = true) =>
     detailsPlaces(
       {
@@ -274,18 +274,18 @@ test("the Details move only for what shows of it, and say what the session has o
       { view: undefined, requirements: false, sessions },
       b.state.standard,
     );
-  expect(label()).toBe("You approve finished work");
+  expect(except()).toBeUndefined();
   start();
-  expect(label()).toBe("You approve finished work, except in the work session");
+  expect(except()).toBe("except in the work session");
   b.act({ type: "level", level: "hands-on", capability: b.act(epic("Search")) });
-  expect(label()).toBe("You approve finished work, except in 1 epic and in the work session");
+  expect(except()).toBe("except in 1 epic and in the work session");
   // It is no exception where the project says the same.
   b.act({ type: "level", level: "delegated" });
-  expect(label()).toBe("An agent approves finished work, except in 1 epic");
+  expect(except()).toBe("except in 1 epic");
   b.act({ type: "level", level: null });
   send(b, ids[0] ?? "");
   b.state.now = later(5);
-  expect(label()).toBe("You approve finished work, except in 1 epic");
+  expect(except()).toBe("except in 1 epic");
   // What waits is part of what the open fold shows, and of nothing while it is folded.
   expect(seen()).not.toBe(seen({ needs: [] }));
   expect(seen({}, false)).toBe(seen({ needs: [] }, false));

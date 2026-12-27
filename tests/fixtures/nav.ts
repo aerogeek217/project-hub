@@ -76,6 +76,17 @@ export async function openProject(page: Page, name = "Synth") {
   await card.getByRole("button", { name: `Details of ${name}`, exact: true }).click();
   await expect(view(page)).toHaveAccessibleName(name);
 }
+/** Who approves finished work, at the top of the open project (PH-117). */
+export const approval = (page: Page) => view(page).locator(".approval-pick");
+/** What in the project has another choice, beside that. */
+export const approvalExcept = (page: Page) => view(page).locator(".approval-except");
+export const approvalMenu = (page: Page) =>
+  page.getByRole("menu", { name: "Who approves finished work?", exact: true });
+/** Opens the window with everything there is to choose about it. */
+export async function approvalOptions(page: Page) {
+  await approval(page).click();
+  await approvalMenu(page).getByRole("menuitem", { name: "More options…", exact: true }).click();
+}
 export const projectLinks = (page: Page) =>
   view(page).getByRole("navigation", { name: "More about this project" });
 type ProjectLink =

@@ -191,6 +191,7 @@ export function details({
   revision: _rev,
   history: _history,
   locations: _locations,
+  cloudWork: _cloud,
   ...data
 }: Project) {
   return data;

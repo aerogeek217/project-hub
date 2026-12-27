@@ -15,11 +15,10 @@ import {
   listed,
   type Mark,
   mark,
+  type Saying,
   type Shared,
-  type SignedShared,
-  type Statement,
-  signedShared,
-  statement,
+  saying,
+  settled,
 } from "../../packages/contracts/sync";
 import { aboutKey, type RuleRecord, type RulesView } from "../../packages/core/rules";
 import {
@@ -30,8 +29,9 @@ import {
   rulesNow,
   wholeRules,
 } from "../../packages/core/rulesText";
-import { markText, sharedText, statementText } from "../../packages/core/synced";
-import { signedIt } from "../../packages/platform/signing";
+import { markText, sayingText, settingsText, sharedText } from "../../packages/core/synced";
+import { follows, type SettingsChain, type Settled } from "../../packages/core/trust";
+import { chained, hashOf, signedIt } from "../../packages/platform/signing";
 import type { Colleague } from "./calls";
 import { computerWords } from "./computers";
 import type { Storage } from "./storage";
@@ -45,26 +45,27 @@ import type { Storage } from "./storage";
 export const deskWords = {
   moved: "Another computer changed this first. Look at what it says now.",
   unsigned: "What came isn't signed by the computer that sent it.",
-  many: "The server has no room for more of these.",
   noDocument: "There is no such document. rules without document lists them with their numbers.",
 } as const;
 type No = { ok: false; reason: string; why: string };
-const no = (reason: "moved" | "unsigned" | "many" | "removed"): No => ({
+const no = (reason: "moved" | "unsigned" | "removed"): No => ({
   ...{ ok: false, reason },
   why: reason === "removed" ? computerWords.removed : deskWords[reason],
 });
-/** So many things computers can say of each other. Twenty computers say four hundred at the most. */
-const mostStatements = 2_000;
 /** What an agent hears of the rules with other replies: which versions count, in the projects it has. */
 export type RulesHere = { shared: number; projects: Record<string, number>; documents: number };
 type Ruled = RulesHere & { from: News["rules"] };
 const everyone = () => false;
+/** How the owner's settings hang together, each on top of the ones before. */
+export const settingsChain: SettingsChain = { chained, digest: (one) => hashOf(settingsText(one)) };
+/** The highest number that settings can have on a server that has none, as after it was lost. */
+const mostSettings = 1_000_000;
 
 export class Desk {
   readonly #at: Storage;
   readonly #isIn: (computer: string) => boolean;
   /** What every call needs, once somebody asked. Nobody else writes it. */
-  #shared: { is: SignedShared | undefined } | undefined;
+  #shared: { is: Settled | undefined } | undefined;
   #ruled: { is: Ruled | undefined } | undefined;
   #there: Map<string, AgentHere[]> | undefined;
   constructor(at: Storage, isIn: (computer: string) => boolean) {
@@ -76,7 +77,8 @@ export class Desk {
         "project(id TEXT PRIMARY KEY NOT NULL,n INTEGER NOT NULL,what TEXT,home TEXT)",
         "shared(name TEXT PRIMARY KEY NOT NULL,what TEXT NOT NULL)",
         "rule(about TEXT PRIMARY KEY NOT NULL,place INTEGER NOT NULL,what TEXT NOT NULL)",
-        "statement(saidBy TEXT NOT NULL,about TEXT NOT NULL,kind TEXT NOT NULL,what TEXT NOT NULL,PRIMARY KEY(saidBy,about,kind))",
+        // One row for each computer, so that none can take the room of another.
+        "saying(key TEXT PRIMARY KEY NOT NULL,n INTEGER NOT NULL,what TEXT NOT NULL)",
         "mark(key TEXT PRIMARY KEY NOT NULL,what TEXT NOT NULL)",
         "there(computer TEXT PRIMARY KEY NOT NULL,what TEXT NOT NULL)",
       ])
@@ -117,33 +119,34 @@ export class Desk {
 
   /** The owner's lists and defaults, which every rule goes by. */
   settings(): Shared | undefined {
-    return this.signedSettings()?.settings;
+    return this.settled()?.settings.settings;
   }
-  signedSettings(): SignedShared | undefined {
+  /** The same as they were signed, with the digest of each of those before. */
+  settled(): Settled | undefined {
     if (!this.#shared) {
       const had = this.#kept("settings");
-      this.#shared = { is: had === undefined ? undefined : signedShared.parse(had) };
+      this.#shared = { is: had === undefined ? undefined : settled.parse(had) };
     }
     return this.#shared.is;
   }
-  /** Takes newer ones, on top of those that are there. */
-  sets(
-    one: SignedShared,
-    by: string,
-    address: string,
-  ): { ok: true; settings: SignedShared } | (No & { settings?: SignedShared }) {
+  /**
+   * Takes newer ones, on top of those that are there. Some can lie between, as when the server was
+   * taken back to an earlier point. A server that has none takes those that the owner has. Nobody can
+   * begin with a number so high that none comes after it.
+   */
+  sets(one: Settled, by: string, address: string): { ok: true } | (No & Partial<Settled>) {
     if (!this.#isIn(by)) return no("removed");
-    const { settings, key, at, signature } = one;
-    const had = this.signedSettings();
+    const { signature, ...said } = one.settings;
+    const had = this.settled();
     // The same again, since the answer was lost.
-    if (had?.signature === signature) return { ok: true, settings: had };
-    if (key !== by || !signedIt(key, sharedText(address, settings, key, at), signature))
+    if (had?.settings.signature === signature) return { ok: true };
+    if (said.key !== by || !signedIt(by, sharedText(address, said), signature))
       return no("unsigned");
-    if (settings.n !== (had?.settings.n ?? 0) + 1)
-      return { ...no("moved"), ...(had ? { settings: had } : {}) };
+    if (!follows(one, had, settingsChain) || (!had && said.settings.n > mostSettings))
+      return { ...no("moved"), ...had };
     this.#keep("settings", one);
     this.#shared = { is: one };
-    return { ok: true, settings: one };
+    return { ok: true };
   }
 
   #rules(): Ruled | undefined {
@@ -223,31 +226,27 @@ export class Desk {
     return atConnect(rulesNow(this.#view(), this.#reader(only), everyone));
   }
 
-  /** What one computer says of another. Everybody can read it, and whoever trusts that one goes by it. */
-  says(one: Statement, by: string, address: string): { ok: true } | No {
+  /** All that one computer says of the others, in place of what it said before. Every one reads it. */
+  says(one: Saying, by: string, address: string): { ok: true } | No {
     if (!this.#isIn(by)) return no("removed");
     const { signature, ...said } = one;
-    if (one.by !== by || !signedIt(by, statementText(address, said), signature))
-      return no("unsigned");
-    const [count] = this.#at.run("SELECT COUNT(*) AS n FROM statement");
-    if (Number(count?.n) >= mostStatements) return no("many");
-    const n = Number(this.#kept("statements") ?? 0) + 1;
+    if (one.by !== by || !signedIt(by, sayingText(address, said), signature)) return no("unsigned");
+    const [had] = this.#at.run("SELECT n,what FROM saying WHERE key=?", by);
+    // The same again, since the answer was lost.
+    if (had && saying.parse(JSON.parse(String(had.what))).signature === signature)
+      return { ok: true };
+    if (one.n <= Number(had?.n ?? 0)) return no("moved");
+    const n = Number(this.#kept("sayings") ?? 0) + 1;
     this.#at.once(() => {
-      this.#at.run(
-        "INSERT OR REPLACE INTO statement VALUES(?,?,?,?)",
-        ...[by, one.about, one.kind, JSON.stringify(one)],
-      );
-      this.#keep("statements", n);
+      this.#at.run("INSERT OR REPLACE INTO saying VALUES(?,?,?)", by, one.n, JSON.stringify(one));
+      this.#keep("sayings", n);
     });
     return { ok: true };
   }
-  said(): { statements: Statement[]; marks: Mark[] } {
+  said(): { lists: Saying[]; marks: Mark[] } {
     const read = (table: string) =>
       this.#at.run(`SELECT what FROM ${table}`).map(({ what }) => JSON.parse(String(what)));
-    return {
-      statements: statement.array().parse(read("statement")),
-      marks: mark.array().parse(read("mark")),
-    };
+    return { lists: saying.array().parse(read("saying")), marks: mark.array().parse(read("mark")) };
   }
   #marks(one: Mark, by: string, address: string) {
     const { signature, ...said } = one;
@@ -301,7 +300,7 @@ export class Desk {
         what ? [] : [{ id: String(id), home: home.parse(JSON.parse(String(at))) }],
       ),
       settings: this.settings()?.n ?? 0,
-      statements: Number(this.#kept("statements") ?? 0),
+      says: Number(this.#kept("sayings") ?? 0),
       ...(from ? { rules: rulesFrom.parse(from) } : {}),
       agents: [
         ...keys,

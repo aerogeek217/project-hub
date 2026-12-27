@@ -7,6 +7,7 @@ import {
   shopTime,
 } from "./fixtures/coordinator-page";
 import {
+  approvalOptions,
   expectNeedYou,
   goTo,
   issue,
@@ -28,7 +29,6 @@ const quiet = "Planner hasn't been heard from since 7:00 AM";
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/coordinator-${name}.png` });
 
-const checks = (page: Page) => view(page).locator(".checks-button");
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Who approves finished work?" });
 const starting = (page: Page) => page.getByRole("dialog", { name: "Start work session in Synth" });
 
@@ -58,7 +58,7 @@ test("the owner names who may finish work, for a project and for all of them (B1
   d.who({ Planner: true, Scout: true });
   await open(page, d);
   await openProject(page);
-  await checks(page).click();
+  await approvalOptions(page);
   const lead = dialog(page).getByRole("combobox", { name: "Which agent?" });
   await expect(lead.locator("option")).toHaveText([
     "Same as my other projects (any agent)",
@@ -82,7 +82,7 @@ test("the owner names who may finish work, for a project and for all of them (B1
 
   // Its access ends: the choice stays and says what that means.
   await meanwhile(page, () => d.who({ Scout: true }));
-  await checks(page).click();
+  await approvalOptions(page);
   await expect(lead).toHaveValue("Planner");
   await expect(dialog(page)).toContainText(gone);
   // With access that it doesn't use, it says since when.
@@ -103,7 +103,7 @@ test("the owner names who may finish work, for a project and for all of them (B1
   await box.getByRole("button", { name: "Save settings", exact: true }).click();
   await expect(box).toHaveCount(0);
   expect(d.prefs.review).toEqual({ level: "checkpoints", coordinator: "Scout" });
-  await checks(page).click();
+  await approvalOptions(page);
   await expect(lead.locator("option").first()).toHaveText("Same as my other projects (Scout)");
 });
 

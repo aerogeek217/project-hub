@@ -22,7 +22,8 @@ export function standing<T extends Entry>(history: readonly T[]): T[] {
   const by = new Map<number, number>();
   for (const { work, revision } of history)
     if (work?.type === "undo" && "takes" in work)
-      for (const one of work.takes as number[]) by.set(one, revision);
+      // One that names what comes later says nothing of it, or it would be gone as it is written.
+      for (const one of work.takes as number[]) if (one < revision) by.set(one, revision);
   if (!by.size && !history.some((entry) => entry.undone)) return [...history];
   return history.map((entry) => {
     const taker = by.get(entry.revision);

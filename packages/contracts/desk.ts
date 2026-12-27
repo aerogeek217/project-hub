@@ -4,7 +4,7 @@ import { computerKey, keyId, moment } from "./computers";
 import { agentName } from "./keys";
 import { ruleAbout, ruleText } from "./rules";
 import { level } from "./server";
-import { home, listed, mark, projectId, signedShared, statement } from "./sync";
+import { home, listed, mark, projectId, saying, settled } from "./sync";
 
 /*
  * What a computer asks the server every few seconds, and what else the owner's computers share there
@@ -45,8 +45,8 @@ export const news = z.strictObject({
   left: z.strictObject({ id: projectId, home }).array().max(5_000),
   /** The number of the shared settings, or 0 before anybody sent some. */
   settings: count,
-  /** Moves with every statement about a computer. */
-  statements: count,
+  /** Moves with everything that a computer says of the others. */
+  says: count,
   rules: rulesFrom.optional(),
   /** Every key in force, and every agent on one of the other computers. */
   agents: z
@@ -58,11 +58,11 @@ export type News = z.infer<typeof news>;
 
 export const settingsAnswer = z.strictObject({
   ok: z.literal(true),
-  settings: signedShared.optional(),
+  ...settled.partial().shape,
 });
-export const statementsAnswer = z.strictObject({
+export const saysAnswer = z.strictObject({
   ok: z.literal(true),
-  statements: statement.array().max(2_000),
+  lists: saying.array().max(500),
   marks: mark.array().max(500),
 });
 

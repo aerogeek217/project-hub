@@ -1,7 +1,7 @@
-import { entryIn } from "../../../apps/server/log";
 import type { Project } from "../../../packages/contracts";
 import { defaults } from "../../../packages/contracts/preferences";
 import type { Adding } from "../../../packages/contracts/sync";
+import { entryFrom } from "../../../packages/core/arriving";
 import { agentsWrote } from "../../../packages/core/issueTalk";
 import { inLine } from "../../../packages/core/light";
 import { workOf, writeWork } from "../../../packages/core/writes";
@@ -17,7 +17,7 @@ export function ownerDoes(
   projectId: string,
   action: object,
 ): { id: string; change: Adding } {
-  const all = entries.map((text, i) => entryIn(text, i + 1));
+  const all = entries.map((text, i) => entryFrom(text, i + 1));
   const p = {
     ...all.at(-1)?.after,
     ...{ id: projectId, revision: at.revision, locations: [], history: all.map(inLine) },

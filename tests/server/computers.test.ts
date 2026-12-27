@@ -329,8 +329,8 @@ describe.each(parts)("computers, over %s", (_, make) => {
       ["GET", "/v1/settings"],
       ["PUT", "/v1/settings", {}],
       ["PUT", "/v1/rules", {}],
-      ["GET", "/v1/statements"],
-      ["POST", "/v1/statements", {}],
+      ["GET", "/v1/says"],
+      ["POST", "/v1/says", {}],
     ] as [string, string, object?][]) {
       expect(await send(signed(stranger, method, path, value))).toMatchObject(unknown);
       expect(await send({ ...signed(desk, method, path, value), headers: {} })).toMatchObject(

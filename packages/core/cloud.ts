@@ -106,7 +106,7 @@ function instead(text: string, was: string, is = ""): string {
 }
 /** What a session hears that has Hub on its computer as well. That one's guide says the same. */
 const useTheirs =
-  "Do you also have the tools of a server called `project-hub`? Then you're on a computer with Hub. Use only those, and none of these. Both lead to the same projects, and with both you're still one agent.";
+  "Do you also have the tools of a server called `project-hub`? Then you're on a computer with Hub. Use those for every project they know, and none of these. It's the same project in both, and with both you're still one agent. Use these only for a project that isn't on that computer.";
 const here = `## You're in the cloud
 
 You're connected to the owner's server with a key, and not to Hub on their computer. This comes before anything below that says otherwise.
@@ -114,7 +114,7 @@ You're connected to the owner's server with a key, and not to Hub on their compu
 **${useTheirs}**
 
 - Pass \`session\` in every call: your own session ID, the same one each time. In a Claude Code session it's in \`CLAUDE_CODE_REMOTE_SESSION_ID\` in the cloud, and in \`CLAUDE_CODE_SESSION_ID\` on a computer. If you have none, make up a UUID when you start and keep it. Without it you can only look.
-- One key is one agent. Whatever was done with your key counts as yours, a step or any note on the work included, also in another session, so you never review or close it, and \`doneBy\` isn't for you. If you coordinate, say what you want to say about an issue with \`discuss\`, because once you've written a note on the work itself, also with \`claim\` or \`release\`, you can't close it.
+- One key is one agent. What was done with your key counts as yours, also in another session: a claim, a delivery, a step, and every report or note with \`claim\`, \`progress\`, \`handoff\` or \`release\`. You never review or close that, and \`doneBy\` isn't for you. If you coordinate, say what you want to say about an issue with \`discuss\` or in a comment. Neither counts as work on it.
 - With several projects, pass \`projectId\` in every call, as \`projects\` gives it. Naming an item by its key works too, but can use up more of your day.
 - "Full access" below is a key with Coordinate. Even that one does only what your tools here do.
 - If a call was cut off, send the same again within three minutes, and it counts once. After that, look with \`inspect\` before you repeat anything.

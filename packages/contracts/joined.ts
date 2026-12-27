@@ -141,6 +141,8 @@ export const joinedFile = z.strictObject({
   agents: keys.agents.default([]),
   seenAgents: keyId.array().max(500).default([]),
   projects: keys.projects.default([]),
+  /** Names for which a key was sent to the server without an answer that says what came of it. */
+  unsure: z.string().min(1).max(200).array().max(100).default([]),
   asked: moment.optional(),
 });
 export type JoinedFile = z.infer<typeof joinedFile>;
