@@ -371,6 +371,13 @@ export function joinedDesk(o: JoinedOptions) {
       await send(file, "POST", "/v1/computers/remove", doneAnswer, { key });
       return who(file);
     },
+    // Nothing is signed yet, so the window isn't told of any trust and never asks for these (B106).
+    async confirm() {
+      throw new Stopped("refused");
+    },
+    async read() {
+      return load();
+    },
     async leave(_cmd, confirm) {
       const file = load();
       if (file?.state === "removed") {
