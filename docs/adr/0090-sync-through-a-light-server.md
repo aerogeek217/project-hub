@@ -21,6 +21,9 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 | 26 December 2026 | What happens to whole paths that agents type into `build` or `resources`? | Hub keeps them back, and says so where they'd show |
 | 26 December 2026 | Does the ID of an agent's access go to the server? | No. A random UUID goes in its place, and only the computer that made it knows which access it stands for |
 | 26 December 2026 | What if a synced project is removed from Hub? | Hub asks to move it to the computer first |
+| 26 December 2026 | Where is the switch for sync? | At the top of the project's main page, beside the button for who approves finished work |
+| 26 December 2026 | How does an agent's key get to where it's used? | For each app, Hub shows where the key goes, how to check that it works and how to replace it |
+| 26 December 2026 | Can work be kept away from agents in the cloud? | Yes. It can be marked as only for the owner's computer, and the coordinator usually sets that mark |
 
 **Decision.**
 
@@ -45,6 +48,7 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 - **Whole paths stay on the computer** (B106). `build` of a check often holds one, and an agent can give one in the `resources` of a claim. Hub leaves out what looks like a whole path when it sends either, and says so where it shows.
 - **A UUID stands for an agent's access** (B106). A claim has the ID of the access, and so has what waits for an answer. It opens nothing, but the server doesn't need it. The computer makes a random UUID for each access and keeps which belongs to which.
 - **A synced project moves to the computer before it's removed from Hub** (B106, ADR 0072), so that nothing stays on the server unnoticed.
+- **Work can be only for the owner's computer** (B191). Some of it needs what the cloud doesn't have, such as a Mac, a device or a folder. Agents in the cloud aren't offered such work and can't claim it, and they're told why. Agents on a computer notice no difference. The coordinator usually sets the mark, and the owner can too.
 - **What an agent in the cloud put in the backlog counts as handed out,** like what it assigned. Otherwise the runner (ADR 0065) would find it in `next`, and the owner's yes for that computer would mean little.
 - **Offline, the owner can write on an issue, and answers wait.** The plan allows comments and holds back discussions. Since ADR 0079 the owner's comment is a message on the issue, so that is allowed, and topics in Messages wait. Answers to questions, checks and plans aren't in the plan's list. They wait, and so does moving work to Done, because Hub approves and closes nothing while it can't look for an open question (W26).
 - **A computer's letter is never R,** since `PH-R1` is the key of a requirement.
