@@ -235,7 +235,7 @@ test("each app has its steps, with the key only right after it was made", async 
     expect(text).toMatch(/hub\.example\.com/);
     expect(text).not.toContain("hub_");
   }
-  expect(before["Claude Code (computer without Hub)"]).toContain("Bearer PUT-THE-KEY-HERE");
+  expect(before.Antigravity).toContain("Bearer PUT-THE-KEY-HERE");
   // The connector has a name of its own, and both ways into the cloud say how to keep it out here.
   expect(before["Claude (connector)"]).toContain("project-hub-cloud as the name");
   expect(before["Claude (connector)"]).toContain('"disableClaudeAiConnectors": true');
@@ -257,11 +257,14 @@ test("each app has its steps, with the key only right after it was made", async 
     { type: "seen", keys: [], agents: [idOf(2)] },
   ]);
   const now = await texts(made);
-  expect(now["Claude Code (computer without Hub)"]).toContain(`Bearer ${secret}`);
   expect(now.Antigravity).toContain(`Bearer ${secret}`);
-  // Where the app keeps the key by itself, no text to copy has it.
-  for (const app of ["Claude (connector)", "Claude Code (cloud environment)", "Codex"])
-    expect(now[app]).not.toContain(secret);
+  // Where the app keeps the key by itself or takes it from a variable, no text to copy has it.
+  for (const [app, text] of Object.entries(now))
+    if (app !== "Antigravity") expect([app, text.includes(secret)]).toEqual([app, false]);
+  const command = now["Claude Code (computer without Hub)"];
+  expect(command).toMatch(/--header 'Authorization: Bearer \$\{PROJECT_HUB_KEY\}'/);
+  // Each says when somebody last went through it, or that nobody has.
+  for (const text of Object.values(now)) expect(text).toMatch(/Nobody has tried|last tried on/);
 });
 
 test("a key is revoked, and the list says what became of it", async ({ page }) => {

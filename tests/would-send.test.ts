@@ -3,13 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { z } from "zod";
 import { moveSession } from "../apps/desktop/moves";
 import { event, type Project } from "../packages/contracts";
 import type { Location } from "../packages/contracts/locations";
 import { inspectLocation } from "../packages/platform/locations";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
-import { wouldSend } from "../packages/sqlite/send";
+import { mayHoldPath, wouldSend } from "../packages/sqlite/send";
 import { resaved } from "./fixtures/saved";
 
 /*
@@ -288,6 +289,122 @@ for (const format of [40, 42, 43, 44])
     );
     expect(foundIn(before, secrets)).toEqual(secrets);
   });
+
+/** The names of the fields that have this text, wherever they are. Of a retest with where it is. */
+function fieldsWith(value: unknown, text: string, at = ""): string[] {
+  if (typeof value === "string")
+    return /^[[{]/.test(value)
+      ? fieldsWith(JSON.parse(value), text, at)
+      : value.includes(text)
+        ? [at]
+        : [];
+  if (Array.isArray(value)) return value.flatMap((one) => fieldsWith(one, text, at));
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, one]) =>
+    fieldsWith(one, text, at === "retest" ? `${at}.${key}` : key),
+  );
+}
+
+/** Every field of an entry that can hold any text, by its name and that of what it is in. */
+function textFields() {
+  type Shape = { [key: string]: unknown; properties?: Record<string, Shape>; items?: Shape };
+  const found = new Set<string>();
+  const look = (shape: Shape, path: string[]) => {
+    const several = ["anyOf", "oneOf", "allOf"].flatMap((kind) => (shape[kind] ?? []) as Shape[]);
+    for (const one of several) look(one, path);
+    if (shape.items) look(shape.items, path);
+    for (const [key, one] of Object.entries(shape.properties ?? {})) look(one, [...path, key]);
+    const fixed = shape.enum ?? shape.const ?? shape.format;
+    if (shape.type === "string" && fixed === undefined) found.add(path.slice(-2).join("."));
+  };
+  const all = z.toJSONSchema(event, { unrepresentable: "any", reused: "inline" }) as Shape;
+  // These three stay on the computer (see the test at the end).
+  for (const [key, one] of Object.entries(all.properties ?? {}))
+    if (!["launch", "location", "undone"].includes(key)) look(one, [key]);
+  return [...found].sort();
+}
+
+test("each field of an entry that can hold a text is a text, a name, an ID, or on the list for B106", () => {
+  /** What people and agents write as text. It goes as it was written. */
+  const texts = [
+    ...["brief", "nextAction", "resumeConditions", "title"].flatMap((one) => [
+      ...[`after.${one}`, `before.${one}`],
+    ]),
+    ...["assignment.objective", "assignment.verification", "attachment.content"],
+    ...["criteria.evidence", "criteria.text", "decide.fallback", "decide.question", "decide.why"],
+    ...["document.body", "document.title", "item.description", "item.hold", "item.title"],
+    ...["options.against", "options.effort", "options.for", "options.title", "over.note"],
+    ...["pending.statement", "pending.title", "pending.why", "requirement.statement"],
+    ...["requirement.title", "review.what", "session.objectives", "verify.changed"],
+    ...["verify.checks", "verify.evidence", "verify.expected", "verify.remaining", "verify.test"],
+    ...["note.start", "wait.for", "work.note"],
+  ];
+  /** Names of people, agents, files and branches, and words for sorting. */
+  const names = [
+    ...["categories", "tags"].flatMap((one) => [`after.${one}`, `before.${one}`]),
+    ...["agent", "assignee.name", "attachment.name", "by.name", "check.for", "coordinator.name"],
+    ...["creator.name", "for.name", "from.name", "github.branch", "github.repo", "images.name"],
+    ...["images.pair", "kept.name", "pending.by", "reviewer.name", "session.timeZone"],
+    ...["work.coordinator", "work.doneBy", "worker.name"],
+  ];
+  /** IDs, keys and hashes, which nobody types. A folder here is that of a picture. */
+  const ids = [
+    ...["cover", "key"].flatMap((one) => [`after.${one}`, `before.${one}`]),
+    ...["artifacts.key", "from.session", "images.digest", "images.folder", "item.ref"],
+    ...["kept.artifact", "kept.folder", "lease.client", "raise.grant"],
+    ...["requirement.ref", "session"],
+  ];
+  const known = new Set([...texts, ...names, ...ids]);
+  const paths = textFields().filter((one) => !known.has(one));
+  const isListed = (one: string) =>
+    mayHoldPath.some((field) => one === field || one.endsWith(`.${field}`));
+  expect(paths.filter((one) => !isListed(one))).toEqual([]);
+  // And nothing is on a list that isn't there any longer.
+  expect([...known].filter((one) => !textFields().includes(one))).toEqual([]);
+  expect(
+    mayHoldPath.filter((field) => !paths.some((one) => `.${one}`.endsWith(`.${field}`))),
+  ).toEqual([]);
+});
+
+test("where agents give whole paths besides their texts is on the list for B106, and their session goes along", async () => {
+  const store = await openCatalog(path);
+  const loom = store.save({
+    ...{ version: 2, requestId: uuid(), expectedRevision: 0, fields: { title: "Loom" } },
+  }).id;
+  const session = "5a1f0c3e-session";
+  const work = (action: object, agent?: string) => {
+    const [requestId, revision] = [uuid(), store.get(loom)?.revision ?? 0];
+    const cmd = { projectId: loom, requestId, expectedRevision: revision, action };
+    store.work(cmd, agent ? `grant-1/${session}` : "desktop-owner", agent);
+    return requestId;
+  };
+  const at = "/Volumes/Quince/loom";
+  const candidate = `${at}/loom.zip`;
+  const warp = work({ type: "create", fields: { kind: "Issue", title: "Warp" } });
+  const weft = work({
+    type: "create",
+    fields: {
+      ...{ kind: "Issue", title: "Weft", dependencies: [warp] },
+      retests: [{ dependency: warp, candidate: `${at}/old.zip` }],
+    },
+  });
+  const was = `${at}/old.zip`;
+  work({ type: "retest", id: weft, dependency: warp, was, candidate });
+  for (const id of [warp, weft]) {
+    const worker = { kind: "Agent", name: "B" };
+    work({ type: "claim", id, note: "On it", worker, resources: [`${at}/${id}`] }, "B");
+    const verify = { test: "Weave a hand", expected: "No knots", build: `${at}/loom.app` };
+    work({ type: "review", id, note: "Sealed", release: true, verify, candidate }, "B");
+  }
+  store.close();
+  const sent = raw((db) => wouldSend(db, loom));
+  // A path in another field stops here, so that somebody decides about that one too.
+  expect([...new Set(fieldsWith(sent, "Quince"))].sort()).toEqual([...mayHoldPath]);
+  // Which session it was goes along with each entry: the server needs it to know that agent again.
+  const entries = sent?.history.map(({ record }) => JSON.parse(String(record))) ?? [];
+  const agents = entries.filter(({ actor }) => actor === "Agent");
+  expect(agents.map((one) => one.session)).toEqual(Array(4).fill(session));
+});
 
 test("a new field of an entry stays on the computer until someone has thought about it", async () => {
   // Every field that an entry can have is one that goes, or one of these three.

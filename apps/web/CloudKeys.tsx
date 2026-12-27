@@ -306,6 +306,7 @@ function Setup(o: { name: string; address: string; runtime: string | undefined; 
         <dl>
           <dt>Where the key goes</dt>
           <dd>
+            <p>{host.tried}</p>
             <ol>
               {host.steps.map((step) => (
                 <li key={step}>{step}</li>

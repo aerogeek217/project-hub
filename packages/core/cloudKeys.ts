@@ -169,6 +169,8 @@ export const oneOfTwo =
 export type CloudHost = {
   id: string;
   label: string;
+  /** When somebody last went through the steps, or that nobody has. Whoever does changes this. */
+  tried: string;
   /** What to do, one step after the other. */
   steps: readonly string[];
   /** What to copy, and what it is. It has the key in it where `secret` says so. */
@@ -196,6 +198,8 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
   const settings = isWindows(runtime)
     ? "%USERPROFILE%\\.claude\\settings.json"
     : "~/.claude/settings.json";
+  const untried = (whose: string) =>
+    `Nobody has tried these steps yet. They come from ${whose} documentation of 27 December 2026.`;
   const withoutHub =
     "This is for a computer without Hub. Where Hub is installed, connect the agent to that instead.";
   const shared =
@@ -204,6 +208,7 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
     {
       id: "environment",
       label: "Claude Code (cloud environment)",
+      tried: untried("Claude's"),
       steps: [
         "On claude.ai/code, edit the environment, open Network secrets and choose Add secret.",
         `Leave the type at Bearer. Enter ${hostname} as the allowed website and the key as the value.`,
@@ -223,6 +228,8 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
     {
       id: "connector",
       label: "Claude (connector)",
+      tried:
+        "Adding a connector was last tried on 26 December 2026, with a test server and a Claude Code session in the cloud. Nobody has tried it in a chat yet, or switched it off in sessions on a computer. Those steps come from Claude's documentation of 27 December 2026.",
       steps: [
         "On claude.ai, open Settings, then Connectors, and choose Add custom connector.",
         `Enter the address below, and ${cloudServerName} as the name. If Claude has filled in another name, change it, so that nobody takes it for Hub on your computer.`,
@@ -250,21 +257,29 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
     {
       id: "claude-code",
       label: "Claude Code (computer without Hub)",
-      steps: ["Run this once in a terminal there, then restart Claude Code."],
+      tried: untried("Claude's"),
+      steps: [
+        `On that computer, open the file .claude/settings.json in your home folder in a text editor, and add "env": { "${variable}": "the key" } with the key in place of those two words. If the file is new or empty, put { and } around it. If it has an env part, add only the inner part there. Claude Code reads it from there however it was started, and no terminal remembers it.`,
+        "Run the command below once in a terminal there. On Windows, use PowerShell. The key isn't in it, because Claude Code takes it from that variable each time.",
+        "Restart Claude Code.",
+      ],
       setup: {
-        ...{ label: "The command", secret: true },
-        text: `claude mcp add --transport http --scope user ${cloudServerName} ${url} --header "Authorization: Bearer ${secret}"`,
+        label: "The command",
+        // Single quotes, so that the shell leaves the variable to Claude Code.
+        text: `claude mcp add --transport http --scope user ${cloudServerName} ${url} --header 'Authorization: Bearer \${${variable}}'`,
       },
-      check: `Run claude mcp list there. Beside ${cloudServerName} it says Connected.`,
-      replace: `Run claude mcp remove --scope user ${cloudServerName} there, then the command with the new key.`,
+      check: `Run claude mcp list there. Beside ${cloudServerName} it says Connected. If it says that ${variable} is missing, look at the first step again. If it says Needs authentication or Failed to connect, the key or the address is wrong, or the key has ended.`,
+      replace: "Put the new key in that file in place of the old one, and restart Claude Code.",
       note: withoutHub,
     },
     {
       id: "codex",
       label: "Codex",
+      tried: untried("OpenAI's"),
       steps: [
         "Add the text below to ~/.codex/config.toml.",
-        `Set the environment variable ${variable} to the key, where Codex is started. Then restart Codex.`,
+        `Set the environment variable ${variable} to the key. On a Mac, open the file .zshenv in your home folder in a text editor and add the line export ${variable}='the key' with the key in place of those two words. On Linux that file is .profile, and you have to sign in again. On Windows, search for environment variables in the Start menu and add it there for your account. Don't type it in a terminal, which would remember it.`,
+        "Start Codex from a new terminal. OpenAI's documentation doesn't say whether its app sees the variable when you open it from the Dock or the Start menu.",
       ],
       setup: {
         label: "For config.toml",
@@ -275,12 +290,13 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
         ].join("\n"),
       },
       check: `Run codex mcp list, or type /mcp in Codex. It lists ${cloudServerName}.`,
-      replace: `Set ${variable} to the new key and restart Codex.`,
+      replace: `Change ${variable} to the new key in the same way, and start Codex from a new terminal.`,
       note: `${withoutHub} OpenAI's documentation doesn't say that Codex in the cloud can use a server like this one.`,
     },
     {
       id: "antigravity",
       label: "Antigravity",
+      tried: untried("Google's"),
       steps: [
         `Add the text below to ${file}. If the file lists other servers, add only the ${cloudServerName} part, under mcpServers.`,
         "Restart Antigravity, and allow Hub's tools when it asks.",
@@ -296,6 +312,7 @@ export function cloudHosts(address: string, key: string | undefined, runtime = "
     {
       id: "other",
       label: "Another app",
+      tried: "Nobody has tried this with another app yet.",
       steps: [
         `Add a server for tools (MCP) over HTTP with the address below, and call it ${cloudServerName}.`,
         "Have the app send the header Authorization with each call: the word Bearer, a space and the key.",

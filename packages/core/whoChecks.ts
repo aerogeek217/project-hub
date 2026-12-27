@@ -102,10 +102,11 @@ function goesTo(p: Project, item: Item, who: Who, there: Now["there"]): string {
   const own = ownersOwn(p, was, who);
   if (own) return `to the owner, because ${own}`;
   const whole = item.kind === "Epic" || item.kind === "Milestone";
-  if (whole && closer !== undefined && heard(there, closer))
+  const did = closer !== undefined && ledItself(p, item, closer);
+  if (whole && closer !== undefined && !did && heard(there, closer))
     return `to ${closer}, who coordinates here, to review as a whole once everything under it is done. ${closer} closes it or leaves it to the owner`;
   if (whole && closer === undefined) return "to the owner to review as a whole";
-  if (closer !== undefined && (closer === who.agent || ledItself(p, item, closer)))
+  if (closer !== undefined && (closer === who.agent || did))
     return `to the owner, because ${closer} coordinates here and nobody closes their own work`;
   if (closer !== undefined && level !== "hands-on")
     return `to the owner for now, because ${closer} coordinates here, but ${awaySays([closer], there)}`;

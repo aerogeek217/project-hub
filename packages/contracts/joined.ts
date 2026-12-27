@@ -52,6 +52,7 @@ export const serverStop = z.enum([
   "address",
   "offline",
   "strange",
+  "unclear",
   "clock",
   "unsealed",
   "unsaved",

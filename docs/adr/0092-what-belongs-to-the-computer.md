@@ -18,7 +18,7 @@ Accepted for B104 (PH-21), with C02, S02, S03 and the part of S04 that needs no 
 **What isn't covered.** A path can also be in what people and agents wrote, and Hub takes nothing out of that. Before the first sync it says in how many texts something looks like one (S04).
 
 - **Free text:** notes, comments, descriptions, documents, requests and requirements.
-- **`build` of a check,** which says where to get what is to be tried. It is a field and no free text, and often holds a whole path on this computer. Whole paths in it stay here: Hub leaves them out when it sends, and says so (ADR 0090). `wouldSend` doesn't do that yet, and it's part of B106.
+- **`build` and `candidate` of a review, and `candidate` of a retest,** which say where to get what is to be tried and what exactly was tested. They are fields and no free text, and `build` often holds a whole path on this computer. Whole paths in them stay here: Hub leaves them out when it sends, and says so (ADR 0090). `wouldSend` doesn't do that yet, and it's part of B106.
 - **What an agent says that it writes** (`resources` of a claim). Hub asks for paths from the repository on, but an agent can give a whole one, and Hub takes the slash at its start away. The same decision.
 - **The names of picture files** that an agent gave, and the folder under `_hub`.
 - **The title of a project,** which is the folder's name if the project began with one.

@@ -68,6 +68,8 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
       "Hub couldn't reach the server. Check the address and your connection, then try again.",
     strange:
       "Something answers at that address, but it isn't Hub's server, or it's another version.",
+    unclear:
+      "Something went wrong on the server, so Hub can't tell whether that worked. Try again.",
     clock: `This computer's clock is ${off} minutes ${minutes < 0 ? "slow" : "fast"}, so the server doesn't accept what it sends. Set the clock, then try again.`,
     unsealed:
       "This computer can't join, because Hub has no safe way here to keep its key. That works on macOS and Windows.",

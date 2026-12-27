@@ -6,7 +6,17 @@ import { clip, holderSession, isNamed, withKey } from "./index";
 import { itemKeys } from "./keys";
 import { uncut } from "./notes";
 import { lastPieceOf, requirementKey } from "./requirements";
-import { grantOf, type Party, roundOf, stepsDone, stepsNoted, wholeOf } from "./rounds";
+import {
+  grantOf,
+  keyed,
+  keyOver,
+  type Party,
+  partsOf,
+  roundOf,
+  saysWork,
+  stepsDone,
+  wholeOf,
+} from "./rounds";
 import { agentMade, agentTasks, ownerOf, perProject, setAside, taskAmong } from "./tiers";
 
 /**
@@ -321,7 +331,9 @@ export function othersPart(p: Project, item: Item, who: Pick<Who, "agent" | "cli
  * that agent files the work, gives it out and writes notes on it all day, and none of that is doing
  * it. It `sent` the work to review in this round, or did a `step` of it. Short of that it has only
  * `begun`, which counts until another agent has delivered the work, or for an epic a piece of it.
- * With `passed`, someone else delivers it right now.
+ * With `passed`, someone else delivers it right now. With a key for the cloud whatever it wrote of
+ * the work in this round counts as doing it: nobody there can say which of its sessions did it, so
+ * no key ever closes what was done with it (B105). To be given work is not to do it.
  */
 function didHere(
   p: Project,
@@ -330,17 +342,19 @@ function didHere(
   passed = false,
 ): { how: "sent" | "begun" } | { how: "step"; step: string } | undefined {
   const mine = (one: Party) => sameAgent(one, party(who), "any");
-  const { sent, last, since } = roundOf(p, item.id);
+  const { sent, last, since, told } = roundOf(p, item.id);
   if (sent.some(mine)) return { how: "sent" };
   const done = stepsDone(p, item.id).find(({ by }) => mine(by));
   if (done) return { how: "step", step: done.step };
+  const counts = (one: Party) => mine(one) && (withKey(who.client) || keyed(one));
+  const noted = partsOf(p, item.id).find(({ by }) => counts(by));
+  if (noted) return { how: "step", step: noted.step };
+  if (told.some(counts)) return { how: "sent" };
   if (passed || othersPart(p, item, who)) return undefined;
   const begun = last ? since : workedBy(p, item, true);
   return begun.some(mine) ? { how: "begun" } : undefined;
 }
 
-/** The writes with which an agent says that it did something on an item, or passes it on. */
-const saysDone = new Set(["review", "progress", "handoff"]);
 /**
  * Who did an item's work: whoever sent it to review last, holds its claim or held it
  * last, and its worker. The worker never grades its own work. With `all` so does everyone else
@@ -354,20 +368,20 @@ function workedBy(p: Project, item: Item, all: boolean): Party[] {
   let review: Party | undefined;
   let claim: Party | undefined;
   let round: Party[] = [];
-  let stage: Item["stage"] | undefined;
+  let was: Item | undefined;
   for (const entry of p.history) {
     const w = entry.work;
     if (!w || !("item" in w) || w.item.id !== item.id) continue;
-    const before = stage;
-    stage = w.item.stage;
+    const { stage } = w.item;
+    const before = was?.stage;
     const moved = before !== undefined && before !== "Review" && stage === "Review";
     const { agent } = entry;
-    const says = saysDone.has(w.type);
+    const says = w.type === "review" || saysWork(w);
     if (says || w.type === "claim") {
       const held = w.item.lease?.client;
       // From before B55 only the lease says which session it was.
       const session = entry.session ?? (held ? holderSession(held) : undefined);
-      const grant = held ? grantOf(held) : undefined;
+      const grant = held ? grantOf(held) : keyOver(was);
       const by = { agent, session, grant };
       if (w.type === "review") review = { ...by, grant: w.raise?.grant ?? grant };
       else if (w.type === "claim") claim = by;
@@ -378,6 +392,7 @@ function workedBy(p: Project, item: Item, all: boolean): Party[] {
     }
     const undone = entry.actor !== "Agent" && stage === "To do" && before !== "To do";
     if (stage === "Done" || undone) round = [];
+    was = w.item;
   }
   const { worker, lease } = item;
   const did = [review, claim].flatMap((one) => one ?? []);
@@ -403,17 +418,20 @@ export function didWork(p: Project, item: Item, who: Who) {
   if (led(who)) return !!didHere(p, item, who);
   const how = apart(item, who);
   const mine = (one: Party) => sameAgent(one, party(who), how);
-  const steps = () => [...stepsDone(p, item.id), ...stepsNoted(p, item.id)];
-  if (withKey(who.client) && steps().some(({ by }) => mine(by))) return true;
+  if (withKey(who.client)) {
+    const steps = [...stepsDone(p, item.id), ...partsOf(p, item.id)].map(({ by }) => by);
+    if ([...steps, ...roundOf(p, item.id).told].some(mine)) return true;
+  }
   return workedBy(p, item, allCount(item, who)).some(mine);
 }
 
 /**
  * Whether the agent the owner chose did some work itself, or a part of it, as things are once
  * another agent sends it (B138). It goes by name alone, which is all that is known of that agent.
+ * Work that an edit put in Review isn't sent any more, so there a claim before that counts too.
  */
 export const ledItself = (p: Project, item: Item, closer: string) =>
-  !!didHere(p, item, { agent: closer, client: "" }, true);
+  !!didHere(p, item, { agent: closer, client: "" }, !roundOf(p, item.id).byHand);
 
 /** Whether a Review was asked for by this session, under another grant where that is one agent. */
 function askedItself(r: Request, item: Item, who: Who) {

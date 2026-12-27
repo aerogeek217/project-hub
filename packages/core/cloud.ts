@@ -112,11 +112,11 @@ You're connected to the owner's server with a key, and not to Hub on their compu
 **${useTheirs}**
 
 - Pass \`session\` in every call: your own session ID, the same one each time. In a Claude Code session it's in \`CLAUDE_CODE_REMOTE_SESSION_ID\` in the cloud, and in \`CLAUDE_CODE_SESSION_ID\` on a computer. If you have none, make up a UUID when you start and keep it. Without it you can only look.
-- One key is one agent. Whatever was done with your key counts as yours, a step or a note on an epic included, also in another session, so you never review or close it, and \`doneBy\` isn't for you.
-- With several projects, pass \`projectId\` as \`projects\` gives it, or name an item by its key.
+- One key is one agent. Whatever was done with your key counts as yours, a step or any note on the work included, also in another session, so you never review or close it, and \`doneBy\` isn't for you. If you coordinate, say what you want to say about an issue with \`discuss\`, because once you've written a note on the work itself, also with \`claim\` or \`release\`, you can't close it.
+- With several projects, pass \`projectId\` in every call, as \`projects\` gives it. Naming an item by its key works too, but can use up more of your day.
 - "Full access" below is a key with Coordinate. Even that one does only what your tools here do.
 - If a call was cut off, send the same again within three minutes, and it counts once. After that, look with \`inspect\` before you repeat anything.
-- Nothing wakes you here, so look with \`queue\` now and then. Before your session ends, \`release\` what you hold with a note, or nobody else can go on with it until your claim has run out.
+- Nothing wakes you here, so look with \`queue\` now and then. Before your session ends, \`release\` what you hold with a note on where it stands, or nobody else can go on with it until your claim has run out.
 - Hub takes no pictures here. Describe in words what to look at.
 - ${cloudWords.rules}`;
 

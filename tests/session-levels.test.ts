@@ -457,9 +457,14 @@ test("work that names another agent to review it isn't offered for closing (B63)
     // While that one does the work itself nobody comes first.
     ask(p, "Third/third", "claim", { id });
     expect(says("Lead/lead")).toContain("Third is working on this now");
-    ask(p, "Third/third", "release", { id, note: "Half done" });
+    ask(p, "Third/third", "release", { id });
     ask(p, "Builder/builder", "claim", { id });
     expect(says("Lead/lead")).toBe(reviewerWords("Third"));
+    // Had it said that it did some of it, it couldn't review that any more.
+    const half = issue("Printer", { reviewer: { kind: "Agent", name: "Third" } });
+    ask(p, "Third/third", "claim", { id: half });
+    ask(p, "Third/third", "release", { id: half, note: "Half done" });
+    expect(ask(p, "Lead/lead", "inspect", { id: half }).levelSays).not.toBe(reviewerWords("Third"));
     const sent = ask(p, "Builder/builder", "review", {
       id,
       note: "Ready",

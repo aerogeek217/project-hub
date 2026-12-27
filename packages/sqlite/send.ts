@@ -17,6 +17,13 @@ const inEntry = new Set([
   ...["revision", "at", "actor", "agent", "session", "part", "before", "after"],
   ...["work", "github", "computer"],
 ]);
+/**
+ * Fields of the work in an entry in which an agent names a build, what it tested or what it writes,
+ * and gives a whole path for that often enough. **They go as they are today.** Before anything is
+ * sent, what looks like a whole path in them has to stay here (B106, ADR 0090). What people and
+ * agents write as text isn't among them: that goes as it was written.
+ */
+export const mayHoldPath = ["build", "candidate", "resources", "retest.from", "retest.to"] as const;
 /** The same for a line of the saved state, which says what changed in place of before and after. */
 const inLine = new Set([...inEntry, "fields", "item"]);
 function only(record: object, may: ReadonlySet<string>) {

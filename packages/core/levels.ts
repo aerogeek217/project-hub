@@ -852,6 +852,10 @@ export const ledWords = {
     `Send finished work here to review. ${name} looks at it first, closes what is small and internal, and passes the rest on to the owner.`,
   sent: (name: string) =>
     `This is in review, and only ${name} or the owner closes it, so go on with something else.`,
+  /** Where that agent did some of it. */
+  theirs: (name: string) =>
+    `Send finished work here to review. ${name} closes work here, but did some of this one, so it goes to the owner.`,
+  sentOwn: "This is in review, and only the owner closes it, so go on with something else.",
   /** What that agent reads itself. */
   yours:
     "You review finished work here. Close it with a note that says what you checked and how, send it back, or leave it to the owner.",
@@ -983,7 +987,9 @@ export function levelSays(
     return asksFirst(p, item, who, { name, there }) ? `${ledWords.first(name)} ${says}` : says;
   };
   if (closer !== undefined && !lead) {
-    if (item.stage === "Review") return ledWords.sent(closer);
+    const own = ledItself(p, item, closer);
+    if (item.stage === "Review") return own ? ledWords.sentOwn : ledWords.sent(closer);
+    if (own) return asked(ledWords.theirs(closer));
     if (!heard(there, closer)) return asked(ledWords.away(closer, there));
     return asked(ledWords[level](closer));
   }

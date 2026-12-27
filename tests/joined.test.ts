@@ -933,26 +933,69 @@ test("what came while this computer was out is new once it's in again", async ()
 });
 
 test("a key whose answer got lost is the same one when the owner tries again", async () => {
-  let lose = false;
+  const failed = { ok: false, reason: "internal", why: "Something went wrong here." };
+  const ways: [string, () => Response][] = [
+    [
+      "offline",
+      () => {
+        throw Error("The connection broke");
+      },
+    ],
+    // The server kept it, and failed after that. The host does the same with a page of its own.
+    ["unclear", () => Response.json(failed, { status: 500 })],
+    ["strange", () => new Response("<h1>Error 1101</h1>", { status: 500 })],
+  ];
+  for (const [i, [stop, instead]] of ways.entries()) {
+    let lose = false;
+    const desk = await withProjects({
+      request: async (to, init) => {
+        const reply = await fetch(to, init);
+        return lose && String(to).endsWith("/v1/keys") ? instead() : reply;
+      },
+    });
+    lose = true;
+    const name = `Night shift ${i}`;
+    const first = await desk.ask(making({ name }));
+    expect([first.stop, first.made]).toEqual([stop, undefined]);
+    lose = false;
+    // It is on the server, and nobody has it. Hub's list shows it in the meantime.
+    expect(newKeys(await desk.ask({ type: "check" })).map((one) => one.name)).toEqual([name]);
+    const again = await desk.ask(making({ name }));
+    expect(again.made?.key).toBeDefined();
+    expect(enters(again.made?.key ?? "")).toMatchObject({ ok: true });
+    // There is one of it, on both sides. The ones before were revoked.
+    const good = ({ ended }: { ended?: number | undefined }) => ended === undefined;
+    const [one, ...more] = joined(again).agents.filter(good);
+    expect([one?.id, more]).toEqual([again.made?.id, []]);
+    expect(stores.access.keys.list(Date.now()).filter(good)).toHaveLength(1);
+    // Once it's there, the name really is taken.
+    expect((await desk.ask(making({ name }))).stop).toBe("keyNamed");
+    await desk.ask({ type: "revokeKey", id: one?.id ?? "" });
+    await desk.ask({ type: "leave" });
+  }
+});
+
+test("it stays the same key when something else stops the next try", async () => {
+  let answers: (() => Response) | undefined;
   const desk = await withProjects({
     request: async (to, init) => {
-      const reply = await fetch(to, init);
-      if (!lose || !String(to).endsWith("/v1/keys")) return reply;
-      throw Error("The connection broke");
+      if (!answers || !String(to).endsWith("/v1/keys")) return fetch(to, init);
+      const instead = answers;
+      // The first one arrives, and only its answer gets lost. The second one doesn't even do that.
+      if (instead === internal) await fetch(to, init);
+      return instead();
     },
   });
-  lose = true;
-  const first = await desk.ask(making());
-  expect([first.stop, first.made]).toEqual(["offline", undefined]);
-  lose = false;
-  // It is on the server, and nobody has it. Hub's list shows it in the meantime.
-  expect(newKeys(await desk.ask({ type: "check" })).map(({ name }) => name)).toEqual([
-    "Night shift",
-  ]);
-  const again = await desk.ask(making());
-  expect(again.made?.key).toBeDefined();
+  const said = (reason: string, status: number) => () =>
+    Response.json({ ok: false, reason, why: "No.", now: Date.now() + 20 * 60_000 }, { status });
+  const internal = said("internal", 500);
+  answers = internal;
+  expect((await desk.ask(making({ name: "Night shift" }))).stop).toBe("unclear");
+  answers = said("clock", 401);
+  expect((await desk.ask(making({ name: "Night shift" }))).stop).toBe("clock");
+  answers = undefined;
+  const again = await desk.ask(making({ name: "Night shift" }));
   expect(enters(again.made?.key ?? "")).toMatchObject({ ok: true });
-  expect(joined(again).agents).toHaveLength(1);
   expect(stores.access.keys.list(Date.now())).toHaveLength(1);
 });
 
@@ -1009,11 +1052,13 @@ test("each app is told where the key goes, how to check it and how to replace it
   const key = newAgentKey();
   const hosts = cloudHosts("https://hub.example.com", key);
   const without = cloudHosts("https://hub.example.com", undefined);
-  for (const [i, { id, steps, setup, check, replace }] of hosts.entries()) {
-    for (const text of [...steps, check, replace]) expect(text).toMatch(/^[A-Z].*\.$/);
+  for (const [i, { id, tried, steps, setup, check, replace }] of hosts.entries()) {
+    for (const text of [tried, ...steps, check, replace]) expect(text).toMatch(/^[A-Z].*\.$/);
     expect(setup?.text.includes(key)).toBe(!!setup?.secret);
     expect(JSON.stringify(without[i])).not.toContain("hub_");
     expect([id, without[i]?.setup?.text.includes(keyGap)]).toEqual([id, !!setup?.secret]);
+    // Nobody has to guess whether somebody went through it, or how old it is.
+    expect(tried).toMatch(/^Nobody has tried | last tried on \d+ [A-Z][a-z]+ \d{4}, /);
   }
   const text = (id: string) => hosts.find((one) => one.id === id)?.setup?.text ?? "";
   const url = "https://hub.example.com/mcp";
@@ -1027,11 +1072,16 @@ test("each app is told where the key goes, how to check it and how to replace it
     },
   });
   expect(text("claude-code")).toBe(
-    `claude mcp add --transport http --scope user project-hub-cloud ${url} --header "Authorization: Bearer ${key}"`,
+    `claude mcp add --transport http --scope user project-hub-cloud ${url} --header 'Authorization: Bearer \${PROJECT_HUB_KEY}'`,
   );
   expect(text("codex")).toBe(
     `[mcp_servers.project-hub-cloud]\nurl = "${url}"\nbearer_token_env_var = "PROJECT_HUB_KEY"`,
   );
+  // Both take it from a variable, which no terminal remembers and which stays after a restart.
+  const steps = (id: string) => hosts.find((one) => one.id === id)?.steps.join(" ") ?? "";
+  expect(steps("claude-code")).toContain('"env": { "PROJECT_HUB_KEY": "the key" }');
+  expect(steps("codex")).toContain("Don't type it in a terminal");
+  expect(hosts.find(({ id }) => id === "claude-code")?.check).toContain("Failed to connect");
   const windows = cloudHosts("https://hub.example.com", key, "C:\\Hub\\Hub.exe");
   expect(windows.find(({ id }) => id === "antigravity")?.steps[0]).toContain("%USERPROFILE%");
   // The way that keeps these tools out of sessions on the computer comes first, and says so.

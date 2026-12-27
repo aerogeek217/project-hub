@@ -219,6 +219,8 @@ export function joinedDesk(o: JoinedOptions) {
     const { data: no } = refusal.safeParse(said);
     if (!no) throw new Stopped("strange");
     if (no.reason === "removed") throw new Removed();
+    // It failed over there, before or after it was kept.
+    if (no.reason === "internal") throw new Stopped("unclear");
     const minutes = no.now === undefined ? undefined : Math.round((now() - no.now) / 60_000);
     const of = to.startsWith("/v1/keys") ? keyReasons : reasons;
     const known = Object.hasOwn(of, no.reason) ? of[no.reason] : undefined;
@@ -433,8 +435,9 @@ export function joinedDesk(o: JoinedOptions) {
       try {
         ({ id } = await send(file, "POST", "/v1/keys", madeAnswer, sent));
       } catch (error) {
-        const lost = error instanceof Stopped && ["offline", "strange"].includes(error.why);
-        if (!lost) unsure = undefined;
+        // It stays the same key for the next try, whatever the answer was: a first try whose answer
+        // got lost may have been stored, and what stops the second one says nothing of that.
+        if (error instanceof Stopped && error.why === "keyGone") unsure = undefined;
         throw error;
       }
       unsure = undefined;

@@ -15,7 +15,14 @@ import { inAgentReview, reviewText, waiting } from "../packages/core/focus";
 import { itemKeys } from "../packages/core/keys";
 import { agentWords } from "../packages/core/levels";
 import { needsYou } from "../packages/core/now";
-import { itsOwnWords, openOn, requests, spotOn, uncheckedWords } from "../packages/core/requests";
+import {
+  itsOwnWords,
+  openOn,
+  ownWork,
+  requests,
+  spotOn,
+  uncheckedWords,
+} from "../packages/core/requests";
 import { facts } from "../packages/core/rollup";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
@@ -1848,5 +1855,25 @@ test("an export, a backup and a restore keep who a check waits for and whose wor
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a release with a note says what an agent did, like any other note (B63, B105)", () => {
+  for (const [at, note] of [
+    ["delegated", "Tuned the low strings"],
+    ["delegated", undefined],
+    ["checkpoints", "Tuned the low strings"],
+    ["checkpoints", undefined],
+  ] as const) {
+    const b = bench();
+    b.act(level(at));
+    b.state.coordinator = true;
+    const id = b.act(issue("Tune it"));
+    b.act({ type: "claim", id, worker: { kind: "Agent", name: "Coordinator" } }, lead);
+    b.act({ type: "release", id, ...(note ? { note } : {}) }, lead);
+    b.deliver(id, worker);
+    const who = { client: lead.client, agent: "Coordinator", level: at };
+    const own = ownWork(b.state.p, b.item(id), { ...who, closer: undefined, kept: false });
+    expect([at, note, own]).toEqual([at, note, !!note]);
   }
 });
