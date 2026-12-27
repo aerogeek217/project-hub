@@ -34,7 +34,7 @@ export class PublishError extends Error {
   }
 }
 const stop = (reason: PublishStop, about?: string): never => {
-  throw new PublishError(reason, about?.slice(0, publishLimits.path));
+  throw new PublishError(reason, about && plainLine(about, publishLimits.path));
 };
 
 /** Which file or folder something is, whatever it is called. */
@@ -44,7 +44,7 @@ const same = (a: Id, b: Id) => a.dev === b.dev && a.ino === b.ino;
 type Found = { path: string; at: string; folders: readonly (Id & { at: string })[] };
 /** A file as it was read: a fingerprint for each piece, so that a later change is noticed. */
 export type ReadFile = Found & { size: number; pieces: readonly string[] };
-export type ReadFiles = { files: ReadFile[]; bytes: number; digest: string };
+export type ReadFiles = { files: ReadFile[]; bytes: number; digest: string; installers: boolean };
 const sha = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 /** What computers put beside files by themselves. Everything with a dot in front stays out as well. */
 const litter = new Set(["thumbs.db", "desktop.ini"]);
@@ -144,7 +144,8 @@ export async function readPlace(
       kind === "folder" ? await listed(path) : [{ path: "index.html", at: path, folders: [root] }];
     if (!found.length) stop("empty");
     if (!found.every(({ folders: [first] }) => first && same(first, root))) stop("moved");
-    if (!found.some((one) => one.path === "index.html")) {
+    const installers = !found.some((one) => one.path === "index.html");
+    if (installers) {
       const others = found.filter((one) => !isInstaller(one.path));
       if (others.length === found.length) stop("noindex");
       if (others[0]) stop("mixed", others[0].path);
@@ -165,7 +166,7 @@ export async function readPlace(
       bytes += file.size;
       if (bytes > publishLimits.project) stop("large");
     }
-    return { files, bytes, digest: sha(filesText(files)) };
+    return { files, bytes, digest: sha(filesText(files)), installers };
   } catch (error) {
     if (error instanceof PublishError) throw error;
     if (error instanceof LocationError) return stop(error.code === "unsafe" ? "unsafe" : "missing");
@@ -240,7 +241,8 @@ export function site(o: SiteOptions) {
       return read?.success ? read.data : stop("site");
     }
     const reason = said && typeof said === "object" && Reflect.get(said, "reason");
-    return stop(reason === "replaced" ? "replaced" : reason === "name" ? "name" : "site");
+    if (reason === "replaced" || reason === "name") return stop(reason);
+    return stop(reason === "files" ? "declined" : "site");
   }
   /** The same once more after a moment, where the connection or the site failed. */
   async function again<T>(run: () => Promise<T>): Promise<T> {

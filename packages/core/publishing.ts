@@ -11,7 +11,7 @@ import { dayOf } from "./dates";
 import type { Prompt } from "./githubKey";
 import { chosenIn, leadsAll } from "./levelPage";
 import type { Standard } from "./levels";
-import { titled } from "./plainLine";
+import { quotable, titled } from "./plainLine";
 import { openPackage } from "./workSession";
 
 /**
@@ -48,7 +48,7 @@ export function siteKeyIn(text: string) {
 /** A path as the site takes it: with `/`, and no part that is empty, hidden or leads upward. */
 export const goodPath = (path: string) =>
   path.length <= publishLimits.path &&
-  !/[\\\p{Cc}]/u.test(path) &&
+  !/[\\\p{Cc}\p{Bidi_Control}]/u.test(path) &&
   path.split("/").every((part) => part && !part.startsWith("."));
 /** Installers and the like. The website makes the page for a project that is nothing else. */
 export const isInstaller = (path: string) =>
@@ -64,7 +64,7 @@ export const filesText = (files: readonly { path: string; pieces: readonly strin
     .join("");
 /** Names that keys and password files usually have. It catches a slip and proves nothing. */
 export const privateName = (path: string) =>
-  /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)|(?:credentials?|secrets?)\.(?:json|ya?ml|toml|txt)|[^/]+\.(?:p12|pfx|ppk|jks|keystore|kdbx))$/i.test(
+  /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)|(?:credentials?|secrets?)\.(?:json|ya?ml|toml|txt|zip)|[^/]+\.(?:p12|pfx|ppk|jks|keystore|kdbx))(?:\.zip)?$/i.test(
     path,
   );
 /** How a private key starts, whatever its file is called. */
@@ -102,13 +102,21 @@ export function choosePrompt(
   place: PublishedPlace,
   there: SiteProject | null,
   before: PublishedPlace | undefined,
+  /** The names of what is picked, for installers. */
+  names: readonly string[] = [],
 ): Prompt {
-  const what = place.kind === "folder" ? "everything in this folder" : "this file";
+  const what = place.installers
+    ? "the installers in this folder"
+    : place.kind === "folder"
+      ? "everything in this folder"
+      : "this file";
   return {
     message: `Publish ${titled(title)} at ${addressOf(place)}?`,
     detail: paragraphs(
       place.path,
       `From now on Publish puts ${what} there. Hidden files stay out. Nothing is uploaded yet.`,
+      place.installers &&
+        `Your friends run these on their own computers, and Hub doesn't check them. Now in the folder: ${names.map((name) => `“${quotable(name, 80)}”`).join(", ")}.`,
       there
         ? `${titled(there.title)} is at that address now, since ${dayOf(Date.parse(there.at))}. The first time you publish, this replaces it. ${there.shared === "none" ? "It has no link yet." : "Its link stays the same."}`
         : "Nobody can open it until you make a link for it on the site's admin page.",
@@ -133,16 +141,19 @@ export const publishStops: Record<PublishStop, string> = {
   refused: "The site doesn't take this key any more. Make a new one on the admin page.",
   offline: "Hub can't reach the site. Check your connection and try again.",
   site: "The site couldn't do that. Try again in a few minutes.",
+  declined: "Your website doesn't take these files. It may need an update first.",
   replaced: "Something else was published there meanwhile. Look at it, then try again.",
   unset: "The owner hasn't chosen what to publish yet.",
   name: "Use small letters, numbers and single hyphens, such as my-boat. A few names, such as admin, are taken.",
   taken: "Another project in Hub has this address. Choose another one.",
   missing: "What you chose isn't there any more. Build the project again, or choose another place.",
   noindex:
-    "There is no index.html in this folder. Choose the folder with the finished pages, or one with nothing but installers.",
+    "This folder has no index.html, and no installer such as .dmg or .exe directly in it. Choose the folder with the finished pages or the installers.",
   installers: `A folder of installers can have ${publishLimits.installers} of them. Take the old ones out.`,
   mixed:
     "There are other files beside the installers. Put the installers in a folder of their own.",
+  switched:
+    "This folder has installers now and had pages when it was chosen, or the other way around. Choose it again if that's right.",
   source:
     "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
   unsafe: "Hub can't publish this one, because of its name or because it leads somewhere else.",

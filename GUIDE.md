@@ -603,12 +603,13 @@ Hub can put a project on a website of your own, where friends open it with a sec
 
 ### Publish an app that people install
 
-Put its installers in a folder of their own, such as one for Mac and one for Windows, and choose that folder. Your website makes the page with the download buttons.
+Put all its installers directly in one folder, such as a .dmg for Mac beside an .exe for Windows, and choose that folder. Your website makes the page with the download buttons.
 
 - **Nothing else can be in the folder,** and no more than 10 installers. Hub names a file that is in the way. It takes dmg, pkg, exe, msi, msix, appimage, deb, rpm, apk and zip files.
 - **For a new version,** put the new installer in the folder, take the old one out and press **Publish**.
-- **Your friends run what they download,** and Hub doesn't check it. Whoever can write in that folder, an agent too, decides what they get.
-- **If the app isn't signed,** their computer warns them when they open it. The page doesn't say so.
+- **Your friends run what they download,** and Hub doesn't check it. It doesn't look into a zip either, so make sure nothing private is in one. Whoever can write in that folder, an agent too, decides what your friends get.
+- **If the folder has pages later,** or a folder of pages has installers, Hub doesn't publish it until you choose it again.
+- **If the app isn't signed,** their computer warns them, and a Mac doesn't open it until they allow it in System Settings. The page doesn't say so.
 
 ## Settings
 

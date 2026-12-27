@@ -41,6 +41,7 @@ import {
   filesText,
   goodName,
   goodPath,
+  isInstaller,
   mayPublish,
   nameFor,
   onlineLine,
@@ -68,7 +69,7 @@ function madeUpSite() {
   const live = new Map<string, Begun>();
   const asked: { method: string; url: string; bytes: number }[] = [];
   const site = {
-    ...{ online, asked, revoked: false, offline: 0 },
+    ...{ online, asked, revoked: false, declines: false, offline: 0 },
     /** Runs before a piece is taken. */
     onPiece: async () => {},
     /** Runs before the last step, and once more when it is done but not yet answered. */
@@ -98,6 +99,7 @@ function madeUpSite() {
         ...new Set(files.flatMap((f) => f.pieces).filter((one) => !pieces.has(one))),
       ];
       if (method === "POST" && !version) {
+        if (site.declines) return reply({ reason: "files" }, 400);
         const start: Begun = { version: crypto.randomUUID(), ...JSON.parse(String(body)) };
         for (const f of start.files)
           expect(f.pieces).toHaveLength(Math.ceil(f.size / publishLimits.piece));
@@ -359,6 +361,11 @@ test("a folder with nothing but installers is a project too", async () => {
   const h = hub();
   const files = { "Boat 1.2-arm64.dmg": "Mac", "Boat Setup 1.2.EXE": "Windows" };
   const at = await h.ready({ ...files, ".DS_Store": "x" } as never);
+  // The prompt names what friends will run.
+  expect(h.prompts.at(-1)?.detail).toContain("“Boat 1.2-arm64.dmg”");
+  expect(h.prompts.at(-1)?.detail).toContain("“Boat Setup 1.2.EXE”");
+  expect(h.prompts.at(-1)?.detail).toContain("run these on their own computers");
+  expect(h.prompts.at(-1)?.detail).not.toContain("DS_Store");
   await h.publish();
   expect(h.site.online.get("boat")?.files).toEqual(files);
 
@@ -370,13 +377,73 @@ test("a folder with nothing but installers is a project too", async () => {
       rmSync(join(at, name.split("/")[0] ?? ""), { recursive: true });
     return [stopped, about].filter(Boolean).join(" ");
   };
-  expect(await stops({ "latest-mac.yml": "x" })).toBe("mixed latest-mac.yml");
-  expect(await stops({ "old/Boat 1.1.dmg": "x" })).toBe("mixed old/Boat 1.1.dmg");
-  expect(await stops({ "signing.p12": "x" })).toBe("private signing.p12");
+  for (const other of [
+    "latest-mac.yml",
+    "Boat.dmg.blockmap",
+    "Boat.tar.gz",
+    "old/Boat 1.1.dmg",
+    "run.sh",
+  ])
+    expect(await stops({ [other]: "x" })).toBe(`mixed ${other}`);
+  for (const name of ["signing.p12", "signing.p12.zip", "id_rsa.zip", "secrets.zip"])
+    expect(await stops({ [name]: "x" })).toBe(`private ${name}`);
   expect(await stops({ "keys.zip": "-----BEGIN RSA PRIVATE KEY-----" })).toBe("private keys.zip");
-  const many = Object.fromEntries(Array.from({ length: 9 }, (_, n) => [`Boat 1.${n}.msi`, "x"]));
-  expect(await stops(many)).toBe("installers");
+  // A mark that turns the letters around would show this one as "Boatexe.dmg".
+  expect(await stops({ "Boat\u202egmd.exe": "x" })).toBe("unsafe Boatgmd.exe");
+  const more = (count: number) =>
+    Object.fromEntries(Array.from({ length: count }, (_, n) => [`Boat 1.${n}.msi`, "x"]));
+  expect(await stops(more(publishLimits.installers - 1))).toBe("installers");
   expect(h.site.online.get("boat")?.files).toEqual(files);
+  expect(await stops(more(publishLimits.installers - 2))).toBe("");
+  expect(Object.keys(h.site.online.get("boat")?.files ?? {})).toHaveLength(10);
+});
+
+test("each kind of installer counts, and only directly in the folder", () => {
+  // The website has the same list. One that is only on one side would be refused by the other.
+  const ends = ["dmg", "pkg", "exe", "msi", "msix", "appimage", "deb", "rpm", "apk", "zip"];
+  for (const end of ends) {
+    expect(isInstaller(`Boat 1.2.${end}`), end).toBe(true);
+    expect(isInstaller(`Boat.${end.toUpperCase()}`), end).toBe(true);
+    for (const no of [`old/Boat.${end}`, `Boat.${end}.txt`, `Boat.${end} `, `Boat${end}`])
+      expect(isInstaller(no), no).toBe(false);
+  }
+  for (const no of ["index.html", "a.js", "a.sh", "a.pem", "a.key", "a.app", "a.jar", "a.iso", "a"])
+    expect(isInstaller(no), no).toBe(false);
+});
+
+test("pages don't turn into installers, or back, before the owner picks the folder again", async () => {
+  const h = hub({
+    projects: [madeUp("boat", "My Boat", "delegated", "lead")],
+  });
+  const at = await h.ready({ "index.html": "One" });
+  expect(h.prompts.at(-1)?.detail).not.toContain("on their own computers");
+  await h.publish();
+  rmSync(join(at, "index.html"));
+  write(at, { "Boat.exe": "x" });
+  h.site.asked.length = 0;
+  expect((await h.publish()).stopped).toBe("switched");
+  expect((await h.agent("lead"))?.stopped).toBe("switched");
+  expect(h.site.asked).toEqual([]);
+  expect((await h.ask({ type: "look", projectId: "boat" })).stopped).toBe("switched");
+  expect(h.site.online.get("boat")?.files).toEqual({ "index.html": "One" });
+
+  // Picked again it goes out, also after a restart, and then pages are what is unexpected.
+  const to = { type: "choose", projectId: "boat", kind: "folder", name: "boat" } as const;
+  expect((await h.ask(to)).stopped).toBeUndefined();
+  const later = hub({ projects: [madeUp("boat", "My Boat")], request: h.site.request });
+  expect((await later.publish()).stopped).toBeUndefined();
+  expect(h.site.online.get("boat")?.files).toEqual({ "Boat.exe": "x" });
+  write(at, { "index.html": "Two" });
+  expect((await later.publish()).stopped).toBe("switched");
+});
+
+test("a website that doesn't take the files is said once, and not tried again", async () => {
+  const h = hub();
+  await h.ready({ "Boat.dmg": "x" });
+  h.site.asked.length = 0;
+  h.site.declines = true;
+  expect((await h.publish()).stopped).toBe("declined");
+  expect(h.site.asked).toHaveLength(1);
 });
 
 test("hidden files stay out, and what isn't finished pages is refused before anything is sent", async () => {

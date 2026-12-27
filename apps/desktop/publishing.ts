@@ -79,7 +79,11 @@ const marked = (text: string) => sha(text) + text;
 const unmarked = (text: string) =>
   text.slice(0, 64) === sha(text.slice(64)) ? text.slice(64) : undefined;
 const samePlace = (a: PublishedPlace | undefined, b: PublishedPlace) =>
-  a?.domain === b.domain && a.name === b.name && a.kind === b.kind && a.path === b.path;
+  a?.domain === b.domain &&
+  a.name === b.name &&
+  a.kind === b.kind &&
+  a.path === b.path &&
+  a.installers === b.installers;
 
 export function publishingDesk(o: PublishingOptions) {
   const now = o.now ?? Date.now;
@@ -186,6 +190,13 @@ export function publishingDesk(o: PublishingOptions) {
       ? { stopped: error.reason, ...(error.about ? { about: error.about } : {}) }
       : { stopped: "unsaved" };
 
+  /** Reads what the owner picked. Pages that became installers, or the other way around, are theirs to pick again. */
+  async function picked(place: PublishedPlace, signal?: AbortSignal) {
+    const read = await readPlace(place, signal);
+    if (read.installers !== !!place.installers) throw new PublishError("switched");
+    return read;
+  }
+
   /** Asks the site how a project stands, and compares it with the files here. */
   async function look(projectId: string) {
     const place = placeOf(projectId);
@@ -194,7 +205,7 @@ export function publishingDesk(o: PublishingOptions) {
     try {
       const all = await (await connect()).list();
       online = all.find(({ name }) => name === place.name) ?? null;
-      const { digest } = await readPlace(place);
+      const { digest } = await picked(place);
       const changed = online?.digest ? online.digest !== digest : undefined;
       seen.set(projectId, { online, ...(changed === undefined ? {} : { changed }) });
     } catch (error) {
@@ -260,12 +271,13 @@ export function publishingDesk(o: PublishingOptions) {
     const path = await asks.choose(kind);
     asks.authorize();
     if (!path) throw new PublishError("cancelled");
-    const place = { domain, name, kind, path };
-    const { digest } = await readPlace(place);
+    const { digest, files, installers } = await readPlace({ kind, path });
+    const place = { domain, name, kind, path, ...(installers ? { installers } : {}) };
     const online = (await (await connect()).list()).find((one) => one.name === name) ?? null;
     asks.authorize();
     const before = placeOf(projectId);
-    if (!(await asks.confirm(choosePrompt(project.title, place, online, before))))
+    const names = files.map((file) => file.path);
+    if (!(await asks.confirm(choosePrompt(project.title, place, online, before, names))))
       throw new PublishError("cancelled");
     asks.authorize();
     await keepPlace(projectId, place);
@@ -291,7 +303,7 @@ export function publishingDesk(o: PublishingOptions) {
     const still = () => may() && !!o.project(projectId) && samePlace(placeOf(projectId), place);
     const run = async () => {
       try {
-        const files = await readPlace(place, end.signal);
+        const files = await picked(place, end.signal);
         const to = await connect({ to: place.domain, signal: end.signal, still });
         const about = { title: project.title, by };
         const said = await to.publish(place.name, files, about, (sent, total) =>

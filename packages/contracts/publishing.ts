@@ -66,6 +66,8 @@ export const publishedPlace = z.strictObject({
   name: siteName,
   kind: z.enum(["folder", "file"]),
   path: z.string().min(1).max(32767),
+  /** The folder had nothing but installers when the owner picked it, and has to stay that way. */
+  installers: z.literal(true).optional(),
 });
 export type PublishedPlace = z.infer<typeof publishedPlace>;
 export const publishedPlaces = z.strictObject({
@@ -88,6 +90,8 @@ export const publishStop = z.enum([
   /** About the site. */
   "offline",
   "site",
+  /** The site answered that it doesn't take these files. */
+  "declined",
   "replaced",
   /** About what is chosen. */
   "unset",
@@ -97,6 +101,7 @@ export const publishStop = z.enum([
   "noindex",
   "installers",
   "mixed",
+  "switched",
   "source",
   "unsafe",
   "private",
