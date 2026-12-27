@@ -58,6 +58,10 @@ export class Meter implements Storage {
   once<T>(write: () => T): T {
     return this.#at.once(write);
   }
+  empties() {
+    this.writes();
+    this.#at.empties();
+  }
   run(sql: string, ...values: Value[]): Row[] {
     if (!/^\s*SELECT\b/i.test(sql)) this.writes();
     const before = this.#at.used.read;

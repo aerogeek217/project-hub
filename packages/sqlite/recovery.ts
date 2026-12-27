@@ -177,7 +177,8 @@ function clearPartial(root: string) {
       const other = pid !== 0 && pid !== process.pid && runs(pid);
       // A computer can sleep for days in the middle of one, and an ID is given out again some day.
       const long = other ? 7 * day : pid === 0 ? day : 0;
-      if (Date.now() - lstatSync(join(root, name)).mtimeMs < long) continue;
+      // One from this very millisecond can seem to be from later, so without a wait nothing asks.
+      if (long && Date.now() - lstatSync(join(root, name)).mtimeMs < long) continue;
       rmSync(join(root, name), { recursive: true, force: true });
     } catch {
       // It takes space, but it isn't in the way of a new one.

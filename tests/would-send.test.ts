@@ -305,24 +305,62 @@ function fieldsWith(value: unknown, text: string, at = ""): string[] {
   );
 }
 
-/** Every field of an entry that can hold any text, by its name and that of what it is in. */
-function textFields() {
-  type Shape = { [key: string]: unknown; properties?: Record<string, Shape>; items?: Shape };
+/** Every field in there that can hold any text, by its name and that of what it is in. */
+function textsIn(kind: z.ZodType, without: readonly string[] = []) {
+  type Shape = Record<string, unknown> & { properties?: Record<string, Shape> };
+  /** These can't hold what somebody wrote. An address can, and anything else that has a form. */
+  const sure = new Set(["uuid", "date-time", "date"]);
   const found = new Set<string>();
   const look = (shape: Shape, path: string[]) => {
-    const several = ["anyOf", "oneOf", "allOf"].flatMap((kind) => (shape[kind] ?? []) as Shape[]);
-    for (const one of several) look(one, path);
-    if (shape.items) look(shape.items, path);
+    const inside = ["anyOf", "oneOf", "allOf", "prefixItems"].flatMap(
+      (one) => (shape[one] ?? []) as Shape[],
+    );
+    for (const one of [...inside, shape.items, shape.additionalProperties])
+      if (one && typeof one === "object") look(one as Shape, path);
+    // What a list of names has as its names.
+    if (shape.propertyNames) look(shape.propertyNames as Shape, [...path, "(name)"]);
     for (const [key, one] of Object.entries(shape.properties ?? {})) look(one, [...path, key]);
-    const fixed = shape.enum ?? shape.const ?? shape.format;
-    if (shape.type === "string" && fixed === undefined) found.add(path.slice(-2).join("."));
+    const fixed = shape.enum ?? shape.const ?? sure.has(String(shape.format));
+    const { $schema: _, ...rest } = shape;
+    // One that says nothing takes anything.
+    if ((shape.type === "string" && fixed === false) || !Object.keys(rest).length)
+      found.add(path.slice(-2).join("."));
   };
-  const all = z.toJSONSchema(event, { unrepresentable: "any", reused: "inline" }) as Shape;
-  // These three stay on the computer (see the test at the end).
+  const all = z.toJSONSchema(kind, { unrepresentable: "any", reused: "inline" }) as Shape;
   for (const [key, one] of Object.entries(all.properties ?? {}))
-    if (!["launch", "location", "undone"].includes(key)) look(one, [key]);
+    if (!without.includes(key)) look(one, [key]);
   return [...found].sort();
 }
+/** The same of an entry. These three stay on the computer (see the test at the end). */
+const textFields = () => textsIn(event, ["launch", "location", "undone"]);
+
+test("a new text is found wherever it is", () => {
+  const kind = z.strictObject({
+    ...{
+      plain: z.string(),
+      list: z.string().array(),
+      address: z.url(),
+      some: z.string().optional(),
+    },
+    ...{ named: z.record(z.string(), z.strictObject({ text: z.string() })) },
+    ...{ known: z.record(z.uuid(), z.string()), two: z.tuple([z.int(), z.string()]) },
+    ...{ rest: z.tuple([z.int()], z.string()), any: z.unknown(), made: z.custom<string>() },
+    ...{ either: z.union([z.int(), z.strictObject({ words: z.string() })]), mail: z.email() },
+    // None of these can hold one.
+    ...{
+      id: z.uuid(),
+      at: z.iso.datetime(),
+      n: z.int(),
+      one: z.enum(["a", "b"]),
+      it: z.literal("a"),
+    },
+    ...{ day: z.iso.date(), yes: z.boolean(), none: z.null() },
+  });
+  expect(textsIn(kind)).toEqual([
+    ...["address", "any", "either.words", "known", "list", "made", "mail", "named.(name)"],
+    ...["named.text", "plain", "rest", "some", "two"],
+  ]);
+});
 
 test("each field of an entry that can hold a text is a text, a name, an ID, or on the list for B106", () => {
   /** What people and agents write as text. It goes as it was written. */
@@ -352,7 +390,7 @@ test("each field of an entry that can hold a text is a text, a name, an ID, or o
     ...["cover", "key"].flatMap((one) => [`after.${one}`, `before.${one}`]),
     ...["artifacts.key", "from.session", "images.digest", "images.folder", "item.ref"],
     ...["kept.artifact", "kept.folder", "lease.client", "raise.grant"],
-    ...["requirement.ref", "session"],
+    ...["requirement.ref", "session", "key"],
   ];
   const known = new Set([...texts, ...names, ...ids]);
   const paths = textFields().filter((one) => !known.has(one));
@@ -413,7 +451,7 @@ test("a new field of an entry stays on the computer until someone has thought ab
   expect(goes.sort()).toEqual(
     [
       ...["actor", "after", "agent", "at", "before", "computer", "github", "part", "revision"],
-      ...["session", "work"],
+      ...["key", "session", "work"],
     ].sort(),
   );
   copyFileSync(join(__dirname, "fixtures/format-43.sqlite"), path);

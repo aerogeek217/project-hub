@@ -17,7 +17,14 @@ const allById: { delete(id: string): void }[] = [];
  * than its memory holds (B102). Whatever is asked for next is worked out again.
  */
 export function forgetProject(id: string) {
-  for (const byId of allById) byId.delete(id);
+  for (const byId of allById) for (const one of [id, `${id} other`]) byId.delete(one);
+}
+/** Projects that say something else than the one with that ID and revision does. */
+const others = new WeakSet<Project>();
+/** Keeps what is worked out of this apart from what is worked out of the project itself (B106). */
+export function otherReading(p: Project): Project {
+  others.add(p);
+  return p;
 }
 /**
  * Cache a pure projection per project object and, because a reload gives every
@@ -33,15 +40,16 @@ export function perProject<T>(compute: (p: Project) => T): (p: Project) => T {
   return (p) => {
     const hit = cache.get(p);
     if (hit !== undefined) return hit;
+    const id = others.has(p) ? `${p.id} other` : p.id;
     const stamp = `${p.revision}:${p.history.length}:${p.history[p.history.length - 1]?.at ?? ""}:${readingOf(p)}`;
-    const kept = byId.get(p.id);
+    const kept = byId.get(id);
     if (kept?.stamp === stamp) {
       cache.set(p, kept.value);
       return kept.value;
     }
     const value = compute(p);
     cache.set(p, value);
-    byId.set(p.id, { stamp, value });
+    byId.set(id, { stamp, value });
     return value;
   };
 }
@@ -96,7 +104,7 @@ export const ownersReport = (item: Item, made: ReadonlySet<string>) =>
 const work = (i: Item | undefined) => i?.kind === "Issue" || i?.kind === "Subtask";
 
 /** Where an agent's task sits: a subtask directly under an issue or subtask, never a suggestion. */
-export function placedAsTask(item: Item, items: ReadonlyMap<string, Item>) {
+export function placedAsTask(item: Item, items: Pick<ReadonlyMap<string, Item>, "get">) {
   return (
     item.kind === "Subtask" &&
     item.suggestion === undefined &&
@@ -119,7 +127,11 @@ export function madeIn(p: Project): ReadonlySet<string> {
 /** The same for a project as it is, worked out once. */
 export const agentMade = perProject(madeIn);
 /** Whether an item is an agent's task beside the others as they are in `items`, now or at an earlier moment. */
-export function taskAmong(item: Item, items: ReadonlyMap<string, Item>, made: ReadonlySet<string>) {
+export function taskAmong(
+  item: Item,
+  items: Pick<ReadonlyMap<string, Item>, "get">,
+  made: Pick<ReadonlySet<string>, "has">,
+) {
   return made.has(item.id) && !item.ownerCheck && placedAsTask(item, items);
 }
 

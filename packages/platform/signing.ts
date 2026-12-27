@@ -29,6 +29,8 @@ export function newComputerKey(): ComputerKey {
 }
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest();
 export const digestOf = (body: Uint8Array) => sha256(body).toString("base64url");
+/** The hash of a text that was signed, by which the next one or a mark names it. */
+export const hashOf = (text: string) => digestOf(Buffer.from(text));
 /** What the owner sees and types of a computer. */
 export const codeFor = (key: string) => codeOf(sha256(Buffer.from(key, "base64url")));
 

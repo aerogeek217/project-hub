@@ -1,3 +1,5 @@
+import { soundMost } from "../../packages/core/arriving";
+
 /*
  * How much the server takes, each in one place. Cloudflare's own limits are the reason for most of
  * them: 2 MB for a row, 128 MB of memory for a project, and what the free plan gives in a day
@@ -6,8 +8,10 @@
 export const limits = {
   /** Bytes of a call by an agent. The largest text Hub takes is far smaller. */
   call: 256_000,
+  /** Characters of such a call outside its texts. The longest that an agent has use for has some 3,000. */
+  values: 20_000,
   /** How deep a call or a change is nested. What Hub sends has less than ten levels. */
-  deep: 40,
+  deep: soundMost.deep,
   /** Bytes of one part of a project's first copy, packed, and what it may be once it's unpacked. */
   part: 4_000_000,
   unpacked: 12_000_000,
@@ -29,9 +33,22 @@ export const limits = {
   settings: 256_000,
   rules: 4_000_000,
   news: 1_000_000,
-  statement: 1_000_000,
+  says: 1_000_000,
   /** Bytes of one entry of a history, as text. */
-  entry: 1_000_000,
+  entry: soundMost.bytes,
+  /**
+   * So many milliseconds after a key was looked at it's looked at again before a call runs. A call can
+   * wait for the rest of what came with it, or for others in front of a project.
+   */
+  seen: 200,
+  /**
+   * So many calls are under way at once, of one key and of all together, at the way in and in front of
+   * each project. With 256 kB for each and what is made of it, all of them take some 30 MB of the
+   * memory.
+   */
+  atOnce: { key: 8, all: 32 },
+  /** So many milliseconds the rest of a call by an agent can take to arrive. */
+  arrives: 20_000,
   /** Calls with one key in a minute. */
   minute: 120,
   /**
@@ -39,6 +56,12 @@ export const limits = {
    * a second or more, and nobody else is answered meanwhile.
    */
   searches: { key: 10, all: 20 },
+  /**
+   * Bytes of the memory for which messages the sessions of one key were given in a project. Past it,
+   * the one that was given nothing for the longest is forgotten, and hears of them once more if it's
+   * still there. That's some 70 sessions with 50 messages each.
+   */
+  given: 1_000_000,
 } as const;
 
 /** What something takes from the host. */
@@ -83,6 +106,8 @@ export const prices = {
   look: { requests: 2, read: 80, written: 1, bytes: 0 },
   /** The second count, how the project is listed afterwards, and what short texts take. */
   write: { requests: 2, read: 5, written: 3, bytes: 20_000 },
+  /** Another look at a key in the store for access. */
+  again: { requests: 1, read: 0, written: 1, bytes: 0 },
   /** Asking a project whether it has a short name. */
   find: { requests: 1, read: 20, written: 0, bytes: 0 },
 } as const satisfies Record<string, Cost>;
@@ -95,7 +120,7 @@ export const changes = { write: 14, look: 6 } as const;
  * What a project can have: bytes of its database, and of the memory it takes while somebody works
  * with it (weigh.ts). There are three steps for each. A first copy leaves room for agents, and keys
  * stop where the owner's computers can still write. A made-up project of 50,000 entries has 53 MB
- * and counts as 59 MB of the memory.
+ * and counts as 60 MB of the memory.
  *
  * Cloudflare ends the program at 128 MB of memory, and what a call makes and throws away comes on
  * top. All projects that are in one program together stay under the last of these three as well.
@@ -105,11 +130,6 @@ export const stored = {
   memory: { copy: 80_000_000, keys: 84_000_000, all: 92_000_000 },
 } as const;
 
-/** Whether something is nested deeper than that. A host can't pass on what is some thousand levels deep. */
-export const nested = (value: unknown, most: number): boolean =>
-  value !== null &&
-  typeof value === "object" &&
-  (most === 0 || Object.values(value).some((one) => nested(one, most - 1)));
 /** How full a row gets: so many entries, or this many bytes, whichever comes first. */
 export const rows = {
   history: { entries: 64, bytes: 250_000 },

@@ -331,9 +331,9 @@ export function othersPart(p: Project, item: Item, who: Pick<Who, "agent" | "cli
  * that agent files the work, gives it out and writes notes on it all day, and none of that is doing
  * it. It `sent` the work to review in this round, or did a `step` of it. Short of that it has only
  * `begun`, which counts until another agent has delivered the work, or for an epic a piece of it.
- * With `passed`, someone else delivers it right now. With a key for the cloud whatever it wrote of
- * the work in this round counts as doing it: nobody there can say which of its sessions did it, so
- * no key ever closes what was done with it (B105). To be given work is not to do it.
+ * With `passed`, someone else delivers it right now. With a key for the cloud whatever it
+ * reported of the work in this round counts as doing it: nobody there can say which of its sessions
+ * did it, so no key ever closes what was done with it (B105). A comment is no report. To be given work is not to do it.
  */
 function didHere(
   p: Project,

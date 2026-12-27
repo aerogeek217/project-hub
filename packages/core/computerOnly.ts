@@ -39,8 +39,9 @@ export const computerWords = {
 } as const;
 
 type Items = ReadonlyMap<string, Item>;
+type Look = Pick<Items, "get">;
 /** An item and everything above it, nearest first. An issue can be under another one. */
-function* upFrom(item: Item, items: Items) {
+export function* upFrom(item: Item, items: Look) {
   const seen = new Set<string>();
   for (let at: Item | undefined = item; at && !seen.has(at.id); ) {
     yield at;
@@ -49,7 +50,7 @@ function* upFrom(item: Item, items: Items) {
   }
 }
 /** The work whose mark counts for this one: itself, or something above it. */
-export function markedAt(item: Item, items: Items): Item | undefined {
+export function markedAt(item: Item, items: Look): Item | undefined {
   for (const one of upFrom(item, items)) if (one.computerOnly) return one;
   return undefined;
 }
@@ -67,19 +68,11 @@ function hasPart(client: string, item: Item, items: Items, now: number) {
 }
 
 /** Whether whoever asks is in the cloud and this isn't for them. */
-export const closedTo = (client: string | undefined, item: Item, items: Items, now: number) =>
+export const markedTo = (client: string | undefined, item: Item, items: Items, now: number) =>
   client !== undefined &&
   withKey(client) &&
   !!markedAt(item, items) &&
   !hasPart(client, item, items, now);
-/** Why whoever asks can't start on this, or undefined. */
-export const closedSays = (
-  p: Project,
-  client: string | undefined,
-  item: Item,
-  items: Items,
-  now: number,
-) => (closedTo(client, item, items, now) ? computerWords.closed(keyOf(p, item)) : undefined);
 const keyOf = (p: Project, item: Item) => itemKeys(p).get(item.id) ?? "This";
 
 /** Whether all that Hub knows by that name are agents in the cloud. */
@@ -90,6 +83,8 @@ function inCloud(there: There | undefined, name: string) {
 /** Whether it's for the owner's computer and assigned to an agent that is only in the cloud. */
 export const givenAway = (item: Item, items: Items, there: There | undefined) =>
   item.assignee?.kind === "Agent" && !!markedAt(item, items) && inCloud(there, item.assignee.name);
+type Whom = Item["assignee"] | undefined;
+const same = (a: Whom, b: Whom) => a?.kind === b?.kind && a?.name === b?.name;
 /** Whether the agent that wrote on some work last with a claim or a review came with a key. */
 function keyHad(p: Project, { id }: Item) {
   for (const { work } of [...ownEntries(p, id)].reverse()) {
@@ -99,8 +94,9 @@ function keyHad(p: Project, { id }: Item) {
   return false;
 }
 /**
- * Marked work as it is once an agent in the cloud let go of it, or it came back from review or from
- * Done: nobody has it, since that agent can't go on with it.
+ * Marked work as it is once an agent in the cloud has it no longer, or it came back from review or
+ * from Done: nobody has it, since that agent can't go on with it. However it let go of it: with a
+ * release, by giving it to its own name, or as somebody put it back to To do.
  */
 export function freed(
   p: Project,
@@ -109,12 +105,16 @@ export function freed(
   items: Items,
 ): Item {
   const back = !!was && was.stage !== "Doing" && was.stage !== "To do";
-  const left = is.stage === "Doing" && !is.lease && (back || type === "release");
+  const open = is.stage === "Doing" || is.stage === "To do";
+  const put = is.stage === "To do" && was?.stage === "Doing";
+  const left = open && !is.lease && (back || put || type === "release" || type === "handoff");
   const { worker, assignee } = is;
-  if (!left || worker?.kind !== "Agent" || !markedAt(is, items) || !keyHad(p, is)) return is;
-  const theirs = assignee?.kind === "Agent" && assignee.name === worker.name;
-  if (assignee && !theirs) return is;
-  return { ...is, assignee: null, ...(back ? { worker: null } : {}) };
+  const had = was?.worker ?? worker;
+  if (!left || had?.kind !== "Agent" || !markedAt(is, items) || !keyHad(p, is)) return is;
+  // Whoever it was given to has it now.
+  if ((worker && !same(worker, had)) || (assignee && !same(assignee, had))) return is;
+  // After a release it still says who had it last.
+  return { ...is, assignee: null, ...(type === "release" ? {} : { worker: null }) };
 }
 /** Whether marked work is still assigned to an agent in the cloud whose claim on it ran out. */
 export const leftBehind = (p: Project, item: Item, items: Items, now: number) =>
@@ -127,8 +127,6 @@ export const leftBehind = (p: Project, item: Item, items: Items, now: number) =>
 export const losesMark = (item: Item, was: Item | undefined) =>
   !!was?.computerOnly && !!item.computerOnly && !canHave(item);
 const canHave = ({ kind }: Item) => kind === "Issue" || kind === "Subtask";
-type Whom = Item["assignee"] | undefined;
-const same = (a: Whom, b: Whom) => a?.kind === b?.kind && a?.name === b?.name;
 
 type Writer = { agent?: string | undefined; client: string; there?: There; now: number };
 type Change = { was: Item | undefined; is: Item; byHand: boolean; assigns: boolean };
@@ -175,8 +173,7 @@ export function markWrong(
     // What is in review may be closed here. Everything else is work, also if it ends at once.
     const works = is.stage !== "To do" && is.stage !== was?.stage;
     if (byHand && works && !(was?.stage === "Review" && is.stage === "Done")) {
-      const closed = closedSays(p, client, is, after, now);
-      if (closed) return forbidden(closed);
+      if (markedTo(client, is, after, now)) return forbidden(computerWords.closed(keyOf(p, is)));
     }
   }
   if (!at) return undefined;

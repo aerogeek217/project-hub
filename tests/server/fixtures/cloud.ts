@@ -1,5 +1,6 @@
 import { AccessStore } from "../../../apps/server/access";
 import type { Desk } from "../../../apps/server/desk";
+import { type Asks, doorOf } from "../../../apps/server/door";
 import { PictureStore } from "../../../apps/server/pictures";
 import { ProjectStore } from "../../../apps/server/project";
 import { type Host, serve } from "../../../apps/server/serve";
@@ -8,6 +9,7 @@ import { tools } from "../../../packages/contracts/clients";
 import { format } from "../../../packages/contracts/format";
 import type { NewKey } from "../../../packages/contracts/keys";
 import type { Adding, Listed, Shared } from "../../../packages/contracts/sync";
+import { nothing } from "../../../packages/core/synced";
 import {
   type ComputerKey,
   codeFor,
@@ -59,13 +61,26 @@ export function talking({
     const reply = await ask(new Request(address + path, more));
     return { status: reply.status, ...(await reply.json()) };
   }
-  const me = computer(desk);
+  const me = computer(desk, address);
   /** The owner's lists, how many returns, and whether agents are paused, on top of what is there. */
   async function shares(more: Partial<Shared> = {}) {
-    const { settings } = good(await signed("GET", "/v1/settings"));
+    const { settings, passed } = good(await signed("GET", "/v1/settings"));
     const { n = 0, ...had } = settings?.settings ?? {};
-    const next = shared({ ...had, ...more, n: n + 1 });
-    return good(await signed("PUT", "/v1/settings", me.shares(address, next)));
+    const next = me.shares(
+      address,
+      shared({ ...had, ...more, n: n + 1 }),
+      settings && { settings, passed },
+    );
+    return good(await signed("PUT", "/v1/settings", next));
+  }
+  /** Sends what a computer signed of a copy, and that this is what it has. */
+  async function ends(id: string, texts: string[], messages: string[] = [], by = me) {
+    const path = `/v1/projects/${id}`;
+    const end = by.ends(id, texts, messages);
+    const wrote = [JSON.stringify(by.wrote(id, nothing, end.to))];
+    const part = new Uint8Array(packed(wrote));
+    good(await signed("PUT", `${path}/copy?from=1&format=${format}&what=written`, part, by));
+    return signed("POST", `${path}/copied`, end, by);
   }
   const joins = (by: ComputerKey, name: string) => signed("POST", "/v1/computers", { name }, by);
 
@@ -89,14 +104,14 @@ export function talking({
     posted(key, { jsonrpc: "2.0", id: 1, method, params }, {}, from);
 
   return {
-    ...{ desk, me, address, signed, joins, posted, speaks, shares },
+    ...{ desk, me, address, signed, joins, posted, speaks, shares, ends },
     /** Sends a whole project, as its computer does. */
     async copies(from: Original, more: Partial<Shared> = {}) {
       await shares(more);
       const texts = from.texts();
       const path = `/v1/projects/${from.id}`;
       await signed("PUT", `${path}/copy?from=1&format=${format}`, new Uint8Array(packed(texts)));
-      good(await signed("POST", `${path}/copied`, me.ends(from.id, texts)));
+      good(await ends(from.id, texts));
     },
     /** Sends what was done to a project on its computer since, as one change. */
     async sends(from: Original): Promise<Reply> {
@@ -142,10 +157,10 @@ export function talking({
         const writes = async (
           name: keyof typeof tools,
           args: Values = {},
-          at = sent.projects[0] ?? "",
+          requestId: string = crypto.randomUUID(),
         ) => {
+          const at = sent.projects[0] ?? "";
           const now = await revision(at);
-          const requestId = crypto.randomUUID();
           const seen = "expectedRevision" in tools[name].shape ? { expectedRevision: now } : {};
           if (name !== "desktop") return call(name, { requestId, ...seen, ...args });
           const input = { projectId: at, requestId, expectedRevision: now, action: args };
@@ -202,10 +217,14 @@ export async function cloud(make: () => Storage) {
         };
       },
     });
+  const asked: Asks = {
+    isIn: (computer) => access.computers.isIn(computer),
+    spend: (...said) => counted(access.keys).spend(...said),
+  };
   const host = (): Host => ({
     ...{ access: counted(access), keys: counted(access.keys), computers: access.computers },
     ...{ desk: counted(access.desk), news: (...said) => access.news(...said) },
-    project: (id) => counted(project(id)),
+    project: (id) => counted(doorOf(project(id), asked)),
     pictures,
     failed: (error) => failures.push(error),
   });

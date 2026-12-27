@@ -190,7 +190,7 @@ export function stepsDone(p: Project, id: string) {
   return [...(delivered(p).steps.get(id) ?? [])].filter(({ revision }) => revision > from);
 }
 /**
- * Every subtask of it that agents finished or wrote something of in that round, the owner's among
+ * Every subtask of it that agents finished or reported something of in that round, the owner's among
  * them. Work that was never done yet has all of what was moved to it since, also from before it was
  * made. Only a key for the cloud goes by that (B105).
  */

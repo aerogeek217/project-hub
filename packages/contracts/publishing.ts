@@ -11,6 +11,8 @@ export const publishLimits = {
   file: 200 * 1024 * 1024,
   project: 500 * 1024 * 1024,
   path: 500,
+  /** In a folder that has nothing else. */
+  installers: 10,
   piece: 1024 * 1024,
   /** Of all files together: the last piece of each may be a small one. */
   pieces: 2500,
@@ -64,6 +66,8 @@ export const publishedPlace = z.strictObject({
   name: siteName,
   kind: z.enum(["folder", "file"]),
   path: z.string().min(1).max(32767),
+  /** The folder had nothing but installers when the owner picked it, and has to stay that way. */
+  installers: z.literal(true).optional(),
 });
 export type PublishedPlace = z.infer<typeof publishedPlace>;
 export const publishedPlaces = z.strictObject({
@@ -86,6 +90,8 @@ export const publishStop = z.enum([
   /** About the site. */
   "offline",
   "site",
+  /** The site answered that it doesn't take these files. */
+  "declined",
   "replaced",
   /** About what is chosen. */
   "unset",
@@ -93,6 +99,9 @@ export const publishStop = z.enum([
   "taken",
   "missing",
   "noindex",
+  "installers",
+  "mixed",
+  "switched",
   "source",
   "unsafe",
   "private",

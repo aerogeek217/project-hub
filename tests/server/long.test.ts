@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
+import { limits } from "../../apps/server/limits";
 import { Log } from "../../apps/server/log";
 import { ProjectStore } from "../../apps/server/project";
 import { event } from "../../packages/contracts";
 import { format } from "../../packages/contracts/format";
 import { longLog } from "../fixtures/long-log";
-import { allNewer, computer, idOf, shared } from "./fixtures/computer";
+import { allNewer, computer, hub, idOf, shared } from "./fixtures/computer";
 import { packed } from "./fixtures/original";
 import { ownerDoes } from "./fixtures/owner";
 import { parts } from "./fixtures/parts";
@@ -31,7 +32,7 @@ test.each(parts)("a long project costs few rows over %s", { timeout: 60_000 }, (
   });
   // A row has up to 64 entries of the history or 256 of the state, so it is far less than one each.
   expect(copy.written).toBeLessThan(texts.length / 20);
-  store.finish(desk.ends(p.id, texts), desk.key);
+  store.finish(desk.ends(p.id, texts), desk.key, hub);
 
   // The first call after the server let go of it reads the state, and no row of the history.
   const again = new ProjectStore(storage, p.id);
@@ -96,3 +97,58 @@ test("the text of old notes isn't in what is kept in memory", { timeout: 60_000 
   expect(starts.length).toBeLessThanOrEqual(1_000);
   expect(history).toHaveLength(2_501);
 });
+
+test.each(parts)(
+  "a key that only reads takes little room, over %s",
+  { timeout: 60_000 },
+  (_, make) => {
+    const storage = make();
+    let store = new ProjectStore(storage, p.id);
+    const few = texts.slice(0, 50);
+    store.copy(1, packed(few), format);
+    store.finish(desk.ends(p.id, few), desk.key, hub);
+    const asks = (name: string, level: "read" | "work", session: string) => {
+      const agent = { key: idOf(name), name, level, shared: shared() };
+      return (operation: string, payload: object) => {
+        const call = { schemaVersion: 1, requestId: crypto.randomUUID(), operation, payload };
+        const said = JSON.parse(store.ask(agent, { session, call }));
+        expect(said).toMatchObject({ ok: true });
+        return said;
+      };
+    };
+    const writes = asks("Builder", "work", "s");
+    const says = { kind: "question", subject: "Door", body: "Which side?", to: null };
+    const { discussion } = writes("discuss", {
+      action: { type: "start", ...says, audience: "project" },
+    });
+    const said = (body: string) =>
+      writes("discuss", { discussion, action: { type: "reply", to: discussion, body } });
+    for (let i = 0; i < 9; i++) said(`Left, I think. ${i}`);
+    // It opens the same discussion from another session each time.
+    const opens = (session: string, name = "Reader") =>
+      asks(name, "read", session)("discussions", { id: discussion });
+    opens("first", "Other");
+    const before = store.weight;
+    for (let i = 0; i < 1_500; i++) opens(`s${i}`);
+    const most = before + limits.given + 10_000;
+    expect(store.weight).toBeGreaterThan(before + limits.given / 2);
+    expect(store.weight).toBeLessThan(most);
+    // Nor on the disk, where the lines of sessions that are forgotten go once they're most of them.
+    expect(storage.size).toBeLessThan(6_000_000);
+    // It's the same after a new start, and one that is still there isn't given anything twice.
+    store = new ProjectStore(storage, p.id);
+    const again = () => {
+      const { weight } = store;
+      opens("s1499");
+      opens("first", "Other");
+      return store.weight - weight;
+    };
+    opens("s1499");
+    expect(store.weight).toBeLessThan(most);
+    expect(again()).toBe(0);
+    // One that was forgotten is given them once more.
+    const { weight } = store;
+    opens("s0");
+    expect(store.weight).not.toBe(weight);
+  },
+);

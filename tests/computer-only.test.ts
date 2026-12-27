@@ -395,6 +395,28 @@ test("marked work that an agent in the cloud let go of, or that comes back, is f
     expect([how, has(b, part), free(b)]).toEqual([how, [null, undefined], ["Low"]]);
     b.act({ type: "claim", id: part, worker: builder }, desk);
   }
+  // It gives it to its own name, or somebody puts it back to To do, by hand or in its name.
+  for (const how of ["to itself", "to do", "to do, and still its", "to do by the owner"]) {
+    const { b, id, part } = start();
+    b.move(id, only, chief);
+    if (how === "to itself")
+      b.act({ type: "handoff", id: part, worker: night, note: "For later" }, cloud);
+    else {
+      const also = how === "to do, and still its" ? { worker: night } : {};
+      // Not before its claim ran out.
+      if (how.endsWith("owner")) b.state.now = new Date(+b.state.now + 3 * 3_600_000);
+      b.move(part, { stage: "To do", ...also }, how.endsWith("owner") ? undefined : cloud);
+    }
+    expect([how, has(b, part)[0], free(b)]).toEqual([how, null, ["Low"]]);
+    b.act({ type: "claim", id: part, worker: builder }, desk);
+    expect(b.item(part).lease?.client).toBe(desk.client);
+  }
+  // Somebody else that it gives it to has it.
+  const five = start();
+  five.b.move(five.id, only, chief);
+  const to = { kind: "Agent" as const, name: "Builder" };
+  five.b.act({ type: "handoff", id: five.part, worker: to, note: "It needs a Mac" }, cloud);
+  expect(has(five.b, five.part)[1]).toBe("Builder");
   // Its claim runs out. It stays assigned as with any other work, and yet anybody may have it.
   const three = start();
   three.b.move(three.id, only, chief);

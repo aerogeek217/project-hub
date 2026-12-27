@@ -6,7 +6,8 @@ import type { tools } from "../../packages/contracts/clients";
 import { format } from "../../packages/contracts/format";
 import { type Level, looking, type Standing } from "../../packages/contracts/server";
 import type { Shared } from "../../packages/contracts/sync";
-import { allNewer, computer, idOf, shared } from "./fixtures/computer";
+import { nothing } from "../../packages/core/synced";
+import { allNewer, computer, hub, idOf, onTop, shared } from "./fixtures/computer";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 
@@ -25,7 +26,9 @@ const desk = computer();
 function copied(store: ProjectStore, texts = from.texts()) {
   const sent = store.copy(1, packed(texts), format);
   expect(sent).toMatchObject({ ok: true, at: { revision: texts.length, whole: false } });
-  return store.finish(desk.ends(from.id, texts), desk.key);
+  const wrote = JSON.stringify(desk.wrote(from.id, nothing, onTop(nothing, texts)));
+  expect(store.copy(1, packed([wrote]), format, "written")).toMatchObject({ ok: true });
+  return store.finish(desk.ends(from.id, texts), desk.key, hub);
 }
 function calls(store: ProjectStore, agent = who("work"), session: string | undefined = "s1") {
   return (operation: keyof typeof tools, payload: object = {}, requestId = uuid()) => {
@@ -139,8 +142,8 @@ describe.each(parts)("over %s", (_, make) => {
     expect(textsOf(store)).toEqual(from.texts());
     // Who wrote what goes along: the first copy as a whole, and then the change.
     expect(allNewer(store).written).toEqual([
-      { from: [0, 0], to: [2, 0], key: desk.key, signature: expect.any(String) },
-      { from: [2, 0], to: [3, 0], key: desk.key, signature: one.signature },
+      { from: [0, 0], to: [2, 0], key: desk.key, format, signature: expect.any(String) },
+      { from: [2, 0], to: [3, 0], key: desk.key, format, signature: one.signature },
     ]);
   });
 
@@ -195,11 +198,11 @@ describe.each(parts)("over %s", (_, make) => {
     expect(next.add({}, desk.key).ok).toBe(false);
     expect(next.copy(5, part(5, 10), format)).toMatchObject({ ok: true, at: { revision: 10 } });
     const chain = chainOf(texts);
-    const ends = (some = texts, by = desk) => next.finish(by.ends(from.id, some), desk.key);
+    const ends = (some = texts, by = desk) => next.finish(by.ends(from.id, some), desk.key, hub);
     expect(ends(texts.slice(0, 9)).ok).toBe(false);
     expect(ends([...texts.slice(1), texts[0] ?? ""]).ok).toBe(false);
     expect(ends(texts, computer())).toMatchObject({ ok: false, reason: "unsigned" });
-    expect(next.finish({ to: desk.ends(from.id, texts).to }, desk.key).ok).toBe(false);
+    expect(next.finish({ to: desk.ends(from.id, texts).to }, desk.key, hub).ok).toBe(false);
     expect(calls(next)("list")).toMatchObject({ ok: false });
     expect(ends()).toMatchObject({ ok: true });
     expect(calls(next)("list")).toMatchObject({ ok: true });
@@ -243,7 +246,7 @@ describe.each(parts)("over %s", (_, make) => {
     const id = from.issue("Door");
     const store = new ProjectStore(make(), from.id);
     store.copy(1, packed(from.texts()), format - 1);
-    store.finish({ ...desk.ends(from.id, from.texts()), format: format - 1 }, desk.key);
+    store.finish({ ...desk.ends(from.id, from.texts()), format: format - 1 }, desk.key, hub);
     expect(store.newer(0, 0, format - 1)).toMatchObject({ ok: true });
     calls(store)("claim", { id });
     expect(store.look()).toMatchObject({ format });
@@ -441,6 +444,7 @@ describe.each(parts)("over %s", (_, make) => {
           {
             ...{ used: storage.used, size: 0 },
             once: (write) => storage.once(write),
+            empties: () => storage.empties(),
             run(sql, ...values) {
               if (/^\s*(INSERT|UPDATE|DELETE)/.test(sql) && --left === 0)
                 throw Error("The disk is full");
@@ -475,7 +479,7 @@ describe.each(parts)("over %s", (_, make) => {
     const store = new ProjectStore(make(), from.id);
     const texts = from.texts();
     copied(store, texts);
-    const end = (some = texts) => store.finish(desk.ends(from.id, some), desk.key);
+    const end = (some = texts) => store.finish(desk.ends(from.id, some), desk.key, hub);
     expect(end()).toMatchObject({ ok: true, at: { revision: 2, whole: true } });
     expect(calls(store)("claim", { id })).toMatchObject({ ok: true });
     expect(end()).toMatchObject({ ok: true, at: { revision: 3, whole: true } });
@@ -491,7 +495,7 @@ describe.each(parts)("over %s", (_, make) => {
       store.copy(one, packed(texts.slice(one - 1, one)), knows);
     expect(part(1, format - 1)).toMatchObject({ ok: true, at: { format: format - 1 } });
     expect(part(2, format)).toMatchObject({ ok: true, at: { format } });
-    store.finish({ ...desk.ends(from.id, texts), format: format - 1 }, desk.key);
+    store.finish({ ...desk.ends(from.id, texts), format: format - 1 }, desk.key, hub);
     expect(store.newer(0, 0, format - 1)).toMatchObject({ ok: false, reason: "older" });
   });
 
@@ -501,7 +505,8 @@ describe.each(parts)("over %s", (_, make) => {
     const store = new ProjectStore(make(db), from.id);
     const texts = from.texts();
     store.copy(1, packed(texts), format);
-    const end = (former: string) => store.finish(desk.ends(from.id, texts, [], [former]), desk.key);
+    const end = (former: string) =>
+      store.finish(desk.ends(from.id, texts, [], [former]), desk.key, hub);
     expect(end("not one")).toMatchObject({ reason: "invalid" });
     expect(end("OLD")).toMatchObject({ ok: true });
     for (const one of [store, new ProjectStore(make(db), from.id)]) {
@@ -519,6 +524,7 @@ describe.each(parts)("over %s", (_, make) => {
       {
         ...{ used: storage.used, size: 0 },
         once: (write) => storage.once(write),
+        empties: () => storage.empties(),
         run(sql, ...values) {
           if (broken && sql.startsWith("INSERT")) throw Error("The disk is full");
           return storage.run(sql, ...values);
@@ -558,6 +564,7 @@ describe.each(parts)("over %s", (_, make) => {
       {
         ...{ used: storage.used, size: 0 },
         once: (write) => storage.once(write),
+        empties: () => storage.empties(),
         run(sql, ...values) {
           const rows = storage.run(sql, ...values);
           // After it read the project, and before it saves what it decided by that.
@@ -597,7 +604,7 @@ describe.each(parts)("over %s", (_, make) => {
       const store = new ProjectStore(make(db), from.id);
       const texts = from.texts();
       store.copy(1, packed(texts), format);
-      store.finish(desk.ends(from.id, texts, [], ["OLD"]), desk.key);
+      store.finish(desk.ends(from.id, texts, [], ["OLD"]), desk.key, hub);
       const requestId = uuid();
       const claim = () => calls(store)("claim", { id }, requestId);
       expect(claim()).toMatchObject({ ok: true });
@@ -654,7 +661,7 @@ describe.each(parts)("over %s", (_, make) => {
     store.copy(1, packed(texts), format);
     db.exec("UPDATE history SET last=last-1 WHERE first=1");
     const end = desk.ends(from.id, texts);
-    expect(store.finish(end, desk.key)).toMatchObject({ ok: false, reason: "differs" });
+    expect(store.finish(end, desk.key, hub)).toMatchObject({ ok: false, reason: "differs" });
     expect(store.look()).toMatchObject({ whole: false });
     expect(copied(store)).toMatchObject({ ok: true, at: { whole: true } });
   });
@@ -680,6 +687,7 @@ describe.each(parts)("over %s", (_, make) => {
       {
         ...{ used: storage.used, size: 0 },
         once: (write) => storage.once(write),
+        empties: () => storage.empties(),
         run(sql, ...values) {
           if (sql.includes("FROM state WHERE first=?")) reads++;
           if (sql.includes("FROM history")) notes++;
