@@ -525,7 +525,6 @@ app
         lists: store.preferences,
         async takes(...lists) {
           store.takeLists(...lists);
-          await through(() => store.refits());
         },
         returns: () => workflow.settings().returns,
         setReturns: (returns) => workflow.limits(returns),

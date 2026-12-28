@@ -3,7 +3,7 @@ import type { AgentHere, CloudRules, News } from "../../packages/contracts/desk"
 import type { Listed, Reached } from "../../packages/contracts/sync";
 import type { Colleague } from "../../packages/core/elsewhere";
 import type { OnlyThere } from "../../packages/core/joined";
-import type { Closed } from "../../packages/core/syncing";
+import { type Closed, SyncClosed } from "../../packages/core/syncing";
 import type { openCatalog } from "../../packages/sqlite";
 import type { Synced } from "../../packages/sqlite/synced";
 import type { Joined, Line } from "./calls";
@@ -20,7 +20,8 @@ import { type Lists, trustingDesk } from "./trusting";
  */
 export type SyncOptions = {
   profile: string;
-  store: Store & Pick<Awaited<ReturnType<typeof openCatalog>>, "sync" | "get" | "titleOf">;
+  store: Store &
+    Pick<Awaited<ReturnType<typeof openCatalog>>, "sync" | "get" | "titleOf" | "refits" | "unfit">;
   /** The server that this computer joined, and its key, or nothing while it isn't in. */
   joined(): Promise<Joined | undefined>;
   /** What the server last said of who has joined. */
@@ -80,8 +81,17 @@ export function syncDesk(o: SyncOptions) {
     trouble = next;
     o.changed();
   }
+  /** Whether every project here goes by the lists. After a start nobody knows. */
+  let isFit = false;
+  const own: Lists = {
+    ...o.own,
+    async takes(...lists) {
+      isFit = false;
+      await o.own.takes(...lists);
+    },
+  };
   const trust = trustingDesk({
-    ...{ profile: o.profile, sync, get: o.store.get, computers: o.computers, own: o.own },
+    ...{ profile: o.profile, sync, get: o.store.get, computers: o.computers, own },
     ...{ agents: o.agents, changed: () => o.changed(), failed, now },
     readOnly: o.readOnly ?? false,
   });
@@ -116,6 +126,22 @@ export function syncDesk(o: SyncOptions) {
     for (const { id } of kept()) {
       const strange = trust.strange(id);
       if (strange) desk.parts.stops(id, strange);
+    }
+  }
+  /**
+   * Gives each project what took the place of a status or a priority on another computer. One that
+   * can't be changed keeps no other from it, and no look from going on. It's tried again once that
+   * can have gone by, and after the next start.
+   */
+  async function fits() {
+    isFit = true;
+    for (const id of o.store.unfit()) {
+      try {
+        await desk.through(() => o.store.refits(id));
+      } catch (error) {
+        if (!(error instanceof SyncClosed)) throw error;
+        isFit &&= ["full", "refused"].includes(error.closed);
+      }
     }
   }
   /** The projects that are behind what another computer has, where the server said nothing of it. */
@@ -208,6 +234,7 @@ export function syncDesk(o: SyncOptions) {
     await goOn();
     others = await desk.follows(at, news.projects, news.left);
     checks();
+    if (!isFit) await fits();
     await compares(at);
     if (isUsed) await sendsRules(at, news.rules);
     const { key } = at.joined.me;

@@ -1072,13 +1072,24 @@ export async function openCatalog(
        * Gives the projects here what took the place of a status or a priority they still have, since
        * they or the lists were on another computer when the owner replaced it (B106).
        */
-      refits() {
+      refits(projectId: string) {
         return transaction(db, () => {
           sync.writer.uses("definitions");
-          const now = readPreferences();
-          if (now.retired.length)
-            for (const p of every(everything.all()))
-              if (!sync.writer.isClosed(p.id)) refit(now, p, (next) => record(next, null, null));
+          const p = sync.writer.isClosed(projectId) ? undefined : get(projectId);
+          if (p) refit(readPreferences(), p, (next) => record(next, null, null));
+        });
+      },
+      /** The projects that need that. Each is a write of its own, so one that can't be made stops no other. */
+      unfit(): string[] {
+        const now = readPreferences();
+        if (!now.retired.length) return [];
+        return every(everything.all()).flatMap((p) => {
+          let needs = false;
+          if (!sync.writer.isClosed(p.id))
+            refit(now, p, () => {
+              needs = true;
+            });
+          return needs ? [p.id] : [];
         });
       },
       /** The level for all projects as it was at a time, which no project's history says (B180). */
