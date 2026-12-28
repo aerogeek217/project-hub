@@ -30,6 +30,8 @@ export type SyncingOptions = {
   server(): Promise<Server | undefined>;
   /** Whose signatures count here. */
   trusted(): ReadonlyMap<string, Trusted>;
+  /** Why nothing of the server counts now, although it answers. */
+  barred?(): Closed | undefined;
   /** What the server said last of itself: why nothing can be changed now, or that all is well. */
   told(why: Closed | undefined, until?: number): void;
   /** Something changed that the window or an agent that waits should see. */
@@ -157,7 +159,9 @@ export function syncingDesk(o: SyncingOptions) {
       const some = asks.slice(from, from + 1_000);
       const reply = await server.lacks(id, some);
       if (isRefusal(reply)) return reply;
-      for (const digest of reply.misses) {
+      // The server names only what it was asked about, or it would get pictures of other projects.
+      const missing = new Set(reply.misses);
+      for (const digest of some.filter((one) => missing.has(one))) {
         // One that is missing here too can't go. The project is all there without it.
         const bytes = store.picture(digest);
         const put = bytes && (await server.puts(id, digest, bytes));
@@ -294,6 +298,11 @@ export function syncingDesk(o: SyncingOptions) {
         if (server?.joined.address !== of.address) refuse(id, "out");
         continue;
       }
+      const barred = o.barred?.();
+      if (barred) {
+        refuse(id, barred);
+        continue;
+      }
       const by = signs(server, id)(of, from, to, draft.format);
       sync.hold(draft, by);
       unsent.add(by.signature);
@@ -384,6 +393,8 @@ export function syncingDesk(o: SyncingOptions) {
   async function pulled(id: string): Promise<Ended | undefined> {
     const server = await serverFor(id);
     if (!server) return closed("out");
+    const barred = o.barred?.();
+    if (barred) return closed(barred);
     for (let tries = 0; tries < 5; tries++) {
       const had = sync.syncedAt(id);
       if (had?.mode !== "on" && had?.mode !== "away") return undefined;
@@ -470,7 +481,8 @@ export function syncingDesk(o: SyncingOptions) {
     async resumes() {
       for (const id of sync.waiting()) {
         const ended = await inTurn(id, () => finishes(id));
-        if (ended.is === "closed" && ended.why !== "stopped") return ended;
+        if (ended.is === "closed" && ended.why !== "stopped" && ended.why !== "withheld")
+          return ended;
       }
       return undefined;
     },

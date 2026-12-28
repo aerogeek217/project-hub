@@ -56,8 +56,15 @@ export function rowsOf({ key: me, computers, trust }: JoinedState): Rows {
 /** Whether there is one that the owner could confirm. */
 export const canConfirm = (rows: Rows) => rows.inside.some(({ counts }) => counts === "unknown");
 
+/** One that runs says each day how far it is. The server could also be keeping that back. */
+const quietAfter = 2 * 24 * 60 * 60_000;
 /** How it stands with a computer, and what to do about it. */
-export function rowSays(row: Row, me: string, { who, inside, out }: Rows): string {
+export function rowSays(
+  row: Row,
+  me: string,
+  { who, inside, out }: Rows,
+  now = Date.now(),
+): string {
   const { counts, confirmedBy, removedBy, confirmedThis, listed } = row;
   if (counts === "here") return removedBy.length ? `Removed on ${who(removedBy)}.` : "";
   if (counts === "disputed") {
@@ -76,7 +83,11 @@ export function rowSays(row: Row, me: string, { who, inside, out }: Rows): strin
     return `Not confirmed, so nothing done on ${confirmedThis ? "it counts here" : "one counts on the other"}.${unlisted}`;
   if (listed?.removed !== undefined)
     return "The server says that it was removed, but none of your computers did that.";
-  return `Confirmed on ${who(confirmedBy.includes(me) ? [me] : confirmedBy)}.${confirmedThis ? "" : " It hasn't confirmed this one yet."}${unlisted}`;
+  const quiet =
+    row.heard !== undefined && now - row.heard > quietAfter
+      ? ` Nothing heard from it since ${dayOf(row.heard)}.`
+      : "";
+  return `Confirmed on ${who(confirmedBy.includes(me) ? [me] : confirmedBy)}.${confirmedThis ? "" : " It hasn't confirmed this one yet."}${unlisted}${quiet}`;
 }
 /** When it joined. Only of one that nobody confirmed the server's word on who let it in matters. */
 export function rowJoined({ counts, listed }: Row, all: readonly JoinedComputer[]): string {

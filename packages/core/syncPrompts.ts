@@ -54,6 +54,13 @@ export const leftPrompt = (title: string): Prompt => ({
     "This computer isn't connected to your server any more, so nothing changes there. Here you can change the project again, and what you change stays on this computer.",
   answers: ["Keep it here only"],
 });
+/** The server keeps something back, so it isn't asked for this either. */
+export const withheldPrompt = (title: string): Prompt => ({
+  message: `Keep ${quoted(title)} on this computer only?`,
+  detail:
+    "Your server isn't asked, so the project stays there and on your other computers as it is, and others can go on with it there. Here you can change it again, and what you change stays on this computer until you sync it again.",
+  answers: ["Keep it here only"],
+});
 export const takeBackPrompt = (title: string, computer: string): Prompt => ({
   message: `Take ${quoted(title)} back from ${quoted(computer)}?`,
   detail: `Only do this if you no longer have that computer. What was changed on it and never sent is missing then, and it can't be sent later. The project goes on from what your server and this computer have.`,
@@ -132,6 +139,14 @@ Use both: what is only here is added for all your computers.`,
     answers: ["Use the server's", "Use both"],
   };
 };
+
+/** What the server keeps back, and what helps. `name` is that of the computer that said it. */
+export const withheldWords = (what: "says" | "settings", name: string): string =>
+  `${
+    what === "says"
+      ? `On ${quoted(name)} you changed which computers count as yours`
+      : `On ${quoted(name)} you changed what all your computers share, such as Pause all agents`
+  }, and your server doesn't pass that on. Until it does, nothing from it counts here, and you can read this project but not change it. If that takes longer than a few minutes, someone may have got into your server. Then make the same change here, or turn off Sync for this project.`;
 
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** Why a project stopped, in words for the owner. `name` is that of the computer it is about. */

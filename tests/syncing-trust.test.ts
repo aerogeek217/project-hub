@@ -234,9 +234,9 @@ describe("what the owner's computers share besides projects", () => {
   test("a project comes by itself to each computer that the owner picked", async () => {
     const { desk, laptop } = await two();
     const more = desk.project("Attic", "AT");
-    desk.desk.trust.wants({ copies: { [more.id]: [laptop.me.key] } });
     const other = desk.project("Cellar", "CE");
     await desk.syncs(more.id);
+    desk.desk.trust.wants({ copies: { [more.id]: [laptop.me.key] } });
     await desk.syncs(other.id);
     await laptop.desk.look();
     expect([laptop.mode(more.id), laptop.mode(other.id)]).toEqual(["on", undefined]);

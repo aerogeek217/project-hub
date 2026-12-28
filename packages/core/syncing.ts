@@ -58,6 +58,10 @@ export type Closed =
   | "out"
   | "clock"
   | "older"
+  /** It keeps back what another of the owner's computers signed for all of them. */
+  | "withheld"
+  /** Something went wrong here while it was asked, which nobody expects. */
+  | "fault"
   | "refused"
   | "synced"
   | "shared";
@@ -74,6 +78,9 @@ export const closedWords: Record<Closed, string> = {
   out: `This computer is no longer connected to your server. ${readOnly} until you connect it again or stop syncing the project.`,
   clock: `This computer's clock is wrong, so your server didn't take the change. ${readOnly} until the clock is right.`,
   older: `Your server is older than Hub on this computer. ${readOnly} until the server is updated.`,
+  withheld: `Your server keeps back something that one of your computers told it, so nothing from it counts here for now. ${readOnly} until it's there.`,
+  fault:
+    "Something went wrong in Hub while it was asking your server, so what others changed may be missing here. Hub keeps trying.",
   refused: "Your server didn't take this change, so nothing was saved.",
   synced:
     "This project syncs. Turn off Sync at the top of its page first, and then remove it from Hub.",
@@ -93,6 +100,9 @@ export const closedToAgents: Record<Closed, string> = {
   out: `This computer is no longer connected to the owner's server. ${reads}. Tell the owner.`,
   clock: `This computer's clock is wrong, so the owner's server didn't take the change. Tell the owner.`,
   older: `The owner's server is older than Hub on this computer. ${reads} until it's updated. Tell the owner.`,
+  withheld: `The owner's server keeps back something that one of their computers told it. ${reads}. Tell the owner.`,
+  fault:
+    "Something went wrong in Hub while it was asking the owner's server, so what others changed may be missing here. Hub keeps trying. Tell the owner if it stays like that.",
   refused: "The owner's server didn't take this change, so nothing was saved. Tell the owner.",
   synced:
     "This project syncs, so only the owner can take it out of Hub, once it's on this computer alone.",

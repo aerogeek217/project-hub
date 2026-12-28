@@ -70,6 +70,9 @@ export async function computerOn(
     paused: false,
     rules: noRules,
     agents: [] as AgentHere[],
+    /** Those of these projects, where a test needs them as main.ts gives them. */
+    agentsOf: undefined as ((ids: readonly string[]) => AgentHere[]) | undefined,
+    rulesOf: undefined as ((ids: readonly string[]) => typeof noRules) | undefined,
   };
   const told: string[] = [];
   const failures: unknown[] = [];
@@ -98,8 +101,8 @@ export async function computerOn(
           own.paused = on;
         },
       },
-      agents: () => own.agents,
-      rules: () => own.rules,
+      agents: (ids) => own.agentsOf?.(ids) ?? own.agents,
+      rules: (ids) => own.rulesOf?.(ids) ?? own.rules,
       backup: async () => void backups++,
       removed: () => void told.push("removed"),
       changed: () => {},

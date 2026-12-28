@@ -24,6 +24,8 @@ import {
   stoppedWords,
   syncFailed,
   takeBackPrompt,
+  withheldPrompt,
+  withheldWords,
 } from "../../packages/core/syncPrompts";
 import { workspace } from "../../packages/core/work";
 import type { openCatalog } from "../../packages/sqlite";
@@ -89,6 +91,11 @@ export function syncSwitch(o: SwitchOptions) {
       case "on":
         if (limit) return limit;
         if (trouble?.why === "offline") return { is: "offline" };
+        if (trouble?.why === "withheld") {
+          const [one] = desk.trust.withheld();
+          if (one)
+            return { is: "closed", text: withheldWords(one.what, nameOf(one.by) ?? "Unknown") };
+        }
         if (trouble) return { is: "closed", text: failedWords(trouble.why) };
         // Nobody knows before the first look at the server whether something is new there.
         return desk.last() ? { is: "current" } : { is: "sending" };
@@ -175,6 +182,8 @@ export function syncSwitch(o: SwitchOptions) {
     const id = input.projectId;
     if (input.type === "bring") {
       if (desk.trust.difference()) return no("lists");
+      const why = desk.trouble()?.why;
+      if (why === "withheld") return no(why);
       const done = ended(await desk.copying.brings(id));
       const at = await o.joined();
       const had = desk.trust.copiesOf(id) ?? [];
@@ -203,6 +212,8 @@ export function syncSwitch(o: SwitchOptions) {
         const returns = o.returns()[id] ?? null;
         const copies = [at.me.key, ...chosen.map(({ key }) => key)];
         allows(id, { all: cloudWork });
+        const server = await desk.server();
+        if (server) await desk.trust.begins(server, id);
         const done = await desk.copying.start(id, { address });
         if (done.ok) desk.wants({ returns: { [id]: returns }, copies: { [id]: copies } });
         return ended(done);
@@ -216,6 +227,10 @@ export function syncSwitch(o: SwitchOptions) {
         if (one.mode !== "on") return undefined;
         if (!(await o.joined())) {
           if ((await asks(leftPrompt(title))) === undefined) return undefined;
+          return ended(await desk.copying.settles.alone(id));
+        }
+        if (desk.trouble()?.why === "withheld") {
+          if ((await asks(withheldPrompt(title))) === undefined) return undefined;
           return ended(await desk.copying.settles.alone(id));
         }
         const answer = await asks(stopPrompt(title));
@@ -233,6 +248,8 @@ export function syncSwitch(o: SwitchOptions) {
         if (state.is !== "stopped") return undefined;
         const answer = await asks(settlePrompt(title, state.text));
         const how = answer === undefined ? undefined : settleAnswers[answer];
+        const why = desk.trouble()?.why;
+        if (why === "withheld" && how && how !== "alone") return no(why);
         return how && ended(await desk.copying.settles[how](id));
       }
       case "allow": {
