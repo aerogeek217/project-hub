@@ -34,14 +34,17 @@ export const saidIn = (lists: readonly Saying[]): Statement[] =>
 /**
  * What two say of one that both removed: the least of each number, each with its chain. One that
  * doesn't name a project knew nothing of it, so it says nothing of that. What the owner decided last
- * about a version of a project goes before both.
+ * about a version of a project goes before both, where it's certain that the owner said it.
  */
-function least(all: readonly NonNullable<Statement["counts"]>[]): Record<string, UpTo> {
+function least(
+  all: readonly NonNullable<Statement["counts"]>[],
+  isCertain: boolean,
+): Record<string, UpTo> {
   return Object.fromEntries(
     [...new Set(all.flatMap((one) => Object.keys(one)))].flatMap((id) => {
       const each = all.flatMap((one) => one[id] ?? []);
       const [decided] = each
-        .filter((one) => one.decided !== undefined)
+        .filter((one) => isCertain && one.decided !== undefined)
         .sort((a, b) => (b.decided ?? 0) - (a.decided ?? 0));
       if (decided) return [[id, decided]];
       const [entries] = [...each].sort((a, b) => a.revision - b.revision);
@@ -62,8 +65,9 @@ function least(all: readonly NonNullable<Statement["counts"]>[]): Record<string,
  * Two that removed each other are both out, and so is whom only one of them removed: nobody can tell
  * here which of them was stolen. That holds as well where one of them counted only because the other
  * had let it in, which that one's list no longer says. What the owner says on this computer goes
- * before all others, so removing the right one of them here settles it. It's the same in whatever
- * order the server gives what they said.
+ * before all others, so removing the right one of them here settles it. Until then nobody's word
+ * counts on which of the two settings are the last ones, or on what the owner decided. And none can
+ * say of itself up to where it counts. It's the same in whatever order the server gives what they said.
  */
 export function trustedBy(
   me: string,
@@ -73,7 +77,9 @@ export function trustedBy(
     `${a.by === me ? "" : a.by} ${a.about}` < `${b.by === me ? "" : b.by} ${b.about}` ? -1 : 1,
   );
   const lets = inOrder.filter(({ kind }) => kind === "trusts");
-  const removals = inOrder.filter(({ kind, about }) => kind === "removes" && about !== me);
+  const removals = inOrder.filter(
+    ({ kind, about, by }) => kind === "removes" && about !== me && about !== by,
+  );
   // Whoever removed one that counted had let it in, or somebody else had that they went by.
   const letsOrLet = inOrder.filter(({ kind, counted }) => kind === "trusts" || counted);
   /** Those that one after the other let in, beginning here. */
@@ -103,8 +109,11 @@ export function trustedBy(
       const each = removals.filter((one) => one.about === about && may.has(one.by));
       const best = each.filter(({ by }) => certain.has(by));
       const said = best.length ? best : each;
-      const until = least(said.map(({ counts = {} }) => counts));
-      const [settings] = said.flatMap((one) => one.settings ?? []).sort((a, b) => a.n - b.n);
+      const until = least(
+        said.map(({ counts = {} }) => counts),
+        best.length > 0,
+      );
+      const [settings] = best.flatMap((one) => one.settings ?? []).sort((a, b) => a.n - b.n);
       all.set(about, { name: said[0]?.name ?? "", until, settings, by: said.map(({ by }) => by) });
     }
     return all;

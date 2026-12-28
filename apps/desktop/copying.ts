@@ -292,8 +292,15 @@ export function copyingDesk(o: CopyingOptions) {
           again(id);
           return copies(id);
         }
+        const { home } = reply.at;
         // This computer still has it to itself there, so that didn't get there.
-        if (reply.at.home?.key === me.key) mayBeThere = false;
+        if (home?.key === me.key) mayBeThere = false;
+        // It did, and another computer took it after that, without anything new in it.
+        else if (mayBeThere && home && isSame(reply.at, id)) {
+          sync.stands(id, { mode: "away", home, ending: undefined, back: undefined });
+          o.changed(id);
+          return saved;
+        }
         const { at: there } = reply;
         const here = read(id).at;
         const chains = sync.chainsAt(id)(there);
@@ -368,6 +375,11 @@ export function copyingDesk(o: CopyingOptions) {
       };
     }
   }
+  /** Whether the server has the same copy of a project, up to the same point. */
+  const isSame = (there: Reached & { copy?: string }, id: string) => {
+    const { of, at } = read(id);
+    return there.copy === of.id && isAt(there, at);
+  };
   /** The server didn't take a project back, or may have done it and couldn't say so. */
   function refusedMove(id: string, no: Refusing, mayBeThere = false): Ended {
     const why = refused(no);
@@ -730,8 +742,12 @@ export function copyingDesk(o: CopyingOptions) {
             if (reply.reason !== "gone") return failed("refused");
             // The server kept nothing of it, so what is here goes there anew.
             if (sync.syncedAt(id)?.mode !== "away") return failed("moved");
+            // That was so for a change of this computer without an answer too.
+            keepsHere(id);
             again(id);
             begins(id);
+            // The others have to know up to where a key counts that this computer had before.
+            await o.decides(server, id);
             return done;
           }
           const no = await desk.pull(id);
@@ -885,11 +901,16 @@ export function copyingDesk(o: CopyingOptions) {
     goesOn(id).catch(o.failed);
   }
   function goesOn(id: string): Promise<Ended> {
-    return inTurn(id, async () => {
+    const isOnItsWay = () => {
       const { mode, back, ending } = sync.syncedAt(id) ?? {};
-      if (mode === "first") return copies(id);
+      return mode === "first" || (mode === "here" && (!!back || !!ending));
+    };
+    return inTurn(id, async () => {
       // The owner can have stopped it before its turn came.
-      return mode === "here" && (back || ending) ? returns(id) : saved;
+      if (!isOnItsWay()) return saved;
+      const ended = await (sync.syncedAt(id)?.mode === "first" ? copies(id) : returns(id));
+      desk.parts.tries(id, !isOnItsWay());
+      return ended;
     });
   }
 }

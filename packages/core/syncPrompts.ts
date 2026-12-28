@@ -261,6 +261,8 @@ export const syncFailed = {
   damaged:
     "What your server has of this project is damaged, so Hub can't get it from there. Use the version of a computer that still has it.",
   later: "Your server answered, but didn't give Hub this project. Try again in a few minutes.",
+  fails:
+    "Your server has a problem and doesn't take what's new in this project. Hub keeps trying. Nothing is lost.",
   late: "Your server has something new in this project and hasn't given it to Hub yet. Hub keeps asking.",
   /** What a project says that is set to sync with a server which this computer isn't in. */
   left: "This computer isn't connected any more to the server that this project syncs with. You can read it, but not change it. Connect this computer to that server again under Settings, Sync. Or turn off Sync here, and the project goes on here by itself.",

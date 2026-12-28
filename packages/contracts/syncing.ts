@@ -113,7 +113,7 @@ export const syncStatus = z.strictObject({
    * last look at it. Or it answered and doesn't have the lists or limits that they changed here,
    * where `large` means that they're more than it takes.
    */
-  unsent: z.enum(["paused", "resumed", "lists", "large"]).optional(),
+  unsent: z.enum(["paused", "resumed", "lists", "large", "alone"]).optional(),
 });
 export type SyncStatus = z.infer<typeof syncStatus>;
 export const syncReply = z.discriminatedUnion("ok", [

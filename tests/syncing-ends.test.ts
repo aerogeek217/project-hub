@@ -421,3 +421,171 @@ test("half a copy of a computer that is gone doesn't keep the one that has the p
   await looks(laptop);
   expect([laptop.mode(id), laptop.why(id)?.doubt]).toEqual(["on", undefined]);
 });
+
+const is = (request: Request, method: string, end: string) =>
+  request.method === method && new URL(request.url).pathname.endsWith(end);
+const failsInside = () =>
+  Response.json({ ok: false, reason: "internal", why: "It failed" }, { status: 500 });
+
+/** Looks with eleven minutes between them, so that everything that is due goes out. */
+const rounds = async (n: number, ...all: On[]) => {
+  for (let i = 0; i < n; i++)
+    for (const at of all) {
+      at.later(11 * 60_000);
+      await at.desk.look();
+    }
+};
+/** A server, a desk, a laptop and a kitchen, all with the same project. */
+async function three() {
+  const all = await two();
+  const kitchen = await computerOn(all.server, "Kitchen");
+  await pairs(all.server, all.desk, kitchen);
+  good(await kitchen.desk.copying.brings(all.id));
+  await rounds(2, all.desk, all.laptop, kitchen);
+  return { ...all, kitchen };
+}
+test("a project taken back by a computer that joined again goes on everywhere", async () => {
+  const { desk, laptop, kitchen, id, item } = await three();
+  await laptop.does(id, comment(item, "On the laptop"));
+  await rounds(1, desk, laptop, kitchen);
+  good(await desk.asks({ type: "stop", projectId: id }, "Delete it from the server"));
+  await rounds(1, desk, laptop, kitchen);
+  await laptop.rejoins(desk);
+  await desk.desk.trusts.lets(laptop.me.key, "Laptop");
+  await kitchen.desk.trusts.lets(laptop.me.key, "Laptop");
+  await rounds(2, laptop, desk, kitchen);
+  good(await laptop.asks({ type: "takeBack", projectId: id }, "Take it back"));
+  await rounds(3, laptop, kitchen);
+  await rounds(3, desk, laptop, kitchen);
+  expect([laptop.mode(id), kitchen.mode(id), desk.mode(id)]).toEqual(["on", "on", "stopped"]);
+  await desk.asks({ type: "settle", projectId: id }, "Use the server's version");
+  await rounds(3, desk, laptop, kitchen);
+  expect(desk.mode(id)).toBe("on");
+});
+
+test("a computer that joins while a first copy is halfway can get the project", async () => {
+  const { desk, laptop, id, item } = await two();
+  await laptop.does(id, comment(item, "On the laptop"));
+  await rounds(1, desk, laptop);
+  const to = await newServer("https://other.example");
+  for (const at of [desk, laptop]) {
+    at.leaves();
+    good(await at.asks({ type: "stop", projectId: id }, "Keep it here only"));
+  }
+  await desk.moves(to);
+  await desk.desk.trusts.joins();
+  await rounds(1, desk);
+  desk.net.before = (request) => {
+    if (is(request, "POST", "/copied")) throw brokenConnection();
+  };
+  good(await desk.asks(start(id), "Start syncing"));
+  await rounds(1, desk);
+  await laptop.moves(to, newComputerKey());
+  await pairs(to, desk, laptop);
+  await rounds(2, laptop, desk);
+  desk.net.before = undefined;
+  await rounds(2, desk, laptop);
+  expect(desk.mode(id)).toBe("on");
+  await laptop.asks({ type: "bring", projectId: id });
+  await rounds(3, desk, laptop);
+  expect(laptop.mode(id)).toBe("on");
+});
+
+test("a change that was out while the project left doesn't bar the way back", async () => {
+  const { desk, laptop, id, item } = await two();
+  await rounds(1, desk, laptop);
+  good(await desk.asks({ type: "stop", projectId: id }, "Delete it from the server"));
+  const gate = () => {
+    let open = () => {};
+    const wait = new Promise<void>((done) => {
+      open = done;
+    });
+    return { open, wait };
+  };
+  const [news, change] = [gate(), gate()];
+  const soon = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+  laptop.net.before = async (request) => {
+    if (is(request, "POST", "/v1/news")) await news.wait;
+    if (!is(request, "POST", "/changes")) return;
+    laptop.net.before = undefined;
+    await change.wait;
+    throw brokenConnection();
+  };
+  const look = laptop.desk.look();
+  await soon(20);
+  const wrote = laptop.does(id, comment(item, "Written on the laptop")).catch(() => undefined);
+  await soon(20);
+  news.open();
+  await Promise.race([look, soon(300)]);
+  change.open();
+  await Promise.all([look, wrote]);
+  laptop.restarts();
+  await rounds(4, laptop);
+  expect(laptop.mode(id)).toBe("away");
+  // The desk is lost.
+  const took = await laptop
+    .asks({ type: "takeBack", projectId: id }, "Take it back")
+    .then(({ ok }) => ok, String);
+  expect([took, laptop.sync.waiting()]).toEqual([true, []]);
+});
+
+test("a computer that missed the last change says that the project is on another one", async () => {
+  const { desk, laptop, kitchen, id, item } = await three();
+  await desk.does(id, comment(item, "New"));
+  await rounds(1, desk, kitchen);
+  good(await desk.asks({ type: "stop", projectId: id }, "Delete it from the server"));
+  await rounds(4, laptop, desk, kitchen);
+  await laptop.asks({ type: "settle", projectId: id }, "Check again");
+  await rounds(2, laptop, desk, kitchen);
+  expect([kitchen.mode(id), laptop.mode(id)]).toEqual(["away", "away"]);
+});
+
+test.each([
+  ["POST", "/copied"],
+  ["PUT", "/copy"],
+])("a server that fails at %s %s each time is said", async (method, end) => {
+  const { desk } = await two();
+  const { id } = desk.project("Glass sailing", "GL");
+  desk.net.before = (request) => (is(request, method, end) ? failsInside() : undefined);
+  good(await desk.asks(start(id), "Start syncing"));
+  await rounds(6, desk);
+  expect(desk.net.sent.filter((one) => one.includes(end)).length).toBeGreaterThan(2);
+  expect(await desk.shows(id)).toEqual({ is: "closed", text: syncFailed.fails });
+  desk.net.before = undefined;
+  await rounds(1, desk);
+  expect(await desk.shows(id)).toEqual({ is: "current" });
+});
+
+test("a project with a change that the server fails to take isn't up to date", async () => {
+  const { desk, id, item } = await two();
+  desk.net.before = (request) => (is(request, "POST", "/changes") ? failsInside() : undefined);
+  await desk.does(id, comment(item, "Waits")).catch(() => undefined);
+  await rounds(6, desk);
+  expect(desk.sync.waiting()).toEqual([id]);
+  expect(await desk.shows(id)).toEqual({ is: "closed", text: syncFailed.fails });
+  desk.net.before = undefined;
+  await rounds(1, desk);
+  expect([await desk.shows(id), notes(desk, id)]).toEqual([{ is: "current" }, ["Waits"]]);
+});
+
+test("a way back that got there without an answer doesn't stop the project", async () => {
+  const { desk, laptop, id, item } = await two();
+  good(await laptop.desk.copying.away(id, true));
+  await rounds(1, desk);
+  await laptop.does(id, comment(item, "Alone"));
+  laptop.net.after = (request) => {
+    if (!is(request, "POST", "/moves")) return;
+    laptop.net.down = true;
+    throw brokenConnection();
+  };
+  good(await laptop.asks(start(id), "Start syncing"));
+  await laptop.desk.copying.goesOn(id);
+  await rounds(1, desk);
+  expect([desk.mode(id), notes(desk, id)]).toEqual(["on", ["Alone"]]);
+  good(await desk.asks({ type: "stop", projectId: id }, "Keep a copy to read"));
+  await rounds(1, desk);
+  laptop.net.after = undefined;
+  laptop.net.down = false;
+  await rounds(3, laptop, desk);
+  expect([laptop.mode(id), laptop.why(id)?.doubt]).toEqual(["away", undefined]);
+});

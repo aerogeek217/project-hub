@@ -64,6 +64,8 @@ export function unsentNote({ unsent }: SyncStatus): string | undefined {
       return `Your agents are only running again on this computer so far. Everywhere else they're still paused. ${later}`;
     case "lists":
       return "Your server hasn't taken your latest changes to your lists or limits, so your other computers still have the older ones. If you've only just added this computer, confirm it on the others too. Otherwise Hub keeps trying.";
+    case "alone":
+      return "Your other computers don't know this one yet, so what you change here, such as Pause all agents, doesn't reach them. Enter this computer's code on one of them, under Settings, Sync.";
     case "large":
       return "Your lists have become too long for your server, so your other computers still have the older ones. Remove some entries that you don't need, such as old tags.";
     default:

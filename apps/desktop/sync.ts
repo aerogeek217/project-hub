@@ -172,7 +172,9 @@ export function syncDesk(o: SyncOptions) {
    */
   async function compares() {
     const apartIn = (id: string) => (isKept(sync.syncedAt(id)) ? trust.apart(id) : []);
-    for (const { id } of kept()) {
+    for (const { id, mode } of kept()) {
+      // Another computer has it to itself, and the server kept nothing that this one could ask for.
+      if (mode === "away" && last?.left.some((one) => one.id === id)) continue;
       const no = apartIn(id).length ? await desk.pull(id) : undefined;
       if (no?.is === "closed" && no.all) return;
       // There was no answer, which the owner sees, and it says nothing of what is there.
@@ -298,6 +300,7 @@ export function syncDesk(o: SyncOptions) {
     await goOn();
     others = await desk.follows(at, news.projects, news.left);
     await trust.leavesFormer(at, news.projects);
+    await trust.names(at, news.projects);
     checks();
     if (!isFit) await fits();
     await compares();
@@ -505,6 +508,8 @@ export function syncDesk(o: SyncOptions) {
       void look();
     },
     trouble: () => trouble,
+    /** Whether what goes to the server in a project didn't get there with the last try. */
+    fails: desk.parts.fails,
     /** Whether the server says that there's something new in a project, and didn't give it. */
     isLate: (id: string) => late.has(id) && hasMore(id),
     /** What of the owner's changes here isn't on the server yet: a pause first, or its end. */

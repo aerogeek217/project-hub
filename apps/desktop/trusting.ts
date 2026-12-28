@@ -180,7 +180,7 @@ export function trustingDesk(o: TrustingOptions) {
   let agentsSaid: string | undefined;
   let missing: Withheld[] = [];
   /** Those that have confirmed this computer, also where they don't count here themselves. */
-  let confirms: ReadonlySet<string> = new Set();
+  let confirms: ReadonlySet<string> | undefined;
   /** The last settings, by a computer that the owner removed here, where nobody else knows any. */
   let other: Settled | undefined;
   /** What the server has of Pause all agents, once it said so. */
@@ -305,6 +305,34 @@ export function trustingDesk(o: TrustingOptions) {
     await sendsList(server);
     o.changed();
   }
+  /**
+   * A project can be on this computer and come to the server only later, as in the middle of a first
+   * copy. If somebody who was removed here worked in it, or this computer itself under another key,
+   * then nobody has said up to where that counts. What is here was checked when it came, so it's up
+   * to there. Each is looked at once.
+   */
+  async function names(server: Server, projects: News["projects"]) {
+    const mine = at(server).lists.find(({ by }) => by === server.joined.me.key)?.all ?? [];
+    const next = mine.map((said) => {
+      if (said.kind !== "removes") return said;
+      const counts = { ...said.counts };
+      for (const { id } of projects) {
+        const one = sync.syncedAt(id);
+        const which = `${said.about} ${id}`;
+        if (!one || counts[id] || named.has(which)) continue;
+        named.add(which);
+        if (trusted().get(said.about)?.until?.[id]) continue;
+        if (sync.ranges(id, one.of).some(({ key }) => key === said.about)) counts[id] = one.at;
+      }
+      const isNew = Object.keys(counts).length > Object.keys(said.counts ?? {}).length;
+      return isNew ? { ...said, at: Math.min(said.at + 1, latestMoment), counts } : said;
+    });
+    if (next.every((said, i) => said === mine[i])) return;
+    says(server, next);
+    await sendsList(server);
+    o.changed();
+  }
+  const named = new Set<string>();
   /** The last settings that count here, for whoever is told that a computer was removed. */
   const lastSettings = (had: Pick<TrustFile, "waits" | "settled">) => {
     const last = basis(had);
@@ -395,7 +423,8 @@ export function trustingDesk(o: TrustingOptions) {
       }),
     );
     const mine = had.lists.find(({ by }) => by === me.key);
-    const { settings } = basis(had) ?? {};
+    // Settings that no longer count here nobody else can give, and none has to wait for them.
+    const { settings } = sound(basis(had)) ?? {};
     const said = {
       projects,
       ...(mine ? { says: { n: mine.n, hash: hashOfSaying(address)(mine) } } : {}),
@@ -502,6 +531,31 @@ export function trustingDesk(o: TrustingOptions) {
     const isRefused = no === "unheard" || (isLate && !!no && !["closed", "moved"].includes(no));
     unsaid = no === "large" ? "large" : isRefused || isDoubtful ? "lists" : undefined;
   }
+  /**
+   * Whether nobody goes by what the owner changed here last, though the server has it: they haven't
+   * confirmed this computer on any of the others yet.
+   */
+  function isUnheard(): boolean {
+    const had = load();
+    if (!had || basis(had)?.settings.key !== had.key) return false;
+    // Nobody knows it before the server has said who confirmed whom.
+    if (!confirms) return false;
+    const all = trusted();
+    const isGone = (key: string) => key === had.key || !!all.get(key)?.until;
+    const others = o.computers().filter(({ key, removed }) => !removed && !isGone(key));
+    return others.length > 0 && !others.some(({ key }) => confirms?.has(key));
+  }
+  /**
+   * The settings that this computer went by came from one that had been removed by then. Nothing of
+   * them counts, but for a pause: whoever paused the agents, they wait until the owner says otherwise.
+   */
+  function keepsPause(had: TrustFile) {
+    const last = basis(had);
+    if (!last || sound(last)) return;
+    const { on, off } = had.mine.pause ?? none;
+    const all = [...new Set([...on, ...last.settings.settings.pause.on])];
+    saves(had, { pause: { on: all.filter((id) => !off.includes(id)), off } });
+  }
   /** Says why the server doesn't have the settings of this computer, where it answered. */
   async function settling(
     server: Server,
@@ -509,6 +563,7 @@ export function trustingDesk(o: TrustingOptions) {
     isAnew: boolean,
   ): Promise<string | undefined> {
     const { address } = server.joined;
+    keepsPause(at(server));
     const last = at(server).settled;
     // The catalog was put back from a backup, so the lists in it are older than those that count.
     if (last && !at(server).waits && (sync.ownLists()?.lists?.n ?? 0) < last.settings.settings.n)
@@ -573,6 +628,7 @@ export function trustingDesk(o: TrustingOptions) {
       }
       const all = signs(server, next, base);
       const no = await puts(server, all);
+      if (no === "large" && base) await pausesAlone(server, next, base);
       if (no && no !== "moved") return no;
       // Another computer was first, so this goes on top of what it says.
       there = { settings: no ? -1 : all.settings.settings.n };
@@ -582,6 +638,13 @@ export function trustingDesk(o: TrustingOptions) {
       isAnew = false;
     }
     return undefined;
+  }
+  /** The lists are too long for the server, and a pause doesn't wait until they're shorter. */
+  async function pausesAlone(server: Server, { pause }: Content, base: Settled) {
+    const last = contentOf(base);
+    if (samePause(last.pause, pause)) return;
+    const all = signs(server, { ...last, pause }, base);
+    if (!(await puts(server, all))) sent(server, all);
   }
   /** The server gave the settings that count here, so it has them. */
   function isGiven(pause: Pause | undefined) {
@@ -1016,7 +1079,7 @@ export function trustingDesk(o: TrustingOptions) {
         confirmedBy: by("trusts", key, isIn),
         ...(at.length ? { removedAt: Math.min(...at) } : {}),
         confirmedThis:
-          confirms.has(key) ||
+          confirms?.has(key) ||
           statements.some((one) => one.by === key && one.about === me && one.kind === "trusts"),
         ...(marked.has(key) && key !== me ? { heard: marked.get(key) } : {}),
         leaves: counts === "counts" || counts === "disputed" ? leaves(lists, me, key) : [],
@@ -1069,6 +1132,7 @@ export function trustingDesk(o: TrustingOptions) {
     },
     settles,
     leavesFormer,
+    names,
     /** Hub starts, and the owner had paused all agents on all their computers and in the cloud. */
     starts() {
       const had = load();
@@ -1113,9 +1177,9 @@ export function trustingDesk(o: TrustingOptions) {
     withheld: () => missing,
     /**
      * Whether the server doesn't have the lists or limits that the owner changed here last, though it
-     * answered. `large`: they're more than it takes.
+     * answered. `large`: they're more than it takes. `alone`: it has them, and nobody goes by them.
      */
-    unsaid: () => unsaid,
+    unsaid: () => unsaid ?? (isUnheard() ? "alone" : undefined),
     /**
      * What the owner did last with Pause all agents, as long as the server doesn't have it. Then it
      * counts on this computer alone. Before anything syncs there, nobody else goes by it.

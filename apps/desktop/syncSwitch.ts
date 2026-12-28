@@ -102,7 +102,9 @@ export function syncSwitch(o: SwitchOptions) {
         : undefined;
     /** Why something doesn't go on that is on its way. */
     const waits = trouble && waitsWords(trouble.why);
-    const sending: SyncState = limit ?? (waits ? { is: "closed", text: waits } : { is: "sending" });
+    const fails = desk.fails(id) ? syncFailed.fails : undefined;
+    const no = waits ?? fails;
+    const sending: SyncState = limit ?? (no ? { is: "closed", text: no } : { is: "sending" });
     switch (mode) {
       case "here":
         if (back || ending) return sending;
@@ -127,6 +129,7 @@ export function syncSwitch(o: SwitchOptions) {
             return { is: "closed", text: withheldWords(one.what, nameOf(one.by) ?? "Unknown") };
         }
         if (trouble) return { is: "closed", text: failedWords(trouble.why) };
+        if (fails) return { is: "closed", text: fails };
         if (desk.isLate(id)) return { is: "closed", text: syncFailed.late };
         // Nobody knows before the first look at the server whether something is new there.
         return desk.last() ? { is: "current" } : { is: "sending" };

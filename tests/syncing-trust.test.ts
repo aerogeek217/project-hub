@@ -532,7 +532,8 @@ describe("the owner's lists and Pause all agents after a computer was removed", 
     good(await tablet.asks({ type: "lists" }, "Use the server's"));
     expect(names(tablet)).toContain("In paint");
     expect((await serverSays(tablet)).settings.paused).toBe(true);
-    expect((await tablet.asks({ type: "status" })).status.unsent).toBeUndefined();
+    // The laptop is still there, and nobody has confirmed the tablet on it.
+    expect((await tablet.asks({ type: "status" })).status.unsent).toBe("alone");
     expect([tablet.own.paused, tablet.failures]).toEqual([true, []]);
   });
 

@@ -134,6 +134,27 @@ describe("the computers that count", () => {
       expect(counts(who, "shed", key, last + 1)).toBe("removed");
     }
   });
+  test("of two that removed each other, neither says what the owner decided or set last", () => {
+    const lets = [says("trusts", desk, laptop), says("trusts", desk, tower)];
+    const late = { ...at(50), decided: 9_000 };
+    const last = { settings: { n: 7, hash: "made up" } };
+    const all = [
+      ...[...lets, says("removes", tower, laptop, { counts: { shed: at(4) } })],
+      says("removes", laptop, tower, { counts: { shed: at(5) }, ...last }),
+      // The laptop is stolen, and says of itself that all it writes counts.
+      says("removes", laptop, laptop, { counts: { shed: late }, ...last }),
+    ];
+    const who = trustedBy(desk, all);
+    expect(who.get(laptop)?.until).toEqual({ shed: at(4) });
+    expect([laptop, tower].map((key) => who.get(key)?.settings)).toEqual([undefined, undefined]);
+    // Nor does it get further by that where nobody else removed it.
+    expect(counts(trustedBy(desk, [...lets, ...all.slice(-1)]), "shed", laptop, 60)).toBe("counts");
+    const now = trustedBy(desk, [
+      ...all,
+      says("removes", desk, laptop, { counts: { shed: late } }),
+    ]);
+    expect(now.get(laptop)?.until).toEqual({ shed: late });
+  });
   test("aren't put out by one that was removed, on any of them", () => {
     const all = [
       ...[says("trusts", desk, tower), says("trusts", desk, stranger)],

@@ -264,7 +264,13 @@ export function syncingDesk(o: SyncingOptions) {
       return await delivers(id, one);
     } finally {
       out.delete(signature);
+      tries(id, !sync.held(id));
     }
+  }
+  /** The projects in which something was sent and didn't get there, with the last try of each. */
+  const failing = new Set<string>();
+  function tries(id: string, isDone: boolean) {
+    if (isDone ? failing.delete(id) : !failing.has(id) && failing.add(id)) o.changed(id);
   }
   async function delivers(
     id: string,
@@ -752,7 +758,8 @@ export function syncingDesk(o: SyncingOptions) {
     /** What copying and moving a project needs of this (copying.ts). */
     parts: {
       ...{ inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes },
-      ...{ named, server: o.server, deliver, drops, settles, ends, alone, renews },
+      ...{ named, server: o.server, deliver, drops, settles, ends, alone, renews, tries },
+      fails: (id: string) => failing.has(id),
       /** Who ends a copy or a move that was asked for and has no answer. */
       ending(run: (id: string) => Promise<Ended>) {
         moves = run;
