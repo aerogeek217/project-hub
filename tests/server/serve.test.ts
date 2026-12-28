@@ -175,6 +175,19 @@ test("nothing but health is given to somebody without a key or a joined computer
   ).toHaveLength(1);
 });
 
+test("no page in a browser gets to an address for agents, whatever key it sends (B106)", async () => {
+  await copied();
+  const { key } = keyFor([from.id]);
+  const headers = { authorization: `Bearer ${key}`, origin: "https://page.example" };
+  const call = JSON.stringify({ call: { operation: "list", requestId: uuid() }, session: null });
+  for (const path of ["/mcp", `/v1/projects/${from.id}/calls`]) {
+    const reply = await send("POST", path, call, headers);
+    expect([path, reply.status, (await reply.json()).why]).toEqual([
+      ...[path, 403, serveWords.browser],
+    ]);
+  }
+});
+
 test("a key is good for its projects, until it ends or is ended", async () => {
   await copied();
   const { id, key } = keyFor([from.id]);

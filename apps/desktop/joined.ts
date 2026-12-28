@@ -42,6 +42,7 @@ import {
   removePrompt,
   serverAddress,
 } from "../../packages/core/joined";
+import { misleads } from "../../packages/core/requests";
 import { hashOf, newAgentKey } from "../../packages/platform/agentKeys";
 import { codeFor, newComputerKey } from "../../packages/platform/signing";
 import {
@@ -464,7 +465,7 @@ export function joinedDesk(o: JoinedOptions) {
         (one) => one !== had && isGood(one, now()) && same(one.name),
       );
       const free = taken.every((one) => isLost(one, file)) && !(o.names?.() ?? []).some(same);
-      if (!again && !free) throw new Stopped("keyNamed");
+      if (misleads(name) || (!again && !free)) throw new Stopped("keyNamed");
       const ends = endOfDay(until);
       if (!(ends > now())) throw new Stopped("keyEnds");
       const titles = projects.flatMap((id) => o.title?.(id) ?? []);

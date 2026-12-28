@@ -17,11 +17,13 @@ export const computerWords = {
   gone: "No such computer is joined.",
   before: "This computer was removed before. It has to leave and join again, with a new code.",
   many: "Twenty computers are joined, and that's the most. Remove one first.",
+  crowded:
+    "Too many computers are asking to join right now. This one can ask again in a few minutes.",
   often: "Twenty computers were let in within a day, and that's the most. Wait a day.",
 } as const;
 export type NotSigned = {
   ok: false;
-  reason: "unauthorized" | "removed" | "clock" | "repeated";
+  reason: "unauthorized" | "removed" | "clock" | "repeated" | "crowded";
   why: string;
   now?: number;
 };
@@ -121,11 +123,11 @@ export class Computers {
       return { ok: true, waiting: false };
     }
     this.#forget(now);
+    // Anybody can ask, so whoever is waiting keeps their turn, and it's the new one that is refused.
+    if (!this.#waiting.has(key) && this.#waiting.size >= waits.most)
+      return refused("crowded", computerWords.crowded);
     this.#waiting.delete(key);
     this.#waiting.set(key, { name, at: now });
-    // The one that asked longest ago goes first, and asks again if somebody is still waiting there.
-    if (this.#waiting.size > waits.most)
-      this.#waiting.delete(this.#waiting.keys().next().value ?? "");
     return { ok: true, waiting: true };
   }
   /** Whether a computer came in with that code before, also when it's gone since. */

@@ -1043,7 +1043,7 @@ export const isOwner = (name: string) => {
 };
 const notNames = new Set(["me", "myself", "i"]);
 /** A name that reads as the owner or as Hub itself in what Hub says, whoever goes by it. */
-const misleads = (name: string) =>
+export const misleads = (name: string) =>
   isOwner(name) || notNames.has(spelled(name)) || spelled(name).split(" ").includes("hub");
 /** An agent's name as the owner reads it. One that is called what the owner or Hub is says so. */
 export const agentName = (name: string) => (misleads(name) ? `${name} (agent)` : name);

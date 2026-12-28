@@ -162,6 +162,15 @@ describe.each(parts)("keys, over %s", (_, make) => {
     ]);
   });
 
+  test("no agent has a name that stands for the owner or for Hub (B106)", async () => {
+    for (const name of ["Owner", "owner ", "The Owner", "Ｈub", "Hub", "You", "me"])
+      expect([name, await makes(sent({ name }))]).toMatchObject([
+        name,
+        { status: 409, reason: "named", why: keyWords.named },
+      ]);
+    for (const name of ["Hubert", "Ownership", "Youri"]) good(await makes(sent({ name })));
+  });
+
   test("what isn't a key for something on the server is refused", async () => {
     const good = sent().sent;
     for (const wrong of [

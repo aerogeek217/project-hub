@@ -195,6 +195,8 @@ export async function serve(
     /^\/v1\/(?:(computers|keys|projects|news|settings|rules|says)|projects\/([A-Za-z0-9_-]{1,200}))(?:\/([a-z]+))?$/.exec(
       pathname,
     ) ?? [];
+  // A page in somebody's browser has no business here, whatever key it found.
+  if (request.headers.has("origin")) return no(403, "forbidden", serveWords.browser);
   const caller = { now, from: from ?? null };
   if (!about && !id && pathname !== "/mcp") return no(404, "unavailable", serveWords.nothing);
   const sending = { method, address: origin, path: pathname + search };
@@ -362,8 +364,6 @@ const turned = ({ status, why, after }: Turned) => {
 };
 /** What a program with agents says, in the way that all of them speak. */
 async function spoken(request: Request, host: Host, caller: Caller): Promise<Response> {
-  // A page in somebody's browser has no business here, whatever key it found.
-  if (request.headers.has("origin")) return no(403, "forbidden", serveWords.browser);
   if (request.method !== "POST") return no(405, "invalid", serveWords.nothing, { allow: "POST" });
   const began = Date.now();
   return entry(request, host, null, caller, (entered) => tells(request, host, entered, began));

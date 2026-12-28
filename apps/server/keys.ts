@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { News } from "../../packages/contracts/desk";
 import { type AgentKey, isWithin, type NewKey, plainName } from "../../packages/contracts/keys";
 import { keyMark } from "../../packages/core";
+import { misleads } from "../../packages/core/requests";
 import { computerWords } from "./computers";
 import { Days, sum, type Wait } from "./days";
 import type { Desk } from "./desk";
@@ -107,6 +108,8 @@ export class Keys {
     const all = this.#inForce(now);
     const inForce = all.filter((one) => one.id !== replaces);
     if (replaces !== undefined && inForce.length === all.length) return no("gone");
+    // Other agents read the name as it is, so none is called what the owner or Hub is.
+    if (misleads(name)) return no("named");
     // Hub goes by the name: whoever has it did what is under it, and reviews none of that.
     if (inForce.some((one) => plainName(String(one.name)) === plainName(name))) return no("named");
     if (inForce.length >= mostKeys) return no("many");

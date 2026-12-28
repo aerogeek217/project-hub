@@ -56,6 +56,12 @@ describe("odd names (B184)", () => {
     ["@Owner:QA, yours?", ["Owner:QA"], false],
   ] as [string, string[], boolean][])
     it(`${text} with ${JSON.stringify(known)}`, () => expect(asksOwner(text, known)).toBe(is));
+  // It took the square of its length, which is minutes for this one.
+  it("reads a word of any length at once (B106)", () => {
+    const long = "a".repeat(300_000);
+    for (const text of ["@Owner, oak? Yes.", "@Owner, is it oak? Yes.", "@Owner is it oak?"])
+      expect(asksOwner(text.replace(/oak/i, long), names)).toBe(asksOwner(text, names));
+  });
 });
 
 describe("a reopened question of the owner's can be cleared (B184, B148)", () => {

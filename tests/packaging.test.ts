@@ -5,6 +5,15 @@ const manifest = JSON.parse(readFileSync("package.json", "utf8"));
 const workflow = readFileSync(".github/workflows/verify.yml", "utf8");
 const release = readFileSync(".github/workflows/release.yml", "utf8");
 
+/* A tag can be moved to other code by whoever holds that repository. A commit can't. */
+test("the workflows name whatever they take from elsewhere by its commit (B106)", () => {
+  for (const text of [workflow, release]) {
+    const all = [...text.matchAll(/uses: *(.*)/g)].map(([, one = ""]) => one);
+    expect(all.length).toBeGreaterThan(1);
+    for (const one of all) expect(one).toMatch(/^[\w-]+\/[\w-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
+  }
+});
+
 /* The release claims in ADR 0034 rest on this configuration (B38). */
 test("macOS images are ad hoc signed dmg and zip builds for both architectures (B38)", () => {
   const { mac, win, extraResources } = manifest.build;
