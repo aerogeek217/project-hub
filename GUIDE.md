@@ -641,6 +641,8 @@ If you no longer have one of them, press **Remove…** beside its name. Its copi
 
 **To take a project off the server,** turn the switch off. Hub asks what the server keeps: a copy that your other computers and agents in the cloud can read but not change, or nothing. Turn it on again to go on syncing. If the project is on a computer that you no longer have, press **I no longer have it…** on another one. What that computer never sent is missing then.
 
+**If this computer leaves your server,** or you connect it to another one, you can only read the projects that synced with it. Turn off Sync on the page of each, and it goes on here by itself.
+
 **If Hub stops syncing a project,** something on the server doesn't fit what this computer knows. Press **Decide what to do…**. You can check again, use the server's version, use this computer's version, or go on here without syncing. Hub makes a backup before it replaces anything here.
 
 **If your server keeps something back,** such as that you removed a computer on another one, Hub says so in a line under the project's menu and takes nothing from the server until it's there. If that takes longer than a few minutes, someone may have got into your server. Then make the same change on this computer too, or turn off Sync for its projects.

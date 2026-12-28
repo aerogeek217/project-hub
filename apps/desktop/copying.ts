@@ -653,8 +653,9 @@ export function copyingDesk(o: CopyingOptions) {
       alone: (id: string): Promise<Done> =>
         inTurn(id, async () => {
           drops(id);
-          const over = { why: undefined, was: undefined, emptying: undefined };
+          const over = { why: undefined, was: undefined, emptying: undefined, instead: undefined };
           sync.stands(id, { mode: "here", ...isBack, ...over });
+          failures.delete(id);
           o.changed(id);
           return done;
         }),

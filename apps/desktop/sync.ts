@@ -65,10 +65,15 @@ export function syncDesk(o: SyncOptions) {
   async function server(): Promise<Server | undefined> {
     const joined = stopped || o.readOnly ? undefined : await o.joined();
     if (!joined) had = undefined;
-    else if (had?.joined.me.key !== joined.me.key || had.joined.address !== joined.address)
+    else if (had?.joined.me.key !== joined.me.key || had.joined.address !== joined.address) {
       had = { joined, server: serverOf(joined, line) };
+      // What another one said doesn't hold for this one.
+      if (joined.address !== heard) [last, others, heard] = [undefined, [], joined.address];
+    }
     return had?.server;
   }
+  /** Whether a project syncs with the server that this computer is in, and not with one before. */
+  const isWith = ({ of }: Synced) => of.address === had?.joined.address;
   /** What was cut off since Hub is closing is no fault. */
   const failed = (error: unknown) => void (stopped || o.failed(error));
   let trouble: Trouble | undefined;
@@ -117,6 +122,8 @@ export function syncDesk(o: SyncOptions) {
   let last: Pick<News, "projects" | "left" | "agents" | "rules"> | undefined;
   /** The projects that only some of the owner's computers have, and that this one could get. */
   let others: Listed[] = [];
+  /** The server that both are from. */
+  let heard: string | undefined;
 
   /** Whether a project is here and goes on with what others write, which any wait can change. */
   const isKept = ({ mode }: { mode?: Synced["mode"] } = {}) => mode === "on" || mode === "away";
@@ -387,17 +394,18 @@ export function syncDesk(o: SyncOptions) {
     },
     /** Why this project can't be changed now, by what Hub heard last. */
     shut(id: string): Closed | undefined {
-      const mode = sync.syncedAt(id)?.mode;
-      if (mode === "away" || mode === "stopped") return mode;
-      return mode === "on" ? trouble?.why : undefined;
+      const one = sync.syncedAt(id);
+      if (one?.mode === "away" || one?.mode === "stopped") return one.mode;
+      if (one?.mode !== "on") return undefined;
+      return had && !isWith(one) ? "out" : trouble?.why;
     },
     /**
      * Who else works in this project: agents with a key for the cloud, and those on computers that
      * count here. The server says so, and Hub goes by it for words and for whom work waits.
      */
     elsewhere(id: string): Colleague[] {
-      const mode = sync.syncedAt(id)?.mode;
-      if (mode !== "on" && mode !== "away") return [];
+      const one = sync.syncedAt(id);
+      if (!one || !isKept(one) || !isWith(one)) return [];
       const all = trust.trusted();
       return (last?.agents ?? []).flatMap(({ id: key, computer, sessions, ...one }) => {
         const by = computer === undefined ? undefined : all.get(computer);

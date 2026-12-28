@@ -9,7 +9,9 @@ import { closedSaid, closedWords, SyncClosed } from "../packages/core/syncing";
 import {
   allowPrompt,
   failedWords,
+  goOnPrompt,
   insteadPrompt,
+  leftPrompt,
   settleAnswers,
   settlePrompt,
   startPrompt,
@@ -533,6 +535,117 @@ describe("while it syncs (S06, S08)", () => {
     expect(desk.get(id).cloudWork?.all).toBeUndefined();
     expect(isShut()).toBe(false);
   });
+});
+
+describe("a project that syncs with a server which this computer isn't in any more", () => {
+  const settle = (projectId: string) => ({ type: "settle" as const, projectId });
+  const stop = (projectId: string) => ({ type: "stop" as const, projectId });
+  const takeBack = (projectId: string) => ({ type: "takeBack" as const, projectId });
+  /** It leaves the server, and then it's in none or in another one. */
+  const goes = async (at: On, where: string) => {
+    at.leaves();
+    await at.desk.look();
+    if (where === "none") return;
+    await at.moves(await newServer("https://other.example"));
+    await looks(at);
+  };
+  /** It's on this computer alone: whatever is done with it stays here, and no server hears of it. */
+  async function isAlone(at: On, id: string, item: string) {
+    expect([at.mode(id), await at.shows(id)]).toEqual(["here", { is: "off" }]);
+    const from = sent(at).length;
+    await at.does(id, comment(item, "Alone"));
+    await looks(at);
+    expect([at.mode(id), await at.shows(id), sent(at).slice(from)]).toEqual([
+      ...["here", { is: "off" }, []],
+    ]);
+  }
+
+  test.each(["none", "another"])("says so and can be switched off, in %s", async (where) => {
+    const { desk, id, item } = await two();
+    await goes(desk, where);
+    expect(await desk.shows(id)).toEqual({ is: "closed", text: syncFailed.left });
+    expect([desk.desk.shut(id), await desk.desk.reaches(id)]).toEqual(["out", "out"]);
+    await expect(desk.does(id, comment(item, "Mine"))).rejects.toThrow(closedWords.out);
+    good(await desk.asks(stop(id)));
+    expect(desk.mode(id)).toBe("on");
+    good(await desk.asks(stop(id), "Keep it here only"));
+    expect(desk.asked.at(-1)).toEqual(leftPrompt("Garden shed"));
+    await isAlone(desk, id, item);
+  });
+
+  test.each(["none", "another"])(
+    "that another computer had to itself goes on here once the owner says so, in %s",
+    async (where) => {
+      const { desk, laptop, id, item } = await two();
+      good(await laptop.desk.copying.away(id, true));
+      await desk.desk.look();
+      await goes(desk, where);
+      expect(await desk.shows(id)).toEqual({ is: "away", computer: "Laptop" });
+      good(await desk.asks(takeBack(id)));
+      expect(desk.mode(id)).toBe("away");
+      good(await desk.asks(takeBack(id), "Go on here only"));
+      expect(desk.asked.at(-1)).toEqual(goOnPrompt("Garden shed", "Laptop", "left"));
+      await isAlone(desk, id, item);
+    },
+  );
+
+  test.each(["none", "another"])("that stopped goes on here, in %s", async (where) => {
+    const { desk, id, item } = await two();
+    desk.sync.stands(id, {
+      ...{ mode: "stopped", was: "on" },
+      why: { doubt: "refused", at: new Date().toISOString() },
+    });
+    await goes(desk, where);
+    expect(await desk.shows(id)).toMatchObject({ is: "stopped" });
+    good(await desk.asks(settle(id), "Keep it here only"));
+    expect(desk.asked.at(-1)).toEqual(leftPrompt("Garden shed"));
+    await isAlone(desk, id, item);
+  });
+
+  test.each([
+    ["none", "before its first copy was there"],
+    ["another", "before its first copy was there"],
+    ["none", "on its way back"],
+    ["another", "on its way back"],
+  ])("and that wasn't all sent stays here, in %s, %s", async (where, when) => {
+    const { desk, laptop } = await pair();
+    const { id, item } = desk.project("Garden shed", "GS");
+    const isBack = when === "on its way back";
+    if (isBack) {
+      await desk.syncs(id);
+      good(await desk.desk.copying.away(id, true));
+      await desk.does(id, comment(item, "Meanwhile"));
+    }
+    // Its last word gets no answer, so nothing changes in the project until that comes.
+    desk.net.after = (request) => {
+      if (/\/(copied|moves)$/.test(new URL(request.url).pathname)) throw brokenConnection();
+    };
+    good(await desk.desk.copying.start(id, { address: desk.address }));
+    await desk.desk.copying.goesOn(id);
+    desk.net.after = undefined;
+    expect(desk.sync.syncedAt(id)?.ending).toBe(true);
+    await goes(desk, where);
+    expect(await desk.shows(id)).toEqual({ is: "closed", text: syncFailed.leftHalfway });
+    good(await desk.asks(stop(id), "Keep it here only"));
+    await isAlone(desk, id, item);
+    expect(laptop.failures).toEqual([]);
+  });
+});
+
+test("a server that keeps something back isn't asked about a project that another computer has", async () => {
+  const { desk, laptop, id, item } = await two();
+  good(await laptop.desk.copying.away(id, true));
+  await desk.desk.look();
+  // Hub noticed that at an earlier look.
+  const { trouble } = desk.desk;
+  desk.desk.trouble = () => ({ why: "withheld" });
+  const before = sent(desk).length;
+  good(await desk.asks({ type: "takeBack", projectId: id }, "Go on here only"));
+  expect(desk.asked.at(-1)).toEqual(goOnPrompt("Garden shed", "Laptop", "withheld"));
+  desk.desk.trouble = trouble;
+  await desk.does(id, comment(item, "Alone"));
+  await looks(desk, laptop);
+  expect([desk.mode(id), laptop.mode(id), sent(desk).length]).toEqual(["here", "here", before]);
 });
 
 test("a text counts once, however often it was saved", () => {

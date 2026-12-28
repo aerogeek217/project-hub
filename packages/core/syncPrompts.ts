@@ -55,11 +55,14 @@ export const stopPrompt = (title: string): Prompt => ({
 What should your server keep? With a copy, your other computers and agents in the cloud can still read it as it is now. Without one, agents in the cloud can't see it any more and need new keys if you sync it again, and backups of the server go within 30 days. Your other computers keep the copies they have.`,
   answers: ["Keep a copy to read", "Delete it from the server"],
 });
-/** Nothing can be asked of a server that this computer isn't in any more. */
+/**
+ * Nothing can be asked of a server that this computer isn't in any more, and the one that it's in now
+ * knows nothing of the project.
+ */
 export const leftPrompt = (title: string): Prompt => ({
   message: `Keep ${quoted(title)} on this computer only?`,
   detail:
-    "This computer isn't connected to your server any more, so nothing changes there. Here you can change the project again, and what you change stays on this computer.",
+    "This computer isn't connected any more to the server that the project syncs with, so nothing changes there. Here you can change the project again, and what you change stays on this computer.",
   answers: ["Keep it here only"],
 });
 /** The server keeps something back, so it isn't asked for this either. */
@@ -73,6 +76,19 @@ export const takeBackPrompt = (title: string, computer: string): Prompt => ({
   message: `Take ${quoted(title)} back from ${quoted(computer)}?`,
   detail: `Only do this if you no longer have that computer. What was changed on it and never sent is missing then, and it can't be sent later. The project goes on from what your server and this computer have.`,
   answers: ["Take it back"],
+});
+/**
+ * The same for a project that another computer has, where the server can't be asked: this computer
+ * isn't in it any more (`left`), or it keeps something back (`withheld`).
+ */
+export const goOnPrompt = (title: string, computer: string, why: "left" | "withheld"): Prompt => ({
+  message: `Go on with ${quoted(title)} on this computer only?`,
+  detail: `Only do this if you no longer have ${quoted(computer)}. ${
+    why === "left"
+      ? "This computer isn't connected any more to the server that the project syncs with"
+      : "Your server keeps something back"
+  }, so Hub doesn't ask it whether it has more. What was changed on ${quoted(computer)} and hasn't come to this computer is missing then. The project goes on from what is here, and what you change stays on this computer.`,
+  answers: ["Go on here only"],
 });
 export const settleAnswers = ["again", "theirs", "anew", "alone"] as const;
 export const settlePrompt = (title: string, why: string): Prompt => ({
@@ -212,6 +228,11 @@ export const syncFailed = {
   out: "This computer isn't connected to a server. Connect it first, under Settings, Sync.",
   gone: "This project isn't in Hub any more.",
   moved: "This project was changed on another computer just now. Try again.",
+  /** What a project says that is set to sync with a server which this computer isn't in. */
+  left: "This computer isn't connected any more to the server that this project syncs with. You can read it, but not change it. Connect this computer to that server again under Settings, Sync. Or turn off Sync here, and the project goes on here by itself.",
+  /** The same where not all of it is there yet, so it can still be changed. */
+  leftHalfway:
+    "This computer isn't connected any more to the server that this project was being sent to. Connect it to that server again under Settings, Sync. Or turn off Sync here, and the project stays on this computer only.",
   changed:
     "This project was changed while Hub made a backup of it, so nothing was replaced. Try again.",
   busy: "This project is syncing already, or is just being sent.",
