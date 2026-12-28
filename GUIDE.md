@@ -633,7 +633,7 @@ If you no longer have one of them, press **Remove…** beside its name. Its copi
 - **What gets sent:** the issues, their history, notes, messages, attachments and pictures. Whoever runs the server can read all of it, so keep passwords and keys out of your projects.
 - **What stays here:** folders, shortcuts, ideas without a project, and every other project. Where a synced text had the whole path of a folder, the other computers read that it's on this one.
 - **The lists in Settings,** such as statuses and types, are the same on all your computers. If two of them differ, Hub shows how, and you choose.
-- **To get it on another computer,** you don't have to do anything if you ticked that one. Otherwise it's on the page Projects there, under **On your other computers**, with **Get a copy**.
+- **To get it on another computer,** you don't have to do anything if you selected that one. Otherwise it's on the page Projects there, under **On your other computers**, with **Get a copy**.
 
 **When you have no connection,** you can read a synced project but not change it. The words beside the switch say how it stands. If Cloudflare's free limit for a day is used up, a line says when syncing goes on. Nothing is lost.
 
