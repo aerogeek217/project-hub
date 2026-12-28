@@ -226,12 +226,18 @@ export const pause = z.strictObject({
   off: z.uuid().array().max(200),
 });
 export type Pause = z.infer<typeof pause>;
+/** So many of the changes before one are named with it. */
+export const mostBefore = 20;
+const changeId = z.string().regex(/^[A-Za-z0-9_-]{16}$/);
+/** What the owner set for a project, which change that was, and which came before it (latest.ts). */
+const change = <T extends z.ZodType>(to: T) =>
+  z.strictObject({ id: changeId, was: changeId.array().max(mostBefore), to });
+export type Change<T> = { id: string; was: string[]; to: T };
 /**
  * What the rules go by that isn't in a project: the owner's lists and defaults, after how many
  * returns by agents the work of a project goes to the owner, and whether all agents are paused. And
  * which computers the owner said to get a copy of a project. One computer after the other can change
- * it, and `n` goes up by one each time. `v` says how many times something was changed for a project,
- * and a limit that was taken out is `null` (latest.ts).
+ * it, and `n` goes up by one each time. A limit that was taken out is `null`.
  *
  * Each has all of the ones before in it, but not always: a server that was put back can have others
  * than a computer went by, and one that was taken over takes them from anybody.
@@ -239,11 +245,9 @@ export type Pause = z.infer<typeof pause>;
 export const shared = z.strictObject({
   n: z.int().positive(),
   lists: preferences,
-  returns: z.record(projectId, z.strictObject({ v: times, to: returns.nullable() })).optional(),
+  returns: z.record(projectId, change(returns.nullable())).optional(),
   pause,
-  copies: z
-    .record(projectId, z.strictObject({ v: times, to: computerKey.array().max(500) }))
-    .optional(),
+  copies: z.record(projectId, change(computerKey.array().max(500))).optional(),
   /** Those that are in these as well, though the server doesn't have them before these. */
   joined: numbered.array().max(200).optional(),
   /** Those before that aren't in these, from one number to another. */

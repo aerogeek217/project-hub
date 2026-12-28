@@ -11,7 +11,7 @@ import { type Joined, type Line, NoAnswer, Strange } from "./calls";
 import { type CopyingDesk, copyingDesk, type Done, failed as didNot } from "./copying";
 import type { TrustHere } from "./joined";
 import { type Server, serverOf } from "./server";
-import { type Ended, isRefusal, type Store, syncingDesk, whyClosed } from "./syncing";
+import { type Ended, isRefusal, type Store, sleep, syncingDesk, whyClosed } from "./syncing";
 import { type Lists, trustingDesk } from "./trusting";
 
 /*
@@ -72,7 +72,10 @@ export function syncDesk(o: SyncOptions) {
     else if (had?.joined.me.key !== joined.me.key || had.joined.address !== joined.address) {
       had = { joined, server: serverOf(joined, line) };
       // What another one said doesn't hold for this one.
-      if (joined.address !== heard) [last, others, heard] = [undefined, [], joined.address];
+      if (joined.address !== heard) {
+        [last, others, heard] = [undefined, [], joined.address];
+        isWithheld = false;
+      }
     }
     return had?.server;
   }
@@ -85,9 +88,10 @@ export function syncDesk(o: SyncOptions) {
     if (why === "out") o.removed();
     stands(why && { why, until });
   }
-  /** The server took something or gave its news. These two aren't over because of that. */
+  /** What isn't over just because the server took something: only a whole look says that. */
+  const lasting: readonly (Closed | undefined)[] = ["withheld", "server", "fault"];
   function answered() {
-    if (trouble?.why !== "withheld" && trouble?.why !== "fault") told(undefined);
+    if (!lasting.includes(trouble?.why)) told(undefined);
   }
   function stands(next: Trouble | undefined) {
     if (trouble?.why === next?.why && trouble?.until === next?.until) return;
@@ -114,7 +118,9 @@ export function syncDesk(o: SyncOptions) {
       o.computers().some((other) => other.key === one && other.removed === undefined);
     return isIn(had?.joined.me.key) ? !isIn(key) : undefined;
   };
-  const barred = () => (trouble?.why === "withheld" ? trouble.why : undefined);
+  /** That it keeps something back holds until it gave that, whatever else goes wrong meanwhile. */
+  let isWithheld = false;
+  const barred = () => (isWithheld ? ("withheld" as const) : undefined);
   const desk = syncingDesk({
     ...{ store: o.store, server, trusted: trust.trusted, told, answered, now, failed },
     isGone,
@@ -214,6 +220,7 @@ export function syncDesk(o: SyncOptions) {
         (why.doubt === "unknown" && counts && !counts.until) ||
         isNew ||
         (why.doubt === "withheld" && why.key !== undefined && trust.agrees(id, why.key)) ||
+        (why.doubt === "former" && why.key !== undefined && isGone(why.key) === true) ||
         (why.doubt === "named" && (isFree || listed > (why.revision ?? 0)));
       if (isOver) await copying.settles.again(id);
     }
@@ -231,7 +238,7 @@ export function syncDesk(o: SyncOptions) {
     if (!(from?.key === me.key && from.digest === all.digest)) await rules(all);
   }
   /** What this computer is to get and couldn't take, with why, and how everything stood then. */
-  const unfit = new Map<string, { was: string; why: Done; until?: number }>();
+  const unfit = new Map<string, { was: string; n?: number; why: Done; until: number }>();
   /** The projects in which the server lists more than it gave this computer with the last look. */
   let late: ReadonlySet<string> = new Set();
   /** Whether the server has more of a project than is here, by its list. */
@@ -249,7 +256,8 @@ export function syncDesk(o: SyncOptions) {
   /**
    * Gets the projects that the owner wants to have on this computer. One that can't come is as large
    * as any other, so it isn't asked for again before something changed that it can depend on. Where
-   * Hub broke on it, as with a full disk, that's in an hour. It keeps nothing from the others.
+   * somebody only went on with it, or Hub broke on it, as with a full disk, that's in an hour. It
+   * keeps nothing from the others.
    */
   async function gets({ joined: { me, address } }: Server) {
     for (const id of unfit.keys()) if (!others.some((one) => one.id === id)) unfit.delete(id);
@@ -260,18 +268,19 @@ export function syncDesk(o: SyncOptions) {
       const taken = prefix && sync.inTheWay(prefix, id);
       const isOut = o.store.isRemoved(id);
       const size = sync.sizeOf(id);
-      const was = JSON.stringify([copy, n, size, taken, isOut, [...trust.trusted()]]);
+      const was = JSON.stringify([copy, size, taken, isOut, [...trust.trusted()]]);
       const had = unfit.get(id);
-      if (had?.was === was && !(had.until !== undefined && had.until <= now())) continue;
+      if (had?.was === was && (had.n === n || had.until > now())) continue;
+      const until = now() + 60 * 60_000;
       const got = isOut ? didNot("removed") : await desk.parts.alone(() => copying.brings(id));
       if (!got) {
-        unfit.set(id, { was, why: didNot("fault"), until: now() + 60 * 60_000 });
+        unfit.set(id, { was, why: didNot("fault"), until });
         o.changed();
         continue;
       }
       const waits =
         !got.ok && ["apart", "strange", "named", "stopped", "removed", "damaged"].includes(got.why);
-      if (waits) unfit.set(id, { was, why: got });
+      if (waits) unfit.set(id, { was, n, why: got, until });
       if (waits || unfit.delete(id)) o.changed();
     }
   }
@@ -287,8 +296,12 @@ export function syncDesk(o: SyncOptions) {
     const waits = await desk.resumes();
     if (waits?.is === "closed") return waits;
     const { asking, went } = await trust.asks(at);
-    const news = await at.news(asking);
-    if (isRefusal(news)) return troubleOf(desk.parts.refused(news)) ?? { why: "offline" };
+    const news = await newsOf(at, asking);
+    if (isRefusal(news)) {
+      const no = troubleOf(desk.parts.refused(news));
+      if (!no) stands({ why: barred() ?? "server" });
+      return no ?? trouble;
+    }
     went();
     answered();
     await trust.hears(at, news);
@@ -296,7 +309,8 @@ export function syncDesk(o: SyncOptions) {
     if (news.settings || isUsed) await trust.settles(at, news);
     last = news;
     // Nothing of the server counts while it keeps back what the owner said on another computer.
-    if (isUsed && (await trust.looks(at, news)).length) {
+    isWithheld = isUsed && (await trust.looks(at, news)).length > 0;
+    if (isWithheld) {
       stands({ why: "withheld" });
       return trouble;
     }
@@ -314,8 +328,17 @@ export function syncDesk(o: SyncOptions) {
     await copying.looks();
     // Whoever looks at a project shouldn't take it for up to date.
     if (desk.broke()) stands({ why: "fault" });
-    else if (trouble?.why === "fault") told(undefined);
+    else if (trust.isRefused()) stands({ why: "server" });
+    else if (lasting.includes(trouble?.why)) told(undefined);
     return trouble;
+  }
+  /** What is new. One that is asked too often in a second says so, and is asked once more. */
+  async function newsOf(at: Server, asking: Parameters<Server["news"]>[0]) {
+    for (let tries = 0; ; tries++) {
+      const news = await at.news(asking);
+      if (!isRefusal(news) || news.reason !== "limited" || tries >= 5) return news;
+      await (o.pause ?? sleep)(1_000);
+    }
   }
   const troubleOf = (ended: Ended | undefined): Trouble | undefined =>
     ended?.is === "closed" ? ended : undefined;

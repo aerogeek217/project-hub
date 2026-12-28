@@ -6,7 +6,7 @@ import type { tools } from "../../packages/contracts/clients";
 import { format } from "../../packages/contracts/format";
 import { type Level, looking, type Standing } from "../../packages/contracts/server";
 import { nothing } from "../../packages/core/synced";
-import { allNewer, computer, hub, idOf, onTop, shared } from "./fixtures/computer";
+import { allNewer, computer, hub, idOf, limitOf, onTop, shared } from "./fixtures/computer";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 
@@ -428,7 +428,7 @@ describe.each(parts)("over %s", (_, make) => {
       copied(store);
       const ask = calls(
         store,
-        who("work", "Builder", returns ? { returns: { [from.id]: { v: 1, to: returns } } } : {}),
+        who("work", "Builder", returns ? { returns: { [from.id]: limitOf(returns) } } : {}),
       );
       expect(ask("claim", { id })).toMatchObject({ ok: true });
       const done = {

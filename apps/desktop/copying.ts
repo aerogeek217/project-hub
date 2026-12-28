@@ -36,7 +36,7 @@ export type Failed =
   | Closed
   | ("gone" | "moved" | "changed" | "busy" | "named" | "new" | "kept" | "removed")
   /** The server answered: it has nothing of it, or can't read it itself, or doesn't give it now. */
-  | ("missing" | "damaged" | "later")
+  | ("missing" | "damaged" | "later" | "room")
   /** What is here isn't the beginning of what the server has, so the owner says which one stays. */
   | "apart"
   /** Nothing of the two is the same. */
@@ -223,7 +223,8 @@ export function copyingDesk(o: CopyingOptions) {
     if (!why) o.failed(Error(`The server refused a copy: ${no.reason} ${no.why ?? ""}`));
     // Anything else stays like that, so the project is on this computer alone, as before.
     sync.stands(id, { mode: "here", home: undefined, instead: undefined });
-    failures.set(id, why?.is === "closed" ? why.why : no.reason === "there" ? "moved" : "refused");
+    const isClosed = why?.is === "closed" ? why.why : "refused";
+    failures.set(id, no.reason === "there" ? "moved" : isClosed === "full" ? "room" : isClosed);
     o.changed(id);
     return closed(why?.is === "closed" ? why.why : "refused");
   }
@@ -310,17 +311,28 @@ export function copyingDesk(o: CopyingOptions) {
         const chains = sync.chainsAt(id)(there);
         if (!chains) {
           // Others went on with it meanwhile. Whether that is on top of what is here comes out there.
-          sync.stands(id, { mode: "on", ...isBack });
-          return (await desk.pull(id)) ?? saved;
+          // Or this computer did, and an older backup was put back here since. Then it goes on after.
+          const isMine = home?.key === me.key ? (true as const) : undefined;
+          sync.stands(id, { mode: "on", ...isBack, back: isMine, moving: isMine });
+          const no = await desk.pull(id);
+          if (no || !isMine) return no ?? saved;
+          continue;
         }
         if (!isAt({ ...there, ...chains }, there)) {
           unlocks(id);
-          stops(id, { doubt: "changed" });
+          // The server doesn't know of one that went on by itself here, so others could do the same.
+          stops(id, { doubt: read(id).home ? "changed" : "taken" });
           return closed("stopped");
         }
         if (reply.at.home && reply.at.home.key !== me.key) {
           const mine = await desk.parts.renews(server, id);
           if (typeof mine === "object") return mine;
+          const former = desk.parts.elsewhere(read(id), reply.at.home.key);
+          if (!mine && former.doubt === "former") {
+            unlocks(id);
+            stops(id, former);
+            return closed("stopped");
+          }
         }
         const later = ({ to: [revision, said] }: Written) =>
           revision > there.revision || said > there.said;
@@ -506,6 +518,7 @@ export function copyingDesk(o: CopyingOptions) {
     got: Coming,
     decided: number | undefined,
     trusted: ReadonlyMap<string, Trusted>,
+    moving?: true,
   ): Done {
     const { at } = read(id);
     const same = sync.alike(id, got.entries, got.messages);
@@ -520,7 +533,7 @@ export function copyingDesk(o: CopyingOptions) {
       if (!to) sync.unlist(id, nothing);
       sync.cut(id, to ?? same);
       const over = { why: undefined, was: undefined, copied: undefined, instead: undefined };
-      sync.stands(id, { mode: "on", ...isBack, ...over, emptying: undefined, decided });
+      sync.stands(id, { mode: "on", ...isBack, ...over, emptying: undefined, moving, decided });
       const [revision, said] = to ? [to.revision, to.said] : [0, 0];
       const rest = {
         ...got,
@@ -550,6 +563,7 @@ export function copyingDesk(o: CopyingOptions) {
       const mine = await desk.parts.renews(server, id);
       if (typeof mine === "object") return mine;
     }
+    sync.stands(id, { moving: undefined });
     const { mode, home, emptying } = read(id);
     if (!emptying) return saved;
     if (mode === "here" && home?.key === key) {
@@ -698,7 +712,7 @@ export function copyingDesk(o: CopyingOptions) {
             const home = { key, name: server.joined.name, at: now() };
             // Whatever becomes of the answer, what the owner wanted isn't forgotten.
             const emptying = keep ? undefined : (true as const);
-            sync.stands(id, { emptying });
+            sync.stands(id, { emptying, moving: true });
             let reply: Awaited<ReturnType<Server["moves"]>>;
             try {
               reply = await server.moves(id, "away", at);
@@ -706,7 +720,7 @@ export function copyingDesk(o: CopyingOptions) {
               return toldOf(without(error));
             }
             if (isRefusal(reply)) {
-              if (!isUnsure(reply)) sync.stands(id, { emptying: undefined });
+              if (!isUnsure(reply)) sync.stands(id, { emptying: undefined, moving: undefined });
               const why = refused(reply);
               if (why) return toldOf(why);
               if (reply.reason === "moved" || reply.reason === "away") continue;
@@ -716,7 +730,7 @@ export function copyingDesk(o: CopyingOptions) {
             // that stopped meanwhile stays like that, for the owner to settle.
             const { mode, at: upTo } = read(id);
             if ((mode !== "on" && mode !== "here") || !isAt(upTo, at)) continue;
-            sync.stands(id, { mode: "here", home, emptying });
+            sync.stands(id, { mode: "here", home, emptying, moving: undefined });
             o.changed(id);
           } else if (had?.mode !== "here") return failed(had?.mode === "away" ? "away" : "stopped");
           if (keep) return done;
@@ -853,8 +867,14 @@ export function copyingDesk(o: CopyingOptions) {
             if (!(await backsUp(id))) return failed("changed");
             const barred = o.barred?.();
             if (barred) return failed(barred);
-            const ended = replaces(server, id, got, now(), countingIn(id, got));
+            const isHere = read(id).why?.doubt === "here";
+            const ended = replaces(server, id, got, now(), countingIn(id, got), true);
             if (ended.ok) await o.decides(server, id);
+            // The owner was asked since it was to sync here, so it does that again.
+            if (ended.ok && isHere && read(id).mode === "here") {
+              sync.stands(id, { back: true });
+              begins(id);
+            }
             return ended;
           } catch (error) {
             if (error instanceof Doubtful) {
@@ -872,7 +892,7 @@ export function copyingDesk(o: CopyingOptions) {
         inTurn(id, async () => {
           keepsHere(id);
           const over = { why: undefined, was: undefined, emptying: undefined, instead: undefined };
-          sync.stands(id, { mode: "here", ...isBack, ...over });
+          sync.stands(id, { mode: "here", ...isBack, ...over, moving: undefined });
           failures.delete(id);
           o.changed(id);
           return done;
@@ -889,8 +909,9 @@ export function copyingDesk(o: CopyingOptions) {
     async looks() {
       for (const { id } of sync.synced())
         await alone(async () => {
-          const { mode, ending, back, emptying, of } = sync.syncedAt(id) ?? {};
-          if (emptying && (mode === "here" || mode === "on")) await inTurn(id, () => empties(id));
+          const { mode, ending, back, emptying, moving, of } = sync.syncedAt(id) ?? {};
+          const isMoved = mode === "here" || mode === "on";
+          if ((emptying || moving) && isMoved) await inTurn(id, () => empties(id));
           else if (mode === "first" || (mode === "here" && (ending || back))) await goesOn(id);
           else if (mode === "on" && pictured.get(id) !== of?.id) await pictures(id).catch(without);
         });

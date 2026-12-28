@@ -64,9 +64,12 @@ export const settingsAnswer = z.strictObject({
 });
 export const saysAnswer = z.strictObject({
   ok: z.literal(true),
-  lists: saying.array().max(500),
-  marks: mark.array().max(500),
+  lists: saying.array().max(100_000),
+  marks: mark.array().max(100_000),
+  /** Those that said more than fitted, with how much that is, the shortest first. */
+  rest: z.strictObject({ key: computerKey, size: count }).array().max(100_000).optional(),
 });
+export type SaysAnswer = z.infer<typeof saysAnswer>;
 
 /**
  * The owner's rules and documents as agents in the cloud get them: the newest version of each that

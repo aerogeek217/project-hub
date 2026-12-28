@@ -164,6 +164,9 @@ export class HubAccess extends DurableObject<Env> {
   projects() {
     return this.#store.desk.projects();
   }
+  hasRoom(...said: Parameters<Desk["hasRoom"]>) {
+    return this.#store.desk.hasRoom(...said);
+  }
   settled() {
     return this.#store.desk.settled();
   }
@@ -182,8 +185,8 @@ export class HubAccess extends DurableObject<Env> {
   says(...said: Parameters<Desk["says"]>) {
     return this.#store.desk.says(...said);
   }
-  said() {
-    return this.#store.desk.said();
+  said(...said: Parameters<Desk["said"]>) {
+    return this.#store.desk.said(...said);
   }
   signed(...said: Parameters<Computers["signed"]>) {
     return this.#store.computers.signed(...said);

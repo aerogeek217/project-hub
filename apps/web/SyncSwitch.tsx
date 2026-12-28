@@ -1,7 +1,9 @@
 import { Clock, CloudOff, Monitor, TriangleAlert, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import type { Unsaved } from "../../packages/contracts/syncing";
 import {
+  moreUnsaved,
   placesWords,
   type SyncActions,
   type SyncDone,
@@ -9,8 +11,11 @@ import {
   sentWords,
   staysWords,
   syncWords,
+  unsavedShown,
+  unsavedWords,
 } from "../../packages/core/syncShown";
 import { useAnswerDesk } from "./Answers";
+import { copyText } from "./copy";
 import { firstClick } from "./press";
 import { useProjectSync } from "./projectSync";
 import { Named } from "./Said";
@@ -82,6 +87,60 @@ const icons: { [is: string]: typeof Clock } = {
 };
 /** Under the menu of a project, while something about its sync isn't as usual. */
 export function SyncLine({ project }: { project: Project }) {
+  const unsaved = useProjectSync(project.id)?.unsaved ?? [];
+  return (
+    <>
+      <StateLine project={project} />
+      {unsaved.slice(0, unsavedShown).map((one) => (
+        <UnsavedLine key={one.id} project={project} one={one} />
+      ))}
+      {unsaved.length > unsavedShown && (
+        <p className="unsaved-more">{moreUnsaved(unsaved.length - unsavedShown)}</p>
+      )}
+    </>
+  );
+}
+/** A change that never got to the server, with what was written in it, until the owner removes it. */
+function UnsavedLine({ project, one }: { project: Project; one: Unsaved }) {
+  const sync = useProjectSync(project.id);
+  const { busy, run } = useRun(project);
+  const [copied, setCopied] = useState<boolean>();
+  if (!sync) return null;
+  const { title, text } = unsavedWords(one);
+  return (
+    <div className="sync-line unsaved-line" data-is="wait">
+      <TriangleAlert size={17} aria-hidden="true" />
+      <div>
+        <p>
+          <b>{title}</b> {text}
+        </p>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long one scrolls, also with the keyboard */}
+        {one.text && <blockquote tabIndex={0}>{one.text}</blockquote>}
+      </div>
+      {one.text && (
+        <button
+          type="button"
+          className="soft"
+          onClick={firstClick(() => setCopied(copyText(one.text)))}
+        >
+          Copy text
+        </button>
+      )}
+      <button
+        type="button"
+        className="soft"
+        aria-disabled={busy || undefined}
+        onClick={firstClick(() => void run(() => sync.actions.forget(one.id)))}
+      >
+        {one.text ? "Remove…" : "Remove"}
+      </button>
+      <span className="said" role="status">
+        {copied !== undefined && (copied ? "Text copied." : "Hub couldn't copy the text.")}
+      </span>
+    </div>
+  );
+}
+function StateLine({ project }: { project: Project }) {
   const sync = useProjectSync(project.id);
   const { busy, run } = useRun(project);
   if (!sync) return null;

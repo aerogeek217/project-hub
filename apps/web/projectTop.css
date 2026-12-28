@@ -39,6 +39,13 @@
 .sync-line p{flex:1 1 200px;margin:0;font-size:14px;line-height:1.5}
 .sync-line[data-is=wait]{border-color:#eadcb8;background:#fdf6e6;color:#3f2f0c}
 .sync-line[data-is=wait] svg{color:#8a5a00}
+.sync-line>div{flex:1 1 260px;min-width:0}
+.sync-line>div p{overflow-wrap:anywhere}
+.unsaved-line svg{align-self:flex-start;margin-top:2px}
+.unsaved-line blockquote{max-height:9em;margin:6px 0 0;padding:2px 0 2px 10px;overflow:auto;border-left:3px solid #eadcb8;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.unsaved-line .said{font-size:13px}
+.unsaved-line .said:empty{display:none}
+.unsaved-more{margin:6px 0 0;font-size:13px}
 .issues-head .sync-line{padding:9px 14px;border:1px solid #dce5e0;border-radius:8px}
 .issues-head .sync-line[data-is=wait]{border-color:#eadcb8}
 .project-about dl>div:has(select)>*{align-self:center}

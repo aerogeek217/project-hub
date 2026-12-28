@@ -61,10 +61,12 @@ export function serverOf(joined: Joined, line: Line) {
       ask(news, {
         ...{ method: "POST", path: "/v1/news", body: JSON.stringify(asking), most: large },
       }),
-    settings: () => get(settingsAnswer, "/v1/settings"),
+    settings: () => get(settingsAnswer, "/v1/settings", large),
     sets: (settled: Settled) => send(doneAnswer, "PUT", "/v1/settings", settled),
     rules: (rules: CloudRules) => send(doneAnswer, "PUT", "/v1/rules", rules),
-    said: () => get(saysAnswer, "/v1/says", large),
+    /** What all computers say of the others, or one of them that said more than fitted. */
+    said: (of?: string) =>
+      get(saysAnswer, of === undefined ? "/v1/says" : `/v1/says?of=${of}`, large),
     says: (saying: Saying) => send(doneAnswer, "POST", "/v1/says", saying),
 
     stands: (id: string) => get(at, of(id)),

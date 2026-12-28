@@ -637,6 +637,10 @@ If you no longer have one of them, press **Remove…** beside its name. Its copi
 
 **When you have no connection,** you can read a synced project but not change it. The words beside the switch say how it stands. If Cloudflare's free limit for a day is used up, a line says when syncing goes on. Nothing is lost.
 
+**If the connection breaks while something is being saved,** Hub says that it can't tell yet whether that was saved, and finds out by itself later. If it wasn't saved and another computer has changed the project since, Hub doesn't do it again by itself. A line at the top of the project then shows what it was, with its text. Copy the text to enter it again, or remove it.
+
+**If your server is gone for good,** press **Leave the server…** in **Settings → Sync**. Then turn off Sync on the page of each project, and it goes on here by itself. That also helps with a project that is said to be on a computer you no longer have.
+
 **Work from the cloud.** Agents on this computer leave alone what agents in the cloud hand out, change or ask for until you allow it. Such an issue says so above its description. **Allow it here…** allows what you had before you just then, and what is changed in the cloud later waits again. To allow all of a project, choose it in the project's Details.
 
 **To take a project off the server,** turn the switch off. Hub asks what the server keeps: a copy that your other computers and agents in the cloud can read but not change, or nothing. Turn it on again to go on syncing. If the project is on a computer that you no longer have, press **I no longer have it…** on another one. What that computer never sent is missing then.

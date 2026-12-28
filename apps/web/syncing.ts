@@ -33,9 +33,11 @@ function shows(next: SyncStatus) {
   known = next;
   made = new Map(
     next.projects.map(({ id, state }) => {
-      const was = JSON.stringify(state);
+      const unsaved = next.unsaved?.filter(({ projectId }) => projectId === id) ?? [];
+      const was = JSON.stringify([state, unsaved]);
       const had = before.get(id);
-      return [id, had?.was === was ? had : { was, sync: { state, actions: actionsOf(id) } }];
+      const sync = { state, unsaved, actions: actionsOf(id) };
+      return [id, had?.was === was ? had : { was, sync }];
     }),
   );
   for (const heard of [...listening]) heard();
@@ -65,6 +67,7 @@ function actionsOf(projectId: string): SyncActions {
     stop: () => doSync({ type: "stop", projectId }),
     takeBack: () => doSync({ type: "takeBack", projectId }),
     settle: () => doSync({ type: "settle", projectId }),
+    forget: (unsaved) => doSync({ type: "forget", unsaved }),
   };
 }
 

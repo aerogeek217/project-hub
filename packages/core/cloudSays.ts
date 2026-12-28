@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { SyncStatus } from "../contracts/syncing";
 import type { Item } from "../contracts/work";
 import { handedAt, shutAt } from "./fromCloud";
+import { listed, quoted } from "./requests";
 import { workspace } from "./work";
 
 /*
@@ -71,6 +72,17 @@ export function unsentNote({ unsent }: SyncStatus): string | undefined {
     default:
       return undefined;
   }
+}
+/** In which projects something wasn't saved, whose texts are at the top of each. */
+export function unsavedNote({ unsaved = [] }: SyncStatus): string | undefined {
+  const titles = [...new Set(unsaved.map(({ title }) => title))];
+  if (!titles.length) return undefined;
+  const more = titles.length - 3;
+  const names = [
+    ...titles.slice(0, 3).map((one) => quoted(one)),
+    ...(more > 0 ? [`${more} more`] : []),
+  ];
+  return `Something in ${listed(names)} wasn't saved, because it never got to your server. You'll see what it was at the top of ${titles.length === 1 ? "that project" : "each project"}.`;
 }
 export type Elsewhere = SyncStatus["others"][number];
 /** Beside a project that is on the owner's other computers and doesn't go on with them here. */

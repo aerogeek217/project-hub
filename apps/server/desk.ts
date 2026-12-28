@@ -6,6 +6,7 @@ import {
   cloudRule,
   type News,
   rulesFrom,
+  type SaysAnswer,
 } from "../../packages/contracts/desk";
 import type { RuleVersion } from "../../packages/contracts/rules";
 import {
@@ -34,6 +35,7 @@ import { markText, sayingText, settingsText, sharedText } from "../../packages/c
 import { follows, type SettingsChain, type Settled } from "../../packages/core/trust";
 import { chained, hashOf, signedIt } from "../../packages/platform/signing";
 import { computerWords } from "./computers";
+import { limits } from "./limits";
 import type { Storage } from "./storage";
 
 /*
@@ -47,6 +49,7 @@ export const deskWords = {
   unsigned: "What came isn't signed by the computer that sent it.",
   noDocument: "There is no such document. rules without document lists them with their numbers.",
 } as const;
+export type Said = Omit<SaysAnswer, "ok">;
 type No = { ok: false; reason: string; why: string };
 const no = (reason: "moved" | "unsigned" | "removed"): No => ({
   ...{ ok: false, reason },
@@ -183,6 +186,13 @@ export class Desk {
       .map(({ id }) => String(id));
   }
 
+  /** Whether this one can come as well. Every computer reads the list of all of them at once. */
+  hasRoom(id: string): boolean {
+    const [row] = this.#at.run("SELECT id FROM project WHERE id=?", id);
+    const [all] = this.#at.run("SELECT COUNT(*) AS n FROM project");
+    return !!row || Number(all?.n) < limits.projects;
+  }
+
   /** The owner's lists and defaults, which every rule goes by. */
   settings(): Shared | undefined {
     return this.settled()?.settings.settings;
@@ -309,10 +319,35 @@ export class Desk {
     });
     return { ok: true };
   }
-  said(): { lists: Saying[]; marks: Mark[] } {
+  /**
+   * What the computers say of the others and how far they are, or what one of them does. All of them
+   * together can be more than anybody reads at once, since what a computer said stays after it was
+   * removed. So the shortest come first, and `rest` names those that no longer fit.
+   */
+  said(of?: string): Said {
+    const sizes = this.#at
+      .run(
+        `SELECT key,SUM(size) AS size FROM (SELECT key,LENGTH(what) AS size FROM saying
+         UNION ALL SELECT key,LENGTH(what) FROM mark) GROUP BY key ORDER BY size,key`,
+      )
+      .map(({ key, size }) => ({ key: String(key), size: Number(size) }));
+    let sum = 0;
+    const fits = (one: { key: string; size: number }) => {
+      sum += one.size;
+      return of === undefined ? sum <= limits.said : one.key === of;
+    };
+    const now = sizes.filter(fits);
     const read = (table: string) =>
-      this.#at.run(`SELECT what FROM ${table}`).map(({ what }) => JSON.parse(String(what)));
-    return { lists: saying.array().parse(read("saying")), marks: mark.array().parse(read("mark")) };
+      now.flatMap(({ key }) =>
+        this.#at
+          .run(`SELECT what FROM ${table} WHERE key=?`, key)
+          .map(({ what }) => JSON.parse(String(what))),
+      );
+    return {
+      lists: saying.array().parse(read("saying")),
+      marks: mark.array().parse(read("mark")),
+      ...(of === undefined && now.length < sizes.length ? { rest: sizes.slice(now.length) } : {}),
+    };
   }
   #marks(one: Mark, by: string, address: string) {
     const { signature, ...said } = one;

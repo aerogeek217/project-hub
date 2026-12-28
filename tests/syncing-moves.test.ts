@@ -296,7 +296,7 @@ describe("a computer that has a project to itself leaves the server and joins ag
     const tablet = await computerOn(server, "Tablet", { dir });
     await pairs(server, desk, tablet);
     await looks(tablet, desk, laptop);
-    expect([tablet.mode(id), tablet.why(id)?.doubt]).toEqual(["stopped", "taken"]);
+    expect([tablet.mode(id), tablet.why(id)?.doubt]).toEqual(["stopped", "former"]);
     expect([laptop.mode(id), await desk.shows(id)]).toEqual([
       "here",
       { is: "away", computer: "Laptop" },

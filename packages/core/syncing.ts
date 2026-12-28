@@ -14,10 +14,11 @@ export const modes = ["on", "first", "here", "away", "stopped"] as const;
 export type Mode = (typeof modes)[number];
 /**
  * What else can stop a project: the server doesn't take it, keeps something of it to itself, or gave
- * it to another computer while this one had it alone. Or it got an issue prefix on another one that
- * another project here has.
+ * it to another computer while this one had it alone. That can be what this computer was before it
+ * joined again (`former`). Or the server says that this one has it alone, and nobody here asked for
+ * that (`here`). Or it got an issue prefix on another one that another project here has.
  */
-export const others = ["refused", "withheld", "taken", "named"] as const;
+export const others = ["refused", "withheld", "taken", "former", "here", "named"] as const;
 /** Why a project stopped, and what it was about. */
 export type Stopped = {
   doubt: Doubt | (typeof others)[number];
@@ -81,6 +82,8 @@ export type Closed =
   | "older"
   /** It keeps back what another of the owner's computers signed for all of them. */
   | "withheld"
+  /** It answers with an error of its own where it's asked what is new. */
+  | "server"
   /** Something went wrong here while it was asked, which nobody expects. */
   | "fault"
   | "refused"
@@ -100,6 +103,8 @@ export const closedWords: Record<Closed, string> = {
   clock: `This computer's clock is wrong, so your server didn't take the change. ${readOnly} until the clock is right.`,
   older: `Your server is older than Hub on this computer. ${readOnly} until the server is updated.`,
   withheld: `Your server keeps back something that one of your computers told it, so nothing from it counts here for now. ${readOnly} until it's there.`,
+  server:
+    "Your server answers with an error and gives Hub nothing new, so what was changed elsewhere may be missing here, also a Pause all agents. Hub keeps trying.",
   fault:
     "Something went wrong in Hub while it was asking your server, so what others changed may be missing here. Hub keeps trying.",
   refused: "Your server didn't take this change, so nothing was saved.",
@@ -122,6 +127,8 @@ export const closedToAgents: Record<Closed, string> = {
   clock: `This computer's clock is wrong, so the owner's server didn't take the change. Tell the owner.`,
   older: `The owner's server is older than Hub on this computer. ${reads} until it's updated. Tell the owner.`,
   withheld: `The owner's server keeps back something that one of their computers told it. ${reads}. Tell the owner.`,
+  server:
+    "The owner's server answers with an error and gives Hub nothing new, so what others changed may be missing here. Hub keeps trying. Tell the owner if it stays like that.",
   fault:
     "Something went wrong in Hub while it was asking the owner's server, so what others changed may be missing here. Hub keeps trying. Tell the owner if it stays like that.",
   refused: "The owner's server didn't take this change, so nothing was saved. Tell the owner.",

@@ -143,6 +143,52 @@ export function removing(
   return [...mine.filter(({ about }) => !named.has(about)), { ...gone, kind: "removes" }, ...said];
 }
 /**
+ * How much one computer says of the others: so many of them, and so many bytes. The server takes a
+ * little more, so the next word of the owner's always has room.
+ */
+export const mostSaid = { computers: 900, bytes: 800_000 } as const;
+const bytesOf = (one: unknown) => new TextEncoder().encode(JSON.stringify(one)).length;
+/** The projects here in which each computer signed something. */
+export type Wrote = () => ReadonlyMap<string, ReadonlySet<string>>;
+/**
+ * What this computer says of the others, as far as that has room. A stolen computer can have said
+ * that it removed a thousand which never were, and whoever removes it takes that over (`removing`).
+ * What the owner says just now goes first (`named`), then whom they confirmed, and whom others would
+ * count again without this word. Then come those that wrote something here, and at last the rest.
+ */
+export function fitting(
+  me: string,
+  known: readonly Saying[],
+  all: readonly Said[],
+  named: readonly string[],
+  wrote: Wrote,
+): Said[] {
+  const { computers, bytes } = mostSaid;
+  if (all.length <= computers && bytesOf(all) <= bytes) return [...all];
+  const parts = wrote();
+  const isNamed = ({ about }: Said) => named.includes(about);
+  const sure = all.filter((one) => isNamed(one) || one.kind === "trusts");
+  const others = saidIn(known.filter(({ by }) => by !== me));
+  const left = trustedBy(me, [...others, ...sure.map((one) => ({ ...one, by: me }))]);
+  const isBack = ({ about }: Said) => left.has(about) && !left.get(about)?.until;
+  const rank = (one: Said) =>
+    isNamed(one) ? 0 : one.kind === "trusts" ? 1 : isBack(one) ? 2 : parts.has(one.about) ? 3 : 4;
+  const next: Said[] = [];
+  let size = 0;
+  for (const one of [...all].sort((a, b) => rank(a) - rank(b))) {
+    if (next.length >= computers) break;
+    const its = parts.get(one.about);
+    // Of one that is too long, only how far the projects were in which it wrote something here.
+    const counts = Object.entries(one.counts ?? {}).filter(([id]) => its?.has(id));
+    const shorter = { ...one, ...(one.counts ? { counts: Object.fromEntries(counts) } : {}) };
+    const fit = [one, shorter].find((it) => size + bytesOf(it) < bytes);
+    if (!fit) continue;
+    size += bytesOf(fit) + 1;
+    next.push(fit);
+  }
+  return next;
+}
+/**
  * What this computer says of the others where the server has another list with its signature: it lost
  * its own, as when its files were put back from a backup, and may have said something since. Of each
  * computer the newest word counts, and between two of the same time the one that puts it out.

@@ -5,6 +5,7 @@ import {
   type SyncState,
   type SyncStatus,
   syncRequest,
+  unsavedMost,
 } from "../../packages/contracts/syncing";
 import { itemKeys } from "../../packages/core/keys";
 import { placesIn } from "../../packages/core/outside";
@@ -13,6 +14,7 @@ import {
   allowPrompt,
   cancelPrompt,
   failedWords,
+  forgetPrompt,
   goOnPrompt,
   insteadPrompt,
   leftPrompt,
@@ -145,6 +147,10 @@ export function syncSwitch(o: SwitchOptions) {
       return [{ ...one, state: stateOf(one.id, at?.address) }];
     });
     const unsent = isIn ? desk.unsent() : undefined;
+    const unsaved = sync.unsaved(unsavedMost).flatMap((one) => {
+      const title = store.get(one.projectId)?.title;
+      return title === undefined ? [] : [{ ...one, title }];
+    });
     return {
       projects,
       others: (isIn ? desk.others() : []).map(({ id, title, prefix, home }) => {
@@ -160,6 +166,7 @@ export function syncSwitch(o: SwitchOptions) {
       differs: isIn && !!desk.trust.difference(),
       out: !isIn && projects.some(({ state }) => state.is !== "off"),
       ...(unsent ? { unsent } : {}),
+      ...(unsaved.length ? { unsaved } : {}),
     };
   }
 
@@ -259,6 +266,13 @@ export function syncSwitch(o: SwitchOptions) {
       o.changed();
       const trouble = await desk.look();
       return trouble && no(trouble.why);
+    }
+    if (input.type === "forget") {
+      const one = sync.unsaved(unsavedMost).find(({ id }) => id === input.unsaved);
+      if (!one || (one.text && (await asks(forgetPrompt)) === undefined)) return undefined;
+      sync.forgets(one.id);
+      o.changed(one.projectId);
+      return undefined;
     }
     const id = input.projectId;
     if (input.type === "bring")

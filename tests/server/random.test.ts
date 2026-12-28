@@ -13,7 +13,7 @@ import { openOn } from "../../packages/core/requests";
 import { takenIn } from "../../packages/core/tiers";
 import { workspace } from "../../packages/core/work";
 import { dice } from "../fixtures/long-log";
-import { allNewer, computer, hub, idOf, shared } from "./fixtures/computer";
+import { allNewer, computer, hub, idOf, limitOf, shared } from "./fixtures/computer";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 
@@ -66,7 +66,7 @@ test.each(parts.flatMap(([name, make]) => seeds.map((seed) => ({ name, seed, mak
     const texts = from.texts();
     there.copy(1, packed(texts), format);
     there.finish(desk.ends(id, texts), desk.key, hub);
-    const desks = shared({ returns: { [id]: { v: 1, to: 2 } } });
+    const desks = shared({ returns: { [id]: limitOf(2) } });
 
     /** What went through, by the kind of step, so that the test says when it tries nothing. */
     const done = new Map<string, number>();

@@ -1,4 +1,4 @@
-import type { SyncOffer, SyncState } from "../contracts/syncing";
+import type { SyncOffer, SyncState, Unsaved } from "../contracts/syncing";
 import { atTime } from "./dates";
 import { listed } from "./requests";
 
@@ -32,8 +32,15 @@ export type SyncActions = {
   takeBack: () => Promise<SyncDone>;
   /** They want to say what to do about a project that Hub stopped. It asks here as well. */
   settle: () => Promise<SyncDone>;
+  /** They don't need the text of a change that wasn't saved any more. It asks here too. */
+  forget: (unsaved: number) => Promise<SyncDone>;
 };
-export type ProjectSync = { state: SyncState; actions: SyncActions };
+export type ProjectSync = {
+  state: SyncState;
+  /** What was changed here and never got to the server, latest first. */
+  unsaved?: readonly Unsaved[];
+  actions: SyncActions;
+};
 /** Who knows how each project syncs. Undefined for one means that nothing of it shows. */
 export type SyncDesk = {
   /** The same object until something about the project changes. */
@@ -50,6 +57,9 @@ export type SyncLine = {
   /** What the button in it says, and what that does. */
   button?: { does: "takeBack" | "settle"; text: string };
 };
+/** What the owner can do where no connection will ever come back. */
+export const goneForGood =
+  "If that server is gone for good, leave it under Settings, Sync. Then you can turn off Sync here, and the project goes on here by itself.";
 export type SyncWords = {
   /** Whether the switch is on. */
   on: boolean;
@@ -86,7 +96,7 @@ export function syncWords(state: SyncState, now = Date.now()): SyncWords {
         line: {
           tone: "wait",
           title: "Hub can't reach your server.",
-          text: "You can read this project, but not change it until the connection is back.",
+          text: `You can read this project, but not change it until the connection is back. ${goneForGood}`,
         },
       };
     case "limit":
@@ -125,6 +135,20 @@ export function syncWords(state: SyncState, now = Date.now()): SyncWords {
       };
   }
 }
+
+/** So many lines of changes that weren't saved stand at the top of a project at a time. */
+export const unsavedShown = 3;
+export const moreUnsaved = (more: number) =>
+  `${more} more ${more === 1 ? "change wasn't" : "changes weren't"} saved. You'll see ${more === 1 ? "it" : "them"} here once you've removed these.`;
+/** What a line says of a change that wasn't saved, above what they wrote in it. */
+export const unsavedWords = ({ says, at, unsure }: Unsaved, now = Date.now()) => ({
+  title: unsure ? "This may not have been saved." : "This wasn't saved.",
+  text: `${says} That was ${atTime(at, { now })}, ${
+    unsure
+      ? "and your server didn't answer before the project moved to another computer. Look there before you do it again."
+      : "and it never got to your server. Do it again if it's still needed."
+  }`,
+});
 
 const some = (n: number, one: string) => (n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
 /** "2 issues, 14 messages, 3 pictures and the whole history" */

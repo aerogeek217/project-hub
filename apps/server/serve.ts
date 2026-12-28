@@ -50,7 +50,7 @@ export interface Host {
   keys: Door<Pick<Keys, "enter" | "spend" | "make" | "end" | "list">>;
   desk: Door<
     Pick<Desk, "lists" | "projects" | "settled" | "sets" | "rules" | "reads" | "connects"> &
-      Pick<Desk, "says" | "said">
+      Pick<Desk, "says" | "said" | "hasRoom">
   >;
   /** What is new for a computer, of everything that belongs to no single project. */
   news: Door<Pick<AccessStore, "news">>["news"];
@@ -68,6 +68,7 @@ export const serveWords = {
   nothing: "There's nothing at this address.",
   noKey: "Send the key that the owner made for you, as a bearer token in the Authorization header.",
   large: "That's too large.",
+  projects: "This server has as many projects as it takes.",
   late: "The rest of this didn't come in time. Send it again.",
   json: "That isn't JSON.",
   many: "That has far more values in it than anything Hub takes.",
@@ -623,7 +624,10 @@ async function aboutAll(
   if (route === "GET settings") {
     return said({ ok: true, ...(await desk.settled()) });
   }
-  if (route === "GET says") return said({ ok: true, ...(await desk.said()) });
+  if (route === "GET says") {
+    const of = new URLSearchParams(sending.path.split("?")[1]).get("of") ?? undefined;
+    return said({ ok: true, ...(await desk.said(of)) });
+  }
   const read = parsed(body);
   if ("no" in read) return no(400, "invalid", read.no);
   const { value } = read;
@@ -637,6 +641,10 @@ async function aboutAll(
   if (route === "PUT settings") {
     const { data } = settled.safeParse(value);
     if (!data) return no(400, "invalid", serveWords.settings);
+    const { lists, returns, copies } = data.settings.settings;
+    const text = JSON.stringify({ lists, returns, copies });
+    if (new TextEncoder().encode(text).length > limits.lists)
+      return no(413, "large", serveWords.large);
     return said(await desk.sets(data, key, address));
   }
   if (route === "PUT rules") {
@@ -744,6 +752,7 @@ async function fromComputer(
           : undefined,
       );
     if (!what || !success) return no(400, "invalid", serveWords.number);
+    if (from === 1 && !(await host.desk.hasRoom(id))) return no(507, "full", serveWords.projects);
     const by = { key: head.key, ...(instead ? { instead } : {}) };
     return answer(await project.copy(from, body, knows, what, by));
   }
@@ -799,6 +808,7 @@ async function fromComputer(
     const by = { key: head.key, name: await nameOf(host, head.key) };
     return changed(await project.moves(value, by));
   }
+  if (!(await host.desk.hasRoom(id))) return no(507, "full", serveWords.projects);
   // A computer asks again until it hears that all is there, so this isn't missed for good.
   return changed(await project.finish(value, head.key, sending.address), true);
 }

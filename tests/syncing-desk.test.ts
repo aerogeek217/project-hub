@@ -106,6 +106,7 @@ describe("a project that syncs", () => {
     await laptop.does(id, comment(item, "Something else"));
     await desk.desk.look();
     expect(notes(desk, id)).toEqual(["Lost and found", "And more", "Something else"]);
+    expect((await desk.unsaved()).map(({ text }) => text)).toEqual(["Never came"]);
     await desk.does(id, comment(item, "Last"));
     expect(desk.failures).toEqual([]);
   });

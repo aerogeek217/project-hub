@@ -80,8 +80,24 @@ export const syncRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("askFirst"), ...about }),
   /** Which statuses, stages and types count, where this computer has others than the rest. */
   z.strictObject({ type: z.literal("lists") }),
+  /** Hub needn't keep any more what a change was that never got to the server. */
+  z.strictObject({ type: z.literal("forget"), unsaved: z.int().positive() }),
 ]);
 export type SyncRequest = z.input<typeof syncRequest>;
+
+/** How many changes that weren't saved the window shows at once. */
+export const unsavedMost = 50;
+/** A change that Hub sent to the server and that never got there. */
+const unsaved = z.strictObject({
+  ...{ id: z.int().positive(), projectId, title: z.string(), at: z.iso.datetime() },
+  /** Who did what, as sentences. */
+  says: z.string(),
+  /** All that they typed in it. */
+  text: z.string(),
+  /** Nobody can say whether it was saved after all. */
+  unsure: z.literal(true).optional(),
+});
+export type Unsaved = z.infer<typeof unsaved>;
 
 export const syncStatus = z.strictObject({
   /** The projects here, as long as this computer is in a server or one of them syncs. */
@@ -114,6 +130,8 @@ export const syncStatus = z.strictObject({
    * where `large` means that they're more than it takes.
    */
   unsent: z.enum(["paused", "resumed", "lists", "large", "alone"]).optional(),
+  /** What was changed here and wasn't saved, latest first, until the owner has seen it. */
+  unsaved: unsaved.array().max(unsavedMost).optional(),
 });
 export type SyncStatus = z.infer<typeof syncStatus>;
 export const syncReply = z.discriminatedUnion("ok", [

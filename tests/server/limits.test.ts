@@ -9,6 +9,7 @@ import { format } from "../../packages/contracts/format";
 import { cloudTools } from "../../packages/core/cloud";
 import { longLog } from "../fixtures/long-log";
 import { type Agent, type Cloud, cloud, good, type Reply, type Took } from "./fixtures/cloud";
+import { limitOf } from "./fixtures/computer";
 import { everyTool } from "./fixtures/everyTool";
 import { busy, chainOf, type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
@@ -585,7 +586,7 @@ describe.each(parts)("how much a project can have, over %s", (_, make) => {
     });
     const path = `/v1/projects/${from.id}`;
     expect(await server.signed("GET", path)).toMatchObject({ ok: true });
-    expect(await server.shares({ returns: { [from.id]: { v: 1, to: 2 } } })).toMatchObject({
+    expect(await server.shares({ returns: { [from.id]: limitOf(2) } })).toMatchObject({
       ok: true,
     });
     // With room again the same agent goes on.

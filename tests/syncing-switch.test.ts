@@ -463,12 +463,20 @@ describe("a project that was changed here since a backup from before it synced",
     // The owner sees why, and Get a copy lets them choose.
     expect(await others()).toMatchObject([{ id, text: syncFailed.apart }]);
     expect(tablet.asked).toEqual([]);
-    for (const at of [desk, tablet]) {
+    const more = async (at: On, isDue: boolean) => {
       const was = fetched();
-      await at.does(id, comment(item, "Once more"));
-      for (let n = 0; n < 3; n++) await tablet.desk.look();
-      expect(fetched()).toBe(was + 1);
-    }
+      for (let n = 0; n < 3; n++) {
+        await at.does(id, comment(item, "Once more"));
+        await tablet.desk.look();
+      }
+      expect(fetched()).toBe(was + (isDue ? 1 : 0));
+    };
+    // What others write changes nothing of why it can't come, so that counts once an hour.
+    await more(desk, false);
+    tablet.later(61 * 60_000);
+    await more(desk, true);
+    await tablet.does(id, comment(item, "Here too"));
+    await more(desk, true);
     good(await tablet.asks(bring(id), theirs));
     expect([await others(), tablet.at(id)]).toEqual([[], desk.at(id)]);
     expect(tablet.failures).toEqual([]);

@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import type { Numbered, Reached, Saying, Shared, Statement } from "../packages/contracts/sync";
+import type {
+  Numbered,
+  Reached,
+  Said,
+  Saying,
+  Shared,
+  Statement,
+} from "../packages/contracts/sync";
 import { latestCopies, latestReturns, withChanges } from "../packages/core/latest";
 import { isPaused, samePause, together } from "../packages/core/pauses";
 import {
@@ -15,8 +22,10 @@ import {
   canBegin,
   chainOf,
   distrusted,
+  fitting,
   type Given,
   heard,
+  mostSaid,
   onTop,
   removing,
   type SettingsChain,
@@ -533,31 +542,77 @@ describe("what the server says next", () => {
 describe("what the owner set for each project", () => {
   const boat = "11111111-1111-4111-8111-111111111111";
   const shed = "22222222-2222-4222-8222-222222222222";
-  test("counts where it was changed more often, whichever way it goes", () => {
-    const [three, none] = [{ [boat]: { v: 1, to: 3 } }, { [boat]: { v: 2, to: null } }];
-    expect(latestReturns(three, none)).toEqual(none);
-    expect(latestReturns(none, three)).toEqual(none);
-    const more = { [boat]: { v: 3, to: 5 }, [shed]: { v: 1, to: 1 } };
-    expect(latestReturns(none, more)).toEqual(more);
-    expect(latestReturns(more, none)).toEqual(more);
+  /** An ID as short as this in place of a hash, so that a test can say which change it is. */
+  const idOf = (text: string) => `made of ${text}`;
+  const change = <T>(id: string, to: T, ...was: string[]) => ({ [boat]: { id, was, to } });
+  test("counts where it was changed later, whichever way it goes", () => {
+    const [three, none] = [change("a", 3), change("b", null, "a")];
+    expect(latestReturns(three, none, idOf)).toEqual(none);
+    expect(latestReturns(none, three, idOf)).toEqual(none);
+    const more = { ...change("c", 5, "b", "a"), [shed]: { id: "s", was: [], to: 1 } };
+    expect(latestReturns(none, more, idOf)).toEqual(more);
+    expect(latestReturns(more, none, idOf)).toEqual(more);
+    expect(latestReturns(three, more, idOf)).toEqual(more);
   });
-  test("is the stricter limit, and the copies of both, where each side changed it as often", () => {
-    const limit = (to: number | null) => ({ [boat]: { v: 2, to } });
-    expect(latestReturns(limit(3), limit(2))).toEqual(limit(2));
-    expect(latestReturns(limit(null), limit(2))).toEqual(limit(2));
-    const copies = (...to: string[]) => ({ [boat]: { v: 2, to } });
-    expect(latestCopies(copies(desk, tower), copies(laptop, desk))).toEqual(
-      copies(...[desk, laptop, tower].sort()),
+  test("is the stricter limit, and the copies of both, where neither side knew the other's", () => {
+    const [often, once] = [change("f", 8, "e", "d", "c"), change("b", 1, "a")];
+    const both = change("b", 1, "f", "a", "e", "d", "c");
+    expect(latestReturns(often, once, idOf)[boat]?.to).toBe(1);
+    expect(latestReturns(often, once, idOf)).toEqual(latestReturns(once, often, idOf));
+    expect(new Set(latestReturns(often, once, idOf)[boat]?.was)).toEqual(new Set(both[boat]?.was));
+    expect(latestReturns(change("f", null, "e"), once, idOf)[boat]?.to).toBe(1);
+    // Whoever put both together has one that came after each of them.
+    for (const one of [often, once])
+      expect(latestReturns(one, latestReturns(often, once, idOf), idOf)[boat]?.to).toBe(1);
+    const copies = [change("a", [desk, tower]), change("b", [laptop, desk])] as const;
+    const all = latestCopies(copies[0], copies[1], idOf);
+    expect(all[boat]?.to).toEqual([desk, laptop, tower].sort());
+    expect(latestCopies(copies[1], copies[0], idOf)).toEqual(all);
+    for (const one of copies) expect(latestCopies(one, all, idOf)).toEqual(all);
+  });
+  test("is newer with each change, and names a limited number of those before", () => {
+    const had = change("a", 3);
+    expect(withChanges(had, { [boat]: 3 }, idOf)).toEqual(had);
+    const next = withChanges(had, { [boat]: 2 }, idOf);
+    expect(next).toEqual(change(`made of ${boat} a 2`, 2, "a"));
+    let all = withChanges(had, { [boat]: 4 }, idOf);
+    for (let n = 5; n < 40; n++) all = withChanges(all, { [boat]: n }, idOf);
+    expect(all[boat]?.was).toHaveLength(20);
+    // The settings say nothing of it any more, and an older version still has the first change.
+    expect(latestReturns(had, withChanges({}, { [boat]: 2 }, idOf), idOf)[boat]?.to).toBe(2);
+  });
+});
+
+describe("what this computer says of more than there's room for", () => {
+  const [me, stolen, friend, old] = ["me", "stolen", "friend", "old"];
+  const says = (about: string, kind: Said["kind"], more: Partial<Said> = {}): Said => ({
+    ...{ about, kind, name: about, at: 1 },
+    ...more,
+  });
+  const upTo = { revision: 1, chain: "a".repeat(64), said: 0, saidChain: "" };
+  const madeUp = Array.from({ length: 2_000 }, (_, n) => says(`made-up-${n}`, "removes"));
+  const fits = (all: Said[], known: Saying[] = [], named = [stolen]) =>
+    fitting(me, known, all, named, () => new Map([[old, new Set(["shed"])]]));
+
+  test("goes out whole while it has room", () => {
+    const all = [says(friend, "trusts"), says(stolen, "removes")];
+    expect(fits(all)).toEqual(all);
+  });
+  test("begins with the owner's word, whom they confirmed, and who would count again", () => {
+    const back = says("back", "removes");
+    const lists = [{ by: friend, n: 1, at: 1, signature: "", all: [says("back", "trusts")] }];
+    const all = [...madeUp, says(old, "removes"), back, says(friend, "trusts")];
+    const said = fits([...all, says(stolen, "removes")], lists).map(({ about }) => about);
+    expect(said).toHaveLength(mostSaid.computers);
+    expect(said.slice(0, 4)).toEqual([stolen, friend, "back", old]);
+  });
+  test("leaves out how far projects were that the other one wrote nothing in", () => {
+    const counts = Object.fromEntries(
+      Array.from({ length: 9_000 }, () => [crypto.randomUUID(), upTo]),
     );
-  });
-  test("is newer with each change, also after all that was said of a project was taken out", () => {
-    const had = { [boat]: { v: 4, to: 3 } };
-    expect(withChanges(had, { [boat]: 3 }, 9)).toEqual(had);
-    expect(withChanges(had, { [boat]: 2 }, 9)).toEqual({ [boat]: { v: 5, to: 2 } });
-    // The ninth settings say nothing of it any more, and an older version still has the fourth change.
-    expect(latestReturns(had, withChanges({}, { [boat]: 2 }, 9))).toEqual({
-      [boat]: { v: 9, to: 2 },
-    });
+    const long = says(old, "removes", { counts: { ...counts, shed: upTo } });
+    const [first, second] = fits([says(stolen, "removes"), long]);
+    expect([first?.about, second?.counts]).toEqual([stolen, { shed: upTo }]);
   });
 });
 

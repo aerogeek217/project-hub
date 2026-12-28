@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { Unsaved } from "../packages/contracts/syncing";
 import type {
   ProjectSync,
   SyncChoice,
@@ -20,12 +21,12 @@ const offer: SyncOffer = {
 };
 type Asked = Awaited<ReturnType<ProjectSync["actions"]["offer"]>>;
 type Fake = {
-  asked: (string | [string, SyncChoice])[];
+  asked: (string | [string, SyncChoice | number])[];
   offer: Asked;
   answer: SyncDone;
   /** While it's there, an action is answered only once this is done. */
   slow: Promise<void> | undefined;
-  show: (state: SyncState | undefined) => void;
+  show: (state: SyncState | undefined, unsaved?: Unsaved[]) => void;
 };
 type Hub = { fake: Fake; go?: () => void };
 
@@ -38,8 +39,8 @@ async function give(page: Page, state: SyncState) {
       const heard = new Set<() => void>();
       const fake: Fake = {
         ...{ asked: [], offer: { ok: true, offer }, answer: { ok: true }, slow: undefined },
-        show: (state) => {
-          one = state && { state, actions };
+        show: (state, unsaved) => {
+          one = state && { state, actions, ...(unsaved ? { unsaved } : {}) };
           for (const tell of heard) tell();
         },
       };
@@ -62,6 +63,10 @@ async function give(page: Page, state: SyncState) {
         stop: does("stop"),
         takeBack: does("takeBack"),
         settle: does("settle"),
+        forget: async (id) => {
+          fake.asked.push(["forget", id]);
+          return fake.answer;
+        },
       };
       let one: ProjectSync | undefined = { state, actions };
       (window as unknown as Hub).fake = fake;
@@ -82,6 +87,11 @@ const set = (page: Page, more: Partial<Pick<Fake, "offer" | "answer">>) =>
   }, more);
 const show = (page: Page, state?: SyncState) =>
   page.evaluate((state) => (window as unknown as Hub).fake.show(state), state);
+const unsaved = (page: Page, unsaved: Unsaved[]) =>
+  page.evaluate(
+    (unsaved) => (window as unknown as Hub).fake.show({ is: "current" }, unsaved),
+    unsaved,
+  );
 const asked = (page: Page) => page.evaluate(() => (window as unknown as Hub).fake.asked);
 
 const toggle = (page: Page) => view(page).getByRole("switch", { name: "Sync", exact: true });
@@ -199,7 +209,7 @@ test("the window says why it can't start, and keeps what was chosen (PH-23)", as
 test("a line says what isn't as usual, on each page of the project (PH-23)", async ({ page }) => {
   await start(page, { is: "offline" });
   const lost =
-    "Hub can't reach your server. You can read this project, but not change it until the connection is back.";
+    "Hub can't reach your server. You can read this project, but not change it until the connection is back. If that server is gone for good, leave it under Settings, Sync. Then you can turn off Sync here, and the project goes on here by itself.";
   for (const name of ["List", "Board", "Backlog", "Epics"] as const) {
     await issuesView(page, name);
     await expect(line(page)).toHaveText(lost);
@@ -277,3 +287,43 @@ for (const width of [1280, 1024, 360])
       await shot(page, `${where}-${width}`);
     }
   });
+
+test("what wasn't saved stands at the top until the owner removes it (PH-23, S04)", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => undefined);
+  await start(page, { is: "current" });
+  const text = `The hinge is on the left.\n${"Oil it once a year. ".repeat(40)}`;
+  const one = { projectId: "p", title: "Macro Pad", at: "2026-01-05T09:30:00.000Z" };
+  await unsaved(page, [
+    { ...one, id: 2, says: "You commented on “Door”.", text },
+    { ...one, id: 1, says: "Painter changed “Gate”.", text: "", unsure: true },
+  ]);
+  const lines = view(page).locator(".unsaved-line");
+  await expect(lines).toHaveCount(2);
+  await expect(lines.nth(0)).toContainText("This wasn't saved. You commented on “Door”.");
+  await expect(lines.nth(0).locator("blockquote")).toHaveText(text);
+  await expect(lines.nth(1)).toContainText("This may not have been saved. Painter changed “Gate”.");
+  await expect(lines.nth(1).getByRole("button")).toHaveText(["Remove"]);
+  await shot(page, "unsaved");
+  // A long text scrolls, so the project stays in view.
+  expect((await lines.nth(0).boundingBox())?.height).toBeLessThan(260);
+  await lines.nth(0).getByRole("button", { name: "Copy text", exact: true }).click();
+  await expect(lines.nth(0).getByRole("status")).not.toBeEmpty();
+  await lines.nth(0).getByRole("button", { name: "Remove…", exact: true }).click();
+  expect(await asked(page)).toEqual([["forget", 2]]);
+  await page.setViewportSize({ width: 420, height: 800 });
+  await shot(page, "unsaved-narrow");
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(wide).toBeLessThanOrEqual(420);
+  const many = [5, 4, 3, 2, 1].map((id) => ({ ...one, id, says: "You did something.", text: "" }));
+  await unsaved(page, many);
+  await expect(lines).toHaveCount(3);
+  await expect(view(page).locator(".unsaved-more")).toHaveText(
+    "2 more changes weren't saved. You'll see them here once you've removed these.",
+  );
+  await unsaved(page, []);
+  await expect(lines).toHaveCount(0);
+  await expect(view(page).locator(".unsaved-more")).toHaveCount(0);
+});

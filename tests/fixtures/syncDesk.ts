@@ -179,15 +179,21 @@ export async function computerOn(
       const { status } = await switched.request({ type: "status" }, async () => undefined);
       return status.projects.find((one) => one.id === id)?.state;
     },
+    /** What the owner sees of changes that weren't saved, latest first. */
+    async unsaved() {
+      const { status } = await switched.request({ type: "status" }, async () => undefined);
+      return status.unsaved ?? [];
+    },
     /** It isn't in the server any more, as after it left. */
     leaves() {
       isIn = false;
     },
     /** It leaves the server and joins again, for which it has another key. */
-    async rejoins(by: { me: ComputerKey }) {
+    async rejoins(by: { me: ComputerKey }, isListed = false) {
       desk.stop();
       const { key } = me;
-      good(await server.signed("POST", "/v1/computers/remove", { key }, me));
+      // One that lost its key can't take its old entry out.
+      if (!isListed) good(await server.signed("POST", "/v1/computers/remove", { key }, me));
       me = newComputerKey();
       desk = make();
       switched = switches();

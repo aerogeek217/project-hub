@@ -51,6 +51,8 @@ export const shared = ({
   ...{ n: 1, lists: defaults(), pause: { on: [], off: [] }, ...more },
   ...(paused === undefined ? {} : { pause: { on: paused ? [crypto.randomUUID()] : [], off: [] } }),
 });
+/** A limit on returns, as the settings have it after one change. */
+export const limitOf = (to: number | null) => ({ id: "one-change-of-it", was: [], to });
 /** Where most tests have their server, and the ID of the copies they send there. */
 export const hub = "https://hub.example";
 export const sampleCopy = "5f0f4a52-0c1f-4a7e-9d0b-2f6b8a1c3d4e";

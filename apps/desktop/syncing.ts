@@ -111,7 +111,7 @@ export function whyClosed(no: Refusing): Closed | undefined {
 /** Whether the server never saw what was sent, so that nothing can have come of it. */
 export const neverRead = (error: unknown) =>
   (error instanceof NoAnswer || error instanceof Strange) && !error.arrived;
-const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+export const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 export function syncingDesk(o: SyncingOptions) {
   const { store } = o;
@@ -174,11 +174,19 @@ export function syncingDesk(o: SyncingOptions) {
     sync.settle(id);
     if (signature) ends(signature, saved);
   }
-  /** The change that waits never counted and never will. `why` is for whoever made it. */
-  function drops(id: string, why: Ended = again) {
+  /**
+   * The change that waits never counted and never will. `why` is for whoever made it. If they aren't
+   * waiting any more, all they heard is that nobody knows, so the owner sees what it was.
+   */
+  function drops(
+    id: string,
+    why: Ended = again,
+    how: { isTold?: boolean; isUnsure?: boolean } = {},
+  ) {
     const signature = sync.held(id)?.adding.signature;
-    sync.drop(id);
-    if (signature) ends(signature, why);
+    if (!signature) return;
+    sync.drop(id, { ...how, isTold: how.isTold ?? asked.has(signature) });
+    ends(signature, why);
   }
   function ends(signature: string, how: Ended) {
     unsent.delete(signature);
@@ -445,7 +453,7 @@ export function syncingDesk(o: SyncingOptions) {
     if (!waits()) throw Error("Nobody said what became of a change");
     // Its turn never came, so it's as if nobody had made it.
     if (unsent.has(signature) && !out.has(signature)) {
-      drops(id);
+      drops(id, again, { isTold: true });
       return closed("offline");
     }
     return closed("unsure");
@@ -529,8 +537,11 @@ export function syncingDesk(o: SyncingOptions) {
     const judges = { chained, signed: signedIt, trusted, format, latest };
     const address = server.joined.address;
     const arrived = arriving({ ...sync.here(id), address }, rest, judges);
-    const mode = !home ? "on" : home.key === key ? "here" : "away";
+    // Only this computer can move a project here, so it knows of that.
+    const isStrange = home?.key === key && !sync.syncedAt(id)?.moving;
+    const mode = !home || isStrange ? "on" : home.key === key ? "here" : "away";
     sync.arrive(id, { ...rest, mode }, arrived);
+    if (isStrange) stops(id, { doubt: "here" });
     o.changed(id);
   }
   /** Asks for what is new in a project, and says why not where there's a reason. One at a time. */
@@ -575,7 +586,7 @@ export function syncingDesk(o: SyncingOptions) {
       if ("ok" in got) return declined(id, got);
       try {
         takes(server, id, got);
-        return undefined;
+        return sync.syncedAt(id)?.mode === "stopped" ? closed("stopped") : undefined;
       } catch (error) {
         if (error instanceof PrefixTaken) {
           const { prefix } = error;
@@ -690,8 +701,8 @@ export function syncingDesk(o: SyncingOptions) {
     const had = sync.syncedAt(id);
     if (!had || had.mode === "first" || had.mode === "stopped") return undefined;
     // One that is on its way back may be there already, which `copying.ts` finds out.
-    if (had.ending || had.back) return undefined;
     const isHere = had.mode === "here";
+    if (had.ending || (isHere && had.back)) return undefined;
     // One that was moved here without telling the server has nothing to do with what is there.
     if (isHere && !had.home) return undefined;
     if (
@@ -720,22 +731,28 @@ export function syncingDesk(o: SyncingOptions) {
       const { home, whole } = there.at;
       if (!isHere) return pull(id);
       // Where another copy is on its way, that one says nothing before it's complete.
-      if (whole && home?.key !== key) stops(id, { doubt: "taken", key: home?.key });
+      if (whole && home?.key !== key) stops(id, elsewhere(had, home?.key));
       return undefined;
     }
     // The list is behind where it still has one that is gone.
     if (there.reason !== "gone" || one) return refused(there);
     if (!left) stops(id, { doubt: "behind" });
-    else if (isHere) stops(id, { doubt: "taken", key: left.key });
+    else if (isHere) stops(id, elsewhere(had, left.key));
+    else if (mode === "here" && !had.moving) stops(id, { doubt: "here" });
     else {
       // What still waits here can't get there any more.
       const waits = sync.held(id)?.adding.signature;
-      if (waits && !out.has(waits)) drops(id);
-      sync.stands(id, { mode, home: left });
+      if (waits && !out.has(waits)) drops(id, again, { isUnsure: true });
+      sync.stands(id, { mode, home: left, moving: undefined });
       o.changed(id);
     }
     return undefined;
   }
+  /** Another computer has it, or the one that this was before it joined again and that is still in. */
+  const elsewhere = (had: Synced, key: string | undefined): Omit<Stopped, "at"> => ({
+    doubt: key !== undefined && key === had.home?.key ? "former" : "taken",
+    key,
+  });
   const isSame = ({ at, of, home, copied }: Synced, one: Listed) =>
     !!copied && of.id === one.copy && home?.key === one.home?.key && isAt(at, one.at);
 
@@ -760,7 +777,18 @@ export function syncingDesk(o: SyncingOptions) {
     /** What copying and moving a project needs of this (copying.ts). */
     parts: {
       ...{ inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes },
-      ...{ named, server: o.server, deliver, drops, settles, ends, alone, renews, tries },
+      ...{
+        elsewhere,
+        named,
+        server: o.server,
+        deliver,
+        drops,
+        settles,
+        ends,
+        alone,
+        renews,
+        tries,
+      },
       answered: o.answered,
       fails: (id: string) => failing.has(id),
       /** Who ends a copy or a move that was asked for and has no answer. */
