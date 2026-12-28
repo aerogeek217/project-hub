@@ -2,11 +2,13 @@ import type { Project } from "../contracts";
 import type { Raise, Resolution } from "../contracts/requests";
 import type { Requirement, RequirementEvent } from "../contracts/requirements";
 import type { Item, WorkEvent } from "../contracts/work";
+import { startAssignment } from "./assignments";
 import { markedAt } from "./computerOnly";
 import { type Entry, same } from "./light";
 import { requests } from "./requests";
 import { requirements } from "./requirements";
 import { agentMade, taskAmong } from "./tiers";
+import { cutWait } from "./wakeUps";
 import { workspace } from "./work";
 
 /*
@@ -89,7 +91,12 @@ export class Known {
   readonly #made = new Set<string>();
   readonly #requirements = new Map<string, Requirement>();
   last: Entry | undefined;
-  constructor(p: Project | undefined, asSent: AsSent = (part) => part) {
+  /** `latest` is when the last of them can have been written, whatever it says itself. */
+  constructor(
+    p: Project | undefined,
+    asSent: AsSent = (part) => part,
+    readonly latest = Number.POSITIVE_INFINITY,
+  ) {
     this.#p = p;
     this.#asSent = asSent;
     this.last = p?.history.at(-1);
@@ -160,6 +167,41 @@ function files(known: Known, item: Item): boolean {
     (parent?.kind === "Issue" || parent?.kind === "Subtask");
   return step || (item.stage !== "Review" && item.stage !== "Done");
 }
+/** The kinds of entries that put away what came in, whoever has it. */
+const puts: ReadonlySet<WorkEvent["type"]> = new Set(["triage", "accept", "dismiss"] as const);
+/**
+ * Whether somebody's claim stands as it did, or goes as it can: with work that is sent back,
+ * finished or put away, or once it ran out. Nobody else takes it from them before that.
+ */
+function leaves(was: Item, is: Item, type: WorkEvent["type"], at: number): boolean {
+  if (!was.lease || same(was.lease, is.lease) || Date.parse(was.lease.until) <= at) return true;
+  const back = was.stage === "Review" || was.stage === "Done";
+  return !is.lease && (is.stage === "Done" || back || puts.has(type));
+}
+/**
+ * The same item once a wait in it is over that kept a claim for longer, or `was` where that isn't so.
+ * A hold and time that is over end it with whatever is written, and time that ends sooner shortens
+ * it. What any claim has since the last word of whoever has it stays (B182).
+ */
+function waited(was: Item, is: Item, at: number): Item {
+  const [{ wait, lease }, now] = [was, is.wait];
+  if (wait?.kind !== "claim" || !lease || !is.lease || is.lease.client !== lease.client) return was;
+  if (now && (now.kind !== "claim" || !same({ ...now, until: wait.until }, wait))) return was;
+  const least = cutWait(was, new Date(at)).lease?.until ?? lease.until;
+  const until = is.lease.until;
+  const sooner = !now || Date.parse(now.until) <= Date.parse(wait.until);
+  if (
+    !sooner ||
+    Date.parse(until) < Date.parse(least) ||
+    Date.parse(until) > Date.parse(lease.until)
+  )
+    return was;
+  const { wait: _over, ...rest } = was;
+  return { ...rest, lease: is.lease, ...(now ? { wait: now } : {}) };
+}
+/** Whether a claim changes nothing of what the work is to deliver but that its time begins. */
+const begins = ({ assignment: was }: Item, { assignment: is }: Item): boolean =>
+  same(was, is) || (!!was && !!is?.started && same(is, startAssignment(was, new Date(is.started))));
 /** Whether an entry of that kind changes nothing else of an item than it says that it does. */
 function changesOnly(may: May, was: Item, is: Item): boolean {
   if (is.stage !== was.stage && !may.to?.includes(is.stage)) return false;
@@ -192,7 +234,12 @@ export function isStrange(entry: Entry, known: Known): boolean {
   const may = entries[type];
   // Something new is new. Otherwise it could take the place of what the owner wrote.
   if (type === "create") return !!was || !!raise || !!resolve.length || !files(known, item);
-  if (!may || !was || !changesOnly(may, was, item)) return true;
+  if (!may || !was) return true;
+  const at = Math.min(Date.parse(entry.at), known.latest);
+  const had = waited(was, item, at);
+  if (!changesOnly(may, had, item)) return true;
+  if (partOf(was.lease?.client ?? "") !== key && !leaves(had, item, type, at)) return true;
+  if (type === "claim" && !begins(was, item)) return true;
   // The owner's marks can come from a rule, and only go with the owner.
   if (was.ownerCheck && !item.ownerCheck) return true;
   if (was.computerOnly && !item.computerOnly) return true;
@@ -208,7 +255,7 @@ export function isStrange(entry: Entry, known: Known): boolean {
   }
   // Nobody claims work for somebody else, and what somebody has stays as they left it, or goes.
   const holds = item.lease?.client;
-  if (holds && !same(item.lease, was.lease) && partOf(holds) !== key) return true;
+  if (holds && !same(item.lease, had.lease) && partOf(holds) !== key) return true;
   // What it asks for is its own, or for whoever delivered what it checked.
   const asked = [key, ...resolve.flatMap(({ id }) => known.asked(id)?.raise.grant ?? [])];
   // Pictures lie in a folder on a computer, so nobody in the cloud can name or keep one.
@@ -222,8 +269,12 @@ export function isStrange(entry: Entry, known: Known): boolean {
  * The first of these entries that no key can have written, where they come after a project's own. The
  * server asks this of what it writes itself, since one of them would stop the project everywhere.
  */
-export function strangeIn(p: Project | undefined, added: readonly Entry[]): Entry | undefined {
-  const known = new Known(p);
+export function strangeIn(
+  p: Project | undefined,
+  added: readonly Entry[],
+  latest?: number,
+): Entry | undefined {
+  const known = new Known(p, undefined, latest);
   return added.find((entry) => {
     const strange = isStrange(entry, known);
     known.add(entry);

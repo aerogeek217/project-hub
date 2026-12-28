@@ -21,6 +21,8 @@ export type Closed = {
   actor: "Owner" | "Migration" | "Agent";
   agent?: string;
   session?: string;
+  /** The key of an agent in the cloud (B106). */
+  key?: string;
   /** Closed by that agent before the owner checked it, and not checked since (B60). */
   unchecked?: true;
   /** The helper that did the work, on the word of the agent that closed it (B63). */
@@ -105,6 +107,7 @@ export const facts = perProject((p): Facts => {
         actor: entry.actor,
         ...(entry.agent ? { agent: entry.agent } : {}),
         ...(entry.session ? { session: entry.session } : {}),
+        ...(entry.key ? { key: entry.key } : {}),
         ...(w.unchecked ? { unchecked: true as const } : {}),
         ...(w.doneBy ? { doneBy: w.doneBy } : {}),
         ...(w.raise?.spot ? { spot: w.raise.id } : {}),

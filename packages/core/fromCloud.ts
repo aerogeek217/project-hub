@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { DiscussionEntry } from "../contracts/discussions";
 import type { Requirement } from "../contracts/requirements";
 import type { Item, WorkEvent } from "../contracts/work";
+import { startAssignment } from "./assignments";
 import { landing } from "./blockers";
 import { upFrom } from "./computerOnly";
 import { checked, keyIn, withKey } from "./index";
@@ -147,6 +148,11 @@ class Reader {
       const has = (item: Item | undefined) => !!item?.lease && keyIn(item.lease.client) === key;
       const by = has(is) || has(was) ? agent : undefined;
       for (const name of changed) {
+        // The first claim starts its time, and says nothing else of what it is to deliver.
+        if (name === "assignment" && begins(was, is)) {
+          if (view.mine && !view.cloud.has(name)) Object.assign(view.mine, { [name]: is[name] });
+          continue;
+        }
         if (!this.#moves(name, is, was, view, by)) continue;
         view.cloud.set(name, revision);
         if (saying.has(type)) view.does.add(name);
@@ -216,6 +222,10 @@ class Reader {
     return next as Item;
   }
 }
+const begins = (was: Item | undefined, { assignment: is }: Item): boolean =>
+  !!was?.assignment &&
+  !!is?.started &&
+  same(is, startAssignment(was.assignment, new Date(is.started)));
 /** A requirement with the words that count here, or without them. */
 function worded(is: Requirement, mine: Requirement | undefined): Requirement {
   if (mine) return { ...mine, revision: is.revision, state: is.state };
@@ -270,6 +280,10 @@ function hushed<T>(value: T, name = ""): T {
     Object.entries(value).map(([key, one]) => [key, hushed(one, key)]),
   ) as T;
 }
+
+/** Whether there is anything to read in a field. */
+const says = (value: unknown): boolean =>
+  Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && value !== "";
 
 /** A copy without the cloud's words, and the project it was made of. */
 const madeOf = new WeakMap<Project, Project>();
@@ -332,6 +346,8 @@ type Handed = {
   itself: Map<string, number>;
   /** What is said of an item to all that is in it. */
   within: Map<string, number>;
+  /** Which words of an item were written there last, whether or not they hand anything out. */
+  words: Map<string, readonly (keyof Item)[]>;
 };
 /**
  * The items that count as handed out in the cloud. What is above an item belongs to it, and so do
@@ -343,7 +359,7 @@ function handedIn(
   reading: Reading | undefined,
   opened: (id: string) => number,
 ): Handed {
-  const out: Handed = { all: new Map(), itself: new Map(), within: new Map() };
+  const out: Handed = { all: new Map(), itself: new Map(), within: new Map(), words: new Map() };
   if (!reading) return out;
   const { views, needs } = reading;
   const { items } = workspace(p);
@@ -357,6 +373,8 @@ function handedIn(
     const view = viewOf(item.id);
     const said = saysOf(item, view, false);
     if (said) out.within.set(item.id, said);
+    const words = texts.filter((name) => view.cloud.has(name) && says(item[name]));
+    if (words.length) out.words.set(item.id, words);
     const { finished, delivered } = view;
     const review = item.stage === "Review" ? delivered : 0;
     const since = item.stage === "Done" ? finished : Math.max(saysOf(item, view), review);
@@ -413,6 +431,20 @@ const whole = (p: Project) => madeOf.get(p) ?? p;
 export const handedAt = (p: Project, { id }: Item) => handed(whole(p)).all.get(id);
 /** The same for as long as the owner hasn't opened it to the agents on this computer. */
 export const shutAt = (p: Project, { id }: Item) => closed(whole(p)).shut.all.get(id);
+/**
+ * Which words of an item were written in the cloud, by the names of its fields, for whoever hands out
+ * work and so reads them all. A hold counts where the one that it's under has it from there.
+ */
+export function wordsAt(p: Project, item: Item, items: Items): readonly (keyof Item)[] {
+  const { words } = handed(whole(p));
+  const own = words.get(item.id) ?? [];
+  if (item.hold || !words.size) return own;
+  const over = [...upFrom(item, items)].find((one) => one.hold);
+  return over && words.get(over.id)?.includes("hold") ? [...own, "hold"] : own;
+}
+/** Whether an entry was written in the cloud, for whoever reads its words. */
+export const isFromCloud = ({ history }: Pick<Project, "history">, revision: number): boolean =>
+  !!history[revision - 1]?.key;
 const isHere = (client: string | undefined): client is string =>
   client !== undefined && !withKey(client);
 /**

@@ -3,6 +3,7 @@ import { format } from "../../packages/contracts/format";
 import type { CopyOf, Reached, Written } from "../../packages/contracts/sync";
 import { Conflict } from "../../packages/core";
 import { arriving, Doubtful } from "../../packages/core/arriving";
+import { clockOff } from "../../packages/core/computers";
 import { PrefixTaken } from "../../packages/core/keys";
 import { haveText, isAt, nothing } from "../../packages/core/synced";
 import { Apart, type Closed, type Stopped } from "../../packages/core/syncing";
@@ -578,7 +579,8 @@ export function copyingDesk(o: CopyingOptions) {
             const got = await everything(server, id, nothing);
             if ("ok" in got) return toldOf(refused(got) ?? closed("stopped"));
             const { address } = server.joined;
-            const judges = { chained, signed: signedIt, trusted: o.trusted(), format };
+            const latest = now() + clockOff;
+            const judges = { chained, signed: signedIt, trusted: o.trusted(), format, latest };
             const blank = { id, address, had: undefined, from: nothing };
             const chainsAt = () => ({ chain: "", saidChain: "" });
             arriving({ ...blank, chainsAt }, got, judges);

@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { evaluationRoot, pictureDesk } from "../apps/desktop/evaluation";
 import { list } from "../packages/core";
+import { dispatch } from "../packages/core/clients";
 import { contextPages } from "../packages/core/context";
 import { readDiscussion } from "../packages/core/discussions";
-import { shutAt } from "../packages/core/fromCloud";
+import { fromCloudWords, shutAt } from "../packages/core/fromCloud";
 import { workspace } from "../packages/core/work";
 import { chained } from "../packages/platform/signing";
 import { writeKept } from "../packages/sqlite/pictures";
@@ -66,6 +67,88 @@ test("an agent keeps what it has when another computer writes on it", async () =
   expect(itemIn(desk, id, mine)?.lease?.client).toBe(there);
   expect(itemIn(laptop, id, mine)?.lease?.client).toBe(has);
   await laptop.does(id, { type: "progress", id: mine, note: "Half of it" }, "Builder");
+});
+
+test("a hold from the cloud ends the wait of an agent here, and the project goes on", async () => {
+  const all = await two();
+  const { desk, laptop, id, item } = all;
+  await desk.does(id, { type: "claim", id: item, note: "On it", worker: builder }, "Builder");
+  const wait = { for: "the paint", minutes: 90 };
+  await desk.does(id, { type: "progress", id: item, note: "Painted", wait }, "Builder");
+  const had = itemIn(desk, id, item);
+  expect(had?.wait).toMatchObject({ kind: "claim", for: "the paint" });
+  const lead = await inCloud(all, "coordinate");
+  good(await lead.writes("desktop", { type: "hold", id: item, reason: "It rains" }));
+  for (const at of [desk, laptop]) {
+    await at.desk.look();
+    expect(stands(at, id)).toEqual(["on", undefined]);
+    expect(itemIn(at, id, item)).toMatchObject({ hold: "It rains" });
+    expect(itemIn(at, id, item)?.wait).toBeUndefined();
+  }
+  // Whoever has it keeps it for as long as after any other word.
+  expect(itemIn(desk, id, item)?.lease?.client).toBe(had?.lease?.client);
+  // An agent there that wants it hears that somebody has it.
+  const other = await inCloud(all, "work");
+  good(await lead.writes("desktop", { type: "unhold", id: item, note: "It's dry" }));
+  const claim = { id: item, note: "Mine", resources: [] };
+  expect(await other.writes("claim", claim)).toMatchObject({ ok: false, reason: "claimed" });
+});
+
+test("a coordinator here reads what came from the cloud, and which words did", async () => {
+  const all = await two();
+  const { desk, id, item } = all;
+  const night = await inCloud(all, "work");
+  const lead = await inCloud(all, "coordinate");
+  const [seam, frame] = [
+    await desk.does(id, { type: "create", fields: { ...paint, title: "The seam" } }),
+    await desk.does(id, { type: "create", fields: { ...paint, title: "The frame" } }),
+  ];
+  good(await night.writes("claim", { id: seam, note: "On it", resources: ["src/seam.ts"] }));
+  const says = { evidence: "It holds", verification: "Pulled at it", remaining: "Nothing" };
+  good(await night.writes("review", { id: seam, ...says, note: "Sewn", candidate: "commit 12" }));
+  good(await lead.writes("desktop", { type: "hold", id: frame, reason: "It rains" }));
+  const rain = { subject: "The rain", body: "It stopped", to: null, audience: "project" };
+  const start = { type: "start", kind: "update", ...rain };
+  const said = good(await lead.writes("discuss", { action: start }));
+  await desk.desk.look();
+  const topic = String(said.discussion ?? said.id);
+  const mine = await desk.tells(id, topic, { type: "reply", body: "Good" }, "Builder");
+  /** What a coordinator on this computer reads, or another agent. */
+  const asks = (operation: string, payload: object, full = true) => {
+    const grant = { client: "00000000-0000-4000-8000-0000000000aa/s", name: "Chief" };
+    const input = { schemaVersion: 1, requestId: crypto.randomUUID(), operation, payload };
+    const reply = dispatch(desk.store, { ...grant, projectId: id, write: true, full }, input);
+    return JSON.parse(JSON.stringify(reply));
+  };
+  const seen = asks("inspect", { id: seam });
+  expect(seen).toMatchObject({ candidate: "commit 12", resources: ["src/seam.ts"] });
+  expect(seen.cloudWords.sort()).toEqual(["candidate", "resources"]);
+  expect(asks("inspect", { id: frame })).toMatchObject({
+    ...{ hold: "It rains", cloudWords: ["hold"] },
+  });
+  expect(asks("inspect", { id: item })).not.toHaveProperty("cloudWords");
+  const { requests } = asks("requests", {});
+  const marked = requests.map(({ title, cloud }: { title: string; cloud?: true }) => [
+    title,
+    cloud,
+  ]);
+  expect(marked).toEqual([
+    ["The hinge of Garden shed", undefined],
+    ["The seam", true],
+  ]);
+  // Of a topic each message says who wrote it, and where.
+  const { messages } = asks("discussions", { id: topic }).discussion;
+  expect(messages.map(({ id: is, by }: { id: string; by: object }) => [is === mine, by])).toEqual([
+    [false, expect.objectContaining({ kind: "Agent", cloud: true })],
+    [true, expect.not.objectContaining({ cloud: true })],
+  ]);
+  // What happened there says so as well, wherever a coordinator reads of it.
+  const { events } = asks("feed", { after: 0 });
+  const from = events.filter((e: { cloud?: true }) => e.cloud).map((e: { type: string }) => e.type);
+  expect(from.sort()).toEqual(["hold", "review"]);
+  // An agent that doesn't hand out work reads none of it, so nothing has to say so.
+  const plain = asks("inspect", { id: frame }, false);
+  expect(plain.hold).toBe(fromCloudWords.words);
 });
 
 describe("a whole path stays, whoever writes what stands for it", () => {

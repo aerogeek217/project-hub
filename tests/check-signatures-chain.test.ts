@@ -90,7 +90,8 @@ function invents(storage: ReturnType<typeof open>["storage"], text: string) {
 const trusts = (by: string, about: string) =>
   ({ kind: "trusts", by, about, name: "x", at: 1 }) as Statement;
 const onTower = trustedBy(tower.key, [trusts(tower.key, desk.key)]);
-const judges = { chained, signed: signedIt, trusted: onTower, format };
+const latest = Number.POSITIVE_INFINITY;
+const judges = { chained, signed: signedIt, trusted: onTower, format, latest };
 const start: Here = {
   ...{ id: "", address: hub, had: undefined, from: nothing },
   chainsAt: ({ revision, said }) => (revision || said ? undefined : nothing),

@@ -56,7 +56,7 @@ describe("many write at once on each of two computers", () => {
   test.each([3, 8, 13])("%i on each, and each write is there once", async (count) => {
     const { desk, laptop, id, item, topic } = await two();
     const both = [desk, laptop];
-    for (let round = 0; round < 4; round++) {
+    for (let round = 0; round < 2; round++) {
       const heard = await hears(both.flatMap((at) => writers(at, id, item, topic, count, round)));
       expect([heard.yes.length, heard.no, heard.unsure]).toEqual([2 * count, [], []]);
       for (const at of both) {

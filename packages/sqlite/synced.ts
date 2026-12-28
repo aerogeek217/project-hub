@@ -409,11 +409,24 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
     },
   };
 
-  /** Each keeps the copy it was signed for, since the project can be sent anew as another one. */
+  /**
+   * Each keeps the copy it was signed for, since the project can be sent anew as another one. One
+   * takes the place of those that are inside of it, as after a backup that was made in between.
+   */
   function signs(id: string, all: readonly Written[], of: CopyOf) {
+    const within = db.prepare(
+      "SELECT revision,said,record FROM synced_range WHERE projectId=? AND revision>=? AND said>=? AND revision<=? AND said<=?",
+    );
+    const drop = db.prepare("DELETE FROM synced_range WHERE projectId=? AND revision=? AND said=?");
     const add = db.prepare("INSERT OR REPLACE INTO synced_range VALUES(?,?,?,?)");
-    for (const one of all)
+    for (const one of all) {
+      for (const { revision, said, record } of within.all(id, ...one.from, ...one.to)) {
+        const { from } = written.parse(JSON.parse(String(record)));
+        if (from[0] >= one.from[0] && from[1] >= one.from[1])
+          drop.run(id, Number(revision), Number(said));
+      }
       add.run(id, ...one.to, JSON.stringify({ ...one, of: one.of ?? of } satisfies Written));
+    }
   }
 
   /** Why nothing in one project can be changed now, which only whoever sent the change knows. */

@@ -11,7 +11,7 @@ import {
   type Resolution,
   sharedWith,
 } from "./discussions";
-import { brief, clip } from "./index";
+import { brief, clip, withKey } from "./index";
 import { overWith, putTo, spotOf, standsOn } from "./issueTalk";
 import { formatKey, itemNumbers } from "./keys";
 import { workspace } from "./work";
@@ -95,6 +95,8 @@ function writers({ entries, home, project }: Thread, reader: Reader, place: Plac
           name: v.name,
           session: v.session ?? null,
           participant: numbers.get(key(v)),
+          // Written in the cloud, so that nothing in it gives out work on a computer (B106).
+          ...(withKey(v.grant) ? { cloud: true as const } : {}),
           ...((v.project ?? null) !== project ? { project: place(v.project ?? home) } : {}),
           ...(v.grant === reader.grant ? { you: true as const } : {}),
         };
@@ -107,6 +109,7 @@ function writer(t: Thread, reader: Reader, place: Place) {
     const { kind, name, ...rest } = named(v);
     return {
       ...{ kind, name },
+      ...("cloud" in rest ? { cloud: rest.cloud } : {}),
       ...("project" in rest ? { project: rest.project } : {}),
       ...("you" in rest ? { you: rest.you } : {}),
     };

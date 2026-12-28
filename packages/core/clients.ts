@@ -58,7 +58,16 @@ import {
   type ItemEvent,
   placeOf,
 } from "./feed";
-import { asHere, changedUnder, fromCloudWords, handedAt, heldHere, saidHere } from "./fromCloud";
+import {
+  asHere,
+  changedUnder,
+  fromCloudWords,
+  handedAt,
+  heldHere,
+  isFromCloud,
+  saidHere,
+  wordsAt,
+} from "./fromCloud";
 import { mayRead } from "./grantReads";
 import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
@@ -571,6 +580,8 @@ export function claimLost(p: Project, id: string, client: string) {
     why: took ?? refusalWords.pastClaim,
   };
 }
+/** Whoever reads it knows that these words come from the cloud and give out no work here (B106). */
+const inCloud = (is: unknown) => (is ? { cloud: true } : {});
 /**
  * What keeps an item from being started: unmet prerequisites by key and stage,
  * the owner's hold, and other issues' reservations of what it writes. Also
@@ -599,6 +610,7 @@ function readiness(
   // The request open on it: the question holding it, else the oldest (B60).
   const asked = openOn(p, item);
   const request = asked.find((r) => r.id === item.heldFor) ?? asked[0];
+  const cloudWords = wordsAt(p, item, items);
   return {
     ...(unmet.length
       ? { blockedBy: unmet.map((id) => prerequisite(p, id, items, numbers, item)) }
@@ -619,13 +631,23 @@ function readiness(
       : {}),
     ...closedGate(p, item, items),
     ...(markedAt(item, items) ? { computerOnly: true } : {}),
+    // Handed out there, and which of its words were written there, by the names of the fields (B106).
     ...(handedAt(p, item) ? { fromCloud: true } : {}),
+    ...(cloudWords.length ? { cloudWords } : {}),
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
     ...(taken.length ? { reservedBy: reservations(p, taken, items, numbers) } : {}),
     // Sent back from review for corrections, and nobody has claimed it since (B73),
     // with the bug a failed check filed (B60).
-    ...(back ? { returned: { ...back, ...returnedBug(p, back.revision, items) } } : {}),
+    ...(back
+      ? {
+          returned: {
+            ...back,
+            ...inCloud(isFromCloud(p, back.revision)),
+            ...returnedBug(p, back.revision, items),
+          },
+        }
+      : {}),
     ...(request ? { request: requestRef(request) } : {}),
     // The owner checks it themselves: no agent may close it (B60).
     ...(item.ownerCheck ? { ownerCheck: true } : {}),
@@ -734,6 +756,7 @@ function settled(
       outcome: s.outcome,
       ...(s.why ? { ended: s.why } : {}),
       by: author(s.by),
+      ...inCloud(s.by.key),
       at: s.at,
       revision: s.revision,
       ...(s.choice !== undefined ? { choice: options[s.choice]?.title ?? null } : {}),
@@ -762,6 +785,7 @@ function requestRow(p: Project, r: Request, items: ReadonlyMap<string, Item>) {
     title: items.get(r.on)?.title ?? null,
     ...(r.raise.about ? { about: keyOf(p, r.raise.about) } : {}),
     by: author(r.by),
+    ...inCloud(r.by.key),
     at: r.at,
     ...(r.raise.decide ? { question: r.raise.decide.question } : {}),
     ...(isPlan(r) ? { plan: true } : {}),
@@ -789,6 +813,7 @@ function wholeRequest(
     on: { id: r.on, key: keyOf(p, r.on), title: item?.title ?? null, stage: item?.stage ?? null },
     ...(r.raise.about ? { about: { id: r.raise.about, key: keyOf(p, r.raise.about) } } : {}),
     by: author(r.by),
+    ...inCloud(r.by.key),
     at: r.at,
     revision: r.revision,
     ...(r.note ? { note: r.note } : {}),
@@ -818,6 +843,7 @@ function closedUnchecked(p: Project, id: string) {
   return close?.unchecked
     ? {
         by: author(close),
+        ...inCloud(close.key),
         at: close.at,
         revision: close.revision,
         ...(close.doneBy ? { saysDoneBy: close.doneBy } : {}),
@@ -879,7 +905,7 @@ function endOf(p: Project, { worker, session, ended }: Stint, notes?: Notes) {
     by: worker?.name ?? null,
     session,
     ...(to ? { to } : {}),
-    ...(text ? brief(text) : {}),
+    ...(text ? { ...brief(text), ...inCloud(entry?.key) } : {}),
   };
 }
 /**
@@ -981,6 +1007,7 @@ function feedRow(
     at: e.at,
     by: e.by,
     ...(e.session ? { session: e.session } : {}),
+    ...inCloud(isFromCloud(p, e.event)),
     kind: e.kind,
     type: e.type,
     act,
@@ -1024,6 +1051,7 @@ function itemRow(
     at: e.at,
     by: e.by,
     ...(e.session ? { session: e.session } : {}),
+    ...inCloud(isFromCloud(p, e.event)),
     kind: e.kind,
     type: e.type,
     id,
@@ -1139,7 +1167,7 @@ function closingRow(p: Project, { item, assignment: a, worker, note, waits, ...r
     ...(owed ? { owed } : {}),
     ...(delivered ? { delivered } : {}),
     ...(accepted ? { accepted } : {}),
-    ...(note ? brief(note) : {}),
+    ...(note ? { ...brief(note), ...inCloud(row.noteCloud) } : {}),
     ...(item.hold ? { hold: masked(item.hold) } : {}),
     ...(item.retests.length
       ? {
@@ -1189,8 +1217,7 @@ function changeRow(
     at: e.at,
     by: author(e),
     ...(e.session ? { session: e.session } : {}),
-    // Whoever reads it knows that these words come from the cloud and give out no work here (B106).
-    ...(e.key ? { cloud: true } : {}),
+    ...inCloud(e.key),
     type: work?.type ?? e.computer ?? apart(e).kind ?? "project",
     // The revision at which the owner took this back, and what that changed (B166).
     ...(one.undone ? { undoneBy: one.undone.by } : {}),
@@ -1784,7 +1811,7 @@ function answerTo(
           at,
           by: author(entry),
           ...(entry.session ? { session: entry.session } : {}),
-          ...(entry.key ? { cloud: true } : {}),
+          ...inCloud(entry.key),
           type: work?.type,
           ...(work ? triagedIn(p, work) : {}),
           ...(outcome ? { outcome } : {}),
@@ -1931,7 +1958,12 @@ function answerTo(
         ...changedThere(p, client, item, items, standard.now),
         ...(back ? { returned: { ...back, ...reason } } : {}),
         ...(corrects
-          ? { toCorrect: { revision: sent.entry.revision, by: author(sent.entry), ...reason } }
+          ? {
+              toCorrect: {
+                ...{ revision: sent.entry.revision, by: author(sent.entry) },
+                ...{ ...inCloud(sent.entry.key), ...reason },
+              },
+            }
           : {}),
         ...long,
         ...holding(item, client, lastLeaseEvents(p)),

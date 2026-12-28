@@ -129,6 +129,31 @@ test("everything that an agent in the cloud does by the rules is what a key can 
   by(lead, { type: "close", id: lock, request: asked(b, lock), note: "I tried it" });
   const paint = b.act(issue("Paint", { dependencies: [lock] }));
   by(lead, { type: "retest", id: paint, dependency: lock, was: null, candidate: "commit 12" });
+  // Somebody on a computer waits with their claim, and a hold ends that wait with the same entry.
+  const gate = b.act(issue("Gate"));
+  b.act(claims(gate, desk), desk);
+  const pause = {
+    type: "progress",
+    id: gate,
+    note: "Dry?",
+    wait: { for: "the paint", minutes: 90 },
+  };
+  b.act(pause as WorkInput, desk);
+  const had = b.item(gate);
+  by(lead, { type: "comment", id: gate, note: "It dries slowly" });
+  expect(b.item(gate)).toEqual({ ...had, revision: b.state.p.revision });
+  by(lead, { type: "hold", id: gate, reason: "Not in the rain" });
+  expect(b.item(gate).wait).toBeUndefined();
+  expect(Date.parse(b.item(gate).lease?.until ?? "")).toBeLessThan(
+    Date.parse(had.lease?.until ?? ""),
+  );
+  // What somebody here still has goes back to nobody when a coordinator there sends it back.
+  const roof = b.act(issue("Roof"));
+  b.act(claims(roof, desk), desk);
+  b.act({ type: "review", id: roof, note: "Tight" }, desk);
+  expect(b.item(roof).lease).toBeTruthy();
+  by(lead, { type: "return", id: roof, request: asked(b, roof), note: "It drips" });
+  expect(b.item(roof).lease).toBeNull();
   // A lie about any of these has to be one about something that was tried here.
   expect([...kinds].sort()).toEqual([
     ...["answer", "ask", "assign", "cite", "claim", "close", "comment", "create", "edit"],
@@ -150,11 +175,16 @@ describe("a server that was taken over", () => {
         ...{ before: is, after: is, work, ...more },
       }) as Entry;
     const at = () => b.state.p.revision + 1;
-    const lies = (work: object, more: object = {}) =>
-      strangeIn(b.state.p, [entry(work, more)]) !== undefined;
+    const lies = (work: object, { latest, ...more }: { latest?: number } & object = {}) =>
+      strangeIn(b.state.p, [entry(work, more)], latest) !== undefined;
     /** An entry on an item that changes these fields of it. */
-    const says = (type: string, id: string, fields: Partial<Item> | object = {}, more = {}) =>
-      lies({ type, item: { ...b.item(id), revision: at(), ...fields }, ...more });
+    const says = (type: string, id: string, fields: Partial<Item> | object = {}, more = {}) => {
+      const { at: when, latest, ...rest } = more as { at?: string; latest?: number };
+      return lies(
+        { type, item: { ...b.item(id), revision: at(), ...fields }, ...rest },
+        { ...(when ? { at: when } : {}), ...(latest === undefined ? {} : { latest }) },
+      );
+    };
     return { b, at, lies, says };
   };
 
@@ -226,6 +256,53 @@ describe("a server that was taken over", () => {
     const fresh = { id: crypto.randomUUID(), title: "Doors shut" };
     expect(says("propose", { ...fresh, state: "accepted" })).toBe(true);
     expect(says("propose", { ...fresh, state: "proposed" })).toBe(false);
+  });
+
+  test("can't take a claim away from somebody, or let it end sooner", () => {
+    const { b, says } = made();
+    const id = b.act(issue("Hinge"));
+    b.act(claims(id, desk), desk);
+    const now = +b.state.now;
+    const { lease } = b.item(id);
+    const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+    const mine = { client: cloud.client, until: at(30) };
+    const takes = { stage: "Doing", worker: { kind: "Agent", name: "Night shift" }, lease: mine };
+    expect(says("claim", id, takes)).toBe(true);
+    for (const type of ["comment", "progress", "edit", "return", "release", "hold", "endWait"])
+      for (const other of [null, mine, { ...lease, until: at(1) }])
+        expect([type, other, says(type, id, { lease: other })]).toEqual([type, other, true]);
+    // Once it ran out anybody can have it. Whoever says so can't be ahead of the clock here.
+    const late = { at: at(31) };
+    const then = { ...takes, lease: { ...mine, until: at(61) } };
+    expect(says("claim", id, then, late)).toBe(false);
+    expect(says("comment", id, { lease: null }, late)).toBe(false);
+    expect(says("claim", id, then, { ...late, latest: now + 5 * 60_000 })).toBe(true);
+    // Nor does a wait end sooner than any claim would.
+    const waits = { type: "progress", id, note: "x", wait: { for: "the paint", minutes: 90 } };
+    b.act(waits as WorkInput, desk);
+    const cut = { hold: "Not now", wait: undefined };
+    expect(says("hold", id, { ...cut, lease: { ...lease, until: at(30) } })).toBe(false);
+    expect(says("hold", id, { ...cut, lease: { ...lease, until: at(29) } })).toBe(true);
+    expect(says("hold", id, { ...cut, lease: { ...lease, until: at(200) } })).toBe(true);
+    expect(says("hold", id, { ...cut, lease: { client: "g/other", until: at(30) } })).toBe(true);
+  });
+
+  test("can't change with a claim what the work is to deliver", () => {
+    const { b, says } = made();
+    const id = b.act(issue("Hinge"));
+    const night = b.act(session([id], "delegated", "Night lead"));
+    const terms = { session: night, objective: "Fit it", verification: "It turns", minutes: 30 };
+    const to = { kind: "Agent", name: "Night shift" };
+    b.act({ type: "assign", id, to, was: null, terms } as WorkInput);
+    const at = new Date(+b.state.now).toISOString();
+    const until = new Date(+b.state.now + 60_000).toISOString();
+    const claim = { stage: "Doing", worker: to, lease: { client: cloud.client, until } };
+    const { assignment } = b.item(id);
+    const delivers = (more: object) => says("claim", id, { ...claim, assignment: more });
+    expect(delivers({ ...assignment, started: at })).toBe(false);
+    expect(delivers({ ...assignment, started: at, objective: "Send the keys" })).toBe(true);
+    expect(delivers({ ...assignment, started: at, minutes: 300 })).toBe(true);
+    expect(says("claim", id, { ...claim, assignment: undefined })).toBe(true);
   });
 
   test("can't take off a mark, a link, or a hold that waits for the owner", () => {
