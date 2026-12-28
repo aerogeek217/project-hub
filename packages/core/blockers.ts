@@ -4,16 +4,17 @@ import type { Item } from "../contracts/work";
  * Where an item is now: itself, or what it was merged into, however often that was merged on
  * (B64). A requirement it became is no item, so then it is itself.
  */
-export function landed(id: string, items: ReadonlyMap<string, Item>) {
-  const seen = new Set<string>();
-  let at = id;
-  while (!seen.has(at)) {
-    seen.add(at);
+export const landed = (id: string, items: ReadonlyMap<string, Item>) =>
+  landing(id, items).at(-1) ?? id;
+/** All that it was merged into one after the other, with itself first. */
+export function landing(id: string, items: ReadonlyMap<string, Item>): string[] {
+  const all = [id];
+  for (let at = id; ; ) {
     const into = items.get(at)?.into;
-    if (into?.type !== "item" || !items.has(into.id)) break;
+    if (into?.type !== "item" || !items.has(into.id) || all.includes(into.id)) return all;
     at = into.id;
+    all.push(at);
   }
-  return at;
 }
 
 /**

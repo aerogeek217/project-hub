@@ -10,10 +10,10 @@ import {
   areaLine,
   type Chosen,
   changesIn,
-  checksLabel,
   chosenIn,
   connectedLine,
   defaultLine,
+  exceptLine,
   itemLine,
   levelPicks,
   levelRefusal,
@@ -52,20 +52,19 @@ const none: Chosen = { own: null, areas: {} };
 const apart = (title: string) => `\u2068${title}\u2069`;
 const day = 24 * 60 * 60_000;
 
-test("the button says the level that holds, and how many areas differ from it (B63)", () => {
+test("beside the choice for a project it says how many areas differ from it (B63, PH-117)", () => {
   const b = bench();
   const [audio, power, case_] = ["Audio", "Power", "Case"].map((title) => b.act(epic(title)));
-  const label = (s?: ReviewLevel) => checksLabel(b.state.p, s && standard(s), +b.state.now);
-  expect(label()).toBe("You approve finished work");
-  expect(label("delegated")).toBe("An agent approves finished work");
+  const except = (s?: ReviewLevel) => exceptLine(b.state.p, s && standard(s), +b.state.now);
+  expect(except()).toBeUndefined();
   level(b, "hands-on");
-  expect(label("delegated")).toBe("You approve everything");
+  expect(except("delegated")).toBeUndefined();
   level(b, "delegated", audio);
-  expect(label()).toBe("You approve everything, except in 1 epic");
+  expect(except()).toBe("except in 1 epic");
   level(b, "checkpoints", power);
   // One that says the same as the project doesn't differ, though it keeps its own.
   level(b, "hands-on", case_);
-  expect(label()).toBe("You approve everything, except in 2 epics");
+  expect(except()).toBe("except in 2 epics");
   expect([audio, power, case_].map((id) => areaLine(b.state.p, id ?? ""))).toEqual([
     "An agent approves finished work",
     "You approve finished work",
@@ -73,7 +72,7 @@ test("the button says the level that holds, and how many areas differ from it (B
   ]);
   level(b, null, audio);
   expect(areaLine(b.state.p, audio ?? "")).toBeUndefined();
-  expect(label()).toBe("You approve everything, except in 1 epic");
+  expect(except()).toBe("except in 1 epic");
 });
 
 test("every area can have a level, and one that is no area any more can only lose its own (B63)", () => {

@@ -57,8 +57,8 @@ export interface DiscussionShelf {
   shared?(projectId: string, only?: string): { home: string; entries: DiscussionEntry[] }[];
   /** The ID of the last entry in them, or of `others` when later. Null before the first (PH-13). */
   lastDiscussed?(projectId: string, others?: readonly string[]): string | null;
-  /** The discussion that an entry is in, in any project (PH-14). */
-  discussionWith?(entry: string): string | null;
+  /** The discussion that an entry is in, of its own and of those ever shared with it (PH-14). */
+  discussionWith?(entry: string, projectId: string): string | null;
   /** The next entries stored after one of them, or undefined when there is no such entry. */
   discussedSince?(
     projectId: string,
@@ -72,8 +72,8 @@ export interface DiscussionShelf {
     before: string | null,
     limit: number,
   ): { discussion: string; entry: DiscussionEntry }[];
-  /** Entries in the order in which Hub stored them, in any project (B171). */
-  stored?(entries: readonly string[]): string[];
+  /** Entries of those in the order in which Hub stored them (B171). */
+  stored?(entries: readonly string[], projectId: string): string[];
   /** What Hub gave out of a project's own, and to whom (PH-15). */
   receipts?(projectId: string, only?: string): Receipt[];
   receive?(projectId: string, reader: string, given: Given[]): void;
@@ -89,8 +89,8 @@ export interface DiscussionShelf {
   watches?(projectId: string, reader: string): Watch[];
   watch?(projectId: string, reader: string, discussion: string, how: Watch["how"] | null): void;
   alertAcknowledgements?(projectId: string): Kept[];
-  /** Who has dealt with what in one discussion, from any project (PH-14). */
-  dealtIn?(discussion: string): (Kept & { projectId: string })[];
+  /** Who has dealt with what in one discussion of a project, from any that reads it (PH-14). */
+  dealtIn?(discussion: string, home: string): (Kept & { projectId: string })[];
   /** Moves with anything that changed in the discussions of these projects (B141). */
   talked?(projects: Iterable<string>): string;
 }
@@ -134,7 +134,7 @@ export function dealtWith(
     ...threads
       .filter((t) => !own.has(t.d.id))
       .flatMap((t) =>
-        (db.dealtIn?.(t.d.id) ?? []).map(({ projectId: from, ...k }) =>
+        (db.dealtIn?.(t.d.id, t.home) ?? []).map(({ projectId: from, ...k }) =>
           from === t.home ? k : { ...k, project: from },
         ),
       ),
@@ -607,7 +607,10 @@ export function talk(
     talk(id: string) {
       const here = onIssueOf(p, own, id);
       if (!here.length) return {};
-      const { talk, shown } = talkOn(p, here, reader, place, db.stored);
+      const { talk, shown } = talkOn(
+        ...[p, here, reader, place],
+        db.stored && ((entries) => db.stored?.(entries, p.id) ?? []),
+      );
       const given = shown.map(({ t, m }) => ({
         ...{ discussion: t.d.id, entry: m.id, revision: t.d.revision },
         by: m.by,
@@ -636,7 +639,7 @@ export function cursorOf(db: DiscussionShelf, projectId: string, name: string) {
 }
 /** Whether a place is one that this reader was given. Any other is as good as unknown. */
 function knownPlace(db: DiscussionShelf, projectId: string, name: string, entry: string) {
-  const only = db.discussionWith?.(entry);
+  const only = db.discussionWith?.(entry, projectId);
   if (!only) return false;
   const holds = (entries: DiscussionEntry[], project: string | null) => {
     const e = entries.find((x) => x.id === entry);

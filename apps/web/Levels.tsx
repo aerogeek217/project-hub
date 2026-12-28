@@ -6,7 +6,6 @@ import {
   anyLead,
   applying,
   areaChoices,
-  checksLabel,
   chosenIn,
   connectedLine,
   defaultLine,
@@ -39,8 +38,8 @@ import { showDialog } from "./showDialog";
 import { Checked, Connected, Leads } from "./Waiting";
 
 /**
- * How much the owner checks (B63, ADR 0044): the button in a project's Details with its
- * dialog, and the page in Settings. The words and the saving are in core's levelPage.ts.
+ * How much the owner checks (B63, ADR 0044): the dialog behind More options… at the top of a
+ * project (Approval.tsx), and the page in Settings. The words and the saving are in core's levelPage.ts.
  */
 
 /** What an unsaved choice says when the owner is about to leave it, here and in Settings. */
@@ -48,7 +47,7 @@ export const unsavedLevels =
   "You haven't saved what you chose. Save it, or press Cancel to leave things as they were.";
 
 type Choice<T> = { value: T; name: string; means: string };
-const levels = reviewLevels.map((value) => ({ value, ...levelPicks[value] }));
+export const levels = reviewLevels.map((value) => ({ value, ...levelPicks[value] }));
 /** Levels to choose from, each a radio button that goes by its name and is described by what it means. */
 function Choices<T extends string | null>({
   title,
@@ -134,44 +133,8 @@ export function Coordinator({
   );
 }
 
-/** What the owner checks in a project, in its top line. It opens the dialog that changes it. */
-export function ChecksButton({
-  project,
-  standard,
-  now,
-  update,
-}: {
-  project: Project;
-  /** The default for every project without its own. */
-  standard: ReviewSetting | undefined;
-  /** The clock the pages share: a work session can have a choice of its own until it ends (B138). */
-  now: number;
-  update: (p: Project) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        className="soft checks-button"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-      >
-        {checksLabel(project, standard, now)}
-      </button>
-      {open && (
-        <LevelsDialog
-          project={project}
-          standard={standard}
-          update={update}
-          close={() => setOpen(false)}
-        />
-      )}
-    </>
-  );
-}
-
-function LevelsDialog({
+/** All there is to choose for a project: who approves, which agent, and its epics. */
+export function LevelsDialog({
   project,
   standard,
   update,

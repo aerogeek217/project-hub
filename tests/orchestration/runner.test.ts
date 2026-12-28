@@ -372,6 +372,9 @@ test("the last look before a start, and what stops a run (rule 3)", () => {
   expect(may({ handedTo: true }, "again")).toBe("drop");
   for (const more of [{ hold: true }, { blockedBy: 1 }, { reservedBy: 1 }, { timeGate: true }])
     expect(may(more)).toBe("wait");
+  // Its project can only be read for now (B106).
+  expect(may({ readOnly: true })).toBe("wait");
+  expect(mayStart("reviewer", look({ stage: "Review", readOnly: true }), "check")).toBe("wait");
   expect(may({ plan: "needed" })).toBe("wait");
   expect(may({ plan: "approved" })).toBe("go");
   expect(mayStart("reviewer", look({ stage: "Review" }), "check")).toBe("go");

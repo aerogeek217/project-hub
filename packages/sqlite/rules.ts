@@ -10,6 +10,7 @@ import {
 } from "../contracts/rules";
 import { Conflict } from "../core";
 import { applyRules, RulesRefused, type Suggester, suggestRule } from "../core/rules";
+import { settled } from "./transaction";
 
 /**
  * The owner's rules and documents for agents, with every version, what agents suggest and what came
@@ -40,7 +41,7 @@ export function rulesShelf(
     const fresh = rows.map((row) => ruleEntry.parse(JSON.parse(String(row.record))));
     if (!fresh.length) return read.entries;
     const all = [...read.entries, ...fresh];
-    if (!db.isTransaction) {
+    if (settled(db)) {
       read.entries = all;
       read.last = Number(rows.at(-1)?.position);
     }

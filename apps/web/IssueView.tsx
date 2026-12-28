@@ -69,6 +69,7 @@ import {
 import { useAnswerDesk } from "./Answers";
 import { StopLine, useSeen } from "./asRead";
 import { useBecomingDesk } from "./Becoming";
+import { FromCloud } from "./CloudWork";
 import { CommitLine } from "./Commits";
 import { copyText } from "./copy";
 import { forget, savedAs, useKept, useKeptForm } from "./DiscussionForm";
@@ -376,6 +377,7 @@ export function Folds({
           <WhoWorks {...props} stops={stops} />
           {sheet && <OwnerCheck {...props} />}
           {sheet && <ComputerOnly {...props} />}
+          {sheet && <FromCloud {...{ project, item }} only="open" />}
         </Fold>
       )}
       {!sheet && activity}
@@ -621,6 +623,7 @@ export function Facts({
       </div>
       {!sheet && <OwnerCheck {...{ project, item, now, send }} />}
       {!sheet && <ComputerOnly {...{ project, item, now, send }} />}
+      {!sheet && <FromCloud {...{ project, item }} />}
     </>
   );
 }

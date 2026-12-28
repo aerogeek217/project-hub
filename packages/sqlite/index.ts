@@ -8,10 +8,19 @@ import {
   discussionEntry,
   type Voice,
 } from "../contracts/discussions";
+import { format } from "../contracts/format";
 import { type Location, location, locationAction } from "../contracts/locations";
 import { type PlanningEntry, planningCommand, planningEntry } from "../contracts/planning";
-import { defaults, inProgress, preferences, upgradePreferences } from "../contracts/preferences";
+import {
+  defaults,
+  type Group,
+  inProgress,
+  type Preferences,
+  preferences,
+  upgradePreferences,
+} from "../contracts/preferences";
 import type { Image } from "../contracts/requests";
+import type { Numbered } from "../contracts/sync";
 import { standing } from "../contracts/takenBack";
 import { wholeNote, workCommand } from "../contracts/work";
 import { applyChange, by, Conflict, checked, DiskFull } from "../core";
@@ -28,21 +37,32 @@ import type { Entry } from "../core/light";
 import { applyLocation, locationKeys } from "../core/locations";
 import { isWhole, noteOn, uncut } from "../core/notes";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
-import { checkFields, checkItem, configure } from "../core/preferences";
+import {
+  checkFields,
+  checkItem,
+  configure,
+  joinLists,
+  references,
+  refit,
+  sameLists,
+} from "../core/preferences";
 import { asRead, readAnew } from "../core/readings";
 import { usesOf } from "../core/removedUses";
+import { atOnce, SyncClosed, type Through } from "../core/syncing";
 import { Talks } from "../core/talks";
 import { asksOwner } from "../core/toOwner";
 import type { There } from "../core/trail";
 import { applyWork, endClaimWaits, refused, WorkError, workspace } from "../core/work";
 import { asWritten, sameDiscussion, sameWork, workOf, writeWork } from "../core/writes";
-import { computerTable, keeper, moveDetails } from "./computer";
+import { computerTable, elsewhere, keeper, moveDetails } from "./computer";
 import { readCover, writeCover } from "./covers";
 import { ofSqlite, unreadable } from "./damage";
-import { readKept, writeKept } from "./pictures";
+import { readKept, readPicture, takePicture, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
 import { rulesShelf, rulesTable } from "./rules";
 import { buildStates, markStates, mendStates, savedState, wholeHistory } from "./state";
+import { syncShelf, syncTables } from "./synced";
+import { around, listeners, settled, transaction } from "./transaction";
 
 /** The draw for a spot check. It leaves no seed or count in the catalog, which agents can read (B63). */
 export const drawn = () => randomInt(spotEvery) === 0;
@@ -50,32 +70,6 @@ export const drawn = () => randomInt(spotEvery) === 0;
 const keptMost = 4;
 /** After how many entries the rest waits for the next question of a window that reads the catalog. */
 const entriesAtOnce = 10_000;
-/** Who hears of each write that was saved in a catalog (B141). */
-const listeners = new WeakMap<DatabaseSync, () => void>();
-/** Who hears that a write begins, and that it was taken back again (B160). */
-const around = new WeakMap<DatabaseSync, { ready(): void; takenBack(): void }>();
-const written = (db: DatabaseSync) => db.prepare("SELECT total_changes() n").get()?.n;
-function transaction<T>(db: DatabaseSync, run: () => T) {
-  around.get(db)?.ready();
-  const before = written(db);
-  db.exec("BEGIN IMMEDIATE");
-  let result: T;
-  try {
-    result = run();
-    db.exec("COMMIT");
-  } catch (error) {
-    // SQLite has taken some of it back already, as on a full disk, and refuses to do that twice.
-    if (db.isTransaction) db.exec("ROLLBACK");
-    around.get(db)?.takenBack();
-    // 13 is its own number for a disk without room.
-    throw (error as { errcode?: number } | undefined)?.errcode === 13
-      ? new DiskFull({ cause: error })
-      : error;
-  }
-  // A request that was sent again writes nothing, so nobody hears of it.
-  if (written(db) !== before) listeners.get(db)?.();
-  return result;
-}
 const projectTable = `CREATE TABLE project (
  key INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL, revision INTEGER NOT NULL,
  title TEXT NOT NULL, status TEXT NOT NULL,
@@ -116,6 +110,29 @@ const discussionTable = `CREATE TABLE IF NOT EXISTS discussion(
  UNIQUE(discussionId,revision)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS discussion_project ON discussion(projectId,discussionId,revision);`;
+/**
+ * Schema 49: an entry's ID counts within its project, and so does a topic's (B106). What comes from
+ * the server can have one that another project has too, by chance or because somebody chose it, and
+ * that has to change nothing for either of them. The requests of this computer still name one write
+ * in all projects (`refuseUsed`). What was given to whom goes first, since it named an entry alone.
+ */
+const receiptByProject = `CREATE TABLE replacement(
+ projectId TEXT NOT NULL REFERENCES project(id),entry TEXT NOT NULL,reader TEXT NOT NULL,
+ discussionId TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),at TEXT NOT NULL,PRIMARY KEY(projectId,entry,reader)
+) STRICT,WITHOUT ROWID;
+INSERT INTO replacement SELECT projectId,entry,reader,discussionId,revision,at FROM discussion_receipt;
+DROP TABLE discussion_receipt;
+ALTER TABLE replacement RENAME TO discussion_receipt;`;
+const discussionByProject = `CREATE TABLE replacement(
+ requestId TEXT NOT NULL,discussionId TEXT NOT NULL,projectId TEXT NOT NULL REFERENCES project(id),
+ revision INTEGER NOT NULL CHECK(revision>0),record TEXT NOT NULL,command TEXT NOT NULL,place INTEGER NOT NULL UNIQUE,
+ PRIMARY KEY(projectId,requestId),UNIQUE(projectId,discussionId,revision)
+) STRICT;
+INSERT INTO replacement SELECT requestId,discussionId,projectId,revision,record,command,place FROM discussion ORDER BY place;
+DROP TABLE discussion;
+ALTER TABLE replacement RENAME TO discussion;
+CREATE INDEX discussion_request ON discussion(requestId);
+CREATE INDEX discussion_share ON discussion(json_extract(record,'$.guest.project'),projectId,discussionId) WHERE json_extract(record,'$.type')='share';`;
 /** The order entries were stored in, over the whole catalog (PH-13). Rows are never removed or moved. */
 const discussionPlaces = `ALTER TABLE discussion ADD COLUMN place INTEGER NOT NULL DEFAULT 0;
 UPDATE discussion SET place=rowid;
@@ -200,7 +217,38 @@ function persist(
   previous = p.revision - 1,
   /** Takes the lines of what is added (B160). Without it, as in an upgrade, they are worked out later. */
   state?: ReturnType<typeof savedState>,
+  /** They came from the server, so of what belongs to another computer they have the marker (B106). */
+  foreign = false,
 ) {
+  stand(db, p);
+  const added = p.history.slice(previous - p.revision);
+  if (previous >= p.revision || added.length !== p.revision - previous)
+    throw Error("Missing history");
+  const insert = db.prepare("INSERT INTO history VALUES(?,?,?,?,?)");
+  const keep = keeper(db);
+  for (const [i, entry] of added.entries()) {
+    const revision = previous + 1 + i;
+    if (entry.revision !== revision) throw Error("Missing history");
+    // The history has every note whole (B160).
+    uncut(noteOn(entry));
+    // And nothing of what belongs to the computer (B104).
+    const { entry: sent, kind, detail } = apart(entry);
+    if (entry.computer && !foreign) throw Error("Only the marker of this entry was read");
+    const last = revision === p.revision;
+    insert.run(
+      p.id,
+      revision,
+      JSON.stringify(sent),
+      last ? requestId : null,
+      last ? command : null,
+    );
+    if (kind) keep(p.id, revision, kind, detail);
+    else if (entry.computer) keep(p.id, revision, entry.computer, elsewhere);
+  }
+  state?.append(p.id, p.history.slice(0, previous), added);
+}
+/** Writes a project's own row, its short name and its labels, as the last entry has them. */
+function stand(db: DatabaseSync, p: Project) {
   db.prepare(`INSERT INTO project(id,revision,title,status,brief,priority,nextAction,resumeConditions,revisitDate,cover)
  VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,title=excluded.title,
  status=excluded.status,brief=excluded.brief,priority=excluded.priority,nextAction=excluded.nextAction,
@@ -229,30 +277,6 @@ function persist(
       );
     });
   }
-  const added = p.history.slice(previous - p.revision);
-  if (previous >= p.revision || added.length !== p.revision - previous)
-    throw Error("Missing history");
-  const insert = db.prepare("INSERT INTO history VALUES(?,?,?,?,?)");
-  const keep = keeper(db);
-  for (const [i, entry] of added.entries()) {
-    const revision = previous + 1 + i;
-    if (entry.revision !== revision) throw Error("Missing history");
-    // The history has every note whole (B160).
-    uncut(noteOn(entry));
-    // And nothing of what belongs to the computer (B104).
-    const { entry: sent, kind, detail } = apart(entry);
-    if (entry.computer) throw Error("Only the marker of this entry was read");
-    const last = revision === p.revision;
-    insert.run(
-      p.id,
-      revision,
-      JSON.stringify(sent),
-      last ? requestId : null,
-      last ? command : null,
-    );
-    if (kind) keep(p.id, revision, kind, detail);
-  }
-  state?.append(p.id, p.history.slice(0, previous), added);
 }
 function migrate(db: DatabaseSync, version: number) {
   const legacy =
@@ -417,7 +441,10 @@ export function durability(db: DatabaseSync, platform: string) {
 }
 /** Discussions shared with project `?1` at some time. The expressions are the index's. */
 const sharedIds =
-  "SELECT discussionId FROM discussion WHERE json_extract(record,'$.type')='share' AND json_extract(record,'$.guest.project')=?1";
+  "SELECT projectId,discussionId FROM discussion WHERE json_extract(record,'$.type')='share' AND json_extract(record,'$.guest.project')=?1";
+/** Whether a project can have read an entry's topic: its own, or one that was shared with it. */
+const readBy = (project: string) =>
+  `(projectId=${project} OR (projectId,discussionId) IN (${sharedIds.replace("?1", project)}))`;
 const shareIndex =
   "CREATE INDEX IF NOT EXISTS discussion_share ON discussion(json_extract(record,'$.guest.project'),discussionId) WHERE json_extract(record,'$.type')='share'";
 function entryIn(record: string) {
@@ -446,11 +473,13 @@ function threads(rows: Record<string, unknown>[]) {
 export async function openCatalog(
   path: string,
   platform: string = process.platform,
-  coordinator: () => boolean = () => false,
+  coordinator: (projectId: string) => boolean = () => false,
   /** After how many returns by agents a project's work goes to the owner, if they said so (B117). */
   returns: (projectId: string) => number | undefined = () => undefined,
   /** Who with full access Hub has heard from, for whom something in triage waits for (B129). */
-  there: () => There = () => [],
+  there: (projectId?: string) => There = () => [],
+  /** The folders of this computer that a whole path can begin with, which never leave it (B106). */
+  folders: () => readonly string[] = () => [],
 ) {
   const db = new DatabaseSync(path);
   try {
@@ -458,10 +487,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 48)
+    if (typeof initial === "number" && initial >= 1 && initial < 49)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 48)
+    if (typeof initial !== "number" || initial < 13 || initial > 49)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -470,7 +499,8 @@ export async function openCatalog(
       if (typeof v === "number" && v < 28) db.exec(acknowledgementTable);
       if (typeof v === "number" && v < 30) db.exec(alertTable);
       // Also in a catalog that lost the table, so that it opens and says of which projects that is.
-      if (typeof v === "number" && v <= 48) db.exec(computerTable);
+      if (typeof v === "number" && v <= 49) db.exec(computerTable);
+      if (typeof v === "number" && v <= 49) db.exec(syncTables);
       if (typeof v === "number" && v >= 0 && v < 13 && v === initial) migrate(db, v);
       else if (v === 13 && v === initial) {
         const prefs = upgradePreferences(
@@ -512,7 +542,8 @@ export async function openCatalog(
         v !== 45 &&
         v !== 46 &&
         v !== 47 &&
-        v !== 48
+        v !== 48 &&
+        v !== 49
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -600,7 +631,7 @@ export async function openCatalog(
       // would write folders into the history again, and can't read an entry with the marker.
       if (typeof v === "number" && v < 45) moveDetails(db);
       if (typeof v === "number" && v < 44) buildStates(db);
-      else if (v === 44 || v === 45 || v === 46 || v === 47 || v === 48) mendStates(db);
+      else if (v === 44 || v === 45 || v === 46 || v === 47 || v === 48 || v === 49) mendStates(db);
       if (v === 44) markStates(db);
       // Schema 46: the status Doing is called In progress, where the owner has given it no name of
       // their own (B183). Its ID and every history stay. The number is what makes it happen once: a
@@ -612,7 +643,24 @@ export async function openCatalog(
       // Schema 48: an issue that only agents on the owner's computer take (B191, ADR 0097). No table
       // changes and nothing to convert. A v47 build would read such an issue, not know the mark, and
       // offer it to agents in the cloud. Only the number keeps it from that.
-      if (v !== 48) db.exec("PRAGMA user_version=48");
+      // Schema 49 adds the tables of the projects that sync (B106, ADR 0098). Nothing is converted,
+      // and none syncs until the owner says so. A v48 build doesn't know them, and would change a
+      // project that syncs without the server. An entry's ID counts within its project from here on.
+      // Receipts pointed at one entry of all projects, so they come first. A table that this build
+      // made is as it should be.
+      const stillBefore = [
+        [
+          `SELECT 1 FROM pragma_foreign_key_list('discussion_receipt') WHERE "table"='discussion'`,
+          receiptByProject,
+        ],
+        [
+          "SELECT 1 FROM pragma_table_info('discussion') WHERE name='requestId' AND pk=1",
+          discussionByProject,
+        ],
+      ] as const;
+      if (typeof v === "number" && v < 49)
+        for (const [old, anew] of stillBefore) if (db.prepare(old).get()) db.exec(anew);
+      if (v !== 49) db.exec("PRAGMA user_version=49");
     });
     db.exec("PRAGMA foreign_keys=ON");
     // What a session was given matters while it runs. Its name keeps it for good (B150).
@@ -630,11 +678,19 @@ export async function openCatalog(
     }
     /** The owner's last levels for all projects, and since when, as far as Hub saw since it started. */
     let levels = [{ at: Number.NEGATIVE_INFINITY, review: readPreferences().review }];
+    /** Says so where the level for all projects isn't the last one any more. */
+    function relevel() {
+      const { review } = readPreferences();
+      const was = levels.at(-1)?.review;
+      if (was?.level !== review?.level || was?.coordinator !== review?.coordinator)
+        levels = [...levels.slice(1 - levelsKept), { at: Date.now(), review }];
+    }
     const linkId = db.prepare("SELECT 1 FROM project_location WHERE id=?");
     /** The folder with an ID that no project's link has. One the owner removed keeps its own (B145). */
     const freshLink = (r: Location) => (linkId.get(r.id) ? { ...r, id: randomUUID() } : r);
     /** Writes where a project's folders are, in place of what was there. */
     function placeAt({ id, locations }: Project) {
+      sync.writer.placed(id, locations);
       db.prepare("DELETE FROM project_location WHERE projectId=?").run(id);
       const add = db.prepare("INSERT INTO project_location VALUES(?,?,?,?,?,?,?,?,?)");
       for (const [i, r] of locations.entries())
@@ -654,8 +710,41 @@ export async function openCatalog(
     });
     around.set(db, state);
     /** Saves a project with what a write added to it, and the lines of that in its saved state. */
-    const record = (p: Project, requestId: string | null, command: string | null, had?: number) =>
-      persist(db, p, requestId, command, had, state);
+    function record(
+      p: Project,
+      requestId: string | null,
+      command: string | null,
+      previous = p.revision - 1,
+      foreign = false,
+    ) {
+      sync.writer.allows(p.id);
+      persist(db, p, requestId, command, previous, state, foreign);
+      const entries = p.history.slice(previous);
+      sync.writer.wrote({ id: p.id, previous, requestId, command, entries });
+    }
+    /** What syncs, and what every write to that has to know (B106). */
+    const sync = syncShelf(
+      db,
+      {
+        ...{ transaction, get, placeAt, folders, persist: record },
+        stand: (p) => stand(db, p),
+        rebuild(id) {
+          kept.delete(id);
+          readAnew(id);
+          state.rebuild(id);
+        },
+        talked: (id) => talks.changed(id),
+        relisted: relevel,
+        remembers() {
+          const had = levels;
+          return () => {
+            levels = had;
+          };
+        },
+        now: () => new Date().toISOString(),
+      },
+      format,
+    );
     // Read only the four identity columns once per review. No project history crosses IPC.
     function insertCandidate(
       r: Location,
@@ -739,9 +828,9 @@ export async function openCatalog(
       told();
     });
     // It moves with the writes of others only, such as another program that has the file open.
-    const elsewhere = db.prepare("PRAGMA data_version");
-    let others = elsewhere.get()?.data_version;
-    const talks = new Talks(() => elsewhere.get()?.data_version);
+    const writtenElsewhere = db.prepare("PRAGMA data_version");
+    let others = writtenElsewhere.get()?.data_version;
+    const talks = new Talks(() => writtenElsewhere.get()?.data_version);
     /**
      * The whole history of a project that has so many entries: what is kept of it with what came
      * since, from its saved state, or from the history itself where that says something else.
@@ -766,6 +855,12 @@ export async function openCatalog(
       if (history.length !== revision) throw Error("Missing history");
       return asRead(id, history);
     }
+    /** A project but for its history, with what agents here may take from the cloud in it (B106). */
+    function bare(row: Parameters<typeof rowOf>[0]) {
+      const p = rowOf(row);
+      const cloudWork = sync.writer.cloudWork(p.id);
+      return { ...p, ...(cloudWork ? { cloudWork } : {}) };
+    }
     function get(id: string): Project | undefined {
       if (removedAt(id) !== undefined) {
         kept.delete(id);
@@ -773,10 +868,10 @@ export async function openCatalog(
       }
       const row = byId.get(id);
       if (!row) return undefined;
-      const p = rowOf(row);
+      const p = bare(row);
       const history = historyOf(id, p.revision);
       // What a write that is under way has added may still be taken back.
-      const keep = db.isTransaction ? kept.get(id) : history;
+      const keep = settled(db) ? history : kept.get(id);
       kept.delete(id);
       if (keep) kept.set(id, keep);
       for (const oldest of kept.keys()) if (kept.size > keptMost) kept.delete(oldest);
@@ -818,7 +913,7 @@ export async function openCatalog(
     }
     /** All projects of a statement, whose saved states are read together. */
     function every(rows: ReturnType<typeof portfolio.all>): Project[] {
-      const all = rows.map(rowOf);
+      const all = rows.map(bare);
       const saved = state.readAll(
         new Map(
           all.flatMap(({ id, revision }) =>
@@ -826,10 +921,14 @@ export async function openCatalog(
           ),
         ),
       );
-      return all.map((p) => checked({ ...p, history: [...historyOf(p.id, p.revision, saved)] }));
+      return all.map((p) => {
+        const history = [...historyOf(p.id, p.revision, saved)];
+        return checked({ ...p, history });
+      });
     }
     /** `comparable` reduces a stored or new payload to what must match for a replay. */
     function replay(requestId: string, payload: string, comparable = (s: string) => s) {
+      sync.writer.isHeld(requestId);
       const previous = db
         .prepare("SELECT projectId,command,revision FROM history WHERE requestId=?")
         .get(requestId);
@@ -895,8 +994,11 @@ export async function openCatalog(
         return typeof title === "string" ? [{ id, title, ...how }] : [];
       });
     }
+    const { writer: _, ...syncs } = sync;
     return {
       get,
+      /** The projects that sync, for whoever sends and receives (B106). */
+      sync: syncs,
       ...rulesShelf(db, transaction, (id) => !!exists.get(id) && removedAt(id) === undefined),
       /** Project holding a prefix, current or retired. A removed one keeps its own, and nobody finds it by them. */
       keyOwner(prefix: string) {
@@ -921,20 +1023,53 @@ export async function openCatalog(
       /** `agent` names who writes, or is undefined for the owner, as in `work` (B63). */
       configure(input: unknown, agent: string | undefined) {
         return transaction(db, () => {
+          sync.writer.uses("definitions");
           const next = configure(
             readPreferences(),
             input,
             // A removed project's labels go on with the rest, so that it fits when it is put back.
             every(everything.all()),
-            (p) => record(p, null, null),
+            // One that is somewhere else for now keeps what it has until it's back (`refits`).
+            (p) => sync.writer.isClosed(p.id) || record(p, null, null),
             agent,
           );
           db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(next));
-          const { review } = next;
-          const was = levels.at(-1)?.review;
-          if (was?.level !== review?.level || was?.coordinator !== review?.coordinator)
-            levels = [...levels.slice(1 - levelsKept), { at: Date.now(), review }];
+          sync.writer.listed();
+          relevel();
           return next;
+        });
+      },
+      /**
+       * Takes over the owner's lists as another computer has them (B106). What a project here still
+       * needs stays, and then they aren't the same as there, which `ownLists` says. `numbered` is
+       * which of the lists on the server these are. With `all`, everything of this computer stays.
+       */
+      takeLists(theirs: Preferences, numbered: Numbered, all = false) {
+        return transaction(db, () => {
+          sync.writer.uses("definitions");
+          const ours = readPreferences();
+          const used = references(every(everything.all()));
+          const needs = (group: Group, id: string) => all || !!used.get(group)?.has(id);
+          const next = { ...joinLists(theirs, ours, needs), revision: ours.revision + 1 };
+          if (!sameLists(next, ours))
+            db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(next));
+          const changed = !sameLists(next, theirs);
+          sync.writer.took({ lists: numbered, ...(changed ? { changed } : {}) });
+          relevel();
+          return readPreferences();
+        });
+      },
+      /**
+       * Gives the projects here what took the place of a status or a priority they still have, since
+       * they or the lists were on another computer when the owner replaced it (B106).
+       */
+      refits() {
+        return transaction(db, () => {
+          sync.writer.uses("definitions");
+          const now = readPreferences();
+          if (now.retired.length)
+            for (const p of every(everything.all()))
+              if (!sync.writer.isClosed(p.id)) refit(now, p, (next) => record(next, null, null));
         });
       },
       /** The level for all projects as it was at a time, which no project's history says (B180). */
@@ -949,6 +1084,8 @@ export async function openCatalog(
         agent: string | undefined,
         authorize?: () => void,
         session?: string,
+        /** An idea can go into a project that syncs (B106). */
+        through: Through = atOnce,
       ) {
         const cmd = planningCommand.parse(input);
         const entries = planning();
@@ -958,6 +1095,7 @@ export async function openCatalog(
         const wrong = agent !== undefined && ideaWrong(cmd.action);
         if (wrong) throw refused("forbidden", wrong);
         const store = (entry: PlanningEntry, ended: string | null) => {
+          sync.writer.uses("planning");
           db.prepare("INSERT INTO planning VALUES(?,?,?,?,?)").run(
             cmd.expected,
             cmd.requestId,
@@ -968,18 +1106,20 @@ export async function openCatalog(
           return entry;
         };
         if (isMove(cmd)) {
-          authorize?.();
-          return transaction(db, () => {
-            const latest = planning();
-            const replayed = replayPlan(latest, cmd);
-            if (replayed) return replayed;
-            // The project is read here, so what is written goes on from how it is now. The item,
-            // its comments and the entry that ends the idea are written together (B65).
-            const current = get(cmd.action.projectId);
-            const { entry, fields, project: next } = putIn(latest, cmd, current, new Date());
-            checkItem(readPreferences(), fields);
-            record(next, null, null, current?.revision);
-            return store(entry, cmd.action.ideaId);
+          return through(() => {
+            authorize?.();
+            return transaction(db, () => {
+              const latest = planning();
+              const replayed = replayPlan(latest, cmd);
+              if (replayed) return replayed;
+              // The project is read here, so what is written goes on from how it is now. The item,
+              // its comments and the entry that ends the idea are written together (B65).
+              const current = get(cmd.action.projectId);
+              const { entry, fields, project: next } = putIn(latest, cmd, current, new Date());
+              checkItem(readPreferences(), fields);
+              record(next, null, null, current?.revision);
+              return store(entry, cmd.action.ideaId);
+            });
           });
         }
         // Hash definitions outside the write lock, then recheck the sequence under BEGIN IMMEDIATE.
@@ -1067,8 +1207,8 @@ export async function openCatalog(
           const next = writeWork(current, cmd, {
             ...{ client, agent, full, now: new Date(), lists: prefs, wrote: wroteOn },
             pick: agent !== undefined && drawn(),
-            coordinator: agent !== undefined && coordinator(),
-            there: agent === undefined ? undefined : there(),
+            coordinator: agent !== undefined && coordinator(current.id),
+            there: agent === undefined ? undefined : there(current.id),
             returns: agent === undefined ? undefined : returns(current.id),
           });
           record(next, cmd.requestId, payload, current.revision);
@@ -1124,7 +1264,7 @@ export async function openCatalog(
         return threads(
           db
             .prepare(
-              `SELECT projectId,discussionId,record FROM discussion WHERE projectId<>?1 AND ${inHub("projectId")} AND ${inHub("?1")} AND discussionId IN (${sharedIds}) AND (?2 IS NULL OR discussionId=?2) ORDER BY discussionId,revision`,
+              `SELECT projectId,discussionId,record FROM discussion WHERE projectId<>?1 AND ${inHub("projectId")} AND ${inHub("?1")} AND (projectId,discussionId) IN (${sharedIds}) AND (?2 IS NULL OR discussionId=?2) ORDER BY discussionId,revision`,
             )
             .all(projectId, only),
         );
@@ -1149,27 +1289,27 @@ export async function openCatalog(
       lastDiscussed(projectId: string, others: readonly string[] = []) {
         const row = db
           .prepare(
-            `SELECT requestId FROM discussion WHERE ${inHub("projectId")} AND ((projectId=?1 AND json_extract(record,'$.project') IS NULL) OR requestId IN (SELECT value FROM json_each(?2))) ORDER BY place DESC LIMIT 1`,
+            `SELECT requestId FROM discussion WHERE ${inHub("projectId")} AND ((projectId=?1 AND json_extract(record,'$.project') IS NULL) OR (requestId IN (SELECT value FROM json_each(?2)) AND ${readBy("?1")})) ORDER BY place DESC LIMIT 1`,
           )
           .get(projectId, JSON.stringify(others));
         return row ? String(row.requestId) : null;
       },
-      /** The discussion that an entry is in, in any project (PH-14). */
-      discussionWith(entry: string) {
+      /** The discussion that an entry is in, of those a project can ever have read (PH-14). */
+      discussionWith(entry: string, projectId: string) {
         const row = db
           .prepare(
-            `SELECT discussionId FROM discussion WHERE requestId=? AND ${inHub("projectId")}`,
+            `SELECT discussionId FROM discussion WHERE requestId=?2 AND ${inHub("projectId")} AND ${readBy("?1")}`,
           )
-          .get(entry);
+          .get(projectId, entry);
         return row ? String(row.discussionId) : null;
       },
-      /** These entries in the order in which they were stored, whatever their time (B171). */
-      stored: (entries: readonly string[]) =>
+      /** These entries that a project has read, in the order in which they were stored (B171). */
+      stored: (entries: readonly string[], projectId: string) =>
         db
           .prepare(
-            "SELECT requestId FROM discussion WHERE requestId IN (SELECT value FROM json_each(?)) ORDER BY place",
+            `SELECT requestId FROM discussion WHERE requestId IN (SELECT value FROM json_each(?2)) AND ${readBy("?1")} ORDER BY place`,
           )
-          .all(JSON.stringify(entries))
+          .all(projectId, JSON.stringify(entries))
           .map((row) => String(row.requestId)),
       /**
        * The first `limit` entries stored after one of them, or from the start for
@@ -1188,13 +1328,13 @@ export async function openCatalog(
             ? 0
             : db
                 .prepare(
-                  `SELECT place FROM discussion WHERE requestId=?2 AND ${inHub("projectId")} AND ${inHub("?1")} AND (projectId=?1 OR discussionId IN (${sharedIds}))`,
+                  `SELECT place FROM discussion WHERE requestId=?2 AND ${inHub("projectId")} AND ${inHub("?1")} AND ${readBy("?1")}`,
                 )
                 .get(projectId, after)?.place;
         if (from === undefined) return undefined;
         return db
           .prepare(
-            `SELECT discussionId,record FROM discussion WHERE ${inHub("projectId")} AND ${inHub("?1")} AND (projectId=?1 OR discussionId IN (${sharedIds})) AND place>?2 AND (?4 IS NULL OR discussionId=?4) ORDER BY place LIMIT ?3`,
+            `SELECT discussionId,record FROM discussion WHERE ${inHub("projectId")} AND ${inHub("?1")} AND ${readBy("?1")} AND place>?2 AND (?4 IS NULL OR discussionId=?4) ORDER BY place LIMIT ?3`,
           )
           .all(projectId, from, limit, only)
           .map((row) => ({
@@ -1206,7 +1346,7 @@ export async function openCatalog(
       discussedBefore(projectId: string, before: string | null, limit: number) {
         return db
           .prepare(
-            `SELECT discussionId,record FROM discussion WHERE ${inHub("projectId")} AND ${inHub("?1")} AND (projectId=?1 OR discussionId IN (${sharedIds})) AND (?2 IS NULL OR place<(SELECT place FROM discussion WHERE requestId=?2)) ORDER BY place DESC LIMIT ?3`,
+            `SELECT discussionId,record FROM discussion WHERE ${inHub("projectId")} AND ${inHub("?1")} AND ${readBy("?1")} AND (?2 IS NULL OR place<(SELECT place FROM discussion WHERE requestId=?2 AND ${readBy("?1")})) ORDER BY place DESC LIMIT ?3`,
           )
           .all(projectId, before, limit)
           .map((row) => ({
@@ -1223,11 +1363,16 @@ export async function openCatalog(
         const cmd = discussionCommand.parse(input);
         const payload = JSON.stringify([client, cmd]);
         return transaction(db, () => {
+          sync.writer.isHeld(cmd.requestId);
           const sent = db
-            .prepare("SELECT projectId,record,command FROM discussion WHERE requestId=?")
+            .prepare(
+              "SELECT projectId,record,command FROM discussion WHERE requestId=? ORDER BY command='' LIMIT 1",
+            )
             .get(cmd.requestId);
           const current = get(cmd.projectId);
           if (sent) {
+            // One that came from the server has no command, and nobody here sent it (B106).
+            if (sent.command === "") throw new Conflict("replayed");
             if (sameDiscussion(String(sent.command)) !== sameDiscussion(payload))
               throw new Conflict("replayed");
             // Its project, or the one whose discussion it is in, is out of Hub by now (B145).
@@ -1238,12 +1383,17 @@ export async function openCatalog(
           }
           if (!current) throw new Conflict("unknown");
           refuseUsed(cmd.requestId, "history", "acknowledgement", "alert_acknowledgement");
+          // Its own comes first. One of another project is found too, and refused in its words below.
+          // The entry that began a topic has its ID, which the index is on.
           const [thread] = threads(
             db
               .prepare(
-                `SELECT projectId,discussionId,record FROM discussion WHERE discussionId=? AND ${inHub("projectId")} ORDER BY revision`,
+                `SELECT projectId,discussionId,record FROM discussion WHERE discussionId=?1 AND projectId=(
+                  SELECT projectId FROM discussion WHERE requestId=?1 AND discussionId=?1 AND ${inHub("projectId")}
+                  ORDER BY projectId=?2 DESC,(projectId,discussionId) IN (${sharedIds.replace("?1", "?2")}) DESC LIMIT 1
+                ) ORDER BY revision`,
               )
-              .all(cmd.discussion),
+              .all(cmd.discussion, cmd.projectId),
           );
           const home = thread?.home ?? cmd.projectId;
           const prefs = readPreferences();
@@ -1277,16 +1427,15 @@ export async function openCatalog(
             judged: { standard: prefs.review, pick: false },
           });
           const { entry, project: next } = written;
+          const topic = cmd.discussion ?? cmd.requestId;
+          const said = JSON.stringify(entry);
+          sync.writer.said({
+            ...{ home, request: cmd.requestId, topic, revision: entry.revision },
+            ...{ record: said, command: payload },
+          });
           db.prepare(
             "INSERT INTO discussion VALUES(?,?,?,?,?,?,(SELECT COALESCE(MAX(place),0)+1 FROM discussion))",
-          ).run(
-            cmd.requestId,
-            cmd.discussion ?? cmd.requestId,
-            home,
-            entry.revision,
-            JSON.stringify(entry),
-            payload,
-          );
+          ).run(cmd.requestId, topic, home, entry.revision, said, payload);
           if (next)
             // The same ID and command, so no other work write can take the ID.
             record(next, cmd.requestId, payload, current.revision);
@@ -1478,13 +1627,15 @@ export async function openCatalog(
             at: String(row.at),
           }));
       },
-      /** Who has dealt with what in one discussion, from any project (PH-14). */
-      dealtIn(discussion: string) {
+      /** Who has dealt with what in one discussion of a project, also from others that read it (PH-14). */
+      dealtIn(discussion: string, home: string) {
         return db
           .prepare(
-            `SELECT projectId,event,agent,at FROM alert_acknowledgement WHERE item=? AND ${inHub("projectId")} ORDER BY at,event,agent`,
+            `SELECT projectId,event,agent,at FROM alert_acknowledgement WHERE item=?1 AND ${inHub("projectId")} AND (projectId=?2 OR projectId IN (
+              SELECT json_extract(record,'$.guest.project') FROM discussion WHERE projectId=?2 AND discussionId=?1 AND json_extract(record,'$.type')='share'
+            )) ORDER BY at,event,agent`,
           )
-          .all(discussion)
+          .all(discussion, home)
           .map((row) => ({
             projectId: String(row.projectId),
             id: discussion,
@@ -1617,6 +1768,9 @@ export async function openCatalog(
       },
       /** A kept image by its digest, from the entry `keptOf` finds, or null when its file is missing or damaged (B61). */
       kept: (key: string) => readKept(path, key),
+      /** A cover or kept image by its digest, for a project that syncs (B106), and one that came. */
+      picture: (key: string) => (path === ":memory:" ? undefined : readPicture(path, key)),
+      takePicture: (key: string, bytes: Uint8Array) => takePicture(path, key, bytes),
       setLocation(input: unknown, candidate: Location | null) {
         const action = locationAction.parse(input);
         return transaction(db, () => {
@@ -1669,7 +1823,7 @@ export async function openCatalog(
       },
       /** Moves with every write that was saved, also one that someone else made in the file. */
       saved() {
-        const now = elsewhere.get()?.data_version;
+        const now = writtenElsewhere.get()?.data_version;
         if (now !== others) saves++;
         others = now;
         return saves;
@@ -1707,7 +1861,7 @@ export async function openCatalog(
           projects: projects.map(({ after, ...one }) => ({
             ...one,
             read() {
-              const p = rowOf(byId.get(one.id) ?? {});
+              const p = bare(byId.get(one.id) ?? {});
               return { ...p, history: historyOf(p.id, p.revision, saved).slice(after) };
             },
           })),
@@ -1731,6 +1885,8 @@ export async function openCatalog(
       remove(id: string) {
         transaction(db, () => {
           if (!exists.get(id)) throw new Conflict("unknown");
+          // The owner moves it to this computer first, or the others would wait for it (B106).
+          if (!sync.isHereAlone(id)) throw new SyncClosed(id, "synced");
           db.prepare("INSERT INTO removed_project VALUES(?,?) ON CONFLICT DO NOTHING").run(
             id,
             new Date().toISOString(),

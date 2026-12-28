@@ -32,6 +32,8 @@ export function keeper(db: DatabaseSync) {
     add.run(projectId, revision, kind, record, digestOf({ projectId, revision, kind, record }));
   };
 }
+/** What it keeps of an entry that another computer wrote: only that the rest is there (B106). */
+export const elsewhere = { elsewhere: true } as const;
 /** What a row says, for an entry with this marker. It throws unless that is what was written. */
 export function detailIn(row: Row, kind: Kind | undefined): unknown {
   if (row.kind !== kind || row.digest !== digestOf(row)) throw Error("Not what was written");

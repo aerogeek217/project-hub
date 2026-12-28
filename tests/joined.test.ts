@@ -505,7 +505,9 @@ test("a removed computer is out at its next step, says so, and can join again wi
   expect(left.computers.find((one) => one.key === key)?.removed).toBeGreaterThan(0);
   await laptop.look();
   const out = await laptop.ask({ type: "check" });
-  expect(out.at).toEqual({ state: "removed", address: server.url, name: "Laptop" });
+  const removal = { at: expect.any(Number), signed: false, read: false };
+  expect(out.at).toEqual({ state: "removed", address: server.url, name: "Laptop", removal });
+  expect((await laptop.ask({ type: "read" })).at).toMatchObject({ removal: { read: true } });
   // It asks the server for nothing more.
   const sent = laptop.sent.length;
   await laptop.look();
@@ -806,6 +808,11 @@ test("no two agents have one name, on this computer or in the cloud", async () =
   expect(serverWords("keyNamed")).toBe(
     "Another agent has that name already. Choose a different one.",
   );
+  // Nor does one have a name that others take for the owner or for Hub.
+  desk.asked.length = 0;
+  for (const name of ["Owner", "Hub", "you"])
+    expect((await desk.ask(making({ name }))).stop).toBe("keyMisleads");
+  expect(desk.asked).toEqual([]);
 });
 
 test("a key replaces another one in a single step, with the same name", async () => {
@@ -933,6 +940,25 @@ test("what came while this computer was out is new once it's in again", async ()
   expect(newKeys(await desk.ask({ type: "check" }))).toEqual([]);
 });
 
+test("the end of the host's day and too many who ask are said as what they are", async () => {
+  let instead: (() => Response) | undefined;
+  const request: typeof fetch = async (to, init) => instead?.() ?? fetch(to, init);
+  const desk = await withProjects({ request });
+  const no = (status: number, more: object) => () =>
+    Response.json({ ok: false, why: "", ...more }, { status });
+  instead = no(503, { reason: "today", until: Date.now() + 5 * 3_600_000 - 90_000 });
+  const today = await desk.ask(making());
+  expect(today).toMatchObject({ stop: "today", minutes: 299, at: { state: "joined" } });
+  expect(serverWords("today", today.minutes)).toBe(
+    "Today's free limit on Cloudflare is used up. Try again in about 5 hours.",
+  );
+  expect(serverWords("today", 20)).toContain("Try again in an hour or two.");
+  instead = no(409, { reason: "crowded" });
+  expect(await hub("Laptop", { request }).join()).toMatchObject({ stop: "crowded" });
+  instead = undefined;
+  expect((await desk.ask(making())).made).toBeDefined();
+});
+
 test("a key whose answer got lost is the same one when the owner tries again", async () => {
   const failed = { ok: false, reason: "internal", why: "Something went wrong here." };
   const ways: [string, () => Response][] = [
@@ -974,6 +1000,47 @@ test("a key whose answer got lost is the same one when the owner tries again", a
     await desk.ask({ type: "revokeKey", id: one?.id ?? "" });
     await desk.ask({ type: "leave" });
   }
+});
+
+test("a name isn't taken by a key that nobody ever saw", async () => {
+  let lose = false;
+  const desk = await withProjects({
+    request: async (to, init) => {
+      const reply = await fetch(to, init);
+      if (lose && String(to).endsWith("/v1/keys")) throw Error("The connection broke");
+      return reply;
+    },
+  });
+  const gets = async (name: string, more: object = {}) => desk.ask(making({ name, ...more }));
+  const loses = async (name: string) => {
+    lose = true;
+    expect((await gets(name)).stop).toBe("offline");
+    lose = false;
+  };
+  const inForce = () => stores.access.keys.list(Date.now()).filter((one) => !one.ended);
+  // Hub was closed since, or made another key, or both. Then it's another key, and the lost one is over.
+  await loses("Night shift");
+  desk.again();
+  const first = await gets("Night shift");
+  expect(enters(first.made?.key ?? "")).toMatchObject({ ok: true });
+  expect(inForce().map(({ id }) => id)).toEqual([first.made?.id]);
+  await loses("Day shift");
+  expect((await gets("Third")).made).toBeDefined();
+  desk.again();
+  // It has heard of it by itself in the meantime, and asks for other things than before.
+  await desk.ask({ type: "check" });
+  const second = await gets("day  shift", { level: "read" });
+  expect(enters(second.made?.key ?? "")).toMatchObject({ ok: true });
+  expect(inForce()).toHaveLength(3);
+  const good = joined(second).agents.filter((one) => isGood(one, Date.now()));
+  expect(good.map(({ name }) => name).sort()).toEqual(["Night shift", "Third", "day  shift"]);
+  // One that was shown keeps its name, also before the window said so.
+  for (const name of ["Night shift", "Day shift", "Third"])
+    expect((await gets(name)).stop).toBe("keyNamed");
+  // And so does one that another computer lost, since this one can't know that.
+  const laptop = await letIn(desk, "Laptop");
+  await loses("Late shift");
+  expect((await laptop.ask(making({ name: "Late shift" }))).stop).toBe("keyNamed");
 });
 
 test("it stays the same key when something else stops the next try", async () => {

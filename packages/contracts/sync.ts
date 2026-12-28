@@ -13,7 +13,10 @@ const hash = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
 /** Empty before the first one. */
 const chain = z.union([z.literal(""), hash]);
 export const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/);
-export const projectId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
+export const projectId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,200}$/)
+  .refine((id) => id !== "__proto__");
 const count = z.int().nonnegative();
 
 /** How far a project is. */
@@ -26,25 +29,53 @@ export const reached = z.strictObject({
 });
 export type Reached = z.infer<typeof reached>;
 
+/** How many times a project was sent as a whole, up to this one. So the newer of two is known. */
+const times = z.int().positive();
+/**
+ * Which copy of a project a signature is for: that one on that server. Each first copy gets an ID
+ * that nobody could know before, so what was signed for one says nothing in another.
+ */
+export const copyOf = z.strictObject({
+  ...{ address: z.string().min(1).max(300), id: z.uuid(), n: times },
+});
+export type CopyOf = z.infer<typeof copyOf>;
+/**
+ * The copy that the server has, as the computer signed it that sent it: this is what I have. It
+ * doesn't say that this one wrote any of it.
+ */
+export const copied = z.strictObject({ of: copyOf, to: reached, key: computerKey, signature });
+export type Copied = z.infer<typeof copied>;
+
 /** The same without the chains, which whoever has the entries works out. */
 const place = z.tuple([count, count]);
+const kinds = z.int().positive();
 /**
  * What a computer wrote at once, from one place to another, with its signature: after how many
  * entries and messages it begins and ends. Whatever lies between two of these was written on the
  * server for an agent with a key.
  */
-export const written = z.strictObject({ from: place, to: place, key: computerKey, signature });
+export const written = z.strictObject({
+  from: place,
+  to: place,
+  key: computerKey,
+  /** The newest kind of entry in it (format.ts). */
+  format: kinds,
+  /** The copy it was written in, where that was an earlier one than the one it's in now. */
+  of: copyOf.optional(),
+  signature,
+});
 export type Written = z.infer<typeof written>;
 
 /** What is sent at once: no more than the server takes in one request. */
 const texts = z.string().max(1_000_000).array().max(5_000);
 /** A change from a computer, finished and signed. It fits at that one point and nowhere else. */
 export const adding = z.strictObject({
+  /** The ID of the copy it's for. */
+  copy: z.uuid(),
   from: reached,
   to: reached,
   signature,
-  /** The newest kind of entry in it (format.ts). */
-  format: z.int().positive(),
+  format: kinds,
   /** Each entry as the text that is stored, and each message with its topic. */
   entries: texts,
   messages: texts,
@@ -67,11 +98,13 @@ export type Home = z.infer<typeof home>;
  */
 export const moving = z.strictObject({ type: z.enum(["away", "back", "take"]), at: reached });
 
-/** What ends a first copy. */
+/** What ends a first copy: the ID it gets, and the signature that this is what the computer has. */
 export const copying = z.strictObject({
+  copy: z.uuid(),
+  n: times,
   to: reached,
   signature,
-  format: z.int().positive(),
+  format: kinds,
   /** The short names it had before, by which agents still find its work. */
   former: z
     .string()
@@ -86,6 +119,8 @@ export const listed = z.strictObject({
   id: projectId,
   title: z.string().max(400),
   prefix: z.string().max(10).optional(),
+  /** The ID of the copy, so that one that was sent anew is known. */
+  copy: z.uuid(),
   at: reached,
   format: z.int().positive(),
   home: home.optional(),
@@ -100,6 +135,7 @@ export type Listed = z.infer<typeof listed>;
  */
 export const newer = z.strictObject({
   ok: z.literal(true),
+  copy: copied,
   /** How far the project is. That is further than these where there is more. */
   at: reached,
   entries: texts,
@@ -111,48 +147,87 @@ export const newer = z.strictObject({
 export type Newer = z.infer<typeof newer>;
 
 /**
- * What one computer says of another (ADR 0098). The owner compared its code there, so it's one of
- * theirs, or they removed it. The server only passes these on.
+ * What one computer says of another (ADR 0098): the owner compared its code there, so it's one of
+ * theirs, or they removed it.
  */
-export const statement = z.strictObject({
+const said = z.strictObject({
   kind: z.enum(["trusts", "removes"]),
   about: computerKey,
   name: computerName,
-  by: computerKey,
   at: moment,
   /** For one that was removed: how far each project was, up to where what it signed counts. */
   counts: z.record(projectId, reached).optional(),
-  /** And the computers that it had let in by then, which stay. */
-  vouched: computerKey.array().max(500).optional(),
+});
+export type Said = z.infer<typeof said>;
+export type Statement = Said & { by: string };
+/**
+ * All that one computer says of the others, signed as a whole, so that nobody can leave out a part
+ * of it. `n` goes up by one with each new list, which takes the place of the one before.
+ */
+export const saying = z.strictObject({
+  by: computerKey,
+  n: z.int().positive(),
+  at: moment,
+  /** The last word on each. */
+  all: said
+    .array()
+    .max(1_000)
+    .refine((all) => new Set(all.map(({ about }) => about)).size === all.length),
   signature,
 });
-export type Statement = z.infer<typeof statement>;
+export type Saying = z.infer<typeof saying>;
 
-/** How far a computer was with each project at a time, so that nobody is given an older state. */
+/** Which number something signed has, and its hash, so that nobody can give an older one for it. */
+export const numbered = z.strictObject({ n: z.int().positive(), hash });
+/** How far a computer is with a project, in which copy of it. */
+const seen = z.strictObject({ copy: z.uuid(), n: times, at: reached });
+export type Seen = z.infer<typeof seen>;
+export type Numbered = z.infer<typeof numbered>;
+/**
+ * How far a computer was with each project at a time, what it said last of the others, and which
+ * settings it went by, so that nobody is given an older state of any of these.
+ */
 export const mark = z.strictObject({
   key: computerKey,
   at: moment,
-  projects: z.record(projectId, reached),
+  projects: z.record(projectId, seen),
+  says: numbered.optional(),
+  settings: numbered.optional(),
   signature,
 });
 export type Mark = z.infer<typeof mark>;
 
 /**
  * What the rules go by that isn't in a project: the owner's lists and defaults, after how many
- * returns by agents its work goes to the owner, and whether all agents are paused. One computer
- * after the other can change it, and `n` goes up by one each time.
+ * returns by agents the work of a project goes to the owner, and whether all agents are paused. And
+ * which computers the owner said to get a copy of a project. One computer after the other can change
+ * it, and `n` goes up by one each time.
  */
 export const shared = z.strictObject({
   n: z.int().positive(),
   lists: preferences,
-  returns: returns.optional(),
+  returns: z.record(projectId, returns).optional(),
   paused: z.boolean(),
+  copies: z.record(projectId, computerKey.array().max(500)).optional(),
 });
 export type Shared = z.infer<typeof shared>;
 export const signedShared = z.strictObject({
   settings: shared,
+  /** The chain of all the ones before these. Empty for the first. */
+  before: chain,
   key: computerKey,
   at: moment,
   signature,
 });
 export type SignedShared = z.infer<typeof signedShared>;
+/** So many of those before are kept along with the settings that count. */
+export const mostPassed = 2_000;
+/**
+ * The same with the digest of each of those before, so that a computer that missed some sees that
+ * these stand on top of its own. `since` is what the first of them came after, once there were more.
+ */
+export const settled = z.strictObject({
+  settings: signedShared,
+  passed: hash.array().max(mostPassed),
+  since: numbered.optional(),
+});

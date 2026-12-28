@@ -4,6 +4,7 @@ import { plainName } from "../contracts/keys";
 import { display, type Preferences } from "../contracts/preferences";
 import type { Note } from "../contracts/work";
 import { itemNumbers, prefixesOf } from "./keys";
+import { SyncClosed } from "./syncing";
 export interface Catalog {
   all(): unknown[];
 }
@@ -87,8 +88,12 @@ export class DiskFull extends Error {
   }
 }
 /** Goes with the reason `storage`, which alone says that nobody knows whether something was saved. */
-export const storageWhy = (error: unknown) =>
-  error instanceof DiskFull ? { why: error.message } : {};
+export const storageWhy = (error: unknown, agent = false) =>
+  error instanceof DiskFull
+    ? { why: error.message }
+    : error instanceof SyncClosed
+      ? { why: agent ? error.forAgents : error.message }
+      : {};
 /** History attribution: the named agent, or the owner (B47). */
 export function by(agent?: string, session?: string, key?: string) {
   return agent
@@ -181,9 +186,12 @@ export function applyChange(
     throw new Conflict();
   const revision = command.expectedRevision + 1;
   const before = existing ? details(existing) : null;
-  const item = { revision, at, ...by(agent), before, after: command.fields };
+  // A project keeps its short name when nobody says one, and the entry says so (B106).
+  const { key = existing?.key, ...rest } = command.fields;
+  const fields = { ...(key ? { key } : {}), ...rest };
+  const item = { revision, at, ...by(agent), before, after: fields };
   const locations = existing?.locations ?? [];
-  const next = { ...command.fields, locations, id: existing?.id ?? newId, revision };
+  const next = { ...fields, locations, id: existing?.id ?? newId, revision };
   return extended(existing?.history ?? [], next, [item]);
 }
 export function details({
@@ -191,6 +199,7 @@ export function details({
   revision: _rev,
   history: _history,
   locations: _locations,
+  cloudWork: _cloud,
   ...data
 }: Project) {
   return data;

@@ -2,6 +2,7 @@ import type { AccessStore } from "../../../apps/server/access";
 import { format } from "../../../packages/contracts/format";
 import type { NewKey } from "../../../packages/contracts/keys";
 import { hashOf, newAgentKey } from "../../../packages/platform/agentKeys";
+import { sampleCopy } from "./computer";
 
 const day = 24 * 60 * 60_000;
 let made = 0;
@@ -15,7 +16,7 @@ export function keyWith(now: number, more: Partial<NewKey> = {}) {
 /** A made-up project in the list of what the server has. */
 export function isThere({ desk }: Pick<AccessStore, "desk">, id: string) {
   const at = { revision: 1, chain: "", said: 0, saidChain: "" };
-  desk.lists({ id, title: `Project ${id}`, at, format, n: 1 });
+  desk.lists({ id, title: `Project ${id}`, copy: sampleCopy, at, format, n: 1 });
 }
 /** A key that a joined computer made, for projects that are there. */
 export function keyIn(

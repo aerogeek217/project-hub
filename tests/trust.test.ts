@@ -1,14 +1,30 @@
 import { describe, expect, test } from "vitest";
-import type { Reached, Statement } from "../packages/contracts/sync";
+import type { Reached, Saying, Statement } from "../packages/contracts/sync";
 import {
+  haveText,
   isAt,
   markText,
   nothing,
+  sayingText,
   sharedText,
-  statementText,
   writtenText,
 } from "../packages/core/synced";
-import { countsFrom, trustedBy } from "../packages/core/trust";
+import {
+  canBegin,
+  distrusted,
+  type Given,
+  heard,
+  removing,
+  type SettingsChain,
+  type Settled,
+  saidIn,
+  settingsCame,
+  settledOn,
+  type Trusted,
+  trustedBy,
+  unlike,
+  withheld,
+} from "../packages/core/trust";
 import {
   chained,
   codeFor,
@@ -31,7 +47,19 @@ const at = (revision: number, said = 0): Reached => ({
 const [desk, laptop, tower, stranger] = ["desk", "laptop", "tower", "stranger"];
 let time = 1;
 const says = (kind: Statement["kind"], by: string, about: string, more: Partial<Statement> = {}) =>
-  ({ kind, by, about, name: about, at: time++, signature: "", ...more }) as Statement;
+  ({ kind, by, about, name: about, at: time++, ...more }) as Statement;
+/** The chains of a project that is as it was, for as far as whoever asks has it. */
+const chains =
+  (most = 1000) =>
+  (to: { revision: number; said: number }) =>
+    to.revision > most ? undefined : at(to.revision, to.said);
+const counts = (
+  who: ReadonlyMap<string, Trusted>,
+  project: string,
+  key: string,
+  revision: number,
+  said = 0,
+) => distrusted(who, project, { key, to: { revision, said } }, chains()) ?? "counts";
 const names = (me: string, all: Statement[]) => [...trustedBy(me, all).keys()].sort();
 
 describe("the computers that count", () => {
@@ -49,75 +77,380 @@ describe("the computers that count", () => {
     expect(names(desk, [...all, says("removes", stranger, desk)])).toEqual([desk]);
   });
   test("are out once one of them says so, but for what they wrote before", () => {
-    const counts = { shed: at(12, 3) };
     const all = [
       ...[says("trusts", desk, laptop), says("trusts", desk, tower)],
-      says("removes", tower, laptop, { counts, vouched: [] }),
+      says("removes", tower, laptop, { counts: { shed: at(12, 3) } }),
     ];
     const who = trustedBy(desk, all);
-    const wrote = (key: string, revision: number, said = 0, project = "shed") =>
-      countsFrom(who, project, { key, to: { revision, said } });
-    expect([wrote(laptop, 12, 3), wrote(laptop, 13, 3), wrote(laptop, 12, 4)]).toEqual([
-      ...[true, false, false],
+    expect([
+      counts(who, "shed", laptop, 12, 3),
+      counts(who, "shed", laptop, 13, 3),
+      counts(who, "shed", laptop, 12, 4),
+      counts(who, "another", laptop, 1),
+    ]).toEqual(["counts", "removed", "removed", "removed"]);
+    expect([counts(who, "shed", tower, 99), counts(who, "shed", desk, 99)]).toEqual([
+      ...["counts", "counts"],
     ]);
-    expect(wrote(laptop, 1, 0, "another")).toBe(false);
-    expect([wrote(tower, 99), wrote(desk, 99), wrote(stranger, 1)]).toEqual([true, true, false]);
+    expect(counts(who, "shed", stranger, 1)).toBe("unknown");
   });
-  test("don't come in through one that was removed, unless they were in by then", () => {
+  test("don't count for another past, nor before the reader has got that far", () => {
+    const who = trustedBy(desk, [
+      says("trusts", desk, laptop),
+      says("removes", desk, laptop, { counts: { shed: at(12, 3) } }),
+    ]);
+    const wrote = { key: laptop, to: { revision: 5, said: 0 } };
+    expect(distrusted(who, "shed", wrote, chains(11))).toBe("behind");
+    const other = () => ({ ...at(12, 3), chain: "another" });
+    expect(distrusted(who, "shed", wrote, other)).toBe("changed");
+    const messages = () => ({ ...at(12, 3), saidChain: "another" });
+    expect(distrusted(who, "shed", wrote, messages)).toBe("changed");
+  });
+  test("don't come in through one that was removed, unless somebody else lets them in", () => {
     const all = [
       ...[says("trusts", desk, laptop), says("trusts", laptop, tower)],
-      says("removes", desk, laptop, { vouched: [tower] }),
-      says("trusts", laptop, stranger),
+      ...[says("trusts", laptop, stranger), says("removes", desk, laptop)],
     ];
+    expect(names(desk, all)).toEqual([desk, laptop]);
+    all.push(says("trusts", desk, tower));
     expect(names(desk, all)).toEqual([desk, laptop, tower]);
-    // The same whoever comes first.
     expect(names(desk, [...all].reverse())).toEqual([desk, laptop, tower]);
   });
   test("are both out when two removed each other, on a third one", () => {
-    const all = [
+    const who = trustedBy(desk, [
       ...[says("trusts", desk, laptop), says("trusts", desk, tower)],
       says("removes", laptop, tower, { counts: { shed: at(5) } }),
       says("removes", tower, laptop, { counts: { shed: at(4) } }),
-    ];
-    const who = trustedBy(desk, all);
+    ]);
     for (const [key, last] of [
       [laptop, 4],
       [tower, 5],
     ] as const) {
-      expect(countsFrom(who, "shed", { key, to: { revision: last, said: 0 } })).toBe(true);
-      expect(countsFrom(who, "shed", { key, to: { revision: last + 1, said: 0 } })).toBe(false);
+      expect(counts(who, "shed", key, last)).toBe("counts");
+      expect(counts(who, "shed", key, last + 1)).toBe("removed");
     }
   });
-  test("count up to the least that two say of one", () => {
+  test("aren't put out by one that was removed, on any of them", () => {
     const all = [
-      ...[says("trusts", desk, laptop), says("trusts", desk, tower)],
-      says("removes", desk, laptop, { counts: { shed: at(9), barn: at(3) } }),
-      says("removes", tower, laptop, { counts: { shed: at(7) } }),
+      ...[says("trusts", desk, tower), says("trusts", desk, stranger)],
+      ...[says("trusts", stranger, desk), says("trusts", tower, desk)],
+      ...[says("removes", desk, laptop), says("removes", laptop, tower, { counts: {} })],
+      ...[says("removes", laptop, desk), says("trusts", tower, laptop)],
     ];
-    const who = trustedBy(desk, all);
-    const wrote = (project: string, revision: number) =>
-      countsFrom(who, project, { key: laptop, to: { revision, said: 0 } });
-    expect([wrote("shed", 7), wrote("shed", 8), wrote("barn", 1)]).toEqual([true, false, false]);
+    // The laptop is stolen, and the tower still says that it let it in.
+    for (const me of [desk, stranger, tower]) {
+      const who = trustedBy(me, me === desk ? all : all.slice(0, -2).concat(all.slice(-1)));
+      expect([laptop, tower, desk].map((key) => counts(who, "shed", key, 50))).toEqual([
+        ...["removed", "counts", "counts"],
+      ]);
+    }
+    // Where it says that the desk is out as well, the others can't tell which of the two is right,
+    // until the owner says on one of them which it is.
+    const who = trustedBy(stranger, all);
+    expect([laptop, desk].map((key) => counts(who, "shed", key, 50))).toEqual([
+      ...["removed", "removed"],
+    ]);
+    const now = trustedBy(stranger, [...all, says("removes", stranger, laptop)]);
+    expect([laptop, tower, desk].map((key) => counts(now, "shed", key, 50))).toEqual([
+      ...["removed", "counts", "counts"],
+    ]);
+  });
+  test("count up to the least that two say of one, each number with its chain", () => {
+    const who = trustedBy(desk, [
+      ...[says("trusts", desk, laptop), says("trusts", desk, tower)],
+      says("removes", desk, laptop, { counts: { shed: at(9, 1), barn: at(3) } }),
+      says("removes", tower, laptop, { counts: { shed: at(7, 4) } }),
+    ]);
+    expect(who.get(laptop)?.until).toEqual({ shed: at(7, 1) });
+    expect([counts(who, "shed", laptop, 7, 1), counts(who, "shed", laptop, 8)]).toEqual([
+      ...["counts", "removed"],
+    ]);
+    expect(counts(who, "barn", laptop, 1)).toBe("removed");
   });
   test("leave this one in, whatever the others say of it", () => {
-    const all = [says("trusts", desk, laptop), says("removes", laptop, desk)];
-    expect(countsFrom(trustedBy(desk, all), "shed", { key: desk, to: at(50) })).toBe(true);
+    const who = trustedBy(desk, [says("trusts", desk, laptop), says("removes", laptop, desk)]);
+    expect(counts(who, "shed", desk, 50)).toBe("counts");
+  });
+});
+
+/** What a computer says of the others, as the list with that number. */
+const list = (by: string, n: number, ...all: Statement[]): Saying =>
+  ({ by, n, at: n, all, signature: "" }) as Saying;
+const settingsHashes: SettingsChain = {
+  chained: (chain, text) => `${chain} ${text}`.trim(),
+  digest: ({ settings, key }) => `${key}${settings.n}`,
+};
+const hashes = {
+  saying: ({ by, n, all }: Saying) => `${by} ${n} ${all.length}`,
+  settings: settingsHashes,
+};
+/** The settings after which these computers each changed them, one after the other. */
+const settings = (...keys: string[]): Settled => {
+  const passed = keys.slice(0, -1).map((key, i) => `${key}${i + 1}`);
+  const [n, key] = [keys.length, keys.at(-1)];
+  const one = { key, before: passed.join(" "), at: n, signature: "", settings: { n } };
+  return { settings: one, passed } as unknown as Settled;
+};
+/** The chain up to these, as a mark names it. */
+const chainTo = (...keys: string[]) => ({
+  settings: { n: keys.length, hash: keys.map((key, i) => `${key}${i + 1}`).join(" ") },
+});
+const marked = (key: string, more: object) =>
+  ({ key, at: 1, projects: {}, signature: "", ...more }) as Given["marks"][number];
+
+describe("removing a computer", () => {
+  const gone = (about: string) => ({ about, name: about, at: 9, counts: { shed: at(20) } });
+  test("takes over whom that one had removed, so none of those comes back", () => {
+    // Desk let in the laptop and the tower. The laptop removed the tower, which was stolen.
+    const lists = [
+      list(desk, 1, says("trusts", desk, laptop), says("trusts", desk, tower)),
+      list(laptop, 2, says("removes", laptop, tower, { counts: { shed: at(10) } })),
+      list(tower, 1, says("trusts", tower, desk)),
+    ];
+    // Then the owner gives the laptop away.
+    const all = removing(desk, lists, gone(laptop));
+    const now = [list(desk, 2, ...(all as Statement[])), ...lists.slice(1)];
+    const said = now[0]?.all.map(({ kind, about, counts }) => [kind, about, counts]);
+    expect(said).toEqual([
+      ["removes", laptop, { shed: at(20) }],
+      ["removes", tower, { shed: at(10) }],
+    ]);
+    const next = [list(stranger, 1, says("trusts", stranger, desk)), ...now];
+    for (const [me, given] of [
+      [desk, now],
+      [stranger, next],
+      // A server that leaves out what the laptop said changes nothing.
+      [stranger, next.filter(({ by }) => by !== laptop)],
+    ] as const) {
+      const who = trustedBy(me, saidIn(given));
+      expect([counts(who, "shed", tower, 10), counts(who, "shed", tower, 11)]).toEqual([
+        ...["counts", "removed"],
+      ]);
+    }
+    // Without taking it over the tower would be back.
+    const only = [list(desk, 2, says("trusts", desk, tower), says("removes", desk, laptop))];
+    expect(counts(trustedBy(desk, saidIn([...only, ...lists.slice(1)])), "shed", tower, 99)).toBe(
+      "counts",
+    );
+  });
+  test("leaves in whom the owner names, also where only that one had let them in, or removed them", () => {
+    const lists = [
+      list(desk, 1, says("trusts", desk, laptop), says("trusts", desk, stranger)),
+      list(laptop, 2, says("trusts", laptop, tower), says("removes", laptop, stranger)),
+    ];
+    const who = (stays: string[]) => {
+      const names = stays.map((about) => ({ about, name: about, at: 9 }));
+      const all = removing(desk, lists, gone(laptop), names) as Statement[];
+      const now = trustedBy(desk, saidIn([list(desk, 2, ...all), ...lists.slice(1)]));
+      return [tower, stranger].map((key) => counts(now, "shed", key, 5));
+    };
+    expect([who([]), who([tower]), who([tower, stranger])]).toEqual([
+      ["unknown", "removed"],
+      ["counts", "removed"],
+      ["counts", "counts"],
+    ]);
+  });
+  test("keeps what this computer had said of the others before", () => {
+    const [a, b, c] = [
+      says("trusts", desk, tower),
+      says("removes", desk, stranger, { counts: { barn: at(2) } }),
+      says("trusts", desk, laptop),
+    ];
+    const all = removing(desk, [list(desk, 1, a, b, c)], gone(laptop));
+    expect(all).toHaveLength(3);
+    expect(all).toEqual(expect.arrayContaining([a, b, { ...gone(laptop), kind: "removes" }]));
+  });
+  test("of a stolen one makes nothing of what others wrote uncertain, whatever that one said", () => {
+    // The tower is stolen, and says that the laptop is out and nothing of it counts.
+    const all = [
+      ...[says("trusts", desk, laptop), says("trusts", laptop, tower)],
+      ...[says("removes", tower, laptop, { counts: {} }), says("trusts", stranger, desk)],
+    ];
+    for (const me of [desk, stranger])
+      expect(counts(trustedBy(me, all), "shed", laptop, 5)).toBe("removed");
+    const now = [...all, says("removes", desk, tower, { counts: { shed: at(3) } })];
+    for (const me of [desk, stranger])
+      expect(counts(trustedBy(me, now), "shed", laptop, 5)).toBe("counts");
+  });
+});
+
+describe("what the server says next", () => {
+  test("of a computer that was removed isn't heard, nor an older list than there was", () => {
+    const known = [
+      list(tower, 1, says("trusts", tower, desk)),
+      list(desk, 3, says("trusts", desk, laptop), says("removes", desk, laptop)),
+      list(laptop, 1),
+    ];
+    const later = list(laptop, 2, says("removes", laptop, desk));
+    expect(heard(tower, known, [later])).toEqual(known);
+    const now = heard(tower, known, [list(desk, 2), list(desk, 4), list(tower, 9)]);
+    expect(now.map(({ by, n }) => [by, n])).toEqual([
+      [tower, 1],
+      [desk, 4],
+      [laptop, 1],
+    ]);
+    expect(counts(trustedBy(tower, saidIn(known)), "shed", desk, 50)).toBe("counts");
+  });
+  test("lacks something that a computer signed, or has another one for it", () => {
+    const who = trustedBy(desk, [says("trusts", desk, laptop), says("trusts", desk, tower)]);
+    const all: Given = {
+      lists: [list(laptop, 2)],
+      settings: settings(desk, desk, laptop, desk),
+      marks: [marked(laptop, { says: { n: 2, hash: `${laptop} 2 0` } })],
+    };
+    expect(withheld(all, who, hashes)).toEqual([]);
+    const given = (more: object) => withheld({ ...all, ...more }, who, hashes);
+    expect(given({ lists: [] })).toEqual([{ by: laptop, what: "says" }]);
+    expect(given({ lists: [list(laptop, 1)] })).toEqual([{ by: laptop, what: "says" }]);
+    // A newer one than it had said something of can be there.
+    expect(given({ lists: [list(laptop, 3)] })).toEqual([]);
+    expect(given({ lists: [list(laptop, 2, says("trusts", laptop, stranger))] })).toEqual([
+      { by: laptop, what: "says", apart: true },
+    ]);
+    const saw = (...keys: string[]) => given({ marks: [marked(tower, chainTo(...keys))] });
+    const four = [desk, desk, laptop, desk];
+    expect([saw(...four.slice(0, 2)), saw(...four), saw(...four, desk)]).toEqual([
+      ...[[], [], [{ by: tower, what: "settings" }]],
+    ]);
+    // Others that somebody signed are gone, also where newer ones were put on top of that since.
+    const apart = [[{ by: tower, what: "settings", apart: true }]];
+    expect([saw(desk, desk, laptop, laptop)]).toEqual(apart);
+    expect([saw(desk, laptop)]).toEqual(apart);
+    // Nobody hears a stranger, or one that was removed.
+    const says4 = { says: { n: 4, hash: "" } };
+    expect(given({ marks: [marked(stranger, says4)] })).toEqual([]);
+    const out = trustedBy(desk, [says("trusts", desk, laptop), says("removes", desk, laptop)]);
+    expect(withheld({ ...all, marks: [marked(laptop, says4)] }, out, hashes)).toEqual([]);
+  });
+  test("lets a new computer begin once the one that let it in said after that how far all is", () => {
+    const who = trustedBy(tower, [says("trusts", tower, desk)]);
+    const lists = [list(desk, 4, says("trusts", desk, tower))];
+    const mark = (n?: number, key = desk) =>
+      ({
+        ...{ key, at: 1, projects: {}, signature: "" },
+        ...(n ? { says: { n, hash: "" } } : {}),
+      }) as Given["marks"][number];
+    const can = (marks: Given["marks"], given = lists) =>
+      canBegin(tower, { lists: given, marks }, who);
+    expect([can([]), can([mark()]), can([mark(3)]), can([mark(4, stranger)])]).toEqual([
+      ...[false, false, false, false],
+    ]);
+    expect([can([mark(4)]), can([mark(7)])]).toEqual([true, true]);
+    // Who lets itself in hasn't been let in.
+    const mine = [list(tower, 1, says("trusts", tower, tower))];
+    expect(can([mark(1, tower)], mine)).toBe(false);
+  });
+  test("of the settings counts only on top of those that are here", () => {
+    const trusted = trustedBy(desk, [says("trusts", desk, laptop), says("trusts", desk, tower)]);
+    const came = (mine: Settled | undefined, one: Settled, marks: Given["marks"] = []) =>
+      settingsCame(mine, one, { trusted, marks }, hashes.settings);
+    const two = [desk, desk];
+    const had = settings(...two);
+    expect(came(undefined, settings(...two, laptop))).toBe("newer");
+    expect(came(had, settings(...two))).toBe("same");
+    // Two computers each wrote the second.
+    expect(came(had, settings(desk, laptop))).toBe("apart");
+    expect(came(had, settings(laptop))).toBe("older");
+    expect(came(had, settings(...two, laptop))).toBe("newer");
+    // Also where this one missed some. But never without what it had, or a pause would be gone.
+    expect(came(had, settings(...two, tower, laptop))).toBe("newer");
+    expect(came(had, settings(desk, laptop, laptop))).toBe("apart");
+    expect(came(had, settings(desk, laptop, tower, laptop))).toBe("apart");
+    const { passed, ...one } = settings(...two, tower, laptop);
+    expect(came(had, { ...one, passed: passed.slice(1) })).toBe("apart");
+    expect(came(undefined, { ...one, passed: [] })).toBe("apart");
+    expect(came(had, settings(...two, stranger))).toBe("unknown");
+  });
+  test("of the settings is short however often they changed, and still says what they follow", () => {
+    const trusted = trustedBy(desk, []);
+    const came = (mine: Settled | undefined, one: Settled) =>
+      settingsCame(mine, one, { trusted, marks: [] }, hashes.settings);
+    /** After so many changes on this computer, with the latest three before the last. */
+    const upTo = (n: number) => {
+      let all = settings(desk);
+      for (let i = 2; i <= n; i++) {
+        const { settings: next } = settings(...Array<string>(i).fill(desk));
+        all = settledOn(all, next, hashes.settings, 3);
+      }
+      return all;
+    };
+    const ten = upTo(10);
+    expect(ten).toMatchObject({ passed: ["desk7", "desk8", "desk9"], since: { n: 6 } });
+    expect([came(undefined, ten), came(upTo(9), ten), came(upTo(6), ten)]).toEqual([
+      ...["newer", "newer", "newer"],
+    ]);
+    // Nobody can tell what was before that, so the owner looks.
+    expect(came(upTo(5), ten)).toBe("apart");
+    expect(came(ten, upTo(12))).toBe("newer");
+    const { since: _, ...without } = ten;
+    expect(came(undefined, without)).toBe("apart");
+    expect(came(undefined, { ...ten, since: { n: 6, hash: "other" } })).toBe("apart");
+    // A mark from before that is nothing to compare with, and one from after it is.
+    const missing = (...keys: string[]) =>
+      withheld(
+        { lists: [], marks: [marked(desk, chainTo(...keys))], settings: ten },
+        trusted,
+        hashes,
+      );
+    const [some, more] = [Array<string>(4).fill(desk), Array<string>(7).fill(desk)];
+    expect([missing(...some), missing(...more), missing(...some, laptop)]).toEqual([[], [], []]);
+    expect(missing(...more, laptop)).toEqual([{ by: desk, what: "settings", apart: true }]);
+  });
+  test("of the settings counts too where only the one that signed them was removed since", () => {
+    const trusted = trustedBy(desk, [
+      ...[says("trusts", desk, tower), says("trusts", desk, laptop)],
+      says("removes", tower, laptop),
+    ]);
+    const came = (...marks: Given["marks"]) =>
+      settingsCame(settings(desk), settings(desk, laptop), { trusted, marks }, hashes.settings);
+    expect(came()).toBe("unknown");
+    // The tower goes by them, and says so.
+    expect(came(marked(tower, chainTo(desk, laptop)))).toBe("newer");
+    for (const other of [
+      marked(tower, chainTo(desk, tower)),
+      marked(tower, chainTo(desk)),
+      marked(laptop, chainTo(desk, laptop)),
+      marked(stranger, chainTo(desk, laptop)),
+    ])
+      expect(came(other)).toBe("unknown");
+  });
+  test("of a project is compared with what the others saw of the same copy", () => {
+    const who = trustedBy(desk, [says("trusts", desk, laptop)]);
+    const saw = (copy: string, n: number, there = at(5)) =>
+      unlike(
+        "shed",
+        { id: "copy 2", n: 2 },
+        [marked(laptop, { projects: { shed: { copy, n, at: there } } })],
+        who,
+        chains(6),
+      ).map(({ how }) => how);
+    expect([saw("copy 2", 2), saw("copy 2", 2, at(7))]).toEqual([[], ["behind"]]);
+    expect(saw("copy 2", 2, { ...at(5), chain: "another" })).toEqual(["changed"]);
+    // It hasn't looked since the project was sent anew, or it has a newer one that isn't given here.
+    expect(saw("copy 1", 1, { ...at(5), chain: "another" })).toEqual([]);
+    expect(saw("copy 3", 3)).toEqual(["behind"]);
+    expect(saw("copy 9", 2)).toEqual(["changed"]);
   });
 });
 
 describe("what a computer signs", () => {
+  const here = { address: "https://a.example", id: "copy 1", n: 1 };
   const pair = newComputerKey();
   test("counts for that text and that key alone", () => {
-    const text = writtenText("shed", nothing, at(3));
+    const text = writtenText(here, "shed", nothing, at(3), 49);
     const signature = signText(pair, text);
     expect(signedIt(pair.key, text, signature)).toBe(true);
     expect(signedIt(newComputerKey().key, text, signature)).toBe(false);
     for (const other of [
-      writtenText("barn", nothing, at(3)),
-      writtenText("shed", at(1), at(3)),
-      writtenText("shed", nothing, at(4)),
-      writtenText("shed", nothing, { ...at(3), chain: at(4).chain }),
-      writtenText("shed", nothing, { ...at(3), saidChain: at(4).chain }),
+      writtenText(here, "barn", nothing, at(3), 49),
+      writtenText(here, "shed", at(1), at(3), 49),
+      writtenText(here, "shed", nothing, at(4), 49),
+      writtenText(here, "shed", nothing, { ...at(3), chain: at(4).chain }, 49),
+      writtenText(here, "shed", nothing, { ...at(3), saidChain: at(4).chain }, 49),
+      writtenText(here, "shed", nothing, at(3), 48),
+      writtenText({ ...here, address: "https://b.example" }, "shed", nothing, at(3), 49),
+      writtenText({ ...here, id: "copy 2" }, "shed", nothing, at(3), 49),
+      writtenText({ ...here, n: 2 }, "shed", nothing, at(3), 49),
+      haveText(here, "shed", at(3)),
       `${text} `,
     ])
       expect(signedIt(pair.key, other, signature)).toBe(false);
@@ -126,21 +459,32 @@ describe("what a computer signs", () => {
   });
   test("is another text for each kind, and for each server", () => {
     const [a, b] = ["https://a.example", "https://b.example"];
-    const one = { kind: "trusts", about: pair.key, name: "Desk", by: pair.key, at: 5 } as const;
-    const settings = { n: 1, lists: {}, paused: false } as never;
-    const mark = { key: pair.key, at: 5, projects: { shed: at(1) } };
+    const said = { kind: "trusts", about: pair.key, name: "Desk", at: 5 } as const;
+    const list = (more: object = {}, n = 1) => ({
+      ...{ by: pair.key, n, at: 5, all: [{ ...said, ...more }] },
+    });
+    const shared = { settings: { n: 1, lists: {} } as never, before: "", key: pair.key, at: 5 };
+    const seen = (revision: number, n = 1) => ({ copy: "copy 1", n, at: at(revision) });
+    const mark = { key: pair.key, at: 5, projects: { shed: seen(1) } };
+    const had = { n: 1, hash: "x" };
     const all = [
-      ...[statementText(a, one), statementText(b, one)],
-      statementText(a, { ...one, kind: "removes" }),
-      statementText(a, { ...one, kind: "removes", counts: {} }),
-      statementText(a, { ...one, kind: "removes", vouched: [] }),
-      ...[markText(a, mark), markText(b, mark), sharedText(a, settings, pair.key, 5)],
-      writtenText("shed", nothing, at(1)),
+      ...[sayingText(a, list()), sayingText(b, list()), sayingText(a, list({}, 2))],
+      sayingText(a, { ...list(), all: [] }),
+      sayingText(a, list({ kind: "removes" })),
+      sayingText(a, list({ kind: "removes", counts: {} })),
+      ...[markText(a, mark), markText(b, mark), markText(a, { ...mark, says: had })],
+      markText(a, { ...mark, settings: had }),
+      markText(a, { ...mark, projects: { shed: seen(1, 2) } }),
+      ...[sharedText(a, shared), sharedText(b, shared), sharedText(a, { ...shared, before: "x" })],
+      // A list with nothing in it isn't the same as something without fields.
+      sharedText(a, { ...shared, settings: { n: 1, lists: [] } as never }),
+      writtenText(here, "shed", nothing, at(1), 49),
+      haveText(here, "shed", at(1)),
     ];
     expect(new Set(all).size).toBe(all.length);
     // The server can give the projects in any order.
-    const projects = { shed: at(1), barn: at(2) };
-    const turned = { barn: at(2), shed: at(1) };
+    const projects = { shed: seen(1), barn: seen(2) };
+    const turned = { barn: seen(2), shed: seen(1) };
     expect(markText(a, { ...mark, projects })).toBe(markText(a, { ...mark, projects: turned }));
   });
   test("is never a request, nor the other way round", () => {
@@ -151,7 +495,7 @@ describe("what a computer signs", () => {
       ...{ digest: String(headers["hub-digest"]), signature: String(headers["hub-signature"]) },
     };
     expect(signedBy(head, sending)).toBe(true);
-    const text = writtenText("shed", nothing, at(1));
+    const text = writtenText(here, "shed", nothing, at(1), 49);
     expect(signedIt(pair.key, text, head.signature)).toBe(false);
     expect(signedBy({ ...head, signature: signText(pair, text) }, sending)).toBe(false);
     expect(codeFor(pair.key)).toMatch(/^.{4}-.{4}-.{4}$/);

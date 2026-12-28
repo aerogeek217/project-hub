@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { z } from "zod";
 import { event } from "../../packages/contracts";
-import { home, type Reached, type Written } from "../../packages/contracts/sync";
+import { copied, copyOf, home, type Written } from "../../packages/contracts/sync";
 import { standing } from "../../packages/contracts/takenBack";
+import { entryFrom, Unsound } from "../../packages/core/arriving";
 import {
   type Entry,
   entryOf,
@@ -15,7 +16,7 @@ import {
   seenNothing,
 } from "../../packages/core/light";
 import { chained } from "../../packages/platform/signing";
-import { limits, nested, recent, rows } from "./limits";
+import { limits, recent, rows } from "./limits";
 import type { Row, Storage } from "./storage";
 import { weigh } from "./weigh";
 
@@ -41,6 +42,10 @@ const headIn = z.strictObject({
   /** The computer that has the project to itself (B106), and how often that changed. */
   home: home.optional(),
   moves: z.int().nonnegative().optional(),
+  /** Which copy it is, once it's complete, as the computer signed it that sent it. */
+  copied: copied.optional(),
+  /** The number of the copy that this one takes the place of, until it's complete. */
+  instead: z.int().positive().optional(),
   /** Whether the first copy is complete. Until then nobody but the computer that sends it sees it. */
   whole: z.boolean(),
   /** In how many rows it is, so that it's known what reading it takes. */
@@ -55,7 +60,7 @@ export type Head = z.infer<typeof headIn>;
 /** What was stored isn't there as it was written. Nothing is read from it then, and nothing added. */
 export class Damaged extends Error {}
 /** A part of a copy can't be taken, for a reason that whoever sent it is told. */
-export class Refused extends Error {}
+export const Refused = Unsound;
 
 /** Of a stored text and what it's kept under, so that neither can have become another. */
 export const sealOf = (under: string | number, text: string) =>
@@ -93,44 +98,6 @@ class FarNote {
     return { start: this.start, length: this.length };
   }
 }
-/**
- * Whether everything in `raw` is in what the contract made of it. That may add what was left out, and
- * leaves out spaces around a text, as it does when a computer reads the same entry.
- */
-const keeps = (raw: unknown, read: unknown): boolean =>
-  raw !== null && typeof raw === "object" && !Array.isArray(raw)
-    ? Object.entries(raw).every(([key, value]) =>
-        keeps(value, (read as Record<string, unknown> | undefined)?.[key]),
-      )
-    : Array.isArray(raw)
-      ? Array.isArray(read) && raw.length === read.length && raw.every((v, i) => keeps(v, read[i]))
-      : typeof raw === "string" && typeof read === "string"
-        ? raw.trim() === read.trim()
-        : same(raw, read);
-/** An entry that came from a computer, or why it can't be one of a history here. */
-export function entryIn(text: string, revision: number): Entry {
-  const no = (why: string) => new Refused(`Entry ${revision} ${why}`);
-  if (bytes(text) > limits.entry) throw no("is too large.");
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    throw no("isn't JSON.");
-  }
-  // A field that is there twice would hide the first one from every check below.
-  if (nested(raw, limits.deep)) throw no("is nested too deep.");
-  if (JSON.stringify(raw) !== text) throw no("isn't written as Hub writes it.");
-  const { success, data: entry } = event.safeParse(raw);
-  if (!success || !keeps(raw, entry)) throw no("isn't of a kind that this server knows.");
-  if (entry.revision !== revision) throw no("isn't the next one.");
-  // Those belong to a computer (ADR 0092), and what was taken back is worked out here.
-  if (entry.location || entry.launch) throw no("says where something is on a computer.");
-  if (entry.work && "note" in entry.work && typeof entry.work.note === "object")
-    throw no("has only the start of its note.");
-  if (entry.undone) throw no("has what is only worked out as it is read.");
-  return entry;
-}
-
 /** The texts in a part of a first copy, one to a line. */
 export function textsIn(packed: Uint8Array): string[] {
   let text: string;
@@ -153,6 +120,8 @@ const fullLines = (count: number, size: number) =>
 
 /** What each entry takes besides what its line says, most of it what the rules keep about it. */
 const eachEntry = 200;
+/** And what each item takes once, for all that the rules, the lists and the queue keep about it. */
+const eachItem = 650;
 /** What an entry with that line takes of the memory, and its note as a whole. */
 function weightOf(line: Line, { work }: Pick<Entry, "work"> = {}): number {
   const { note } = (line.work ?? {}) as { note?: string | { start: string; length: number } };
@@ -163,6 +132,10 @@ function weightOf(line: Line, { work }: Pick<Entry, "work"> = {}): number {
   // of it twice as long can be further on.
   return all - weigh(note.start) + (typeof whole === "string" ? weigh(whole) : 2 * note.length);
 }
+
+/** The requests that agents sent to a copy that another one took the place of. */
+const tableBefore =
+  "CREATE TABLE IF NOT EXISTS before(request TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID";
 
 export class Log {
   readonly #at: Storage;
@@ -253,8 +226,9 @@ export class Log {
       if (!Array.isArray(read)) return undefined;
       for (const line of read) {
         const revision = history.length + 1;
+        const items = seen.items.size;
         const entry = entryOf(line, revision, seen);
-        weight += weightOf(line);
+        weight += weightOf(line) + eachItem * (seen.items.size - items);
         const { work } = entry;
         // The entry was made for this line, so nobody else has it yet.
         if (revision <= head.revision - this.#recent && work && "note" in work)
@@ -373,16 +347,21 @@ export class Log {
       throw Error("Somebody else wrote to this project");
   }
   /** Keeps what a computer signed: from where to where it wrote that. */
-  signs({
-    from,
-    to,
-    key,
-    signature,
-  }: Omit<Written, "from" | "to"> & { from: Reached; to: Reached }) {
+  signs({ from, to, key, format, of, signature }: Written) {
     this.#at.run(
-      "INSERT INTO written VALUES(?,?,?,?,?,?,?)",
-      ...[to.revision + to.said, from.revision, from.said, to.revision, to.said, key, signature],
+      "INSERT INTO written VALUES(?,?,?,?,?,?,?,?,?)",
+      ...[to[0] + to[1], ...from, ...to, key, format, of ? JSON.stringify(of) : null, signature],
     );
+  }
+  /** The last of those, and how many there are. */
+  lastSigned(): { count: number; to: Written["to"] } {
+    const [row] = this.#at.run("SELECT toRevision,toSaid FROM written ORDER BY place DESC LIMIT 1");
+    const [all] = this.#at.run("SELECT COUNT(*) AS n FROM written");
+    return { count: Number(all?.n), to: [Number(row?.toRevision ?? 0), Number(row?.toSaid ?? 0)] };
+  }
+  /** Before they are sent once more. */
+  unsigned() {
+    this.#at.run("DELETE FROM written");
   }
   /** What computers signed that ends after that many entries and messages, in order. */
   signed(after: number, most: number): Written[] {
@@ -391,7 +370,8 @@ export class Log {
       .map((row) => ({
         from: [Number(row.fromRevision), Number(row.fromSaid)],
         to: [Number(row.toRevision), Number(row.toSaid)],
-        ...{ key: String(row.key), signature: String(row.signature) },
+        ...{ key: String(row.key), format: Number(row.format), signature: String(row.signature) },
+        ...(row.copy === null ? {} : { of: copyOf.parse(jsonOf(String(row.copy))) }),
       }));
   }
   /** The texts of the entries after that one, as they came. It has one row at a time in memory. */
@@ -480,9 +460,10 @@ export class Log {
     // Each line is read back before it counts, on what was read back before it.
     const reads: Seen = { fields: seen.fields, items: new Map(seen.items) };
     for (const [i, entry] of entries.entries()) {
+      const items = seen.items.size;
       const made = lineOf(entry, seen);
       const line = JSON.stringify(made);
-      weight += weightOf(made, entry);
+      weight += weightOf(made, entry) + eachItem * (seen.items.size - items);
       if (!same(entryOf(JSON.parse(line), revision + 1 + i, reads), inLine(entry)))
         throw Error("The line doesn't give its entry");
       text += `${count ? ",\n" : "["}${line}`;
@@ -609,12 +590,19 @@ export class Log {
     this.#near = undefined;
   }
 
-  /** Begins a first copy, in place of one that was never finished. */
-  begin(format: number): Head {
+  /**
+   * Begins a first copy, in place of one that was never finished, or of the complete one with that
+   * number. The requests that agents sent to that one stay known, so that none of them counts again.
+   */
+  begin(format: number, instead?: number): Head {
     const rows = { history: 0, state: 0 };
     const none = { revision: 0, chain: "", said: 0, saidChain: "" };
-    const head: Head = { tables, format, ...none, whole: false, rows, weight: 0 };
+    const more = instead ? { instead } : {};
+    const head: Head = { tables, format, ...none, whole: false, rows, weight: 0, ...more };
     this.#at.once(() => {
+      this.#at.run(tableBefore);
+      if (this.#isThere("sent"))
+        this.#at.run("INSERT OR IGNORE INTO before SELECT request FROM sent");
       this.#empty();
       this.#at.run(
         "CREATE TABLE meta(name TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL,digest TEXT NOT NULL) WITHOUT ROWID",
@@ -632,7 +620,7 @@ export class Log {
       // What computers wrote and signed. The rest is from agents with a key. By the entries and
       // messages that there are once each of them ends.
       this.#at.run(
-        "CREATE TABLE written(place INTEGER PRIMARY KEY,fromRevision INTEGER NOT NULL,fromSaid INTEGER NOT NULL,toRevision INTEGER NOT NULL,toSaid INTEGER NOT NULL,key TEXT NOT NULL,signature TEXT NOT NULL)",
+        "CREATE TABLE written(place INTEGER PRIMARY KEY,fromRevision INTEGER NOT NULL,fromSaid INTEGER NOT NULL,toRevision INTEGER NOT NULL,toSaid INTEGER NOT NULL,key TEXT NOT NULL,format INTEGER NOT NULL,copy TEXT,signature TEXT NOT NULL)",
       );
       this.setMeta("head", head);
     });
@@ -640,11 +628,27 @@ export class Log {
     this.#near = undefined;
     return head;
   }
-  /** Lets go of a first copy that can't be finished, so that it takes no room. */
-  drop() {
-    this.#at.once(() => this.#empty());
+  /** Whether an agent sent this to a copy that another one took the place of. */
+  sentBefore(request: string): boolean {
+    return this.#at.run("SELECT 1 FROM before WHERE request=?", request).length > 0;
+  }
+  /** Lets go of all of it. For a copy that can't be finished, the requests from before stay known. */
+  drop(all: boolean) {
+    const before =
+      all || !this.#isThere("before") ? [] : this.#at.run("SELECT request FROM before");
+    this.#at.empties();
+    if (before.length)
+      this.#at.once(() => {
+        this.#at.run(tableBefore);
+        for (const { request } of before)
+          this.#at.run("INSERT INTO before VALUES(?)", request ?? "");
+      });
     this.#there = false;
     this.#seen = undefined;
+  }
+  #isThere(table: string) {
+    const sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?";
+    return this.#at.run(sql, table).length > 0;
   }
   #empty() {
     const own = ["meta", "history", "state", "sent", "written"];
@@ -672,6 +676,6 @@ export class Log {
   }
   /** What such a part has in it, from that entry on, or why it can't be taken. */
   entriesIn(packed: Uint8Array, from: number) {
-    return textsIn(packed).map((text, i) => ({ text, entry: entryIn(text, from + i) }));
+    return textsIn(packed).map((text, i) => ({ text, entry: entryFrom(text, from + i) }));
   }
 }

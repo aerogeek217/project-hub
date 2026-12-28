@@ -21,7 +21,7 @@ function folder(t: { onTestFinished: (run: () => void) => void }) {
   return dir;
 }
 
-test("every format gets to 48 as the build before got to 47, also after a cut (B191)", async (t) => {
+test("every format gets on as the build before got to 47, also after a cut (B191)", async (t) => {
   const dir = folder(t);
   const before = await storeAt(parent, dir).catch(() => undefined);
   if (!before) return t.skip();
@@ -30,7 +30,7 @@ test("every format gets to 48 as the build before got to 47, also after a cut (B
     const [now, was, cut] = ["now", "was", "cut"].map((name) => join(dir, `${format}-${name}.db`));
     if (!now || !was || !cut) throw Error("unexpected");
     for (const path of [now, was, cut]) copyFileSync(from, path);
-    for (const at of ["PRAGMA user_version=48", "COMMIT"]) {
+    for (const at of ["PRAGMA user_version=49", "COMMIT"]) {
       const { exec } = DatabaseSync.prototype;
       const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
         this: DatabaseSync,
@@ -56,11 +56,11 @@ test("every format gets to 48 as the build before got to 47, also after a cut (B
     expect(then[0]?.history.length).toBeGreaterThan(30);
     expect(await read(openCatalog, now)).toEqual(then);
     // Nothing but the number tells them apart.
-    expect([versionOf(now), versionOf(was)]).toEqual([48, 47]);
+    expect([versionOf(now), versionOf(was)]).toEqual([49, 47]);
     expect(allRows(now)).toEqual(allRows(was));
     expect(allRows(cut)).toEqual(allRows(was));
     await expect(before.openCatalog(now)).rejects.toThrow("Unsupported catalog version");
-    expect([versionOf(now), allRows(now)]).toEqual([48, allRows(was)]);
+    expect([versionOf(now), allRows(now)]).toEqual([49, allRows(was)]);
     expect(readdirSync(`${now}.backups`)).toHaveLength(1);
   }
 }, 60_000);

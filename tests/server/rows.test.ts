@@ -19,7 +19,7 @@ describe.each(parts)("the statements of the server, over %s", (_, make) => {
   const watched = (): Storage => {
     const at = make();
     return {
-      ...{ used: at.used, once: (write) => at.once(write) },
+      ...{ used: at.used, once: (write) => at.once(write), empties: () => at.empties() },
       get size() {
         return at.size;
       },
@@ -90,7 +90,7 @@ describe.each(parts)("the statements of the server, over %s", (_, make) => {
       return JSON.stringify([
         ...[talk.topics(), shelf.receipts?.(id), shelf.acknowledgements?.(id)],
         ...[shelf.alertAcknowledgements?.(id), readers.map((one) => shelf.watches?.(id, one))],
-        talk.topics().map(([first]) => shelf.dealtIn?.(first?.id ?? "")),
+        talk.topics().map(([first]) => shelf.dealtIn?.(first?.id ?? "", from.id)),
       ]);
     };
     const before = says();
@@ -104,7 +104,9 @@ describe.each(parts)("the statements of the server, over %s", (_, make) => {
     expect(said.discussions).toHaveLength(2);
     expect(says()).toBe(before);
     const left = at.run("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name");
+    // Those from before another copy took this one's place are in one that stays.
     expect(left.map(({ name }) => name)).toEqual([
+      "before",
       "history",
       "messages",
       "meta",

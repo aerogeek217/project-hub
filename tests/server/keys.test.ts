@@ -6,6 +6,7 @@ import { addressRange, isWithin } from "../../packages/contracts/keys";
 import { hashOf, looksLikeKey, newAgentKey } from "../../packages/platform/agentKeys";
 import { newComputerKey } from "../../packages/platform/signing";
 import { type Cloud, cloud, good } from "./fixtures/cloud";
+import { onTop } from "./fixtures/computer";
 import { keyWith } from "./fixtures/keys";
 import { type Original, original } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
@@ -161,6 +162,62 @@ describe.each(parts)("keys, over %s", (_, make) => {
       expect.stringContaining("You did or filed this yourself"),
     ]);
   });
+
+  test("no agent has a name that stands for the owner or for Hub (B106)", async () => {
+    for (const name of ["Owner", "owner ", "The Owner", "Ｈub", "Hub", "You", "me"])
+      expect([name, await makes(sent({ name }))]).toMatchObject([
+        name,
+        { status: 409, reason: "named", why: keyWords.named },
+      ]);
+    for (const name of ["Hubert", "Ownership", "Youri"]) good(await makes(sent({ name })));
+  });
+
+  test.each(["the computer asks again", "half an hour goes by"])(
+    "a project that is deleted from the server is in no key any more, also when it comes back: %s (B106)",
+    async (again) => {
+      const other = await original();
+      other.issue("Pane");
+      await server.copies(other);
+      const [both, one] = [
+        await server.agent({ name: "Both", projects: [from.id, other.id] }),
+        await server.agent({ name: "One", projects: [from.id] }),
+      ];
+      good(await one("list"));
+      const { at } = await server.reads(from.id);
+      const path = `/v1/projects/${from.id}`;
+      const deletes = () => server.signed("DELETE", path);
+      good(await server.signed("POST", `${path}/moves`, { type: "away", at: onTop(at, []) }));
+      // It stops right after the project was emptied, and the computer asks once more.
+      server.goes.pictures = () => {
+        throw Error("The host went away");
+      };
+      expect(await deletes()).toMatchObject({ status: 500, reason: "internal" });
+      server.goes.pictures = undefined;
+      server.failures.length = 0;
+      expect((await server.signed("GET", "/v1/projects")).projects).toContain(from.id);
+      if (again === "the computer asks again") {
+        good(await deletes());
+        good(await deletes());
+      } else {
+        vi.setSystemTime(Date.now() + 31 * 60_000);
+        const { projects, left } = await server.signed("POST", "/v1/news", {});
+        expect([projects.length, left.length]).toEqual([1, 1]);
+      }
+      expect((await server.signed("GET", "/v1/projects")).projects).toEqual([other.id]);
+      const all = await lists();
+      expect(all.find(({ id }: { id: string }) => id === both.id)).toMatchObject({
+        projects: [other.id],
+      });
+      expect(all.find(({ id }: { id: string }) => id === one.id)).toMatchObject({
+        ...{ projects: [from.id], ended: Date.now(), endedBy: server.me.key },
+      });
+      await server.copies(from);
+      expect(await server.speaks(one.key, "ping")).toMatchObject({ status: 401 });
+      expect(await both("list", { projectId: from.id })).toMatchObject({ ok: false });
+      good(await both("list", { projectId: other.id }));
+      other.close();
+    },
+  );
 
   test("what isn't a key for something on the server is refused", async () => {
     const good = sent().sent;

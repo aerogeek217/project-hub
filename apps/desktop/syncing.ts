@@ -1,0 +1,502 @@
+import { format } from "../../packages/contracts/format";
+import type { Home, Listed, Reached, Written } from "../../packages/contracts/sync";
+import { arriving, Doubtful, type Got } from "../../packages/core/arriving";
+import type { Entry } from "../../packages/core/light";
+import { isAt, writtenText } from "../../packages/core/synced";
+import { type Closed, type Stopped, SyncClosed, Waiting } from "../../packages/core/syncing";
+import type { Trusted } from "../../packages/core/trust";
+import { chained, signedIt, signText } from "../../packages/platform/signing";
+import type { openCatalog } from "../../packages/sqlite";
+import { picturesOf } from "../../packages/sqlite/send";
+import type { Draft, Signs, Synced } from "../../packages/sqlite/synced";
+import { BadKey, NoAnswer, type Refusing, Strange, TooLarge } from "./calls";
+import type { Server } from "./server";
+
+/*
+ * Projects that sync, on the side of the computer (B106, PH-23, ADR 0099). A change goes to the
+ * server first and counts once the server has it. What others changed comes from there, and nothing
+ * of it is taken before this computer has checked it against what it has and whom the owner trusts.
+ *
+ * A change is kept with its signature before it's sent. So whatever happens to the answer or to
+ * Hub, exactly that one is sent again until the server says whether it has it.
+ */
+export type Store = Pick<
+  Awaited<ReturnType<typeof openCatalog>>,
+  "sync" | "get" | "picture" | "takePicture"
+>;
+export type SyncingOptions = {
+  store: Store;
+  /** The server that this computer joined, or nothing while it isn't in. */
+  server(): Promise<Server | undefined>;
+  /** Whose signatures count here. */
+  trusted(): ReadonlyMap<string, Trusted>;
+  /** Why nothing of the server counts now, although it answers. */
+  barred?(): Closed | undefined;
+  /** What the server said last of itself: why nothing can be changed now, or that all is well. */
+  told(why: Closed | undefined, until?: number): void;
+  /** Something changed that the window or an agent that waits should see. */
+  changed(id: string): void;
+  /** Something that nobody expects, for the log. */
+  failed(error: unknown): void;
+  now?: () => number;
+  /** How long a change waits for others of the same project, in milliseconds. */
+  waits?: number;
+  /** How long to wait before asking a server again that has too much to do. */
+  pause?: (ms: number) => Promise<void>;
+};
+/** What sending came to: the change counts, it has to be made again on what is there now, or neither. */
+export type Ended =
+  { is: "saved" } | { is: "again" } | { is: "closed"; why: Closed; until?: number | undefined };
+const again: Ended = { is: "again" };
+const closed = (why: Closed, until?: number): Ended => ({ is: "closed", why, until });
+/** Everything that is new in a project, from one place on. */
+export type News = Got & { home?: Home | undefined };
+export const isRefusal = <T extends { ok: true }>(reply: T | Refusing): reply is Refusing =>
+  !reply.ok;
+/** Midnight at Cloudflare, where each day's limit begins again. */
+export const nextDay = (now: number) => new Date(now).setUTCHours(24, 0, 0, 0);
+/** Why nothing can be changed, where the server refused something for a reason of its own. */
+export function whyClosed(no: Refusing): Closed | undefined {
+  switch (no.reason) {
+    case "removed":
+    case "unauthorized":
+      return "out";
+    case "clock":
+      return "clock";
+    case "today":
+      return "today";
+    case "full":
+      return "full";
+    // It doesn't know a kind of entry that this Hub writes.
+    case "newer":
+      return "older";
+    default:
+      return undefined;
+  }
+}
+/** Whether the server never saw what was sent, so that nothing can have come of it. */
+const neverRead = (error: unknown) =>
+  (error instanceof NoAnswer && !error.arrived) ||
+  // Cloudflare turned it away before the server began.
+  (error instanceof Strange && error.status === 429);
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+export function syncingDesk(o: SyncingOptions) {
+  const { store } = o;
+  const { sync } = store;
+  const now = o.now ?? Date.now;
+  const pause = o.pause ?? sleep;
+  const waits = o.waits ?? 30_000;
+  /** The signatures of changes that never left this computer. After a start nobody knows that. */
+  const unsent = new Set<string>();
+  /** The changes that are out, and what became of one where the news said it before the answer did. */
+  const out = new Map<string, "saved" | "dropped" | undefined>();
+  /** The pictures of each project that the server is known to have. */
+  const pictured = new Map<string, Set<string>>();
+  /** What is being asked of each project. */
+  const pulls = new Map<string, Promise<Ended>>();
+
+  /** One thing after the other for each project, so that no two are sent at once. */
+  const turns = new Map<string, Promise<unknown>>();
+  function inTurn<T>(id: string, run: () => Promise<T>): Promise<T> {
+    const next = (turns.get(id) ?? Promise.resolve()).then(run, run);
+    const over = next.catch(() => {});
+    turns.set(id, over);
+    void over.then(() => {
+      if (turns.get(id) === over) turns.delete(id);
+    });
+    return next;
+  }
+
+  const signs =
+    ({ joined: { me } }: Server, id: string): Signs =>
+    (of, from, to, format) => ({
+      key: me.key,
+      signature: signText(me, writtenText(of, id, from, to, format)),
+    });
+  /** The server that this project is on, if this computer is in there. */
+  async function serverFor(id: string): Promise<Server | undefined> {
+    const server = await o.server();
+    return server?.joined.address === sync.syncedAt(id)?.of.address ? server : undefined;
+  }
+  /** What it says when there's no answer, or none that Hub knows. */
+  function without(error: unknown): Ended {
+    const ended = why(error);
+    if (ended.is === "closed") o.told(ended.why, ended.until);
+    return ended;
+  }
+  function why(error: unknown): Ended {
+    if (error instanceof Strange) {
+      // Cloudflare itself answers like that once the requests of a day are used up.
+      if (error.status === 429) return closed("today", nextDay(now()));
+      o.failed(error);
+      return closed("offline");
+    }
+    if (error instanceof NoAnswer) return closed("offline");
+    if (error instanceof BadKey) return closed("out");
+    if (!(error instanceof TooLarge)) throw error;
+    o.failed(error);
+    return closed("offline");
+  }
+
+  /** The project stops here, and the owner says what happens next. */
+  function stops(id: string, why: Omit<Stopped, "at">) {
+    const had = sync.syncedAt(id);
+    if (!had || had.mode === "stopped") return;
+    const at = new Date(now()).toISOString();
+    sync.stands(id, { mode: "stopped", was: had.mode, why: { ...why, at } });
+    o.changed(id);
+  }
+
+  const named = (texts: Iterable<string>) =>
+    picturesOf([...texts].map((text): Entry => JSON.parse(text)));
+  /** Sends the pictures that these entries name and the server doesn't have. */
+  async function sendsPictures(server: Server, id: string, texts: Iterable<string>) {
+    const there = pictured.get(id) ?? new Set();
+    pictured.set(id, there);
+    const asks = named(texts).filter((digest) => !there.has(digest));
+    for (let from = 0; from < asks.length; from += 1_000) {
+      const some = asks.slice(from, from + 1_000);
+      const reply = await server.lacks(id, some);
+      if (isRefusal(reply)) return reply;
+      // The server names only what it was asked about, or it would get pictures of other projects.
+      const missing = new Set(reply.misses);
+      for (const digest of some.filter((one) => missing.has(one))) {
+        // One that is missing here too can't go. The project is all there without it.
+        const bytes = store.picture(digest);
+        const put = bytes && (await server.puts(id, digest, bytes));
+        if (put && isRefusal(put)) return put;
+      }
+      for (const digest of some) there.add(digest);
+    }
+    return undefined;
+  }
+
+  /**
+   * Sends the change that waits, and says what came of it. One that never left is dropped where the
+   * server can't be reached. Any other stays until the server has said whether it has it.
+   */
+  async function deliver(id: string): Promise<Ended> {
+    const one = sync.held(id);
+    if (!one) return again;
+    const { signature } = one.adding;
+    out.set(signature, undefined);
+    try {
+      return await delivers(id, one);
+    } finally {
+      out.delete(signature);
+    }
+  }
+  async function delivers(
+    id: string,
+    { adding, key }: NonNullable<ReturnType<typeof sync.held>>,
+  ): Promise<Ended> {
+    const { signature } = adding;
+    /** What the news said of it, which goes before what the answer to it says. */
+    const known = (): Ended | undefined => {
+      const said = out.get(signature);
+      return said && (said === "saved" ? { is: "saved" } : again);
+    };
+    /** It wasn't made, which only holds for what never left or what the server refused. */
+    const drops = (why: Ended) => {
+      if (sync.held(id)?.adding.signature === signature) sync.drop(id);
+      unsent.delete(signature);
+      return why;
+    };
+    const stays = (why: Ended) => (unsent.has(signature) ? drops(why) : why);
+    const server = await serverFor(id);
+    if (!server) return stays(closed("out"));
+    // Another key of this computer signed it, before it left the server and came back. Nobody can send
+    // that one any more, so only what is on the server says whether it got there.
+    if (key !== server.joined.me.key) {
+      const no = await pull(id);
+      return known() ?? no ?? drops(again);
+    }
+    for (let tries = 0; ; tries++) {
+      let reply: Awaited<ReturnType<Server["adds"]>>;
+      try {
+        const no = await sendsPictures(server, id, adding.entries);
+        if (no) return stays(refused(no) ?? closed("refused"));
+        const only = unsent.has(signature);
+        unsent.delete(signature);
+        try {
+          reply = await server.adds(id, adding);
+        } catch (error) {
+          if (only && neverRead(error)) unsent.add(signature);
+          throw error;
+        }
+      } catch (error) {
+        return known() ?? stays(without(error));
+      }
+      const said = known();
+      if (said) return said;
+      if (!isRefusal(reply)) {
+        o.told(undefined);
+        sync.settle(id);
+        o.changed(id);
+        return { is: "saved" };
+      }
+      if (reply.reason === "limited" && tries < 5) {
+        await pause(1_000);
+        continue;
+      }
+      if (reply.reason === "internal") return closed("offline");
+      // It can have counted before the day was over, so it stays and is sent again.
+      if (reply.reason === "today") return refused(reply) ?? closed("today");
+      if (["moved", "away", "anew", "gone", "damaged"].includes(reply.reason)) {
+        const no = await pull(id);
+        // Where it's not among what is there, it never was.
+        return known() ?? no ?? drops(again);
+      }
+      const why = refused(reply);
+      if (!why) o.failed(Error(`The server refused a change: ${reply.reason} ${reply.why ?? ""}`));
+      return drops(why ?? closed("refused"));
+    }
+  }
+  /** Why the server does nothing for this computer now, and that it's out where it says so. */
+  function refused(no: Refusing): Ended | undefined {
+    const why = whyClosed(no);
+    const until = why === "today" ? (no.until ?? nextDay(now())) : undefined;
+    // One that is full says nothing of the others.
+    if (why && why !== "full") o.told(why, until);
+    return why && closed(why, until);
+  }
+
+  /**
+   * Does something that may write, and sends it first where it changes a project that syncs. What it
+   * gives counts. Where the change can't be made, `run` meets a `SyncClosed` that says why, and makes
+   * an answer of it or lets it through.
+   */
+  async function through<T>(run: () => T): Promise<T> {
+    let server: Server | undefined;
+    const until = now() + waits;
+    let no: SyncClosed | undefined;
+    const refuse = (id: string, why: Closed) => {
+      if (no?.projectId === id) throw no;
+      no = new SyncClosed(id, why);
+    };
+    const hears = (id: string, ended: Ended) => {
+      if (ended.is === "closed") refuse(id, ended.why);
+      else if (now() > until) refuse(id, "offline");
+    };
+    for (;;) {
+      let tried: { result: T; draft?: Draft };
+      try {
+        tried = sync.attempt(run, no);
+      } catch (error) {
+        if (!(error instanceof Waiting)) throw error;
+        const { projectId } = error;
+        hears(projectId, await inTurn(projectId, () => finishes(projectId)));
+        continue;
+      }
+      const { result, draft } = tried;
+      if (!draft) return result;
+      const { id, of, from, to } = draft;
+      if (server?.joined.address !== of.address) {
+        // It has to be known before anything is kept, and then all of it is tried anew.
+        server = await o.server();
+        if (server?.joined.address !== of.address) refuse(id, "out");
+        continue;
+      }
+      const barred = o.barred?.();
+      if (barred) {
+        refuse(id, barred);
+        continue;
+      }
+      const by = signs(server, id)(of, from, to, draft.format);
+      sync.hold(draft, by);
+      unsent.add(by.signature);
+      const ended = await inTurn(id, () => deliver(id));
+      if (ended.is === "saved" && draft.whole) return result;
+      hears(id, ended);
+    }
+  }
+  /** What a project waits for: a change without an answer, or the end of a move. */
+  let ends: (id: string) => Promise<Ended> = async () => again;
+  const finishes = (id: string) => (sync.held(id) ? deliver(id) : ends(id));
+
+  /** All that is new in a project after some of it, in as many parts as it takes. */
+  async function everything(
+    server: Server,
+    id: string,
+    after: Pick<Reached, "revision" | "said">,
+  ): Promise<News | Refusing> {
+    const [entries, messages]: [string[], string[]] = [[], []];
+    const written: Written[] = [];
+    for (;;) {
+      const reply = await server.newer(id, {
+        revision: after.revision + entries.length,
+        said: after.said + messages.length,
+      });
+      if (isRefusal(reply)) return reply;
+      entries.push(...reply.entries);
+      messages.push(...reply.messages);
+      // A change that is in two parts comes with both.
+      written.push(...reply.written.filter((one) => one.signature !== written.at(-1)?.signature));
+      const { copy, at, home } = reply;
+      if (after.revision + entries.length >= at.revision && after.said + messages.length >= at.said)
+        return { copy, at, entries, messages, written, home };
+      // It says that there is more, and gives nothing of it.
+      if (!reply.entries.length && !reply.messages.length)
+        throw new Doubtful("unsound", {
+          revision: after.revision + entries.length + 1,
+          said: after.said + messages.length + 1,
+        });
+    }
+  }
+  /** What came of a project, checked and written. It throws `Doubtful` for what can't be taken. */
+  function takes(server: Server, id: string, got: News) {
+    const { key } = server.joined.me;
+    const one = sync.held(id)?.adding;
+    const more = one && (got.at.revision > one.from.revision || got.at.said > one.from.said);
+    let rest = got;
+    if (one && more) {
+      const { signature, entries, messages, to } = one;
+      const isIn = got.written.some((other) => other.signature === signature);
+      if (out.has(signature)) out.set(signature, isIn ? "saved" : "dropped");
+      if (isIn) {
+        sync.settle(id);
+        rest = {
+          ...got,
+          entries: got.entries.slice(entries.length),
+          messages: got.messages.slice(messages.length),
+          written: got.written.filter(({ to: [n, said] }) => n > to.revision || said > to.said),
+        };
+      } else sync.drop(id);
+    }
+    const judges = { chained, signed: signedIt, trusted: o.trusted(), format };
+    const address = server.joined.address;
+    const arrived = arriving({ ...sync.here(id), address }, rest, judges);
+    const { home } = got;
+    const mode = !home ? "on" : home.key === key ? "here" : "away";
+    sync.arrive(id, { ...rest, mode }, arrived);
+    o.changed(id);
+  }
+  /** Asks for what is new in a project, and says why not where there's a reason. One at a time. */
+  function pull(id: string): Promise<Ended | undefined> {
+    // One that is on its way can have been asked before what whoever calls this knows of.
+    const before = pulls.get(id) ?? Promise.resolve();
+    const next = before.then(
+      () => pulled(id),
+      () => pulled(id),
+    );
+    const over = next.then(
+      (ended) => ended ?? again,
+      () => again,
+    );
+    pulls.set(id, over);
+    void over.then(() => {
+      if (pulls.get(id) === over) pulls.delete(id);
+    });
+    return next;
+  }
+  async function pulled(id: string): Promise<Ended | undefined> {
+    const server = await serverFor(id);
+    if (!server) return closed("out");
+    const barred = o.barred?.();
+    if (barred) return closed(barred);
+    for (let tries = 0; tries < 5; tries++) {
+      const had = sync.syncedAt(id);
+      if (had?.mode !== "on" && had?.mode !== "away") return undefined;
+      let got: News | Refusing;
+      try {
+        got = await everything(server, id, had.at);
+      } catch (error) {
+        if (!(error instanceof Doubtful)) return without(error);
+        stops(id, { doubt: error.doubt, ...error.about });
+        return closed("stopped");
+      }
+      const at = sync.syncedAt(id);
+      // A change of this computer counted meanwhile, so these begin at a point that is over.
+      if (!at || at.mode !== had.mode || !isAt(at.at, had.at)) continue;
+      if ("ok" in got) return declined(id, got);
+      try {
+        takes(server, id, got);
+        return undefined;
+      } catch (error) {
+        if (!(error instanceof Doubtful)) throw error;
+        stops(id, { doubt: error.doubt, ...error.about });
+        return closed("stopped");
+      }
+    }
+    return closed("offline");
+  }
+  /** Why the server doesn't give what is new in a project. */
+  function declined(id: string, no: Refusing): Ended {
+    const why = refused(no);
+    if (why) return why;
+    // This Hub is older than what is in the project.
+    if (no.reason === "older") stops(id, { doubt: "newer" });
+    else if (no.reason === "behind") stops(id, { doubt: "behind" });
+    // The list of projects says where it is now, or that nobody knows of it (`listed`).
+    else if (no.reason === "gone") return closed("offline");
+    else if (no.reason === "damaged") stops(id, { doubt: "refused", why: no.why });
+    else return closed("offline");
+    return closed("stopped");
+  }
+
+  /**
+   * Goes by the list of projects that the server gave: takes in what is new in each that is here, and
+   * sees where one is now. Gives those that aren't here.
+   */
+  async function follows(
+    server: Server,
+    projects: readonly Listed[],
+    left: readonly { id: string; home: Home }[],
+  ): Promise<Listed[]> {
+    const there = new Map(projects.map((one) => [one.id, one]));
+    const gone = new Map(left.map(({ id, home }) => [id, home]));
+    const { address, me } = server.joined;
+    for (const { id, of } of sync.synced()) {
+      if (of.address !== address) continue;
+      const one = there.get(id);
+      there.delete(id);
+      // It can have moved on since the list came, so only what is there now counts.
+      const had = sync.syncedAt(id);
+      if (!had || had.mode === "first" || had.mode === "stopped") continue;
+      // One that is on its way back may be there already, which `copying.ts` finds out.
+      if (had.ending || had.back) continue;
+      const home = one?.home ?? gone.get(id);
+      if (!one && !home) {
+        // It's not on the server and on no computer that anybody knows of.
+        if (had.mode !== "here" || had.home) stops(id, { doubt: "behind" });
+      } else if (had.mode === "here") {
+        if (had.home && home?.key !== me.key) stops(id, { doubt: "taken", key: home?.key });
+      } else if (!one && home) {
+        const mode = home.key === me.key ? "here" : "away";
+        if (had.mode !== mode || had.home?.key !== home.key) {
+          sync.stands(id, { mode, home });
+          o.changed(id);
+        }
+      } else if (one && !isSame(had, one)) await pull(id);
+    }
+    return [...there.values()];
+  }
+  const isSame = ({ at, of, home, copied }: Synced, one: Listed) =>
+    !!copied && of.id === one.copy && home?.key === one.home?.key && isAt(at, one.at);
+
+  return {
+    through,
+    /** Sends what still waits for an answer, as after a start. */
+    async resumes() {
+      for (const id of sync.waiting()) {
+        const ended = await inTurn(id, () => finishes(id));
+        if (ended.is === "closed" && ended.why !== "stopped" && ended.why !== "withheld")
+          return ended;
+      }
+      return undefined;
+    },
+    follows,
+    pull,
+    /** What copying and moving a project needs of this (copying.ts). */
+    parts: {
+      ...{ inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes },
+      ...{ named, server: o.server, deliver },
+      /** Who ends a copy or a move that was asked for and has no answer. */
+      ending(run: (id: string) => Promise<Ended>) {
+        ends = run;
+      },
+    },
+  };
+}
+export type SyncingDesk = ReturnType<typeof syncingDesk>;

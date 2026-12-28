@@ -45,9 +45,9 @@ test("reopen, index changes and reject future schema", async () => {
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
       db.exec("DELETE FROM state_block; DELETE FROM state; DELETE FROM history");
-      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=49");
+      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=50");
       await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(49);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(50);
     } finally {
       db.close();
     }
@@ -153,7 +153,7 @@ test("project creation and revisioned editing survive restart and reject stale w
     try {
       expect(list(again).projects).toEqual([saved]);
       expect(saved.history[1]?.before?.title).toBe("Draft");
-      expect(saved.history[1]?.after).toEqual(edit.fields);
+      expect(saved.history[1]?.after).toEqual({ key: "DR", ...edit.fields });
     } finally {
       again.close();
     }
@@ -187,7 +187,7 @@ test("v1 migration keeps the original and rebuilds search; a failed migration ro
       } else await expect(openCatalog(path)).rejects.toThrow();
       const check = new DatabaseSync(path);
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 48 : 1);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 49 : 1);
         if (valid)
           expect(
             check
@@ -649,6 +649,8 @@ test("a full disk is named as the reason, and nothing of the write is there (B91
   const store = await openCatalog(join(dir, "test.sqlite"));
   spy.mockRestore();
   try {
+    // A few pages of a new catalog are free, which a write would get before the disk is asked.
+    db?.exec("VACUUM");
     const { id } = store.save({
       ...{ version: 2, requestId: crypto.randomUUID(), expectedRevision: 0 },
       fields: { title: "Radio", key: "RA" },

@@ -28,6 +28,7 @@ import type { Inactive } from "./later";
 import { levelOf } from "./levels";
 import { inactiveStatuses } from "./next";
 import { isPlan } from "./plans";
+import { notFor } from "./reach";
 import { type Request, requests } from "./requests";
 import type { Dealt } from "./stops";
 import { presentIn, type There, trailOf, withAsker } from "./trail";
@@ -279,6 +280,7 @@ function workNews(
     found.push({ kind, about: keyed(id), what, by, order: cause?.revision ?? p.revision });
   };
 
+  const closed = notFor(p, me.client, me.full, now.now);
   if (from < p.revision) {
     const reads = me.full ? { agent: me.name, client: me.client } : undefined;
     const events = feedNow(p, now, there, reads).flatMap((e) => {
@@ -290,7 +292,7 @@ function workNews(
     for (const { e, entry } of events) {
       const mine = e.to === me.name;
       const waits = mine && e.state === "waiting";
-      if (kinds.has("returned") && waits && e.kind === "handoff") {
+      if (kinds.has("returned") && waits && e.kind === "handoff" && !closed(e.about)) {
         const to = back.get(e.about);
         // Which session had it is known only for what came back.
         const theirs = to?.revision === e.event && others(to.to.session, me, there);
@@ -353,6 +355,7 @@ function workNews(
       const item = items.get(a.id);
       const mine = item ? leads(now, item, me) : a.to === null || a.to === me.name;
       if (a.kind === "look" && kinds.has("returned")) continue;
+      if (a.kind === "ready" && closed(a.id)) continue;
       if (a.kind !== "stopped" && a.kind !== "look" && !mine) continue;
       const about = item ? keyed(a.id) : "Your work session";
       const what = alertWords(a, item && wakeWait(item, now.now));
@@ -489,7 +492,7 @@ export function waitReply(db: Owner, grant: Grant, call: WaitCall, reach: Reach)
   const read = from === undefined ? undefined : p.history[from - 1];
   const looked = Math.min(now, payload.looked ?? since ?? Date.parse(read?.at ?? "1970-01-01"));
   const { statuses = defaults().statuses } = db.preferences();
-  const there = withAsker(db.there?.(), { agent: name, client, full }) ?? [];
+  const there = withAsker(db.there?.(p.id), { agent: name, client, full }) ?? [];
   const state: Then = { p, now, review: db.preferences().review, there };
   const then: Then | undefined =
     from === undefined

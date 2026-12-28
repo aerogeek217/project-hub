@@ -16,6 +16,7 @@ import {
   whoAt,
 } from "./levels";
 import { chosenChecker } from "./naming";
+import { closedSays as closedHere, closedTo } from "./reach";
 import {
   agentMayClose,
   agentsFirst,
@@ -557,6 +558,13 @@ export function agentSays(
   reader: { agent: string; client: string; full: boolean; now: number; there?: There | undefined },
 ) {
   const waits = reader.full ? waitsFor(p, item, items, standard, reader) : undefined;
+  if (reader.full && (waits || item.stage === "Review")) {
+    // Checking it means running it, so an agent here leaves what was handed out in the cloud (B106).
+    const { agent, client, now } = reader;
+    const own = ownWork(p, item, whoAt(p, item, items, standard, { agent, client }));
+    if (!own && closedTo(p, client, item, items, now) === "cloud")
+      return closedHere(p, client, item, items, now);
+  }
   const first = waits?.says ?? triageFirst(p, item, items, standard, reader);
   if (first !== undefined) return first;
   const says = levelSays(p, item, items, standard, reader);

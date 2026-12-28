@@ -30,7 +30,8 @@ const asks = (sentence: string) => /[?？][\s"')\]*_!]*$/.test(sentence);
 const asksOut = (all: readonly string[]) =>
   all.some(
     (one, i) =>
-      asks(one) && (i === all.length - 1 || (/\S[?？]/.test(one) && /\S+\s+\S+\s+\S/.test(one))),
+      asks(one) &&
+      (i === all.length - 1 || (/\S[?？]/.test(one) && one.trim().split(/\s+/).length > 2)),
   );
 type Calls = { begins: RegExp; ends: RegExp };
 const callsBy = new Map<string, Calls>();

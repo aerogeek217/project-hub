@@ -7,15 +7,16 @@ import { launches } from "./taken-out.json";
 /*
  * Made `format-40.sqlite` with the build of 5d39281a, `format-42.sqlite` with that of cf80382c,
  * `format-43.sqlite` with that of 1afb3f66, `format-44.sqlite` with that of 7d80e941,
- * `format-45.sqlite` with that of 020b52b6, `format-46.sqlite` with that of 5f2d959a and
- * `format-47.sqlite` with that of a0d16ac5, the last ones that wrote those formats, for the tests of
- * an upgrade. This file was put there in the same place, bundled with esbuild and run with Node and
- * the name of the file to write, and from 43 on with the word `waits`, which older builds don't
- * know. From 44 on `resaved` of that build came after it, since the launches at the end are written
+ * `format-45.sqlite` with that of 020b52b6, `format-46.sqlite` with that of 5f2d959a,
+ * `format-47.sqlite` with that of a0d16ac5 and `format-48.sqlite` with that of 414b41f3, the last ones
+ * that wrote those formats, for the tests of an upgrade. This file was put there in the same place,
+ * bundled with esbuild and run with Node and the name of the file to write, and from 43 on with the
+ * word `waits`, which older builds don't know. With `talks` after it, as for 48, there are topics too,
+ * and a second project that one of them is shared with. From 44 on `resaved` of that build came after it, since the launches at the end are written
  * past the saved state. A later format can be kept in the same way before it is left behind.
  * Everything in it is made up.
  */
-const [, , file = "", waits] = process.argv;
+const [, , file = "", waits, talks] = process.argv;
 const uuid = () => crypto.randomUUID();
 const place = (path: string, fileId: string, kind: Location["kind"] = "folder"): Location => ({
   ...{ id: uuid(), kind, path, platform: "win32", fileId },
@@ -82,8 +83,41 @@ async function make() {
   const { id: _i, locations: _l, history: _h, revision, ...stands } = now();
   const next = { ...stands, brief: "Another brief" };
   store.save({ version: 2, requestId: uuid(), id, expectedRevision: revision, fields: next });
+  if (talks) makeTopics(store, id, epic);
   store.close();
   leaveLaunches();
+}
+/** Topics in both projects, who was given what of them, and who follows one. */
+function makeTopics(store: Awaited<ReturnType<typeof openCatalog>>, id: string, item: string) {
+  const fields = { title: "Vegetable beds", key: "VB" };
+  const other = store.save({ version: 2, requestId: uuid(), expectedRevision: 0, fields }).id;
+  const all = { to: null, audience: "project", body: long };
+  const says = (projectId: string, discussion: string | null, action: object, agent?: string) => {
+    const requestId = uuid();
+    const input = { requestId, projectId, discussion, action };
+    if (agent)
+      store.discuss(input, "grant-1/session-1", { kind: "Agent", name: agent, grant: "grant-1" });
+    else store.discuss(input, "desktop-owner", { kind: "Owner" });
+    return requestId;
+  };
+  for (const [projectId, on] of [
+    [id, { item }],
+    [other, {}],
+    [id, {}],
+  ] as const) {
+    const start = { type: "start", kind: "update", subject: "The hinges", ...all, ...on };
+    const topic = says(projectId, null, start, "Builder");
+    const last = says(projectId, topic, { ...all, type: "reply" });
+    const given = [topic, last].map((entry, i) => ({ discussion: topic, entry, revision: i + 1 }));
+    store.receive(projectId, "agent/builder", given);
+    store.watch(projectId, "agent/builder", topic, "follow");
+    if (projectId === id && !("item" in on)) {
+      const guest = { project: other, name: "Gardener" };
+      says(id, topic, { type: "share", guest, from: topic, seen: 2 });
+      says(other, topic, { ...all, audience: "shared", type: "reply" });
+      store.receive(id, "owner", [{ discussion: topic, entry: topic, revision: 4 }]);
+    }
+  }
 }
 /** What a named launch left, as the build that had them wrote it (ADR 0067). */
 function leaveLaunches() {
@@ -96,7 +130,7 @@ function leaveLaunches() {
     const entry = { revision: ++revision, at, actor: "Owner", launch, before: after, after };
     add.run(String(last?.projectId), revision, JSON.stringify(entry));
   }
-  db.prepare("UPDATE project SET revision=?").run(revision);
+  db.prepare("UPDATE project SET revision=? WHERE id=?").run(revision, String(last?.projectId));
   db.exec("VACUUM");
   db.close();
 }

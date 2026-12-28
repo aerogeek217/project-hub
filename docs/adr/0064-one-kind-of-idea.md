@@ -63,7 +63,7 @@ An item in Later is plain when all of this holds:
 **For the hosted Hub (B100 to B112),** which [ADR 0090](0090-sync-through-a-light-server.md) decides:
 
 - Free ideas, skills and workflows stay on their computer, since no sync switch covers them. The owner's rules and documents for agents (B156, ADR 0080) belong to no project either, and will be the one exception, because cloud agents need them too. Hub has to show what goes along before anything is sent. The server's journal stays empty, and cloud agents have no way to it (B102, B105, B106). The test that nothing private leaves should search for the text of a free idea.
-- Ideas in a project go along with it. The warning before an idea is put in a synced project must then also say that it leaves the computer (B106).
+- Ideas in a project go along with it. The line under the project's name in "Work on this?" says that before an idea is put in one that syncs (B106).
 - Putting an idea in a synced project while offline is an ordinary create with comments. The journal names the item's ID and not its key, so a temporary key does no harm (B110).
 
 **Turned down**

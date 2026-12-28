@@ -11,6 +11,7 @@ import { inspectLocation } from "../packages/platform/locations";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { mayHoldPath, wouldSend } from "../packages/sqlite/send";
+import { keepsHere } from "./fixtures/keeps";
 import { resaved } from "./fixtures/saved";
 
 /*
@@ -103,7 +104,7 @@ function searched(file = path) {
     const ids = db.prepare("SELECT id FROM project ORDER BY id").all();
     return ids.map(({ id: one }) => {
       const id = String(one);
-      const sent = wouldSend(db, id);
+      const sent = wouldSend(db, id, keepsHere());
       const secrets = secretsOf(db, id);
       // The search finds all of it where it is, or it would prove nothing.
       const here = ["project_location", "computer_entry"].map((table) =>
@@ -115,7 +116,7 @@ function searched(file = path) {
       expect(never.filter((key) => keys.has(key))).toEqual([]);
       // The rest is there, with every revision.
       const { revision } = db.prepare("SELECT revision FROM project WHERE id=?").get(id) ?? {};
-      expect(sent?.history.map((row) => row.revision)).toEqual(
+      expect(sent?.entries.map((text) => JSON.parse(text).revision)).toEqual(
         Array.from({ length: Number(revision) }, (_, i) => i + 1),
       );
       return { id, sent, secrets };
@@ -190,7 +191,7 @@ test("a new catalog would send nothing of its folders and launches", async () =>
   work(loom, { type: "undo", event: now(loom).revision });
   expect(now(loom).history.at(-2)?.undone).toBeDefined();
   store.remove(loom);
-  expect(raw((db) => wouldSend(db, loom))).toBeUndefined();
+  expect(raw((db) => wouldSend(db, loom, keepsHere()))).toBeUndefined();
   store.putBack(loom);
   move(loom, { action: "relink", ...first }, place("\\\\nas\\Marzipan\\Loom", "8800154"));
 
@@ -305,24 +306,62 @@ function fieldsWith(value: unknown, text: string, at = ""): string[] {
   );
 }
 
-/** Every field of an entry that can hold any text, by its name and that of what it is in. */
-function textFields() {
-  type Shape = { [key: string]: unknown; properties?: Record<string, Shape>; items?: Shape };
+/** Every field in there that can hold any text, by its name and that of what it is in. */
+function textsIn(kind: z.ZodType, without: readonly string[] = []) {
+  type Shape = Record<string, unknown> & { properties?: Record<string, Shape> };
+  /** These can't hold what somebody wrote. An address can, and anything else that has a form. */
+  const sure = new Set(["uuid", "date-time", "date"]);
   const found = new Set<string>();
   const look = (shape: Shape, path: string[]) => {
-    const several = ["anyOf", "oneOf", "allOf"].flatMap((kind) => (shape[kind] ?? []) as Shape[]);
-    for (const one of several) look(one, path);
-    if (shape.items) look(shape.items, path);
+    const inside = ["anyOf", "oneOf", "allOf", "prefixItems"].flatMap(
+      (one) => (shape[one] ?? []) as Shape[],
+    );
+    for (const one of [...inside, shape.items, shape.additionalProperties])
+      if (one && typeof one === "object") look(one as Shape, path);
+    // What a list of names has as its names.
+    if (shape.propertyNames) look(shape.propertyNames as Shape, [...path, "(name)"]);
     for (const [key, one] of Object.entries(shape.properties ?? {})) look(one, [...path, key]);
-    const fixed = shape.enum ?? shape.const ?? shape.format;
-    if (shape.type === "string" && fixed === undefined) found.add(path.slice(-2).join("."));
+    const fixed = shape.enum ?? shape.const ?? sure.has(String(shape.format));
+    const { $schema: _, ...rest } = shape;
+    // One that says nothing takes anything.
+    if ((shape.type === "string" && fixed === false) || !Object.keys(rest).length)
+      found.add(path.slice(-2).join("."));
   };
-  const all = z.toJSONSchema(event, { unrepresentable: "any", reused: "inline" }) as Shape;
-  // These three stay on the computer (see the test at the end).
+  const all = z.toJSONSchema(kind, { unrepresentable: "any", reused: "inline" }) as Shape;
   for (const [key, one] of Object.entries(all.properties ?? {}))
-    if (!["launch", "location", "undone"].includes(key)) look(one, [key]);
+    if (!without.includes(key)) look(one, [key]);
   return [...found].sort();
 }
+/** The same of an entry. These three stay on the computer (see the test at the end). */
+const textFields = () => textsIn(event, ["launch", "location", "undone"]);
+
+test("a new text is found wherever it is", () => {
+  const kind = z.strictObject({
+    ...{
+      plain: z.string(),
+      list: z.string().array(),
+      address: z.url(),
+      some: z.string().optional(),
+    },
+    ...{ named: z.record(z.string(), z.strictObject({ text: z.string() })) },
+    ...{ known: z.record(z.uuid(), z.string()), two: z.tuple([z.int(), z.string()]) },
+    ...{ rest: z.tuple([z.int()], z.string()), any: z.unknown(), made: z.custom<string>() },
+    ...{ either: z.union([z.int(), z.strictObject({ words: z.string() })]), mail: z.email() },
+    // None of these can hold one.
+    ...{
+      id: z.uuid(),
+      at: z.iso.datetime(),
+      n: z.int(),
+      one: z.enum(["a", "b"]),
+      it: z.literal("a"),
+    },
+    ...{ day: z.iso.date(), yes: z.boolean(), none: z.null() },
+  });
+  expect(textsIn(kind)).toEqual([
+    ...["address", "any", "either.words", "known", "list", "made", "mail", "named.(name)"],
+    ...["named.text", "plain", "rest", "some", "two"],
+  ]);
+});
 
 test("each field of an entry that can hold a text is a text, a name, an ID, or on the list for B106", () => {
   /** What people and agents write as text. It goes as it was written. */
@@ -352,7 +391,7 @@ test("each field of an entry that can hold a text is a text, a name, an ID, or o
     ...["cover", "key"].flatMap((one) => [`after.${one}`, `before.${one}`]),
     ...["artifacts.key", "from.session", "images.digest", "images.folder", "item.ref"],
     ...["kept.artifact", "kept.folder", "lease.client", "raise.grant"],
-    ...["requirement.ref", "session"],
+    ...["requirement.ref", "session", "key"],
   ];
   const known = new Set([...texts, ...names, ...ids]);
   const paths = textFields().filter((one) => !known.has(one));
@@ -397,11 +436,21 @@ test("where agents give whole paths besides their texts is on the list for B106,
     work({ type: "review", id, note: "Sealed", release: true, verify, candidate }, "B");
   }
   store.close();
-  const sent = raw((db) => wouldSend(db, loom));
-  // A path in another field stops here, so that somebody decides about that one too.
-  expect([...new Set(fieldsWith(sent, "Quince"))].sort()).toEqual([...mayHoldPath]);
+  const sent = raw((db) => wouldSend(db, loom, keepsHere()));
+  // They are in these fields, and in none that somebody hasn't thought about.
+  const stored = raw((db) => db.prepare("SELECT record FROM history WHERE projectId=?").all(loom));
+  const here = stored.map(({ record }) => JSON.parse(String(record)));
+  expect([...new Set(fieldsWith(here, "Quince"))].sort()).toEqual([...mayHoldPath]);
+  // What goes has none of it, and says that something was there.
+  expect(
+    fieldsWith(
+      sent?.entries.map((text) => JSON.parse(text)),
+      "Quince",
+    ),
+  ).toEqual([]);
+  expect(sent?.entries.join()).toContain("a path on another computer, left out by Hub");
   // Which session it was goes along with each entry: the server needs it to know that agent again.
-  const entries = sent?.history.map(({ record }) => JSON.parse(String(record))) ?? [];
+  const entries = sent?.entries.map((text) => JSON.parse(text)) ?? [];
   const agents = entries.filter(({ actor }) => actor === "Agent");
   expect(agents.map((one) => one.session)).toEqual(Array(4).fill(session));
 });
@@ -413,7 +462,7 @@ test("a new field of an entry stays on the computer until someone has thought ab
   expect(goes.sort()).toEqual(
     [
       ...["actor", "after", "agent", "at", "before", "computer", "github", "part", "revision"],
-      ...["session", "work"],
+      ...["key", "session", "work"],
     ].sort(),
   );
   copyFileSync(join(__dirname, "fixtures/format-43.sqlite"), path);
@@ -423,9 +472,9 @@ test("a new field of an entry stays on the computer until someone has thought ab
     db.exec("BEGIN");
     const add = "UPDATE state_block SET lines=json_set(lines,'$[4].folder','D:\\Quince')";
     db.exec(`${add}`);
-    expect(() => wouldSend(db, id)).toThrow();
+    expect(() => wouldSend(db, id, keepsHere())).toThrow();
     db.exec("ROLLBACK");
-    expect(wouldSend(db, id)?.keys).toEqual([{ key: "GS", current: 1 }]);
-    expect(wouldSend(db, "nobody")).toBeUndefined();
+    expect(wouldSend(db, id, keepsHere())).toMatchObject({ former: [], messages: [] });
+    expect(wouldSend(db, "nobody", keepsHere())).toBeUndefined();
   });
 });

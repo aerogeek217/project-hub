@@ -374,6 +374,11 @@ function hear(now: Differing[], from: number) {
   }
   differs = now;
 }
+/** What was read of a project until now doesn't count, since it changed without a new entry (B106). */
+export function readsAnew(id: string) {
+  doubted.set(id, questions + 1);
+  readAnew(id);
+}
 const isSure = (p: Project) => (wholeAt.get(p) ?? 0) >= (doubted.get(p.id) ?? 0);
 /** `joined`, and it keeps with which question each project was last read whole. */
 function fitted(news: CatalogNews, had: readonly Project[], question: number) {

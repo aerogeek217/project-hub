@@ -11,7 +11,8 @@ import {
 import { asking, cloudRules } from "../../packages/contracts/desk";
 import { endingKey, newKey } from "../../packages/contracts/keys";
 import { agentCall } from "../../packages/contracts/server";
-import { type Listed, signedShared, statement } from "../../packages/contracts/sync";
+import { type Listed, saying, settled } from "../../packages/contracts/sync";
+import { nested } from "../../packages/core/arriving";
 import { cloudWords } from "../../packages/core/cloud";
 import type { Sending } from "../../packages/core/computers";
 import { wrongInput } from "../../packages/core/wrongInput";
@@ -20,13 +21,16 @@ import { digestOf } from "../../packages/platform/signing";
 import type { AccessStore } from "./access";
 import { type Computers, computerWords } from "./computers";
 import type { Desk } from "./desk";
-import { type Entered, type Keys, keyWords, type Turned } from "./keys";
-import { changes, limits, nested, prices } from "./limits";
+import type { ProjectDoor } from "./door";
+import { type Entered, type Keys, keyWords, type Turned, tooMany } from "./keys";
+import { changes, limits, prices } from "./limits";
 import { type Pays, refused, speak } from "./mcp";
 import type { Paid } from "./meter";
 import { type PictureStore, pictureLimits } from "./pictures";
-import type { Moved, ProjectStore } from "./project";
+import type { Moved } from "./project";
+import { nextDay } from "./spent";
 import { looks } from "./tools";
+import { UnderWay } from "./turns";
 
 /*
  * Every address of the server (B102, ADR 0094). It checks who asks and how much they send, and hands
@@ -41,13 +45,10 @@ type Door<T> = {
     : never;
 };
 export interface Host {
-  access: Door<Pick<AccessStore, "tools">>;
+  access: Door<Pick<AccessStore, "tools" | "left" | "compared">>;
   keys: Door<Pick<Keys, "enter" | "spend" | "make" | "end" | "list">>;
   desk: Door<
-    Pick<
-      Desk,
-      "lists" | "left" | "projects" | "signedSettings" | "sets" | "rules" | "reads" | "connects"
-    > &
+    Pick<Desk, "lists" | "projects" | "settled" | "sets" | "rules" | "reads" | "connects"> &
       Pick<Desk, "says" | "said">
   >;
   /** What is new for a computer, of everything that belongs to no single project. */
@@ -55,15 +56,10 @@ export interface Host {
   computers: Door<
     Pick<Computers, "signed" | "isIn" | "join" | "waiting" | "approve" | "remove" | "list">
   >;
-  project(
-    id: string,
-  ): Door<
-    Pick<
-      ProjectStore,
-      "stands" | "asks" | "keyed" | "add" | "page" | "copy" | "finish" | "moves" | "leaves"
-    >
-  >;
+  project(id: string): Door<ProjectDoor>;
   pictures(project: string): Door<Pick<PictureStore, "misses" | "put" | "get" | "drop">>;
+  /** Whether that went wrong because the host has nothing left for today, where a host has such a day. */
+  spent?(error: unknown): Promise<boolean>;
   /** Something went wrong that nobody expects. It isn't given what was sent, or by whom. */
   failed(error: unknown): void;
 }
@@ -71,10 +67,14 @@ export const serveWords = {
   nothing: "There's nothing at this address.",
   noKey: "Send the key that the owner made for you, as a bearer token in the Authorization header.",
   large: "That's too large.",
+  late: "The rest of this didn't come in time. Send it again.",
   json: "That isn't JSON.",
+  many: "That has far more values in it than anything Hub takes.",
   deep: "That is nested deeper than anything Hub sends.",
   failed:
     "Something went wrong, and nobody knows whether this counted. Send it again with the same requestId, and it counts once.",
+  today:
+    "The server has used up what its host gives it for a day. It goes on after midnight UTC. Nobody knows whether this counted. Send it again then with the same requestId, and it counts once.",
   computer: computerWords.unknown,
   changed: "What came isn't what was signed. Send it again.",
   name: "Say what this computer is called, in 60 characters or fewer.",
@@ -84,7 +84,7 @@ export const serveWords = {
   ending: "Say which key.",
   settings: "Send the owner's lists and defaults, with their number and the signature.",
   rules: "Send the newest version of each of the owner's rules.",
-  statement: "Say what this computer says of the other one, and sign it.",
+  says: "Send all that this computer says of the others, with its number and the signature.",
   picture: "Say which picture, by its SHA-256.",
   browser: "This is for programs, and not for a web page.",
 } as const;
@@ -98,28 +98,74 @@ const json = (status: number, body: string, more: Record<string, string> = {}) =
 const no = (status: number, reason: string, why: string, more?: Record<string, string>) =>
   json(status, JSON.stringify({ ok: false, reason, why }), more);
 
-/** What was sent, or nothing when it is larger than that. It stops reading there. */
-async function bodyOf(request: Request, most: number): Promise<Uint8Array | undefined> {
+/**
+ * What was sent, or nothing when it is larger than that. It stops reading there, and `late` is called
+ * when all of it hasn't come after so many milliseconds.
+ */
+async function bodyOf(
+  request: Request,
+  most: number,
+  { within, late }: { within?: number; late?: () => void } = {},
+): Promise<Uint8Array | undefined> {
   if (Number(request.headers.get("content-length") ?? 0) > most) return undefined;
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
+  const timer =
+    within &&
+    setTimeout(() => {
+      late?.();
+      reader.cancel().catch(() => {});
+    }, within);
   const parts: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > most) {
-      await reader.cancel();
-      return undefined;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > most) {
+        await reader.cancel();
+        return undefined;
+      }
+      parts.push(value);
     }
-    parts.push(value);
+  } finally {
+    clearTimeout(timer);
   }
   return Buffer.concat(parts, size);
 }
-const parsed = (body: Uint8Array): { value: unknown } | { no: string } => {
+/** The call of an agent, or the answer when there is too much of it or it doesn't come. */
+async function callOf(request: Request): Promise<Uint8Array | Response> {
+  let slow = false;
+  const late = () => {
+    slow = true;
+  };
+  const body = await bodyOf(request, limits.call, { within: limits.arrives, late });
+  if (slow) return no(408, "late", serveWords.late);
+  return body ?? no(413, "large", serveWords.large);
+}
+/**
+ * Whether there are more than so many characters outside the texts of some JSON. Those say how many
+ * values it has, each of which takes far more of the memory than of the line: 250 kB of empty objects
+ * become 5 MB, and that several times on the way to a project.
+ */
+function hasMany(json: string, most: number): boolean {
+  let outside = 0;
+  let inText = false;
+  for (let i = 0; i < json.length; i++) {
+    const sign = json.charCodeAt(i);
+    if (sign === 0x22) inText = !inText;
+    else if (inText) i += sign === 0x5c ? 1 : 0;
+    else if (sign > 0x20 && ++outside > most) return true;
+  }
+  return false;
+}
+/** `values` is how many characters it can have outside its texts, where that has a limit. */
+const parsed = (body: Uint8Array, values?: number): { value: unknown } | { no: string } => {
   try {
-    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(body);
+    if (values !== undefined && hasMany(text, values)) return { no: serveWords.many };
+    const value: unknown = JSON.parse(text);
     return nested(value, limits.deep) ? { no: serveWords.deep } : { value };
   } catch {
     return { no: serveWords.json };
@@ -148,9 +194,11 @@ export async function serve(
   if (pathname === "/health")
     return method === "GET" ? json(200, `{"ok":true}`) : no(405, "invalid", serveWords.nothing);
   const [, about, id, what = ""] =
-    /^\/v1\/(?:(computers|keys|projects|news|settings|rules|statements)|projects\/([A-Za-z0-9_-]{1,200}))(?:\/([a-z]+))?$/.exec(
+    /^\/v1\/(?:(computers|keys|projects|news|settings|rules|says)|projects\/([A-Za-z0-9_-]{1,200}))(?:\/([a-z]+))?$/.exec(
       pathname,
     ) ?? [];
+  // A page in somebody's browser has no business here, whatever key it found.
+  if (request.headers.has("origin")) return no(403, "forbidden", serveWords.browser);
   const caller = { now, from: from ?? null };
   if (!about && !id && pathname !== "/mcp") return no(404, "unavailable", serveWords.nothing);
   const sending = { method, address: origin, path: pathname + search };
@@ -165,28 +213,61 @@ export async function serve(
     return await fromComputer(request, host, id, `${method} ${what}`, sending, now);
   } catch (error) {
     host.failed(error);
-    return no(500, "internal", serveWords.failed);
+    if (!(await host.spent?.(error))) return no(500, "internal", serveWords.failed);
+    // A program with agents knows what to do with this one.
+    if (pathname === "/mcp" || what === "calls") return turned(today());
+    const until = nextDay(Date.now());
+    return json(503, JSON.stringify({ ok: false, reason: "today", why: serveWords.today, until }));
   }
 }
+/** What an agent hears when the host has nothing left for today. */
+const today = (now = Date.now()): Turned => ({
+  ...{ ok: false, status: 429, why: serveWords.today },
+  after: Math.ceil((nextDay(now) - now) / 1000),
+});
 
 type Agent = Extract<Entered, { ok: true }>["agent"];
 type Caller = { now: number; from: string | null };
-/** Who an agent is by the key it sent, for that project if one is named, or the answer when it's nobody. */
+/** The calls of agents that are under way in this program, wherever they go. */
+const underWay = new UnderWay(limits.atOnce, 2 * limits.arrives);
+/**
+ * Lets in whoever has a good key, for that project if one is named, and runs the rest. Only so many
+ * calls are in here at once, each of which has what was sent in the memory. The others are turned away
+ * before anything of theirs is read. One whose key has used up its share gets to `run` as well, since
+ * an agent is told that in its own way.
+ */
 async function entry(
   request: Request,
   host: Host,
   project: string | null,
   { now, from }: Caller,
-): Promise<Entered | Response> {
+  run: (entered: Entered) => Promise<Response>,
+): Promise<Response> {
   const [, key = ""] = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "") ?? [];
   const ask = { "www-authenticate": "Bearer" };
   if (!key) return no(401, "unauthorized", serveWords.noKey, ask);
   if (!looksLikeKey(key)) return no(401, "unauthorized", keyWords.unknown, ask);
-  const entered = await host.keys.enter(hashOf(key), project, from, now);
-  return entered;
+  const hash = hashOf(key);
+  const entered = await enters(host, hash, project, from, now);
+  if (!entered.ok && entered.status !== 429) return turned(entered);
+  const done = underWay.enters(hash);
+  if (!done) return turned(tooMany);
+  try {
+    return await run(entered);
+  } finally {
+    done();
+  }
 }
-/** So long the rest of a call can take before its key is looked at again, in milliseconds. */
-const atOnce = 1_000;
+/** The look at the key, which already writes. So it's the first to meet the end of the host's day. */
+async function enters(host: Host, ...said: Parameters<Keys["enter"]>): Promise<Entered> {
+  try {
+    return await host.keys.enter(...said);
+  } catch (error) {
+    if (!(await host.spent?.(error))) throw error;
+    host.failed(error);
+    return today();
+  }
+}
 /** A key can't go on in the middle of a call: it ended, or its day is used up. */
 class Stopped extends Error {
   readonly turned: Turned;
@@ -202,15 +283,16 @@ const payer =
     const done = await host.keys.spend(key, cost, Date.now());
     if (!done.ok) throw new Stopped(done);
   };
-/** Another look at the store for access, which counts what is paid. */
-const again = { requests: 1, read: 0, written: 1, bytes: 0 } as const;
 /**
  * Stops a call whose key stopped working while the rest of what came with it was on its way. Whoever
  * has it can hold back the end for minutes. What came at once isn't looked at twice, since a host
- * counts each look as another request.
+ * counts each look as another request. Gives when the key was last looked at.
  */
-async function still(pays: Pays, began: number) {
-  if (Date.now() - began >= atOnce) await pays(again);
+async function still(pays: Pays, began: number): Promise<number> {
+  const now = Date.now();
+  if (now - began <= limits.seen) return began;
+  await pays(prices.again);
+  return now;
 }
 /** What was paid for one call to a project that only looks. */
 const look: Paid = { read: prices.look.read, written: 0, bytes: 0 };
@@ -219,7 +301,7 @@ type Listens = { failed(error: unknown): void; lists(now: Listed): Promise<void>
 const listens = (host: Host): Listens => ({
   failed: (error) => host.failed(error),
   async lists(now) {
-    // What was written counts all the same. A computer also looks at each project itself now and then.
+    // What was written counts all the same. The list is compared with each project now and then.
     try {
       await host.desk.lists(now);
     } catch (error) {
@@ -250,23 +332,26 @@ async function ruled(host: Host, agent: Agent, call: unknown): Promise<string | 
  * A write counts once by its request.
  */
 async function asks(
-  ask: (paid: Paid) => ReturnType<ReturnType<Host["project"]>["asks"]>,
+  ask: (paid: Paid, seen: number) => ReturnType<ReturnType<Host["project"]>["asks"]>,
   pays: Pays,
-  paid: Paid,
+  { paid, began }: { paid: Paid; began: number },
   { failed, lists }: Pick<Listens, "failed" | "lists">,
 ): Promise<string> {
   let has = paid;
+  let seen = began;
   let first: unknown;
   for (let tries = 0; tries < 6; tries++) {
     try {
-      const said = await ask(has);
+      const said = await ask(has, seen);
       if (typeof said === "string") return said;
       if ("reply" in said) {
         await lists(said.now);
         return said.reply;
       }
+      if ("stopped" in said) throw new Stopped(said.stopped);
       const { needs } = said;
       const [written, bytes] = [needs.written - has.written, needs.bytes - has.bytes];
+      seen = Date.now();
       await pays({ requests: 2, read: needs.read, written: written + 1, bytes });
       has = needs;
     } catch (error) {
@@ -276,6 +361,7 @@ async function asks(
       if (error instanceof Stopped) throw error;
       first = error;
       failed(error);
+      seen = Date.now();
       try {
         await pays({ ...has, requests: 2, written: has.written + 1 });
       } catch {
@@ -299,16 +385,14 @@ const turned = ({ status, why, after }: Turned) => {
 };
 /** What a program with agents says, in the way that all of them speak. */
 async function spoken(request: Request, host: Host, caller: Caller): Promise<Response> {
-  // A page in somebody's browser has no business here, whatever key it found.
-  if (request.headers.has("origin")) return no(403, "forbidden", serveWords.browser);
   if (request.method !== "POST") return no(405, "invalid", serveWords.nothing, { allow: "POST" });
   const began = Date.now();
-  const entered = await entry(request, host, null, caller);
-  if (entered instanceof Response) return entered;
-  if (!entered.ok && entered.status !== 429) return turned(entered);
-  const body = await bodyOf(request, limits.call);
-  if (!body) return no(413, "large", serveWords.large);
-  const read = parsed(body);
+  return entry(request, host, null, caller, (entered) => tells(request, host, entered, began));
+}
+async function tells(request: Request, host: Host, entered: Entered, began: number) {
+  const body = await callOf(request);
+  if (body instanceof Response) return body;
+  const read = parsed(body, limits.values);
   if ("no" in read) return no(400, "invalid", read.no);
   const stops = (why: Turned) => {
     // An agent reads what a tool says, and its program may keep any other refusal to itself.
@@ -323,7 +407,7 @@ async function spoken(request: Request, host: Host, caller: Caller): Promise<Res
   const to = listens(host);
   let said: Awaited<ReturnType<typeof speak>>;
   try {
-    await still(pays, began);
+    const seen = await still(pays, began);
     said = await speak(read.value, {
       ...{ agent, headers: request.headers, pays },
       tools: (several) => host.access.tools(agent.level, several),
@@ -335,10 +419,12 @@ async function spoken(request: Request, host: Host, caller: Caller): Promise<Res
           const rules = await ruled(host, agent, call.call);
           if (rules) return rules;
           const paid = prepaid ?? (await forWrite(pays, Object(call.call).operation));
-          return await asks((has) => host.project(project).asks(agent, call, has), pays, paid, to);
+          const ask = (has: Paid, at: number) => host.project(project).asks(agent, call, has, at);
+          return await asks(ask, pays, { paid, began: seen }, to);
         } catch (error) {
           if (error instanceof Stopped) throw error;
           host.failed(error);
+          if (await host.spent?.(error)) return refused("limited", serveWords.today);
           return refused("internal", serveWords.failed);
         }
       },
@@ -354,24 +440,25 @@ async function spoken(request: Request, host: Host, caller: Caller): Promise<Res
 /** A call by an agent. Its key is checked before what it sent is read. */
 async function called(request: Request, host: Host, id: string, caller: Caller) {
   const began = Date.now();
-  const entered = await entry(request, host, id, caller);
-  if (entered instanceof Response) return entered;
+  return entry(request, host, id, caller, (entered) => calls(request, host, id, entered, began));
+}
+async function calls(request: Request, host: Host, id: string, entered: Entered, began: number) {
   if (!entered.ok) return turned(entered);
-  const body = await bodyOf(request, limits.call);
-  if (!body) return no(413, "large", serveWords.large);
-  const read = parsed(body);
+  const body = await callOf(request);
+  if (body instanceof Response) return body;
+  const read = parsed(body, limits.values);
   if ("no" in read) return no(400, "invalid", read.no);
   const { success, data } = agentCall.safeParse(read.value);
   if (!success) return no(400, "invalid", "Send a call, and the session it comes from.");
   const { agent } = entered;
   const pays = payer(host, agent);
   try {
-    await still(pays, began);
+    const seen = await still(pays, began);
     const rules = await ruled(host, agent, data.call);
     if (rules) return json(200, rules);
     const paid = await forWrite(pays, Object(data.call).operation);
-    const ask = (has: Paid) => host.project(id).asks(agent, data, has);
-    return json(200, await asks(ask, pays, paid, listens(host)));
+    const ask = (has: Paid, at: number) => host.project(id).asks(agent, data, has, at);
+    return json(200, await asks(ask, pays, { paid, began: seen }, listens(host)));
   } catch (error) {
     if (error instanceof Stopped) return turned(error.turned);
     throw error;
@@ -498,8 +585,8 @@ const sizes: Record<string, number> = {
   "GET settings": 0,
   "PUT settings": limits.settings,
   "PUT rules": limits.rules,
-  "GET statements": 0,
-  "POST statements": limits.statement,
+  "GET says": 0,
+  "POST says": limits.says,
 };
 async function aboutAll(
   request: Request,
@@ -522,20 +609,21 @@ async function aboutAll(
   const said = (done: { ok: boolean; reason?: string }) =>
     json(done.ok ? 200 : done.reason === "removed" ? 401 : 409, JSON.stringify(done));
   if (route === "GET settings") {
-    const settings = await desk.signedSettings();
-    return said({ ok: true, ...(settings ? { settings } : {}) });
+    return said({ ok: true, ...(await desk.settled()) });
   }
-  if (route === "GET statements") return said({ ok: true, ...(await desk.said()) });
+  if (route === "GET says") return said({ ok: true, ...(await desk.said()) });
   const read = parsed(body);
   if ("no" in read) return no(400, "invalid", read.no);
   const { value } = read;
   if (route === "POST news") {
     const { data } = asking.safeParse(value);
     if (!data) return no(400, "invalid", serveWords.which);
-    return said(await host.news(data, key, address, now));
+    const { news, due } = await host.news(data, key, address, now);
+    if (!(await compares(host, due))) return said(news);
+    return said((await host.news({}, key, address, now)).news);
   }
   if (route === "PUT settings") {
-    const { data } = signedShared.safeParse(value);
+    const { data } = settled.safeParse(value);
     if (!data) return no(400, "invalid", serveWords.settings);
     return said(await desk.sets(data, key, address));
   }
@@ -544,9 +632,26 @@ async function aboutAll(
     if (!data) return no(400, "invalid", serveWords.rules);
     return said(await desk.rules(data, key, now));
   }
-  const { data } = statement.safeParse(value);
-  if (!data) return no(400, "invalid", serveWords.statement);
+  const { data } = saying.safeParse(value);
+  if (!data) return no(400, "invalid", serveWords.says);
   return said(await desk.says(data, key, address));
+}
+
+/** Asks the projects how far they are, and puts the list right. Says whether anything was wrong. */
+async function compares(host: Host, due: Awaited<ReturnType<Host["news"]>>["due"]) {
+  const wrong = await Promise.all(
+    due.map(async (one) => {
+      try {
+        const is = await host.project(one.id).listed();
+        return is !== "copying" && (await host.access.compared(one, is, Date.now()));
+      } catch (error) {
+        // Whoever reads that project hears what is wrong with it.
+        host.failed(error);
+        return false;
+      }
+    }),
+  );
+  return wrong.includes(true);
 }
 
 const most: Record<string, number> = {
@@ -561,6 +666,9 @@ const most: Record<string, number> = {
   "PUT pictures": pictureLimits.one,
   "GET pictures": 0,
 };
+/** What a computer is called now. */
+const nameOf = async (host: Host, computer: string): Promise<string> =>
+  (await host.computers.list()).find(({ key }) => key === computer)?.name ?? "";
 /** Whatever else there is, which is for joined computers only. */
 async function fromComputer(
   request: Request,
@@ -576,8 +684,7 @@ async function fromComputer(
   if (head instanceof Response) return head;
   const body = await signedBody(request, size, head);
   if (body instanceof Response) return body;
-  const gone = await goneSince(request, host, head);
-  if (gone) return gone;
+  // Whether it's still joined by the time it changes something, the way into the project asks.
   const query = new URLSearchParams(sending.path.split("?")[1]);
   const project = host.project(id);
   const number = (name: string, least: number) => {
@@ -608,13 +715,27 @@ async function fromComputer(
   if (route === "PUT copy") {
     const [from, knows] = [number("from", 1), number("format", 1)];
     if (from === undefined || knows === undefined) return no(400, "invalid", serveWords.number);
-    return answer(await project.copy(from, body, knows, query.get("what") === "messages"));
+    const { data: what } = parts.safeParse(query.get("what") ?? "entries");
+    const { data: instead, success } = replaced
+      .optional()
+      .safeParse(
+        query.has("instead")
+          ? [query.get("instead"), ...["seen", "seenSaid"].map((name) => number(name, 0))]
+          : undefined,
+      );
+    if (!what || !success) return no(400, "invalid", serveWords.number);
+    const by = { key: head.key, ...(instead ? { instead } : {}) };
+    return answer(await project.copy(from, body, knows, what, by));
   }
   if (route === "DELETE ") {
     const done = await project.leaves(head.key);
     if (!done.ok) return answer(done);
     await host.pictures(id).drop();
-    if (done.home) await host.desk.left(id, done.home);
+    // When it stopped after the first step and is asked again, nothing is there to say whose it was.
+    const home = done.home ?? {
+      ...{ key: head.key, name: await nameOf(host, head.key), at: Date.now() },
+    };
+    await host.access.left(id, home, now);
     return answer({ ok: true });
   }
   if (route.endsWith("pictures") && route !== "POST pictures") {
@@ -642,12 +763,18 @@ async function fromComputer(
     return answer({ ok: true, ...{ misses: await host.pictures(id).misses(data.digests) } });
   }
   if (route === "POST moves") {
-    const { name } = (await host.computers.list()).find(({ key }) => key === head.key) ?? {};
-    return changed(await project.moves(value, { key: head.key, name: name ?? "" }));
+    const by = { key: head.key, name: await nameOf(host, head.key) };
+    return changed(await project.moves(value, by));
   }
   // A computer asks again until it hears that all is there, so this isn't missed for good.
-  return changed(await project.finish(value, head.key), true);
+  return changed(await project.finish(value, head.key, sending.address), true);
 }
+/** The copy that another one takes the place of, and how far the owner's computer saw it. */
+const replaced = z
+  .tuple([z.uuid(), z.int(), z.int()])
+  .transform(([id, revision, said]) => ({ id, revision, said }));
+/** What a part of a first copy has in it. */
+const parts = z.enum(["entries", "messages", "written"]);
 const pictures = z.strictObject({
   digests: z
     .string()
@@ -657,6 +784,7 @@ const pictures = z.strictObject({
 });
 const statusOf: Record<string, number> = {
   gone: 404,
+  removed: 401,
   invalid: 400,
   damaged: 500,
   older: 426,

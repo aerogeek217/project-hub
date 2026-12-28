@@ -13,6 +13,7 @@ import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, type Preferences } from "../../packages/contracts/preferences";
 import { details } from "../../packages/core";
 import { namesIn } from "../../packages/core/activity";
+import { cloudBox } from "../../packages/core/cloudSays";
 import { dayOf, moment } from "../../packages/core/dates";
 import {
   asPlaced,
@@ -35,6 +36,7 @@ import { rulesFor } from "../../packages/core/standard";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { Artwork, hasCover } from "./Artwork";
+import { CloudChoice, CloudLine, useCloudChoice } from "./CloudWork";
 import { CommitList, commitsFold } from "./Commits";
 import { demo } from "./catalog";
 import { copyText } from "./copy";
@@ -45,9 +47,9 @@ import { Fold, FoldsOf } from "./Fold";
 import { SessionsPanel } from "./Harness";
 import { KeepsSize } from "./KeepsSize";
 import { entryLine } from "./Knowledge";
-import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
+import { ProjectTop } from "./ProjectTop";
 import { Publishing } from "./Publishing";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { MapCounts } from "./Requirements";
@@ -58,6 +60,7 @@ import type { Sync } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { type Crumb, Crumbs, type Navigation, type ProjectView } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
+import { SyncLine } from "./SyncSwitch";
 import { saveFields } from "./saveFields";
 import { useFocus } from "./useFocus";
 import { useStill } from "./useStill";
@@ -234,7 +237,7 @@ export function ProjectDetails({
           {project.key && <small className="prefix">{project.key}</small>}
           <Status project={project} update={update} />
         </Crumbs>
-        <ChecksButton project={project} standard={prefs.review} now={now} update={update} />
+        <ProjectTop project={project} now={now} update={update} />
         <button type="button" className="soft" onClick={edit}>
           Edit project
         </button>
@@ -265,6 +268,8 @@ export function ProjectDetails({
           </button>
         </p>
       </nav>
+      <SyncLine project={project} />
+      <CloudLine project={project} />
       {view ? (
         <div className="project-sub">{pages[view]()}</div>
       ) : (
@@ -555,6 +560,7 @@ function About({
   openWorkflow: (id: string) => void;
 }) {
   const prefs = useContext(Config);
+  const syncs = useCloudChoice(project.id);
   const facts: [string, ReactNode][] = [
     [
       fieldNames.nextAction,
@@ -575,6 +581,7 @@ function About({
       project.categories.length > 0 && marks(prefs.categories, project.categories),
     ],
     [fieldNames.tags, project.tags.length > 0 && marks(prefs.tags, project.tags)],
+    [cloudBox.choice, syncs && <CloudChoice key="cloud" project={project} />],
   ];
   return (
     <section className="project-about" data-keeps aria-label="About this project">

@@ -54,11 +54,14 @@ const raw = <T>(path: string, run: (db: DatabaseSync) => T) => {
 /** The number of the data format in a file. */
 export const versionOf = (path: string) =>
   raw(path, (db) => Number(db.prepare("PRAGMA user_version").get()?.user_version));
-/** Every row of every table. */
+/** The tables that 49 added, which stay empty until a project syncs (B106). */
+const ofSync = /^(?:sync|synced|cloud)_/;
+/** Every row of every table. A new one with nothing in it is as good as none. */
 export const allRows = (path: string) =>
   raw(path, (db) =>
     db
       .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
       .all()
-      .map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]),
+      .map(({ name }) => [String(name), db.prepare(`SELECT * FROM "${name}"`).all()] as const)
+      .filter(([name, rows]) => rows.length > 0 || !ofSync.test(name)),
   );

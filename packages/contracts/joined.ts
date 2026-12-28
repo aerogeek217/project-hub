@@ -2,6 +2,7 @@ import { z } from "zod";
 import { computerCode, computerKey, computerName, joinedComputer, moment } from "./computers";
 import { agentKey, agentName, keyId, keyText, projectIds } from "./keys";
 import { level } from "./server";
+import { removal, trusted, trustRequests } from "./trusted";
 
 /*
  * What Hub's window asks of the desktop about the server that this computer joins (B103, ADR 0095),
@@ -22,10 +23,16 @@ export const serverRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("cancel") }),
   /** Lets in the computer that shows this code. */
   z.strictObject({ type: z.literal("approve"), code: z.string().max(60) }),
-  z.strictObject({ type: z.literal("remove"), key: computerKey }),
+  z.strictObject({
+    type: z.literal("remove"),
+    key: computerKey,
+    /** Of those that it leaves (trusted.ts), whom the owner said to be theirs. */
+    stays: computerKey.array().max(500).optional(),
+  }),
+  ...trustRequests,
   /** This computer leaves the server. */
   z.strictObject({ type: z.literal("leave") }),
-  /** The owner has seen the computers that are new, and the agents' keys. */
+  /** The owner has seen the computers that are new or were removed, and the agents' keys. */
   z.strictObject({
     type: z.literal("seen"),
     keys: computerKey.array().max(500),
@@ -53,19 +60,28 @@ export const serverStop = z.enum([
   "offline",
   "strange",
   "unclear",
+  /** The server's host has nothing left for today. */
+  "today",
   "clock",
   "unsealed",
   "unsaved",
   "key",
   "code",
   "nobody",
+  /** The code the owner entered to confirm one is this computer's, or none that joined has it. */
+  "ownCode",
+  "noneHas",
   "before",
   "many",
+  /** So many ask to join already that the server takes no more. */
+  "crowded",
   "often",
   "gone",
   "refused",
   "left",
   "keyNamed",
+  /** The name stands for the owner or for Hub. */
+  "keyMisleads",
   "keyMany",
   "keyOften",
   "keyEnds",
@@ -98,8 +114,10 @@ export const serverStanding = z.discriminatedUnion("state", [
     freshAgents: keyId.array().max(500),
     /** When the server last said who has joined, in milliseconds. */
     asked: moment.optional(),
+    /** Whom this computer trusts. Missing until the desktop can say it (B106). */
+    trust: trusted.optional(),
   }),
-  z.strictObject({ state: z.literal("removed"), ...at }),
+  z.strictObject({ state: z.literal("removed"), ...at, removal: removal.optional() }),
 ]);
 export type ServerStanding = z.infer<typeof serverStanding>;
 export const serverState = z.strictObject({
@@ -109,7 +127,10 @@ export const serverState = z.strictObject({
   secure: z.boolean(),
   at: serverStanding,
   stop: serverStop.optional(),
-  /** With "clock": how many minutes this computer's clock is ahead, or behind when below zero. */
+  /**
+   * With "clock": how many minutes this computer's clock is ahead, or behind when below zero. With
+   * "today": in how many the server goes on.
+   */
   minutes: z.int().optional(),
   /** The key that was just made. It's in this one answer, and Hub keeps it nowhere. */
   made: z.strictObject({ id: keyId, key: keyText }).optional(),
@@ -129,6 +150,10 @@ export const joinedFile = z.strictObject({
   agents: keys.agents.default([]),
   seenAgents: keyId.array().max(500).default([]),
   projects: keys.projects.default([]),
+  /** Names for which a key was sent to the server without an answer that says what came of it. */
+  unsure: z.string().min(1).max(200).array().max(100).default([]),
   asked: moment.optional(),
+  /** Once it was removed: how the owner hears of that (B106). */
+  removal: removal.optional(),
 });
 export type JoinedFile = z.infer<typeof joinedFile>;

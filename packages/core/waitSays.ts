@@ -2,9 +2,11 @@ import type { Project } from "../contracts";
 import type { WaitOutcome } from "../contracts/news";
 import type { Item, WakeWait } from "../contracts/work";
 import { timeGate } from "./assignments";
-import { closedTo, computerWords } from "./computerOnly";
+import { computerWords } from "./computerOnly";
+import { fromCloudWords } from "./fromCloud";
 import { author } from "./index";
 import type { Standard } from "./levels";
+import { closedTo } from "./reach";
 import type { There } from "./trail";
 import {
   claimWait,
@@ -83,21 +85,23 @@ export function waitRow(
   if (!wait) return undefined;
   const { agent } = wakes(p, item, items, standard, there);
   const over = overBy(wait);
-  const ended = (wait.over && outcomeWords(wait.over)) ?? "is over";
+  const how = ended(wait.over);
   const mine = sameName(agent, me);
   const stops = stopsIt(p, item, items, now);
-  // An agent in the cloud isn't told to claim what is only for the owner's computer (B191).
-  const closed = !stops && closedTo(client, item, items, now);
+  // An agent in the cloud isn't told to claim what is only for the owner's computer (B191), nor one
+  // on a computer what was handed out in the cloud (B106).
+  const closed = !stops && closedTo(p, client, item, items, now);
+  const words = closed === "cloud" ? fromCloudWords : computerWords;
   const says = closed
     ? over
-      ? computerWords.over(ended)
-      : computerWords.wait
+      ? words.over(how)
+      : words.wait
     : stops
       ? over
-        ? `The wait ${ended}, but ${stops}, so nobody can continue this yet.`
+        ? `The wait ${how}, but ${stops}, so nobody can continue this yet.`
         : `Nobody can continue this yet, because ${stops}. If you know that what it waits for is over, say so with endWait.`
       : over
-        ? `The wait ${ended} and nobody is working on this. ${mine ? "Start an agent on it, or claim it yourself." : "Claim it to continue it."}`
+        ? `The wait ${how} and nobody is working on this. ${mine ? "Start an agent on it, or claim it yourself." : "Claim it to continue it."}`
         : mine
           ? lookDue(wait, now)
             ? "Look now whether that is over. If it is, say so with endWait, and start an agent on this or claim it yourself."
@@ -110,6 +114,8 @@ export function waitRow(
     says,
   };
 }
+/** How a wait came out, for whoever would go on. */
+const ended = (over: WakeWait["over"]) => (over && outcomeWords(over)) ?? "is over";
 /** Why the agent that should wake another can't hear it. */
 export function whyNot({ name, away }: NonNullable<Wakes["instead"]>) {
   if (!away) return `No agent named ${name} is connected`;
@@ -136,9 +142,10 @@ export function wakeReply(
   const mine = sameName(agent, me);
   const from = sameName(agent, wait.from.name) ? "" : `, and so does ${letGoBy(wait)}`;
   const stops = stopsIt(p, item, items, standard.now);
-  const closed = closedTo(client, item, items, standard.now);
+  const closed = closedTo(p, client, item, items, standard.now);
   if (wait.over && stops)
     return { says: `Nobody is working on this now, and nobody can yet, because ${stops}.` };
+  if (wait.over && closed === "cloud") return { says: fromCloudWords.over(ended(wait.over)) };
   if (wait.over && closed)
     return {
       says: `Nobody is working on this now, and only an agent on the owner's computer can continue it.${agent && !mine ? ` ${agent} sees that it can continue${from}.` : ""}`,

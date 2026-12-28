@@ -126,6 +126,17 @@ export const event = z
   });
 export const project = fields.extend({
   locations: location.array().max(64).default([]),
+  /**
+   * What of this project's work that was handed out in the cloud agents on this computer may take
+   * (B106): all of it, or single items, each as it was at that entry. Like the folders it belongs to
+   * this computer, so no entry has it and it never leaves. Without it they may take none.
+   */
+  cloudWork: z
+    .strictObject({
+      all: z.literal(true).optional(),
+      items: z.record(z.string(), z.int().positive()).optional(),
+    })
+    .optional(),
   id: z.string().min(1),
   revision: z.number().int().positive(),
   history: event.array().transform((all) => standing(all)),
@@ -202,6 +213,7 @@ export const result = z.discriminatedUnion("ok", [
   z.strictObject({
     ok: z.literal(false),
     reason: z.enum(["conflict", "invalid", "storage", "taken"]),
+    why: z.string().optional(),
   }),
 ]);
 export type Result = z.infer<typeof result>;
@@ -223,6 +235,7 @@ export const locationResult = z.discriminatedUnion("ok", [
       "inaccessible",
       "limit",
     ]),
+    why: z.string().optional(),
   }),
 ]);
 export type LocationResult = z.infer<typeof locationResult>;
@@ -301,6 +314,7 @@ export const discoveryResult = z.discriminatedUnion("kind", [
       "changed",
       "invalid",
     ]),
+    why: z.string().optional(),
   }),
   z.strictObject({ kind: z.literal("discard") }),
 ]);
@@ -319,10 +333,15 @@ import type { PublishingRequest, PublishingState } from "./publishing";
 import type { GithubKeysRequest, GithubKeysResult, PullsRequest, PullsResult } from "./pulls";
 import type { RulesRequest, RulesResult } from "./rules";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
+import type { SyncReply, SyncRequest } from "./syncing";
 export const moveResult = z.discriminatedUnion("kind", [
   listing,
   z.strictObject({ kind: z.literal("moved"), project, cleanupPending: z.boolean() }),
-  z.strictObject({ kind: z.literal("error"), reason: moveError }),
+  z.strictObject({
+    kind: z.literal("error"),
+    reason: moveError,
+    why: z.string().optional(),
+  }),
 ]);
 export type MoveResult = z.infer<typeof moveResult>;
 /**
@@ -425,6 +444,12 @@ export interface Portfolio {
    * leaves, lets one in or removes one. No key crosses the bridge.
    */
   server?(input: ServerRequest): Promise<ServerState>;
+  /**
+   * The projects that sync, and what the owner does about that (B106, PH-23); desktop only, not a
+   * client method. Main asks them in a native prompt before it sends, moves or replaces a project,
+   * or lets agents on this computer take what was handed out in the cloud.
+   */
+  sync?(input: SyncRequest): Promise<SyncReply>;
   /**
    * Puts a project on the owner's own site, and says how it stands there (PH-113, ADR 0201); desktop
    * only, not a client method. Takes no path, address or key: the owner picks the files in the

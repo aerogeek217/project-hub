@@ -79,6 +79,9 @@ type Props = {
   holds: ReadonlyMap<string, readonly SessionHold[]>;
   now: number;
   crumbs: ReactNode;
+  /** What is set for the project the page is about alone, and what isn't as usual with it. */
+  top: ReactNode;
+  line: ReactNode;
 };
 /**
  * The issues of the chosen projects (W21): the epics (B132, B152), a list, a board by status and the
@@ -92,12 +95,14 @@ export function Issues({
 }) {
   const { state } = props;
   if (state.view !== "picture") return <Views {...props} tab={state.view} desk={picture} />;
-  const { projects, choice, showAll, beside, openItem, crumbs } = props;
+  const { projects, choice, showAll, beside, openItem, crumbs, top, line } = props;
   return (
     <Picture
       {...picture}
       {...{ projects, choice, showAll, beside, openItem }}
-      head={(newer) => <IssuesHead {...{ crumbs, newer }} view={state.view} show={state.show} />}
+      head={(newer) => (
+        <IssuesHead {...{ crumbs, top, line, newer }} view={state.view} show={state.show} />
+      )}
     />
   );
 }
@@ -122,6 +127,8 @@ function Views({
   holds,
   now,
   crumbs,
+  top,
+  line,
 }: Props & {
   tab: Exclude<IssuesView, "picture">;
   /** What the column of ideas needs, and the ideas that belong to no project. */
@@ -258,7 +265,7 @@ function Views({
   return (
     <section className="issues-page" data-tab={tab} aria-label="Issues" {...within}>
       <IssuesHead
-        crumbs={crumbs}
+        {...{ crumbs, top, line }}
         view={tab}
         show={state.show}
         hint={

@@ -18,6 +18,7 @@ import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { wouldSend } from "../packages/sqlite/send";
+import { keepsHere } from "./fixtures/keeps";
 import { resaved } from "./fixtures/saved";
 
 /*
@@ -175,7 +176,7 @@ async function failsAt(sql: string, why: string) {
   ]).toEqual(before);
   raw((db) => db.exec("DROP TRIGGER stop"));
   expect(has((await opened())[0])).toHaveLength(11);
-  expect(version()).toBe(48);
+  expect(version()).toBe(49);
 }
 test("an upgrade that stops in the middle leaves the catalog as it was", () =>
   failsAt(
@@ -217,8 +218,8 @@ test("an entry that can't be read stays as it is, and the rest of the catalog go
   // And what can be read of that project has left its history.
   expect(all(kept).filter((row) => row.projectId === id)).toHaveLength(10);
   raw((db) => {
-    expect(() => wouldSend(db, id)).toThrow("doesn't fit its history");
-    expect(wouldSend(db, other)?.history).toHaveLength(3);
+    expect(() => wouldSend(db, id, keepsHere())).toThrow("doesn't fit its history");
+    expect(wouldSend(db, other, keepsHere())?.entries).toHaveLength(3);
   });
 });
 
@@ -290,7 +291,7 @@ for (const [what, damage, shows] of damages)
     });
     expect(again.differs()).toEqual(lost(id));
     again.close();
-    raw((db) => expect(() => wouldSend(db, id)).toThrow("doesn't fit its history"));
+    raw((db) => expect(() => wouldSend(db, id, keepsHere())).toThrow("doesn't fit its history"));
   });
 
 test("a catalog without the table opens, and says of which project that is", async () => {

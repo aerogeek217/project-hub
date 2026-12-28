@@ -46,9 +46,12 @@ const marked = (all: Row[]) =>
     expect(row.record).toContain(was);
     return { ...row, record: String(row.record).replace(was, () => `"computer":"${kind}"`) };
   });
-/** The lines of a catalog with one project. */
+/** The lines of the project that every one of these catalogs has. */
 const lines = (path: string) =>
-  rows(path, "SELECT lines FROM state_block ORDER BY block").flatMap((row): string[] =>
+  rows(
+    path,
+    "SELECT lines FROM state_block WHERE projectId=(SELECT id FROM project WHERE title='Garden shed') ORDER BY block",
+  ).flatMap((row): string[] =>
     JSON.parse(String(row.lines)).map((line: object) => JSON.stringify(line)),
   );
 
@@ -75,7 +78,7 @@ for (const format of [40, 42, 43, 44])
     const read = store.get(String(project?.id)) as Project;
     expect(withNotes(read, store.notes).history).toEqual(entries);
     store.close();
-    expect(version(path)).toBe(48);
+    expect(version(path)).toBe(49);
     // What was there stays, letter for letter, but for the folders and launches, and the lines give it.
     expect(history(path)).toEqual(marked(before));
     expect(rows(path, "SELECT * FROM state")).toEqual([
@@ -106,7 +109,7 @@ for (const format of [40, 42, 43, 44])
  * and only then new digests here.
  */
 test("what an old entry becomes hasn't changed since the states were saved", async () => {
-  const saved = [40, 42, 43, 44, 45, 46, 47].map(async (format) => {
+  const saved = [40, 42, 43, 44, 45, 46, 47, 48].map(async (format) => {
     const path = join(dir, `${format}.sqlite`);
     copyFileSync(join(__dirname, `fixtures/format-${format}.sqlite`), path);
     (await openCatalog(path)).close();
@@ -120,6 +123,7 @@ test("what an old entry becomes hasn't changed since the states were saved", asy
     "403c10c59809ca0b918fa8aaf306297c709df6d76e19e9798292e241d49cd41b",
     "8243d3d60fba92d983da3c328c2d80b0b6a1eda5008e798291140f0d7cf8416b",
     "889ce167e979cb86ef88485f5d14fe41abc96850e4268af8f22ac563f86f7e6e",
+    "cb81a2ee91cbfa11a9fe73ce83183f61c1b2c419f61fe4c1bef67d2599b57c5a",
   ]);
 });
 

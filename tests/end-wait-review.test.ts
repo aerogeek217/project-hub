@@ -187,7 +187,7 @@ test("held: every format gets on as the build before got to 46, also after a cut
     const [now, was, cut] = ["now", "was", "cut"].map((name) => join(dir, `${format}-${name}.db`));
     if (!now || !was || !cut) throw Error("unexpected");
     for (const path of [now, was, cut]) copyFileSync(from, path);
-    for (const at of ["PRAGMA user_version=48", "COMMIT"]) {
+    for (const at of ["PRAGMA user_version=49", "COMMIT"]) {
       const { exec } = DatabaseSync.prototype;
       const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
         this: DatabaseSync,
@@ -213,13 +213,13 @@ test("held: every format gets on as the build before got to 46, also after a cut
     const then = await read(before.openCatalog, was);
     expect(then[0]?.history.length).toBeGreaterThan(30);
     expect(await read(openCatalog, now)).toEqual(then);
-    expect([version(now), version(was)]).toEqual([48, 46]);
+    expect([version(now), version(was)]).toEqual([49, 46]);
     // Nothing but the number tells them apart.
     expect(all(now)).toEqual(all(was));
     expect(all(cut)).toEqual(all(was));
     const written = all(now);
     await expect(before.openCatalog(now)).rejects.toThrow("Unsupported catalog version");
-    expect([version(now), all(now)]).toEqual([48, written]);
+    expect([version(now), all(now)]).toEqual([49, written]);
     expect(readdirSync(`${now}.backups`)).toHaveLength(1);
   }
 }, 60_000);

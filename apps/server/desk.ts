@@ -15,12 +15,12 @@ import {
   listed,
   type Mark,
   mark,
+  type Saying,
   type Shared,
-  type SignedShared,
-  type Statement,
-  signedShared,
-  statement,
+  saying,
+  settled,
 } from "../../packages/contracts/sync";
+import type { Colleague } from "../../packages/core/elsewhere";
 import { aboutKey, type RuleRecord, type RulesView } from "../../packages/core/rules";
 import {
   atConnect,
@@ -30,9 +30,9 @@ import {
   rulesNow,
   wholeRules,
 } from "../../packages/core/rulesText";
-import { markText, sharedText, statementText } from "../../packages/core/synced";
-import { signedIt } from "../../packages/platform/signing";
-import type { Colleague } from "./calls";
+import { markText, sayingText, settingsText, sharedText } from "../../packages/core/synced";
+import { follows, type SettingsChain, type Settled } from "../../packages/core/trust";
+import { chained, hashOf, signedIt } from "../../packages/platform/signing";
 import { computerWords } from "./computers";
 import type { Storage } from "./storage";
 
@@ -45,26 +45,30 @@ import type { Storage } from "./storage";
 export const deskWords = {
   moved: "Another computer changed this first. Look at what it says now.",
   unsigned: "What came isn't signed by the computer that sent it.",
-  many: "The server has no room for more of these.",
   noDocument: "There is no such document. rules without document lists them with their numbers.",
 } as const;
 type No = { ok: false; reason: string; why: string };
-const no = (reason: "moved" | "unsigned" | "many" | "removed"): No => ({
+const no = (reason: "moved" | "unsigned" | "removed"): No => ({
   ...{ ok: false, reason },
   why: reason === "removed" ? computerWords.removed : deskWords[reason],
 });
-/** So many things computers can say of each other. Twenty computers say four hundred at the most. */
-const mostStatements = 2_000;
 /** What an agent hears of the rules with other replies: which versions count, in the projects it has. */
 export type RulesHere = { shared: number; projects: Record<string, number>; documents: number };
 type Ruled = RulesHere & { from: News["rules"] };
 const everyone = () => false;
+/** How the owner's settings hang together, each on top of the ones before. */
+/** How often the list of projects is compared with their stores, and how many of them at once. */
+export const compares = { every: 30 * 60_000, most: 50 };
+export type Due = { id: string; n: number };
+export const settingsChain: SettingsChain = { chained, digest: (one) => hashOf(settingsText(one)) };
+/** The highest number that settings can have on a server that has none, as after it was lost. */
+const mostSettings = 1_000_000;
 
 export class Desk {
   readonly #at: Storage;
   readonly #isIn: (computer: string) => boolean;
   /** What every call needs, once somebody asked. Nobody else writes it. */
-  #shared: { is: SignedShared | undefined } | undefined;
+  #shared: { is: Settled | undefined } | undefined;
   #ruled: { is: Ruled | undefined } | undefined;
   #there: Map<string, AgentHere[]> | undefined;
   constructor(at: Storage, isIn: (computer: string) => boolean) {
@@ -76,7 +80,8 @@ export class Desk {
         "project(id TEXT PRIMARY KEY NOT NULL,n INTEGER NOT NULL,what TEXT,home TEXT)",
         "shared(name TEXT PRIMARY KEY NOT NULL,what TEXT NOT NULL)",
         "rule(about TEXT PRIMARY KEY NOT NULL,place INTEGER NOT NULL,what TEXT NOT NULL)",
-        "statement(saidBy TEXT NOT NULL,about TEXT NOT NULL,kind TEXT NOT NULL,what TEXT NOT NULL,PRIMARY KEY(saidBy,about,kind))",
+        // One row for each computer, so that none can take the room of another.
+        "saying(key TEXT PRIMARY KEY NOT NULL,n INTEGER NOT NULL,what TEXT NOT NULL)",
         "mark(key TEXT PRIMARY KEY NOT NULL,what TEXT NOT NULL)",
         "there(computer TEXT PRIMARY KEY NOT NULL,what TEXT NOT NULL)",
       ])
@@ -94,19 +99,60 @@ export class Desk {
 
   /**
    * How far a project is now. Two of these can come in another order than they happened, so only
-   * the newer one counts. `anew` is for a first copy, which begins its count again.
+   * the newer one counts, and the project itself says which that is (`due`). `anew` is for a first
+   * copy, which begins its count again.
    */
   lists(one: Listed, anew = false) {
     const what = JSON.stringify(one);
-    this.#at.run(
-      `INSERT INTO project VALUES(?,?,?,NULL) ON CONFLICT(id) DO UPDATE SET n=excluded.n,what=excluded.what,home=NULL
-       WHERE ${anew ? "1" : "excluded.n>n AND what IS NOT NULL"}`,
-      ...[one.id, one.n, what],
-    );
+    const [had] = this.#at.run("SELECT n,what FROM project WHERE id=?", one.id);
+    if (had && !anew) {
+      // It left meanwhile.
+      if (!had.what) return;
+      if (one.n <= Number(had.n)) {
+        if (what !== had.what) this.#keep("compared", {});
+        return;
+      }
+    }
+    this.#at.run("INSERT OR REPLACE INTO project VALUES(?,?,?,NULL)", one.id, one.n, what);
+  }
+  /** Writes one row, to see whether the host still lets anything be written today. */
+  tries(now: number) {
+    this.#keep("tried", now);
   }
   /** Nothing of it is on the server any more. Where it is, the owner's other computers can still see. */
   left(id: string, where: Home) {
-    this.#at.run("UPDATE project SET n=0,what=NULL,home=? WHERE id=?", JSON.stringify(where), id);
+    const sql = "UPDATE project SET n=0,what=NULL,home=? WHERE id=? AND what IS NOT NULL";
+    this.#at.run(sql, JSON.stringify(where), id);
+  }
+  /**
+   * The projects to compare with their stores now, with how far each is by this list. Some every half
+   * hour, in turn. A store can be put back to an earlier point, or what it said can get lost, and
+   * nobody would notice before enough is written there again.
+   */
+  due(now: number): Due[] {
+    const had = (this.#kept("compared") ?? {}) as { at?: number; after?: string };
+    if (now - (had.at ?? 0) < compares.every) return [];
+    const sql = "SELECT id,n FROM project WHERE what IS NOT NULL AND id>? ORDER BY id LIMIT ?";
+    const due = this.#at
+      .run(sql, had.after ?? "", compares.most)
+      .map(({ id, n }) => ({ id: String(id), n: Number(n) }));
+    const after = due.length < compares.most ? undefined : due.at(-1)?.id;
+    this.#keep("compared", { at: now, ...(after === undefined ? {} : { after }) });
+    return due;
+  }
+  /**
+   * What the store of a project says of itself, asked after this list said `n`. When the list has
+   * changed since, that is newer. A store that has nothing was put back to before the project's time,
+   * or emptied by the computer that had it, which this gives then. Says whether the list was wrong.
+   */
+  compared({ id, n }: Due, is: Listed | undefined): boolean | Home {
+    const [row] = this.#at.run("SELECT n,what FROM project WHERE id=? AND what IS NOT NULL", id);
+    if (!row || Number(row.n) !== n || (is && JSON.stringify(is) === row.what)) return false;
+    const { home } = listed.parse(JSON.parse(String(row.what)));
+    if (is) this.lists(is, true);
+    else if (home) return home;
+    else this.#at.run("DELETE FROM project WHERE id=?", id);
+    return true;
   }
   /** The projects that keys can be for. */
   projects(): string[] {
@@ -117,33 +163,34 @@ export class Desk {
 
   /** The owner's lists and defaults, which every rule goes by. */
   settings(): Shared | undefined {
-    return this.signedSettings()?.settings;
+    return this.settled()?.settings.settings;
   }
-  signedSettings(): SignedShared | undefined {
+  /** The same as they were signed, with the digest of each of those before. */
+  settled(): Settled | undefined {
     if (!this.#shared) {
       const had = this.#kept("settings");
-      this.#shared = { is: had === undefined ? undefined : signedShared.parse(had) };
+      this.#shared = { is: had === undefined ? undefined : settled.parse(had) };
     }
     return this.#shared.is;
   }
-  /** Takes newer ones, on top of those that are there. */
-  sets(
-    one: SignedShared,
-    by: string,
-    address: string,
-  ): { ok: true; settings: SignedShared } | (No & { settings?: SignedShared }) {
+  /**
+   * Takes newer ones, on top of those that are there. Some can lie between, as when the server was
+   * taken back to an earlier point. A server that has none takes those that the owner has. Nobody can
+   * begin with a number so high that none comes after it.
+   */
+  sets(one: Settled, by: string, address: string): { ok: true } | (No & Partial<Settled>) {
     if (!this.#isIn(by)) return no("removed");
-    const { settings, key, at, signature } = one;
-    const had = this.signedSettings();
+    const { signature, ...said } = one.settings;
+    const had = this.settled();
     // The same again, since the answer was lost.
-    if (had?.signature === signature) return { ok: true, settings: had };
-    if (key !== by || !signedIt(key, sharedText(address, settings, key, at), signature))
+    if (had?.settings.signature === signature) return { ok: true };
+    if (said.key !== by || !signedIt(by, sharedText(address, said), signature))
       return no("unsigned");
-    if (settings.n !== (had?.settings.n ?? 0) + 1)
-      return { ...no("moved"), ...(had ? { settings: had } : {}) };
+    if (!follows(one, had, settingsChain) || (!had && said.settings.n > mostSettings))
+      return { ...no("moved"), ...had };
     this.#keep("settings", one);
     this.#shared = { is: one };
-    return { ok: true, settings: one };
+    return { ok: true };
   }
 
   #rules(): Ruled | undefined {
@@ -223,31 +270,27 @@ export class Desk {
     return atConnect(rulesNow(this.#view(), this.#reader(only), everyone));
   }
 
-  /** What one computer says of another. Everybody can read it, and whoever trusts that one goes by it. */
-  says(one: Statement, by: string, address: string): { ok: true } | No {
+  /** All that one computer says of the others, in place of what it said before. Every one reads it. */
+  says(one: Saying, by: string, address: string): { ok: true } | No {
     if (!this.#isIn(by)) return no("removed");
     const { signature, ...said } = one;
-    if (one.by !== by || !signedIt(by, statementText(address, said), signature))
-      return no("unsigned");
-    const [count] = this.#at.run("SELECT COUNT(*) AS n FROM statement");
-    if (Number(count?.n) >= mostStatements) return no("many");
-    const n = Number(this.#kept("statements") ?? 0) + 1;
+    if (one.by !== by || !signedIt(by, sayingText(address, said), signature)) return no("unsigned");
+    const [had] = this.#at.run("SELECT n,what FROM saying WHERE key=?", by);
+    // The same again, since the answer was lost.
+    if (had && saying.parse(JSON.parse(String(had.what))).signature === signature)
+      return { ok: true };
+    if (one.n <= Number(had?.n ?? 0)) return no("moved");
+    const n = Number(this.#kept("sayings") ?? 0) + 1;
     this.#at.once(() => {
-      this.#at.run(
-        "INSERT OR REPLACE INTO statement VALUES(?,?,?,?)",
-        ...[by, one.about, one.kind, JSON.stringify(one)],
-      );
-      this.#keep("statements", n);
+      this.#at.run("INSERT OR REPLACE INTO saying VALUES(?,?,?)", by, one.n, JSON.stringify(one));
+      this.#keep("sayings", n);
     });
     return { ok: true };
   }
-  said(): { statements: Statement[]; marks: Mark[] } {
+  said(): { lists: Saying[]; marks: Mark[] } {
     const read = (table: string) =>
       this.#at.run(`SELECT what FROM ${table}`).map(({ what }) => JSON.parse(String(what)));
-    return {
-      statements: statement.array().parse(read("statement")),
-      marks: mark.array().parse(read("mark")),
-    };
+    return { lists: saying.array().parse(read("saying")), marks: mark.array().parse(read("mark")) };
   }
   #marks(one: Mark, by: string, address: string) {
     const { signature, ...said } = one;
@@ -301,7 +344,7 @@ export class Desk {
         what ? [] : [{ id: String(id), home: home.parse(JSON.parse(String(at))) }],
       ),
       settings: this.settings()?.n ?? 0,
-      statements: Number(this.#kept("statements") ?? 0),
+      says: Number(this.#kept("sayings") ?? 0),
       ...(from ? { rules: rulesFrom.parse(from) } : {}),
       agents: [
         ...keys,

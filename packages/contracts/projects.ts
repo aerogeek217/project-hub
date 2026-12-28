@@ -97,6 +97,10 @@ export const projectsResult = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("back"), project, also: title.array() }),
   z.strictObject({ type: z.literal("dropped") }),
   z.strictObject({ type: z.literal("uses"), projects: uses.array() }),
-  z.strictObject({ type: z.literal("error"), reason: z.enum(["unknown", "storage"]) }),
+  z.strictObject({
+    type: z.literal("error"),
+    reason: z.enum(["unknown", "storage"]),
+    why: z.string().optional(),
+  }),
 ]);
 export type ProjectsResult = z.infer<typeof projectsResult>;

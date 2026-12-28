@@ -5,9 +5,11 @@ import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { MoveResult, Project } from "../../packages/contracts";
 import { moveCommand, notice, type Place, places } from "../../packages/contracts/moves";
+import { storageWhy } from "../../packages/core";
 import { duplicate } from "../../packages/core/locations";
 import { isVolumeRoot, overlaps, systemRoots, within } from "../../packages/core/paths";
 import { titled } from "../../packages/core/pulls";
+import { atOnce, SyncClosed, type Through } from "../../packages/core/syncing";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { availableSpace, MoveFailure, moveFolder, unused } from "../../packages/platform/moves";
 import type { openCatalog } from "../../packages/sqlite";
@@ -23,7 +25,13 @@ const platform = process.platform;
 /** `child` is `parent` or inside it, by this platform's comparison rules (ADR 0034). */
 const under = (parent: string, child: string) => within(child, parent, platform);
 const overlap = (a: string, b: string) => overlaps(a, b, platform);
-export function moveSession(store: Awaited<ReturnType<typeof openCatalog>>, profile: string) {
+export function moveSession(
+  store: Awaited<ReturnType<typeof openCatalog>>,
+  profile: string,
+  through: Through = atOnce,
+  /** Whether this project can be changed now. It throws where not. */
+  ready: (projectId: string) => Promise<void> = async () => {},
+) {
   const file = join(profile, "destinations-v1.json");
   const journal = join(profile, "pending-move-v1.json");
   const read = () => (existsSync(file) ? places.parse(JSON.parse(readFileSync(file, "utf8"))) : []);
@@ -170,6 +178,8 @@ export function moveSession(store: Awaited<ReturnType<typeof openCatalog>>, prof
         ))
       )
         throw new MoveFailure("cancelled");
+      // The server has to take the new link once the folder is there, so it's asked before that.
+      await ready(cmd.projectId);
       check();
       await moveFolder(source, root, {
         begin() {
@@ -177,18 +187,21 @@ export function moveSession(store: Awaited<ReturnType<typeof openCatalog>>, prof
           writeFileSync(journal, JSON.stringify(note), { mode: 0o600, flag: "wx", flush: true });
           started = true;
         },
-        commit(next) {
-          check();
-          moved = store.setLocation(
-            {
-              action: "relink",
-              projectId: cmd.projectId,
-              expectedRevision: cmd.expectedRevision,
-              locationId: cmd.locationId,
-            },
-            next,
-          );
+        async commit(next) {
+          moved = await through(() => {
+            check();
+            return store.setLocation(
+              {
+                action: "relink",
+                projectId: cmd.projectId,
+                expectedRevision: cmd.expectedRevision,
+                locationId: cmd.locationId,
+              },
+              next,
+            );
+          });
         },
+        unsure: (error) => error instanceof SyncClosed && error.closed === "unsure",
         finish() {
           unlinkSync(journal);
           started = false;
@@ -201,6 +214,7 @@ export function moveSession(store: Awaited<ReturnType<typeof openCatalog>>, prof
       return {
         kind: "error",
         reason: started ? "recovery" : error instanceof MoveFailure ? error.reason : "storage",
+        ...(started ? {} : storageWhy(error)),
       };
     } finally {
       if (cmd.action !== "list") busy = false;

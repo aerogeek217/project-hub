@@ -14,7 +14,6 @@ button.item-row:hover{background:#f1f5f3}
 .item-row>span:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}
 .item-row .tile-status{margin:0;font-size:11px}
 .key{font-family:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:11.5px;font-weight:600;color:#53635e}
-.project-bar .prefix{font-size:11.5px;font-weight:650;color:#53635e;border:1px solid #d9e0dc;border-radius:5px;padding:1px 6px;margin-left:-10px}
 .item-row .key{flex:none}
 .focus-alert{margin:0;font-size:12.5px;color:#8a2f1d}
 .suggestion-row{display:grid;gap:8px;padding:10px 12px;margin:8px 0;border:1px dashed #9db8e3;border-radius:8px;font-size:13px}
@@ -121,6 +120,22 @@ button.item-row:hover{background:#f1f5f3}
 .server-computers .grow{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
 .server-computers small{display:block;color:#4d655c}
 .server-computers em{margin-left:8px;padding:1px 7px;border-radius:9px;background:#fbeeea;color:#8a2f1d;font-size:12px;font-style:normal}
+/* Whose computers count here (B106) */
+.server-computers .server-counts{color:inherit}
+.server-computers .server-counts:is([data-counts=unknown],[data-counts=disputed],[data-counts=removed]){color:#8a2f1d}
+.server-first{display:contents;scroll-margin-top:16px}
+.server-first:has(>*){display:flex;flex-direction:column;gap:10px;width:100%}
+.server-note{display:flex;flex-direction:column;align-items:flex-start;gap:10px;box-sizing:border-box;width:100%;max-width:640px;border:1px solid #b9d6c8;border-radius:10px;padding:14px;background:#f3faf6}
+.server-note[data-tone=warn]{border-color:#efcabf;background:#fbeeea;color:#8a2f1d}
+.server-note p{overflow-wrap:anywhere}
+.server-note h4{margin:0}
+.server-settings .server-leaves{flex:1 0 100%;max-width:none;box-sizing:border-box;border:1px solid #cfded7;border-radius:10px;padding:14px}
+.server-leaves fieldset{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;border:0;padding:0}
+.server-leaves legend{padding:0 0 4px;font-size:13px;font-weight:600}
+.server-settings .server-leaves label.check{display:flex;flex-direction:row;align-items:flex-start;gap:8px;overflow-wrap:anywhere}
+.server-leaves label.check input{flex:none;width:auto;margin:2px 0 0}
+.server-leaves label.check span{min-width:0}
+.server-settings .server-leaves .row button{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}
 /* Keys of agents in the cloud (B105) */
 .agent-panel .cloud-keys{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:18px 0 16px;text-align:left}
 .cloud-keys :is(p,h3,h4,dl,ol,fieldset){margin:0}

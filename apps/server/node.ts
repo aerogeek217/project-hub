@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
 import { AccessStore } from "./access";
 import { counter } from "./counter";
+import { type Asks, doorOf } from "./door";
 import { PictureStore } from "./pictures";
 import { ProjectStore } from "./project";
 import { type Host, serve } from "./serve";
@@ -17,16 +18,21 @@ import type { Row, Storage } from "./storage";
  * (ADR 0090). Such a host puts HTTPS in front, so this listens on its own computer unless told
  * otherwise.
  */
-export function storageOf(db: DatabaseSync): Storage {
+const bytes =
+  "SELECT (page_count-freelist_count)*page_size AS n FROM pragma_page_count,pragma_freelist_count,pragma_page_size";
+/** `anew` gives an empty database in place of this one, of which it leaves nothing. */
+export function storageOf(first: DatabaseSync, anew = emptied): Storage {
   const used = { read: 0, written: 0 };
-  const count = counter(db);
-  const bytes = db.prepare(
-    "SELECT (page_count-freelist_count)*page_size AS n FROM pragma_page_count,pragma_freelist_count,pragma_page_size",
-  );
+  let db = first;
+  let count = counter(db);
   return {
     used,
     get size() {
-      return Number(bytes.get()?.n);
+      return Number(db.prepare(bytes).get()?.n);
+    },
+    empties() {
+      db = anew(db);
+      count = counter(db);
     },
     run(sql, ...values) {
       const statement = db.prepare(sql);
@@ -53,28 +59,45 @@ export function storageOf(db: DatabaseSync): Storage {
   };
 }
 
+/** For a database that isn't in a file: without its tables, and without the room that they had. */
+function emptied(db: DatabaseSync) {
+  const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all();
+  for (const { name } of tables) db.exec(`DROP TABLE "${name}"`);
+  db.exec("VACUUM");
+  return db;
+}
+
 /** The stores in a folder: one file for access, and two for each project. `setup` as in AccessStore. */
 export function storesIn(folder: string, setup?: string) {
   for (const name of ["projects", "pictures"]) mkdirSync(join(folder, name), { recursive: true });
-  const open = (...path: string[]) => {
-    const db = new DatabaseSync(join(folder, ...path));
-    // Only one server at a time has these files, since each keeps what it read in memory.
+  const files = new Set<DatabaseSync>();
+  const open = (path: string) => {
+    const db = new DatabaseSync(path);
+    files.add(db);
+    // Only one server at a time has these files, since each keeps what it read in memory. What is
+    // deleted in one is overwritten, so that nothing of it can be read there.
     db.exec(
-      "PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=1000",
+      "PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=1000; PRAGMA secure_delete=ON",
     );
     return db;
   };
-  const files = [open("access.sqlite")];
-  const access = new AccessStore(storageOf(files[0] as DatabaseSync), setup);
+  /** The same file, begun anew after it was deleted. */
+  const anew = (path: string) => (db: DatabaseSync) => {
+    db.close();
+    files.delete(db);
+    for (const end of ["", "-wal", "-shm"]) rmSync(path + end, { force: true });
+    return open(path);
+  };
+  const access = new AccessStore(storageOf(open(join(folder, "access.sqlite"))), setup);
   /** Opens each file once. An ID can be any text, so its hash is the name of the file. */
-  const kept = <T>(folder: string, make: (at: Storage, id: string) => T) => {
+  const kept = <T>(kind: string, make: (at: Storage, id: string) => T) => {
     const all = new Map<string, T>();
     return (id: string): T => {
       const had = all.get(id);
       if (had) return had;
-      const db = open(folder, `${createHash("sha256").update(id).digest("hex")}.sqlite`);
-      files.push(db);
-      const store = make(storageOf(db), id);
+      const name = `${createHash("sha256").update(id).digest("hex")}.sqlite`;
+      const path = join(folder, kind, name);
+      const store = make(storageOf(open(path), anew(path)), id);
       all.set(id, store);
       return store;
     };
@@ -96,7 +119,7 @@ export function storesIn(folder: string, setup?: string) {
  * connected here.
  */
 export async function listen(
-  stores: { access: AccessStore } & Pick<Host, "project" | "pictures">,
+  stores: Pick<ReturnType<typeof storesIn>, "access" | "project" | "pictures">,
   {
     port,
     host = "127.0.0.1",
@@ -105,13 +128,16 @@ export async function listen(
   }: { port: number; host?: string; address?: string; behind?: string },
 ) {
   let reached = address ?? "";
+  const { keys, computers } = stores.access;
+  const asked: Asks = {
+    isIn: (computer) => computers.isIn(computer),
+    spend: (...said) => keys.spend(...said),
+  };
   const to: Host = {
     access: stores.access,
-    keys: stores.access.keys,
-    computers: stores.access.computers,
-    desk: stores.access.desk,
+    ...{ keys, computers, desk: stores.access.desk },
     news: (...said) => stores.access.news(...said),
-    project: (id) => stores.project(id),
+    project: (id) => doorOf(stores.project(id), asked),
     pictures: (id) => stores.pictures(id),
     failed: (error) => console.error(error instanceof Error ? error.name : "failed"),
   };

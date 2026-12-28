@@ -1,7 +1,8 @@
 import type { Asking, News } from "../../packages/contracts/desk";
 import type { Level } from "../../packages/contracts/server";
+import type { Home, Listed } from "../../packages/contracts/sync";
 import { Computers } from "./computers";
-import { Desk } from "./desk";
+import { Desk, type Due } from "./desk";
 import { Keys } from "./keys";
 import type { Storage } from "./storage";
 import { toolsOf } from "./tools";
@@ -22,9 +23,25 @@ export class AccessStore {
     this.desk = new Desk(at, isIn);
     this.keys = new Keys(at, isIn, this.desk, read);
   }
-  /** What is new for a computer that says this of itself. */
-  news(said: Asking, by: string, address: string, now: number): News {
-    return this.desk.news(said, by, address, this.keys.there(now), now);
+  /** What is new for a computer that says this of itself, and what the list has to be compared with. */
+  news(said: Asking, by: string, address: string, now: number) {
+    const news: News = this.desk.news(said, by, address, this.keys.there(now), now);
+    return { news, due: this.desk.due(now) };
+  }
+  /**
+   * A computer deleted a project here. The list comes last: while the project is still in it, whoever
+   * looks finds that it's gone and does the rest of this.
+   */
+  left(id: string, where: Home, now: number) {
+    this.keys.loses(id, where.key, now);
+    this.desk.left(id, where);
+  }
+  /** Puts the list right, as `Desk.compared` says. */
+  compared(one: Due, is: Listed | undefined, now: number): boolean {
+    const wrong = this.desk.compared(one, is);
+    if (typeof wrong === "boolean") return wrong;
+    this.left(one.id, wrong, now);
+    return true;
   }
   /**
    * The tools of a key with that level, as the text that lists them. It is worked out here once,

@@ -115,12 +115,12 @@ describe.each(parts)("what keys take, over %s", (_, make) => {
     nearly(lead, { requests: 4 * write.requests, read: 10_000, written: 4 * write.written });
     // Each is another write, and all come at once.
     const all = await Promise.all(
-      Array.from({ length: 12 }, (_, i) =>
+      Array.from({ length: limits.atOnce.key }, (_, i) =>
         lead.writes("desktop", { type: "comment", id: door(), note: `Note ${i}.` }),
       ),
     );
     // Those that came first found something left, and each of them paid before it ran.
-    expect(all.filter(({ why }) => why === keyWords.day).length).toBeGreaterThanOrEqual(8);
+    expect(all.filter(({ why }) => why === keyWords.day).length).toBeGreaterThanOrEqual(4);
     for (const what of ["requests", "read", "written"] as const)
       expect(spentBy(lead)[what]).toBeLessThanOrEqual(days.key[what]);
     const over = await lead("list");
@@ -476,7 +476,8 @@ describe("a long project", { timeout: 120_000 }, () => {
     const most = limits.searches;
     const search = (one: Agent) => one("search", { words: "ka lo" });
     // Each of them needs more than it paid as it came in, and comes again once that is paid.
-    const all = await Promise.all(Array.from({ length: most.key + 3 }, () => search(lead)));
+    const some = (length: number) => Promise.all(Array.from({ length }, () => search(lead)));
+    const all = [...(await some(6)), ...(await some(most.key - 3))];
     expect(all.filter(({ ok }) => ok)).toHaveLength(most.key);
     expect(all.find(({ ok }) => !ok)).toMatchObject({ reason: "limited" });
     // Others have theirs, and all keys together have an end as well.
@@ -521,6 +522,7 @@ describe.each(parts)("how much a project can have, over %s", (_, make) => {
       used: at.used,
       run: (sql, ...values) => at.run(sql, ...values),
       once: (write) => at.once(write),
+      empties: () => at.empties(),
       get size() {
         return at.size + more;
       },
@@ -583,7 +585,7 @@ describe.each(parts)("how much a project can have, over %s", (_, make) => {
     });
     const path = `/v1/projects/${from.id}`;
     expect(await server.signed("GET", path)).toMatchObject({ ok: true });
-    expect(await server.shares({ returns: 2 })).toMatchObject({ ok: true });
+    expect(await server.shares({ returns: { [from.id]: 2 } })).toMatchObject({ ok: true });
     // With room again the same agent goes on.
     more = 0;
     good(await builder.writes("release", { id }));

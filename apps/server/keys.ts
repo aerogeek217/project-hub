@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { News } from "../../packages/contracts/desk";
 import { type AgentKey, isWithin, type NewKey, plainName } from "../../packages/contracts/keys";
 import { keyMark } from "../../packages/core";
+import { misleads } from "../../packages/core/requests";
 import { computerWords } from "./computers";
 import { Days, sum, type Wait } from "./days";
 import type { Desk } from "./desk";
@@ -21,6 +22,8 @@ export const keyWords = {
   elsewhere: "There's no such project for this key.",
   address:
     "This key works only from the addresses that the owner chose for it, and this call came from another one. Tell the owner.",
+  atOnce:
+    "Too many calls are under way at once. Wait for the answers to some of them, and send this again.",
   minute: "That's too many calls in a minute. Wait a little, and send this again.",
   day: "This key has used up its share of what the server can do in a day. It can go on after midnight UTC, also with reading.",
   all: "All keys together have used up their share of what the server can do in a day. This one can go on after midnight UTC, also with reading. The rest of the day is kept for the owner's computers.",
@@ -41,6 +44,8 @@ const no = (reason: Why): No => ({
 });
 /** Why somebody doesn't come in, with the status of HTTP and after how many seconds to try again. */
 export type Turned = { ok: false; status: 401 | 403 | 404 | 429; why: string; after?: number };
+/** For whoever has too many calls under way, at the way in and in front of a project. */
+export const tooMany: Turned = { ok: false, status: 429, why: keyWords.atOnce, after: 1 };
 /** Who came in, and the projects that the key is for. */
 export type Entered = { ok: true; agent: Agent & { projects: string[] } } | Turned;
 
@@ -103,6 +108,8 @@ export class Keys {
     const all = this.#inForce(now);
     const inForce = all.filter((one) => one.id !== replaces);
     if (replaces !== undefined && inForce.length === all.length) return no("gone");
+    // Other agents read the name as it is, so none is called what the owner or Hub is.
+    if (misleads(name)) return no("named");
     // Hub goes by the name: whoever has it did what is under it, and reviews none of that.
     if (inForce.some((one) => plainName(String(one.name)) === plainName(name))) return no("named");
     if (inForce.length >= mostKeys) return no("many");
@@ -132,6 +139,28 @@ export class Keys {
     if (!this.#at.run("SELECT 1 FROM agent_key WHERE id=?", id).length) return no("gone");
     this.#over(id, by, now);
     return { ok: true };
+  }
+  /**
+   * A project was deleted here, so no key is for it any more, also when it comes back one day. One
+   * that was for nothing else has ended.
+   */
+  loses(project: string, by: string, now: number) {
+    this.#at.once(() => {
+      for (const { id, projects } of this.#at.run(
+        "SELECT id,projects FROM agent_key WHERE ended IS NULL",
+      )) {
+        const all = list(projects);
+        const rest = all.filter((one) => one !== project);
+        if (rest.length === all.length) continue;
+        this.#open = undefined;
+        // The list still says what an ended one was for.
+        if (!rest.length) this.#over(String(id), by, now);
+        else {
+          const sql = "UPDATE agent_key SET projects=? WHERE id=?";
+          this.#at.run(sql, JSON.stringify(rest), String(id));
+        }
+      }
+    });
   }
   #over(id: string, by: string, now: number) {
     this.#open = undefined;

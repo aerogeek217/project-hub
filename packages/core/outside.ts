@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { DiscussionEntry } from "../contracts/discussions";
 import { textLimits } from "../contracts/requests";
+import { workEvent } from "../contracts/work";
 import { withKey } from "./index";
 
 /*
@@ -28,6 +29,8 @@ export type Keeps = {
 export type Known = {
   access(alias: string): string | undefined;
   text(token: string): string | undefined;
+  /** What goes in its place once it's sent again. */
+  keeps: Keeps;
 };
 
 /** What stands in place of a path. A token is letters and digits, so that no contract refuses it. */
@@ -39,43 +42,83 @@ const placeholder = /a path on another computer, left out by Hub \(([0-9a-z]{8,3
  */
 const begins =
   /file:\/\/|~[\\/]|(?<![\p{L}\p{N}])[a-z]:(?:\\|\/(?!\/))|\\\\[^\\\s]|(?<![\p{L}\p{N}:/])\/\/(?=[^\s/])|(?<![\p{L}\p{N}/.~@_\-)\]])\/(?=[^\s/])/iu;
-/** The same without the slash in front, which Hub takes away from what work writes. */
-const tidied = /^(?:Users|Volumes|private\/(?:var|tmp)|var\/folders)\/./i;
-const tidy = (path: string) =>
-  path
-    .replaceAll("\\", "/")
-    .split("/")
-    .filter((part) => part && part !== ".")
-    .join("/")
-    .toLowerCase();
+/**
+ * The same behind what may stand in front of a slash elsewhere: an address that opens a file on this
+ * computer, as editors have, one of a local server that names a file, and a version with a folder.
+ */
+const behind = [
+  /[a-z][a-z0-9+.-]*:\/\/file\/\S/iu,
+  /(?<=\/@fs\/)\S/u,
+  /(?<=[@_\-)\]])\/(?:(?:mnt\/|cygdrive\/)?[a-z]\/)?(?:Users|Volumes|private|var\/folders)\/\S/u,
+];
+/**
+ * The same without the slash in front, which Hub takes away from what work writes. A shell on
+ * Windows writes a disk as a folder.
+ */
+const tidied =
+  /^(?:(?:mnt|cygdrive)\/[a-z]|(?:[a-z]\/)?(?:Users|Volumes|private\/(?:var|tmp)|var\/folders))\/./i;
+const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+/** Where one of this computer's folders is in a text, however it's written there. */
+function searchFor(folder: string): RegExp | undefined {
+  const all = folder.split(/[\\/]+/).filter((part) => part && part !== "." && part !== "?");
+  const disk = /^[a-z]:$/i.test(all[0] ?? "") ? all.shift()?.slice(0, 1) : undefined;
+  if (!all.length) return undefined;
+  const names = all.map((part) => {
+    const inLink = encodeURIComponent(part);
+    return inLink === part ? escaped(part) : `(?:${escaped(part)}|${escaped(inLink)})`;
+  });
+  const drive = disk && `(?:(?:mnt[\\\\/]+|cygdrive[\\\\/]+)?${disk}:?[\\\\/]+)`;
+  // A single name says nothing by itself, since a folder of the project can be called the same.
+  const front = all.length > 1 ? `${drive ?? ""}${drive ? "?" : ""}` : (drive ?? "^[\\\\/]*");
+  const text = `(?<![\\p{L}\\p{N}])[\\\\/]*${front}${names.join("[\\\\/]+")}(?![\\p{L}\\p{N}_-])`;
+  return new RegExp(text, "iu");
+}
+const searches = new Map<string, RegExp | undefined>();
+function folderIn(folder: string): RegExp | undefined {
+  if (!searches.has(folder)) searches.set(folder, searchFor(folder));
+  return searches.get(folder);
+}
 /** Where a whole path begins in one of those fields, or undefined where there is none. */
 export function pathIn(text: string, folders: readonly string[] = []): number | undefined {
-  const at = text.search(begins);
-  if (at >= 0) return at;
-  const plain = tidy(text);
-  const inside = folders.some((folder) => {
-    const from = tidy(folder);
-    return from !== "" && (plain === from || plain.startsWith(`${from}/`));
-  });
-  return tidied.test(text) || inside ? 0 : undefined;
+  if (tidied.test(text)) return 0;
+  const all = [begins, ...behind, ...folders.flatMap((folder) => folderIn(folder) ?? [])];
+  const found = all.map((one) => text.search(one)).filter((at) => at >= 0);
+  return found.length ? Math.min(...found) : undefined;
 }
 /** Whether something in a text looks like a folder or an address, for the owner to look at first. */
 export const namesPlace = (text: string) =>
   begins.test(text) || /\b[a-z][a-z0-9+.-]*:\/\/\S|\b[\w.+-]+@[\w-]+\.\w{2,}/i.test(text);
+/** How many texts look like that in what is sent, each counted once however often it was saved. */
+export function placesIn(sent: Iterable<string>): number {
+  const texts = new Set<string>();
+  const look = (value: unknown) => {
+    if (typeof value === "string") texts.add(value);
+    else if (value && typeof value === "object") for (const one of Object.values(value)) look(one);
+  };
+  for (const one of sent) look(JSON.parse(one));
+  return [...texts].filter(namesPlace).length;
+}
 
 /** The most that these fields hold, so that what stands in for a path always fits. */
 const most = (key: string) => (key === "build" ? textLimits.build : 200);
 function without(text: string, key: string, keeps: Keeps): string {
-  const at = pathIn(text, keeps.folders);
-  // One that came from another computer already stands for something there.
-  if (at === undefined || placeholder.test(text)) return text;
+  // One that came from another computer already stands for something there. What is in front of it
+  // is looked at all the same.
+  const at = pathIn(text.slice(0, placeholder.exec(text)?.index), keeps.folders);
+  if (at === undefined) return text;
   const said = `${text.slice(0, at)}${leftOut(keeps.token(text.slice(at)))}`;
   return said.length <= most(key) ? said : leftOut(keeps.token(text));
 }
-function withIt(text: string, known: Known): string {
+/**
+ * Whoever wrote it can have put something in front of what stands for a path. It's only put back
+ * where the same would stand for it again, or the path would go out with the next change.
+ */
+function withIt(text: string, key: string, known: Known): string {
   const found = placeholder.exec(text);
   const kept = found && known.text(String(found[1]));
-  return found && kept !== undefined ? text.slice(0, found.index) + kept : text;
+  if (!found || kept === undefined) return text;
+  const whole = text.slice(0, found.index) + kept;
+  return without(whole, key, known.keeps) === text ? whole : text;
 }
 /** What holds a claim: the ID of an access and then the session, unless it's the owner or a key. */
 function holder(client: string, id: (access: string) => string | undefined): string {
@@ -113,7 +156,7 @@ const does = {
     client: (client) => holder(client, keeps.alias),
   }),
   back: (known: Known): Does => ({
-    path: (text) => withIt(text, known),
+    path: (text, key) => withIt(text, key, known),
     client: (client) => holder(client, known.access),
   }),
 };
@@ -122,11 +165,19 @@ export function outside<T extends Pick<Entry, "work">>(entry: T, keeps: Keeps): 
   const work = changed(entry.work, "work", "", does.out(keeps)) as T["work"];
   return work === entry.work ? entry : { ...entry, work };
 }
-/** The same entry as this computer has it. */
+/**
+ * The same entry as this computer has it. Whoever wrote it can have put something around what stands
+ * for a path, so that the path has no room there or isn't one that the field takes. Then it stays as
+ * it came, or nothing could read the entry.
+ */
 export function inside<T extends Pick<Entry, "work">>(entry: T, known: Known): T {
   const work = changed(entry.work, "work", "", does.back(known)) as T["work"];
-  return work === entry.work ? entry : { ...entry, work };
+  if (work === entry.work || !workEvent.safeParse(work).success) return entry;
+  return { ...entry, work };
 }
+/** A part of an entry, such as an item, as it went to others. */
+export const partOutside = <T extends object>(part: T, keeps: Keeps): T =>
+  changed(part, "", "", does.out(keeps)) as T;
 /** The same for what is said in a topic. */
 export const talkOutside = (entry: DiscussionEntry, keeps: Keeps) =>
   changed(entry, "", "", does.out(keeps)) as DiscussionEntry;

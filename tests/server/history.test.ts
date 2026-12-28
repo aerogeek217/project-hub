@@ -2,7 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { limits, rows } from "../../apps/server/limits";
-import { Damaged, entryIn, type Head, Log } from "../../apps/server/log";
+import { Damaged, type Head, Log } from "../../apps/server/log";
+import { entryFrom } from "../../packages/core/arriving";
 import { inLine } from "../../packages/core/light";
 import { chained } from "../../packages/platform/signing";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
@@ -14,7 +15,7 @@ beforeEach(async () => {
   from = await original();
 });
 afterEach(() => from.close());
-const asRead = (texts: readonly string[]) => texts.map((text, i) => inLine(entryIn(text, i + 1)));
+const asRead = (texts: readonly string[]) => texts.map((text, i) => inLine(entryFrom(text, i + 1)));
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
 describe.each(parts)("over %s", (_, make) => {
@@ -134,7 +135,7 @@ describe.each(parts)("over %s", (_, make) => {
     const texts = from.texts();
     from.issue("One more");
     const news = from.texts().slice(texts.length);
-    const added = news.map((text) => ({ text, entry: entryIn(text, texts.length + 1) }));
+    const added = news.map((text) => ({ text, entry: entryFrom(text, texts.length + 1) }));
     const other = Buffer.from(packed(texts.slice(0, 64).map((one) => one.replace("7", "8"))));
     const start = `UPDATE history SET packed=x'${other.toString("hex")}' WHERE first=1`;
     const end = "UPDATE history SET open=replace(open,'Issue 70','Issue 71')";
@@ -190,7 +191,7 @@ describe.each(parts)("over %s", (_, make) => {
     const texts = from.texts();
     from.issue("One more");
     const news = from.texts().slice(texts.length);
-    const added = news.map((text) => ({ text, entry: entryIn(text, texts.length + 1) }));
+    const added = news.map((text) => ({ text, entry: entryFrom(text, texts.length + 1) }));
     for (const damage of [
       "UPDATE state SET lines=replace(lines,'Door','Doom')",
       "UPDATE state SET lines=replace(lines,'The hinge moves','The hinge burns')",
@@ -286,7 +287,7 @@ describe.each(parts)("over %s", (_, make) => {
     const all = () =>
       ["meta", "history", "state"].map((table) => db.prepare(`SELECT * FROM ${table}`).all());
     const was = plain(all());
-    const added = [{ text: next, entry: entryIn(next, 3) }];
+    const added = [{ text: next, entry: entryFrom(next, 3) }];
     const fail = () => {
       throw Error("The disk is full");
     };

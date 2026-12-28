@@ -1,0 +1,222 @@
+import { expect, type Page, test } from "@playwright/test";
+import type { SyncReply, SyncRequest, SyncStatus } from "../packages/contracts/syncing";
+import type { hub as newHub } from "./fixtures/discussions";
+import { openHub } from "./fixtures/hub-page";
+import { goTo, openProject, projectIssues, projectLink, view } from "./fixtures/nav";
+
+/*
+ * What Hub's window shows of the projects that sync, with a desktop that says it (B106, PH-23): the
+ * switch, the projects on other computers, and work that comes from the cloud. All of it is made up.
+ */
+type Hub = Awaited<ReturnType<typeof newHub>>;
+const cloud = "key-00000000-0000-4000-8000-000000000001/night";
+const shot = (page: Page, name: string) =>
+  page.screenshot({ path: `test-results/syncing-${name}.png` });
+
+async function open(page: Page, more: Partial<SyncStatus> = {}, before?: (hub: Hub) => void) {
+  const desk = {
+    asked: [] as SyncRequest[],
+    status: { projects: [], others: [], differs: false, out: false, ...more } as SyncStatus,
+    /** What comes of anything but reading. Without it the desktop does nothing. */
+    does: undefined as ((input: SyncRequest) => Partial<SyncReply> | undefined) | undefined,
+  };
+  let shown: Hub | undefined;
+  const hub = await openHub(page, {
+    before: (hub) => before?.(hub),
+    also: {
+      sync: (input) => {
+        const cmd = input as SyncRequest;
+        if (cmd.type !== "status") desk.asked.push(cmd);
+        const said = cmd.type === "status" ? {} : desk.does?.(cmd);
+        return { ok: true, status: desk.status, ...said };
+      },
+      planning: () => shown?.store.planning() ?? [],
+    },
+  });
+  shown = hub;
+  return { hub, desk };
+}
+const sync = (hub: Hub, more: Partial<SyncStatus["projects"][number]> = {}) => ({
+  projects: hub.store.sync
+    .standing()
+    .map((one) => ({ ...one, state: { is: "current" as const }, ...more })),
+});
+/** The desktop has news for the window. */
+const news = (page: Page) => page.evaluate(() => dispatchEvent(new Event("portfolio:changed")));
+/** An agent in the cloud creates an issue. */
+function handsOut(hub: Hub, title: string) {
+  const requestId = crypto.randomUUID();
+  const expectedRevision = hub.store.get(hub.id)?.revision ?? 0;
+  const creator = { kind: "Agent", name: "Night shift" };
+  const action = { type: "create", fields: { kind: "Issue", title }, creator };
+  hub.store.work({ projectId: hub.id, requestId, expectedRevision, action }, cloud, "Night shift");
+  return requestId;
+}
+
+test("nothing of it shows while this computer isn't in a server", async ({ page }) => {
+  const { hub } = await open(page);
+  await openProject(page, "Radio");
+  await expect(view(page).locator(".sync-switch")).toHaveCount(0);
+  await goTo(page, "Projects");
+  await expect(page.getByRole("heading", { name: "On your other computers" })).toHaveCount(0);
+  expect(hub.id).toBeTruthy();
+});
+
+test("the switch follows what the desktop says, and gives it what the owner chose", async ({
+  page,
+}) => {
+  const { hub, desk } = await open(page);
+  desk.status = { ...desk.status, ...sync(hub, { state: { is: "off" } }) };
+  const offer = {
+    ...{ issues: 3, messages: 2, pictures: 0, places: 1 },
+    computers: [{ key: "a".repeat(42).concat("A"), name: "Laptop" }],
+  };
+  desk.does = (cmd) => {
+    if (cmd.type === "offer") return { ok: true, offer };
+    if (cmd.type === "start")
+      desk.status = { ...desk.status, ...sync(hub, { state: { is: "sending" } }) };
+    if (cmd.type === "stop") return { ok: false, text: "Hub can't reach your server." };
+    return undefined;
+  };
+  await news(page);
+  await openProject(page, "Radio");
+  const toggle = view(page).getByRole("switch", { name: "Sync" });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  const box = page.getByRole("dialog");
+  await expect(box).toContainText("3 issues, 2 messages and the whole history");
+  await expect(box).toContainText("1 text seems to have a folder path");
+  await shot(page, "window");
+  await box.getByRole("button", { name: "Start syncing" }).click();
+  await expect(box).toHaveCount(0);
+  await expect(toggle).toBeChecked();
+  await expect(view(page).locator(".sync-beside")).toHaveText("Syncing…");
+  desk.status = { ...desk.status, ...sync(hub) };
+  await news(page);
+  await expect(view(page).locator(".sync-beside")).toHaveText("Up to date");
+  expect(desk.asked).toEqual([
+    { type: "offer", projectId: hub.id },
+    {
+      ...{ type: "start", projectId: hub.id, cloudWork: false },
+      computers: [offer.computers[0]?.key],
+    },
+  ]);
+  await toggle.click();
+  await expect(page.getByText("Hub can't reach your server.")).toBeVisible();
+  await expect(toggle).toBeChecked();
+});
+
+test("what stopped a project is said on its page, with the way on", async ({ page }) => {
+  const { hub, desk } = await open(page);
+  const text = "Your server has less of it than this computer.";
+  desk.status = { ...desk.status, ...sync(hub, { state: { is: "stopped", text } }) };
+  await news(page);
+  await openProject(page, "Radio");
+  await expect(view(page).locator(".sync-line")).toContainText(text);
+  await shot(page, "stopped");
+  await view(page).getByRole("button", { name: "Decide what to do…" }).click();
+  expect(desk.asked).toEqual([{ type: "settle", projectId: hub.id }]);
+});
+
+test("the owner gets a project that only another computer has", async ({ page }) => {
+  const others = [
+    { id: "p2", title: "Garden shed", key: "GS" },
+    { id: "p3", title: "Kite workshop", key: "KW", computer: "Office PC" },
+  ];
+  const { desk } = await open(page, { others });
+  const text = "Another project here has the same short name.";
+  desk.does = () => ({ ok: false, text });
+  await goTo(page, "Projects");
+  const list = page.getByRole("region", { name: "On your other computers" });
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list).toContainText("Only on Office PC for now, so here you could only read it");
+  await shot(page, "others");
+  await list.getByRole("button", { name: "Get a copy of Garden shed" }).click();
+  await expect(list.getByRole("alert")).toHaveText(text);
+  desk.does = () => {
+    desk.status = { ...desk.status, others: others.slice(1) };
+    return undefined;
+  };
+  await list.getByRole("button", { name: "Get a copy of Garden shed" }).click();
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  expect(desk.asked).toEqual(Array(2).fill({ type: "bring", projectId: "p2" }));
+});
+
+test("work from the cloud waits for the owner, for one issue or for all of a project", async ({
+  page,
+}) => {
+  let made = "";
+  const { hub, desk } = await open(page, {}, (hub) => {
+    made = handsOut(hub, "Oil the hinge");
+    handsOut(hub, "Sand the door");
+  });
+  desk.status = { ...desk.status, ...sync(hub) };
+  await news(page);
+  await openProject(page, "Radio");
+  await expect(view(page).locator(".sync-line")).toContainText("2 issues here");
+  await shot(page, "cloud-project");
+  await projectIssues(page);
+  await page
+    .getByRole("button", { name: /Oil the hinge/ })
+    .first()
+    .click();
+  const panel = page.locator(".issue-panel");
+  await expect(panel).toContainText("agents on this computer leave it alone until you allow it");
+  await shot(page, "cloud-issue");
+  const seen = hub.store.get(hub.id)?.revision ?? 0;
+  desk.does = (cmd) => {
+    if (cmd.type === "allow")
+      hub.store.sync.allowCloud(hub.id, cmd.item ? { item: made, seen } : { all: true });
+    desk.status = { ...desk.status, ...sync(hub) };
+    return undefined;
+  };
+  await panel.getByRole("button", { name: "Allow it here…" }).click();
+  await expect(panel.getByText("Comes from the cloud").first()).toBeHidden();
+  await panel.getByRole("button", { name: /^Details/ }).click();
+  await expect(panel).toContainText("Agents on this computer may work on it too.");
+  expect(desk.asked).toEqual([{ type: "allow", projectId: hub.id, item: { id: made, seen } }]);
+  await openProject(page, "Radio");
+  await expect(view(page).locator(".sync-line")).toContainText("1 issue here");
+  await projectLink(page, "Details");
+  const choice = view(page).getByRole("combobox", { name: "Work from the cloud" });
+  await expect(choice).toHaveValue("ask");
+  await shot(page, "cloud-details");
+  await choice.selectOption("yes");
+  await expect(choice).toHaveValue("yes");
+  await expect(view(page).locator(".sync-line")).toHaveCount(0);
+});
+
+test("Hub says on every page when the owner has to choose the lists, or was taken out", async ({
+  page,
+}) => {
+  const { desk } = await open(page, { differs: true });
+  const note = page.locator(".may-be-old");
+  await expect(note).toContainText("other lists than your server");
+  await shot(page, "lists");
+  await note.getByRole("button", { name: "Choose the lists…" }).click();
+  expect(desk.asked).toEqual([{ type: "lists" }]);
+  desk.status = { ...desk.status, differs: false, out: true };
+  await news(page);
+  await expect(note).toContainText("isn't connected to your server any more");
+  await note.getByRole("button", { name: "Open Settings" }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+});
+
+test("an idea says before it goes into a project that syncs that it leaves the computer", async ({
+  page,
+}) => {
+  const { hub, desk } = await open(page);
+  const idea = { type: "idea", title: "Lamp", category: "Home", prompt: "", text: "Warm" };
+  const given = { requestId: crypto.randomUUID(), expected: 0, action: idea };
+  await hub.store.plan(given, undefined);
+  await news(page);
+  await goTo(page, "Projects");
+  const ideas = page.getByRole("region", { name: "Ideas without a project" });
+  await ideas.getByRole("button", { name: "Lamp" }).click();
+  const says = page.getByRole("status").filter({ hasText: "Agents that work in" });
+  await expect(says).toContainText("every message included. It can't be taken out again.");
+  desk.status = { ...desk.status, ...sync(hub) };
+  await news(page);
+  await expect(says).toContainText("This project syncs, so it all goes to your server too");
+  await shot(page, "idea");
+});

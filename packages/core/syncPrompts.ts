@@ -1,0 +1,202 @@
+import type { Preferences } from "../contracts/preferences";
+import type { SyncOffer } from "../contracts/syncing";
+import { quoted } from "./joined";
+import { listed } from "./requests";
+import { type Closed, closedWords, type Stopped } from "./syncing";
+import { placesWords, sentWords, staysWords } from "./syncShown";
+
+/*
+ * What Hub asks the owner in the system's own window before a project syncs, moves or takes work
+ * from the cloud (B106, PH-23, S04 to S06), and what it says when that doesn't work. Cancel comes
+ * first each time, and nothing has happened before one of the `answers` was pressed.
+ */
+export type Prompt = { message: string; detail: string; answers: readonly string[] };
+
+const agents = "agents on this computer";
+/** `others`: the names of the other computers that get a copy. */
+export const startPrompt = (
+  title: string,
+  o: { address: string; offer: SyncOffer; others: readonly string[]; cloudWork: boolean },
+): Prompt => ({
+  message: `Send ${quoted(title)} to your server?`,
+  detail: [
+    `Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here.`,
+    ...(placesWords(o.offer) ? [placesWords(o.offer) ?? ""] : []),
+    o.others.length
+      ? `${listed(o.others.map(quoted))} ${o.others.length === 1 ? "gets" : "get"} a copy.`
+      : "None of your other computers gets a copy.",
+    "Whoever runs the server can read all of it.",
+    o.cloudWork
+      ? `${upper(agents)} will also do what agents in the cloud hand out in this project.`
+      : `${upper(agents)} leave alone what agents in the cloud hand out, until you allow it.`,
+  ].join("\n\n"),
+  answers: ["Start syncing"],
+});
+/** `isBack`: the server has it already, and what changed here since is on its way. */
+export const cancelPrompt = (title: string, isBack = false): Prompt => ({
+  message: `Stop sending ${quoted(title)}?`,
+  detail: isBack
+    ? "What you changed on this computer isn't all on your server yet. The project stays on this computer only, and nothing is lost."
+    : "The first copy isn't complete yet. Hub deletes what your server has of it, and the project stays on this computer as it is.",
+  answers: ["Stop sending"],
+});
+export const stopPrompt = (title: string): Prompt => ({
+  message: `Keep ${quoted(title)} on this computer only?`,
+  detail: `Nothing is lost, and you can sync it again at any time. Until then nobody changes it on your other computers or in the cloud.
+
+What should your server keep? With a copy, your other computers and agents in the cloud can still read it as it is now. Without one, agents in the cloud can't see it any more and need new keys if you sync it again, and backups of the server go within 30 days. Your other computers keep the copies they have.`,
+  answers: ["Keep a copy to read", "Delete it from the server"],
+});
+/** Nothing can be asked of a server that this computer isn't in any more. */
+export const leftPrompt = (title: string): Prompt => ({
+  message: `Keep ${quoted(title)} on this computer only?`,
+  detail:
+    "This computer isn't connected to your server any more, so nothing changes there. Here you can change the project again, and what you change stays on this computer.",
+  answers: ["Keep it here only"],
+});
+/** The server keeps something back, so it isn't asked for this either. */
+export const withheldPrompt = (title: string): Prompt => ({
+  message: `Keep ${quoted(title)} on this computer only?`,
+  detail:
+    "Your server isn't asked, so the project stays there and on your other computers as it is, and others can go on with it there. Here you can change it again, and what you change stays on this computer until you sync it again.",
+  answers: ["Keep it here only"],
+});
+export const takeBackPrompt = (title: string, computer: string): Prompt => ({
+  message: `Take ${quoted(title)} back from ${quoted(computer)}?`,
+  detail: `Only do this if you no longer have that computer. What was changed on it and never sent is missing then, and it can't be sent later. The project goes on from what your server and this computer have.`,
+  answers: ["Take it back"],
+});
+export const settleAnswers = ["again", "theirs", "anew", "alone"] as const;
+export const settlePrompt = (title: string, why: string): Prompt => ({
+  message: `What should Hub do with ${quoted(title)}?`,
+  detail: `${why}
+
+Check again: if whatever was wrong is over, syncing goes on.
+
+Use the server's version: what is on this computer is replaced, after Hub has made a backup.
+
+Use this computer's version: it replaces what the server has, for your other computers too.
+
+Don't sync here any more: the project goes on here by itself, and the server isn't changed.`,
+  answers: [
+    "Check again",
+    "Use the server's version",
+    "Use this computer's version",
+    "Don't sync here any more",
+  ],
+});
+/** With the key of an issue it can be for that one alone, which is the first answer then. */
+export const allowPrompt = (title: string, key: string | undefined): Prompt => ({
+  message: key
+    ? `Let ${agents} work on ${key}?`
+    : `Let ${agents} do work from the cloud in ${quoted(title)}?`,
+  detail: `An agent in the cloud handed this out or changed it, so ${agents} have left it alone. If you allow it, they do what it says. Look at it first: someone who gets into your server could write such work too.${key ? " If its text is changed in the cloud later, Hub asks you again." : ""}`,
+  answers: key ? [`Allow ${key}`, "Allow everything in this project"] : ["Allow it"],
+});
+
+const groups = [
+  ...([
+    ["statuses", "Project statuses"],
+    ["priorities", "Priorities"],
+    ["stages", "Stages"],
+  ] as const),
+  ...([
+    ["kinds", "Issue types"],
+    ["lanes", "Groups of epics"],
+    ["categories", "Categories"],
+    ["tags", "Tags"],
+  ] as const),
+] as const;
+/** In which lists the two differ, with what is only in one of them. */
+export function differences(theirs: Preferences, ours: Preferences): string[] {
+  return groups.flatMap(([group, name]) => {
+    const names = (of: Preferences) => of[group].map((row) => row.name);
+    const [there, here] = [names(theirs), names(ours)];
+    const only = (some: string[], other: string[]) => some.filter((one) => !other.includes(one));
+    const said = [
+      ...few("only on your server", only(there, here)),
+      ...few("only here", only(here, there)),
+    ];
+    if (said.length) return [`${name}: ${said.join("; ")}`];
+    return there.join("\n") === here.join("\n") ? [] : [`${name}: in another order`];
+  });
+}
+const few = (where: string, names: string[]) =>
+  names.length
+    ? [
+        `${where} ${listed(names.slice(0, 5).map(quoted))}${names.length > 5 ? ` and ${names.length - 5} more` : ""}`,
+      ]
+    : [];
+export const listsPrompt = (theirs: Preferences, ours: Preferences): Prompt => {
+  const all = differences(theirs, ours);
+  return {
+    message: "Which lists should all your computers use?",
+    detail: `This computer has other lists than your server.${all.length ? `\n\n${all.join("\n")}` : " Only the defaults differ."}
+
+Use the server's: this computer takes them, and keeps what its projects still use.
+
+Use both: what is only here is added for all your computers.`,
+    answers: ["Use the server's", "Use both"],
+  };
+};
+
+/** What the server keeps back, and what helps. `name` is that of the computer that said it. */
+export const withheldWords = (what: "says" | "settings", name: string): string =>
+  `${
+    what === "says"
+      ? `On ${quoted(name)} you changed which computers count as yours`
+      : `On ${quoted(name)} you changed what all your computers share, such as Pause all agents`
+  }, and your server doesn't pass that on. Until it does, nothing from it counts here, and you can read this project but not change it. If that takes longer than a few minutes, someone may have got into your server. Then make the same change here, or turn off Sync for this project.`;
+
+const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** Why a project stopped, in words for the owner. `name` is that of the computer it is about. */
+export function stoppedWords({ doubt }: Stopped, name: string | undefined): string {
+  const by = name ? quoted(name) : "a computer";
+  switch (doubt) {
+    case "unsound":
+      return "Your server sent something that Hub can't read or that doesn't fit together.";
+    case "changed":
+      return "What your server has isn't what was there before. Someone may have changed it, or the server was put back to an earlier state.";
+    case "unknown":
+      return `Something in it was written on ${name ? quoted(name) : "a computer that Hub doesn't know"}, and you haven't confirmed here that it's yours. If it is, enter its code under Settings, Sync, and syncing goes on by itself.`;
+    case "removed":
+      return `Something in it was written on ${by} after you removed that computer.`;
+    case "behind":
+      return "Your server has less of it than this computer. It may have been put back to an earlier state, or the project was deleted there.";
+    case "newer":
+      return "A newer version of Hub wrote something in it. Update Hub on this computer, and then check again.";
+    case "strange":
+      return "Something in it is said to be from an agent in the cloud, and no such agent can do that. Someone may have got into your server.";
+    case "withheld":
+      return `${upper(by)} has seen changes in it that your server doesn't show here. The server may be keeping them back.`;
+    case "taken":
+      return "Another of your computers went on with it while it was on this one.";
+    case "refused":
+      return "Your server doesn't take it like this any more, so Hub can't send anything.";
+  }
+}
+
+/** Why something the owner asked for didn't work. The last sentence says what helps. */
+export const syncFailed = {
+  out: "This computer isn't connected to a server. Connect it first, under Settings, Sync.",
+  gone: "This project isn't in Hub any more.",
+  moved: "This project was changed on another computer just now. Try again.",
+  busy: "This project is syncing already, or is just being sent.",
+  apart:
+    "This computer has a project with the same ID that began in another way. Nothing was changed.",
+  named:
+    "Another project here has the same short name. Change that one's under Details first, and try again.",
+  new: "This computer doesn't know yet which computers are yours. Enter the code of one of them under Settings, Sync, and wait a minute.",
+  unfit:
+    "Something in this project's history doesn't fit, so Hub doesn't send it. Look under Settings, Data first.",
+  lists: "Choose first which lists your computers should use. Nothing was sent.",
+  prefix: (key: string, other: string) =>
+    `${quoted(other)} on your server has the short name ${key} too. Change it for one of the two first, under Details. Links with the old one go on working.`,
+} as const;
+export type SyncFailed = Exclude<keyof typeof syncFailed, "prefix">;
+export const failedWords = (why: Closed | SyncFailed): string =>
+  Object.hasOwn(syncFailed, why)
+    ? syncFailed[why as SyncFailed]
+    : why === "offline"
+      ? "Hub can't reach your server. Try again once the connection is back."
+      : closedWords[why as Closed];

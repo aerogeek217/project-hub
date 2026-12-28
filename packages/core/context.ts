@@ -3,6 +3,7 @@ import { defaults, display, type Preferences } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
 import { ownerRows } from "./attention";
 import { nextUpLimit } from "./focus";
+import { asHere, shutAt } from "./fromCloud";
 import { organization, ownerSees, rules, tools } from "./guide";
 import { folderKey, itemByNumber, itemKeys, prefixesOf } from "./keys";
 import { restsWith } from "./later";
@@ -169,8 +170,11 @@ export function contextPages(
     lists?: ContextLists | undefined;
   },
 ): Map<string, string> {
+  // Whoever reads these is on this computer, so what was written in the cloud says nothing here, and
+  // what was handed out there isn't offered, unless the owner opened it (B106).
   const shown = projects
     .filter((p) => !o.excluded?.has(p.id))
+    .map(asHere)
     .sort((a, b) => a.title.localeCompare(b.title));
   const pages = new Map<string, string>([["README.md", readme]]);
   const { stages, priorities, statuses } = o.lists ?? defaults();
@@ -261,7 +265,7 @@ export function contextPages(
     const wanted = requirementLines(p);
     // Of a project that rests only what the owner gave an agent by name is offered.
     const nextUp = plannedWork(p, rank, o.now.getTime())
-      .filter((i) => !restsWith(p, i, items, { inactive }))
+      .filter((i) => !restsWith(p, i, items, { inactive }) && shutAt(p, i) === undefined)
       .slice(0, nextUpLimit)
       .map((i) => itemLine(p, i, keys?.get(i.id)));
     const rests = inactive.has(p.status)

@@ -292,12 +292,12 @@ export function Editor({
         ? started(await askProjects({ type: "start", folder: from.id, change: parsed.data, jpeg }))
         : await submit(parsed.data, jpeg);
       if (response?.ok) saved(response.project);
-      else if (response) setError(said(response.reason));
+      else if (response) setError(said(response));
     });
   }
   /** A prefix that no page shows can be that of a project they removed. */
-  const said = (reason: keyof typeof errors) =>
-    reason === "taken" && removed ? takenMaybeRemoved : errors[reason];
+  const said = ({ reason, why }: { reason: keyof typeof errors; why?: string | undefined }) =>
+    why ?? (reason === "taken" && removed ? takenMaybeRemoved : errors[reason]);
   /** What came of a project that starts from a folder, unless that is about the folder itself. */
   function started(reply: ProjectsResult) {
     if (reply.type === "started") return reply.result;
@@ -309,7 +309,7 @@ export function Editor({
       // Another project got it in the meantime. What the owner typed stays, and so does the title.
       setFolder(reply.folder);
       setFresh(false);
-    } else setError(errors.storage);
+    } else setError((reply.type === "error" && reply.why) || errors.storage);
     return undefined;
   }
   async function saveChanges(opened: Fields, latest: Project, mine: Fields) {
@@ -325,7 +325,7 @@ export function Editor({
         changed.cover ? draft?.jpeg : undefined,
       );
       if (response.ok) return saved(response.project);
-      if (response.reason !== "clash") return setError(said(response.reason));
+      if (response.reason !== "clash") return setError(said(response));
       read.current = response.now;
       const now = details(response.now);
       // They have seen it now, so the next save writes over it.

@@ -1,5 +1,6 @@
 import { AccessStore } from "../../../apps/server/access";
 import type { Desk } from "../../../apps/server/desk";
+import { type Asks, doorOf } from "../../../apps/server/door";
 import { PictureStore } from "../../../apps/server/pictures";
 import { ProjectStore } from "../../../apps/server/project";
 import { type Host, serve } from "../../../apps/server/serve";
@@ -8,6 +9,7 @@ import { tools } from "../../../packages/contracts/clients";
 import { format } from "../../../packages/contracts/format";
 import type { NewKey } from "../../../packages/contracts/keys";
 import type { Adding, Listed, Shared } from "../../../packages/contracts/sync";
+import { nothing } from "../../../packages/core/synced";
 import {
   type ComputerKey,
   codeFor,
@@ -59,13 +61,26 @@ export function talking({
     const reply = await ask(new Request(address + path, more));
     return { status: reply.status, ...(await reply.json()) };
   }
-  const me = computer(desk);
+  const me = computer(desk, address);
   /** The owner's lists, how many returns, and whether agents are paused, on top of what is there. */
   async function shares(more: Partial<Shared> = {}) {
-    const { settings } = good(await signed("GET", "/v1/settings"));
+    const { settings, passed } = good(await signed("GET", "/v1/settings"));
     const { n = 0, ...had } = settings?.settings ?? {};
-    const next = shared({ ...had, ...more, n: n + 1 });
-    return good(await signed("PUT", "/v1/settings", me.shares(address, next)));
+    const next = me.shares(
+      address,
+      shared({ ...had, ...more, n: n + 1 }),
+      settings && { settings, passed },
+    );
+    return good(await signed("PUT", "/v1/settings", next));
+  }
+  /** Sends what a computer signed of a copy, and that this is what it has. */
+  async function ends(id: string, texts: string[], messages: string[] = [], by = me) {
+    const path = `/v1/projects/${id}`;
+    const end = by.ends(id, texts, messages);
+    const wrote = [JSON.stringify(by.wrote(id, nothing, end.to))];
+    const part = new Uint8Array(packed(wrote));
+    good(await signed("PUT", `${path}/copy?from=1&format=${format}&what=written`, part, by));
+    return signed("POST", `${path}/copied`, end, by);
   }
   const joins = (by: ComputerKey, name: string) => signed("POST", "/v1/computers", { name }, by);
 
@@ -89,14 +104,14 @@ export function talking({
     posted(key, { jsonrpc: "2.0", id: 1, method, params }, {}, from);
 
   return {
-    ...{ desk, me, address, signed, joins, posted, speaks, shares },
+    ...{ desk, me, address, signed, joins, posted, speaks, shares, ends },
     /** Sends a whole project, as its computer does. */
     async copies(from: Original, more: Partial<Shared> = {}) {
       await shares(more);
       const texts = from.texts();
       const path = `/v1/projects/${from.id}`;
       await signed("PUT", `${path}/copy?from=1&format=${format}`, new Uint8Array(packed(texts)));
-      good(await signed("POST", `${path}/copied`, me.ends(from.id, texts)));
+      good(await ends(from.id, texts));
     },
     /** Sends what was done to a project on its computer since, as one change. */
     async sends(from: Original): Promise<Reply> {
@@ -142,10 +157,10 @@ export function talking({
         const writes = async (
           name: keyof typeof tools,
           args: Values = {},
-          at = sent.projects[0] ?? "",
+          requestId: string = crypto.randomUUID(),
         ) => {
+          const at = sent.projects[0] ?? "";
           const now = await revision(at);
-          const requestId = crypto.randomUUID();
           const seen = "expectedRevision" in tools[name].shape ? { expectedRevision: now } : {};
           if (name !== "desktop") return call(name, { requestId, ...seen, ...args });
           const input = { projectId: at, requestId, expectedRevision: now, action: args };
@@ -202,11 +217,20 @@ export async function cloud(make: () => Storage) {
         };
       },
     });
+  const asked: Asks = {
+    isIn: (computer) => access.computers.isIn(computer),
+    spend: (...said) => counted(access.keys).spend(...said),
+  };
+  const goes: { spent?: Host["spent"]; pictures?: (() => void) | undefined } = {};
   const host = (): Host => ({
     ...{ access: counted(access), keys: counted(access.keys), computers: access.computers },
     ...{ desk: counted(access.desk), news: (...said) => access.news(...said) },
-    project: (id) => counted(project(id)),
-    pictures,
+    project: (id) => counted(doorOf(project(id), asked)),
+    pictures: (id) => {
+      goes.pictures?.();
+      return pictures(id);
+    },
+    ...(goes.spent ? { spent: goes.spent } : {}),
     failed: (error) => failures.push(error),
   });
   /** What everything here took so far, and what all keys paid. */
@@ -252,6 +276,8 @@ export async function cloud(make: () => Storage) {
   await agents.joins(desk, "Desk");
   const server = {
     ...agents,
+    /** What the server says to a request, whoever sends it. */
+    ask: (request: Request, now = Date.now()) => serve(request, host(), now),
     /** What the last call by an agent took, and what it paid. */
     last: undefined as { took: Took; paid: Took } | undefined,
     ...{ project, pictures, failures, storage },
@@ -260,6 +286,27 @@ export async function cloud(make: () => Storage) {
     /** What the owner does now on the computer, signed, and the ID of what it creates. */
     owner: (id: string, action: object) => ownerDoes(agents.me, allNewer(project(id)), id, action),
     lists: (id: string) => listedIn(access.desk).find((one) => one.id === id),
+    /** Keeps what a store has now, and gives what puts it back there, as a host does with a backup. */
+    keeps(name: string) {
+      const at = storage(name);
+      const sql =
+        "SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'";
+      const tables = at.run(sql).map((one) => ({ name: String(one.name), sql: String(one.sql) }));
+      const all = tables.map((one) => ({ ...one, rows: at.run(`SELECT * FROM "${one.name}"`) }));
+      return () => {
+        at.empties();
+        for (const { name, sql, rows } of all) {
+          at.run(sql);
+          for (const row of rows) {
+            const values = Object.values(row);
+            at.run(`INSERT INTO "${name}" VALUES(${values.map(() => "?")})`, ...values);
+          }
+        }
+        stores = new Map();
+      };
+    },
+    /** What goes wrong in the host, when a test says so, and whether its day is used up. */
+    goes,
     /** The host lets go of the projects, and not of the store for access. */
     cold() {
       stores = new Map();

@@ -118,6 +118,12 @@ export function workflowStore({
       settings = next;
       return settings;
     },
+    /** The same for all projects at once, as another computer of the owner's has them (B106). */
+    limits(returns: Record<string, number>) {
+      const next = workflowSettings.parse({ ...settings, returns });
+      write(settingsFile, next);
+      settings = next;
+    },
     /** After how many returns the owner wants to see a project's work themselves, if they do. */
     returnLimit: (projectId: string): number | undefined =>
       Object.hasOwn(settings.returns, projectId) ? settings.returns[projectId] : undefined,

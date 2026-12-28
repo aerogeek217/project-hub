@@ -16,10 +16,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24.22.3
       - run: npm install -g pnpm@11.25.0
@@ -60,7 +60,7 @@ jobs:
           $app = Start-Process -FilePath (Join-Path $target 'Project Hub.exe') -ArgumentList '--smoke' -PassThru
           if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'Installed application timeout' }
           if ($app.ExitCode -ne 0) { throw "Installed app failed with exit $($app.ExitCode)" }
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: runner.os == 'Windows'
         with:
           name: project-hub-windows-x64
@@ -107,7 +107,7 @@ jobs:
           ditto "$mount/Project Hub.app" "$target/Project Hub.app"
           hdiutil detach "$mount"
           perl -e 'alarm shift; exec @ARGV' 90 "$target/Project Hub.app/Contents/MacOS/Project Hub" --smoke
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: runner.os == 'macOS'
         with:
           name: project-hub-macos
@@ -127,7 +127,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
           path: assets
       - name: Create the GitHub prerelease

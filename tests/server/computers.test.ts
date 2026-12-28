@@ -146,10 +146,15 @@ describe.each(parts)("computers, over %s", (_, make) => {
     await asks(laptop, "Laptop");
     for (let n = 0; n < 600; n++) await asks(newComputerKey(), "Stranger");
     expect(at.used.written).toBe(before);
-    // It was pushed out, asks again as Hub does every few seconds, and is there.
-    expect(await finds(desk, codeFor(laptop.key))).toEqual({ status: 200, ok: true });
-    await asks(laptop, "Laptop");
+    // Nobody pushes it out, and it goes on waiting as it asks again every few seconds.
     expect(await finds(desk, codeFor(laptop.key))).toMatchObject({ computer: { name: "Laptop" } });
+    expect(await asks(newComputerKey(), "Late")).toMatchObject({ status: 409, reason: "crowded" });
+    now += minute;
+    expect(await asks(laptop, "Laptop")).toMatchObject({ ok: true, waiting: true });
+    // The others go by themselves, and then there's room again.
+    now += minute + 1;
+    expect(await finds(desk, codeFor(laptop.key))).toMatchObject({ computer: { name: "Laptop" } });
+    expect(await asks(newComputerKey(), "Late")).toMatchObject({ ok: true, waiting: true });
   });
 
   test("a removed one gets and sends nothing more, and never comes back with its key", async () => {
@@ -329,8 +334,8 @@ describe.each(parts)("computers, over %s", (_, make) => {
       ["GET", "/v1/settings"],
       ["PUT", "/v1/settings", {}],
       ["PUT", "/v1/rules", {}],
-      ["GET", "/v1/statements"],
-      ["POST", "/v1/statements", {}],
+      ["GET", "/v1/says"],
+      ["POST", "/v1/says", {}],
     ] as [string, string, object?][]) {
       expect(await send(signed(stranger, method, path, value))).toMatchObject(unknown);
       expect(await send({ ...signed(desk, method, path, value), headers: {} })).toMatchObject(

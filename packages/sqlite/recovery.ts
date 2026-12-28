@@ -22,6 +22,7 @@ import { z } from "zod";
 import { computerColumns } from "./computer";
 import { rulesColumns } from "./rules";
 import { compareIn, stateColumns } from "./state";
+import { syncColumns } from "./synced";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const manifest = z.strictObject({
@@ -75,6 +76,7 @@ const manifest = z.strictObject({
     z.literal(46),
     z.literal(47),
     z.literal(48),
+    z.literal(49),
   ]),
   database: digest,
   artifacts: digest.array().max(10000),
@@ -177,7 +179,8 @@ function clearPartial(root: string) {
       const other = pid !== 0 && pid !== process.pid && runs(pid);
       // A computer can sleep for days in the middle of one, and an ID is given out again some day.
       const long = other ? 7 * day : pid === 0 ? day : 0;
-      if (Date.now() - lstatSync(join(root, name)).mtimeMs < long) continue;
+      // One from this very millisecond can seem to be from later, so without a wait nothing asks.
+      if (long && Date.now() - lstatSync(join(root, name)).mtimeMs < long) continue;
       rmSync(join(root, name), { recursive: true, force: true });
     } catch {
       // It takes space, but it isn't in the way of a new one.
@@ -254,12 +257,14 @@ function inspect(file: string, keys: string[]) {
         version !== 45 &&
         version !== 46 &&
         version !== 47 &&
-        version !== 48) ||
+        version !== 48 &&
+        version !== 49) ||
       db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
       db.prepare("PRAGMA foreign_key_check").get()
     )
       throw Error("Invalid catalog");
     db.prepare("SELECT id,title,status,brief FROM project").get();
+    if (version >= 49) for (const columns of syncColumns) db.prepare(columns).get();
     if (version >= 45) db.prepare(computerColumns).get();
     if (version >= 44) for (const columns of stateColumns) db.prepare(columns).get();
     if (version >= 40) db.prepare(rulesColumns).get();
@@ -292,9 +297,13 @@ function inspect(file: string, keys: string[]) {
     if (version >= 4) db.prepare("SELECT projectId,device,fileId FROM project_location").get();
     if (version >= 3) {
       const available = new Set(keys);
+      // The pictures of a project that syncs come after it, and one can be missing everywhere.
+      const its = (id: string) =>
+        version >= 49 ? ` WHERE ${id} NOT IN (SELECT projectId FROM synced_project)` : "";
       const refs = db
         .prepare(
-          "SELECT cover FROM project UNION SELECT json_extract(record,'$.after.cover') FROM history",
+          `SELECT cover FROM project${its("id")} UNION
+           SELECT json_extract(record,'$.after.cover') FROM history${its("projectId")}`,
         )
         .all();
       for (const { cover } of refs)
@@ -304,9 +313,9 @@ function inspect(file: string, keys: string[]) {
       // which nothing writes yet (B60).
       if (version >= 23)
         for (const { image } of db
-          .prepare(`SELECT json_extract(record,'$.work.kept.artifact') image FROM history
+          .prepare(`SELECT json_extract(record,'$.work.kept.artifact') image FROM history${its("projectId")}
             UNION SELECT json_extract(a.value,'$.key') FROM history h,
-              json_each(h.record,'$.work.resolve') r, json_each(r.value,'$.artifacts') a`)
+              json_each(h.record,'$.work.resolve') r, json_each(r.value,'$.artifacts') a${its("h.projectId")}`)
           .all())
           if (image !== null && !available.has(digest.parse(image)))
             throw Error("Missing image artifact");

@@ -8,7 +8,7 @@ import {
 } from "../contracts/work";
 import { alike } from "./alike";
 import { sentBy } from "./checks";
-import { closedTo, markedAt } from "./computerOnly";
+import { markedAt } from "./computerOnly";
 import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
@@ -19,6 +19,7 @@ import { hubNames, type Names } from "./names";
 import { barsOn, byPriority, plannedWork, type Rank } from "./next";
 import { hasReply, textAsks } from "./ownerAsks";
 import type { PlanState } from "./plans";
+import { closedTo } from "./reach";
 import {
   forCoordinator,
   heldQuestion,
@@ -397,7 +398,8 @@ function reviewsFor(
  * this agent stays: work it is only here to check is left out first, the newest first. Of that,
  * first what waits in triage for any agent with full access (B64), then finished work that waits
  * for the owner anyway, then what waits for any coordinator, and last the Reviews that name it.
- * `there` is who with full access Hub has heard from, besides whoever asks.
+ * `there` is who with full access Hub has heard from, besides whoever asks, which can differ by
+ * project (B106).
  * Titles are the owner's data; clients treat them as untrusted.
  */
 export function queueFor(
@@ -409,9 +411,14 @@ export function queueFor(
   {
     write = true,
     full = false,
-    there,
+    there: who,
     all = false,
-  }: { write?: boolean; full?: boolean; there?: There | undefined; all?: boolean } = {},
+  }: {
+    write?: boolean;
+    full?: boolean;
+    there?: There | undefined | ((projectId: string) => There | undefined);
+    all?: boolean;
+  } = {},
 ) {
   const standard = { review, now };
   const rows: QueueRow[] = [];
@@ -427,6 +434,7 @@ export function queueFor(
   /** Those that someone has to be woken for, or that can go on. */
   const first = new Set<QueueRow>();
   for (const p of projects) {
+    const there = typeof who === "function" ? who(p.id) : who;
     const keys = itemKeys(p);
     const since = new Map<string, string>();
     for (const h of p.history) {
@@ -505,7 +513,10 @@ export function queueFor(
       if (only && later) continue;
       // Nor is work that is only for the owner's computer for an agent in the cloud, unless it has
       // it, is to check it, has to wake someone, or asked something that has an answer (B191).
-      const closed = closedTo(client, item, items, now);
+      // What was handed out in the cloud isn't for one here at all: to check it means running it, and
+      // an answer from there says what to do (B106).
+      const closed = closedTo(p, client, item, items, now);
+      if (closed === "cloud" && !decide) continue;
       if (closed && !answered && !review && !decide && !wakesIt) continue;
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write

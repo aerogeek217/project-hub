@@ -53,6 +53,7 @@ import { useAnswerDesk } from "./Answers";
 import { AsksLine } from "./Asks";
 import { lastPressed } from "./answerFocus";
 import { type Stop, StopLine } from "./asRead";
+import { FromCloud } from "./CloudWork";
 import { CommitLine } from "./Commits";
 import { forget, useKept } from "./DiscussionForm";
 import { FoldsOf, talkFold, useOpens } from "./Fold";
@@ -601,6 +602,7 @@ function Sheet({
                 but={stands.about}
                 told={last?.event}
               />
+              <FromCloud project={project} item={item} only="shut" />
               {asks && !row && <AsksLine asks={asks} item={id} id={`${whatId}-asks`} />}
               {others.length > 0 && openRow && <AlsoWaits rows={others} open={openRow} />}
               <LastWords

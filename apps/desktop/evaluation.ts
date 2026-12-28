@@ -18,6 +18,7 @@ import type { PictureSource, Pictures } from "../../packages/core/clients";
 import { imageHeader } from "../../packages/core/evaluation";
 import {
   folderWords,
+  imageFolders,
   imageOf,
   imagesRefused,
   imagesWrong,
@@ -31,6 +32,7 @@ import {
 } from "../../packages/core/images";
 import { folderKey } from "../../packages/core/keys";
 import { bugAction } from "../../packages/core/report";
+import { atOnce, type Through } from "../../packages/core/syncing";
 import {
   linkedFolders,
   openHubFolder,
@@ -87,6 +89,8 @@ export type PictureDeskOptions = {
       removed?(): readonly Pick<Project, "locations">[];
     };
   now?: () => number;
+  /** Sends what changes a project that syncs to the server first (B106). */
+  through?: Through;
 };
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -104,7 +108,12 @@ const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
  * so it can't hold up the others. A cleanup's turn ends only when the cleanup
  * does: it may still be deleting, so whoever waits behind it is told so instead.
  */
-export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOptions) {
+export function pictureDesk({
+  root,
+  catalog,
+  now = Date.now,
+  through = atOnce,
+}: PictureDeskOptions) {
   const away = () => catalog.removed?.() ?? [];
   /** Settles once every turn before the next one is over. Never rejects. */
   let queue: Promise<unknown> = Promise.resolve();
@@ -113,12 +122,13 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
    * Runs disk work once `after` has settled and answers within `answerMs`, with
    * `late` when it gave up. `over` settles when the work has ended or been given
    * up on. `signal` is aborted by then: whatever still comes back must write
-   * nothing.
+   * nothing. The work says when it has `read` all it needs, since what comes
+   * after can wait for the server and never for the disk (B106).
    */
   function attempt<T>(
     after: Promise<unknown>,
-    work: (signal: AbortSignal) => Promise<T>,
-    late: () => T,
+    work: (signal: AbortSignal, read: () => void) => Promise<T>,
+    late: () => T | Promise<T>,
   ) {
     const stop = new AbortController();
     const { signal } = stop;
@@ -147,7 +157,7 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
         }
         running = true;
         try {
-          resolve(await work(signal));
+          resolve(await work(signal, () => clearTimeout(timer)));
         } catch (error) {
           reject(error);
         }
@@ -159,7 +169,10 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
     return { answer, over };
   }
   /** Disk work for an agent, or for a bug the owner reports, in turn. */
-  function turn<T>(work: (signal: AbortSignal) => Promise<T>, late: () => T) {
+  function turn<T>(
+    work: (signal: AbortSignal, read: () => void) => Promise<T>,
+    late: () => T | Promise<T>,
+  ) {
     const { answer, over } = attempt(queue, work, late);
     queue = queue.then(() => over);
     return answer;
@@ -201,12 +214,13 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
       const sent = before();
       if (sent) return run(sent);
       return turn(
-        async (signal) => {
+        async (signal, read) => {
           authorize();
           const p = catalog.get(projectId);
           if (!p) return run(undefined);
           const found = before() ?? (await look(p));
           signal.throwIfAborted();
+          read();
           return run(found);
 
           async function look(p: Project): Promise<Pictures> {
@@ -242,6 +256,8 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
     const on = p && picturesOn(p, request);
     const named = on?.images[image];
     if (!p || !on || !named) throw Error("Unknown picture");
+    // Whatever the history says, a project has no pictures in the folder of another one.
+    if (!imageFolders(p).includes(named.folder)) throw Error("Unknown picture");
     return { p, item: on.on, named, kept: keptOf(p, request, named) };
   }
 
@@ -272,6 +288,7 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
     cmd: Extract<PictureRequest, { type: "keep" }>,
     authorize: () => void,
     signal: AbortSignal,
+    read: () => void,
   ): Promise<PictureResult> {
     const { p, item, named, kept } = find(cmd);
     const { projectId, request, digest } = cmd;
@@ -286,29 +303,33 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
     if (file.bytes.length > evaluationLimits.keepBytes) return problem("too-large");
     signal.throwIfAborted();
     authorize();
-    const current = catalog.get(projectId);
-    if (!current) return problem("storage");
+    read();
+    // A retry of the write that kept it is answered without its bytes, so mending needs an ID of its own.
+    const requestId = kept ? randomUUID() : cmd.id;
     try {
-      const project = catalog.keep(
-        {
-          projectId,
-          // A retry of the write that kept it is answered without its bytes, so mending needs an ID of its own.
-          requestId: kept ? randomUUID() : cmd.id,
-          expectedRevision: current.revision,
-          action: {
-            type: "keep",
-            id: item,
-            kept: {
-              request,
-              folder: named.folder,
-              name: named.name,
-              artifact: digest,
-              type: file.type,
+      const project = await through(() => {
+        const current = catalog.get(projectId);
+        if (!current) throw Error("Unknown project");
+        return catalog.keep(
+          {
+            projectId,
+            requestId,
+            expectedRevision: current.revision,
+            action: {
+              type: "keep",
+              id: item,
+              kept: {
+                request,
+                folder: named.folder,
+                name: named.name,
+                artifact: digest,
+                type: file.type,
+              },
             },
           },
-        },
-        file.bytes,
-      );
+          file.bytes,
+        );
+      });
       return { type: "keep", project };
     } catch (error) {
       return problem(error instanceof NotKept ? error.reason : "storage");
@@ -350,20 +371,22 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
       if (!p) throw Error("Unknown project");
       return p;
     };
-    const write = (images: readonly Image[]): PictureResult => {
+    const write = async (images: readonly Image[]): Promise<PictureResult> => {
       try {
-        const project = catalog.work(
-          {
-            projectId,
-            requestId: id,
-            expectedRevision: current().revision,
-            // The same as without pictures.
-            action: bugAction({ title, description, first }),
-          },
-          "desktop-owner",
-          undefined,
-          undefined,
-          images,
+        const project = await through(() =>
+          catalog.work(
+            {
+              projectId,
+              requestId: id,
+              expectedRevision: current().revision,
+              // The same as without pictures.
+              action: bugAction({ title, description, first }),
+            },
+            "desktop-owner",
+            undefined,
+            undefined,
+            images,
+          ),
         );
         return { type: "report", project };
       } catch (error) {
@@ -385,7 +408,7 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
     const sent = before();
     if (sent) return sent;
     return turn<PictureResult>(
-      async (signal) => {
+      async (signal, read) => {
         authorize();
         const again = before();
         if (again) return again;
@@ -406,7 +429,8 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
           }
           signal.throwIfAborted();
           authorize();
-          answer = write(images);
+          read();
+          answer = await write(images);
           return answer;
         } finally {
           if (!answer || "problem" in answer) await saved.undo();
@@ -466,7 +490,7 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
       if (cmd.type === "report") return report(cmd, authorize);
       return attempt<PictureResult>(
         Promise.resolve(),
-        (signal) => (cmd.type === "keep" ? keep(cmd, authorize, signal) : read(cmd)),
+        (signal, over) => (cmd.type === "keep" ? keep(cmd, authorize, signal, over) : read(cmd)),
         () => ({ type: cmd.type, problem: "unreadable" }),
       ).answer;
     },

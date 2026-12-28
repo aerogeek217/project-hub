@@ -192,6 +192,8 @@ To remove everything, stop the runner, remove the worktrees like that, and delet
 
 - Start by itself, run past the time you gave it, or take work from a project you haven't named.
 - Take what a person or another agent has.
+- Start something in a project that can only be read, such as one that syncs while Hub can't reach your server. What it still has to write there it writes later.
+- Take or check work that was handed out in the cloud before you allow that for the project or the issue.
 - Merge, push, or delete a branch. A reviewer it starts is told not to merge either, also when it is the coordinator, and to say in its note that the branch still has to be merged.
 - Close or accept work. Only a reviewer session does that, and only where the project's review level lets it.
 - Switch off permissions, read a sign-in, or buy usage.
