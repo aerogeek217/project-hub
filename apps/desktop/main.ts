@@ -104,6 +104,7 @@ import { agentsHere, rulesFor } from "./sharing";
 import { bringDictionary, checkSpelling } from "./spelling";
 import { savedStates } from "./states";
 import { type SyncDesk, syncDesk } from "./sync";
+import { syncSwitch } from "./syncSwitch";
 import { workflowStore } from "./workflow";
 
 const smoke = process.argv.includes("--smoke");
@@ -544,6 +545,12 @@ app
       isActive: () => win.isFocused() || agents.isUsed(),
     });
     syncing = synced;
+    const switches = syncSwitch({
+      ...{ store, desk: synced, joined: joined.here, computers: joined.computers },
+      returns: () => workflow.settings().returns,
+      changed: () => news(),
+      failed: (error) => console.error(error),
+    });
     if (!smoke) {
       synced.begins();
       win.once("closed", synced.stop);
@@ -645,6 +652,21 @@ app
         return result;
       });
 
+    ipcMain.handle("portfolio:sync", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const result = await switches.request(args[0], async ({ message, detail, answers }) => {
+        if (smoke) return undefined;
+        const answer = await dialog.showMessageBox(win, {
+          ...{ type: "question", message, detail },
+          ...{ buttons: ["Cancel", ...answers], defaultId: 0, cancelId: 0, noLink: true },
+        });
+        authorize(event);
+        return answer.response > 0 ? answer.response - 1 : undefined;
+      });
+      authorize(event);
+      return result;
+    });
     // Discussions (ADR 0052, PH-12). Renderer only, not a client method: agents
     // have tools of their own (PH-13).
     const discuss = discussionDesk(store);

@@ -376,6 +376,18 @@ describe.each(parts)("over %s", (_, make) => {
     expect(calls(store)("list")).toMatchObject({ ok: true });
   });
 
+  test("a first copy that the owner stopped on its way leaves nothing (B106)", () => {
+    from.issue("Door");
+    const db = new DatabaseSync(":memory:");
+    const store = new ProjectStore(make(db), from.id);
+    const parts = packed(from.texts());
+    expect(store.copy(1, parts, format)).toMatchObject({ ok: true });
+    expect(store.leaves(desk.key)).toEqual({ ok: true });
+    expect(db.prepare("SELECT name FROM sqlite_master").all()).toEqual([]);
+    expect(store.leaves(desk.key)).toEqual({ ok: true });
+    expect(copied(store)).toMatchObject({ ok: true });
+  });
+
   test("after the owner's number of returns by agents, finished work goes to the owner", () => {
     from.work({ type: "level", level: "delegated" });
     const id = from.issue("Door", { reviewer: { kind: "Agent", name: "Lead" } });

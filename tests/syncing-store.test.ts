@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -6,9 +6,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Preferences } from "../packages/contracts/preferences";
 import { Doubtful } from "../packages/core/arriving";
 import { sameLists } from "../packages/core/preferences";
+import { listSince, revisionsOf } from "../packages/core/since";
 import { SyncClosed, Waiting } from "../packages/core/syncing";
 import { workspace } from "../packages/core/work";
 import { newComputerKey } from "../packages/platform/signing";
+import { exportCatalog } from "../packages/sqlite/export";
 import { fitsHistory } from "../packages/sqlite/send";
 import type { Draft } from "../packages/sqlite/synced";
 import { allRows } from "./fixtures/builds";
@@ -610,4 +612,42 @@ test("every table that a write may change can be written again from what was cha
   );
   db.close();
   expect(without).toEqual([]);
+});
+
+test("an export has a project that syncs as it is here, and nothing of what goes under other names", async () => {
+  const hub = await computer("desk");
+  const { id, item } = hub.project("Garden shed", "GS");
+  hub.syncs(id);
+  hub.sync.allowCloud(id, { item });
+  const alias = hub.sync.aliasFor(accessOf("Builder"));
+  mkdirSync(file("profile"));
+  copyFileSync(hub.path, join(file("profile"), "catalog.sqlite"));
+  await exportCatalog(file("profile"), file("out"));
+  const texts = readdirSync(file("out"))
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => readFileSync(join(file("out"), name), "utf8"));
+  const { projects } = JSON.parse(readFileSync(join(file("out"), "projects.json"), "utf8"));
+  expect(projects).toMatchObject([{ id, locations: [{ path: expect.stringContaining(home) }] }]);
+  expect(alias).toMatch(/^[0-9a-f-]{36}$/);
+  expect(texts.join("\n")).not.toContain(alias);
+});
+
+test("a window hears of what changed in a project without an entry", async () => {
+  const hub = await computer("desk");
+  const { id } = hub.project("Garden shed", "GS");
+  const shown = () => listSince(hub.store, {}).projects;
+  const [first] = shown();
+  const mark = () => one(hub.sync.standing()).mark;
+  expect([first?.cloudWork, mark()]).toEqual([undefined, 0]);
+  hub.sync.allowCloud(id, { all: true });
+  // It has every entry, so nothing else would tell it.
+  expect(listSince(hub.store, revisionsOf(shown())).projects).toEqual([]);
+  expect(hub.sync.standing()).toEqual([{ id, cloudWork: true, mark: 1 }]);
+  expect(shown()).toMatchObject([{ id, cloudWork: { all: true } }]);
+  hub.syncs(id);
+  hub.sync.cut(id, { revision: 1, said: 0 });
+  expect(mark()).toBe(2);
+  const paint = { type: "create", fields: { kind: "Issue", title: "Paint it" } };
+  hub.through(() => hub.work(id, paint));
+  expect(mark()).toBe(2);
 });

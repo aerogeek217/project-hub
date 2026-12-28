@@ -177,11 +177,30 @@ test("where the switch can't be pressed, a line says why and what still works (P
     "Today's free limit on Cloudflare is used up. Syncing goes on at 7:00 PM. Nothing is lost.",
     "This project is on Office PC for now. Here you can only read it. To change it here too, start syncing on Office PC.",
   ]);
-  expect(states.map(words).map(({ line }) => line?.takeBack)).toEqual([
+  expect(states.map(words).map(({ line }) => line?.button)).toEqual([
     undefined,
     undefined,
-    "I no longer have it…",
+    { does: "takeBack", text: "I no longer have it…" },
   ]);
+});
+
+test("what else can keep a project from syncing has a line too, with what helps (S06, S08)", () => {
+  // The owner can turn it off then, which is how the project goes on by itself.
+  expect(words({ is: "closed", text: "The clock is wrong." })).toMatchObject({
+    ...{ on: true, can: true, beside: "Sync paused" },
+    line: { tone: "wait", text: "The clock is wrong." },
+  });
+  expect(words({ is: "stopped", text: "Something was changed." })).toMatchObject({
+    ...{ on: true, can: false, beside: "Sync stopped" },
+    line: {
+      ...{ tone: "wait", button: { does: "settle", text: "Decide what to do…" } },
+      text: "Something was changed. You can read it, but not change it until you've decided what to do.",
+    },
+  });
+  expect(words({ is: "off", failed: "The server is full." })).toMatchObject({
+    ...{ on: false, can: true },
+    line: { tone: "wait", text: "The server is full." },
+  });
 });
 
 test("the window says what gets sent, without what there is none of (PH-23, S04)", () => {

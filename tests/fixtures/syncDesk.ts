@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { syncDesk } from "../../apps/desktop/sync";
+import { syncSwitch } from "../../apps/desktop/syncSwitch";
 import { storageOf } from "../../apps/server/node";
 import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { AgentHere, CloudRules } from "../../packages/contracts/desk";
+import type { SyncRequest } from "../../packages/contracts/syncing";
+import type { Prompt } from "../../packages/core/syncPrompts";
 import { type ComputerKey, newComputerKey } from "../../packages/platform/signing";
 import { type Cloud, cloud, good } from "../server/fixtures/cloud";
 import { computerAt, uuid } from "./syncing";
@@ -71,11 +74,14 @@ export async function computerOn(
   const told: string[] = [];
   const failures: unknown[] = [];
   let backups = 0;
+  /** Whether it is in the server, as far as it knows. */
+  let isIn = true;
+  const joined = async () => (isIn ? { address: server.address, name, me } : undefined);
   const { store } = it;
   const make = () =>
     syncDesk({
       ...{ profile: dir, store, request, patience: 2_000, waits: 5_000 },
-      joined: async () => ({ address: server.address, name, me }),
+      joined,
       computers: () => computers,
       own: {
         lists: () => store.preferences(),
@@ -102,6 +108,14 @@ export async function computerOn(
       pause: async () => {},
     });
   let desk = make();
+  const switches = () =>
+    syncSwitch({
+      ...{ store, desk, joined, computers: () => computers, returns: () => own.returns },
+      ...{ changed: () => {}, failed: (error) => void failures.push(error) },
+    });
+  let switched = switches();
+  /** What Hub asked the owner on it, and which answers they press, in turn. */
+  const asked: Prompt[] = [];
   const knows = async () => {
     computers = good(await server.signed("GET", "/v1/computers", undefined, me)).computers;
   };
@@ -123,6 +137,27 @@ export async function computerOn(
     restarts() {
       desk.stop();
       desk = make();
+      switched = switches();
+    },
+    asked,
+    /** Hub's window asks for something, and the owner presses this in the prompt. */
+    async asks(input: SyncRequest, press?: string | (() => unknown)) {
+      return switched.request(input, async (prompt) => {
+        asked.push(prompt);
+        const answer = typeof press === "function" ? await press() : press;
+        const at = prompt.answers.indexOf(String(answer));
+        if (answer !== undefined && at < 0) throw Error(`Nothing says ${answer}`);
+        return at < 0 ? undefined : at;
+      });
+    },
+    /** How the switch of a project stands. */
+    async shows(id: string) {
+      const { status } = await switched.request({ type: "status" }, async () => undefined);
+      return status.projects.find((one) => one.id === id)?.state;
+    },
+    /** It isn't in the server any more, as after it left. */
+    leaves() {
+      isIn = false;
     },
     /** It leaves the server and joins again, for which it has another key. */
     async rejoins(by: { me: ComputerKey }) {

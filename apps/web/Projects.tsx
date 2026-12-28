@@ -31,6 +31,7 @@ import {
   waitsThere,
 } from "../../packages/core/projectsPage";
 import { ChangeSeveral, noChange } from "./ChangeSeveral";
+import { OnOtherComputers } from "./CloudWork";
 import { load, submit } from "./catalog";
 import { KeepsSize } from "./KeepsSize";
 import { Config, Mark, Options } from "./Settings";
@@ -483,6 +484,7 @@ export function Projects(props: Props) {
           {waitsThere(cards.slice(limit))}
         </p>
       )}
+      {!looks && <OnOtherComputers />}
       {!looks && (ideas.length > 0 || theirsLine) && (
         <section className="free-ideas" aria-labelledby="free-ideas">
           <h2 id="free-ideas">Ideas without a project</h2>

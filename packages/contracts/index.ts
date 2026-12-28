@@ -333,6 +333,7 @@ import type { PublishingRequest, PublishingState } from "./publishing";
 import type { GithubKeysRequest, GithubKeysResult, PullsRequest, PullsResult } from "./pulls";
 import type { RulesRequest, RulesResult } from "./rules";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
+import type { SyncReply, SyncRequest } from "./syncing";
 export const moveResult = z.discriminatedUnion("kind", [
   listing,
   z.strictObject({ kind: z.literal("moved"), project, cleanupPending: z.boolean() }),
@@ -443,6 +444,12 @@ export interface Portfolio {
    * leaves, lets one in or removes one. No key crosses the bridge.
    */
   server?(input: ServerRequest): Promise<ServerState>;
+  /**
+   * The projects that sync, and what the owner does about that (B106, PH-23); desktop only, not a
+   * client method. Main asks them in a native prompt before it sends, moves or replaces a project,
+   * or lets agents on this computer take what was handed out in the cloud.
+   */
+  sync?(input: SyncRequest): Promise<SyncReply>;
   /**
    * Puts a project on the owner's own site, and says how it stands there (PH-113, ADR 0201); desktop
    * only, not a client method. Takes no path, address or key: the owner picks the files in the

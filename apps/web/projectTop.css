@@ -41,6 +41,19 @@
 .sync-line[data-is=wait] svg{color:#8a5a00}
 .issues-head .sync-line{padding:9px 14px;border:1px solid #dce5e0;border-radius:8px}
 .issues-head .sync-line[data-is=wait]{border-color:#eadcb8}
+.project-about dl>div:has(select)>*{align-self:center}
+.project-about dd>select.cloud-choice{width:fit-content;min-width:0;max-width:100%}
+:is(.panel-body,.sheet) .from-cloud.panel-card{gap:4px;justify-items:start}
+:is(.panel-body,.sheet) .from-cloud.panel-card small{padding-left:0}
+.from-cloud button{margin-top:4px}
+.from-cloud [role=alert]{margin:0;color:#8a2f1d;font-size:13px}
+.sync-others{padding:26px 0 18px}
+.sync-others h2{margin:0 0 12px;font-size:15px}
+.sync-others ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.sync-others li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 14px;border:1px solid #dce5e0;border-radius:8px;background:#fff}
+.sync-others li>span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+.sync-others small{display:block;color:#53635e}
+.sync-others [role=alert]{flex-basis:100%;margin:0;color:#8a2f1d;font-size:13px}
 .sync-dialog dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;margin:0;font-size:14px}
 .sync-dialog dt{color:#53635e}
 .sync-dialog dd{margin:0;color:#17221f}

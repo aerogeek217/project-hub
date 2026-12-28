@@ -1060,6 +1060,11 @@ export class ProjectStore {
     return this.#safely(() => {
       const head = this.#log.head();
       if (!head) return { ok: true as const };
+      if (!head.whole) {
+        // A first copy that the owner stopped on its way. It never counted.
+        this.#empties();
+        return { ok: true as const };
+      }
       const { home } = head;
       if (!home) return no("moved", words.notAway);
       if (home.key !== key) return no("away", words.away(home.name));

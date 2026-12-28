@@ -280,16 +280,24 @@ function read(p: Project, opened: (id: string) => number): Reading | undefined {
 /** Up to which entry the owner opened an item to the agents here. */
 const openedIn = (p: Project) => (id: string) => p.cloudWork?.items?.[id] ?? 0;
 /**
- * What the owner opened here once they open this one too: it and all that is in it, as it is now.
- * What somebody puts in there later they haven't seen (B106).
+ * What the owner opened here once they open this one too: it and all that is in it, as it was at that
+ * entry, which is the last one they had before them. What came later they haven't seen (B106).
  */
-export function openedWith(p: Project, id: string): NonNullable<Project["cloudWork"]> {
+export function openedWith(
+  p: Project,
+  id: string,
+  seen = p.revision,
+): NonNullable<Project["cloudWork"]> {
+  const until = Math.min(seen, p.revision);
   const { items } = workspace(p);
   const within = [...items.values()].filter((item) =>
     [...upFrom(item, items)].some((one) => one.id === id),
   );
   const had = Object.entries(p.cloudWork?.items ?? {}).filter(([one]) => items.has(one));
-  const now = within.map((item) => [item.id, p.revision] as const);
+  const now = within.map((item) => {
+    const before = p.cloudWork?.items?.[item.id] ?? 0;
+    return [item.id, Math.max(before, until)] as const;
+  });
   return { ...p.cloudWork, items: Object.fromEntries([...had, ...now]) };
 }
 

@@ -1,36 +1,14 @@
+import type { SyncOffer, SyncState } from "../contracts/syncing";
 import { atTime } from "./dates";
 import { listed } from "./requests";
 
 /**
  * What the top of a project shows of sync and what the owner can do there (PH-23, B203). This is all
  * the window knows of it: whatever really syncs gives a `ProjectSync` for each project, and only then
- * does the switch show. Nothing gives one yet (B106).
+ * does the switch show. In the app that is `syncing.ts`, which asks the desktop (B106).
  */
 
-/** How it stands with a project on this computer. */
-export type SyncState =
-  /** It is on this computer alone: it never synced, or the owner moved it here. */
-  | { is: "off" }
-  /** Something is on its way, such as the first copy. */
-  | { is: "sending" }
-  | { is: "current" }
-  /** The server doesn't answer, so the project can only be read. */
-  | { is: "offline" }
-  /** The free limit for today is used up, until then. */
-  | { is: "limit"; until: string }
-  /** The owner moved it to another computer for a while, by its name. */
-  | { is: "away"; computer: string };
-
-/** What turning it on would do, for the window that asks before anything is sent. */
-export type SyncOffer = {
-  issues: number;
-  messages: number;
-  pictures: number;
-  /** How many texts seem to have a folder path or an address in them (S04). */
-  places: number;
-  /** The other computers that have joined. */
-  computers: readonly { key: string; name: string }[];
-};
+export type { SyncOffer, SyncState };
 /** What the owner chose there. */
 export type SyncChoice = {
   /** The keys of the other computers that get a copy. */
@@ -52,6 +30,8 @@ export type SyncActions = {
   stop: () => Promise<SyncDone>;
   /** They pressed "I no longer have it…" about the computer it was moved to. It asks here too. */
   takeBack: () => Promise<SyncDone>;
+  /** They want to say what to do about a project that Hub stopped. It asks here as well. */
+  settle: () => Promise<SyncDone>;
 };
 export type ProjectSync = { state: SyncState; actions: SyncActions };
 /** Who knows how each project syncs. Undefined for one means that nothing of it shows. */
@@ -67,8 +47,8 @@ export type SyncLine = {
   tone: "wait" | "calm";
   title: string;
   text: string;
-  /** What the button in it says, which takes the project back. */
-  takeBack?: string;
+  /** What the button in it says, and what that does. */
+  button?: { does: "takeBack" | "settle"; text: string };
 };
 export type SyncWords = {
   /** Whether the switch is on. */
@@ -82,7 +62,11 @@ export type SyncWords = {
 export function syncWords(state: SyncState, now = Date.now()): SyncWords {
   switch (state.is) {
     case "off":
-      return { on: false, can: true };
+      if (state.failed === undefined) return { on: false, can: true };
+      return {
+        ...{ on: false, can: true, beside: "Not synced" },
+        line: { tone: "wait", title: "Syncing stopped before it was done.", text: state.failed },
+      };
     case "sending":
       return { on: true, can: true, beside: "Syncing…" };
     case "current":
@@ -105,6 +89,21 @@ export function syncWords(state: SyncState, now = Date.now()): SyncWords {
           text: `Syncing goes on ${atTime(state.until, { now })}. Nothing is lost.`,
         },
       };
+    case "closed":
+      return {
+        ...{ on: true, can: true, beside: "Sync paused" },
+        line: { tone: "wait", title: "Hub can't sync this project right now.", text: state.text },
+      };
+    case "stopped":
+      return {
+        ...{ on: true, can: false, beside: "Sync stopped" },
+        line: {
+          tone: "wait",
+          title: "Hub stopped syncing this project.",
+          text: `${state.text} You can read it, but not change it until you've decided what to do.`,
+          button: { does: "settle", text: "Decide what to do…" },
+        },
+      };
     case "away":
       return {
         ...{ on: false, can: false, beside: `Only on ${state.computer}` },
@@ -112,7 +111,7 @@ export function syncWords(state: SyncState, now = Date.now()): SyncWords {
           tone: "calm",
           title: `This project is on ${state.computer} for now.`,
           text: `Here you can only read it. To change it here too, start syncing on ${state.computer}.`,
-          takeBack: "I no longer have it…",
+          button: { does: "takeBack", text: "I no longer have it…" },
         },
       };
   }

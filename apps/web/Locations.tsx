@@ -99,7 +99,7 @@ export function Locations({ project, update }: Props) {
       if (result.ok) {
         update(result.project);
         setPending(undefined);
-      } else setError(locationMessages[result.reason]);
+      } else setError(result.why ?? locationMessages[result.reason]);
     } catch {
       setError("Hub couldn't confirm the change. Open the project again to see what's linked.");
     } finally {

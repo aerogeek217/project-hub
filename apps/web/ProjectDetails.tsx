@@ -13,6 +13,7 @@ import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, type Preferences } from "../../packages/contracts/preferences";
 import { details } from "../../packages/core";
 import { namesIn } from "../../packages/core/activity";
+import { cloudBox } from "../../packages/core/cloudSays";
 import { dayOf, moment } from "../../packages/core/dates";
 import {
   asPlaced,
@@ -35,6 +36,7 @@ import { rulesFor } from "../../packages/core/standard";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { Artwork, hasCover } from "./Artwork";
+import { CloudChoice, CloudLine, useCloudChoice } from "./CloudWork";
 import { CommitList, commitsFold } from "./Commits";
 import { demo } from "./catalog";
 import { copyText } from "./copy";
@@ -267,6 +269,7 @@ export function ProjectDetails({
         </p>
       </nav>
       <SyncLine project={project} />
+      <CloudLine project={project} />
       {view ? (
         <div className="project-sub">{pages[view]()}</div>
       ) : (
@@ -557,6 +560,7 @@ function About({
   openWorkflow: (id: string) => void;
 }) {
   const prefs = useContext(Config);
+  const syncs = useCloudChoice(project.id);
   const facts: [string, ReactNode][] = [
     [
       fieldNames.nextAction,
@@ -577,6 +581,7 @@ function About({
       project.categories.length > 0 && marks(prefs.categories, project.categories),
     ],
     [fieldNames.tags, project.tags.length > 0 && marks(prefs.tags, project.tags)],
+    [cloudBox.choice, syncs && <CloudChoice key="cloud" project={project} />],
   ];
   return (
     <section className="project-about" data-keeps aria-label="About this project">

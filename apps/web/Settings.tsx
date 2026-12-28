@@ -20,6 +20,7 @@ import { clash, newClash, roleOf, worksLike } from "../../packages/core/listName
 import { namesOf } from "../../packages/core/names";
 import { references } from "../../packages/core/preferences";
 import { stillUsed } from "../../packages/core/removedUses";
+import { closedSaid } from "../../packages/core/syncing";
 import { typeName } from "../../packages/core/typeName";
 import { ContextSettings } from "./ContextFolder";
 import {
@@ -241,7 +242,7 @@ export function Settings({
       const updated = await settings(sent);
       saved(updated, await load());
       close();
-    } catch {
+    } catch (error) {
       const now = await settings().catch(() => undefined);
       if (now && now.revision !== original.revision) {
         saved(now, await load().catch(() => projects));
@@ -255,6 +256,12 @@ export function Settings({
       // A project they removed can be why, and no page shows them that one.
       const why = sent && stillUsed(original, sent, await removedUses());
       if (why) return say(`Your settings weren't saved. ${why}`);
+      // A project that syncs has to have them first, and its server is out of reach, say (B106).
+      const closed = closedSaid(error);
+      if (closed)
+        return say(
+          `Your settings weren't saved. They'd also change a project that syncs. ${closed}`,
+        );
       say(
         "Your settings weren't saved. Every name has to be filled in and used only once. A priority can't be replaced while an agent is working on an issue that has it.",
       );

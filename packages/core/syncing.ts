@@ -75,7 +75,8 @@ export const closedWords: Record<Closed, string> = {
   clock: `This computer's clock is wrong, so your server didn't take the change. ${readOnly} until the clock is right.`,
   older: `Your server is older than Hub on this computer. ${readOnly} until the server is updated.`,
   refused: "Your server didn't take this change, so nothing was saved.",
-  synced: "This project syncs. Move it to this computer first, and then remove it from Hub.",
+  synced:
+    "This project syncs. Turn off Sync at the top of its page first, and then remove it from Hub.",
   shared:
     "This project syncs, so its topics can't be shared with another project. Start a topic in that project instead.",
 };
@@ -97,6 +98,9 @@ export const closedToAgents: Record<Closed, string> = {
     "This project syncs, so only the owner can take it out of Hub, once it's on this computer alone.",
   shared: closedWords.shared,
 };
+/** Which of these an error says that came from the desktop, where only its text comes along. */
+export const closedSaid = (error: unknown): string | undefined =>
+  Object.values(closedWords).find((words) => String(error).includes(words));
 /**
  * Does something that may write, and gives what came of it once that counts. Where a project syncs,
  * its change goes to the server first, so `run` can be called again on what is there by then

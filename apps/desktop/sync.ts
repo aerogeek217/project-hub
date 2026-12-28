@@ -70,8 +70,11 @@ export function syncDesk(o: SyncOptions) {
   let trouble: Trouble | undefined;
   function told(why: Closed | undefined, until?: number) {
     if (why === "out") o.removed();
-    if (trouble?.why === why && trouble?.until === until) return;
-    trouble = why && { why, until };
+    stands(why && { why, until });
+  }
+  function stands(next: Trouble | undefined) {
+    if (trouble?.why === next?.why && trouble?.until === next?.until) return;
+    trouble = next;
     o.changed();
   }
   const trust = trustingDesk({
@@ -133,7 +136,11 @@ export function syncDesk(o: SyncOptions) {
   /** Asks the server for all that is new, and does what is still to be done. */
   async function looks(): Promise<Trouble | undefined> {
     const at = await server();
-    if (!at) return sync.synced().length ? { why: "out" } : undefined;
+    if (!at) {
+      // The server didn't say so: the owner left it, or this computer can't read its key now.
+      stands(sync.synced().length ? { why: "out" } : undefined);
+      return trouble;
+    }
     // What was sent before comes first, since nothing else changes in that project until then.
     const waits = await desk.resumes();
     if (waits?.is === "closed") return waits;

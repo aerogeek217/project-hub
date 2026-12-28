@@ -7,7 +7,7 @@ type SavedFields =
   | { ok: true; project: Project }
   /** The same field says something else by now, so the owner decides. Nothing was written. */
   | { ok: false; reason: "clash"; now: Project; names: FieldName[] }
-  | { ok: false; reason: "conflict" | "invalid" | "taken" | "storage" };
+  | { ok: false; reason: "conflict" | "invalid" | "taken" | "storage"; why?: string | undefined };
 
 /**
  * Writes what the owner changed about a project, and only that, on the newest state of it (B134).

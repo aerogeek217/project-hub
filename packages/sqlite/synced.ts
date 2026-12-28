@@ -261,6 +261,12 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
   const pathOf = db.prepare("SELECT text FROM sync_path WHERE token=?");
   const ownRow = db.prepare("SELECT record FROM sync_own WHERE id=1");
   const cloudRow = db.prepare("SELECT record FROM cloud_work WHERE projectId=?");
+  const inHub = db.prepare(
+    "SELECT id FROM project WHERE id NOT IN (SELECT projectId FROM removed_project)",
+  );
+  /** How often something of a project changed that has no entry, since Hub started. */
+  const marks = new Map<string, number>();
+  const marked = (id: string) => void marks.set(id, (marks.get(id) ?? 0) + 1);
   const isHere = db.prepare("SELECT 1 FROM project WHERE id=?");
   const laterEntries = db.prepare(
     "SELECT record,requestId FROM history WHERE projectId=? AND revision>? ORDER BY revision",
@@ -556,6 +562,17 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
     /** How each project stands that syncs or did, or one of them. */
     synced: () => rows.all().map(read),
     syncedAt: synced,
+    /**
+     * Every project in Hub, whether agents here do all work from the cloud in it, and its `mark`:
+     * one that is another than before was changed without an entry, so its revision says nothing.
+     */
+    standing: () =>
+      inHub.all().map((row) => {
+        const id = String(row.id);
+        const one = cloudRow.get(id);
+        const cloudWork = !!one && JSON.parse(String(one.record)).all === true;
+        return { id, cloudWork, mark: marks.get(id) ?? 0 };
+      }),
     /** Whether nobody but this computer has a project that can still be changed. */
     isHereAlone: (id: string) => ["here", "undefined"].includes(String(row.get(id)?.mode)),
     /**
@@ -795,6 +812,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         const now = synced(id);
         const p = get(id);
         const last = p?.history[to.revision - 1];
+        marked(id);
         if (!p || !last) throw new Conflict("unknown");
         unhold.run(id);
         const gone = JSON.stringify(
@@ -828,7 +846,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         unlists(id, now, to);
       }),
     /** Opens work from the cloud to the agents here, all of a project's or one item as it is now. */
-    allowCloud: (id: string, what: { all: boolean } | { item: string }) =>
+    allowCloud: (id: string, what: { all: boolean } | { item: string; seen?: number }) =>
       transaction(db, () => {
         const p = get(id);
         if (!p) throw new Conflict("unknown");
@@ -836,8 +854,9 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         const next =
           "all" in what
             ? { ...rest, ...(what.all ? { all: true } : {}) }
-            : openedWith(p, what.item);
+            : openedWith(p, what.item, what.seen);
         db.prepare("INSERT OR REPLACE INTO cloud_work VALUES(?,?)").run(id, JSON.stringify(next));
+        marked(id);
         return next;
       }),
     /** Which of the owner's lists on the server the ones here are. Nothing before any were there. */

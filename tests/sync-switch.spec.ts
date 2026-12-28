@@ -61,6 +61,7 @@ async function give(page: Page, state: SyncState) {
         },
         stop: does("stop"),
         takeBack: does("takeBack"),
+        settle: does("settle"),
       };
       let one: ProjectSync | undefined = { state, actions };
       (window as unknown as Hub).fake = fake;

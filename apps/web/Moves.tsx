@@ -120,7 +120,7 @@ export function PlaceSettings() {
       set(result);
       choose(undefined);
     }
-    if (result.kind === "error") say(messages[result.reason]);
+    if (result.kind === "error") say(result.why ?? messages[result.reason]);
     wait(false);
   }
   useEffect(() => {
@@ -263,7 +263,7 @@ export function MoveDialog({
         if (!locationId && (!places.length || !first)) return close();
         set({ ...result, places });
         from(first?.id ?? "");
-      } else if (result.kind === "error") say(messages[result.reason]);
+      } else if (result.kind === "error") say(result.why ?? messages[result.reason]);
       showDialog(ref.current);
     });
     return () => {
@@ -302,7 +302,7 @@ export function MoveDialog({
         say(
           "The project is linked to the new folder, but Hub couldn't finish cleaning up. Compare both folders in Settings, under Project locations.",
         );
-    } else if (result.kind === "error") say(messages[result.reason]);
+    } else if (result.kind === "error") say(result.why ?? messages[result.reason]);
     wait(false);
   }
   return (

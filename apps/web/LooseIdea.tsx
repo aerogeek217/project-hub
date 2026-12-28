@@ -4,6 +4,7 @@ import type { Action, PlanningEntry, Turn } from "../../packages/contracts/plann
 import { messageMost, sourceMost, topics } from "../../packages/contracts/planning";
 import { addWords, wontDo } from "../../packages/core/answerNames";
 import type { Becomes } from "../../packages/core/becomes";
+import { leavesWords } from "../../packages/core/cloudSays";
 import { moment } from "../../packages/core/dates";
 import { becameWords, type Planned } from "../../packages/core/ideaPage";
 import {
@@ -34,6 +35,7 @@ import { LongLine, LongText } from "./LongText";
 import { Promotion } from "./Promotion";
 import { firstClick } from "./press";
 import { Named, Parts } from "./Said";
+import { useSyncOf } from "./syncing";
 import { agoFrom } from "./time";
 import { askWords, WorkOnThis } from "./WorkOnThis";
 
@@ -480,6 +482,8 @@ function WorkOnFree({ id, entries, projects, now, busy, notes, put, keep, drop }
   const [chosen, choose] = useState(projects.length === 1 ? projects[0]?.id : undefined);
   const field = useRef<HTMLSelectElement>(null);
   const project = projects.find((p) => p.id === chosen);
+  const synced = useSyncOf(project?.id ?? "");
+  const goesUp = synced && synced.state.is !== "off";
   /** The project with this in it, so that the line above the buttons says what would be. */
   const there = useMemo(
     () => project && asPutIn(entries, id, project, new Date()),
@@ -512,7 +516,8 @@ function WorkOnFree({ id, entries, projects, now, busy, notes, put, keep, drop }
           </div>
           <p className="hint" role="status" id={`${at}-says`}>
             Agents that work in {project ? <bdi>{project.title}</bdi> : "that project"} can then
-            read all of this, every message included. It can't be taken out again.
+            read all of this, every message included.{goesUp && ` ${leavesWords}`} It can't be taken
+            out again.
           </p>
         </>
       )}

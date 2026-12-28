@@ -19,6 +19,6 @@ const messages = {
 };
 export function failure(result: DiscoveryResult) {
   return result.kind === "error"
-    ? messages[result.reason]
+    ? (result.why ?? messages[result.reason])
     : "That didn't work, and Hub can't tell why. Try again.";
 }

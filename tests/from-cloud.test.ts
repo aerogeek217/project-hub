@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { WorkInput } from "../packages/contracts/work";
+import { cloudSays, cloudWaits, elsewhereWords, syncNote } from "../packages/core/cloudSays";
 import { fieldsOf, queueFor } from "../packages/core/control";
 import { agentSays } from "../packages/core/coordinators";
 import {
@@ -518,4 +519,36 @@ test("what an agent reads says what to do about it, and doesn't name the owner's
     "1 more was handed out in the cloud, and only the owner can open it to agents on this computer.",
   );
   expect(owner.agent).toBeUndefined();
+});
+
+test("the owner reads which work waits for them, and it is quiet once they allowed it", () => {
+  const b = bench();
+  const creator = { kind: "Agent", name: "Night lead" };
+  const made = b.act(issue("Oil the hinge", {}, { creator }), lead);
+  const other = b.act(issue("Sand the door", {}, { creator }), lead);
+  const mine = b.act(issue("Paint the door"));
+  const says = (id: string) => cloudSays(b.state.p, b.item(id));
+  expect(says(mine)).toBeUndefined();
+  expect(says(made)).toMatchObject({ shut: true, line: expect.stringContaining("Read it first") });
+  expect(cloudWaits(b.state.p)).toBe(
+    "Agents in the cloud created or changed 2 issues here. Agents on this computer leave them alone until you allow them.",
+  );
+  opens(b, openedWith(b.state.p, other) ?? {});
+  expect(cloudWaits(b.state.p)).toBe(
+    "Agents in the cloud created or changed 1 issue here. Agents on this computer leave it alone until you allow it.",
+  );
+  opens(b, { all: true });
+  expect([says(made)?.shut, cloudWaits(b.state.p)]).toEqual([false, undefined]);
+});
+
+test("Hub says what else the owner has to know of their projects on other computers", () => {
+  const status = { projects: [], others: [], differs: false, out: false };
+  expect(syncNote(status)).toBeUndefined();
+  expect(syncNote({ ...status, differs: true })).toContain("other lists than your server");
+  // Nothing can be chosen while this computer isn't connected.
+  expect(syncNote({ ...status, differs: true, out: true })).toContain("isn't connected");
+  expect(elsewhereWords({ id: "p", title: "Garden shed", computer: "Desk" })).toBe(
+    "Only on Desk for now, so here you could only read it",
+  );
+  expect(elsewhereWords({ id: "p", title: "Garden shed" })).toBeUndefined();
 });

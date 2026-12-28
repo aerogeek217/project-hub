@@ -1,4 +1,4 @@
-import { Clock, CloudOff, Monitor, X } from "lucide-react";
+import { Clock, CloudOff, Monitor, TriangleAlert, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import {
@@ -75,7 +75,11 @@ export function SyncSwitch({ project }: { project: Project }) {
   );
 }
 
-const icons = { offline: CloudOff, limit: Clock, away: Monitor };
+const icons: { [is: string]: typeof Clock } = {
+  offline: CloudOff,
+  limit: Clock,
+  away: Monitor,
+};
 /** Under the menu of a project, while something about its sync isn't as usual. */
 export function SyncLine({ project }: { project: Project }) {
   const sync = useProjectSync(project.id);
@@ -85,7 +89,8 @@ export function SyncLine({ project }: { project: Project }) {
   const { line } = syncWords(state);
   if (!line) return null;
   const computer = state.is === "away" ? state.computer : undefined;
-  const Icon = icons[state.is as keyof typeof icons];
+  const Icon = icons[state.is] ?? TriangleAlert;
+  const { button } = line;
   return (
     <div className="sync-line" data-is={line.tone}>
       <Icon size={17} aria-hidden="true" />
@@ -95,14 +100,14 @@ export function SyncLine({ project }: { project: Project }) {
         </b>{" "}
         <Named text={line.text} name={computer} />
       </p>
-      {line.takeBack && (
+      {button && (
         <button
           type="button"
           className="soft"
           aria-disabled={busy || undefined}
-          onClick={firstClick(() => void run(actions.takeBack))}
+          onClick={firstClick(() => void run(actions[button.does]))}
         >
-          {line.takeBack}
+          {button.text}
         </button>
       )}
     </div>

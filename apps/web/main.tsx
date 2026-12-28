@@ -9,6 +9,7 @@ import { Answers, useAnswers } from "./Answers";
 import { type Becoming, BecomingOf, useBecoming } from "./Becoming";
 import { useChatLinks } from "./ChatLinks";
 import { type AgentView, agentViews, ClientAccess, useActivity } from "./ClientAccess";
+import { CloudLine, SyncNote } from "./CloudWork";
 import { DiscoveryView } from "./Discovery";
 import { showWidths } from "./Divider";
 import { docsBridge, searchDocs } from "./Docs";
@@ -57,6 +58,7 @@ import {
 } from "./Shell";
 import { SureDialog } from "./SureDialog";
 import { SyncLine } from "./SyncSwitch";
+import { keepsSync } from "./syncing";
 import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useChoice } from "./useChoice";
 import { useCrew } from "./useCrew";
@@ -575,11 +577,13 @@ function App() {
     const line = { id: `removed:${p.id}`, projectId: p.id };
     if (!(await answers.saveNow(p.id))) return answers.say({ ...line, text: answerFirst(p) });
     const asked = askProjects({ type: "remove", projectId: p.id }).then(
-      (reply) => reply.type === "gone",
-      () => false,
+      (reply) =>
+        reply.type === "gone" ? undefined : (reply.type === "error" && reply.why) || notRemoved(p),
+      () => notRemoved(p),
     );
-    answers.waitFor(asked);
-    if (!(await asked)) return answers.say({ ...line, text: notRemoved(p) });
+    answers.waitFor(asked.then((no) => !no));
+    const no = await asked;
+    if (no) return answers.say({ ...line, text: no });
     const chosenAgain = without(p.id);
     adopt(latest.current.filter((one) => one.id !== p.id));
     nav.open("portfolio");
@@ -905,6 +909,7 @@ function App() {
           openSync={() => showSettings("sync")}
           openAccess={() => openAgentView("access")}
         />
+        <SyncNote openSync={() => showSettings("sync")} />
       </MayBeOld>
       <Main keys={keysOf} covered={nav.beside.length > 0}>
         {/* Watched folders poll on every page, and show on Projects. */}
@@ -1006,7 +1011,14 @@ function App() {
               addedFree: keptFree,
             }}
             top={about && <ProjectTop project={about} now={tick} update={put} />}
-            line={about && <SyncLine project={about} />}
+            line={
+              about && (
+                <>
+                  <SyncLine project={about} />
+                  <CloudLine project={about} />
+                </>
+              )
+            }
             crumbs={
               about ? (
                 <Crumbs path={projectPath} current={about.title} {...goBack}>
@@ -1442,4 +1454,5 @@ function start() {
   root = createRoot(box);
   root.render(<App />);
 }
+keepsSync();
 start();

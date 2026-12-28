@@ -63,6 +63,16 @@ export function pathIn(text: string, folders: readonly string[] = []): number | 
 /** Whether something in a text looks like a folder or an address, for the owner to look at first. */
 export const namesPlace = (text: string) =>
   begins.test(text) || /\b[a-z][a-z0-9+.-]*:\/\/\S|\b[\w.+-]+@[\w-]+\.\w{2,}/i.test(text);
+/** How many texts look like that in what is sent, each counted once however often it was saved. */
+export function placesIn(sent: Iterable<string>): number {
+  const texts = new Set<string>();
+  const look = (value: unknown) => {
+    if (typeof value === "string") texts.add(value);
+    else if (value && typeof value === "object") for (const one of Object.values(value)) look(one);
+  };
+  for (const one of sent) look(JSON.parse(one));
+  return [...texts].filter(namesPlace).length;
+}
 
 /** The most that these fields hold, so that what stands in for a path always fits. */
 const most = (key: string) => (key === "build" ? textLimits.build : 200);

@@ -855,6 +855,12 @@ export async function openCatalog(
       if (history.length !== revision) throw Error("Missing history");
       return asRead(id, history);
     }
+    /** A project but for its history, with what agents here may take from the cloud in it (B106). */
+    function bare(row: Parameters<typeof rowOf>[0]) {
+      const p = rowOf(row);
+      const cloudWork = sync.writer.cloudWork(p.id);
+      return { ...p, ...(cloudWork ? { cloudWork } : {}) };
+    }
     function get(id: string): Project | undefined {
       if (removedAt(id) !== undefined) {
         kept.delete(id);
@@ -862,15 +868,14 @@ export async function openCatalog(
       }
       const row = byId.get(id);
       if (!row) return undefined;
-      const p = rowOf(row);
+      const p = bare(row);
       const history = historyOf(id, p.revision);
       // What a write that is under way has added may still be taken back.
       const keep = settled(db) ? history : kept.get(id);
       kept.delete(id);
       if (keep) kept.set(id, keep);
       for (const oldest of kept.keys()) if (kept.size > keptMost) kept.delete(oldest);
-      const cloudWork = sync.writer.cloudWork(id);
-      return { ...p, ...(cloudWork ? { cloudWork } : {}), history: [...history] };
+      return { ...p, history: [...history] };
     }
     /** Whose claims last no longer than any other, whatever they wait for, as Hub said last (B182). */
     let barred = (_client: string) => false;
@@ -908,7 +913,7 @@ export async function openCatalog(
     }
     /** All projects of a statement, whose saved states are read together. */
     function every(rows: ReturnType<typeof portfolio.all>): Project[] {
-      const all = rows.map(rowOf);
+      const all = rows.map(bare);
       const saved = state.readAll(
         new Map(
           all.flatMap(({ id, revision }) =>
@@ -917,9 +922,8 @@ export async function openCatalog(
         ),
       );
       return all.map((p) => {
-        const cloudWork = sync.writer.cloudWork(p.id);
         const history = [...historyOf(p.id, p.revision, saved)];
-        return checked({ ...p, ...(cloudWork ? { cloudWork } : {}), history });
+        return checked({ ...p, history });
       });
     }
     /** `comparable` reduces a stored or new payload to what must match for a replay. */
@@ -1857,7 +1861,7 @@ export async function openCatalog(
           projects: projects.map(({ after, ...one }) => ({
             ...one,
             read() {
-              const p = rowOf(byId.get(one.id) ?? {});
+              const p = bare(byId.get(one.id) ?? {});
               return { ...p, history: historyOf(p.id, p.revision, saved).slice(after) };
             },
           })),

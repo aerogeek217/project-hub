@@ -1,0 +1,271 @@
+import type { JoinedComputer } from "../../packages/contracts/computers";
+import {
+  type SyncOffer,
+  type SyncReply,
+  type SyncState,
+  type SyncStatus,
+  syncRequest,
+} from "../../packages/contracts/syncing";
+import { itemKeys, prefixesOf } from "../../packages/core/keys";
+import { placesIn } from "../../packages/core/outside";
+import type { Closed } from "../../packages/core/syncing";
+import {
+  allowPrompt,
+  cancelPrompt,
+  failedWords,
+  leftPrompt,
+  listsPrompt,
+  type Prompt,
+  type SyncFailed,
+  settleAnswers,
+  settlePrompt,
+  startPrompt,
+  stopPrompt,
+  stoppedWords,
+  syncFailed,
+  takeBackPrompt,
+} from "../../packages/core/syncPrompts";
+import { workspace } from "../../packages/core/work";
+import type { openCatalog } from "../../packages/sqlite";
+import type { Joined } from "./calls";
+import type { Done } from "./copying";
+import type { SyncDesk } from "./sync";
+
+/*
+ * What Hub's window asks about the projects that sync (B106, PH-23, S04 to S06): the switch at the
+ * top of a project, and what the owner decides when something isn't as usual. It's the owner's
+ * window alone that gets here, and nothing is sent, moved, replaced or allowed before they said yes
+ * in the system's own window.
+ */
+/** Asks the owner, and gives which of the answers they pressed, or nothing for Cancel. */
+export type Asks = (prompt: Prompt) => Promise<number | undefined>;
+
+export type SwitchOptions = {
+  store: Pick<Awaited<ReturnType<typeof openCatalog>>, "sync" | "get" | "all">;
+  desk: SyncDesk;
+  /** The server this computer is in, or nothing. */
+  joined(): Promise<Joined | undefined>;
+  computers(): readonly JoinedComputer[];
+  /** After how many returns the owner wants to see the work of a project. */
+  returns(): Record<string, number>;
+  changed(projectId?: string): void;
+  failed(error: unknown): void;
+};
+
+const no = (why: Closed | SyncFailed): { text: string } => ({ text: failedWords(why) });
+export function syncSwitch(o: SwitchOptions) {
+  const { store, desk } = o;
+  const { sync } = store;
+
+  const others = (me: string) =>
+    o
+      .computers()
+      .filter(({ key, removed }) => key !== me && removed === undefined)
+      .map(({ key, name }) => ({ key, name }));
+  const nameOf = (key: string | undefined) => o.computers().find((one) => one.key === key)?.name;
+
+  function stateOf(id: string): SyncState {
+    const one = sync.syncedAt(id);
+    const why = desk.copying.failure(id);
+    const failed = why ? { failed: failedWords(why) } : {};
+    if (!one) return { is: "off", ...failed };
+    const trouble = desk.trouble();
+    const limit =
+      trouble?.why === "today" && trouble.until !== undefined
+        ? ({ is: "limit", until: new Date(trouble.until).toISOString() } as const)
+        : undefined;
+    switch (one.mode) {
+      case "here":
+        return one.back || one.ending ? (limit ?? { is: "sending" }) : { is: "off", ...failed };
+      case "first":
+        return limit ?? { is: "sending" };
+      case "away":
+        return { is: "away", computer: one.home?.name ?? "another computer" };
+      case "stopped":
+        return {
+          is: "stopped",
+          text: one.why ? stoppedWords(one.why, nameOf(one.why.key)) : failedWords("stopped"),
+        };
+      case "on":
+        if (limit) return limit;
+        if (trouble?.why === "offline") return { is: "offline" };
+        if (trouble) return { is: "closed", text: failedWords(trouble.why) };
+        // Nobody knows before the first look at the server whether something is new there.
+        return desk.last() ? { is: "current" } : { is: "sending" };
+    }
+  }
+  async function status(): Promise<SyncStatus> {
+    const isIn = !!(await o.joined());
+    if (!isIn && !sync.synced().length)
+      return { projects: [], others: [], differs: false, out: false };
+    const projects = sync.standing().flatMap((one) => {
+      if (!isIn && !sync.syncedAt(one.id)) return [];
+      return [{ ...one, state: stateOf(one.id) }];
+    });
+    return {
+      projects,
+      others: (isIn ? desk.others() : []).map(({ id, title, prefix, home }) => ({
+        ...{ id, title },
+        ...(prefix ? { key: prefix } : {}),
+        ...(home ? { computer: home.name } : {}),
+      })),
+      differs: isIn && !!desk.trust.difference(),
+      out: !isIn && projects.some(({ state }) => state.is !== "off"),
+    };
+  }
+
+  /** What would go, or why nothing can now. It asks the server first what is new there. */
+  async function offerOf(id: string): Promise<SyncOffer | { text: string }> {
+    const project = store.get(id);
+    if (!project) return no("gone");
+    const at = await o.joined();
+    if (!at) return no("out");
+    const { mode, back } = sync.syncedAt(id) ?? { mode: "here" };
+    if (mode !== "here" || back) return no("busy");
+    const trouble = await desk.look();
+    if (trouble) return no(trouble.why);
+    if (desk.trust.difference()) return no("lists");
+    // It changes nothing on the other computers when a project here gives way.
+    const taken = desk
+      .others()
+      .find(({ prefix }) => prefix && prefixesOf(project).includes(prefix));
+    if (taken?.prefix) return { text: syncFailed.prefix(taken.prefix, taken.title) };
+    let sent: ReturnType<typeof sync.would>;
+    try {
+      sent = sync.would(id);
+    } catch (error) {
+      o.failed(error);
+      return no("unfit");
+    }
+    if (!sent) return no("gone");
+    const { entries, messages, pictures } = sent;
+    const said = messages.filter((text) => "body" in JSON.parse(text)[1]);
+    return {
+      issues: workspace(project).items.size,
+      messages: said.length,
+      pictures: pictures.length,
+      places: placesIn([...entries, ...messages]),
+      computers: others(at.me.key),
+    };
+  }
+  /** Lets agents here take what was handed out in the cloud, or asks first again. */
+  function allows(id: string, what: { all: boolean } | { item: string; seen: number }) {
+    sync.allowCloud(id, what);
+    o.changed(id);
+  }
+
+  const ended = (done: Done): { text: string } | undefined =>
+    done.ok ? undefined : no(done.why as Closed | SyncFailed);
+  async function does(
+    input: Exclude<ReturnType<typeof syncRequest.parse>, { type: "status" | "offer" }>,
+    asks: Asks,
+  ): Promise<{ text: string } | undefined> {
+    if (input.type === "lists") {
+      const difference = desk.trust.difference();
+      if (!difference) return undefined;
+      const answer = await asks(listsPrompt(difference.theirs, difference.ours));
+      const at = answer === undefined ? undefined : await desk.server();
+      if (answer === undefined) return undefined;
+      if (!at) return no("out");
+      await desk.trust.chooses(at, answer === 0 ? "theirs" : "ours");
+      o.changed();
+      const trouble = await desk.look();
+      return trouble && no(trouble.why);
+    }
+    const id = input.projectId;
+    if (input.type === "bring") {
+      if (desk.trust.difference()) return no("lists");
+      const done = ended(await desk.copying.brings(id));
+      const at = await o.joined();
+      const had = desk.trust.copiesOf(id) ?? [];
+      if (!done && at && !had.includes(at.me.key))
+        desk.wants({ copies: { [id]: [...had, at.me.key] } });
+      o.changed(id);
+      return done;
+    }
+    const project = store.get(id);
+    if (!project) return no("gone");
+    const { title } = project;
+    const one = sync.syncedAt(id);
+    switch (input.type) {
+      case "start": {
+        const offer = await offerOf(id);
+        const at = await o.joined();
+        if ("text" in offer) return offer;
+        if (!at) return no("out");
+        const chosen = offer.computers.filter(({ key }) => input.computers.includes(key));
+        const names = chosen.map(({ name }) => name);
+        const { address } = at;
+        const { cloudWork } = input;
+        const prompt = startPrompt(title, { address, offer, others: names, cloudWork });
+        if ((await asks(prompt)) === undefined) return undefined;
+        // Who gets it goes to the server as well, so that each computer knows by itself.
+        const returns = o.returns()[id] ?? null;
+        const copies = [at.me.key, ...chosen.map(({ key }) => key)];
+        allows(id, { all: cloudWork });
+        const done = await desk.copying.start(id, { address });
+        if (done.ok) desk.wants({ returns: { [id]: returns }, copies: { [id]: copies } });
+        return ended(done);
+      }
+      case "stop": {
+        if (!one) return undefined;
+        if (one.mode === "first" || one.back) {
+          if ((await asks(cancelPrompt(title, !!one.back))) === undefined) return undefined;
+          return ended(await desk.copying.stops(id));
+        }
+        if (one.mode !== "on") return undefined;
+        if (!(await o.joined())) {
+          if ((await asks(leftPrompt(title))) === undefined) return undefined;
+          return ended(await desk.copying.settles.alone(id));
+        }
+        const answer = await asks(stopPrompt(title));
+        if (answer === undefined) return undefined;
+        return ended(await desk.copying.away(id, answer === 0));
+      }
+      case "takeBack": {
+        if (one?.mode !== "away") return undefined;
+        const prompt = takeBackPrompt(title, one.home?.name ?? "another computer");
+        if ((await asks(prompt)) === undefined) return undefined;
+        return ended(await desk.copying.takeBack(id));
+      }
+      case "settle": {
+        const state = stateOf(id);
+        if (state.is !== "stopped") return undefined;
+        const answer = await asks(settlePrompt(title, state.text));
+        const how = answer === undefined ? undefined : settleAnswers[answer];
+        return how && ended(await desk.copying.settles[how](id));
+      }
+      case "allow": {
+        const { item } = input;
+        const key = item && itemKeys(project).get(item.id);
+        if (item && !key) return no("gone");
+        const answer = await asks(allowPrompt(title, key));
+        if (answer === undefined) return undefined;
+        allows(id, item && answer === 0 ? { item: item.id, seen: item.seen } : { all: true });
+        return undefined;
+      }
+      case "askFirst":
+        allows(id, { all: false });
+        return undefined;
+    }
+  }
+
+  return {
+    status,
+    async request(input: unknown, asks: Asks): Promise<SyncReply> {
+      const asked = syncRequest.parse(input);
+      if (asked.type === "status") return { ok: true, status: await status() };
+      if (asked.type === "offer") {
+        const offer = await offerOf(asked.projectId);
+        const now = await status();
+        return "text" in offer
+          ? { ok: false, ...offer, status: now }
+          : { ok: true, offer, status: now };
+      }
+      const failed = await does(asked, asks);
+      const now = await status();
+      return failed ? { ok: false, ...failed, status: now } : { ok: true, status: now };
+    },
+  };
+}
+export type SyncSwitch = ReturnType<typeof syncSwitch>;
