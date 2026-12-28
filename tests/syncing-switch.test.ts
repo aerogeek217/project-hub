@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
 import type { SyncRequest } from "../packages/contracts/syncing";
 import { shutAt } from "../packages/core/fromCloud";
@@ -14,7 +16,15 @@ import {
   syncFailed,
 } from "../packages/core/syncPrompts";
 import { workspace } from "../packages/core/work";
-import { computerOn, newServer, type On, pairs, two } from "./fixtures/syncDesk";
+import {
+  brokenConnection,
+  computerOn,
+  folder,
+  newServer,
+  type On,
+  pairs,
+  two,
+} from "./fixtures/syncDesk";
 import { home } from "./fixtures/syncing";
 import { good } from "./server/fixtures/cloud";
 
@@ -39,6 +49,9 @@ async function pair() {
 }
 /** All that this computer sent since, but for its questions what is new. */
 const sent = ({ net }: On) => net.sent.filter((one) => !/^POST \/v1\/news|^GET /.test(one));
+const looks = async (...all: On[]) => {
+  for (let n = 0; n < 2; n++) for (const at of all) await at.desk.look();
+};
 /** A first copy as far as it has to go by itself. */
 async function goes(at: On, id: string) {
   await at.desk.look();
@@ -181,6 +194,163 @@ describe("turning it on (S04)", () => {
       ["Garden", "Wind"],
     ]);
     good(await laptop.asks(start(other.id), yes));
+  });
+});
+
+describe("two projects with the same issue prefix", () => {
+  const notes = (at: On, id: string) =>
+    at.get(id).history.flatMap(({ work }) => (work?.type === "comment" ? [work.note] : []));
+  const renames = (at: On, id: string, key: string) =>
+    at.desk.through(() =>
+      at.store.save({
+        ...{ version: 2, requestId: crypto.randomUUID(), id },
+        ...{ expectedRevision: at.get(id).revision, fields: { title: at.get(id).title, key } },
+      } as never),
+    );
+  const taken = (prefix: string, title: string, removed = false) => ({
+    is: "stopped",
+    text: stoppedWords({ doubt: "named", at: "", prefix }, undefined, { title, removed }),
+  });
+
+  test("one gets it on another computer, stops here alone, and goes on once it's free", async () => {
+    const { desk, laptop, id, item } = await two();
+    const attic = desk.project("Attic", "AT");
+    await desk.syncs(attic.id);
+    good(await laptop.desk.copying.brings(attic.id));
+    const plans = laptop.project("Shed plans", "SHED");
+    await renames(desk, id, "SHED");
+    await desk.does(id, comment(item, "Another prefix"));
+    await desk.does(attic.id, comment(attic.item, "In the attic"));
+    await looks(laptop);
+    expect(await laptop.shows(id)).toEqual(taken("SHED", "Shed plans"));
+    expect(await laptop.shows(id)).toMatchObject({ text: expect.stringContaining("“Shed plans”") });
+    expect([notes(laptop, attic.id), laptop.failures]).toEqual([["In the attic"], []]);
+    // It's still in the way, so nothing is asked again and again.
+    const at = laptop.why(id)?.at;
+    await looks(laptop);
+    expect(laptop.why(id)?.at).toBe(at);
+    await renames(laptop, plans.id, "SP");
+    await looks(laptop);
+    expect([await laptop.shows(id), notes(laptop, id)]).toEqual([
+      ...[{ is: "current" }, ["Another prefix"]],
+    ]);
+    await laptop.does(id, comment(item, "From the laptop"));
+    // Whoever has the prefix now is found by it, and by the one from before as well.
+    const owners = ["SHED", "GS", "SP"].map((prefix) => laptop.store.keyOwner(prefix));
+    expect(owners).toEqual([id, id, plans.id]);
+  });
+
+  test("the other one was taken out of Hub, and the owner hears that too", async () => {
+    const { desk, laptop, id } = await two();
+    const plans = laptop.project("Shed plans", "SHED");
+    laptop.store.remove(plans.id);
+    await renames(desk, id, "SHED");
+    await looks(laptop);
+    expect(await laptop.shows(id)).toEqual(taken("SHED", "Shed plans", true));
+    laptop.store.putBack(plans.id);
+    await renames(laptop, plans.id, "SP");
+    await looks(laptop);
+    expect(await laptop.shows(id)).toEqual({ is: "current" });
+  });
+
+  test("two get it on two computers at once, and one of them gets another", async () => {
+    const { desk, laptop, id } = await two();
+    const attic = desk.project("Attic", "AT");
+    await desk.syncs(attic.id);
+    good(await laptop.desk.copying.brings(attic.id));
+    await Promise.all([renames(desk, id, "SHED"), renames(laptop, attic.id, "SHED")]);
+    await looks(desk, laptop);
+    expect([await desk.shows(attic.id), await laptop.shows(id)]).toEqual([
+      ...[taken("SHED", "Garden shed"), taken("SHED", "Attic")],
+    ]);
+    await renames(desk, id, "GSH");
+    await looks(desk, laptop);
+    for (const at of [desk, laptop]) {
+      expect([at.get(id).key, at.get(attic.id).key]).toEqual(["GSH", "SHED"]);
+      expect([await at.shows(id), await at.shows(attic.id)]).toEqual([
+        ...[{ is: "current" }, { is: "current" }],
+      ]);
+      expect([at.store.keyOwner("SHED"), at.store.keyOwner("GSH")]).toEqual([attic.id, id]);
+      expect(at.failures).toEqual([]);
+    }
+  });
+
+  test("nobody else gets one that is on its way to the server", async () => {
+    const { desk, id } = await two({ waits: 300 });
+    const plans = desk.project("Shed plans", "SP");
+    desk.net.after = (request) => {
+      if (request.url.endsWith("/changes")) throw brokenConnection();
+    };
+    await expect(renames(desk, id, "SHED")).rejects.toThrow(closedWords.unsure);
+    await expect(renames(desk, plans.id, "SHED")).rejects.toThrow(closedWords.offline);
+    desk.net.after = undefined;
+    await looks(desk);
+    await expect(renames(desk, plans.id, "SHED")).rejects.toThrow("Prefix taken");
+    expect([desk.get(id).key, desk.get(plans.id).key, desk.failures]).toEqual(["SHED", "SP", []]);
+  });
+
+  test("one that would come here says which project is in the way", async () => {
+    const { desk, laptop } = await pair();
+    const { id } = desk.project("Garden shed", "GS");
+    await desk.syncs(id);
+    const other = laptop.project("Glass sailing", "GS");
+    await laptop.desk.look();
+    const gets = () => laptop.asks({ type: "bring", projectId: id });
+    const text = syncFailed.comes("GS", { title: "Glass sailing", removed: false });
+    expect(await gets()).toMatchObject({ ok: false, text });
+    await renames(laptop, other.id, "GL");
+    good(await gets());
+    expect(["GS", "GL"].map((prefix) => laptop.store.keyOwner(prefix))).toEqual([id, other.id]);
+  });
+});
+
+describe("a project on its way back to all computers", () => {
+  test("stays in Hub until it's there, or until the owner stops that", async () => {
+    const { desk, laptop, id } = await two();
+    good(await desk.desk.copying.away(id, true));
+    const removes = () => desk.desk.through(() => desk.store.remove(id));
+    desk.net.down = true;
+    good(await desk.desk.copying.start(id, { address: desk.address }));
+    await desk.desk.copying.goesOn(id);
+    await expect(removes()).rejects.toThrow(closedWords.synced);
+    good(await desk.asks({ type: "stop", projectId: id }, "Stop sending"));
+    await removes();
+    desk.net.down = false;
+    desk.store.putBack(id);
+    // Nothing of it was forgotten: it's on this computer alone, as before.
+    await looks(desk, laptop);
+    expect([desk.mode(id), laptop.mode(id), desk.why(id)]).toEqual(["here", "away", undefined]);
+  });
+});
+
+describe("a project that is on the server already", () => {
+  test("isn't sent there again, and Get a copy goes on with it", async () => {
+    const { server, desk, laptop } = await pair();
+    const { id, item } = desk.project("Garden shed", "GS");
+    // The laptop has it as it was before it synced, as from a backup.
+    const dir = folder();
+    const db = new DatabaseSync(desk.path);
+    db.exec(`VACUUM INTO '${join(dir, "hub.sqlite")}'`);
+    db.close();
+    await desk.syncs(id);
+    await desk.does(id, comment(item, "Later"));
+    const tablet = await computerOn(server, "Tablet", { dir });
+    await pairs(server, desk, tablet);
+    await tablet.desk.look();
+    expect(await tablet.asks(start(id), yes)).toMatchObject({ ok: false, text: syncFailed.there });
+    expect([tablet.asked, tablet.mode(id), laptop.mode(id)]).toEqual([[], undefined, undefined]);
+    good(await tablet.asks({ type: "bring", projectId: id }));
+    expect([tablet.at(id), await tablet.shows(id)]).toEqual([desk.at(id), { is: "current" }]);
+    // An agent worked in it, with a path on this computer, and both go on under what others know.
+    await tablet.does(id, comment(item, "On top of it"));
+    await desk.desk.look();
+    expect([desk.at(id), desk.mode(id)]).toEqual([tablet.at(id), "on"]);
+    expect(
+      tablet
+        .get(id)
+        .history.map(({ work }) => JSON.stringify(work ?? ""))
+        .join(),
+    ).toContain("hinge.png");
   });
 });
 

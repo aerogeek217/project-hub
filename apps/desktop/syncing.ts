@@ -1,6 +1,7 @@
 import { format } from "../../packages/contracts/format";
 import type { Home, Listed, Reached, Written } from "../../packages/contracts/sync";
 import { arriving, Doubtful, type Got } from "../../packages/core/arriving";
+import { PrefixTaken } from "../../packages/core/keys";
 import type { Entry } from "../../packages/core/light";
 import { isAt, writtenText } from "../../packages/core/synced";
 import { type Closed, type Stopped, SyncClosed, Waiting } from "../../packages/core/syncing";
@@ -275,7 +276,20 @@ export function syncingDesk(o: SyncingOptions) {
         const no = await sendsPictures(server, id, adding.entries);
         const said = known();
         if (said) return said;
-        if (no) return stays(refused(no) ?? closed("refused"));
+        if (no?.reason === "limited" && tries < 5) {
+          await pause(1_000);
+          continue;
+        }
+        if (no) {
+          const passes = ["internal", "limited"].includes(no.reason);
+          const why = refused(no) ?? closed(passes ? "offline" : "refused");
+          const isOver = why.is === "closed" && ["refused", "full"].includes(why.why);
+          if (unsent.has(signature) || !isOver) return stays(why);
+          // It can't go without them any more, and only the server knows whether it got there before.
+          out.set(signature, "refused");
+          const ended = await pull(id);
+          return out.get(signature) === "saved" ? saved : (ended ?? never(why));
+        }
         const only = unsent.has(signature);
         unsent.delete(signature);
         try {
@@ -414,7 +428,8 @@ export function syncingDesk(o: SyncingOptions) {
     if (!sync.held(id)) return moves(id);
     const ended = await deliver(id);
     // What the server had against that one says nothing of the next.
-    return ended.is === "closed" && ended.why === "refused" && !sync.held(id) ? again : ended;
+    const isOver = ended.is === "closed" && ["refused", "full"].includes(ended.why);
+    return isOver && !sync.held(id) ? again : ended;
   }
 
   /** All that is new in a project after some of it, in as many parts as it takes. */
@@ -532,8 +547,11 @@ export function syncingDesk(o: SyncingOptions) {
         takes(server, id, got);
         return undefined;
       } catch (error) {
-        if (!(error instanceof Doubtful)) throw error;
-        stops(id, { doubt: error.doubt, ...error.about });
+        if (error instanceof PrefixTaken) {
+          const { prefix } = error;
+          stops(id, { doubt: "named", prefix, revision: got.at.revision, said: got.at.said });
+        } else if (error instanceof Doubtful) stops(id, { doubt: error.doubt, ...error.about });
+        else throw error;
         return closed("stopped");
       }
     }

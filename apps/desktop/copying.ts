@@ -24,7 +24,10 @@ import { type Ended, isRefusal, neverRead, type SyncingDesk, type SyncingOptions
 const part = { bytes: 3_000_000, texts: 4_000 } as const;
 /** What the owner is told when a step didn't work. */
 export type Failed = Closed | "gone" | "moved" | "busy" | "apart" | "named" | "new" | "kept";
-export type Done = { ok: true } | { ok: false; why: Failed; until?: number | undefined };
+export type Done =
+  | { ok: true }
+  /** `prefix`: the issue prefix that another project here has, where that is why. */
+  | { ok: false; why: Failed; until?: number | undefined; prefix?: string | undefined };
 const done: Done = { ok: true };
 const failed = (why: Failed, until?: number): Done => ({
   ...{ ok: false, why },
@@ -544,7 +547,8 @@ export function copyingDesk(o: CopyingOptions) {
             return failed("stopped");
           }
           if (error instanceof Apart || error instanceof Conflict) return failed("apart");
-          if (error instanceof PrefixTaken) return failed("named");
+          if (error instanceof PrefixTaken)
+            return { ok: false, why: "named", prefix: error.prefix };
           return toldOf(without(error));
         }
       }),
@@ -593,7 +597,7 @@ export function copyingDesk(o: CopyingOptions) {
             sync.together(() => {
               sync.cut(id, to);
               const over = { why: undefined, was: undefined, home: undefined, copied: undefined };
-              sync.stands(id, { mode: "on", ...over });
+              sync.stands(id, { mode: "on", ...over, decided: now() });
               const isLater = ({ to: [revision, said] }: Written) =>
                 revision > to.revision || said > to.said;
               takes(server, id, {
@@ -612,6 +616,8 @@ export function copyingDesk(o: CopyingOptions) {
               stops(id, why);
               return failed("stopped");
             }
+            if (error instanceof PrefixTaken)
+              return { ok: false, why: "named", prefix: error.prefix };
             return toldOf(without(error));
           }
         }),

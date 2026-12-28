@@ -123,27 +123,46 @@ export function syncDesk(o: SyncOptions) {
    * Stops what isn't as others of the owner's computers have it. What one of them says it has can be
    * newer than what came here with this look, so the server is asked for that first. If it gives
    * nothing more, it holds that back. If it refuses to say, that counts from the second time on.
+   *
+   * What a computer said before the owner took the server's version is part of what they decided
+   * about. If it still has more, it says so again.
    */
-  async function compares() {
+  async function compares({ joined: { name, me } }: Server) {
+    const apartIn = (id: string) => {
+      const one = sync.syncedAt(id);
+      const all = isKept(one) ? trust.apart(id) : [];
+      const { decided = 0 } = one ?? {};
+      const said = all.length && decided ? trust.view(name, me.key)?.computers : undefined;
+      return all.filter(
+        ({ by }) => (said?.find(({ key }) => key === by)?.heard ?? decided + 1) > decided,
+      );
+    };
     for (const { id } of kept()) {
-      const isApart = () => trust.apart(id).length > 0;
-      const no = isApart() ? await desk.pull(id) : undefined;
+      const no = apartIn(id).length ? await desk.pull(id) : undefined;
       if (no?.is === "closed" && no.all) return;
       // There was no answer, which the owner sees, and it says nothing of what is there.
       if (no && trouble && trouble.why !== "fault") continue;
-      const [apart] = isKept(sync.syncedAt(id)) ? trust.apart(id) : [];
+      const [apart] = apartIn(id);
       if (!apart) behind.delete(id);
       else if (no && !behind.has(id)) behind.add(id);
       else desk.parts.stops(id, { doubt: "withheld", key: apart.by });
     }
   }
-  /** The owner has confirmed the computer that a project stopped for, so it goes on by itself. */
+  /**
+   * Goes on by itself with a project where the owner has done what it stopped for: they confirmed the
+   * computer that wrote in it, or gave one of two projects with the same issue prefix another one.
+   */
   async function goOn() {
     for (const { id } of sync.synced()) {
       const { mode, why } = sync.syncedAt(id) ?? {};
-      const counts = why?.key !== undefined && trust.trusted().get(why.key);
-      if (mode === "stopped" && why?.doubt === "unknown" && counts && !counts.until)
-        await copying.settles.again(id);
+      if (mode !== "stopped" || !why) continue;
+      const counts = why.key !== undefined && trust.trusted().get(why.key);
+      const listed = last?.projects.find((one) => one.id === id)?.at.revision ?? 0;
+      const isFree = why.prefix !== undefined && !sync.inTheWay(why.prefix, id);
+      const isOver =
+        (why.doubt === "unknown" && counts && !counts.until) ||
+        (why.doubt === "named" && (isFree || listed > (why.revision ?? 0)));
+      if (isOver) await copying.settles.again(id);
     }
   }
   /**
@@ -188,7 +207,7 @@ export function syncDesk(o: SyncOptions) {
     await goOn();
     others = await desk.follows(at, news.projects, news.left);
     checks();
-    await compares();
+    await compares(at);
     if (isUsed) await sendsRules(at, news.rules);
     const { key } = at.joined.me;
     for (const { id } of others)

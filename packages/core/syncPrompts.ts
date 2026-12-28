@@ -157,8 +157,20 @@ export const withheldWords = (what: "says" | "settings", name: string): string =
   }, and your server doesn't pass that on. Until it does, nothing from it counts here, and you can read this project but not change it. If that takes longer than a few minutes, someone may have got into your server. Then make the same change here, or turn off Sync for this project.`;
 
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-/** Why a project stopped, in words for the owner. `name` is that of the computer it is about. */
-export function stoppedWords({ doubt }: Stopped, name: string | undefined): string {
+/** Another project here with the same issue prefix, and whether the owner took it out of Hub. */
+export type InTheWay = { title: string; removed: boolean };
+/** What the owner does about it, with what comes after that as the end of the sentence. */
+const renames = ({ title, removed }: InTheWay, then: string) =>
+  `${removed ? "You removed that one from Hub, so restore it on the page Projects first. Then change" : "Change"} the prefix of ${quoted(title)} under Edit project, and ${then}.`;
+/**
+ * Why a project stopped, in words for the owner. `name` is that of the computer it is about, and
+ * `other` the project here that has its issue prefix.
+ */
+export function stoppedWords(
+  { doubt, prefix = "" }: Stopped,
+  name: string | undefined,
+  other?: InTheWay,
+): string {
   const by = name ? quoted(name) : "a computer";
   switch (doubt) {
     case "unsound":
@@ -181,6 +193,10 @@ export function stoppedWords({ doubt }: Stopped, name: string | undefined): stri
       return "Another of your computers went on with it while it was on this one.";
     case "refused":
       return "Your server doesn't take it like this any more, so Hub can't send anything.";
+    case "named":
+      return other
+        ? `It got the issue prefix ${prefix} on another computer, and ${quoted(other.title)} has that prefix here. ${renames(other, "syncing goes on by itself")}`
+        : `It got the issue prefix ${prefix} on another computer, which another project here had until just now. Syncing goes on by itself in a moment.`;
   }
 }
 
@@ -192,17 +208,21 @@ export const syncFailed = {
   busy: "This project is syncing already, or is just being sent.",
   apart:
     "This computer has a project with the same ID that began in another way. Nothing was changed.",
-  named:
-    "Another project here has the same short name. Change that one's under Details first, and try again.",
+  named: "Another project here has the same issue prefix. Change that one's first, and try again.",
+  there:
+    "This project is on your server already. To go on with it, choose Get a copy on the page Projects, under On your other computers.",
   new: "This computer doesn't know yet which computers are yours. Enter the code of one of them under Settings, Sync, and wait a minute.",
   unfit:
     "Something in this project's history doesn't fit, so Hub doesn't send it. Look under Settings, Data first.",
   kept: "This project is on this computer only now. Your server still has it, and Hub deletes it from there as soon as it can.",
   lists: "Choose first which lists your computers should use. Nothing was sent.",
-  prefix: (key: string, other: string) =>
-    `${quoted(other)} on your server has the short name ${key} too. Change it for one of the two first, under Details. Links with the old one go on working.`,
+  prefix: (prefix: string, other: string) =>
+    `${quoted(other)} on your server has the issue prefix ${prefix} too. Change the prefix of one of the two first, under Edit project.`,
+  /** The same for one that would come here. */
+  comes: (prefix: string, other: InTheWay) =>
+    `It has the issue prefix ${prefix}, and so does ${quoted(other.title)} here. ${renames(other, "try again")}`,
 } as const;
-export type SyncFailed = Exclude<keyof typeof syncFailed, "prefix">;
+export type SyncFailed = Exclude<keyof typeof syncFailed, "prefix" | "comes">;
 export const failedWords = (why: Closed | SyncFailed): string =>
   Object.hasOwn(syncFailed, why)
     ? syncFailed[why as SyncFailed]

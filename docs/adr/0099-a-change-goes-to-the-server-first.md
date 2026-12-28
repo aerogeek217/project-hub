@@ -21,7 +21,7 @@ A function can change several projects, as when the owner replaces a status. The
 
 A signature is over the exact text. This computer reads its own paths and the IDs of its accesses as they are, and what it sent has something else there. So `synced_text` has each text that went or came, packed, beside the history, and `synced_range` has who signed which part of it. Both stay when the project is on this computer alone again, because what others wrote is still theirs. In a made-up project with 5,000 entries that takes about a fifth of the room of its history.
 
-`sync_alias` has the random UUID for each access. `sync_path` has the path for each sign that stands for one, and the sign is a hash with a secret of this catalog, so nobody can find out a path by trying.
+`sync_alias` has the random UUID for each access. `sync_path` has the path for each sign that stands for one, and the sign is a hash with a secret of this catalog, so nobody can find out a path by trying. A backup from before a project first synced has neither. When the owner then gets a copy of that project, and it's the same as here apart from these, Hub takes them from there once the copy was checked.
 
 **3. A message and a topic count within their project.**
 
@@ -33,7 +33,7 @@ Hub gives each a random ID, and one ID stood for one message in the whole catalo
 
 **What it costs.** With 5,000 entries a write to a project that syncs took 22 ms in place of 9, without the network, on a computer that was busy with other tests. A project that doesn't sync pays for one question, whether any does.
 
-**Found on the way.** An entry that changes a project's fields can leave out its short name, which then stays as it was. The next entry begins with the name, so the two didn't fit together, and another computer would have stopped the project. An entry now always says it.
+**Found on the way.** An entry that changes a project's fields can leave out its issue prefix, which then stays as it was. The next entry begins with it, so the two didn't fit together, and another computer would have stopped the project. An entry now always says it.
 
 **Turned down.**
 

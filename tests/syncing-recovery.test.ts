@@ -152,6 +152,45 @@ describe("the owner takes the server's version", () => {
   });
 });
 
+describe("another computer had more before the server was put back", () => {
+  test("the owner takes the server's version on both, and that settles it", async () => {
+    const { server, desk, laptop, id, item } = await two();
+    const all = [desk, laptop];
+    await desk.does(id, comment(item, "One"));
+    await looks(...all);
+    const back = server.keeps(id);
+    await desk.does(id, comment(item, "Two"));
+    await looks(...all);
+    // Each has said how far it is by now.
+    for (const at of all) at.later(31 * 60_000);
+    await looks(...all);
+    back();
+    // The list of projects still has the newer state until it's compared with the project.
+    for (const at of all) at.later(31 * 60_000);
+    await looks(...all);
+    expect(all.map((at) => at.why(id)?.doubt)).toEqual(["behind", "behind"]);
+    for (const at of all) good(await settles(at, id, theirs));
+    await looks(...all);
+    expect(all.map((at) => [at.mode(id), notes(at, id)])).toEqual([
+      ["on", ["One"]],
+      ["on", ["One"]],
+    ]);
+    // They still notice what the server holds back from then on.
+    await desk.does(id, comment(item, "Three"));
+    desk.later(31 * 60_000);
+    await desk.desk.look();
+    const { at } = laptop.sync.syncedAt(id) ?? {};
+    laptop.net.after = async (request, reply) => {
+      if (!request.url.includes("/newer")) return undefined;
+      const said = await reply.json();
+      return Response.json({ ...said, at, entries: [], messages: [], written: [] });
+    };
+    laptop.later(31 * 60_000);
+    await laptop.desk.look();
+    expect(laptop.why(id)).toMatchObject({ doubt: "withheld", key: desk.me.key });
+  });
+});
+
 describe("something else happens while Hub waits for an answer", () => {
   test("the project goes on by itself while the owner reads the question", async () => {
     const { desk, id, item } = await two();

@@ -437,4 +437,35 @@ describe("the pictures of a project", () => {
     for (let n = 0; n < 3; n++) await laptop.desk.look();
     expect([first, second].map((digest) => !!laptop.store.picture(digest))).toEqual([true, true]);
   });
+
+  test("one that is refused for good takes the change with it, and Hub goes on", async () => {
+    const { desk, id, item } = await two();
+    const root = evaluationRoot(desk.dir, "Project Hub");
+    const { request } = pictureDesk({ root, catalog: desk.store, through: desk.desk.through });
+    const picture = png(0x40);
+    const bug = crypto.randomUUID();
+    const report = { id: bug, projectId: id, title: "It sticks", description: "" };
+    await request({ type: "report", ...report, pictures: [picture] });
+    const isPicture = (request: Request) => request.url.includes("/pictures");
+    // Hub is closed while it asks about the picture, so nobody knows whether the change ever left.
+    desk.net.before = (request) => (isPicture(request) ? new Promise(() => {}) : undefined);
+    const kept = { projectId: id, request: bug, image: 0, digest: sha(picture) };
+    void request({ type: "keep", id: crypto.randomUUID(), ...kept }).catch(() => {});
+    await expect.poll(() => desk.net.sent.some((one) => one.includes("/pictures"))).toBe(true);
+    desk.restarts();
+    expect(desk.sync.waiting()).toEqual([id]);
+    let puts = 0;
+    desk.net.before = (request) => {
+      if (!isPicture(request) || request.method !== "PUT") return undefined;
+      puts++;
+      // It has too much to do at first, which says nothing of this picture.
+      return puts < 3
+        ? Response.json({ ok: false, reason: "limited" }, { status: 429 })
+        : Response.json({ ok: false, reason: "full", why: "No room" }, { status: 507 });
+    };
+    await desk.desk.look();
+    expect([puts, desk.sync.waiting()]).toEqual([3, []]);
+    await desk.does(id, { type: "comment", id: item, note: "Without a picture" });
+    expect([await desk.shows(id), desk.failures]).toEqual([{ is: "current" }, []]);
+  });
 });
