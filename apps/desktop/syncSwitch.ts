@@ -252,6 +252,8 @@ export function syncSwitch(o: SwitchOptions) {
         const how = answer === undefined ? undefined : settleAnswers[answer];
         const why = desk.trouble()?.why;
         if (why === "withheld" && how && how !== "alone") return no(why);
+        // It can have gone on by itself while the question was open, and then nothing is to settle.
+        if (sync.syncedAt(id)?.mode !== "stopped") return undefined;
         return how && ended(await desk.copying.settles[how](id));
       }
       case "allow": {

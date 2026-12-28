@@ -620,6 +620,16 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         [refusing, waited] = [undefined, undefined];
       }
     },
+    /** Several writes of these as one. If one of them fails, nothing of the others is there either. */
+    together<T>(run: () => T): T {
+      const back = shelf.remembers();
+      try {
+        return tries(db, run, () => true);
+      } catch (error) {
+        back();
+        throw error;
+      }
+    },
     /** Keeps a change with its signature before it's sent, so that no crash can lose or double it. */
     hold(
       { id, whole: _, of: __, changes, made, ...rest }: Draft,

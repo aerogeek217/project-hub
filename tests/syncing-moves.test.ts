@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
 import { describe, expect, test } from "vitest";
+import { evaluationRoot, pictureDesk } from "../apps/desktop/evaluation";
 import { SyncClosed } from "../packages/core/syncing";
 import { failedWords, syncFailed } from "../packages/core/syncPrompts";
+import { png } from "./fixtures/pictures";
 import {
   brokenConnection,
   computerOn,
@@ -388,5 +391,50 @@ describe.each(["today", "internal"])("the server did it, and its answer is %s", 
     desk.net.after = undefined;
     for (let n = 0; n < 2; n++) await desk.desk.look();
     expect([desk.mode(id), notes(desk, id)]).toEqual(["on", ["Alone", "On the laptop"]]);
+  });
+});
+
+describe("the pictures of a project", () => {
+  const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  /** Files a bug with a picture and keeps that, and gives what the picture is known by. */
+  async function files(at: On, id: string, shade: number) {
+    const root = evaluationRoot(at.dir, "Project Hub");
+    const { request } = pictureDesk({ root, catalog: at.store, through: at.desk.through });
+    const [picture, bug] = [png(shade), crypto.randomUUID()];
+    const report = { id: bug, projectId: id, title: "It sticks", description: "" };
+    expect(await request({ type: "report", ...report, pictures: [picture] })).toHaveProperty(
+      "project",
+    );
+    const kept = { projectId: id, request: bug, image: 0, digest: sha(picture) };
+    const said = await request({ type: "keep", id: crypto.randomUUID(), ...kept });
+    expect(said).toHaveProperty("project");
+    return sha(picture);
+  }
+
+  test("they go once more with a project that comes back after nothing was kept", async () => {
+    const { desk, laptop, id, server } = await two();
+    const digest = await files(desk, id, 0x40);
+    await desk.desk.look();
+    const isThere = () => server.pictures(id).get(digest).ok;
+    expect(isThere()).toBe(true);
+    good(await desk.desk.copying.away(id, false));
+    expect(isThere()).toBe(false);
+    good(await desk.desk.copying.start(id, { address: desk.address }));
+    for (const at of [desk, desk, laptop, laptop]) await at.desk.look();
+    expect([isThere(), !!laptop.store.picture(digest)]).toEqual([true, true]);
+  });
+
+  test("one that comes while the others are fetched is fetched with the next look", async () => {
+    const { desk, laptop, id } = await two();
+    const first = await files(desk, id, 0x40);
+    let second = "";
+    laptop.net.after = async (request) => {
+      if (second || request.method !== "GET" || !request.url.includes("/pictures")) return;
+      second = "on its way";
+      second = await files(desk, id, 0x60);
+      await laptop.desk.pull(id);
+    };
+    for (let n = 0; n < 3; n++) await laptop.desk.look();
+    expect([first, second].map((digest) => !!laptop.store.picture(digest))).toEqual([true, true]);
   });
 });

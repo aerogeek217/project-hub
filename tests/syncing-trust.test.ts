@@ -169,10 +169,11 @@ describe("whom a computer trusts", () => {
     await desk.does(id, comment(item, "News"));
     desk.later(11 * 60_000);
     await desk.desk.look();
-    // The laptop hears that nothing changed.
+    // The laptop hears that nothing changed, whatever it asks.
     const { at } = laptop.sync.syncedAt(id) ?? {};
-    lies(laptop, "/news", (said) => {
-      for (const one of said.projects) one.at = at;
+    lies(laptop, "/v1/", (said) => {
+      for (const one of said.projects ?? []) one.at = at;
+      if (said.entries) Object.assign(said, { at, entries: [], messages: [], written: [] });
     });
     laptop.later(11 * 60_000);
     await laptop.desk.look();
@@ -184,6 +185,55 @@ describe("whom a computer trusts", () => {
     good(await laptop.desk.copying.settles.again(id));
     await laptop.desk.look();
     expect([laptop.mode(id), notes(laptop, id)]).toEqual(["on", ["News"]]);
+  });
+
+  test("one that says nothing of what others have is found out with the second look", async () => {
+    const { desk, laptop, id, item } = await two();
+    await desk.does(id, comment(item, "News"));
+    desk.later(11 * 60_000);
+    await desk.desk.look();
+    const { at } = laptop.sync.syncedAt(id) ?? {};
+    laptop.net.after = async (request, reply) => {
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/newer"))
+        return Response.json({ ok: false, reason: "gone" }, { status: 404 });
+      if (!pathname.endsWith("/news")) return undefined;
+      const said = await reply.json();
+      for (const one of said.projects) one.at = at;
+      return Response.json(said);
+    };
+    const seen: unknown[] = [];
+    for (let n = 0; n < 2; n++) {
+      laptop.later(11 * 60_000);
+      await laptop.desk.look();
+      seen.push(laptop.why(id)?.doubt ?? laptop.mode(id));
+    }
+    expect(seen).toEqual(["on", "withheld"]);
+  });
+
+  test("a mark that comes with a look is about more than that look brought, and nothing stops", async () => {
+    const { desk, laptop, id, item } = await two();
+    // The other computer writes and signs how far it is, right behind the list of projects.
+    let isFirst = true;
+    laptop.net.before = async (request) => {
+      if (!isFirst || !request.url.endsWith("/news")) return;
+      isFirst = false;
+      await desk.does(id, comment(item, "Just now"));
+      desk.later(11 * 60_000);
+      await desk.desk.look();
+    };
+    const { at } = laptop.sync.syncedAt(id) ?? {};
+    laptop.net.after = async (request, reply) => {
+      if (!request.url.endsWith("/news")) return undefined;
+      const said = await reply.json();
+      for (const one of said.projects) one.at = at;
+      return Response.json(said);
+    };
+    laptop.later(11 * 60_000);
+    await laptop.desk.look();
+    expect([laptop.mode(id), laptop.why(id), notes(laptop, id)]).toEqual([
+      ...["on", undefined, ["Just now"]],
+    ]);
   });
 });
 

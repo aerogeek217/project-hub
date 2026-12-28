@@ -85,10 +85,8 @@ export function whyClosed(no: Refusing): Closed | undefined {
   }
 }
 /** Whether the server never saw what was sent, so that nothing can have come of it. */
-const neverRead = (error: unknown) =>
-  (error instanceof NoAnswer && !error.arrived) ||
-  // Cloudflare turned it away before the server began.
-  (error instanceof Strange && error.status === 429);
+export const neverRead = (error: unknown) =>
+  (error instanceof NoAnswer || error instanceof Strange) && !error.arrived;
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 export function syncingDesk(o: SyncingOptions) {
@@ -109,8 +107,8 @@ export function syncingDesk(o: SyncingOptions) {
    * else has the turn, so whoever settles or drops one says so here.
    */
   const asked = new Map<string, (how: Ended) => void>();
-  /** The pictures of each project that the server is known to have. */
-  const pictured = new Map<string, Set<string>>();
+  /** The pictures of each project that the server is known to have, for one copy of it there. */
+  const pictured = new Map<string, { of: string; there: Set<string> }>();
   /** What is being asked of each project. */
   const pulls = new Map<string, Promise<Ended>>();
 
@@ -209,8 +207,10 @@ export function syncingDesk(o: SyncingOptions) {
     picturesOf([...texts].map((text): Entry => JSON.parse(text)));
   /** Sends the pictures that these entries name and the server doesn't have. */
   async function sendsPictures(server: Server, id: string, texts: Iterable<string>) {
-    const there = pictured.get(id) ?? new Set();
-    pictured.set(id, there);
+    const of = `${server.joined.address} ${sync.syncedAt(id)?.of.id}`;
+    const had = pictured.get(id);
+    const there = had?.of === of ? had.there : new Set<string>();
+    pictured.set(id, { of, there });
     const asks = named(texts).filter((digest) => !there.has(digest));
     for (let from = 0; from < asks.length; from += 1_000) {
       const some = asks.slice(from, from + 1_000);
@@ -273,6 +273,8 @@ export function syncingDesk(o: SyncingOptions) {
       let reply: Awaited<ReturnType<Server["adds"]>>;
       try {
         const no = await sendsPictures(server, id, adding.entries);
+        const said = known();
+        if (said) return said;
         if (no) return stays(refused(no) ?? closed("refused"));
         const only = unsent.has(signature);
         unsent.delete(signature);
@@ -371,6 +373,8 @@ export function syncingDesk(o: SyncingOptions) {
       // What is left is another change, for which there's as much time again.
       if (ended.is === "saved") until = now() + waits;
       else hears(id, ended);
+      // It can have left the server meanwhile, or joined it again with another key.
+      server = await o.server();
     }
   }
   /** Sends a change that was just kept, and says what came of that one, whoever found it out. */
@@ -421,12 +425,21 @@ export function syncingDesk(o: SyncingOptions) {
   ): Promise<News | Refusing> {
     const [entries, messages]: [string[], string[]] = [[], []];
     const written: Written[] = [];
+    let of: string | undefined;
     for (;;) {
       const reply = await server.newer(id, {
         revision: after.revision + entries.length,
         said: after.said + messages.length,
       });
       if (isRefusal(reply)) return reply;
+      const isOther = of !== undefined && of !== reply.copy.of.id;
+      of = reply.copy.of.id;
+      if (isOther) {
+        // Another copy took its place between two parts, and the first ones are of the former.
+        for (const some of [entries, messages, written]) some.length = 0;
+        of = undefined;
+        continue;
+      }
       entries.push(...reply.entries);
       messages.push(...reply.messages);
       // A change that is in two parts comes with both.
@@ -509,9 +522,11 @@ export function syncingDesk(o: SyncingOptions) {
         stops(id, { doubt: error.doubt, ...error.about });
         return closed("stopped");
       }
-      const at = sync.syncedAt(id);
-      // A change of this computer counted meanwhile, so these begin at a point that is over.
-      if (!at || at.mode !== had.mode || !isAt(at.at, had.at)) continue;
+      // A change of this computer counted meanwhile, so these begin at a point that is over. Or it
+      // moved or was sent anew.
+      if (!isStill(had)) continue;
+      const barred = o.barred?.();
+      if (barred) return closed(barred);
       if ("ok" in got) return declined(id, got);
       try {
         takes(server, id, got);
@@ -537,6 +552,9 @@ export function syncingDesk(o: SyncingOptions) {
     else return closed("offline");
     return closed("stopped");
   }
+
+  /** Whether a project is still as it was read before the server was asked something. */
+  const isStill = (had: Synced) => JSON.stringify(sync.syncedAt(had.id)) === JSON.stringify(had);
 
   /** Something that Hub got wrong with one project keeps nothing from the others. */
   let broke = false;
@@ -598,7 +616,7 @@ export function syncingDesk(o: SyncingOptions) {
       return without(error);
     }
     // Something happened to it here since, and the next look sees what the server makes of that.
-    if (JSON.stringify(sync.syncedAt(id)) !== JSON.stringify(had)) return undefined;
+    if (!isStill(had)) return undefined;
     if (!isRefusal(there)) {
       const { home, whole } = there.at;
       if (!isHere) return pull(id);
@@ -643,7 +661,7 @@ export function syncingDesk(o: SyncingOptions) {
     /** What copying and moving a project needs of this (copying.ts). */
     parts: {
       ...{ inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes },
-      ...{ named, server: o.server, deliver, drops, alone },
+      ...{ named, server: o.server, deliver, drops, ends, alone },
       /** Who ends a copy or a move that was asked for and has no answer. */
       ending(run: (id: string) => Promise<Ended>) {
         moves = run;
