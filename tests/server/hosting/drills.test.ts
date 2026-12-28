@@ -61,15 +61,17 @@ test("nothing is lost when the day runs out", async () => {
   const said = await limit(await empty(behind("tests/server/hosting/rows-out.mjs")), at);
   expect(said).toMatchObject({ Lost: 0, Doubled: 0 });
   expect(said["One key after its share"]).toContain("after midnight UTC");
-  // B107: Hub doesn't say yet that it is the plan's limit, and when it goes on. This changes with it.
-  expect(said["What an agent heard"]).toContain("500 internal");
+  // Each hears that it's the host's limit, and when it goes on.
+  expect(said["What an agent heard"]).toMatch(/^200 limited: .*after midnight UTC/);
+  for (const what of ["What a computer heard", "What it heard when nothing could start"])
+    expect(said[what as keyof typeof said]).toMatch(/^503 today: .*after midnight UTC/);
 }, 60_000);
 
-test("a project that went back is whole, and its place in the list isn't yet", async () => {
+test("a project that went back is whole, and the list has it right after the next write", async () => {
   const said = await back(await empty(), at);
   expect(said["Their hash after going back"]).toBe(said["Their hash then"]);
-  // B107: the list says more than there is until as much was written again. This changes with it.
-  expect(said["Writes until the list is right again"]).toBe(3);
+  // Three were taken back. The first write shows the server that its list says too much.
+  expect(said["Writes until the list is right again"]).toBe(1);
 }, 60_000);
 
 test("the numbers to compare are there", async () => {

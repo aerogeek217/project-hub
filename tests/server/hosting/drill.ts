@@ -44,13 +44,13 @@ function there(url: string, asks: (line: string) => Promise<unknown>): Site {
     url,
     admits: (code) =>
       asks(
-        `Put this code in the settings of ${trial}, with\n  node_modules/.bin/wrangler secret put HUB_SETUP_CODE --name ${trial}\n  ${code}`,
+        `Put this code in the settings of ${trial}. Open a second terminal in this folder and run\n  node_modules/.bin/wrangler secret put HUB_SETUP_CODE --name ${trial}\nIt asks for a value. Paste this there:\n  ${code}\nWait until it says that it worked, and come back here.`,
       ) as Promise<void>,
     deploys: () =>
       asks(`Agents are working now. Deploy again in another window:\n  ${deploy}`) as Promise<void>,
     loses: () =>
       asks(
-        `Delete the trial server and deploy an empty one. Look twice that it says ${trial}:\n  node_modules/.bin/wrangler delete --name ${trial}\n  ${deploy}`,
+        `Delete the trial server and deploy an empty one. Look twice that it says ${trial}:\n  node_modules/.bin/wrangler delete --name ${trial}\n  ${deploy}\nIf your account protects all Workers, make this one public again.`,
       ) as Promise<void>,
   };
 }
