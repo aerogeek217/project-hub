@@ -248,7 +248,7 @@ test("a computer or a key that it makes up, or says is this computer's own, stan
 test("what a computer signs for one purpose reads as nothing else", () => {
   const key = newComputerKey().key;
   const at = { ...nothing };
-  const settings = { n: 1, lists: {} as never, paused: false };
+  const settings = { n: 1, lists: {} as never, pause: { on: [], off: [] } };
   const copy = { address: "https://a", id: crypto.randomUUID(), n: 1 };
   const texts = [
     writtenText(copy, "p", at, at, 48),
