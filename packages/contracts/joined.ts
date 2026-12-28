@@ -60,6 +60,8 @@ export const serverStop = z.enum([
   "offline",
   "strange",
   "unclear",
+  /** The server's host has nothing left for today. */
+  "today",
   "clock",
   "unsealed",
   "unsaved",
@@ -71,11 +73,15 @@ export const serverStop = z.enum([
   "noneHas",
   "before",
   "many",
+  /** So many ask to join already that the server takes no more. */
+  "crowded",
   "often",
   "gone",
   "refused",
   "left",
   "keyNamed",
+  /** The name stands for the owner or for Hub. */
+  "keyMisleads",
   "keyMany",
   "keyOften",
   "keyEnds",
@@ -121,7 +127,10 @@ export const serverState = z.strictObject({
   secure: z.boolean(),
   at: serverStanding,
   stop: serverStop.optional(),
-  /** With "clock": how many minutes this computer's clock is ahead, or behind when below zero. */
+  /**
+   * With "clock": how many minutes this computer's clock is ahead, or behind when below zero. With
+   * "today": in how many the server goes on.
+   */
   minutes: z.int().optional(),
   /** The key that was just made. It's in this one answer, and Hub keeps it nowhere. */
   made: z.strictObject({ id: keyId, key: keyText }).optional(),

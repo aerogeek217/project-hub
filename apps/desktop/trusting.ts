@@ -484,7 +484,9 @@ export function trustingDesk(o: TrustingOptions) {
     const disputed = (key: string) => countsOf(key) === "disputed";
     const computers = keys.map((key): TrustedComputer => {
       const counts = countsOf(key);
-      const removedBy = by("removes", key, (one) => isIn(one) || disputed(one));
+      const removers = by("removes", key, (one) => isIn(one) || disputed(one));
+      // One that counted here only because of the one it removed counts no more, and is named too.
+      const removedBy = removers.length ? removers : [...(all.get(key)?.by ?? [])];
       const at = statements
         .filter((one) => one.kind === "removes" && one.about === key && removedBy.includes(one.by))
         .map((one) => one.at);

@@ -57,11 +57,18 @@ export function rowsOf({ key: me, computers, trust }: JoinedState): Rows {
 export const canConfirm = (rows: Rows) => rows.inside.some(({ counts }) => counts === "unknown");
 
 /** How it stands with a computer, and what to do about it. */
-export function rowSays(row: Row, me: string, { who }: Rows): string {
+export function rowSays(row: Row, me: string, { who, inside, out }: Rows): string {
   const { counts, confirmedBy, removedBy, confirmedThis, listed } = row;
   if (counts === "here") return removedBy.length ? `Removed on ${who(removedBy)}.` : "";
-  if (counts === "disputed")
+  if (counts === "disputed") {
+    const isEach = [...inside, ...out].some(
+      (one) => removedBy.includes(one.key) && one.counts === "disputed",
+    );
+    // One that counted here only because of this one, so it's out itself since it removed it.
+    if (!isEach)
+      return `Removed on ${who(removedBy)}, which only this one had confirmed. So nothing new from either counts here. If ${who(removedBy)} is yours, confirm it. If it isn't, remove it.`;
     return `It and ${who(removedBy)} removed each other, so nothing new from either counts here. Remove the one that isn't yours.`;
+  }
   if (counts === "removed")
     return `Removed on ${who(removedBy)}, but the server still lists it. Remove it again.`;
   const unlisted = listed ? "" : " The server doesn't list it.";

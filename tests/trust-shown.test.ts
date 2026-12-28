@@ -50,8 +50,8 @@ const at = (
   trust: { code, alone: false, computers, gone },
   ...more,
 });
-const says = (one: TrustedComputer, more: Partial<JoinedState> = {}) => {
-  const rows = rowsOf(at([here, one, of(attic)], more));
+const says = (one: TrustedComputer, more: Partial<JoinedState> = {}, other = of(attic)) => {
+  const rows = rowsOf(at([here, one, other], more));
   const row = rows.inside.find((is) => is.key === one.key);
   return row && rowSays(row, desk, rows);
 };
@@ -68,8 +68,12 @@ test("each computer says in a line whether what is done on it counts here", () =
   expect(says(of(laptop, { ...unknown, confirmedThis: false }))).toBe(
     "Not confirmed, so nothing done on one counts on the other.",
   );
-  expect(says(of(laptop, { counts: "disputed", removedBy: [attic] }))).toBe(
+  const disputed = (one: string, by: string) => of(one, { counts: "disputed", removedBy: [by] });
+  expect(says(disputed(laptop, attic), {}, disputed(attic, laptop))).toBe(
     "It and “Attic” removed each other, so nothing new from either counts here. Remove the one that isn't yours.",
+  );
+  expect(says(disputed(laptop, attic), {}, of(attic, unknown))).toBe(
+    "Removed on “Attic”, which only this one had confirmed. So nothing new from either counts here. If “Attic” is yours, confirm it. If it isn't, remove it.",
   );
   const rows = rowsOf(at([here, of(laptop)]));
   expect(rows.inside[0]).toMatchObject({ key: desk });

@@ -35,7 +35,10 @@ export const trustedComputer = z.strictObject({
   counts: counting,
   /** Those that count here and confirmed it. This computer is the first, where it did. */
   confirmedBy: keys,
-  /** Those that count here, or are disputed, and removed it. */
+  /**
+   * Those that count here, or are disputed, and removed it. Where there is none, the ones that
+   * counted here only because of it and removed it. Those are `unknown` themselves.
+   */
   removedBy: keys,
   /** When it was removed, as the one that did says. */
   removedAt: moment.optional(),

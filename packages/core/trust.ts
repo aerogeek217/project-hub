@@ -18,7 +18,12 @@ import { mostPassed } from "../contracts/sync";
  */
 
 /** A computer that counts, and up to where for one that was removed. */
-export type Trusted = { name?: string; until?: Readonly<Record<string, Reached>> };
+export type Trusted = {
+  name?: string;
+  until?: Readonly<Record<string, Reached>>;
+  /** Those whose word put it out. */
+  by?: readonly string[];
+};
 export const saidIn = (lists: readonly Saying[]): Statement[] =>
   lists.flatMap(({ by, all }) => all.map((one) => ({ ...one, by })));
 
@@ -89,7 +94,7 @@ export function trustedBy(
       const best = each.filter(({ by }) => certain.has(by));
       const said = best.length ? best : each;
       const until = least(said.map(({ counts = {} }) => counts));
-      all.set(about, { name: said[0]?.name ?? "", until });
+      all.set(about, { name: said[0]?.name ?? "", until, by: said.map(({ by }) => by) });
     }
     return all;
   }

@@ -808,6 +808,11 @@ test("no two agents have one name, on this computer or in the cloud", async () =
   expect(serverWords("keyNamed")).toBe(
     "Another agent has that name already. Choose a different one.",
   );
+  // Nor does one have a name that others take for the owner or for Hub.
+  desk.asked.length = 0;
+  for (const name of ["Owner", "Hub", "you"])
+    expect((await desk.ask(making({ name }))).stop).toBe("keyMisleads");
+  expect(desk.asked).toEqual([]);
 });
 
 test("a key replaces another one in a single step, with the same name", async () => {
@@ -933,6 +938,25 @@ test("what came while this computer was out is new once it's in again", async ()
   await desk.ask({ type: "leave" });
   joined(await laptop.ask({ type: "approve", code: waiting(await desk.join()).code }));
   expect(newKeys(await desk.ask({ type: "check" }))).toEqual([]);
+});
+
+test("the end of the host's day and too many who ask are said as what they are", async () => {
+  let instead: (() => Response) | undefined;
+  const request: typeof fetch = async (to, init) => instead?.() ?? fetch(to, init);
+  const desk = await withProjects({ request });
+  const no = (status: number, more: object) => () =>
+    Response.json({ ok: false, why: "", ...more }, { status });
+  instead = no(503, { reason: "today", until: Date.now() + 5 * 3_600_000 - 90_000 });
+  const today = await desk.ask(making());
+  expect(today).toMatchObject({ stop: "today", minutes: 299, at: { state: "joined" } });
+  expect(serverWords("today", today.minutes)).toBe(
+    "Today's free limit on Cloudflare is used up. Try again in about 5 hours.",
+  );
+  expect(serverWords("today", 20)).toContain("Try again in an hour or two.");
+  instead = no(409, { reason: "crowded" });
+  expect(await hub("Laptop", { request }).join()).toMatchObject({ stop: "crowded" });
+  instead = undefined;
+  expect((await desk.ask(making())).made).toBeDefined();
 });
 
 test("a key whose answer got lost is the same one when the owner tries again", async () => {

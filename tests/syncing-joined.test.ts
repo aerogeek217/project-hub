@@ -205,6 +205,12 @@ describe("the Sync page and what syncs", () => {
     await kitchen.look();
     const unsure = await kitchen.ask({ type: "check" });
     expect(counts(unsure)).toMatchObject({ Laptop: "disputed", Desk: "unknown" });
+    const [desks] = trustAt(unsure).computers.flatMap(({ name, key }) =>
+      name === "Desk" ? [key] : [],
+    );
+    expect(trustAt(unsure).computers.find(({ name }) => name === "Laptop")).toMatchObject({
+      removedBy: [desks],
+    });
     const code = codeOf(await desk.ask({ type: "status" }));
     const sure = await kitchen.ask({ type: "confirm", code });
     expect(counts(sure)).toMatchObject({ Laptop: "removed", Desk: "counts", Kitchen: "here" });

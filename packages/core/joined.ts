@@ -75,6 +75,7 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
       "Something answers at that address, but it isn't Hub's server, or it's another version.",
     unclear:
       "Something went wrong on the server, so Hub can't tell whether that worked. Try again.",
+    today: `Today's free limit on Cloudflare is used up. Try again in ${off < 100 ? "an hour or two" : `about ${Math.ceil(off / 60)} hours`}.`,
     clock: `This computer's clock is ${off} minutes ${minutes < 0 ? "slow" : "fast"}, so the server doesn't accept what it sends. Set the clock, then try again.`,
     unsealed:
       "This computer can't join, because Hub has no safe way here to keep its key. That works on macOS and Windows.",
@@ -89,12 +90,15 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
     before:
       "That computer was removed before. Choose Start again on it, and enter the new code that it shows.",
     many: "Twenty computers have joined, which is the most. Remove one first.",
+    crowded:
+      "Too many computers are asking to join right now, so the server takes no more. Try again in a few minutes.",
     often:
       "Twenty computers were let in within a day, which is the most. Look through the list for any that you don't know. To add yours today, put its code into the server's settings as HUB_SETUP_CODE.",
     gone: "That computer is no longer there.",
     refused: "The server didn't accept that. Try again.",
     left: "This computer has left. Hub couldn't tell the server, so remove it on another computer too.",
     keyNamed: "Another agent has that name already. Choose a different one.",
+    keyMisleads: "Other agents would take that name for you or for Hub. Choose a different one.",
     keyMany: "A hundred keys are in use, which is the most. Revoke one first.",
     keyOften:
       "Twenty keys were made within a day, which is the most. Look through the list for any that you don't know, and make yours tomorrow.",

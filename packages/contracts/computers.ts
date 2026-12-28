@@ -79,4 +79,6 @@ export const refusal = z.strictObject({
   why: z.string().max(500),
   /** The server's clock, when this computer's is too far off. */
   now: moment.optional(),
+  /** When the server goes on, where its host has nothing left for today. */
+  until: moment.optional(),
 });

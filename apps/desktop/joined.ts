@@ -115,6 +115,7 @@ class Stopped extends Error {
 const reasons: Record<string, ServerStop> = {
   clock: "clock",
   many: "many",
+  crowded: "crowded",
   often: "often",
   gone: "gone",
   before: "before",
@@ -222,7 +223,9 @@ export function joinedDesk(o: JoinedOptions) {
     }
     if (no.reason === "removed") throw new Removed();
     // It failed over there, before or after it was kept.
-    if (no.reason === "internal" || no.reason === "today") throw new Stopped("unclear");
+    if (no.reason === "internal") throw new Stopped("unclear");
+    if (no.reason === "today")
+      throw new Stopped("today", Math.max(1, Math.ceil(((no.until ?? now()) - now()) / 60_000)));
     const minutes = no.now === undefined ? undefined : Math.round((now() - no.now) / 60_000);
     const of = to.startsWith("/v1/keys") ? keyReasons : reasons;
     const known = Object.hasOwn(of, no.reason) ? of[no.reason] : undefined;
@@ -465,7 +468,8 @@ export function joinedDesk(o: JoinedOptions) {
         (one) => one !== had && isGood(one, now()) && same(one.name),
       );
       const free = taken.every((one) => isLost(one, file)) && !(o.names?.() ?? []).some(same);
-      if (misleads(name) || (!again && !free)) throw new Stopped("keyNamed");
+      if (misleads(name)) throw new Stopped("keyMisleads");
+      if (!again && !free) throw new Stopped("keyNamed");
       const ends = endOfDay(until);
       if (!(ends > now())) throw new Stopped("keyEnds");
       const titles = projects.flatMap((id) => o.title?.(id) ?? []);
