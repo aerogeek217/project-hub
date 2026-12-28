@@ -154,7 +154,7 @@ describe("a project that syncs", () => {
 
   test("when the day ends in the middle of a change, it's kept and counts once", async () => {
     const { desk, laptop, id, item } = await two();
-    const until = Date.UTC(2027, 0, 6);
+    const until = Date.now() + 1_800_000;
     const no = () =>
       Response.json({ ok: false, reason: "today", why: "No", until }, { status: 503 });
     // The server had written it, or it hadn't. It can't say which.

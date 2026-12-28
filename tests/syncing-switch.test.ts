@@ -501,8 +501,12 @@ describe("a project that was changed here since a backup from before it synced",
     const { status } = await laptop.asks({ type: "status" });
     expect(status.others).toMatchObject([{ id, text }]);
     expect(await laptop.asks(bring(id))).toMatchObject({ ok: false, text });
+    // The server can be right again without anybody writing in it, so an hour later it comes.
     laptop.net.after = undefined;
-    good(await laptop.asks(bring(id)));
+    await looks(laptop);
+    expect(laptop.mode(id)).toBeUndefined();
+    laptop.later(61 * 60_000);
+    await looks(laptop);
     expect([laptop.mode(id), laptop.at(id)]).toEqual(["on", desk.at(id)]);
   });
 

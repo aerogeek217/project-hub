@@ -39,8 +39,10 @@ export const limits = {
    * with them, so that a pause of all agents always fits, whoever filled them.
    */
   lists: 800_000,
-  /** So many projects, with those that are on one computer for now. */
+  /** So many projects, with those that are on one computer for now and can be read here. */
   projects: 1_000,
+  /** Of those with nothing left here, so many that one computer took, and so many in all. */
+  left: { each: 300, all: 4_000 },
   /** Letters of what the computers say of each other, in one answer. */
   said: 4_000_000,
   /** Bytes of one entry of a history, as text. */

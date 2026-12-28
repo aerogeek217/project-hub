@@ -289,10 +289,15 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     from.issue("Door", { stage: "To do" });
     await server.copies(from);
     for (let i = 0; i < 999; i++)
-      at.run("INSERT INTO project VALUES(?,1,NULL,'{}',NULL)", `made-up-${i}`);
+      at.run("INSERT INTO project VALUES(?,1,'{}',NULL,NULL)", `made-up-${i}`);
     const other = await original();
     other.issue("Roof", { stage: "To do" });
     await expect(server.copies(other)).rejects.toThrow(/as many projects as it takes/);
+    // It has room for another one once one of them isn't there any more.
+    const home = (key: string, at: number) => JSON.stringify({ key, name: "Made up", at });
+    const gone = "UPDATE project SET what=NULL,home=?,copy=? WHERE id=?";
+    at.run(gone, home("one", 1), crypto.randomUUID(), "made-up-0");
+    await server.copies(other);
     // One that is there goes on.
     from.issue("Window", { stage: "To do" });
     good(await server.sends(from));

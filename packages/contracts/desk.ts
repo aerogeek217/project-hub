@@ -41,8 +41,8 @@ export const news = z.strictObject({
   /** By the server's clock. */
   now: moment,
   projects: listed.array().max(5_000),
-  /** What is only on one computer now, with nothing of it on the server. */
-  left: z.strictObject({ id: projectId, home }).array().max(5_000),
+  /** What is only on one computer now, with nothing of it on the server, and which copy that was. */
+  left: z.strictObject({ id: projectId, home, copy: z.uuid() }).array().max(5_000),
   /** The number of the shared settings, or 0 before anybody sent some. */
   settings: count,
   /** Their signature, since a server that was put back can have others with the same number. */

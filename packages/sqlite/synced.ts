@@ -390,22 +390,27 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       ...{ text: typedIn(commands), asked: commands.map(asks) },
       ...(how.isUnsure ? { unsure: true } : {}),
     });
-    db.prepare("INSERT INTO sync_unsaved(projectId,record) VALUES(?,?)").run(
-      id,
-      JSON.stringify(record),
-    );
+    // Whoever sent the same request once more and heard as little has this in one line.
+    found(id, ({ requests }) => requests.some((one) => record.requests.includes(one)));
+    // An ID is never used again, since the owner can be looking at the one that had it.
+    db.prepare(
+      "INSERT INTO sync_unsaved(id,projectId,record) SELECT max(?,ifnull(max(id),0)+1),?,? FROM sync_unsaved",
+    ).run(Date.parse(shelf.now()), id, JSON.stringify(record));
   }
   /** Something of a project was saved: whatever was the same isn't missing any more. */
   function found(id: string, is: (one: z.infer<typeof unsaved>) => boolean) {
     for (const one of unsavedOf.all(id))
       if (is(unsaved.parse(JSON.parse(String(one.record))))) forget.run(Number(one.id));
   }
+  /** What a project got since the owner's lists were changed. Nobody asked for it in that project. */
+  const isList = ({ requests, asked }: { requests: string[]; asked: string[] }) =>
+    !requests.length && !asked.length;
   const done = (id: string, requestId: string | null, command: string | null) =>
     found(
       id,
       ({ requests, asked }) =>
         (requestId !== null && requests.includes(requestId)) ||
-        (!!command && asked.includes(asks(command))),
+        (command ? asked.includes(asks(command)) : isList({ requests, asked })),
     );
 
   /** The issue prefixes that these entries gave their project. */

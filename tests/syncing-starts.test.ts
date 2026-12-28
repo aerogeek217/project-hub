@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { limits } from "../apps/server/limits";
 import { failedWords, stoppedWords, therePrompt, waitsWords } from "../packages/core/syncPrompts";
 import { goneForGood, syncWords } from "../packages/core/syncShown";
 import { brokenConnection, computerOn, type On, pairs, two } from "./fixtures/syncDesk";
@@ -25,10 +26,13 @@ function alone(at: On, how: "kept" | "nothing kept" = "kept") {
   const home = { key: at.me.key, name: at.name, at: Date.now() };
   at.net.after = async (request, reply) => {
     if (is(request, "POST", "/v1/news")) {
-      const said = (await reply.json()) as { projects: { id: string }[]; left: object[] };
+      const said = (await reply.json()) as {
+        projects: { id: string; copy: string }[];
+        left: object[];
+      };
       if (how === "kept")
         return Response.json({ ...said, projects: said.projects.map((one) => ({ ...one, home })) });
-      const left = said.projects.map(({ id }) => ({ id, home }));
+      const left = said.projects.map(({ id, copy }) => ({ id, copy, home }));
       return Response.json({ ...said, projects: [], left });
     }
     if (request.method !== "GET" || !new URL(request.url).pathname.includes("/projects/"))
@@ -111,25 +115,29 @@ describe("an older backup was put back on the computer that has a project to its
     good(await desk.desk.copying.away(id, true));
     return { desk: await putBack(server, desk, dir), laptop, id, item };
   }
-  test("starting to sync goes on until it's done, wherever the connection breaks", async () => {
-    let isOver = false;
-    for (let at = 0; !isOver; at++) {
-      const { desk, laptop, id } = await older();
-      let n = 0;
-      desk.net.before = () => {
-        if (n++ === at) throw brokenConnection();
-      };
-      await starts(desk, id);
-      await desk.desk.copying.goesOn(id);
-      isOver = n <= at;
-      desk.restarts();
-      await looks(desk, laptop);
-      await looks(desk, laptop);
-      const all = ["Alone", "On the laptop", "And here"];
-      expect([at, desk.mode(id), notes(desk, id)]).toEqual([at, "on", all]);
-      expect([await desk.shows(id), notes(laptop, id)]).toEqual([{ is: "current" }, all]);
-    }
-  });
+  // Each takes every third request, since all of them in one test take seconds.
+  test.each([0, 1, 2])(
+    "starting to sync goes on until it's done, wherever the connection breaks (from %i)",
+    async (from) => {
+      let isOver = false;
+      for (let at = from; !isOver; at += 3) {
+        const { desk, laptop, id } = await older();
+        let n = 0;
+        desk.net.before = () => {
+          if (n++ === at) throw brokenConnection();
+        };
+        await starts(desk, id);
+        await desk.desk.copying.goesOn(id);
+        isOver = n <= at;
+        desk.restarts();
+        await looks(desk, laptop);
+        await looks(desk, laptop);
+        const all = ["Alone", "On the laptop", "And here"];
+        expect([at, desk.mode(id), notes(desk, id)]).toEqual([at, "on", all]);
+        expect([await desk.shows(id), notes(laptop, id)]).toEqual([{ is: "current" }, all]);
+      }
+    },
+  );
 
   test("Hub asks where it synced in that backup, and either version syncs again", async () => {
     for (const answer of [ours, theirs]) {
@@ -174,20 +182,27 @@ describe("the words for a project that doesn't go on", () => {
     expect([desk.mode(id), notes(laptop, id)]).toEqual(["on", ["Alone"]]);
   });
 
-  test("two computers that both went on by themselves hear of each other", async () => {
-    const { desk, laptop, id, item } = await two();
-    for (const at of [desk, laptop]) {
-      good(await at.desk.copying.settles.alone(id));
-      await at.does(id, comment(item, at.name));
-    }
-    await starts(desk, id);
-    await looks(desk);
-    await starts(laptop, id);
-    await looks(laptop);
-    expect([desk.mode(id), laptop.why(id)?.doubt]).toEqual(["on", "taken"]);
-    const text = await laptop.shows(id);
-    expect(text).toMatchObject({ text: expect.stringContaining("Another of your computers") });
-  });
+  test.each([1, 2])(
+    "two computers that both went on by themselves hear of each other (%i)",
+    async (more) => {
+      const { desk, laptop, id, item } = await two();
+      // The first one did more, so the server has more than what the other one has.
+      for (const [at, some] of [
+        [desk, more],
+        [laptop, 1],
+      ] as const) {
+        good(await at.desk.copying.settles.alone(id));
+        for (let i = 0; i < some; i++) await at.does(id, comment(item, `${at.name} ${i}`));
+      }
+      await starts(desk, id);
+      await looks(desk);
+      await starts(laptop, id);
+      await looks(laptop);
+      expect([desk.mode(id), laptop.why(id)?.doubt]).toEqual(["on", "taken"]);
+      const text = await laptop.shows(id);
+      expect(text).toMatchObject({ text: expect.stringContaining("Another of your computers") });
+    },
+  );
 
   test("a first copy on which Hub breaks says so", async () => {
     const { desk } = await two();
@@ -219,6 +234,28 @@ describe("the words for a project that doesn't go on", () => {
     await starts(desk, id);
     await looks(desk, desk);
     expect(await desk.shows(id)).toEqual({ is: "current" });
+  });
+
+  test("it has room again once another project was deleted there, as Hub says", async () => {
+    const most = limits as { projects: number };
+    const had = most.projects;
+    most.projects = 2;
+    try {
+      const { desk } = await two();
+      const [boat, attic] = [desk.project("Boat", "BO"), desk.project("Attic", "AT")];
+      await desk.syncs(boat.id);
+      await starts(desk, attic.id);
+      await looks(desk, desk);
+      expect(await desk.shows(attic.id)).toEqual({ is: "off", failed: failedWords("room") });
+      const off = { type: "stop", projectId: boat.id } as const;
+      good(await desk.asks(off, "Delete it from the server"));
+      await looks(desk);
+      await starts(desk, attic.id);
+      await looks(desk, desk);
+      expect(await desk.shows(attic.id)).toEqual({ is: "current" });
+    } finally {
+      most.projects = had;
+    }
   });
 
   test("a server that is gone for good can be left, and the project goes on here", async () => {

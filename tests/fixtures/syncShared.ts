@@ -1,13 +1,14 @@
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { expect } from "vitest";
 import { settingsChain } from "../../apps/desktop/trusting";
 import type { Saying, Shared } from "../../packages/contracts/sync";
 import { sayingText, sharedText } from "../../packages/core/synced";
 import { chainOf } from "../../packages/core/trust";
 import { signText } from "../../packages/platform/signing";
 import { type Cloud, good } from "../server/fixtures/cloud";
-import { computerOn, folder, limitsOf, type On, pairs, two } from "./syncDesk";
+import { brokenConnection, computerOn, folder, limitsOf, type On, pairs, two } from "./syncDesk";
 
 /*
  * What tests of the owner's computers do again and again: change something that all of them share,
@@ -86,6 +87,23 @@ export const tells = (at: On, path: string, method: string, make: (said: Said) =
 
 export const is = (request: Request, method: string, end: string) =>
   request.method === method && new URL(request.url).pathname.endsWith(end);
+/**
+ * Does something while the connection breaks each time that is sent, before it gets there or once it
+ * did. Nobody knows then whether it counts.
+ */
+export async function loses(
+  at: On,
+  when: "before" | "after",
+  end: string,
+  run: () => Promise<unknown>,
+) {
+  at.net[when] = (request: Request) => {
+    if (is(request, "POST", end)) throw brokenConnection();
+    return undefined;
+  };
+  await expect(run()).rejects.toMatchObject({ closed: "unsure" });
+  at.net[when] = undefined;
+}
 export const failsInside = () =>
   Response.json({ ok: false, reason: "internal", why: "It failed" }, { status: 500 });
 

@@ -173,6 +173,7 @@ export function syncingDesk(o: SyncingOptions) {
     const signature = sync.held(id)?.adding.signature;
     sync.settle(id);
     if (signature) ends(signature, saved);
+    tries(id, true);
   }
   /**
    * The change that waits never counted and never will. `why` is for whoever made it. If they aren't
@@ -187,6 +188,7 @@ export function syncingDesk(o: SyncingOptions) {
     if (!signature) return;
     sync.drop(id, { ...how, isTold: how.isTold ?? asked.has(signature) });
     ends(signature, why);
+    tries(id, true);
   }
   function ends(signature: string, how: Ended) {
     unsent.delete(signature);
@@ -308,6 +310,8 @@ export function syncingDesk(o: SyncingOptions) {
       return known() ?? no ?? never(again);
     }
     for (let tries = 0; ; tries++) {
+      /** Whether the server never had it before this try. */
+      let isFirst = false;
       let reply: Awaited<ReturnType<Server["adds"]>>;
       try {
         const no = await sendsPictures(server, id, adding.entries);
@@ -327,12 +331,12 @@ export function syncingDesk(o: SyncingOptions) {
           const ended = await pull(id);
           return out.get(signature) === "saved" ? saved : (ended ?? never(why));
         }
-        const only = unsent.has(signature);
+        isFirst = unsent.has(signature);
         unsent.delete(signature);
         try {
           reply = await server.adds(id, adding);
         } catch (error) {
-          if (only && neverRead(error)) unsent.add(signature);
+          if (isFirst && neverRead(error)) unsent.add(signature);
           throw error;
         }
       } catch (error) {
@@ -346,7 +350,10 @@ export function syncingDesk(o: SyncingOptions) {
         o.changed(id);
         return saved;
       }
-      if (reply.reason === "limited" && tries < 5) {
+      if (reply.reason === "limited") {
+        // It did nothing for this one.
+        if (isFirst) unsent.add(signature);
+        if (tries >= 5) return stays(closed("offline"));
         await pause(1_000);
         continue;
       }
@@ -360,6 +367,15 @@ export function syncingDesk(o: SyncingOptions) {
         return known() ?? no ?? never(again);
       }
       const why = refused(reply);
+      // An earlier try can have got there, or this very one that somebody sent twice on its way. What
+      // is wrong with this try says nothing of that. Only what is there now does.
+      if (!isFirst || reply.reason === "repeated") {
+        if (why?.is === "closed" && why.all) return why;
+        out.set(signature, "refused");
+        const no = await pull(id);
+        if (out.get(signature) === "saved") return saved;
+        if (no) return no;
+      }
       if (!why) o.failed(Error(`The server refused a change: ${reply.reason} ${reply.why ?? ""}`));
       return never(why ?? closed("refused"));
     }
@@ -367,7 +383,10 @@ export function syncingDesk(o: SyncingOptions) {
   /** Why the server does nothing for this computer now, and that it's out where it says so. */
   function refused(no: Refusing): Ended | undefined {
     const why = whyClosed(no);
-    const until = why === "today" ? (no.until ?? nextDay(now())) : undefined;
+    const day = nextDay(now());
+    // A server can name any time, and no day has more hours than this.
+    const isTime = no.until !== undefined && no.until > now() && no.until <= day + 3_600_000;
+    const until = why === "today" ? (isTime ? no.until : day) : undefined;
     // One that is full says nothing of the others.
     if (why && why !== "full") o.told(why, until);
     const isForAll = why === "out" || why === "clock" || why === "today";
@@ -478,6 +497,7 @@ export function syncingDesk(o: SyncingOptions) {
     const [entries, messages]: [string[], string[]] = [[], []];
     const written: Written[] = [];
     let of: string | undefined;
+    let anew = 0;
     for (;;) {
       const reply = await server.newer(id, {
         revision: after.revision + entries.length,
@@ -488,6 +508,7 @@ export function syncingDesk(o: SyncingOptions) {
       of = reply.copy.of.id;
       if (isOther) {
         // Another copy took its place between two parts, and the first ones are of the former.
+        if (++anew > 5) throw new Doubtful("unsound", { revision: 1, said: 1 });
         for (const some of [entries, messages, written]) some.length = 0;
         of = undefined;
         continue;
@@ -635,6 +656,18 @@ export function syncingDesk(o: SyncingOptions) {
       return without(error);
     }
   }
+  /** Whether the server gives what is new in a project now, or says that it's gone. It takes nothing. */
+  async function gives(id: string): Promise<boolean> {
+    const [server, had] = [await serverFor(id), sync.syncedAt(id)];
+    if (!server || !had) return false;
+    try {
+      const got = await everything(server, id, had.at);
+      return !("ok" in got) || got.reason === "gone";
+    } catch (error) {
+      if (!(error instanceof Doubtful)) without(error);
+      return false;
+    }
+  }
   /** Why the server doesn't give what is new in a project. */
   function declined(id: string, no: Refusing): Ended {
     const why = refused(no);
@@ -718,7 +751,15 @@ export function syncingDesk(o: SyncingOptions) {
     }
     if (one && !isHere) return pull(id);
     const mode = left?.key === key ? "here" : "away";
-    if (left && had.mode === mode && had.home?.key === left.key) return undefined;
+    /** What still waits here can't get there any more, once its last try is over. */
+    const leaves = () => {
+      const waits = sync.held(id)?.adding.signature;
+      if (waits && !out.has(waits)) drops(id, again, { isUnsure: true });
+    };
+    if (left && had.mode === mode && had.home?.key === left.key) {
+      if (mode === "away") leaves();
+      return undefined;
+    }
     let there: Awaited<ReturnType<Server["stands"]>>;
     try {
       there = await server.stands(id);
@@ -740,9 +781,7 @@ export function syncingDesk(o: SyncingOptions) {
     else if (isHere) stops(id, elsewhere(had, left.key));
     else if (mode === "here" && !had.moving) stops(id, { doubt: "here" });
     else {
-      // What still waits here can't get there any more.
-      const waits = sync.held(id)?.adding.signature;
-      if (waits && !out.has(waits)) drops(id, again, { isUnsure: true });
+      leaves();
       sync.stands(id, { mode, home: left, moving: undefined });
       o.changed(id);
     }
@@ -787,6 +826,7 @@ export function syncingDesk(o: SyncingOptions) {
         ends,
         alone,
         renews,
+        gives,
         tries,
       },
       answered: o.answered,

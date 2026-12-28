@@ -1,7 +1,8 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { afterAll } from "vitest";
 import { syncDesk } from "../../apps/desktop/sync";
 import { syncSwitch } from "../../apps/desktop/syncSwitch";
 import { storageOf } from "../../apps/server/node";
@@ -18,7 +19,21 @@ import { computerAt, uuid } from "./syncing";
  * Computers with Hub on them and a server between them (B106), all in this process and made up. What
  * they send goes through `net`, where a test can cut it off at any point.
  */
-export const folder = () => mkdtempSync(join(tmpdir(), "hub-sync-"));
+const folders: string[] = [];
+export function folder(): string {
+  const dir = mkdtempSync(join(tmpdir(), "hub-sync-"));
+  folders.push(dir);
+  return dir;
+}
+/** Each test makes several, and all of them together would fill a disk after a while. */
+afterAll(() => {
+  for (const dir of folders.splice(0))
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Windows keeps one whose catalog is still open.
+    }
+});
 export const newServer = (address?: string): Promise<Cloud> =>
   cloud(() => storageOf(new DatabaseSync(":memory:")), address);
 

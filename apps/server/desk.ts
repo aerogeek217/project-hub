@@ -131,6 +131,20 @@ export class Desk {
     const sql = "UPDATE project SET n=0,what=NULL,home=?,copy=? WHERE id=?";
     this.#at.run(sql, JSON.stringify(where), copy, id);
     this.#unruled(id);
+    this.#forgets(where.key);
+  }
+  /**
+   * Every computer reads the list of those that left, so it has an end: the oldest go, first of the
+   * computer that took the most. On that one they are all the same.
+   */
+  #forgets(by: string) {
+    const all = this.#at
+      .run("SELECT id,home FROM project WHERE what IS NULL")
+      .map((row) => ({ id: String(row.id), ...home.parse(JSON.parse(String(row.home))) }))
+      .sort((a, b) => b.at - a.at);
+    const { each, all: most } = limits.left;
+    const over = [...all.filter(({ key }) => key === by).slice(each), ...all.slice(most)];
+    for (const { id } of over) this.#at.run("DELETE FROM project WHERE id=?", id);
   }
   /** The owner's rules for a project go with it. The computer that sends them sees that they changed. */
   #unruled(id: string) {
@@ -189,7 +203,7 @@ export class Desk {
   /** Whether this one can come as well. Every computer reads the list of all of them at once. */
   hasRoom(id: string): boolean {
     const [row] = this.#at.run("SELECT id FROM project WHERE id=?", id);
-    const [all] = this.#at.run("SELECT COUNT(*) AS n FROM project");
+    const [all] = this.#at.run("SELECT COUNT(*) AS n FROM project WHERE what IS NOT NULL");
     return !!row || Number(all?.n) < limits.projects;
   }
 
@@ -391,14 +405,16 @@ export class Desk {
       here.set(by, agents);
     }
     if (mark) this.#marks(mark, by, address);
-    const all = this.#at.run("SELECT id,what,home FROM project ORDER BY id");
+    const all = this.#at.run("SELECT id,what,home,copy FROM project ORDER BY id");
     const others = [...here].filter(([computer]) => computer !== by && this.#isIn(computer));
     const { from } = this.#rules() ?? {};
     return {
       ...{ ok: true, now },
       projects: all.flatMap(({ what }) => (what ? [listed.parse(JSON.parse(String(what)))] : [])),
-      left: all.flatMap(({ id, what, home: at }) =>
-        what ? [] : [{ id: String(id), home: home.parse(JSON.parse(String(at))) }],
+      left: all.flatMap(({ id, what, home: at, copy }) =>
+        what
+          ? []
+          : [{ id: String(id), home: home.parse(JSON.parse(String(at))), copy: String(copy) }],
       ),
       settings: this.settings()?.n ?? 0,
       ...(this.settled() ? { settled: this.settled()?.settings.signature } : {}),
