@@ -168,7 +168,11 @@ export function assignPrefixes<T extends Pick<Project, "history" | "key" | "id" 
 
 /** A prefix that another project holds, current or retired. */
 export class PrefixTaken extends Error {
-  constructor() {
+  constructor(
+    readonly prefix?: string,
+    /** The project that has it. */
+    readonly projectId?: string,
+  ) {
     super("Prefix taken");
   }
 }

@@ -6,7 +6,7 @@ import {
   type SyncStatus,
   syncRequest,
 } from "../../packages/contracts/syncing";
-import { itemKeys, prefixesOf } from "../../packages/core/keys";
+import { itemKeys } from "../../packages/core/keys";
 import { placesIn } from "../../packages/core/outside";
 import type { Closed } from "../../packages/core/syncing";
 import {
@@ -65,6 +65,8 @@ export function syncSwitch(o: SwitchOptions) {
       .filter(({ key, removed }) => key !== me && removed === undefined)
       .map(({ key, name }) => ({ key, name }));
   const nameOf = (key: string | undefined) => o.computers().find((one) => one.key === key)?.name;
+  const inTheWay = (prefix: string | undefined, id: string) =>
+    prefix === undefined ? undefined : sync.inTheWay(prefix, id);
 
   function stateOf(id: string): SyncState {
     const one = sync.syncedAt(id);
@@ -87,7 +89,9 @@ export function syncSwitch(o: SwitchOptions) {
       case "stopped":
         return {
           is: "stopped",
-          text: one.why ? stoppedWords(one.why, nameOf(one.why.key)) : failedWords("stopped"),
+          text: one.why
+            ? stoppedWords(one.why, nameOf(one.why.key), inTheWay(one.why.prefix, id))
+            : failedWords("stopped"),
         };
       case "on":
         if (limit) return limit;
@@ -133,10 +137,10 @@ export function syncSwitch(o: SwitchOptions) {
     const trouble = await desk.look();
     if (trouble) return no(trouble.why);
     if (desk.trust.difference()) return no("lists");
+    // As after a backup from before it synced was put back.
+    if (desk.others().some((one) => one.id === id)) return no("there");
     // It changes nothing on the other computers when a project here gives way.
-    const taken = desk
-      .others()
-      .find(({ prefix }) => prefix && prefixesOf(project).includes(prefix));
+    const taken = desk.others().find(({ prefix }) => prefix && prefix === project.key);
     if (taken?.prefix) return { text: syncFailed.prefix(taken.prefix, taken.title) };
     let sent: ReturnType<typeof sync.would>;
     try {
@@ -162,8 +166,13 @@ export function syncSwitch(o: SwitchOptions) {
     o.changed(id);
   }
 
-  const ended = (done: Done): { text: string } | undefined =>
-    done.ok ? undefined : no(done.why as Closed | SyncFailed);
+  const ended = (done: Done, id: string): { text: string } | undefined => {
+    if (done.ok) return undefined;
+    const other = done.why === "named" ? inTheWay(done.prefix, id) : undefined;
+    return done.prefix && other
+      ? { text: syncFailed.comes(done.prefix, other) }
+      : no(done.why as Closed | SyncFailed);
+  };
   async function does(
     input: Exclude<ReturnType<typeof syncRequest.parse>, { type: "status" | "offer" }>,
     asks: Asks,
@@ -185,7 +194,7 @@ export function syncSwitch(o: SwitchOptions) {
       if (desk.trust.difference()) return no("lists");
       const why = desk.trouble()?.why;
       if (why === "withheld") return no(why);
-      const done = ended(await desk.copying.brings(id));
+      const done = ended(await desk.copying.brings(id), id);
       const at = await o.joined();
       const had = desk.trust.copiesOf(id) ?? [];
       if (!done && at && !had.includes(at.me.key))
@@ -217,33 +226,33 @@ export function syncSwitch(o: SwitchOptions) {
         if (server) await desk.trust.begins(server, id);
         const done = await desk.copying.start(id, { address });
         if (done.ok) desk.wants({ returns: { [id]: returns }, copies: { [id]: copies } });
-        return ended(done);
+        return ended(done, id);
       }
       case "stop": {
         if (!one) return undefined;
         if (one.mode === "first" || one.back) {
           const what = one.back ? "back" : one.instead ? "instead" : "first";
           if ((await asks(cancelPrompt(title, what))) === undefined) return undefined;
-          return ended(await desk.copying.stops(id));
+          return ended(await desk.copying.stops(id), id);
         }
         if (one.mode !== "on") return undefined;
         if (!(await o.joined())) {
           if ((await asks(leftPrompt(title))) === undefined) return undefined;
-          return ended(await desk.copying.settles.alone(id));
+          return ended(await desk.copying.settles.alone(id), id);
         }
         if (desk.trouble()?.why === "withheld") {
           if ((await asks(withheldPrompt(title))) === undefined) return undefined;
-          return ended(await desk.copying.settles.alone(id));
+          return ended(await desk.copying.settles.alone(id), id);
         }
         const answer = await asks(stopPrompt(title));
         if (answer === undefined) return undefined;
-        return ended(await desk.copying.away(id, answer === 0));
+        return ended(await desk.copying.away(id, answer === 0), id);
       }
       case "takeBack": {
         if (one?.mode !== "away") return undefined;
         const prompt = takeBackPrompt(title, one.home?.name ?? "another computer");
         if ((await asks(prompt)) === undefined) return undefined;
-        return ended(await desk.copying.takeBack(id));
+        return ended(await desk.copying.takeBack(id), id);
       }
       case "settle": {
         const state = stateOf(id);
@@ -252,7 +261,9 @@ export function syncSwitch(o: SwitchOptions) {
         const how = answer === undefined ? undefined : settleAnswers[answer];
         const why = desk.trouble()?.why;
         if (why === "withheld" && how && how !== "alone") return no(why);
-        return how && ended(await desk.copying.settles[how](id));
+        // It can have gone on by itself while the question was open, and then nothing is to settle.
+        if (sync.syncedAt(id)?.mode !== "stopped") return undefined;
+        return how && ended(await desk.copying.settles[how](id), id);
       }
       case "allow": {
         const { item } = input;

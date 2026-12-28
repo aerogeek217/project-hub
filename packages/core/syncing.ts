@@ -14,9 +14,10 @@ export const modes = ["on", "first", "here", "away", "stopped"] as const;
 export type Mode = (typeof modes)[number];
 /**
  * What else can stop a project: the server doesn't take it, keeps something of it to itself, or gave
- * it to another computer while this one had it alone.
+ * it to another computer while this one had it alone. Or it got an issue prefix on another one that
+ * another project here has.
  */
-export const others = ["refused", "withheld", "taken"] as const;
+export const others = ["refused", "withheld", "taken", "named"] as const;
 /** Why a project stopped, and what it was about. */
 export type Stopped = {
   doubt: Doubt | (typeof others)[number];
@@ -27,6 +28,8 @@ export type Stopped = {
   key?: string | undefined;
   /** What the server said, where it did. */
   why?: string | undefined;
+  /** The issue prefix in question. */
+  prefix?: string | undefined;
 };
 
 /** A change of this project waits for the server's answer, so nothing else changes in it until then. */

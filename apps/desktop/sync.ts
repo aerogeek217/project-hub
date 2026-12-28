@@ -5,6 +5,7 @@ import type { Colleague } from "../../packages/core/elsewhere";
 import type { OnlyThere } from "../../packages/core/joined";
 import type { Closed } from "../../packages/core/syncing";
 import type { openCatalog } from "../../packages/sqlite";
+import type { Synced } from "../../packages/sqlite/synced";
 import type { Joined, Line } from "./calls";
 import { type CopyingDesk, copyingDesk, type Done } from "./copying";
 import type { TrustHere } from "./joined";
@@ -84,13 +85,14 @@ export function syncDesk(o: SyncOptions) {
     ...{ agents: o.agents, changed: () => o.changed(), failed, now },
     readOnly: o.readOnly ?? false,
   });
+  const barred = () => (trouble?.why === "withheld" ? trouble.why : undefined);
   const desk = syncingDesk({
     ...{ store: o.store, server, trusted: trust.trusted, told, now, failed },
     changed(id) {
       copying.came(id);
       o.changed(id);
     },
-    barred: () => (trouble?.why === "withheld" ? trouble.why : undefined),
+    barred,
     ...(o.waits === undefined ? {} : { waits: o.waits }),
     ...(o.pause === undefined ? {} : { pause: o.pause }),
   });
@@ -98,7 +100,7 @@ export function syncDesk(o: SyncOptions) {
   const count = () => o.computers().filter(({ removed }) => removed === undefined).length;
   const copying: CopyingDesk = copyingDesk({
     ...{ store: o.store, desk, trusted: trust.trusted, changed: o.changed, failed, now },
-    ...{ canBegin: () => trouble?.why !== "withheld" && trust.canBegin(count()), backup: o.backup },
+    ...{ canBegin: () => !barred() && trust.canBegin(count()), backup: o.backup, barred },
   });
 
   /** The projects on the server, as it last listed them, and the agents elsewhere. */
@@ -106,22 +108,62 @@ export function syncDesk(o: SyncOptions) {
   /** The projects that only some of the owner's computers have, and that this one could get. */
   let others: Listed[] = [];
 
-  /** Stops what was signed by a computer that doesn't count for it, or isn't what others have. */
+  /** Whether a project is here and goes on with what others write, which any wait can change. */
+  const isKept = ({ mode }: { mode?: Synced["mode"] } = {}) => mode === "on" || mode === "away";
+  const kept = () => sync.synced().filter(isKept);
+  /** Stops what was signed by a computer that doesn't count for it. */
   function checks() {
-    for (const { id, mode } of sync.synced()) {
-      if (mode !== "on" && mode !== "away") continue;
+    for (const { id } of kept()) {
       const strange = trust.strange(id);
-      const [apart] = trust.apart(id);
       if (strange) desk.parts.stops(id, strange);
-      else if (apart) desk.parts.stops(id, { doubt: "withheld", key: apart.by });
     }
   }
-  /** The owner has confirmed the computer that a project stopped for, so it goes on by itself. */
+  /** The projects that are behind what another computer has, where the server said nothing of it. */
+  const behind = new Set<string>();
+  /**
+   * Stops what isn't as others of the owner's computers have it. What one of them says it has can be
+   * newer than what came here with this look, so the server is asked for that first. If it gives
+   * nothing more, it holds that back. If it refuses to say, that counts from the second time on.
+   *
+   * What a computer said before the owner took the server's version is part of what they decided
+   * about. If it still has more, it says so again.
+   */
+  async function compares({ joined: { name, me } }: Server) {
+    const apartIn = (id: string) => {
+      const one = sync.syncedAt(id);
+      const all = isKept(one) ? trust.apart(id) : [];
+      const { decided = 0 } = one ?? {};
+      const said = all.length && decided ? trust.view(name, me.key)?.computers : undefined;
+      return all.filter(
+        ({ by }) => (said?.find(({ key }) => key === by)?.heard ?? decided + 1) > decided,
+      );
+    };
+    for (const { id } of kept()) {
+      const no = apartIn(id).length ? await desk.pull(id) : undefined;
+      if (no?.is === "closed" && no.all) return;
+      // There was no answer, which the owner sees, and it says nothing of what is there.
+      if (no && trouble && trouble.why !== "fault") continue;
+      const [apart] = apartIn(id);
+      if (!apart) behind.delete(id);
+      else if (no && !behind.has(id)) behind.add(id);
+      else desk.parts.stops(id, { doubt: "withheld", key: apart.by });
+    }
+  }
+  /**
+   * Goes on by itself with a project where the owner has done what it stopped for: they confirmed the
+   * computer that wrote in it, or gave one of two projects with the same issue prefix another one.
+   */
   async function goOn() {
-    for (const { id, mode, why } of sync.synced()) {
-      const counts = why?.key !== undefined && trust.trusted().get(why.key);
-      if (mode === "stopped" && why?.doubt === "unknown" && counts && !counts.until)
-        await copying.settles.again(id);
+    for (const { id } of sync.synced()) {
+      const { mode, why } = sync.syncedAt(id) ?? {};
+      if (mode !== "stopped" || !why) continue;
+      const counts = why.key !== undefined && trust.trusted().get(why.key);
+      const listed = last?.projects.find((one) => one.id === id)?.at.revision ?? 0;
+      const isFree = why.prefix !== undefined && !sync.inTheWay(why.prefix, id);
+      const isOver =
+        (why.doubt === "unknown" && counts && !counts.until) ||
+        (why.doubt === "named" && (isFree || listed > (why.revision ?? 0)));
+      if (isOver) await copying.settles.again(id);
     }
   }
   /**
@@ -166,6 +208,7 @@ export function syncDesk(o: SyncOptions) {
     await goOn();
     others = await desk.follows(at, news.projects, news.left);
     checks();
+    await compares(at);
     if (isUsed) await sendsRules(at, news.rules);
     const { key } = at.joined.me;
     for (const { id } of others)
@@ -279,8 +322,8 @@ export function syncDesk(o: SyncOptions) {
       if (!at) return;
       // What was done on it before now counts, so all of that comes first.
       const pulled = new Set<string>();
-      for (const { id, mode } of sync.synced())
-        if ((mode === "on" || mode === "away") && !(await desk.pull(id))) pulled.add(id);
+      for (const { id } of kept())
+        if (!(await desk.pull(id)) && isKept(sync.syncedAt(id))) pulled.add(id);
       await trust.removes(at, key, name, stays, await heads(at, pulled));
       checks();
       void look();
@@ -311,6 +354,8 @@ export function syncDesk(o: SyncOptions) {
       const mode = sync.syncedAt(id)?.mode;
       if (mode === "away" || mode === "stopped") return mode;
       const ended = mode === "on" ? await desk.pull(id) : undefined;
+      const now = sync.syncedAt(id)?.mode;
+      if (now === "away" || now === "stopped") return now;
       return ended?.is === "closed" ? ended.why : undefined;
     },
     /** Why this project can't be changed now, by what Hub heard last. */

@@ -20,7 +20,12 @@ export type Call = {
   /** How large the answer may be. */
   most?: number;
 };
-export type Answer = { status: number; bytes: Buffer };
+export type Answer = {
+  status: number;
+  bytes: Buffer;
+  /** It was sent before as well, and the server may have got that one. */
+  before?: true;
+};
 /** The server gave no answer. */
 export class NoAnswer extends Error {
   constructor(
@@ -104,7 +109,7 @@ export async function call(
       throw new BadKey("The key of this computer can't be used", { cause });
     }
   };
-  const once = async () => {
+  const once = async (): Promise<Answer> => {
     const headers = signed();
     const late = AbortSignal.timeout(patience);
     const reply = await request(address + path, {
@@ -119,7 +124,8 @@ export async function call(
   let arrived = false;
   for (let again = false; ; again = true)
     try {
-      return await once();
+      const answer = await once();
+      return arrived ? { ...answer, before: true } : answer;
     } catch (error) {
       if (error instanceof TooLarge || error instanceof BadKey) throw error;
       arrived ||= !isEarly(error);
@@ -140,13 +146,18 @@ export const refusing = z.object({
 export type Refusing = z.infer<typeof refusing>;
 /** What came back isn't from Hub's server, or not in a way that this Hub knows. */
 export class Strange extends Error {
-  constructor(readonly status: number) {
+  readonly status: number;
+  /** Whether the server may have got it. Cloudflare turns one away with a 429 before it begins. */
+  readonly arrived: boolean;
+  constructor({ status, before }: Pick<Answer, "status" | "before">) {
     super(`The server's answer can't be read (${status})`);
+    this.status = status;
+    this.arrived = !!before || status !== 429;
   }
 }
 /** The answer, which has to be of that kind, or why the server didn't do it. */
 export function readAnswer<T extends { ok: true }>(
-  { status, bytes }: Answer,
+  { bytes, ...answer }: Answer,
   kind: z.ZodType<T>,
   refusal: z.ZodType<Refusing> = refusing,
 ): T | Refusing {
@@ -154,11 +165,11 @@ export function readAnswer<T extends { ok: true }>(
   try {
     said = JSON.parse(bytes.toString());
   } catch {
-    throw new Strange(status);
+    throw new Strange(answer);
   }
   const no = refusal.safeParse(said);
   if (no.success) return no.data;
   const { success, data } = kind.safeParse(said);
-  if (!success) throw new Strange(status);
+  if (!success) throw new Strange(answer);
   return data;
 }

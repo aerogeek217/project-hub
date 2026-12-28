@@ -198,7 +198,7 @@ function syncKey(db: DatabaseSync, p: Pick<Project, "id" | "title" | "key">) {
         ));
   if (wanted === current) return;
   const owner = db.prepare("SELECT projectId FROM project_key WHERE key=?").get(wanted)?.projectId;
-  if (owner !== undefined && owner !== p.id) throw new PrefixTaken();
+  if (owner !== undefined && owner !== p.id) throw new PrefixTaken(wanted, String(owner));
   db.prepare("UPDATE project_key SET current=0 WHERE projectId=?").run(p.id);
   db.prepare("INSERT INTO project_key VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET current=1").run(
     wanted,

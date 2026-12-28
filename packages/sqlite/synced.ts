@@ -23,6 +23,7 @@ import { type Arrived, after, type Doubt, Doubtful } from "../core/arriving";
 import { apart } from "../core/computer";
 import { readDiscussion } from "../core/discussions";
 import { openedWith } from "../core/fromCloud";
+import { PrefixTaken } from "../core/keys";
 import type { Entry } from "../core/light";
 import { inside, type Keeps, type Known, partOutside, talkInside } from "../core/outside";
 import { nothing } from "../core/synced";
@@ -89,7 +90,7 @@ const doubts = [
 const stopped = z.strictObject({
   ...{ doubt: z.enum([...doubts, ...others]), at: z.string() },
   ...{ revision: z.int().optional(), said: z.int().optional() },
-  ...{ key: z.string().optional(), why: z.string().optional() },
+  ...{ key: z.string().optional(), why: z.string().optional(), prefix: z.string().optional() },
 });
 const standing = z.strictObject({
   /** The server and the copy there that this goes with. A first copy has it before it is sent. */
@@ -115,6 +116,8 @@ const standing = z.strictObject({
   /** Why it stopped, and how it was before. */
   why: stopped.optional(),
   was: z.enum(modes).optional(),
+  /** When the owner took what the server has, whatever another computer had said before that. */
+  decided: z.int().positive().optional(),
   /** When it was last the same as on the server. */
   seen: z.string().optional(),
 });
@@ -244,6 +247,8 @@ export type Signs = (
   format: number,
 ) => { key: string; signature: string };
 
+/** What stands for an access, and for a path (outside.ts). */
+const inPlaceOf = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{16}/g;
 const placeOf = ({ revision, said }: Reached): [number, number] => [revision, said];
 
 export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
@@ -261,6 +266,8 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
   const aliasOf = db.prepare("SELECT alias FROM sync_alias WHERE access=?");
   const accessOf = db.prepare("SELECT access FROM sync_alias WHERE alias=?");
   const pathOf = db.prepare("SELECT text FROM sync_path WHERE token=?");
+  const tokenOf = db.prepare("SELECT token FROM sync_path WHERE text=? LIMIT 1");
+  const prefixOf = db.prepare("SELECT projectId,current FROM project_key WHERE key=?");
   const ownRow = db.prepare("SELECT record FROM sync_own WHERE id=1");
   const cloudRow = db.prepare("SELECT record FROM cloud_work WHERE projectId=?");
   const inHub = db.prepare(
@@ -320,6 +327,31 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
   };
   const waits = (id: string) => heldRow.get(id) !== undefined;
 
+  /** The issue prefixes that these entries gave their project. */
+  const prefixesIn = (entries: readonly Entry[]) =>
+    entries.flatMap(({ before, after }) =>
+      after.key !== undefined && after.key !== before?.key ? [after.key] : [],
+    );
+  /** The project that has an issue prefix now, or gets it once a change that waits counts. */
+  function hasPrefix(prefix: string, but: string): string | undefined {
+    const one = prefixOf.get(prefix);
+    if (one?.current === 1 && one.projectId !== but) return String(one.projectId);
+    const all = heldIds.all().map(({ projectId }) => String(projectId));
+    return all.find(
+      (id) => id !== but && held(id)?.wrote.some((one) => prefixesIn(one.entries).includes(prefix)),
+    );
+  }
+  /**
+   * Makes room for the issue prefix that a project got on the server. One in use goes before one that
+   * another project only had, and two can't use the same one.
+   */
+  function frees(id: string, prefix: string | undefined) {
+    if (prefix === undefined) return;
+    const by = hasPrefix(prefix, id);
+    if (by !== undefined) throw new PrefixTaken(prefix, by);
+    db.prepare("DELETE FROM project_key WHERE key=? AND projectId<>?").run(prefix, id);
+  }
+
   const mine = () => {
     const one = ownRow.get();
     return one && own.parse(JSON.parse(String(one.record)));
@@ -349,6 +381,9 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       },
       token(text) {
         const token = createHmac("sha256", secret).update(text).digest("hex").slice(0, 16);
+        // It went under another one before a backup was put back, and others know it by that.
+        const known = made.paths.has(token) || pathOf.get(token) ? undefined : tokenOf.get(text);
+        if (known) return String(known.token);
         made.paths.set(token, text);
         return token;
       },
@@ -496,8 +531,8 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
     if (messages.length) shelf.talked(id);
   }
   /** What is here of a project as it would go, or did where it went already. */
-  function* texted(id: string, kind: "entry" | "message"): Generator<string> {
-    const stand = keeps(newMade());
+  function* texted(id: string, kind: "entry" | "message", made = newMade()): Generator<string> {
+    const stand = keeps(made);
     const { revision, said } = synced(id)?.at ?? nothing;
     for (const some of list.after(id, kind)) yield* some;
     if (kind === "entry")
@@ -506,6 +541,41 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
     else
       for (const one of going.iterate(id, said, -1))
         yield sentMessage(String(one.discussionId), String(one.record), stand);
+  }
+  /**
+   * A project that is here as it was before it first synced, as after a backup was put back, has
+   * nothing that stands for its accesses and paths. In what came, which was checked, that is at the
+   * same spots of a text that is the same otherwise. So it's taken from there.
+   */
+  function learns(id: string, came: Pick<Came, "entries" | "messages">) {
+    const made = newMade();
+    const theirs = new Map<string, string>();
+    for (const [kind, all] of [
+      ["entry", came.entries] as const,
+      ["message", came.messages] as const,
+    ]) {
+      let n = 0;
+      for (const text of texted(id, kind, made)) {
+        const other = all[n++];
+        if (other === undefined || other === text) continue;
+        const mine = new Set([...made.aliases.values(), ...made.paths.keys()]);
+        for (const { 0: sign, index } of text.matchAll(inPlaceOf)) {
+          const its = other.slice(index, index + sign.length);
+          if (mine.has(sign) && !theirs.has(sign) && its.replace(inPlaceOf, "") === "")
+            theirs.set(sign, its);
+        }
+      }
+    }
+    const known: Made = newMade();
+    for (const [access, sign] of made.aliases) {
+      const its = theirs.get(sign);
+      if (its) known.aliases.set(access, its);
+    }
+    for (const [sign, text] of made.paths) {
+      const its = theirs.get(sign);
+      if (its) known.paths.set(its, text);
+    }
+    remember(known);
   }
   /** How many of these texts, from the first on, are what this computer has. */
   function alike(id: string, entries: readonly string[], messages: readonly string[]) {
@@ -541,7 +611,14 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       allows,
       /** Whether it can only be read here for now. */
       isClosed: (id: string) => ["away", "stopped"].includes(String(row.get(id)?.mode)),
-      wrote: (what: Omit<Wrote, "kind">) => tell({ kind: "wrote", ...what }, what.id),
+      wrote(what: Omit<Wrote, "kind">) {
+        // A prefix that is on its way to the server for another project isn't free.
+        for (const prefix of writing === what.id ? [] : prefixesIn(what.entries)) {
+          const by = hasPrefix(prefix, what.id);
+          if (by !== undefined) throw waitFor(by);
+        }
+        tell({ kind: "wrote", ...what }, what.id);
+      },
       placed: (id: string, locations: Location[]) => tell({ kind: "placed", id, locations }, id),
       said(what: Omit<Spoke, "kind">) {
         allows(what.home);
@@ -590,8 +667,11 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         const cloudWork = !!one && JSON.parse(String(one.record)).all === true;
         return { id, cloudWork, mark: marks.get(id) ?? 0 };
       }),
-    /** Whether nobody but this computer has a project that can still be changed. */
-    isHereAlone: (id: string) => ["here", "undefined"].includes(String(row.get(id)?.mode)),
+    /** Whether nobody but this computer has a project that can still be changed, and it stays so. */
+    isHereAlone(id: string) {
+      const { mode = "here", back, ending } = synced(id) ?? {};
+      return mode === "here" && !back && !ending;
+    },
     /**
      * Runs something that may write. If all of that stays on this computer, it's saved. If it changes
      * a project that syncs, nothing is, and `draft` is what has to go to the server first. What
@@ -618,6 +698,16 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         throw waited ?? error;
       } finally {
         [refusing, waited] = [undefined, undefined];
+      }
+    },
+    /** Several writes of these as one. If one of them fails, nothing of the others is there either. */
+    together<T>(run: () => T): T {
+      const back = shelf.remembers();
+      try {
+        return tries(db, run, () => true);
+      } catch (error) {
+        back();
+        throw error;
       }
     },
     /** Keeps a change with its signature before it's sent, so that no crash can lose or double it. */
@@ -661,6 +751,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
           const had = get(id);
           const p = after(id, had, entries);
           if (!p || had?.revision !== previous) throw Error("Missing history");
+          frees(id, p.key);
           shelf.persist(p, requestId, command, previous);
         }
         const p = locations && get(id);
@@ -703,6 +794,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         if (!had && isHere.get(id)) throw new Conflict("unknown");
         let from: { revision: number; said: number } = now?.at ?? nothing;
         if (!now && had) {
+          learns(id, came);
           const same = alike(id, came.entries, came.messages);
           from = { revision: had.revision, said: going.all(id, 0, -1).length };
           if (same.revision !== from.revision || same.said !== from.said) throw new Apart(id, same);
@@ -718,14 +810,18 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
           } catch (cause) {
             throw new Doubtful("unsound", { revision: from.revision + 1 }, cause);
           }
+          frees(id, next.key);
           shelf.persist(next, null, null, from.revision, true);
+          // Work is found by the prefixes that it had before as well, as far as nobody else has them.
+          for (const prefix of prefixesIn(fresh))
+            db.prepare("INSERT OR IGNORE INTO project_key VALUES(?,?,0)").run(prefix, id);
         }
         hears(id, messages.slice(skip.said), from.said);
         const at = list.add(id, now?.at ?? nothing, came.entries, came.messages);
         signs(id, came.written, came.copy.of);
         const { mode, copy, home } = came;
-        const { emptying } = now ?? {};
-        const more = { home, emptying, seen: shelf.now() };
+        const { emptying, decided } = now ?? {};
+        const more = { home, emptying, decided, seen: shelf.now() };
         save({ id, mode, at, of: copy.of, copied: copy, ...more });
         return get(id) ?? next;
       }),
@@ -817,6 +913,13 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
      */
     unlist: (id: string, to: Pick<Reached, "revision" | "said">) =>
       transaction(db, () => unlists(id, having(id), to)),
+    /** The other project here that has this issue prefix, and whether the owner took it out of Hub. */
+    inTheWay(prefix: string, id: string): { title: string; removed: boolean } | undefined {
+      const by = hasPrefix(prefix, id);
+      const one = by && db.prepare("SELECT title FROM project WHERE id=?").get(by);
+      if (!one) return undefined;
+      return { title: String(one.title), removed: !inHub.all().some((all) => all.id === by) };
+    },
     /** The short names that a project had before, by which its work is still found. */
     former: (id: string) =>
       db

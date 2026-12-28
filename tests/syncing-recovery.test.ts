@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { Doubtful } from "../packages/core/arriving";
 import { cancelPrompt } from "../packages/core/syncPrompts";
 import { brokenConnection, computerOn, type On, pairs, two } from "./fixtures/syncDesk";
 import { good } from "./server/fixtures/cloud";
@@ -123,6 +124,128 @@ describe("a computer sends its version in place of the server's", () => {
     good(await settles(desk, id, ours));
     await looks(desk);
     expect(desk.mode(id)).toBe("on");
+  });
+});
+
+describe("the owner takes the server's version", () => {
+  test("something in it can't be read, so the project stays as it is here", async () => {
+    const { desk, laptop, id, topic, item } = await apart();
+    await laptop.tells(id, topic, { type: "reply", body: "From the laptop too" });
+    // What a computer checks only while it writes, such as a message that another project has too.
+    const had = desk.get(id).history.length;
+    const { sync } = desk;
+    const { arrive } = sync;
+    sync.arrive = () => {
+      throw new Doubtful("unsound", { said: 3 });
+    };
+    expect(await settles(desk, id, theirs)).toMatchObject({ ok: false });
+    expect([desk.mode(id), desk.get(id).history.length, notes(desk, id)]).toEqual([
+      ...["stopped", had, ["From the desk"]],
+    ]);
+    // It's as it was, so everything the owner could decide before they still can.
+    sync.arrive = arrive;
+    good(await settles(desk, id, theirs));
+    expect([desk.mode(id), notes(desk, id)]).toEqual(["on", ["From the laptop"]]);
+    await desk.does(id, comment(item, "On top of it"));
+    await looks(laptop);
+    expect(notes(laptop, id)).toEqual(["From the laptop", "On top of it"]);
+  });
+});
+
+describe("another computer had more before the server was put back", () => {
+  test("the owner takes the server's version on both, and that settles it", async () => {
+    const { server, desk, laptop, id, item } = await two();
+    const all = [desk, laptop];
+    await desk.does(id, comment(item, "One"));
+    await looks(...all);
+    const back = server.keeps(id);
+    await desk.does(id, comment(item, "Two"));
+    await looks(...all);
+    // Each has said how far it is by now.
+    for (const at of all) at.later(31 * 60_000);
+    await looks(...all);
+    back();
+    // The list of projects still has the newer state until it's compared with the project.
+    for (const at of all) at.later(31 * 60_000);
+    await looks(...all);
+    expect(all.map((at) => at.why(id)?.doubt)).toEqual(["behind", "behind"]);
+    for (const at of all) good(await settles(at, id, theirs));
+    await looks(...all);
+    expect(all.map((at) => [at.mode(id), notes(at, id)])).toEqual([
+      ["on", ["One"]],
+      ["on", ["One"]],
+    ]);
+    // They still notice what the server holds back from then on.
+    await desk.does(id, comment(item, "Three"));
+    desk.later(31 * 60_000);
+    await desk.desk.look();
+    const { at } = laptop.sync.syncedAt(id) ?? {};
+    laptop.net.after = async (request, reply) => {
+      if (!request.url.includes("/newer")) return undefined;
+      const said = await reply.json();
+      return Response.json({ ...said, at, entries: [], messages: [], written: [] });
+    };
+    laptop.later(31 * 60_000);
+    await laptop.desk.look();
+    expect(laptop.why(id)).toMatchObject({ doubt: "withheld", key: desk.me.key });
+  });
+});
+
+describe("something else happens while Hub waits for an answer", () => {
+  test("the project goes on by itself while the owner reads the question", async () => {
+    const { desk, id, item } = await two();
+    // It stopped for something that is over by now.
+    desk.sync.stands(id, {
+      ...{ mode: "stopped", was: "on" },
+      why: { doubt: "refused", at: new Date().toISOString() },
+    });
+    for (const answer of [ours, theirs, "Don't sync here any more"]) {
+      good(
+        await desk.asks({ type: "settle", projectId: id }, async () => {
+          good(await desk.desk.copying.settles.again(id));
+          return answer;
+        }),
+      );
+      expect([answer, desk.mode(id)]).toEqual([answer, "on"]);
+      desk.sync.stands(id, { mode: "stopped", was: "on" });
+    }
+    good(await desk.desk.copying.settles.again(id));
+    await desk.does(id, comment(item, "As before"));
+    expect(notes(desk, id)).toEqual(["As before"]);
+  });
+
+  test("a project stops while it's moved to this computer, and stays like that", async () => {
+    const { desk, id } = await two();
+    desk.net.after = async (request) => {
+      if (ends(request, "/moves"))
+        desk.sync.stands(id, {
+          ...{ mode: "stopped", was: "on" },
+          why: { doubt: "refused", at: new Date().toISOString() },
+        });
+    };
+    expect(await desk.desk.copying.away(id, true)).toMatchObject({ ok: false, why: "stopped" });
+    expect(desk.mode(id)).toBe("stopped");
+    desk.net.after = undefined;
+    // The server has done what it was asked for, and that comes out once somebody looks again.
+    good(await desk.desk.copying.settles.again(id));
+    expect(desk.mode(id)).toBe("here");
+  });
+
+  test("another copy takes the place of the one that is just being read", async () => {
+    const { desk, laptop, id, item } = await two();
+    for (const note of ["One", "Two"]) await desk.does(id, comment(item, note));
+    let isFirst = true;
+    laptop.net.after = async (request, reply) => {
+      if (!isFirst || !request.url.includes("/newer")) return undefined;
+      isFirst = false;
+      const said = await reply.json();
+      // Only a part of it, and of a copy that is gone when the next part is asked for.
+      said.copy.of.id = crypto.randomUUID();
+      said.entries.length = 1;
+      return Response.json(said);
+    };
+    await laptop.desk.look();
+    expect([isFirst, laptop.mode(id), notes(laptop, id)]).toEqual([false, "on", ["One", "Two"]]);
   });
 });
 

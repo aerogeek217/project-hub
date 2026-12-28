@@ -189,6 +189,27 @@ describe("a project that syncs", () => {
 });
 
 describe("a change that the server doesn't take, or says nothing of", () => {
+  test("it got there, and then Cloudflare itself turns the second try away", async () => {
+    const { desk, laptop, id, item } = await two();
+    let tries = 0;
+    const full = () => new Response("error code: 1027", { status: 429 });
+    desk.net.before = (request) => (isChange(request) && ++tries > 1 ? full() : undefined);
+    desk.net.after = (request) => {
+      if (isChange(request)) throw brokenConnection();
+    };
+    // Nobody may say that it wasn't saved, or it would be done once more.
+    expect(await why(desk.does(id, comment(item, "Once")))).toBe("unsure");
+    expect([tries, desk.sync.waiting()]).toEqual([2, [id]]);
+    [desk.net.before, desk.net.after] = [undefined, undefined];
+    await desk.desk.look();
+    await laptop.desk.look();
+    expect([desk, laptop].map((at) => notes(at, id))).toEqual([["Once"], ["Once"]]);
+    // Where the first try is turned away, the server never saw it.
+    desk.net.before = (request) => (isChange(request) ? full() : undefined);
+    expect(await why(desk.does(id, comment(item, "Never")))).toBe("today");
+    expect(desk.sync.waiting()).toEqual([]);
+  });
+
   /** Two computers with two projects that sync. */
   async function both() {
     const it = await two();
