@@ -437,7 +437,7 @@ Projects (B134) shows where each project is heading and what waits there. It has
 
 - **Work from the cloud** (B106) has a line of the same kind on the project's page: how many issues agents here leave alone, with **Allow all…** The issue says it above its description, with **Allow it here…** Once it's allowed, that moves to its Details. The project's Details have the choice **Work from the cloud**, Ask me first or Agents here do it.
 - **On your other computers,** on the page Projects, lists what this computer has no copy of, with **Get a copy**. If a project was changed here since a backup from before it synced, a native prompt asks first whether the server's version takes its place.
-- **A line on every page** says when this computer isn't in the server any more, or when its lists differ from those of the others, with **Choose the lists…**
+- **A line on every page** says when this computer isn't in the server any more, or when its lists differ from those of the others, with **Choose the lists…** It also says when Pause all agents, or letting them go on, only counts on this computer so far, after a look at the server that didn't get it there. Nothing is to press then, and it goes away by itself.
 - **A change that can't be made now says why,** in the form or the bar where it was asked for: no connection, on another computer, or stopped.
 
 **Release notes** has "Reviewed since" with a day, 30 days back the first time, a box to add technical requirements, a line that says what the draft was made from, the text, and Copy.

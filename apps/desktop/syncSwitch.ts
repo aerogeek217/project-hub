@@ -115,6 +115,7 @@ export function syncSwitch(o: SwitchOptions) {
       if (!isIn && !sync.syncedAt(one.id)) return [];
       return [{ ...one, state: stateOf(one.id) }];
     });
+    const unsent = isIn ? desk.unsent() : undefined;
     return {
       projects,
       others: (isIn ? desk.others() : []).map(({ id, title, prefix, home }) => ({
@@ -124,6 +125,7 @@ export function syncSwitch(o: SwitchOptions) {
       })),
       differs: isIn && !!desk.trust.difference(),
       out: !isIn && projects.some(({ state }) => state.is !== "off"),
+      ...(unsent === undefined ? {} : { unsent: unsent ? "paused" : "resumed" }),
     };
   }
 

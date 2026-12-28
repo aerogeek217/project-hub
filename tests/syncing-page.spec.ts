@@ -202,6 +202,24 @@ test("Hub says on every page when the owner has to choose the lists, or was take
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
 });
 
+test("Hub says on every page while the server doesn't have Pause all agents", async ({ page }) => {
+  const { desk } = await open(page, { unsent: "paused" });
+  const note = page.locator(".may-be-old");
+  await expect(note).toContainText("only paused on this computer so far");
+  await expect(note.getByRole("button")).toHaveCount(0);
+  await shot(page, "pause");
+  await page.setViewportSize({ width: 600, height: 800 });
+  await shot(page, "pause-narrow");
+  desk.status = { ...desk.status, unsent: "resumed", differs: true };
+  await news(page);
+  await expect(note).toContainText("only running again on this computer so far");
+  await expect(note.getByRole("button", { name: "Choose the lists…" })).toBeVisible();
+  await shot(page, "pause-lists");
+  desk.status = { ...desk.status, unsent: undefined, differs: false };
+  await news(page);
+  await expect(note).toBeHidden();
+});
+
 test("an idea says before it goes into a project that syncs that it leaves the computer", async ({
   page,
 }) => {

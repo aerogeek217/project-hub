@@ -79,6 +79,10 @@ It signs a mark with the time, the point of each project, and the number and has
 
 It has a number, and the hash of all before it is signed with it. The server keeps the digest of each earlier one, so a computer that was away for a while can check that the newest one was put on top of its own. It takes only a newer one that was, from a computer that counts or that such a computer goes by. So an old "go on" can't undo a newer pause. Where two were made at once, the server takes the first, and the other computer hears that and shows the owner what differs.
 
+The server can also have one of a computer that doesn't count, as when a removed one changed something before anybody heard of its removal, or a server that was taken over goes on taking what it sends. Hub asks once more who counts, and then takes nothing of that document. It puts the one that counts on top of it, with what the owner changed here since, so the numbers go on and every other computer can follow. Before a computer is removed, Hub takes what it had changed until then, since that was still the owner. Only a computer that never went by any document, on which the owner removed the one that has the last, can't tell what they were before. There the owner says which ones count.
+
+**Pause all agents doesn't wait for a choice between lists.** Where the owner still has to say which of two lists count, the pause alone goes on top of what the server has, unless that is signed by a computer that doesn't count. As long as the server doesn't have the last word on the pause, Hub says so on every page.
+
 The server keeps the digests of the latest 2,000 and one hash for all before those, so nobody can fill that up. A computer that was away for more than 2,000 changes asks the owner. A server that was taken back to an earlier state takes the newer document from any of the owner's computers, with all between, whichever of them signed it.
 
 **The rules for agents aren't signed, because a computer never takes them from the server.** They go up, for the agents there. ADR 0090 listed them among what is signed, and also said that nothing from the server is ever a rule. Only the second holds.

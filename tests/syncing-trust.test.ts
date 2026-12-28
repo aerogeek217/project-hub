@@ -31,6 +31,8 @@ type Said = {
   at: unknown;
   entries: string[];
   projects: { at: unknown }[];
+  settings: unknown;
+  passed: unknown;
 };
 type Lie = (said: Said) => void;
 /** Changes what the server says to a request whose path has that in it. */
@@ -304,6 +306,262 @@ describe("what the owner's computers share besides projects", () => {
     expect(laptop.desk.others().map(({ id }) => id)).toEqual([other.id]);
     good(await laptop.desk.copying.brings(other.id));
     expect(laptop.at(other.id)).toEqual(desk.at(other.id));
+  });
+});
+
+describe("the server is put back, and the owner takes its version on every computer", () => {
+  const theirs = "Use the server's version";
+  const settle = (at: On, id: string) => at.asks({ type: "settle", projectId: id }, theirs);
+  async function back() {
+    const all = await two();
+    const { server, desk, laptop, id, item } = all;
+    await desk.does(id, comment(item, "One"));
+    await laptop.desk.look();
+    const puts = server.keeps(id);
+    await desk.does(id, comment(item, "Two"));
+    for (const at of [desk, laptop]) {
+      at.later(11 * 60_000);
+      await at.desk.look();
+    }
+    puts();
+    return all;
+  }
+
+  test("what a computer said itself shortly before that doesn't stop it again", async () => {
+    const { desk, laptop, id, item } = await back();
+    for (const at of [desk, laptop]) {
+      // It finds out as soon as somebody writes, with the last word on how far it was still fresh.
+      await at.does(id, comment(item, "Me too")).catch(() => {});
+      expect([at.mode(id), at.why(id)?.doubt]).toEqual(["stopped", "behind"]);
+      good(await settle(at, id));
+      await at.desk.look();
+      expect([at.mode(id), at.why(id), notes(at, id)]).toEqual(["on", undefined, ["One"]]);
+    }
+    await laptop.does(id, comment(item, "Goes on"));
+    await desk.desk.look();
+    expect([desk.mode(id), notes(desk, id)]).toEqual(["on", ["One", "Goes on"]]);
+    expect([desk.failures, laptop.failures]).toEqual([[], []]);
+  });
+
+  test("one that stopped for what another one had goes on once that one has it no more", async () => {
+    const { desk, laptop, id, item } = await back();
+    await laptop.does(id, comment(item, "Me too")).catch(() => {});
+    good(await settle(laptop, id));
+    // Desk hasn't noticed anything yet and says once more how far it is.
+    const { at: had } = desk.sync.syncedAt(id) ?? {};
+    lies(desk, "/v1/", (said) => {
+      for (const one of said.projects ?? []) one.at = had;
+      if (said.entries) Object.assign(said, { at: had, entries: [], messages: [], written: [] });
+    });
+    for (const at of [desk, laptop]) at.later(25 * 60 * 60_000);
+    for (const at of [desk, laptop, laptop]) await at.desk.look();
+    expect([desk.mode(id), laptop.why(id)]).toMatchObject([
+      "on",
+      { doubt: "withheld", key: desk.me.key },
+    ]);
+    desk.net.after = undefined;
+    await desk.does(id, comment(item, "Me too")).catch(() => {});
+    good(await settle(desk, id));
+    for (const at of [desk, laptop]) {
+      at.later(11 * 60_000);
+      await at.desk.look();
+    }
+    expect([laptop.mode(id), laptop.why(id), notes(laptop, id)]).toEqual([
+      "on",
+      undefined,
+      ["One"],
+    ]);
+  });
+});
+
+describe("the owner's lists and Pause all agents after a computer was removed", () => {
+  const serverSays = async (at: On) => {
+    const reply = await (await serverOf(at)).settings();
+    if ("reason" in reply || !reply.settings) throw Error("It has none");
+    return reply.settings;
+  };
+  const pause = (at: On, paused: boolean) => {
+    at.own.paused = paused;
+    at.desk.trust.wants({ paused });
+  };
+  const names = (at: On) => at.store.preferences().statuses.map(({ name }) => name);
+  const adds = (at: On, name: string) =>
+    at.desk.through(() => {
+      const now = at.store.preferences();
+      const statuses = [...now.statuses, { id: crypto.randomUUID(), name, color: "#336699" }];
+      return at.store.configure({ ...now, statuses }, undefined);
+    });
+
+  test("what it changed before that counts, and what the owner does next goes on top", async () => {
+    const { desk, laptop } = await two();
+    await adds(laptop, "In oil");
+    await laptop.desk.look();
+    await desk.desk.trusts.removes(laptop.me.key, "Laptop", []);
+    pause(desk, true);
+    await desk.desk.look();
+    expect(names(desk)).toContain("In oil");
+    expect(await serverSays(desk)).toMatchObject({ key: desk.me.key, settings: { paused: true } });
+    expect([desk.desk.unsent(), desk.failures]).toEqual([undefined, []]);
+  });
+
+  test("one that changes them after that is passed over, and can't keep the pause away", async () => {
+    const { server, desk, laptop } = await two();
+    const kitchen = await computerOn(server, "Kitchen");
+    await pairs(server, desk, kitchen);
+    await adds(desk, "In paint");
+    await desk.desk.look();
+    for (const at of [laptop, kitchen]) await at.desk.look();
+    await desk.desk.trusts.removes(laptop.me.key, "Laptop", []);
+    // A server that was taken over goes on taking what the removed one sends.
+    await adds(laptop, "Not the owner's");
+    pause(laptop, false);
+    await laptop.desk.look();
+    expect(await serverSays(desk)).toMatchObject({ key: laptop.me.key });
+    pause(desk, true);
+    await desk.desk.look();
+    const last = await serverSays(desk);
+    expect(last).toMatchObject({ key: desk.me.key, settings: { paused: true } });
+    expect(last.settings.lists.statuses.map(({ name }) => name)).toEqual(names(desk));
+    expect(names(desk)).not.toContain("Not the owner's");
+    // The others go by it as well, and by whatever comes after.
+    kitchen.later(11 * 60_000);
+    await kitchen.desk.look();
+    expect([kitchen.own.paused, names(kitchen)]).toEqual([true, names(desk)]);
+    pause(kitchen, false);
+    await kitchen.desk.look();
+    await desk.desk.look();
+    expect(desk.own.paused).toBe(false);
+    expect([desk.failures, kitchen.failures]).toEqual([[], []]);
+  });
+
+  test("they go there again by themselves, also where the owner changes nothing", async () => {
+    const { desk, laptop } = await two();
+    pause(desk, true);
+    await desk.desk.look();
+    await laptop.desk.look();
+    await desk.desk.trusts.removes(laptop.me.key, "Laptop", []);
+    pause(laptop, false);
+    await laptop.desk.look();
+    expect((await serverSays(desk)).settings.paused).toBe(false);
+    await desk.desk.look();
+    expect(await serverSays(desk)).toMatchObject({ key: desk.me.key, settings: { paused: true } });
+    expect(desk.own.paused).toBe(true);
+  });
+
+  test("one that the owner hasn't confirmed here can't let the agents go on", async () => {
+    const { server, desk, laptop } = await two();
+    pause(desk, true);
+    await desk.desk.look();
+    // A server that was taken over lets one in by itself.
+    const stranger = await computerOn(server, "Stranger");
+    good(await server.joins(stranger.me, "Stranger"));
+    const { key } = stranger.me;
+    good(await server.signed("POST", "/v1/computers/approve", { key, name: "Stranger" }, desk.me));
+    await stranger.knows();
+    for (const at of [desk, laptop])
+      await stranger.desk.trust.lets(await serverOf(stranger), at.me.key, at.name);
+    await stranger.desk.look();
+    pause(stranger, false);
+    await stranger.desk.look();
+    expect(await serverSays(desk)).toMatchObject({ key, settings: { paused: false } });
+    await desk.desk.look();
+    expect(await serverSays(desk)).toMatchObject({ key: desk.me.key, settings: { paused: true } });
+    expect([desk.own.paused, desk.desk.unsent()]).toEqual([true, undefined]);
+  });
+
+  test("a server that was put back gets the pause again, and until then Hub says so", async () => {
+    const { desk } = await two();
+    const before = await (await serverOf(desk)).settings();
+    if ("reason" in before) throw Error(before.reason);
+    pause(desk, true);
+    await desk.desk.look();
+    lies(desk, "/v1/", (said) => {
+      if (typeof said.settings === "number") said.settings = 1;
+      else if (said.settings) [said.settings, said.passed] = [before.settings, before.passed];
+    });
+    desk.net.before = (request) => {
+      if (request.method === "PUT") throw refusedConnection();
+    };
+    await desk.desk.look();
+    expect(desk.desk.unsent()).toBe(true);
+    desk.net.before = undefined;
+    desk.net.after = undefined;
+    await desk.desk.look();
+    expect([desk.desk.unsent(), desk.own.paused]).toEqual([undefined, true]);
+  });
+
+  test("where nobody else is left who knows them, the owner says which count", async () => {
+    const { server, desk } = await two();
+    await adds(desk, "In paint");
+    await desk.desk.look();
+    const tablet = await computerOn(server, "Tablet");
+    good(await server.joins(tablet.me, "Tablet"));
+    const { key } = tablet.me;
+    good(await server.signed("POST", "/v1/computers/approve", { key, name: "Tablet" }, desk.me));
+    await tablet.knows();
+    await tablet.desk.look();
+    expect(tablet.desk.trust.difference()).toBeUndefined();
+    await tablet.desk.trusts.removes(desk.me.key, "Desk", []);
+    pause(tablet, true);
+    await tablet.desk.look();
+    expect(tablet.desk.trust.difference()?.why).toBe("apart");
+    // Until then nothing of those is signed here, so the pause waits too, and Hub says that.
+    expect((await tablet.asks({ type: "status" })).status).toMatchObject({
+      ...{ differs: true, unsent: "paused" },
+    });
+    good(await tablet.asks({ type: "lists" }, "Use the server's"));
+    expect(names(tablet)).toContain("In paint");
+    expect((await serverSays(tablet)).settings.paused).toBe(true);
+    expect((await tablet.asks({ type: "status" })).status.unsent).toBeUndefined();
+    expect([tablet.own.paused, tablet.failures]).toEqual([true, []]);
+  });
+
+  test("a pause goes there before the owner has said which lists count", async () => {
+    const { server, desk } = await two();
+    const tablet = await computerOn(server, "Tablet");
+    await adds(tablet, "On the tablet");
+    await pairs(server, desk, tablet);
+    await adds(desk, "On the desk");
+    await desk.desk.look();
+    await tablet.desk.look();
+    expect(tablet.desk.trust.difference()?.why).toBe("first");
+    pause(tablet, true);
+    await tablet.desk.look();
+    expect((await serverSays(desk)).settings.paused).toBe(true);
+    expect((await tablet.asks({ type: "status" })).status.unsent).toBeUndefined();
+    await desk.desk.look();
+    expect([desk.own.paused, names(desk).at(-1)]).toEqual([true, "On the desk"]);
+    tablet.desk.trust.wants({ paused: true });
+    await tablet.desk.trust.chooses(await serverOf(tablet), "ours");
+    await desk.desk.look();
+    expect(names(desk)).toEqual(expect.arrayContaining(["On the desk", "On the tablet"]));
+    expect([tablet.own.paused, desk.own.paused]).toEqual([true, true]);
+  });
+
+  test("as long as the server doesn't have the pause, Hub says so", async () => {
+    const { desk } = await two();
+    const unsent = async () => (await desk.asks({ type: "status" })).status.unsent;
+    desk.net.down = true;
+    pause(desk, true);
+    expect(await unsent()).toBeUndefined();
+    await desk.desk.look();
+    expect(await unsent()).toBe("paused");
+    desk.restarts();
+    await desk.desk.look();
+    expect(await unsent()).toBe("paused");
+    pause(desk, false);
+    await desk.desk.look();
+    expect(await unsent()).toBeUndefined();
+    pause(desk, true);
+    desk.net.down = false;
+    await desk.desk.look();
+    expect(await unsent()).toBeUndefined();
+    desk.net.before = (request) => {
+      if (request.method === "PUT") throw refusedConnection();
+    };
+    pause(desk, false);
+    await desk.desk.look();
+    expect(await unsent()).toBe("resumed");
   });
 });
 

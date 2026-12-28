@@ -6,7 +6,7 @@ import type { OnlyThere } from "../../packages/core/joined";
 import { type Closed, SyncClosed } from "../../packages/core/syncing";
 import type { openCatalog } from "../../packages/sqlite";
 import type { Synced } from "../../packages/sqlite/synced";
-import type { Joined, Line } from "./calls";
+import { type Joined, type Line, NoAnswer, Strange } from "./calls";
 import { type CopyingDesk, copyingDesk, type Done } from "./copying";
 import type { TrustHere } from "./joined";
 import { type Server, serverOf } from "./server";
@@ -151,20 +151,9 @@ export function syncDesk(o: SyncOptions) {
    * Stops what isn't as others of the owner's computers have it. What one of them says it has can be
    * newer than what came here with this look, so the server is asked for that first. If it gives
    * nothing more, it holds that back. If it refuses to say, that counts from the second time on.
-   *
-   * What a computer said before the owner took the server's version is part of what they decided
-   * about. If it still has more, it says so again.
    */
-  async function compares({ joined: { name, me } }: Server) {
-    const apartIn = (id: string) => {
-      const one = sync.syncedAt(id);
-      const all = isKept(one) ? trust.apart(id) : [];
-      const { decided = 0 } = one ?? {};
-      const said = all.length && decided ? trust.view(name, me.key)?.computers : undefined;
-      return all.filter(
-        ({ by }) => (said?.find(({ key }) => key === by)?.heard ?? decided + 1) > decided,
-      );
-    };
+  async function compares() {
+    const apartIn = (id: string) => (isKept(sync.syncedAt(id)) ? trust.apart(id) : []);
     for (const { id } of kept()) {
       const no = apartIn(id).length ? await desk.pull(id) : undefined;
       if (no?.is === "closed" && no.all) return;
@@ -178,7 +167,8 @@ export function syncDesk(o: SyncOptions) {
   }
   /**
    * Goes on by itself with a project where the owner has done what it stopped for: they confirmed the
-   * computer that wrote in it, or gave one of two projects with the same issue prefix another one.
+   * computer that wrote in it, gave one of two projects with the same issue prefix another one, or
+   * settled it on the computer that had more of it than the server gives.
    */
   async function goOn() {
     for (const { id } of sync.synced()) {
@@ -189,6 +179,7 @@ export function syncDesk(o: SyncOptions) {
       const isFree = why.prefix !== undefined && !sync.inTheWay(why.prefix, id);
       const isOver =
         (why.doubt === "unknown" && counts && !counts.until) ||
+        (why.doubt === "withheld" && !trust.apart(id).some(({ by }) => by === why.key)) ||
         (why.doubt === "named" && (isFree || listed > (why.revision ?? 0)));
       if (isOver) await copying.settles.again(id);
     }
@@ -224,7 +215,7 @@ export function syncDesk(o: SyncOptions) {
     if (trouble?.why !== "withheld" && trouble?.why !== "fault") told(undefined);
     await trust.hears(at, news);
     const isUsed = trust.shared(at.joined.address).length > 0;
-    if (news.settings || isUsed) await trust.settles(at, news.settings);
+    if (news.settings || isUsed) await trust.settles(at, news.settings, news);
     last = news;
     // Nothing of the server counts while it keeps back what the owner said on another computer.
     if (isUsed && (await trust.looks(at, news)).length) {
@@ -237,7 +228,7 @@ export function syncDesk(o: SyncOptions) {
     await trust.leavesFormer(at, news.projects);
     checks();
     if (!isFit) await fits();
-    await compares(at);
+    await compares();
     if (isUsed) await sendsRules(at, news.rules);
     const { key } = at.joined.me;
     for (const { id } of others)
@@ -250,6 +241,15 @@ export function syncDesk(o: SyncOptions) {
   }
   const troubleOf = (ended: Ended | undefined): Trouble | undefined =>
     ended?.is === "closed" ? ended : undefined;
+
+  /** What the owner did last with Pause all agents, where the server didn't get it with a look. */
+  let unsent: boolean | undefined;
+  function sees() {
+    const now = trust.paused();
+    if (now === unsent) return;
+    unsent = now;
+    o.changed();
+  }
 
   let looking: Promise<Trouble | undefined> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -272,6 +272,7 @@ export function syncDesk(o: SyncOptions) {
           failed(error);
         }
       } while (more && !stopped && !found);
+      sees();
       return found;
     })();
     const all = looking;
@@ -308,6 +309,18 @@ export function syncDesk(o: SyncOptions) {
   async function asks(at: Server | undefined): Promise<News | undefined> {
     const news = await at?.news({}).catch((error) => void desk.parts.without(error));
     return news && !isRefusal(news) ? news : undefined;
+  }
+  /**
+   * Takes the owner's lists and Pause all agents as they are now, before a computer is removed that
+   * may have changed them. Whatever comes of it, nothing keeps the owner from removing that one.
+   */
+  async function settlesNow(at: Server, news: News) {
+    try {
+      await trust.hearsNow(at, news);
+      await trust.settles(at, news.settings, news);
+    } catch (error) {
+      if (!(error instanceof NoAnswer) && !(error instanceof Strange)) failed(error);
+    }
   }
   /** The titles of the projects that only this computer has, for the owner before they remove it. */
   async function only(key: string): Promise<OnlyThere> {
@@ -350,6 +363,8 @@ export function syncDesk(o: SyncOptions) {
       const at = await server();
       if (!at) return;
       // What was done on it before now counts, so all of that comes first.
+      const news = await asks(at);
+      if (news) await settlesNow(at, news);
       const pulled = new Set<string>();
       for (const { id } of kept())
         if (!(await desk.pull(id)) && isKept(sync.syncedAt(id))) pulled.add(id);
@@ -413,6 +428,8 @@ export function syncDesk(o: SyncOptions) {
       void look();
     },
     trouble: () => trouble,
+    /** Whether the owner paused all agents here or let them go on, and it isn't on the server yet. */
+    unsent: () => unsent,
     /** The projects that aren't here and that this computer could get a copy of. */
     others: () => others.filter(({ id }) => !sync.syncedAt(id)),
     /** What the server last said of all projects and agents. */

@@ -305,7 +305,7 @@ export type Unlike = { by: string; how: "behind" | "changed" };
 export function unlike(
   project: string,
   { id, n }: Pick<CopyOf, "id" | "n">,
-  marks: readonly Mark[],
+  marks: readonly Pick<Mark, "key" | "projects">[],
   trusted: ReadonlyMap<string, Trusted>,
   chainsAt: ChainsAt,
 ): Unlike[] {
@@ -353,12 +353,13 @@ export function settingsCame(
   const { settings: came } = all;
   const [had, now] = [mine?.settings.settings.n ?? 0, came.settings.n];
   const hash = chainOf(came, by);
-  if (mine && had === now) return hash === chainOf(mine.settings, by) ? "same" : "apart";
+  if (mine && had === now && hash === chainOf(mine.settings, by)) return "same";
   if (now < had) return "older";
   const isIn = (key: string) => trusted.has(key) && !trusted.get(key)?.until;
   const goesBy = marks.some(
     ({ key, settings }) => isIn(key) && settings?.n === now && settings.hash === hash,
   );
   if (!isIn(came.key) && !goesBy) return "unknown";
+  if (now === had) return "apart";
   return follows(all, mine, by) ? "newer" : "apart";
 }

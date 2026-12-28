@@ -106,6 +106,11 @@ export const syncStatus = z.strictObject({
   differs: z.boolean(),
   /** Projects here sync, and this computer is in no server any more. */
   out: z.boolean(),
+  /**
+   * The owner paused all agents here, or let them go on, and the server doesn't have that after the
+   * last look at it.
+   */
+  unsent: z.enum(["paused", "resumed"]).optional(),
 });
 export type SyncStatus = z.infer<typeof syncStatus>;
 export const syncReply = z.discriminatedUnion("ok", [

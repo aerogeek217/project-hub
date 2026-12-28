@@ -9,6 +9,7 @@ import {
   cloudWaits,
   type Elsewhere,
   elsewhereWords,
+  pauseNote,
   syncNote,
 } from "../../packages/core/cloudSays";
 import { firstClick } from "./press";
@@ -37,23 +38,28 @@ export function SyncNote({ openSync }: { openSync: () => void }) {
   const status = useSync();
   const { busy, error, ask } = useAsk();
   const text = syncNote(status);
-  if (!text) return null;
+  const pause = pauseNote(status);
   return (
     <>
-      <p>
-        {text}
-        {error && ` ${error}`}
-      </p>
-      <div className="actions">
-        <button
-          type="button"
-          className="primary"
-          aria-disabled={busy || undefined}
-          onClick={firstClick(() => (status.out ? openSync() : void ask({ type: "lists" })))}
-        >
-          {status.out ? "Open Settings" : "Choose the lists…"}
-        </button>
-      </div>
+      {text && (
+        <>
+          <p>
+            {text}
+            {error && ` ${error}`}
+          </p>
+          <div className="actions">
+            <button
+              type="button"
+              className="primary"
+              aria-disabled={busy || undefined}
+              onClick={firstClick(() => (status.out ? openSync() : void ask({ type: "lists" })))}
+            >
+              {status.out ? "Open Settings" : "Choose the lists…"}
+            </button>
+          </div>
+        </>
+      )}
+      {pause && <p className="alone">{pause}</p>}
     </>
   );
 }

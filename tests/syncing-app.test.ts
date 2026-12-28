@@ -18,7 +18,15 @@ import { closedToAgents, SyncClosed } from "../packages/core/syncing";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { png } from "./fixtures/pictures";
-import { brokenConnection, computerOn, folder, newServer, type On, two } from "./fixtures/syncDesk";
+import {
+  brokenConnection,
+  computerOn,
+  folder,
+  newServer,
+  type On,
+  refusedConnection,
+  two,
+} from "./fixtures/syncDesk";
 import { uuid } from "./fixtures/syncing";
 import { good } from "./server/fixtures/cloud";
 
@@ -576,6 +584,69 @@ describe("what goes up beside the projects", () => {
     };
     expect(settings.settings.returns).toEqual({ [one.id]: 2 });
     expect(JSON.stringify(desk.net.bodies)).not.toContain(other.id);
+  });
+
+  test("what was set for a project isn't shared any more once it stays on one computer", async () => {
+    const { server, desk, laptop } = await two();
+    const { id } = desk.project("Kitchen shelf", "KS");
+    const other = desk.project("Paint box", "PB").id;
+    desk.own.returns = { [id]: 2, [other]: 4 };
+    const starts = (projectId: string) =>
+      desk.asks({ type: "start", projectId, computers: [], cloudWork: false }, "Start syncing");
+    const settings = async () => {
+      const reply = await server.signed("GET", "/v1/settings", undefined, desk.me);
+      const { settings } = good(reply) as { settings: { settings: { n: number } } };
+      return settings.settings;
+    };
+    for (const project of [id, other]) {
+      good(await starts(project));
+      for (const at of [desk, laptop, desk]) await at.desk.look();
+      good(await laptop.desk.copying.brings(project));
+    }
+    await laptop.desk.look();
+    expect(await settings()).toMatchObject({
+      ...{ returns: { [id]: 2, [other]: 4 }, copies: { [id]: [desk.me.key] } },
+    });
+    expect(laptop.own.returns).toEqual({ [id]: 2, [other]: 4 });
+
+    for (const keep of [true, false]) {
+      expect(await desk.desk.copying.away(id, keep)).toEqual({ ok: true });
+      // Something the owner had just changed doesn't go up after that either.
+      for (const at of [laptop, desk, laptop, desk]) await at.desk.look();
+      const had = await settings();
+      expect(JSON.stringify(had)).not.toContain(id);
+      expect(had).toMatchObject({ returns: { [other]: 4 } });
+      for (const at of [laptop, desk]) await at.desk.look();
+      expect((await settings()).n).toBe(had.n);
+      // Both still know it, so whichever of them has it sync again sends it along.
+      expect([desk.own.returns, laptop.own.returns]).toMatchObject([{ [id]: 2 }, { [id]: 2 }]);
+      good(await starts(id));
+      for (const at of [desk, laptop]) await at.desk.look();
+      expect([keep, desk.mode(id), laptop.mode(id)]).toEqual([keep, "on", "on"]);
+      expect(await settings()).toMatchObject({ returns: { [id]: 2, [other]: 4 } });
+    }
+    expect([desk.failures, laptop.failures]).toEqual([[], []]);
+  });
+
+  test("nor of one whose first copy was stopped on its way", async () => {
+    const { server, desk } = await two();
+    const { id } = desk.project("Kitchen shelf", "KS");
+    desk.own.returns = { [id]: 2 };
+    const start = { type: "start" as const, projectId: id, computers: [], cloudWork: false };
+    desk.net.before = (request) => {
+      if (request.url.includes("/copy")) throw refusedConnection();
+    };
+    good(await desk.asks(start, "Start syncing"));
+    await desk.desk.look();
+    const settings = async () =>
+      JSON.stringify(await server.signed("GET", "/v1/settings", undefined, desk.me));
+    expect([desk.mode(id), await settings()]).toEqual(["first", expect.stringContaining(id)]);
+    desk.net.before = undefined;
+    good(await desk.asks({ type: "stop", projectId: id }, "Stop sending"));
+    for (let i = 0; i < 2; i++) await desk.desk.look();
+    expect(desk.mode(id)).toBe("here");
+    expect(await settings()).not.toContain(id);
+    expect([desk.own.returns, desk.failures]).toEqual([{ [id]: 2 }, []]);
   });
 
   test("the server hears of a new short name", async () => {

@@ -54,6 +54,16 @@ export function syncNote({ out, differs }: SyncStatus): string | undefined {
     ? "This computer has other lists than your server, such as statuses or stages. Until you've chosen which ones to use, no other project can start syncing here."
     : undefined;
 }
+/** Pause all agents counts on this computer at once, and everywhere else once the server has it. */
+export function pauseNote({ unsent }: SyncStatus): string | undefined {
+  const later = "Hub tells your server as soon as it can.";
+  if (unsent === "paused")
+    return `Your agents are only paused on this computer so far. The ones in the cloud and on your other computers go on. ${later}`;
+  return (
+    unsent &&
+    `Your agents are only running again on this computer so far. Everywhere else they're still paused. ${later}`
+  );
+}
 export type Elsewhere = SyncStatus["others"][number];
 /** Beside a project that is on the owner's other computers and not here. */
 export const elsewhereWords = ({ computer }: Elsewhere) =>
