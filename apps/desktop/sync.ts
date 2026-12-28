@@ -2,6 +2,7 @@ import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { AgentHere, CloudRules, News } from "../../packages/contracts/desk";
 import type { Listed, Reached } from "../../packages/contracts/sync";
 import type { Colleague } from "../../packages/core/elsewhere";
+import type { OnlyThere } from "../../packages/core/joined";
 import type { Closed } from "../../packages/core/syncing";
 import type { openCatalog } from "../../packages/sqlite";
 import type { Joined, Line } from "./calls";
@@ -18,7 +19,7 @@ import { type Lists, trustingDesk } from "./trusting";
  */
 export type SyncOptions = {
   profile: string;
-  store: Store & Pick<Awaited<ReturnType<typeof openCatalog>>, "sync" | "get">;
+  store: Store & Pick<Awaited<ReturnType<typeof openCatalog>>, "sync" | "get" | "titleOf">;
   /** The server that this computer joined, and its key, or nothing while it isn't in. */
   joined(): Promise<Joined | undefined>;
   /** What the server last said of who has joined. */
@@ -228,9 +229,35 @@ export function syncDesk(o: SyncOptions) {
    * never asked for afterwards, or a server could wait until the removed one has written more.
    */
   async function heads(at: Server, not: ReadonlySet<string>): Promise<Record<string, Reached>> {
-    const news = await at.news({}).catch((error) => void desk.parts.without(error));
-    const all = news && !isRefusal(news) ? news.projects : last?.projects;
-    return Object.fromEntries((all ?? []).flatMap(({ id, at }) => (not.has(id) ? [] : [[id, at]])));
+    const all = ((await asks(at)) ?? last)?.projects ?? [];
+    return Object.fromEntries(all.flatMap(({ id, at }) => (not.has(id) ? [] : [[id, at]])));
+  }
+  /** All that the server says now, or nothing where it doesn't answer. */
+  async function asks(at: Server | undefined): Promise<News | undefined> {
+    const news = await at?.news({}).catch((error) => void desk.parts.without(error));
+    return news && !isRefusal(news) ? news : undefined;
+  }
+  /** The titles of the projects that only this computer has, for the owner before they remove it. */
+  async function only(key: string): Promise<OnlyThere> {
+    const at = await server();
+    const news = await asks(at);
+    // Which computers have a copy is in what they signed last.
+    if (at && news) await trust.hearsNow(at, news).catch((error) => void desk.parts.without(error));
+    const { projects = [], left = [] } = news ?? last ?? {};
+    const titles = new Map(projects.map(({ id, title }) => [id, title]));
+    const homes = new Map(left.map(({ id, home }) => [id, home.key]));
+    for (const { id, home } of projects) if (home) homes.set(id, home.key);
+    for (const { id, mode, home } of sync.synced())
+      if (mode === "away" && home && !homes.has(id)) homes.set(id, home.key);
+    const moved = [...homes].filter(([, by]) => by === key).map(([id]) => id);
+    const named = moved.flatMap((id) => titles.get(id) ?? o.store.titleOf(id) ?? []);
+    const lone = projects.filter(
+      ({ id, home }) => !home && !sync.syncedAt(id) && !trust.haveIt(id).some((by) => by !== key),
+    );
+    return {
+      ...{ moved: named, unnamed: moved.length - named.length },
+      lone: lone.map(({ title }) => title),
+    };
   }
 
   /** What the desk for joining a server asks of whom this computer trusts (joined.ts). */
@@ -246,6 +273,7 @@ export function syncDesk(o: SyncOptions) {
       if (at) await trust.lets(at, key, name);
       void look();
     },
+    only,
     async removes(key, name, stays) {
       const at = await server();
       if (!at) return;

@@ -990,14 +990,19 @@ export async function openCatalog(
      */
     function differs(): Differing[] {
       return state.differs().flatMap(({ projectId: id, lost, damaged }) => {
-        const title = removedAt(id) === undefined && titleOf.get(id)?.title;
+        const title = nameOf(id);
         const how = { ...(lost ? { lost } : {}), ...(damaged ? { damaged } : {}) };
-        return typeof title === "string" ? [{ id, title, ...how }] : [];
+        return title === undefined ? [] : [{ id, title, ...how }];
       });
+    }
+    /** What a project is called, unless it is out of Hub. */
+    function nameOf(id: string): string | undefined {
+      const title = removedAt(id) === undefined && titleOf.get(id)?.title;
+      return typeof title === "string" ? title : undefined;
     }
     const { writer: _, ...syncs } = sync;
     return {
-      get,
+      ...{ get, titleOf: nameOf },
       /** The projects that sync, for whoever sends and receives (B106). */
       sync: syncs,
       ...rulesShelf(db, transaction, (id) => !!exists.get(id) && removedAt(id) === undefined),

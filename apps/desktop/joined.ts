@@ -39,6 +39,7 @@ import {
   confirmPrompt,
   joinPrompt,
   leavePrompt,
+  type OnlyThere,
   removePrompt,
   serverAddress,
 } from "../../packages/core/joined";
@@ -66,6 +67,8 @@ export type TrustHere = {
   joins(): Promise<void>;
   /** The owner compared its code, so what is done on it counts. */
   lets(key: string, name: string): Promise<void>;
+  /** What only that computer has, which the owner hears before they remove it. */
+  only(key: string): Promise<OnlyThere>;
   /** It was removed from the server. `stays` are those that count only through it, and still do. */
   removes(
     key: string,
@@ -389,7 +392,8 @@ export function joinedDesk(o: JoinedOptions) {
       const name = there?.name ?? known?.name;
       if (!name || key === file.key) throw new Stopped("gone");
       const made = file.agents.filter((agent) => agent.by === key && isGood(agent, now()));
-      if (!(await confirm(removePrompt(name, made.length)))) return file;
+      const only = await trust?.only(key);
+      if (!(await confirm(removePrompt(name, made.length, only)))) return file;
       // One that another computer removed is off the server, and here it can still be to do.
       if (there && there.removed === undefined)
         await send(file, "POST", "/v1/computers/remove", doneAnswer, { key });

@@ -903,6 +903,20 @@ test("removing a computer says that the keys it made go on, and they do", async 
     "2 keys for agents that were made on it go on",
   );
   expect(removePrompt("Laptop").detail).not.toContain("key");
+  const only = { moved: ["Garden shed"], unnamed: 0, lone: [] as string[] };
+  const lost = " Your other computers don't have what changed in";
+  expect(removePrompt("Laptop", 0, only).detail).toMatch(
+    new RegExp(`^“Garden shed” was moved to that computer\\.${lost} it .* move this project back`),
+  );
+  const both = { ...only, unnamed: 2, lone: ["Kite", "Boat"] };
+  const [moved, lone, last] = removePrompt("Laptop", 0, both).detail.split("\n\n");
+  expect(moved).toMatch(
+    new RegExp(`^“Garden shed” and 2 projects that aren't here were moved .*${lost} them`),
+  );
+  expect(lone).toBe(
+    "As far as Hub knows, none of your other computers has a copy of “Kite” and “Boat”. They stay on the server, and you can still get a copy of them here.",
+  );
+  expect(last).toContain("It gets and sends nothing more");
   expect(enters(made?.key ?? "")).toMatchObject({ ok: true });
   const [one] = after.agents;
   const line = one && aboutKey(one, new Map(), { mine: at.key, ...after }, Date.now());
