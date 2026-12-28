@@ -27,7 +27,8 @@ type Did = { took: number; doubt?: string; shut?: boolean };
 function receives({ project, page: had, address, desk, roof }: Has, page: Newer, full: boolean) {
   const me = newComputerKey().key;
   const trusted = trustedBy(me, [{ kind: "trusts", by: me, about: desk, name: "Desk", at: 1 }]);
-  const judges = { chained, signed: signedIt, trusted, format };
+  const latest = Number.POSITIVE_INFINITY;
+  const judges = { chained, signed: signedIt, trusted, format, latest };
   const none: Here = {
     ...{ id: project, address, had: undefined, from: nothing },
     chainsAt: ({ revision, said }) => (revision || said ? undefined : nothing),

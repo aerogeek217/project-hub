@@ -252,6 +252,7 @@ describe("in Cloudflare's program", { timeout: 60_000 }, () => {
     await server.again();
     expect(there()).toEqual([]);
     expect((await hub.signed("GET", path)).reason).toBe("gone");
-    expect((await agent("list")).ok).toBe(false);
+    // A key that was for nothing else has ended with it.
+    await expect(agent("list")).rejects.toThrow("unauthorized");
   });
 });
