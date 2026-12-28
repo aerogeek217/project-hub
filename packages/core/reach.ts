@@ -3,6 +3,7 @@ import type { Item } from "../contracts/work";
 import { computerWords, markedTo } from "./computerOnly";
 import { fromCloudWords, shutTo } from "./fromCloud";
 import { itemKeys } from "./keys";
+import { workspace } from "./work";
 
 /*
  * What an agent can't start on because of where it runs: in the cloud what is only for the owner's
@@ -20,6 +21,19 @@ export function closedTo(...about: About): "computer" | "cloud" | undefined {
   if (markedTo(client, item, items, now)) return "computer";
   return shutTo(...about) ? "cloud" : undefined;
 }
+/**
+ * Which work isn't offered to whoever asks, nor told as given to it. What is only for an agent on
+ * the owner's computer goes to one that plans, and what was handed out in the cloud to nobody here,
+ * since to check that is to run it.
+ */
+export const notFor =
+  (p: Project, client: string, full: boolean, now: number) =>
+  (id: string): boolean => {
+    const { items } = workspace(p);
+    const item = items.get(id);
+    const closed = item && closedTo(p, client, item, items, now);
+    return closed === "cloud" || (!!closed && !full);
+  };
 /** Why whoever asks can't start on this, or undefined. */
 export function closedSays(...about: About): string | undefined {
   const [p, , item] = about;

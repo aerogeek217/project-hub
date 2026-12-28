@@ -18,6 +18,7 @@ import type { PictureSource, Pictures } from "../../packages/core/clients";
 import { imageHeader } from "../../packages/core/evaluation";
 import {
   folderWords,
+  imageFolders,
   imageOf,
   imagesRefused,
   imagesWrong,
@@ -255,6 +256,8 @@ export function pictureDesk({
     const on = p && picturesOn(p, request);
     const named = on?.images[image];
     if (!p || !on || !named) throw Error("Unknown picture");
+    // Whatever the history says, a project has no pictures in the folder of another one.
+    if (!imageFolders(p).includes(named.folder)) throw Error("Unknown picture");
     return { p, item: on.on, named, kept: keptOf(p, request, named) };
   }
 

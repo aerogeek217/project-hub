@@ -425,6 +425,34 @@ function authorize(d: Discussion, by: Voice) {
   if (!asked && !same(d.by, by)) throw new DiscussionError("party");
 }
 /**
+ * Whether the rules let whoever wrote this entry settle a topic, open it again or move it, after the
+ * entries before it. A server that was taken over can say that an agent did (B106). What takes the
+ * project or the names of all agents to know isn't judged here.
+ */
+export function canBe(before: readonly DiscussionEntry[], entry: DiscussionEntry): boolean {
+  const { type, by } = entry;
+  if (type !== "resolve" && type !== "reopen" && type !== "move") return true;
+  let d: Discussion;
+  try {
+    d = readDiscussion(before);
+  } catch {
+    // Nobody settles or moves what isn't there, or what nobody can read.
+    return false;
+  }
+  if (type === "move")
+    return by.kind === "Owner" || !d.about || d.places.at(-1)?.by.kind !== "Owner";
+  const stands = d.resolution?.id;
+  if (type === "resolve" ? entry.replaces !== stands : entry.resolution !== stands) return false;
+  if (d.kind === "update") return false;
+  try {
+    authorize(d, by);
+    return true;
+  } catch (error) {
+    if (error instanceof DiscussionError) return false;
+    throw error;
+  }
+}
+/**
  * The entry an action writes, or why it is refused. `id` is the request's, `by`
  * comes from the connection, and `items` are those of the project it is written
  * from. `guest` is that project when the discussion is shared with it, `full` is an

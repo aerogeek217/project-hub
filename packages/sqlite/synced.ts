@@ -462,6 +462,10 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
    * A message that came. Whether each can be there by itself was checked, but not what it does to
    * its topic, and one that doesn't fit would keep the whole topic from being read.
    */
+  const opens = (id: string, what: NonNullable<Project["cloudWork"]>) =>
+    void db.prepare("INSERT OR REPLACE INTO cloud_work VALUES(?,?)").run(id, JSON.stringify(what));
+  const said = (id: string, topic: string): DiscussionEntry[] =>
+    topicOf.all(id, topic).map(({ record }) => JSON.parse(String(record)));
   function hears(id: string, messages: Arrived["messages"], from: number) {
     const no = (said: number, cause?: unknown) => new Doubtful("unsound", { said }, cause);
     const isThere = db.prepare("SELECT 1 FROM discussion WHERE projectId=? AND requestId=?");
@@ -483,7 +487,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
     }
     for (const [topic, n] of topics)
       try {
-        readDiscussion(topicOf.all(id, topic).map(({ record }) => JSON.parse(String(record))));
+        readDiscussion(said(id, topic));
       } catch (cause) {
         throw no(n, cause);
       }
@@ -679,6 +683,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       return {
         ...{ id, had: now && get(id), from: now?.at ?? nothing, copied: now?.copied },
         chainsAt: list.chainsAt(id),
+        topic: (topic: string) => said(id, topic),
         asSent: <T extends object>(part: T) => partOutside(part, keeps(newMade())),
       };
     },
@@ -826,6 +831,12 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         const last = p?.history[to.revision - 1];
         marked(id);
         if (!p || !last) throw new Conflict("unknown");
+        // What the owner opened as it was at an entry that is gone, they never saw as it comes now.
+        const { items } = p.cloudWork ?? {};
+        if (items) {
+          const upTo = Object.entries(items).map(([one, at]) => [one, Math.min(at, to.revision)]);
+          opens(id, { ...p.cloudWork, items: Object.fromEntries(upTo) });
+        }
         unhold.run(id);
         const gone = JSON.stringify(
           going.all(id, to.said, -1).map(({ requestId }) => String(requestId)),
@@ -865,9 +876,9 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         const { all, ...rest } = p.cloudWork ?? {};
         const next =
           "all" in what
-            ? { ...rest, ...(what.all ? { all: true } : {}) }
+            ? { ...rest, ...(what.all ? { all: true as const } : {}) }
             : openedWith(p, what.item, what.seen);
-        db.prepare("INSERT OR REPLACE INTO cloud_work VALUES(?,?)").run(id, JSON.stringify(next));
+        opens(id, next);
         marked(id);
         return next;
       }),

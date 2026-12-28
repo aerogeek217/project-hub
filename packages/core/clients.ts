@@ -84,7 +84,7 @@ import {
 } from "./next";
 import { type Notes, notesAtOnce, wholeNotes } from "./notes";
 import { isPlan, planAsk, planWords } from "./plans";
-import { closedTo } from "./reach";
+import { closedTo, notFor } from "./reach";
 import {
   forCoordinator,
   isCheck,
@@ -2095,19 +2095,12 @@ function answerTo(
       const now = new Date();
       const standard = standards(now.getTime());
       const reads = grant.full ? { agent: creator.name, client } : undefined;
-      // What only agents on the owner's computer take isn't offered to one in the cloud that
-      // doesn't plan it (B191).
       const items = workspace(p).items;
-      const notFor = (id: string) => {
-        const item = items.get(id);
-        const closed = item && closedTo(p, client, item, items, now.getTime());
-        // To check what was handed out in the cloud means running it (B106).
-        return closed === "cloud" || (!!closed && !grant.full);
-      };
+      const closed = notFor(p, client, !!grant.full, now.getTime());
       const found = feedNow(p, standard, db.there?.(p.id), reads).filter(
         (e) =>
           e.event > from &&
-          !(e.kind === "handoff" && e.state === "waiting" && notFor(e.about)) &&
+          !(e.kind === "handoff" && e.state === "waiting" && closed(e.about)) &&
           (progress || e.kind !== "progress") &&
           (!mine || e.to === creator.name || e.also === creator.name) &&
           (!waiting || (e.state === "waiting" && !by(e).some((a) => a.agent === creator.name))),
@@ -2126,7 +2119,7 @@ function answerTo(
       const own = kept.filter(({ agent }) => agent === creator.name);
       const alerts = alertsFor(p, holds, creator.name, own)
         .filter((a) => !mine || sameName(a.to ?? undefined, creator.name))
-        .filter((a) => a.kind !== "ready" || !notFor(a.id))
+        .filter((a) => a.kind !== "ready" || !closed(a.id))
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
       const about = talk(db, p, reader, open, place);

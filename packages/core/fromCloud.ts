@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { DiscussionEntry } from "../contracts/discussions";
 import type { Requirement } from "../contracts/requirements";
 import type { Item, WorkEvent } from "../contracts/work";
-import { landed } from "./blockers";
+import { landing } from "./blockers";
 import { upFrom } from "./computerOnly";
 import { checked, keyIn, withKey } from "./index";
 import { type Entry, same } from "./light";
@@ -180,6 +180,9 @@ class Reader {
    */
   #moves(name: keyof Item, is: Item, was: Item | undefined, view: View, by?: string): boolean {
     if (name === "stage") {
+      // Work that was let go of to wait is taken up again by moving it as well.
+      const waits = view.mine?.wait?.kind === "wake" && !view.mine.wait.over;
+      if (waits && is.stage !== "Done" && is.stage !== "Review") return true;
       // To begin with something, hand it in or finish it opens nothing. To take it up again does,
       // but for an agent that takes back what was handed in there.
       if (is.stage === "Done" || is.stage === "Review") return was?.stage === "Done";
@@ -301,14 +304,17 @@ export function openedWith(
   return { ...p.cloudWork, items: Object.fromEntries([...had, ...now]) };
 }
 
+/** Which entry in the cloud lifted a hold of the owner's, or 0. */
+const freedIn = ({ hold }: Item, { cloud, mine }: Pick<View, "cloud" | "mine">) =>
+  !hold && mine?.hold ? (cloud.get("hold") ?? 0) : 0;
 /** The newest entry in the cloud that says what to do of one item, whatever is around it. */
 function saysOf(item: Item, { cloud, does, mine, told }: View, whole = true): number {
   const words = [...cloud].flatMap(([name, at]) =>
     working.has(name) || does.has(name) ? [] : [at],
   );
   const at = (name: string, counts: boolean) => (counts ? (cloud.get(name) ?? 0) : 0);
-  const { hold, assignee, worker, reviewer, wait } = item;
-  const freed = at("hold", !hold && !!mine?.hold);
+  const { assignee, worker, reviewer, wait } = item;
+  const freed = freedIn(item, { cloud, mine });
   const waits = mine?.wait?.kind === "wake" && !mine.wait.over;
   if (!whole) return Math.max(0, ...words, freed);
   return Math.max(
@@ -364,12 +370,16 @@ function handedIn(
   }
   /** What something that this one waits for was made to say there. */
   const waited = (item: Item, id: string) => {
-    const at = landed(id, items);
+    const all = landing(id, items);
+    const at = all.at(-1) ?? id;
     const [one, view] = [items.get(at), viewOf(at)];
-    const merged = at === id ? 0 : (viewOf(id).cloud.get("into") ?? 0);
+    const merged = all.slice(0, -1).map((from) => viewOf(from).cloud.get("into") ?? 0);
     const tested = item.retests.some(({ dependency }) => dependency === id);
-    if (one?.stage === "Done") return Math.max(merged, view.finished);
-    return one?.stage === "Review" && tested ? Math.max(merged, view.delivered) : merged;
+    if (one?.stage === "Done") return Math.max(...merged, view.finished);
+    // A hold on it kept back whoever tests it, too.
+    if (one?.stage === "Review" && tested)
+      return Math.max(...merged, view.delivered, freedIn(one, view));
+    return Math.max(0, ...merged);
   };
   for (const item of items.values()) {
     if (item.stage === "Done") continue;
