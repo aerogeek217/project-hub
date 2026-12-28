@@ -32,6 +32,7 @@ import { NewComputers } from "./NewComputers";
 import { PictureHost } from "./Pictures";
 import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
 import { Projects, useProjectsPage } from "./Projects";
+import { ProjectTop } from "./ProjectTop";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { setPaused } from "./pause";
 import { ReportDialog } from "./Report";
@@ -55,6 +56,7 @@ import {
   useNavigation,
 } from "./Shell";
 import { SureDialog } from "./SureDialog";
+import { SyncLine } from "./SyncSwitch";
 import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useChoice } from "./useChoice";
 import { useCrew } from "./useCrew";
@@ -1003,6 +1005,8 @@ function App() {
               added: (project, id) => reported({ project, id }, "idea"),
               addedFree: keptFree,
             }}
+            top={about && <ProjectTop project={about} now={tick} update={put} />}
+            line={about && <SyncLine project={about} />}
             crumbs={
               about ? (
                 <Crumbs path={projectPath} current={about.title} {...goBack}>

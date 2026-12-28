@@ -208,7 +208,8 @@ function requirementDid({ act, requirement: r }: RequirementEvent) {
     ? `${words}. It's ${away[r.state]}`
     : words;
 }
-const chose: Record<ReviewLevel, string> = {
+/** What the owner did by choosing a level (B63). */
+export const chose: Record<ReviewLevel, string> = {
   "hands-on": "decided to approve everything",
   checkpoints: "decided to approve finished work",
   delegated: "let an agent approve finished work",

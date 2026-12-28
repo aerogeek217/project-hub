@@ -45,9 +45,9 @@ import { Fold, FoldsOf } from "./Fold";
 import { SessionsPanel } from "./Harness";
 import { KeepsSize } from "./KeepsSize";
 import { entryLine } from "./Knowledge";
-import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
+import { ProjectTop } from "./ProjectTop";
 import { Publishing } from "./Publishing";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { MapCounts } from "./Requirements";
@@ -58,6 +58,7 @@ import type { Sync } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { type Crumb, Crumbs, type Navigation, type ProjectView } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
+import { SyncLine } from "./SyncSwitch";
 import { saveFields } from "./saveFields";
 import { useFocus } from "./useFocus";
 import { useStill } from "./useStill";
@@ -234,7 +235,7 @@ export function ProjectDetails({
           {project.key && <small className="prefix">{project.key}</small>}
           <Status project={project} update={update} />
         </Crumbs>
-        <ChecksButton project={project} standard={prefs.review} now={now} update={update} />
+        <ProjectTop project={project} now={now} update={update} />
         <button type="button" className="soft" onClick={edit}>
           Edit project
         </button>
@@ -265,6 +266,7 @@ export function ProjectDetails({
           </button>
         </p>
       </nav>
+      <SyncLine project={project} />
       {view ? (
         <div className="project-sub">{pages[view]()}</div>
       ) : (
