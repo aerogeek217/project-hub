@@ -32,7 +32,7 @@ import {
 } from "../../packages/core/images";
 import { folderKey } from "../../packages/core/keys";
 import { bugAction } from "../../packages/core/report";
-import { atOnce, type Through } from "../../packages/core/syncing";
+import { atOnce, SyncClosed, type Through } from "../../packages/core/syncing";
 import {
   linkedFolders,
   openHubFolder,
@@ -85,7 +85,8 @@ export type PictureDeskOptions = {
   root: string;
   /** `removed` gives the projects that are out of Hub, whose linked folders Hub keeps from too (B145). */
   catalog: Catalog &
-    Pick<Store, "get" | "keep" | "kept" | "work"> & {
+    Pick<Store, "get" | "keep" | "kept" | "work"> &
+    Partial<Pick<Store, "settles">> & {
       removed?(): readonly Pick<Project, "locations">[];
     };
   now?: () => number;
@@ -337,10 +338,15 @@ export function pictureDesk({
   }
 
   /**
+   * The files of each bug of which nobody can say yet whether the server took it, by its ID, and how
+   * to take them back once it's clear that it didn't (B106).
+   */
+  const unsure = new Map<string, () => Promise<void>>();
+  /**
    * Saves a bug the owner reports with their pictures (B64). The window sends bytes, and Hub
    * decides what the files are called and where they go. The files come first and the catalog
    * last, so a bug never names a picture that isn't there. When the catalog refuses, or the page
-   * has gone, Hub takes its files back.
+   * has gone, Hub takes its files back, unless the server may have the bug.
    */
   async function report(
     {
@@ -390,6 +396,7 @@ export function pictureDesk({
         );
         return { type: "report", project };
       } catch (error) {
+        if (error instanceof SyncClosed && error.closed === "unsure") return problem("unsure");
         return problem(
           error instanceof Conflict && error.why === "replayed" ? "repeated" : "storage",
         );
@@ -407,6 +414,16 @@ export function pictureDesk({
     };
     const sent = before();
     if (sent) return sent;
+    if (unsure.has(id)) {
+      // What came of the first one has to be known, since its files have the names that this one needs.
+      const isKnown = through(() => catalog.settles?.(id)).then(() => true);
+      if (!(await isKnown.catch(() => false))) return problem("unsure");
+      const undo = unsure.get(id);
+      unsure.delete(id);
+      const came = before();
+      if (came) return came;
+      await undo?.();
+    }
     return turn<PictureResult>(
       async (signal, read) => {
         authorize();
@@ -433,7 +450,9 @@ export function pictureDesk({
           answer = await write(images);
           return answer;
         } finally {
-          if (!answer || "problem" in answer) await saved.undo();
+          const why = answer && "problem" in answer ? answer.problem : undefined;
+          if (why === "unsure") unsure.set(id, saved.undo);
+          else if (!answer || why) await saved.undo();
         }
       },
       () => problem("late"),

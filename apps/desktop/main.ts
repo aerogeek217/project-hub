@@ -386,8 +386,7 @@ app
       projects: () => list(store).projects,
       lists,
       // An accepted handoff note is recorded as the owner, with a revision check (ADR 0037).
-      record: async (projectId, action) => {
-        const requestId = crypto.randomUUID();
+      record: async (projectId, action, requestId) => {
         const saved = await through(() => {
           const p = store.get(projectId);
           if (!p) throw Error("Unknown project");

@@ -1,7 +1,9 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, onTestFinished, test } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
+import { contextFolder } from "../apps/desktop/context";
+import { evaluationRoot, pictureDesk } from "../apps/desktop/evaluation";
 import { manageLocation } from "../apps/desktop/locations";
 import { projectsDesk } from "../apps/desktop/projects";
 import { rulesHere } from "../apps/desktop/rules";
@@ -9,10 +11,13 @@ import { agentsHere, rulesFor } from "../apps/desktop/sharing";
 import { workflowStore } from "../apps/desktop/workflow";
 import { mayStart } from "../apps/runner/choose";
 import { realHub, talk } from "../apps/runner/hub";
+import { workCommand } from "../packages/contracts/work";
+import { picturesOn } from "../packages/core/images";
 import { closedToAgents, SyncClosed } from "../packages/core/syncing";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
-import { brokenConnection, computerOn, newServer, type On, two } from "./fixtures/syncDesk";
+import { png } from "./fixtures/pictures";
+import { brokenConnection, computerOn, folder, newServer, type On, two } from "./fixtures/syncDesk";
 import { uuid } from "./fixtures/syncing";
 import { good } from "./server/fixtures/cloud";
 
@@ -128,6 +133,37 @@ describe("agents and the owner's window with a project that syncs", () => {
     expect(laptop.get(id).history.at(-1)?.work).toMatchObject({ type: "endWait" });
   });
 
+  for (const how of ["can't reach the server", "is on another computer"])
+    test(`a wait ends in every other project while one that syncs ${how}`, async () => {
+      const { desk, laptop, id } = await two();
+      const attic = desk.project("Attic", "AT");
+      const { asks, sessions } = await agentOn(desk, "Painter");
+      for (const projectId of [attic.id, id]) {
+        const item = await desk.does(projectId, paint);
+        const at = () => ({ projectId, id: item, expectedRevision: desk.get(projectId).revision });
+        good((await asks("claim", { ...at(), note: "On it" })) as never);
+        const wait = { for: "The paint has to dry", minutes: 240 };
+        good((await asks("progress", { ...at(), note: "Dries", wait })) as never);
+      }
+      if (how === "is on another computer") {
+        await laptop.desk.look();
+        good(await laptop.desk.copying.away(id, true));
+        await desk.desk.look();
+      } else desk.net.down = true;
+      const last = (projectId: string) => desk.get(projectId).history.at(-1)?.work?.type;
+      sessions.pause(true);
+      await expect.poll(() => last(attic.id)).toBe("endWait");
+      expect(last(id)).toBe("progress");
+      if (how === "is on another computer") return;
+      desk.net.down = false;
+      await expect
+        .poll(() => {
+          sessions.tick();
+          return last(id);
+        })
+        .toBe("endWait");
+    });
+
   test("the command that waits wakes no agent for work that the cloud gave it", async () => {
     const { server, desk, id } = await two();
     const { asks } = await agentOn(desk, "Painter");
@@ -198,6 +234,120 @@ describe("agents and the owner's window with a project that syncs", () => {
       ...{ type: "error", reason: "storage" },
       why: new SyncClosed(id, "synced").message,
     });
+  });
+});
+
+describe("what the owner sends without an answer", () => {
+  /** The server takes each change, and its answers get lost, until the function that comes back is called. */
+  const answersGetLost = (at: On) => {
+    at.net.after = (request) => {
+      if (isChange(request)) throw brokenConnection();
+    };
+    return () => {
+      at.net.after = undefined;
+    };
+  };
+  const reports = async () => {
+    const { desk, laptop, id } = await two({ waits: 300 });
+    const root = evaluationRoot(desk.dir, "Project Hub");
+    const { request } = pictureDesk({ root, catalog: desk.store, through: desk.desk.through });
+    const bug = { type: "report", id: uuid(), projectId: id, title: "It hums" } as const;
+    const sends = (more: object) => request({ ...bug, ...more } as never, () => {});
+    const named = (at: On) => picturesOn(at.get(id), bug.id)?.images.map(({ name }) => name);
+    const files = () => (existsSync(join(root, "GS")) ? readdirSync(join(root, "GS")) : []);
+    return { desk, laptop, id, sends, named, files };
+  };
+
+  test("a bug that arrived has its pictures, and is never there twice", async () => {
+    const { desk, laptop, id, sends, named, files } = await reports();
+    const pictures = [png()];
+    const comesBack = answersGetLost(desk);
+    expect(await sends({ pictures })).toEqual({ type: "report", problem: "unsure" });
+    // Nobody knows yet, so another press says the same, whatever is in the form by then.
+    expect(await sends({ pictures })).toEqual({ type: "report", problem: "unsure" });
+    expect(await sends({ pictures: [png(0x40)] })).toEqual({ type: "report", problem: "unsure" });
+    comesBack();
+    expect(await sends({ pictures })).toMatchObject({ project: { id } });
+    await laptop.desk.look();
+    expect(named(desk)).toHaveLength(1);
+    expect([files(), named(laptop)]).toEqual([named(desk), named(desk)]);
+    const made = laptop.get(id).history.filter(({ work }) => work?.type === "create");
+    expect(made.map(({ work }) => work?.type === "create" && work.item.title)).toEqual([
+      ...["The hinge of Garden shed", "It hums"],
+    ]);
+  });
+
+  test("a bug that never arrived is saved with the pictures of the second try", async () => {
+    const { desk, sends, named, files } = await reports();
+    // It breaks on the way there, and then the server refuses it, as it would after an update.
+    let tries = 0;
+    desk.net.before = (request) => {
+      if (!isChange(request)) return undefined;
+      tries++;
+      throw brokenConnection();
+    };
+    expect(await sends({ pictures: [png()] })).toEqual({ type: "report", problem: "unsure" });
+    expect(tries).toBeGreaterThan(0);
+    desk.net.before = (request) =>
+      isChange(request)
+        ? Response.json({ ok: false, reason: "invalid" }, { status: 400 })
+        : undefined;
+    await desk.desk.look();
+    desk.net.before = undefined;
+    desk.failures.length = 0;
+    expect(desk.sync.waiting()).toEqual([]);
+    const pictures = [png(0x40), png(0x50)];
+    expect(await sends({ pictures })).toHaveProperty("project");
+    expect(named(desk)).toHaveLength(2);
+    expect(files().sort()).toEqual(named(desk));
+  });
+
+  test("a handoff note that the owner accepts once more counts once, also after a restart", async () => {
+    const { desk, laptop, id } = await two({ waits: 300 });
+    const target = join(folder(), "Project Hub");
+    const opens = () =>
+      contextFolder({
+        ...{ profile: desk.dir, home: folder(), projects: () => desk.store.all() },
+        ...{ fingerprint: () => JSON.stringify(desk.store.revisions()) },
+        ...{ everyMs: 60_000, notesEveryMs: 60_000 },
+        record: async (projectId, action, requestId) => {
+          const saved = await desk.desk.through(() => {
+            const expectedRevision = desk.get(projectId).revision;
+            const asked = { projectId, requestId, expectedRevision, action };
+            return desk.store.work(workCommand.parse(asked), "desktop-owner");
+          });
+          return { event: saved.revision, at: saved.history.at(-1)?.at ?? "" };
+        },
+      });
+    const first = opens();
+    onTestFinished(() => first.stop());
+    await first.request({ type: "configure", enabled: true, folder: target });
+    const box = join(target, "projects/GS/handoffs");
+    mkdirSync(box, { recursive: true });
+    writeFileSync(join(box, "note.md"), "# Ideas for the shed\nMaybe green");
+    await first.scan();
+    const [note] = first.state().drops;
+    if (!note) throw Error("No note");
+    const comesBack = answersGetLost(desk);
+    const accepts = (at: typeof first) => at.request({ type: "accept", id: note.id });
+    expect(await accepts(first)).toMatchObject({ outcome: "unsure", state: { drops: [note] } });
+    first.stop();
+    comesBack();
+    await desk.desk.look();
+    const second = opens();
+    onTestFinished(() => second.stop());
+    await second.scan();
+    expect(await accepts(second)).toMatchObject({ outcome: "accepted", state: { drops: [] } });
+    await laptop.desk.look();
+    const isIt = ({ work }: { work?: { type: string } | undefined }) =>
+      work?.type === "create" && JSON.stringify(work).includes("Handoff: Ideas for the shed");
+    expect(laptop.get(id).history.filter(isIt)).toHaveLength(1);
+    // Taken back and accepted once more it's another one.
+    const event = laptop.get(id).history.find(isIt)?.revision;
+    await desk.does(id, { type: "undo", event });
+    expect(await second.undone(id, Number(event))).toBe("back");
+    expect(await accepts(second)).toMatchObject({ outcome: "accepted" });
+    expect(desk.get(id).history.filter(isIt)).toHaveLength(2);
   });
 });
 

@@ -21,6 +21,7 @@ import {
   syncedService,
 } from "../../packages/core/context";
 import { folderKey } from "../../packages/core/keys";
+import { SyncClosed } from "../../packages/core/syncing";
 import { localDay } from "../../packages/core/work";
 import {
   type Manifest,
@@ -49,6 +50,7 @@ const answeredFile = z
   })
   .array();
 const answeredMost = 200;
+const askedFile = z.record(z.string(), z.uuid());
 function read<T>(file: string, schema: z.ZodType<T>, fallback: T): T {
   try {
     return existsSync(file) ? schema.parse(JSON.parse(readFileSync(file, "utf8"))) : fallback;
@@ -79,8 +81,9 @@ export type ContextOptions = {
   /**
    * Record an accepted note as the owner, through the ordinary work commands
    * with a revision check. Throws when the catalog refuses it, and gives the entry it made.
+   * With the same `requestId` it's recorded once, however often it's sent (B106).
    */
-  record?(projectId: string, action: WorkInput): Recorded | Promise<Recorded>;
+  record?(projectId: string, action: WorkInput, requestId: string): Recorded | Promise<Recorded>;
   readOnly?: boolean;
   now?: () => Date;
   everyMs?: number;
@@ -128,6 +131,25 @@ export function contextFolder(o: ContextOptions) {
       save(answeredPath, kept.slice(-answeredMost));
     } catch {
       // Then Undo still puts the issue away, and only the file stays in done/ after a restart.
+    }
+  }
+  /** The request of a note that was accepted while nobody knows whether it was recorded, by its ID. */
+  const askedPath = join(o.profile, "context-asked-v1.json");
+  const asked = new Map(Object.entries(o.readOnly ? {} : read(askedPath, askedFile, {})));
+  /** The ID it was sent under before, also from before a restart. Otherwise it could count twice. */
+  function requestOf(id: string) {
+    const known = asked.get(id);
+    if (known) return known;
+    const made = randomUUID();
+    asked.set(id, made);
+    keepAsked();
+    return made;
+  }
+  function keepAsked() {
+    try {
+      save(askedPath, Object.fromEntries([...asked].slice(-answeredMost)));
+    } catch {
+      // Then it's only known until Hub closes.
     }
   }
   let skipped: { projectId: string; path: string }[] = [];
@@ -214,11 +236,13 @@ export function contextFolder(o: ContextOptions) {
     if (accept) {
       if (!o.record) return { outcome: "failed" };
       try {
-        recorded = await o.record(drop.projectId, noteWork(drop, drop.itemId));
-      } catch {
-        return { outcome: "failed" };
+        recorded = await o.record(drop.projectId, noteWork(drop, drop.itemId), requestOf(id));
+      } catch (error) {
+        const isUnsure = error instanceof SyncClosed && error.closed === "unsure";
+        return { outcome: isUnsure ? "unsure" : "failed" };
       }
     }
+    if (asked.delete(id)) keepAsked();
     drops.delete(id);
     try {
       const to = await moveToDone(drop.path, id.slice(0, 8));

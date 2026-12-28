@@ -124,7 +124,7 @@ test("the owner gets a project that only another computer has", async ({ page })
     { id: "p3", title: "Kite workshop", key: "KW", computer: "Office PC" },
   ];
   const { desk } = await open(page, { others });
-  const text = "Another project here has the same short name.";
+  const text = "Another project here has the same issue prefix.";
   desk.does = () => ({ ok: false, text });
   await goTo(page, "Projects");
   const list = page.getByRole("region", { name: "On your other computers" });

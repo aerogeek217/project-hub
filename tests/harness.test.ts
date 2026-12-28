@@ -261,6 +261,13 @@ test("sessions link by key, then ID prefix, then folder, then manual link", asyn
       session({ id: "manual" }),
       session({ id: "stale-manual" }),
     ];
+    // Another project can have it by now, as after a rename on another computer (B106).
+    const inUse = { ...(db.get(synth.id) as Project), key: "FDL" };
+    for (const both of [
+      [inUse, renamed],
+      [renamed, inUse],
+    ])
+      expect(linkSessions(sessions, both, {}, "linux").get("alias")?.projectId).toBe(synth.id);
     const links = linkSessions(
       sessions,
       projects,

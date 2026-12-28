@@ -286,7 +286,9 @@ export class Sessions {
         /** Whether the owner took a project out of Hub (B145). */
         isRemoved?(id: string): boolean;
         /** Ends what agents keep their work for while they wait, by who holds it (B182). */
-        endWaits?(whose: (client: string) => boolean): void;
+        endWaits?(whose: (client: string) => boolean, projectId?: string): void;
+        /** The projects that sync where one does, each of which has to be ended by itself (B106). */
+        syncedWaits?(): string[];
       },
     private invoke: Invoke,
     private now = Date.now,
@@ -424,11 +426,20 @@ export class Sessions {
     const over = (client: string) =>
       this.paused || !this.active.has(client.split("/")[0] ?? client);
     this.endsLater = false;
-    this.through(() => this.db.endWaits?.(over)).catch((error) => {
-      // Agents are paused, and access is taken away, all the same. The claims run out by themselves.
-      // Where only the server can't be reached, Hub tries again (B106).
-      this.endsLater = error instanceof SyncClosed;
-    });
+    // Agents are paused, and access is taken away, all the same. The claims run out by themselves.
+    // Where only the server can't be reached, Hub tries again (B106).
+    const ends = (projectId?: string) =>
+      this.through(() => this.db.endWaits?.(over, projectId)).catch((error) => {
+        if (error instanceof SyncClosed) this.endsLater = true;
+      });
+    void ends();
+    // Each one that syncs waits for the server alone, and keeps no other from it.
+    try {
+      for (const id of this.db.syncedWaits?.() ?? []) void ends(id);
+    } catch {
+      // The file is busy or damaged, and the next minute's look finds out more.
+      this.endsLater = true;
+    }
   }
   private endsLater = false;
   /**
