@@ -44,8 +44,19 @@ const headIn = z.strictObject({
   moves: z.int().nonnegative().optional(),
   /** Which copy it is, once it's complete, as the computer signed it that sent it. */
   copied: copied.optional(),
-  /** The number of the copy that this one takes the place of, until it's complete. */
-  instead: z.int().positive().optional(),
+  /**
+   * The complete copy that this one takes the place of once it's complete too, and how far the
+   * owner's computer saw that. One that nobody can read any more has no number.
+   */
+  instead: z
+    .strictObject({
+      ...{ id: z.string(), n: z.int().positive().optional() },
+      ...{ revision: z.int(), said: z.int() },
+    })
+    .optional(),
+  /** How many bytes it has, and when its last part came, until it's complete. */
+  bytes: z.int().optional(),
+  came: z.number().optional(),
   /** Whether the first copy is complete. Until then nobody but the computer that sends it sees it. */
   whole: z.boolean(),
   /** In how many rows it is, so that it's known what reading it takes. */
@@ -57,6 +68,11 @@ const headIn = z.strictObject({
   weight: z.int().optional(),
 });
 export type Head = z.infer<typeof headIn>;
+/** Every table of a copy, with those of talk.ts. */
+const all = [
+  ...["meta", "history", "state", "sent", "written"],
+  ...["messages", "readers", "taken_back"],
+] as const;
 /** What was stored isn't there as it was written. Nothing is read from it then, and nothing added. */
 export class Damaged extends Error {}
 /** A part of a copy can't be taken, for a reason that whoever sent it is told. */
@@ -149,12 +165,15 @@ export class Log {
   readonly #recent: number;
   /** Is told how many rows are read next, where that can be many. */
   readonly #expects: (rows: number) => void;
-  /** Its tables are there. They never go again. */
+  /** Its tables are there. */
   #there = false;
-  constructor(at: Storage, keep = recent, expects: (rows: number) => void = () => {}) {
+  /** What its tables begin with, while it's beside the copy that it takes the place of. */
+  readonly #in: string;
+  constructor(at: Storage, keep = recent, expects: (rows: number) => void = () => {}, beside = "") {
     this.#at = at;
     this.#recent = keep;
     this.#expects = expects;
+    this.#in = beside;
   }
 
   /**
@@ -162,8 +181,7 @@ export class Log {
    * is written with the tables, so where they are and it isn't, something is lost.
    */
   head(): Head | undefined {
-    this.#there ||=
-      this.#at.run("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").length > 0;
+    this.#there ||= this.#isThere(`${this.#in}meta`);
     if (!this.#there) return undefined;
     const { data } = headIn.safeParse(this.meta("head"));
     if (!data) throw new Damaged("Another version wrote how far it is");
@@ -177,7 +195,7 @@ export class Log {
   }
   /** The same, or nothing where nothing was ever kept under it. */
   metaIf(name: string): unknown {
-    const [row] = this.#at.run("SELECT value,digest FROM meta WHERE name=?", name);
+    const [row] = this.#at.run(`SELECT value,digest FROM ${this.#in}meta WHERE name=?`, name);
     if (!row) return undefined;
     const value = String(row.value);
     if (sealOf(name, value) !== row.digest) throw new Damaged(`Its ${name} isn't as written`);
@@ -186,7 +204,7 @@ export class Log {
   setMeta(name: string, is: unknown) {
     const value = JSON.stringify(is);
     this.#at.run(
-      `INSERT INTO meta VALUES(?,?,?) ON CONFLICT DO UPDATE SET
+      `INSERT INTO ${this.#in}meta VALUES(?,?,?) ON CONFLICT DO UPDATE SET
        value=excluded.value,digest=excluded.digest`,
       ...[name, value, sealOf(name, value)],
     );
@@ -195,7 +213,7 @@ export class Log {
   /** In how many rows it is. One from before that was kept is counted once more each time. */
   rowsOf({ rows }: Head) {
     const count = (table: string) =>
-      Number(this.#at.run(`SELECT COUNT(*) AS n FROM ${table}`)[0]?.n ?? 0);
+      Number(this.#at.run(`SELECT COUNT(*) AS n FROM ${this.#in}${table}`)[0]?.n ?? 0);
     return rows ?? { history: count("history"), state: count("state") };
   }
   /** What it takes of the memory while it's there. */
@@ -209,7 +227,9 @@ export class Log {
   }
   /** The history has to end where the head says, and with that chain. */
   #ends({ revision, chain }: Head) {
-    const [row] = this.#at.run("SELECT last,chain FROM history ORDER BY first DESC LIMIT 1");
+    const [row] = this.#at.run(
+      `SELECT last,chain FROM ${this.#in}history ORDER BY first DESC LIMIT 1`,
+    );
     if (Number(row?.last ?? 0) !== revision || String(row?.chain ?? "") !== chain)
       throw new Damaged("The history doesn't end where it should");
   }
@@ -220,7 +240,10 @@ export class Log {
     const history: Entry[] = [];
     while (history.length < head.revision) {
       const first = history.length + 1;
-      const [row] = this.#at.run("SELECT last,lines,digest FROM state WHERE first=?", first);
+      const [row] = this.#at.run(
+        `SELECT last,lines,digest FROM ${this.#in}state WHERE first=?`,
+        first,
+      );
       const lines = String(row?.lines);
       const read = row && sealOf(first, lines) === row.digest ? jsonOf(lines) : undefined;
       if (!Array.isArray(read)) return undefined;
@@ -268,7 +291,7 @@ export class Log {
     this.#seen = undefined;
     this.#near = undefined;
     this.#at.once(() => {
-      this.#at.run("DELETE FROM state");
+      this.#at.run(`DELETE FROM ${this.#in}state`);
       const seen = seenNothing();
       let revision = 0;
       let chain = "";
@@ -349,24 +372,26 @@ export class Log {
   /** Keeps what a computer signed: from where to where it wrote that. */
   signs({ from, to, key, format, of, signature }: Written) {
     this.#at.run(
-      "INSERT INTO written VALUES(?,?,?,?,?,?,?,?,?)",
+      `INSERT INTO ${this.#in}written VALUES(?,?,?,?,?,?,?,?,?)`,
       ...[to[0] + to[1], ...from, ...to, key, format, of ? JSON.stringify(of) : null, signature],
     );
   }
   /** The last of those, and how many there are. */
   lastSigned(): { count: number; to: Written["to"] } {
-    const [row] = this.#at.run("SELECT toRevision,toSaid FROM written ORDER BY place DESC LIMIT 1");
-    const [all] = this.#at.run("SELECT COUNT(*) AS n FROM written");
+    const [row] = this.#at.run(
+      `SELECT toRevision,toSaid FROM ${this.#in}written ORDER BY place DESC LIMIT 1`,
+    );
+    const [all] = this.#at.run(`SELECT COUNT(*) AS n FROM ${this.#in}written`);
     return { count: Number(all?.n), to: [Number(row?.toRevision ?? 0), Number(row?.toSaid ?? 0)] };
   }
   /** Before they are sent once more. */
   unsigned() {
-    this.#at.run("DELETE FROM written");
+    this.#at.run(`DELETE FROM ${this.#in}written`);
   }
   /** What computers signed that ends after that many entries and messages, in order. */
   signed(after: number, most: number): Written[] {
     return this.#at
-      .run("SELECT * FROM written WHERE place>? ORDER BY place LIMIT ?", after, most)
+      .run(`SELECT * FROM ${this.#in}written WHERE place>? ORDER BY place LIMIT ?`, after, most)
       .map((row) => ({
         from: [Number(row.fromRevision), Number(row.fromSaid)],
         to: [Number(row.toRevision), Number(row.toSaid)],
@@ -391,7 +416,7 @@ export class Log {
     let more = 0;
     let { chain } = head;
     const [last] = this.#at.run(
-      "SELECT first,last,chain,open,packed FROM history ORDER BY first DESC LIMIT 1",
+      `SELECT first,last,chain,open,packed FROM ${this.#in}history ORDER BY first DESC LIMIT 1`,
     );
     // A row that isn't full goes on, once it's what was written.
     const had = last && last.open !== null ? this.#checked(last) : undefined;
@@ -401,7 +426,7 @@ export class Log {
     const put = (full: boolean) => {
       const text = `${texts.join("\n")}\n`;
       this.#at.run(
-        `INSERT INTO history VALUES(?,?,?,?,?) ON CONFLICT DO UPDATE SET
+        `INSERT INTO ${this.#in}history VALUES(?,?,?,?,?) ON CONFLICT DO UPDATE SET
          last=excluded.last,chain=excluded.chain,open=excluded.open,packed=excluded.packed`,
         first,
         first + texts.length - 1,
@@ -429,7 +454,7 @@ export class Log {
    */
   #tail(revision: number): Tail | undefined {
     const [had] = this.#at.run(
-      "SELECT first,last,lines,digest FROM state ORDER BY first DESC LIMIT 1",
+      `SELECT first,last,lines,digest FROM ${this.#in}state ORDER BY first DESC LIMIT 1`,
     );
     const [first, last, lines] = [Number(had?.first ?? 1), Number(had?.last ?? 0), had?.lines];
     if (last !== revision) return undefined;
@@ -448,7 +473,7 @@ export class Log {
     const put = () => {
       const lines = `${text}]`;
       this.#at.run(
-        `INSERT INTO state VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET
+        `INSERT INTO ${this.#in}state VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET
          last=excluded.last,lines=excluded.lines,digest=excluded.digest`,
         first,
         first + count - 1,
@@ -486,11 +511,11 @@ export class Log {
    */
   #row(revision: number, had?: Piece): Piece | undefined {
     const [row] = this.#at.run(
-      "SELECT first,last,chain,open,packed FROM history WHERE first<=? ORDER BY first DESC LIMIT 1",
+      `SELECT first,last,chain,open,packed FROM ${this.#in}history WHERE first<=? ORDER BY first DESC LIMIT 1`,
       revision,
     );
     if (row && Number(row.last) >= revision) return this.#checked(row, had);
-    if (this.#at.run("SELECT 1 FROM history WHERE first>? LIMIT 1", revision).length)
+    if (this.#at.run(`SELECT 1 FROM ${this.#in}history WHERE first>? LIMIT 1`, revision).length)
       throw new Damaged("A part of the history is missing");
     return undefined;
   }
@@ -500,7 +525,7 @@ export class Log {
       had?.last === first - 1
         ? [had]
         : this.#at.run(
-            "SELECT last,chain FROM history WHERE first<? ORDER BY first DESC LIMIT 1",
+            `SELECT last,chain FROM ${this.#in}history WHERE first<? ORDER BY first DESC LIMIT 1`,
             first,
           );
     let text: string;
@@ -542,7 +567,7 @@ export class Log {
   #startOf(revision: number): string {
     if (!this.#near || revision < this.#near.first || revision > this.#near.last) {
       const [row] = this.#at.run(
-        "SELECT first,lines,digest FROM state WHERE first<=? ORDER BY first DESC LIMIT 1",
+        `SELECT first,lines,digest FROM ${this.#in}state WHERE first<=? ORDER BY first DESC LIMIT 1`,
         revision,
       );
       const [first, text] = [Number(row?.first), String(row?.lines)];
@@ -569,7 +594,7 @@ export class Log {
     if (!row) return undefined;
     const after = linesOf(row.text).slice(0, revision - row.first + 1);
     const [before] = this.#at.run(
-      "SELECT chain FROM history WHERE first<? ORDER BY first DESC LIMIT 1",
+      `SELECT chain FROM ${this.#in}history WHERE first<? ORDER BY first DESC LIMIT 1`,
       row.first,
     );
     return after.reduce(chained, String(before?.chain ?? ""));
@@ -590,43 +615,58 @@ export class Log {
     this.#near = undefined;
   }
 
-  /**
-   * Begins a first copy, in place of one that was never finished, or of the complete one with that
-   * number. The requests that agents sent to that one stay known, so that none of them counts again.
-   */
-  begin(format: number, instead?: number): Head {
+  /** Begins a copy, in place of one that was never finished. */
+  begin(format: number, instead?: Head["instead"]): Head {
     const rows = { history: 0, state: 0 };
     const none = { revision: 0, chain: "", said: 0, saidChain: "" };
     const more = instead ? { instead } : {};
     const head: Head = { tables, format, ...none, whole: false, rows, weight: 0, ...more };
     this.#at.once(() => {
       this.#at.run(tableBefore);
-      if (this.#isThere("sent"))
-        this.#at.run("INSERT OR IGNORE INTO before SELECT request FROM sent");
-      this.#empty();
+      this.#empty(this.#in);
       this.#at.run(
-        "CREATE TABLE meta(name TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL,digest TEXT NOT NULL) WITHOUT ROWID",
+        `CREATE TABLE ${this.#in}meta(name TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL,digest TEXT NOT NULL) WITHOUT ROWID`,
       );
       this.#at.run(
-        "CREATE TABLE history(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,chain TEXT NOT NULL,open TEXT,packed BLOB)",
+        `CREATE TABLE ${this.#in}history(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,chain TEXT NOT NULL,open TEXT,packed BLOB)`,
       );
       this.#at.run(
-        "CREATE TABLE state(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,lines TEXT NOT NULL,digest TEXT NOT NULL)",
+        `CREATE TABLE ${this.#in}state(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,lines TEXT NOT NULL,digest TEXT NOT NULL)`,
       );
       // The request that each write came with, so that one sent again counts once.
       this.#at.run(
-        "CREATE TABLE sent(request TEXT PRIMARY KEY NOT NULL,revision INTEGER NOT NULL,digest TEXT NOT NULL,seal TEXT NOT NULL) WITHOUT ROWID",
+        `CREATE TABLE ${this.#in}sent(request TEXT PRIMARY KEY NOT NULL,revision INTEGER NOT NULL,digest TEXT NOT NULL,seal TEXT NOT NULL) WITHOUT ROWID`,
       );
       // What computers wrote and signed. The rest is from agents with a key. By the entries and
       // messages that there are once each of them ends.
       this.#at.run(
-        "CREATE TABLE written(place INTEGER PRIMARY KEY,fromRevision INTEGER NOT NULL,fromSaid INTEGER NOT NULL,toRevision INTEGER NOT NULL,toSaid INTEGER NOT NULL,key TEXT NOT NULL,format INTEGER NOT NULL,copy TEXT,signature TEXT NOT NULL)",
+        `CREATE TABLE ${this.#in}written(place INTEGER PRIMARY KEY,fromRevision INTEGER NOT NULL,fromSaid INTEGER NOT NULL,toRevision INTEGER NOT NULL,toSaid INTEGER NOT NULL,key TEXT NOT NULL,format INTEGER NOT NULL,copy TEXT,signature TEXT NOT NULL)`,
       );
       this.setMeta("head", head);
     });
     this.#seen = { seen: seenNothing(), chain: head.chain, weight: 0 };
     this.#near = undefined;
     return head;
+  }
+  /**
+   * This copy takes the place of the complete one beside it, all at once. The requests that agents
+   * sent to that one stay known, so that none of them counts again. Within `once`.
+   */
+  takesOver() {
+    if (this.#isThere("sent"))
+      this.#at.run("INSERT OR IGNORE INTO before SELECT request FROM sent");
+    this.#empty("");
+    for (const table of all)
+      if (this.#isThere(this.#in + table))
+        this.#at.run(`ALTER TABLE ${this.#in}${table} RENAME TO ${table}`);
+    this.#there = false;
+    this.forget();
+  }
+  /** Nothing of a copy that takes the place of another one is there any more. That one stays. */
+  drops() {
+    this.#at.once(() => this.#empty(this.#in));
+    this.#there = false;
+    this.#seen = undefined;
   }
   /** Whether an agent sent this to a copy that another one took the place of. */
   sentBefore(request: string): boolean {
@@ -650,10 +690,8 @@ export class Log {
     const sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?";
     return this.#at.run(sql, table).length > 0;
   }
-  #empty() {
-    const own = ["meta", "history", "state", "sent", "written"];
-    for (const table of [...own, "messages", "readers", "taken_back"])
-      this.#at.run(`DROP TABLE IF EXISTS ${table}`);
+  #empty(beside: string) {
+    for (const table of all) this.#at.run(`DROP TABLE IF EXISTS ${beside}${table}`);
   }
   /** Whether the whole history is what was written, each row of it. It reads one at a time. */
   sound(head: Head): boolean {

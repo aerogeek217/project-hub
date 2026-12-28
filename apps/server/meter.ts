@@ -41,13 +41,16 @@ export class Meter implements Storage {
   readonly #at: Storage;
   /** What the project takes of the memory now. */
   readonly #weighs: () => number;
+  /** How many of the bytes aren't the project's, but of a copy that takes its place later. */
+  readonly #besides: () => number;
   #call: Call = {};
   #read = 0;
   #wrote = false;
   #dearer: Dearer | undefined;
-  constructor(at: Storage, weighs = () => 0) {
+  constructor(at: Storage, weighs = () => 0, besides = () => 0) {
     this.#at = at;
     this.#weighs = weighs;
+    this.#besides = besides;
   }
   get used() {
     return this.#at.used;
@@ -113,8 +116,11 @@ export class Meter implements Storage {
     if (this.#dearer) throw this.#dearer;
     if (this.#wrote) return;
     const { paid, most, changes: can = changes.write } = this.#call;
-    if (most && (this.#at.size + bytes > most.bytes || this.#weighs() + bytes > most.memory))
-      throw new Full(most.why);
+    if (most) {
+      const over = this.#at.size + bytes - most.bytes;
+      if (this.#weighs() + bytes > most.memory || (over > 0 && over > this.#besides()))
+        throw new Full(most.why);
+    }
     const written = can + rows;
     if (paid && (written > paid.written || bytes > paid.bytes))
       this.#ask({

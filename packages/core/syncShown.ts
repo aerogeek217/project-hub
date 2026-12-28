@@ -62,6 +62,15 @@ export type SyncWords = {
 export function syncWords(state: SyncState, now = Date.now()): SyncWords {
   switch (state.is) {
     case "off":
+      if (state.kept)
+        return {
+          ...{ on: false, can: true, beside: "Not synced" },
+          line: {
+            tone: "calm",
+            title: "Your server still has this project.",
+            text: "Here it's on this computer only now. Hub deletes it from your server as soon as it can.",
+          },
+        };
       if (state.failed === undefined) return { on: false, can: true };
       return {
         ...{ on: false, can: true, beside: "Not synced" },

@@ -76,7 +76,8 @@ export function syncSwitch(o: SwitchOptions) {
         : undefined;
     switch (one.mode) {
       case "here":
-        return one.back || one.ending ? (limit ?? { is: "sending" }) : { is: "off", ...failed };
+        if (one.back || one.ending) return limit ?? { is: "sending" };
+        return one.emptying ? { is: "off", kept: true } : { is: "off", ...failed };
       case "first":
         return limit ?? { is: "sending" };
       case "away":
@@ -210,7 +211,8 @@ export function syncSwitch(o: SwitchOptions) {
       case "stop": {
         if (!one) return undefined;
         if (one.mode === "first" || one.back) {
-          if ((await asks(cancelPrompt(title, !!one.back))) === undefined) return undefined;
+          const what = one.back ? "back" : one.instead ? "instead" : "first";
+          if ((await asks(cancelPrompt(title, what))) === undefined) return undefined;
           return ended(await desk.copying.stops(id));
         }
         if (one.mode !== "on") return undefined;

@@ -126,25 +126,28 @@ export class Talk {
   #receipts: Given[] | undefined;
   #heard: Set<string> | undefined;
   #open = false;
-  constructor(at: Meter, id: string) {
+  /** What its tables begin with, while it's in a copy that takes the place of another one. */
+  readonly #in: string;
+  constructor(at: Meter, id: string, beside = "") {
     this.#at = at;
     this.#id = id;
-    this.#messages = new Pack(at, "messages");
-    this.#lines = new Pack(at, "readers");
+    this.#in = beside;
+    this.#messages = new Pack(at, "messages", beside);
+    this.#lines = new Pack(at, "readers", beside);
   }
   /** Its tables. Only a project whose copy is complete gets them. */
   open() {
     if (this.#open) return;
     const there = this.#at.run("SELECT name FROM sqlite_master WHERE type='table'");
     const has = new Set(there.map(({ name }) => String(name)));
-    if (!has.has("readers"))
+    if (!has.has(`${this.#in}readers`))
       this.#at.once(() => {
         this.#messages.make();
         this.#lines.make();
         this.#at.run(
-          "CREATE TABLE IF NOT EXISTS taken_back(access TEXT PRIMARY KEY,told TEXT NOT NULL) STRICT",
+          `CREATE TABLE IF NOT EXISTS ${this.#in}taken_back(access TEXT PRIMARY KEY,told TEXT NOT NULL) STRICT`,
         );
-        if (has.has("said")) this.#packs();
+        if (!this.#in && has.has("said")) this.#packs();
       });
     this.#open = true;
   }

@@ -12,6 +12,7 @@ import { format } from "../../packages/contracts/format";
 import {
   type Adding,
   type Copying,
+  home,
   newer,
   type Reached,
   reached,
@@ -25,7 +26,13 @@ import { type Call, call, type Joined, type Line, readAnswer } from "./calls";
  * What this computer asks the server about projects that sync (B106, ADR 0099). Each gives the
  * answer or why the server didn't do it, and throws where there was none.
  */
-const at = z.object({ ok: z.literal(true), at: z.object(reached.shape) });
+const at = z.object({
+  ok: z.literal(true),
+  at: z.object({
+    ...reached.shape,
+    ...{ copy: z.uuid().optional(), home: home.optional(), whole: z.boolean().optional() },
+  }),
+});
 /** Where a project is, also one of which the first copy is still on its way. */
 export type Stands = z.infer<typeof at>;
 const misses = z.object({ ok: z.literal(true), misses: z.string().array().max(5_000) });
@@ -91,6 +98,8 @@ export function serverOf(joined: Joined, line: Line) {
     copied: (id: string, copying: Copying) => send(at, "POST", `${of(id)}/copied`, copying),
     moves: (id: string, type: "away" | "back" | "take", at_: Reached) =>
       send(at, "POST", `${of(id)}/moves`, { type, at: at_ }),
+    /** Stops a copy on its way. What it was to take the place of stays there. */
+    stops: (id: string) => ask(doneAnswer, { method: "DELETE", path: `${of(id)}/copy` }),
     leaves: (id: string) => ask(doneAnswer, { method: "DELETE", path: of(id) }),
 
     lacks: (id: string, digests: readonly string[]) =>

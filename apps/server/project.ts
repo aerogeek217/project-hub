@@ -178,8 +178,14 @@ const refusal = (error: unknown) =>
   error instanceof Refused ||
   (error instanceof Error && error.name === "ZodError");
 
-/** The highest number that a first copy can have on a server that has none, as after it was lost. */
+/**
+ * So much higher than the number of the copy before it can that of a new one be, or than nothing on
+ * a server that has none, as after it was lost. It's higher by more than one where the server was put
+ * back to an earlier state.
+ */
 const mostTimes = 10_000;
+/** So long after its last part a copy that was to take the place of another one is given up. */
+const givenUp = 24 * 60 * 60_000;
 /** A complete copy that another one takes the place of, and how far the computer has seen it. */
 export type Instead = { id: string } & Pick<Reached, "revision" | "said">;
 
@@ -189,14 +195,23 @@ export type Looked = {
   again(): Promise<{ ok: true } | Turned> | { ok: true } | Turned;
 };
 
+/** What the tables of a copy begin with while the complete one is still there. */
+const beside = "next_";
 /** Each project in this program's memory, the one that was asked for last at the end. */
 const held = new Set<WeakRef<ProjectStore>>();
+/** The two parts that a copy is stored by. */
+type Side = { log: Log; talk: Talk };
 export class ProjectStore {
   readonly #me = new WeakRef(this);
   readonly #at: Meter;
   readonly #id: string;
   readonly #log: Log;
   readonly #talk: Talk;
+  /**
+   * A copy that takes the place of the complete one, in tables beside that. The project goes on as it
+   * is until all of the new one is here, and stays like that when the rest of it never comes.
+   */
+  readonly #aside: Side;
   readonly #again: Again;
   readonly #turns = new Turns();
   /** The calls of agents that are here, whether they run or wait. */
@@ -219,11 +234,16 @@ export class ProjectStore {
   readonly #recent: number;
   /** Of so many entries, the newest, the notes stay in memory. */
   constructor(at: Storage, id: string, keep = recent) {
-    this.#at = new Meter(at, () => this.#has);
+    const besides = () => this.#asideHead()?.bytes ?? 0;
+    this.#at = new Meter(at, () => this.#has, besides);
     this.#id = id;
     this.#recent = keep;
     this.#log = new Log(this.#at, keep, (rows) => this.#at.expects(rows));
     this.#talk = new Talk(this.#at, id);
+    this.#aside = {
+      log: new Log(this.#at, keep, () => {}, beside),
+      talk: new Talk(this.#at, id, beside),
+    };
     this.#again = new Again(this.#log);
   }
 
@@ -260,6 +280,7 @@ export class ProjectStore {
     this.#room((head.weight ?? 0) + talk + this.#underWay.bytes);
     // The host can have let go of the one that read it before, in this same program.
     forgetProject(this.#id);
+    this.#asideRests();
     const history = this.#log.read(head);
     const last = history.at(-1);
     if (!last) throw new Damaged("A project has an entry");
@@ -271,7 +292,8 @@ export class ProjectStore {
   }
   /** What it takes of the memory now, with the calls that wait in front of it. */
   get weight(): number {
-    return this.#has + this.#underWay.bytes;
+    const { log, talk } = this.#aside;
+    return this.#has + log.weight + talk.weight + this.#underWay.bytes;
   }
   /** The same without those, which is what decides how much can still be written to it. */
   get #has(): number {
@@ -298,8 +320,27 @@ export class ProjectStore {
   rests() {
     this.#project = undefined;
     forgetProject(this.#id);
-    this.#log.forget();
-    this.#talk.forget();
+    for (const { log, talk } of [this.#main, this.#aside]) {
+      log.forget();
+      talk.forget();
+    }
+  }
+  get #main(): Side {
+    return { log: this.#log, talk: this.#talk };
+  }
+  /** The memory is large enough for one of the two copies, so the other one is read anew later. */
+  #asideRests() {
+    this.#aside.log.forget();
+    this.#aside.talk.forget();
+  }
+  /** How far a copy is that takes the place of the complete one. One that can't be read is none. */
+  #asideHead(): Head | undefined {
+    try {
+      return this.#aside.log.head();
+    } catch (error) {
+      if (error instanceof Damaged) return undefined;
+      throw error;
+    }
   }
   /**
    * Saves what a write added, with the request that it came with and the entry which that one gets
@@ -590,8 +631,10 @@ export class ProjectStore {
       return { reply, now };
     }, rest);
   }
-  /** How it should be in the list of projects. While a copy is on its way, that isn't known. */
+  /** How it should be in the list of projects. While a first copy is on its way, that isn't known. */
   listed(): Listed | "copying" | undefined {
+    const came = this.#asideHead()?.came;
+    if (came !== undefined && Date.now() - came > givenUp) this.#dropsAside();
     const head = this.#log.head();
     return head && (head.whole ? this.#listed() : "copying");
   }
@@ -755,6 +798,7 @@ export class ProjectStore {
   add(input: unknown, key: string): Moved {
     const most = { bytes: stored.bytes.all, memory: stored.memory.all, why: words.full };
     const run = () => this.#safely(() => this.#adds(adding.parse(input), key));
+    this.#asideRests();
     const done = this.#at.call({ most }, run) as Moved;
     this.#log.rest();
     return done.ok ? done : this.#where(done);
@@ -880,9 +924,11 @@ export class ProjectStore {
    * there, or from that change on that a computer signed before, in this copy or an earlier one. A
    * part that is there already, since only the answer was lost, isn't taken again: the answer says
    * how far it is, and the computer goes on from there. The first part begins anew in place of a
-   * copy that was never finished. A finished one is replaced only where the owner's computer names
-   * it and says how far it saw it, so nothing goes that it doesn't know of. One that nobody can read
-   * any more can always be.
+   * copy that was never finished.
+   *
+   * A finished one is replaced only where the owner's computer names it and says how far it saw it,
+   * so nothing goes that it doesn't know of. One that nobody can read any more can always be. It
+   * stays as it is until the new one is complete (`#aside`).
    */
   copy(
     from: number,
@@ -893,61 +939,97 @@ export class ProjectStore {
   ): Moved {
     const done = this.#safely((): Moved => {
       if (knows > format) return no("newer", words.newer);
-      const had = this.#before(what === "entries" && from === 1 ? by : { key: by.key });
-      if (had && "ok" in had) return had;
-      if (what === "written") return this.#takes(from, packed, had);
+      const to = this.#goesTo(what === "entries" && from === 1, by);
+      if ("ok" in to) return to;
+      const { side, had } = to;
+      const { log, talk } = side;
+      const besides = log === this.#log ? 0 : this.#at.size - (had?.bytes ?? 0);
+      const now = () => ({ bytes: this.#at.size - besides, came: Date.now() });
+      if (what === "written") return this.#takes(log, from, packed, had, now);
       const messages = what === "messages";
       const next = messages ? had && had.said + 1 : (had?.revision ?? 0) + 1;
       if (from !== next && (messages || from !== 1)) return no("order");
       this.#project = undefined;
+      if (log !== this.#log) {
+        // The one that others go on with is read again when somebody asks for it.
+        forgetProject(this.#id);
+        this.#log.forget();
+        this.#talk.forget();
+      }
       const fits = ({ weight = 0 }: Head) => {
         const { bytes, memory } = stored;
-        if (this.#at.size > bytes.copy || weight + this.#talk.weight > memory.copy)
+        const has = now();
+        if (has.bytes > bytes.copy || weight + talk.weight > memory.copy)
           throw new Full(words.large);
-        return undefined;
+        return has;
       };
       try {
         if (messages && had) {
-          this.#talk.open();
-          const said = this.#talk.reads(textsIn(packed), had);
+          talk.open();
+          const said = talk.reads(textsIn(packed), had);
           let kept = () => {};
-          const head = this.#log.add(had, [], () => {
+          const head = log.add(had, [], () => {
             kept = said.store();
-            return said.to;
+            return { ...said.to, ...now() };
           });
           kept();
           fits(head);
           return { ok: true, at: standingOf(head) };
         }
         // What can't be taken is refused before anything of an earlier copy goes.
-        const added = this.#log.entriesIn(packed, from);
+        const added = log.entriesIn(packed, from);
         // A computer that was updated in the middle can have sent newer kinds of entries since.
         const head =
           from === 1 || !had
-            ? this.#begins(knows, had ? had.instead : this.#times())
+            ? this.#begins(side, knows, to.instead)
             : { ...had, format: Math.max(had.format, knows) };
-        return { ok: true, at: standingOf(this.#log.add(head, added, fits)) };
+        return { ok: true, at: standingOf(log.add(head, added, fits)) };
       } catch (error) {
         // It can't ever be finished, so what was there of it goes and takes no room.
-        if (error instanceof Full) this.#empties(false);
+        if (error instanceof Full) this.#stopsAt(side);
         throw error;
       }
     });
-    return done.ok ? done : this.#where(done);
+    if (done.ok) return done;
+    const aside = this.#asideHead();
+    return aside ? { ...done, at: standingOf(aside) } : this.#where(done);
   }
-  /** The copy that isn't finished yet, or why none can begin here. */
-  #before({ key, instead }: { key: string; instead?: Instead }): Head | No | undefined {
-    let had: Head | undefined;
+  /**
+   * Where a part of a copy goes: beside the complete one that it takes the place of, or to where
+   * there is none yet. `had` is what is there of it. It says why, where none can begin here.
+   */
+  #goesTo(
+    begins: boolean,
+    { key, instead }: { key: string; instead?: Instead },
+  ): { side: Side; had?: Head | undefined; instead?: Head["instead"] } | No {
+    const there = this.#complete();
+    if (!there) return { side: this.#main, had: this.#log.head() };
+    const had = this.#asideHead();
+    if (begins && instead) {
+      const n = there === "damaged" ? undefined : there.copied?.of.n;
+      const why = this.#differs(there, instead, key);
+      return why ?? { side: this.#aside, had, instead: { ...instead, ...(n ? { n } : {}) } };
+    }
+    if (had && !begins) return { side: this.#aside, had };
+    if (there === "damaged") throw new Damaged("What the server has can't be read");
+    return no("there", words.there);
+  }
+  /** The complete copy that is here, or nothing. `damaged` is for one that nobody can read. */
+  #complete(): Head | "damaged" | undefined {
     try {
-      had = this.#log.head();
+      const head = this.#log.head();
+      return head?.whole ? head : undefined;
     } catch (error) {
-      if (instead && error instanceof Damaged) return undefined;
+      if (error instanceof Damaged) return "damaged";
       throw error;
     }
-    if (!had?.whole) return had;
-    if (!instead || had.copied?.of.id !== instead.id) return no("there", words.there);
-    if (had.home && had.home.key !== key) return no("away", words.away(had.home.name));
-    if (had.revision !== instead.revision || had.said !== instead.said)
+  }
+  /** Why another copy can't take the place of the complete one, which has to be as that computer saw it. */
+  #differs(there: Head | "damaged", instead: Instead, key: string): No | undefined {
+    if (there === "damaged") return undefined;
+    if (there.copied?.of.id !== instead.id) return no("there", words.there);
+    if (there.home && there.home.key !== key) return no("away", words.away(there.home.name));
+    if (there.revision !== instead.revision || there.said !== instead.said)
       return no("moved", words.moved);
     return undefined;
   }
@@ -955,43 +1037,52 @@ export class ProjectStore {
    * What computers signed of what the copy has. Whose signature counts and for which copy it was,
    * each computer that reads it checks. Here they only have to be in order and within the copy.
    */
-  #takes(from: number, packed: Uint8Array, head: Head | undefined): Moved {
+  #takes(
+    log: Log,
+    from: number,
+    packed: Uint8Array,
+    head: Head | undefined,
+    now: () => Partial<Head>,
+  ): Moved {
     if (!head) return no("gone", words.gone);
     const all = textsIn(packed).map((text) => written.parse(jsonOf(text)));
-    if (from !== 1 && from !== this.#log.lastSigned().count + 1) return no("order");
+    if (from !== 1 && from !== log.lastSigned().count + 1) return no("order");
     this.#at.once(() => {
-      if (from === 1) this.#log.unsigned();
-      let { to: at } = this.#log.lastSigned();
+      if (from === 1) log.unsigned();
+      let { to: at } = log.lastSigned();
       for (const one of all) {
         const { from, to } = one;
         const inOrder =
           from[0] >= at[0] && from[1] >= at[1] && to[0] >= from[0] && to[1] >= from[1];
         if (!inOrder || to[0] + to[1] === from[0] + from[1]) throw new Refused(words.signedOrder);
         if (to[0] > head.revision || to[1] > head.said) throw new Refused(words.signedOrder);
-        this.#log.signs(one);
+        log.signs(one);
         at = to;
       }
+      log.setMeta("head", { ...head, ...now() });
     });
     return { ok: true, at: standingOf(head) };
   }
-  /** The number of the complete copy that is here, if it can be read. */
-  #times(): number | undefined {
-    try {
-      return this.#log.head()?.copied?.of.n;
-    } catch (error) {
-      if (error instanceof Damaged) return undefined;
-      throw error;
-    }
-  }
-  #begins(knows: number, instead: number | undefined): Head {
-    this.#talk.shuts();
-    return this.#log.begin(knows, instead);
+  #begins({ log, talk }: Side, knows: number, instead: Head["instead"]): Head {
+    talk.shuts();
+    return log.begin(knows, instead);
   }
   /** Nothing of the project stays here. */
   #empties(all = true) {
     this.#project = undefined;
     this.#log.drop(all);
     this.#talk.shuts();
+    this.#asideRests();
+    this.#aside.talk.shuts();
+  }
+  #dropsAside() {
+    this.#aside.log.drops();
+    this.#aside.talk.shuts();
+  }
+  /** Nothing of a copy that isn't complete stays here. The complete one beside it does. */
+  #stopsAt({ log }: Side) {
+    if (log === this.#log) this.#empties(false);
+    else this.#dropsAside();
   }
   /**
    * The copy is complete, if it is the same as the original, and that computer signs that this is
@@ -1001,34 +1092,47 @@ export class ProjectStore {
   finish(input: unknown, key: string, address: string): Moved {
     return this.#safely((): Moved => {
       const { copy, n, to, signature, former, format: knows } = copying.parse(input);
-      const head = this.#log.head();
-      if (!head) return no("gone", words.gone);
-      if (head.whole)
-        return head.copied?.signature === signature ? this.#stands() : no("there", words.there);
-      if (!isAt(head, to) || !this.#log.sound(head)) return no("differs", words.notSame);
+      const there = this.#complete();
+      if (there && there !== "damaged" && there.copied?.signature === signature)
+        return this.#stands();
+      const side = there ? this.#aside : this.#main;
+      const { log, talk } = side;
+      const head = log.head();
+      if (!head) return there ? no("there", words.there) : no("gone", words.gone);
+      if (!isAt(head, to) || !log.sound(head)) return no("differs", words.notSame);
       const of = { address, id: copy, n };
-      if (head.instead ? n !== head.instead + 1 : n > mostTimes) return no("invalid", words.times);
-      if (!signedIt(key, haveText(of, this.#id, to), signature) || !this.#signedFor(of))
+      const { instead, bytes: _, came: __, ...rest } = head;
+      const before = instead?.n ?? 0;
+      if (n <= before || n > before + mostTimes) return no("invalid", words.times);
+      if (!signedIt(key, haveText(of, this.#id, to), signature) || !this.#signedFor(side, of))
         return no("unsigned", words.unsigned);
-      this.#talk.open();
+      // Somebody can have gone on with the other one while this one came.
+      const why = there && instead && this.#differs(there, instead, key);
+      if (why) return why;
+      talk.open();
       this.#at.once(() => {
-        this.#log.setMeta("former", former);
+        log.setMeta("former", former);
         const copied = { of, to, key, signature };
-        const { instead: _, ...rest } = head;
         const next = { ...rest, format: Math.max(head.format, knows), copied, whole: true };
-        this.#log.setMeta("head", next);
+        log.setMeta("head", next);
+        if (there) log.takesOver();
       });
+      if (there) {
+        this.rests();
+        this.#talk.shuts();
+        this.#aside.talk.shuts();
+      }
       return this.#stands();
     });
   }
   /** Whether everything that says it was written for that very copy was signed for it. */
-  #signedFor(of: CopyOf): boolean {
+  #signedFor({ log, talk }: Side, of: CopyOf): boolean {
     const chains = (at: Written["to"]): Reached => ({
-      ...{ revision: at[0], chain: at[0] ? (this.#log.chainAt(at[0]) ?? "") : "" },
-      ...{ said: at[1], saidChain: this.#talk.chainAt(at[1]) },
+      ...{ revision: at[0], chain: at[0] ? (log.chainAt(at[0]) ?? "") : "" },
+      ...{ said: at[1], saidChain: talk.chainAt(at[1]) },
     });
     for (let after = 0; ; ) {
-      const some = this.#log.signed(after, limits.signed);
+      const some = log.signed(after, limits.signed);
       for (const { of: other, key, from, to, format, signature } of some) {
         after = to[0] + to[1];
         const text = () => writtenText(of, this.#id, chains(from), chains(to), format);
@@ -1060,13 +1164,22 @@ export class ProjectStore {
     });
     return done.ok ? done : this.#where(done);
   }
+  /** A copy that the owner stopped on its way. It never counted, and what it was to replace stays. */
+  stops(): { ok: true; all: boolean } | No {
+    return this.#safely(() => {
+      const isFirst = !this.#complete();
+      if (!isFirst && !this.#asideHead()) return no("there", words.there);
+      this.#stopsAt(isFirst ? this.#main : this.#aside);
+      return { ok: true as const, all: isFirst };
+    });
+  }
   /** Nothing of it stays here. Only the computer that has the project to itself can ask for that. */
   leaves(key: string): { ok: true; home?: Home } | No {
     return this.#safely(() => {
       const head = this.#log.head();
       if (!head) return { ok: true as const };
+      // A first copy never counted before it was complete.
       if (!head.whole) {
-        // A first copy that the owner stopped on its way. It never counted.
         this.#empties();
         return { ok: true as const };
       }

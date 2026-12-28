@@ -76,8 +76,9 @@ export class Desk {
     this.#isIn = isIn;
     at.once(() => {
       for (const table of [
-        // `what` is nothing for a project that is only on one computer now.
-        "project(id TEXT PRIMARY KEY NOT NULL,n INTEGER NOT NULL,what TEXT,home TEXT)",
+        // `what` is nothing for a project that is only on one computer now. Then `copy` says which copy
+        // it was that left.
+        "project(id TEXT PRIMARY KEY NOT NULL,n INTEGER NOT NULL,what TEXT,home TEXT,copy TEXT)",
         "shared(name TEXT PRIMARY KEY NOT NULL,what TEXT NOT NULL)",
         "rule(about TEXT PRIMARY KEY NOT NULL,place INTEGER NOT NULL,what TEXT NOT NULL)",
         // One row for each computer, so that none can take the room of another.
@@ -104,16 +105,16 @@ export class Desk {
    */
   lists(one: Listed, anew = false) {
     const what = JSON.stringify(one);
-    const [had] = this.#at.run("SELECT n,what FROM project WHERE id=?", one.id);
+    const [had] = this.#at.run("SELECT n,what,copy FROM project WHERE id=?", one.id);
     if (had && !anew) {
-      // It left meanwhile.
-      if (!had.what) return;
-      if (one.n <= Number(had.n)) {
+      // It left meanwhile. Another copy than that one came after it.
+      if (!had.what && had.copy === one.copy) return;
+      if (had.what && one.n <= Number(had.n)) {
         if (what !== had.what) this.#keep("compared", {});
         return;
       }
     }
-    this.#at.run("INSERT OR REPLACE INTO project VALUES(?,?,?,NULL)", one.id, one.n, what);
+    this.#at.run("INSERT OR REPLACE INTO project VALUES(?,?,?,NULL,NULL)", one.id, one.n, what);
   }
   /** Writes one row, to see whether the host still lets anything be written today. */
   tries(now: number) {
@@ -121,18 +122,22 @@ export class Desk {
   }
   /** Nothing of it is on the server any more. Where it is, the owner's other computers can still see. */
   left(id: string, where: Home) {
-    const sql = "UPDATE project SET n=0,what=NULL,home=? WHERE id=? AND what IS NOT NULL";
-    this.#at.run(sql, JSON.stringify(where), id);
+    const [row] = this.#at.run("SELECT what FROM project WHERE id=? AND what IS NOT NULL", id);
+    if (!row) return;
+    const { copy } = listed.parse(JSON.parse(String(row.what)));
+    const sql = "UPDATE project SET n=0,what=NULL,home=?,copy=? WHERE id=?";
+    this.#at.run(sql, JSON.stringify(where), copy, id);
   }
   /**
    * The projects to compare with their stores now, with how far each is by this list. Some every half
    * hour, in turn. A store can be put back to an earlier point, or what it said can get lost, and
-   * nobody would notice before enough is written there again.
+   * nobody would notice before enough is written there again. One that left is asked too, since it can
+   * have come back.
    */
   due(now: number): Due[] {
     const had = (this.#kept("compared") ?? {}) as { at?: number; after?: string };
     if (now - (had.at ?? 0) < compares.every) return [];
-    const sql = "SELECT id,n FROM project WHERE what IS NOT NULL AND id>? ORDER BY id LIMIT ?";
+    const sql = "SELECT id,n FROM project WHERE id>? ORDER BY id LIMIT ?";
     const due = this.#at
       .run(sql, had.after ?? "", compares.most)
       .map(({ id, n }) => ({ id: String(id), n: Number(n) }));
@@ -146,12 +151,16 @@ export class Desk {
    * or emptied by the computer that had it, which this gives then. Says whether the list was wrong.
    */
   compared({ id, n }: Due, is: Listed | undefined): boolean | Home {
-    const [row] = this.#at.run("SELECT n,what FROM project WHERE id=? AND what IS NOT NULL", id);
+    const [row] = this.#at.run("SELECT n,what FROM project WHERE id=?", id);
     if (!row || Number(row.n) !== n || (is && JSON.stringify(is) === row.what)) return false;
+    if (is) {
+      this.lists(is, true);
+      return true;
+    }
+    if (!row.what) return false;
     const { home } = listed.parse(JSON.parse(String(row.what)));
-    if (is) this.lists(is, true);
-    else if (home) return home;
-    else this.#at.run("DELETE FROM project WHERE id=?", id);
+    if (home) return home;
+    this.#at.run("DELETE FROM project WHERE id=?", id);
     return true;
   }
   /** The projects that keys can be for. */
