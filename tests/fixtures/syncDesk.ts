@@ -80,10 +80,14 @@ export async function computerOn(
     rulesOf: undefined as ((ids: readonly string[]) => typeof noRules) | undefined,
     /** What the owner does while lists of another computer are taken over. */
     taking: undefined as (() => unknown) | undefined,
+    /** What the owner or an agent does while a backup is made, which has nothing of that. */
+    saving: undefined as (() => unknown) | undefined,
   };
   const told: string[] = [];
   const failures: unknown[] = [];
   let backups = 0;
+  /** How much of each project is in the last backup. */
+  let saved = new Map<string, { revision: number; said: number }>();
   /** Whether it is in the server, as far as it knows. */
   let isIn = true;
   const joined = async () => (isIn ? { address: server.address, name, me } : undefined);
@@ -110,7 +114,11 @@ export async function computerOn(
       },
       agents: (ids) => own.agentsOf?.(ids) ?? own.agents,
       rules: (ids) => own.rulesOf?.(ids) ?? own.rules,
-      backup: async () => void backups++,
+      async backup() {
+        backups++;
+        saved = new Map(it.sync.standing().map(({ id }) => [id, it.sync.sizeOf(id)]));
+        await own.saving?.();
+      },
       removed: () => void told.push("removed"),
       changed: () => {},
       failed: (error) => void failures.push(error),
@@ -142,6 +150,8 @@ export async function computerOn(
       return desk;
     },
     backups: () => backups,
+    /** How much of a project the last backup has. */
+    saved: (id: string) => saved.get(id),
     /** Time goes by on this computer. */
     later(ms: number) {
       clock += ms;
@@ -179,6 +189,7 @@ export async function computerOn(
       good(await server.signed("POST", "/v1/computers/remove", { key }, me));
       me = newComputerKey();
       desk = make();
+      switched = switches();
       good(await server.joins(me, name));
       const next = { key: me.key, name };
       good(await server.signed("POST", "/v1/computers/approve", next, by.me));
@@ -189,6 +200,7 @@ export async function computerOn(
     async moves(to: Cloud) {
       desk.stop();
       server = to;
+      isIn = true;
       me = to.desk;
       desk = make();
       switched = switches();

@@ -212,6 +212,8 @@ export const syncFailed = {
   out: "This computer isn't connected to a server. Connect it first, under Settings, Sync.",
   gone: "This project isn't in Hub any more.",
   moved: "This project was changed on another computer just now. Try again.",
+  changed:
+    "This project was changed while Hub made a backup of it, so nothing was replaced. Try again.",
   busy: "This project is syncing already, or is just being sent.",
   apart:
     "This computer has a project with the same ID that began in another way. Nothing was changed.",

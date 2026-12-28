@@ -277,6 +277,9 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
   const marks = new Map<string, number>();
   const marked = (id: string) => void marks.set(id, (marks.get(id) ?? 0) + 1);
   const isHere = db.prepare("SELECT 1 FROM project WHERE id=?");
+  const sizes = db.prepare(
+    "SELECT revision,(SELECT COUNT(*) FROM discussion WHERE projectId=id) AS said FROM project WHERE id=?",
+  );
   const laterEntries = db.prepare(
     "SELECT record,requestId FROM history WHERE projectId=? AND revision>? ORDER BY revision",
   );
@@ -922,6 +925,11 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         return { from, to };
       }),
     alike,
+    /** How much there is of a project here: its entries, and all messages, also those that stay here. */
+    sizeOf(id: string) {
+      const { revision = 0, said = 0 } = sizes.get(id) ?? {};
+      return { revision: Number(revision), said: Number(said) };
+    },
     /**
      * Takes everything after a point off the list again, so that it's signed anew. What this computer
      * signed with a key that it doesn't have any more counts for nothing.

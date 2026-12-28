@@ -24,7 +24,8 @@ import { type Ended, isRefusal, neverRead, type SyncingDesk, type SyncingOptions
 /** Bytes of a part of a copy before it's packed, and how many texts are in one. */
 const part = { bytes: 3_000_000, texts: 4_000 } as const;
 /** What the owner is told when a step didn't work. */
-export type Failed = Closed | "gone" | "moved" | "busy" | "apart" | "named" | "new" | "kept";
+export type Failed =
+  Closed | "gone" | "moved" | "changed" | "busy" | "apart" | "named" | "new" | "kept";
 export type Done =
   | { ok: true }
   /** `prefix`: the issue prefix that another project here has, where that is why. */
@@ -66,6 +67,20 @@ export function copyingDesk(o: CopyingOptions) {
   /** The projects of which the pictures were compared with the server's since Hub started. */
   const pictured = new Set<string>();
 
+  /**
+   * Makes a backup that has all of a project as it is here. Hub's window and agents go on meanwhile,
+   * and what they write once it has begun isn't in it. Then another one is made. Says whether one has
+   * it all, and nothing can come between that and what the caller does next, unless it waits.
+   */
+  async function backsUp(id: string): Promise<boolean> {
+    const size = () => JSON.stringify(sync.sizeOf(id));
+    for (let tries = 0; tries < 3; tries++) {
+      const had = size();
+      await o.backup();
+      if (size() === had) return true;
+    }
+    return false;
+  }
   /** Lets others have a turn, since a long history is made ready in one go. */
   const breath = () => new Promise<void>((next) => setImmediate(next));
   /** Puts everything of a project in the list of what goes, in parts, each with a signature. */
@@ -536,7 +551,7 @@ export function copyingDesk(o: CopyingOptions) {
         try {
           const got = await everything(server, id, nothing);
           if ("ok" in got) return toldOf(refused(got) ?? closed("offline"));
-          if (instead) await o.backup();
+          if (instead && !(await backsUp(id))) return failed("changed");
           // The owner can have begun to send the one that is here meanwhile.
           if (sync.syncedAt(id)) return done;
           const barred = o.barred?.();
@@ -594,7 +609,7 @@ export function copyingDesk(o: CopyingOptions) {
             const blank = { id, address, had: undefined, from: nothing };
             const chainsAt = () => ({ chain: "", saidChain: "" });
             arriving({ ...blank, chainsAt }, got, judges);
-            await o.backup();
+            if (!(await backsUp(id))) return failed("changed");
             const barred = o.barred?.();
             if (barred) return failed(barred);
             const { at } = read(id);

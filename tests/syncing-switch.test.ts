@@ -358,7 +358,7 @@ describe("a project that is on the server already", () => {
 describe("a project that was changed here since a backup from before it synced", () => {
   async function restored() {
     const { server, desk } = await pair();
-    const { id, item } = desk.project("Garden shed", "GS");
+    const { id, item, topic } = desk.project("Garden shed", "GS");
     const dir = folder();
     const db = new DatabaseSync(desk.path);
     db.exec(`VACUUM INTO '${join(dir, "hub.sqlite")}'`);
@@ -369,7 +369,7 @@ describe("a project that was changed here since a backup from before it synced",
     await tablet.does(id, comment(item, "Only here"));
     await pairs(server, desk, tablet);
     await tablet.desk.look();
-    return { desk, tablet, id, item };
+    return { desk, tablet, id, item, topic };
   }
   const notesOf = (at: On, id: string) =>
     at.get(id).history.flatMap(({ work }) => (work?.type === "comment" ? [work.note] : []));
@@ -390,6 +390,36 @@ describe("a project that was changed here since a backup from before it synced",
     await desk.desk.look();
     expect(notesOf(desk, id)).toEqual(["Later", "On top of it"]);
     expect([desk.at(id), desk.mode(id)]).toEqual([tablet.at(id), "on"]);
+  });
+
+  const bring = (projectId: string) => ({ type: "bring" as const, projectId });
+  test.each(["an entry", "a message"])(
+    "%s written while the backup is made is in a backup before anything is replaced",
+    async (what) => {
+      const { desk, tablet, id, item, topic } = await restored();
+      const { sizeOf } = tablet.sync;
+      let written: ReturnType<typeof sizeOf> | undefined;
+      tablet.own.saving = async () => {
+        if (written) return;
+        if (what === "an entry") await tablet.does(id, comment(item, "While it saves"));
+        else await tablet.tells(id, topic, { type: "reply", body: "While it saves" });
+        written = sizeOf(id);
+      };
+      good(await tablet.asks(bring(id), "Use the server's version"));
+      expect(written).toBeDefined();
+      expect([tablet.saved(id), tablet.backups()]).toEqual([written, 2]);
+      expect([tablet.at(id), tablet.mode(id)]).toEqual([desk.at(id), "on"]);
+    },
+  );
+
+  test("stays as it is where somebody writes in it all the while", async () => {
+    const { tablet, id, item } = await restored();
+    tablet.own.saving = () => tablet.does(id, comment(item, "Again"));
+    const text = syncFailed.changed;
+    const answer = await tablet.asks(bring(id), "Use the server's version");
+    expect(answer).toMatchObject({ ok: false, text });
+    expect(tablet.mode(id)).toBeUndefined();
+    expect(notesOf(tablet, id)).toEqual(["Only here", "Again", "Again", "Again"]);
   });
 
   test("stays as it is where the rest can't come after all", async () => {
