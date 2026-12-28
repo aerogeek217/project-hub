@@ -135,12 +135,18 @@ async function bodyOf(
   return Buffer.concat(parts, size);
 }
 /** The call of an agent, or the answer when there is too much of it or it doesn't come. */
-async function callOf(request: Request): Promise<Uint8Array | Response> {
+async function callOf(
+  request: Request,
+  { most, within }: { most: number; within: number } = {
+    most: limits.call,
+    within: limits.arrives,
+  },
+): Promise<Uint8Array | Response> {
   let slow = false;
   const late = () => {
     slow = true;
   };
-  const body = await bodyOf(request, limits.call, { within: limits.arrives, late });
+  const body = await bodyOf(request, most, { within, late });
   if (slow) return no(408, "late", serveWords.late);
   return body ?? no(413, "large", serveWords.large);
 }
@@ -230,11 +236,13 @@ type Agent = Extract<Entered, { ok: true }>["agent"];
 type Caller = { now: number; from: string | null };
 /** The calls of agents that are under way in this program, wherever they go. */
 const underWay = new UnderWay(limits.atOnce, 2 * limits.arrives);
+/** The same for keys that have used up their share, which take no place from the others. */
+const turnedAway = new UnderWay(limits.over.atOnce, 2 * limits.over.arrives);
 /**
  * Lets in whoever has a good key, for that project if one is named, and runs the rest. Only so many
  * calls are in here at once, each of which has what was sent in the memory. The others are turned away
  * before anything of theirs is read. One whose key has used up its share gets to `run` as well, since
- * an agent is told that in its own way.
+ * an agent is told that in its own way, and only as long as few of those are here.
  */
 async function entry(
   request: Request,
@@ -250,8 +258,8 @@ async function entry(
   const hash = hashOf(key);
   const entered = await enters(host, hash, project, from, now);
   if (!entered.ok && entered.status !== 429) return turned(entered);
-  const done = underWay.enters(hash);
-  if (!done) return turned(tooMany);
+  const done = (entered.ok ? underWay : turnedAway).enters(hash);
+  if (!done) return turned(entered.ok ? tooMany : entered);
   try {
     return await run(entered);
   } finally {
@@ -278,10 +286,12 @@ class Stopped extends Error {
 }
 /** What takes more than its call paid as it came in is paid for here, before it runs. */
 const payer =
-  (host: Host, { key }: { key: string }): Pays =>
+  (host: Host, agent: Agent): Pays =>
   async (cost) => {
-    const done = await host.keys.spend(key, cost, Date.now());
+    const done = await host.keys.spend(agent.key, cost, Date.now());
     if (!done.ok) throw new Stopped(done);
+    // The owner can have paused all agents while the rest of the call was on its way.
+    if (agent.shared) agent.shared = { ...agent.shared, paused: !!done.paused };
   };
 /**
  * Stops a call whose key stopped working while the rest of what came with it was on its way. Whoever
@@ -390,8 +400,9 @@ async function spoken(request: Request, host: Host, caller: Caller): Promise<Res
   return entry(request, host, null, caller, (entered) => tells(request, host, entered, began));
 }
 async function tells(request: Request, host: Host, entered: Entered, began: number) {
-  const body = await callOf(request);
-  if (body instanceof Response) return body;
+  const { most, arrives: within } = limits.over;
+  const body = await callOf(request, entered.ok ? undefined : { most, within });
+  if (body instanceof Response) return entered.ok ? body : turned(entered);
   const read = parsed(body, limits.values);
   if ("no" in read) return no(400, "invalid", read.no);
   const stops = (why: Turned) => {
@@ -685,7 +696,10 @@ async function fromComputer(
   if (head instanceof Response) return head;
   const body = await signedBody(request, size, head);
   if (body instanceof Response) return body;
-  // Whether it's still joined by the time it changes something, the way into the project asks.
+  // Whether it's still joined by the time it changes something, the way into the project asks. The
+  // pictures have none of those.
+  const gone = route.endsWith("pictures") && (await goneSince(request, host, head));
+  if (gone) return gone;
   const query = new URLSearchParams(sending.path.split("?")[1]);
   const project = host.project(id);
   const number = (name: string, least: number) => {
@@ -751,8 +765,14 @@ async function fromComputer(
     if (!/^[a-f0-9]{64}$/.test(digest)) return no(400, "invalid", serveWords.picture);
     if (route === "PUT pictures") {
       // Only for a project that is here, so that none are left of one that isn't.
-      const there = await project.stands();
-      return answer(there.ok ? await host.pictures(id).put(digest, body) : there);
+      const before = await project.stands();
+      if (!before.ok) return answer(before);
+      const done = await host.pictures(id).put(digest, body);
+      const after = await project.stands();
+      if (after.ok || after.reason !== "gone") return answer(done);
+      // It was deleted meanwhile, maybe before this one was stored.
+      await host.pictures(id).drop();
+      return answer(after);
     }
     const found = await host.pictures(id).get(digest);
     if (!found.ok) return answer(found);

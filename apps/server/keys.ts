@@ -42,6 +42,8 @@ const no = (reason: Why): No => ({
   ...{ ok: false, reason },
   why: reason === "removed" ? computerWords.removed : keyWords[reason],
 });
+/** A key can go on. `paused`: only to look, since the owner has paused all agents. */
+export type Good = { ok: true; paused?: true };
 /** Why somebody doesn't come in, with the status of HTTP and after how many seconds to try again. */
 export type Turned = { ok: false; status: 401 | 403 | 404 | 429; why: string; after?: number };
 /** For whoever has too many calls under way, at the way in and in front of a project. */
@@ -171,15 +173,17 @@ export class Keys {
   }
   /**
    * Takes from the day what a call needs beyond what it paid as it came in, before that runs. It
-   * looks at the key anew too: whoever has it can hold back the rest of a call for minutes.
+   * looks at the key anew too: whoever has it can hold back the rest of a call for minutes. It says
+   * as well whether the owner has paused all agents by now.
    */
-  spend(id: string, cost: Cost, now: number): { ok: true } | Turned {
+  spend(id: string, cost: Cost, now: number): Good | Turned {
     const before = this.#at.used.read;
     const sql = "SELECT 1 FROM agent_key WHERE id=? AND ended IS NULL AND ends>?";
     if (!this.#at.run(sql, id, now).length)
       return { ok: false, status: 401, why: keyWords.unknown };
     const wait = this.#days.takes(id, this.#and(cost, before), now);
-    return wait ? waits(wait) : { ok: true };
+    if (wait) return waits(wait);
+    return { ok: true, ...(this.#desk.settings()?.paused ? { paused: true } : {}) };
   }
   /** With the rows that this store itself read since then, and the one with the day, read twice. */
   #and(cost: Cost, before: number): Cost {

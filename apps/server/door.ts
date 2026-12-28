@@ -2,7 +2,7 @@ import type { z } from "zod";
 import type { agentCall } from "../../packages/contracts/server";
 import type { AccessStore } from "./access";
 import { computerWords } from "./computers";
-import type { Turned } from "./keys";
+import type { Good, Turned } from "./keys";
 import { prices } from "./limits";
 import type { Paid } from "./meter";
 import type { Agent, ProjectStore } from "./project";
@@ -15,7 +15,7 @@ import type { Agent, ProjectStore } from "./project";
 type Maybe<T> = T | Promise<T>;
 export type Asks = {
   isIn(computer: string): Maybe<boolean>;
-  spend(...said: Parameters<AccessStore["keys"]["spend"]>): Maybe<{ ok: true } | Turned>;
+  spend(...said: Parameters<AccessStore["keys"]["spend"]>): Maybe<Good | Turned>;
 };
 const removed = { ok: false, reason: "removed", why: computerWords.removed } as const;
 

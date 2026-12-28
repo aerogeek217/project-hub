@@ -27,7 +27,7 @@ Accepted for B100 (PH-17), with S01, S04 to S09, A05, A06, W32 and W33. **Decide
 
 **Decision.**
 
-- **The app stays, and a small server joins it.** For each synced project, `apps/server` keeps the current state ready, applies Hub's rules to every change, and stores the history and passes it on. That is what an agent in the cloud needs to claim, hand in and check work while every computer is off. It never loads the whole text of a history.
+- **The app stays, and a small server joins it.** For each synced project, `apps/server` keeps the current state ready, applies Hub's rules to every change that an agent in the cloud makes, and stores the history and passes it on. A change from one of the owner's computers was checked there, so the server only sees that it is signed and fits on top of the last one. That is what an agent in the cloud needs to claim, hand in and check work while every computer is off. It never loads the whole text of a history.
 - **The same rules run on both sides.** The server uses packages/core and packages/contracts, with a small storage part for its host. Two sets of rules would drift apart. For that, each project's current state has to be saved beside its history (B160).
 - **The server has the last word on a synced project.** A change counts once the server has taken it. If a computer had the last word, work that was done in the cloud while it was off could be overturned when it came back.
 - **A project that isn't synced never notices.** It works offline and without an account, as every project does today (S01).

@@ -77,11 +77,11 @@ describe.each(parts)("two computers, over %s", (_, make) => {
       settingsAnswer.parse(without(await server.signed("GET", "/v1/settings")));
     expect(await get()).toEqual({ ok: true });
     const first = server.me.shares(server.address, shared({ returns: { one: 2 } }));
-    const put = (by: typeof laptop, n: number, returns: number, signer = by, on = first) =>
+    const put = (by: typeof laptop, n: number, returns: number, on = first) =>
       server.signed(
         "PUT",
         "/v1/settings",
-        signer.shares(server.address, shared({ n, returns: { one: returns } }), on),
+        by.shares(server.address, shared({ n, returns: { one: returns } }), on),
         by,
       );
     const send = () => server.signed("PUT", "/v1/settings", first);
@@ -92,10 +92,15 @@ describe.each(parts)("two computers, over %s", (_, make) => {
       ...{ status: 409, reason: "moved", settings: { settings: { n: 1, returns: { one: 2 } } } },
     });
     expect(await put(laptop, 3, 3)).toMatchObject({ status: 409, reason: "moved" });
-    expect(await put(laptop, 2, 3, server.me)).toMatchObject({ reason: "unsigned" });
+    // Nobody says that somebody else wrote them.
+    const mine = laptop.shares(server.address, shared({ n: 2 }), first);
+    const as = { ...mine, settings: { ...mine.settings, key: server.desk.key } };
+    expect(await server.signed("PUT", "/v1/settings", as, laptop)).toMatchObject({
+      reason: "unsigned",
+    });
     // The next number alone says nothing. It has to name the ones that are there.
     const other = server.me.shares(server.address, shared({ returns: { one: 5 } }));
-    expect(await put(laptop, 2, 3, laptop, other)).toMatchObject({ reason: "moved" });
+    expect(await put(laptop, 2, 3, other)).toMatchObject({ reason: "moved" });
     const elsewhere = laptop.shares("https://other.example", shared({ n: 2 }), first);
     expect(await server.signed("PUT", "/v1/settings", elsewhere, laptop)).toMatchObject({
       reason: "unsigned",
@@ -138,6 +143,23 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     const paused = server.me.shares(server.address, shared({ n: 3, paused: true }), on(2, first));
     expect(await put(paused)).toMatchObject({ ok: true });
     expect((await asks()).settings).toBe(3);
+  });
+
+  test("after the server went back, any computer brings what another one signed since", async () => {
+    const put = (one: object, by = server.desk) => server.signed("PUT", "/v1/settings", one, by);
+    const first = server.me.shares(server.address, shared());
+    good(await put(first));
+    const second = laptop.shares(server.address, shared({ n: 2, paused: true }), first);
+    // The laptop wrote them, and the desk is the one that is on now.
+    expect(await put(second)).toMatchObject({ ok: true });
+    expect((await asks()).settings).toBe(2);
+    // Nobody makes them up or changes them on the way, and they have to be newer.
+    const other = laptop.shares(server.address, shared({ n: 3, paused: false }), second);
+    const changed = { ...other.settings.settings, paused: true };
+    const forged = { ...other, settings: { ...other.settings, settings: changed } };
+    expect(await put(forged)).toMatchObject({ ok: false, reason: "unsigned" });
+    expect(await put(first)).toMatchObject({ ok: false, reason: "moved" });
+    expect((await asks()).settings).toBe(2);
   });
 
   test("pausing agents reaches those in the cloud at once", async () => {
@@ -276,6 +298,44 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     const { result } = await server.speaks(agent.key, "initialize", begins);
     expect(result.instructions).toContain("Write short notes.");
     expect(result.instructions).not.toContain("Sand the floor");
+  });
+
+  test("the owner's rules for a project go with it, and the others stay", async () => {
+    await server.copies(from);
+    const at = new Date().toISOString();
+    const text = { never: "", ask: "Oil every hinge.", may: "", also: "" };
+    const project = { kind: "project", project: from.id };
+    const both = [
+      { about: { kind: "shared" }, n: 1, at, text: { ...text, ask: "Write short notes." } },
+      { about: project, n: 1, at, text },
+    ];
+    const send = (texts: object[]) => {
+      const digest = createHash("sha256").update(JSON.stringify(texts)).digest("base64url");
+      return server.signed("PUT", "/v1/rules", { digest, texts });
+    };
+    const kept = () => {
+      const [store, of] = [
+        server.storage("access"),
+        "SELECT name FROM sqlite_master WHERE type='table'",
+      ];
+      const all = store.run(of).map(({ name }) => store.run(`SELECT * FROM "${name}"`));
+      return JSON.stringify(all);
+    };
+    good(await send(both));
+    expect(kept()).toContain("Oil every hinge.");
+    const { rules: before } = await asks();
+    const { entries } = await server.reads(from.id);
+    const to = onTop(nothing, entries);
+    good(await server.signed("POST", `${path()}/moves`, { type: "away", at: to }));
+    good(await server.signed("DELETE", path()));
+    expect(kept()).not.toContain("Oil every hinge.");
+    expect(kept()).toContain("Write short notes.");
+    // Its digest is another one, so the computer that sent them looks again, and what it sends counts.
+    const { rules: after } = await asks();
+    expect(after).toMatchObject({ key: server.desk.key });
+    expect(after?.digest).not.toBe(before?.digest);
+    good(await send(both.slice(0, 1)));
+    expect(kept()).toContain("Write short notes.");
   });
 
   test("a project goes to one computer and comes back, and the other one takes it if that is lost", async () => {

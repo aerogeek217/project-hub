@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { stored } from "../../apps/server/limits";
@@ -73,6 +74,23 @@ describe("in Cloudflare's program", { timeout: 180_000 }, () => {
       const sizes = await (await fetch(`${there.server.url}/sizes`, asks)).json();
       expect(sizes[1]).toBeGreaterThan(sizes[0] + 1_000_000);
       expect(sizes[2]).toBe(sizes[0]);
+      // Pictures work in this program too, and so does deleting a project with all of them.
+      const path = `/v1/projects/${from.id}`;
+      const picture = Buffer.from("A door");
+      const digest = createHash("sha256").update(picture).digest("hex");
+      const put = `${path}/pictures?digest=${digest}`;
+      const asked = () => there.signed("POST", `${path}/pictures`, { digests: [digest] });
+      expect(await asked()).toMatchObject({ ok: true, misses: [digest] });
+      good(await there.signed("PUT", put, new Uint8Array(picture)));
+      expect(await asked()).toMatchObject({ ok: true, misses: [] });
+      const { at: now } = good(await there.signed("GET", path));
+      const { revision, chain, said, saidChain } = now;
+      const at = { revision, chain, said, saidChain };
+      good(await there.signed("POST", `${path}/moves`, { type: "away", at }));
+      good(await there.signed("DELETE", path));
+      expect(await there.signed("PUT", put, new Uint8Array(picture))).toMatchObject({
+        ...{ status: 404, reason: "gone" },
+      });
       for (const [part, make] of parts) {
         const here = await cloud(make);
         await here.copies(from);
