@@ -119,16 +119,22 @@ test("what stopped a project is said on its page, with the way on", async ({ pag
 });
 
 test("the owner gets a project that only another computer has", async ({ page }) => {
+  const here = "It's on this computer too, where it doesn't sync now.";
+  const changed =
+    "It was changed on this computer too, so Hub doesn't replace what is here before you say so. Press Get a copy to choose.";
   const others = [
     { id: "p2", title: "Garden shed", key: "GS" },
     { id: "p3", title: "Kite workshop", key: "KW", computer: "Office PC" },
+    { id: "p4", title: "Tool shelf", key: "TS", text: here },
+    { id: "p5", title: "Bread oven", text: changed },
   ];
   const { desk } = await open(page, { others });
   const text = "Another project here has the same issue prefix.";
   desk.does = () => ({ ok: false, text });
   await goTo(page, "Projects");
   const list = page.getByRole("region", { name: "On your other computers" });
-  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.getByRole("listitem")).toHaveCount(4);
+  await expect(list.getByRole("listitem").nth(2)).toContainText(here);
   await expect(list).toContainText("Only on Office PC for now, so here you could only read it");
   await shot(page, "others");
   await list.getByRole("button", { name: "Get a copy of Garden shed" }).click();
@@ -138,7 +144,7 @@ test("the owner gets a project that only another computer has", async ({ page })
     return undefined;
   };
   await list.getByRole("button", { name: "Get a copy of Garden shed" }).click();
-  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.getByRole("listitem")).toHaveCount(3);
   expect(desk.asked).toEqual(Array(2).fill({ type: "bring", projectId: "p2" }));
 });
 
