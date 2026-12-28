@@ -112,7 +112,13 @@ const standing = z.strictObject({
   /** The owner said that the server keeps nothing of it, and that isn't done yet. */
   emptying: z.literal(true).optional(),
   /** What the first copy takes the place of, where the owner said so. */
-  instead: z.strictObject({ id: z.uuid(), revision: z.int(), said: z.int() }).optional(),
+  instead: z
+    .strictObject({
+      ...{ id: z.uuid(), revision: z.int(), said: z.int() },
+      /** The computer that had it to itself then, by its key. */
+      home: z.string().optional(),
+    })
+    .optional(),
   /** Why it stopped, and how it was before. */
   why: stopped.optional(),
   was: z.enum(modes).optional(),
@@ -277,6 +283,9 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
   const marks = new Map<string, number>();
   const marked = (id: string) => void marks.set(id, (marks.get(id) ?? 0) + 1);
   const isHere = db.prepare("SELECT 1 FROM project WHERE id=?");
+  const sizes = db.prepare(
+    "SELECT revision,(SELECT COUNT(*) FROM discussion WHERE projectId=id) AS said FROM project WHERE id=?",
+  );
   const laterEntries = db.prepare(
     "SELECT record,requestId FROM history WHERE projectId=? AND revision>? ORDER BY revision",
   );
@@ -590,20 +599,23 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
     }
     remember(known);
   }
-  /** How many of these texts, from the first on, are what this computer has. */
+  /** How many of these texts, from the first on, are what this computer has, and if that is all here. */
   function alike(id: string, entries: readonly string[], messages: readonly string[]) {
+    let isAll = true;
     const same = (all: Iterable<string>, theirs: readonly string[]) => {
       let n = 0;
       for (const text of all) {
-        if (text !== theirs[n]) return n;
+        if (text !== theirs[n]) {
+          isAll = false;
+          return n;
+        }
         n++;
       }
       return n;
     };
-    return {
-      revision: same(texted(id, "entry"), entries),
-      said: same(texted(id, "message"), messages),
-    };
+    const revision = same(texted(id, "entry"), entries);
+    const said = same(texted(id, "message"), messages);
+    return { revision, said, isAll };
   }
 
   function unlists(id: string, now: Synced, to: Pick<Reached, "revision" | "said">) {
@@ -811,8 +823,8 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         if (isNew && had) {
           learns(id, came);
           const same = alike(id, came.entries, came.messages);
-          from = { revision: had.revision, said: going.all(id, 0, -1).length };
-          if (same.revision !== from.revision || same.said !== from.said) throw new Apart(id, same);
+          if (!same.isAll) throw new Apart(id, same);
+          from = { revision: same.revision, said: same.said };
         }
         if ((had?.revision ?? 0) !== from.revision) throw new Conflict("stale");
         const skip = isNew ? from : { revision: 0, said: 0 };
@@ -922,6 +934,11 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         return { from, to };
       }),
     alike,
+    /** How much there is of a project here: its entries, and all messages, also those that stay here. */
+    sizeOf(id: string) {
+      const { revision = 0, said = 0 } = sizes.get(id) ?? {};
+      return { revision: Number(revision), said: Number(said) };
+    },
     /**
      * Takes everything after a point off the list again, so that it's signed anew. What this computer
      * signed with a key that it doesn't have any more counts for nothing.

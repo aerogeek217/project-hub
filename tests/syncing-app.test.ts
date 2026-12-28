@@ -628,6 +628,25 @@ describe("what goes up beside the projects", () => {
     expect([desk.failures, laptop.failures]).toEqual([[], []]);
   });
 
+  test("a computer that takes a project back sends its limit along again", async () => {
+    const { server, desk, laptop, id } = await two();
+    desk.own.returns = { [id]: 2 };
+    desk.desk.wants({ returns: { [id]: 2 } });
+    for (const at of [desk, laptop]) await at.desk.look();
+    expect(await desk.desk.copying.away(id, true)).toEqual({ ok: true });
+    for (const at of [desk, laptop]) await at.desk.look();
+    const settings = async () => {
+      const reply = await server.signed("GET", "/v1/settings", undefined, laptop.me);
+      const { settings } = good(reply) as { settings: { settings: { returns: object } } };
+      return settings.settings.returns;
+    };
+    expect([await settings(), laptop.own.returns]).toEqual([{}, { [id]: 2 }]);
+    good(await laptop.asks({ type: "takeBack", projectId: id }, "Take it back"));
+    for (const at of [laptop, desk, laptop, desk]) await at.desk.look();
+    expect([laptop.mode(id), await settings()]).toEqual(["on", { [id]: 2 }]);
+    expect([desk.own.returns, laptop.own.returns]).toEqual([{ [id]: 2 }, { [id]: 2 }]);
+  });
+
   test("nor of one whose first copy was stopped on its way", async () => {
     const { server, desk } = await two();
     const { id } = desk.project("Kitchen shelf", "KS");

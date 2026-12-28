@@ -94,6 +94,8 @@ const trustFile = z.strictObject({
   marked: moment.optional(),
 });
 type TrustFile = z.infer<typeof trustFile>;
+/** What the server listed last, and the number of the settings that it had then. */
+type Listing = Pick<News, "settings" | "projects">;
 /** What the settings are made of, how a chain of them is made. */
 export const settingsChain: SettingsChain = { chained, digest: (one) => hashOf(settingsText(one)) };
 const hashOfSaying = (address: string) => (one: Saying) => hashOf(sayingText(address, one));
@@ -393,12 +395,12 @@ export function trustingDesk(o: TrustingOptions) {
    * Goes by the owner's lists and limits as another computer left them, and sends what was changed
    * here. What the owner changed on both sides comes together, and what they did here counts.
    */
-  async function settles(server: Server, n: number, news?: Pick<News, "settings" | "projects">) {
+  async function settles(server: Server, n: number, news?: Listing) {
     const { address } = server.joined;
     const last = at(server).settled;
     // The catalog was put back from a backup, so the lists in it are older than those that count.
     if (last && (sync.ownLists()?.lists?.n ?? 0) < last.settings.settings.n)
-      if (!(await takes(server, last))) return;
+      if (!(await takes(server, last, news))) return;
     let isHeard = false;
     for (let tries = 0; tries < 5; tries++) {
       let had = at(server);
@@ -435,7 +437,7 @@ export function trustingDesk(o: TrustingOptions) {
             if (!(await goesOver(server, all))) return;
             n = -1;
             continue;
-          } else if (came === "newer" && !(await takes(server, all))) return pauses(server);
+          } else if (came === "newer" && !(await takes(server, all, news))) return pauses(server);
           n = settings.settings.n;
           had = at(server);
         }
@@ -595,7 +597,7 @@ export function trustingDesk(o: TrustingOptions) {
     sync.listsAre({ lists: numberOf(all), ...(same ? {} : { changed: true }) });
   }
   /** Takes over settings of another computer. Gives false where the owner has to choose first. */
-  async function takes(server: Server, all: Settled): Promise<boolean> {
+  async function takes(server: Server, all: Settled, news?: Listing): Promise<boolean> {
     const { settings } = all.settings;
     const own = sync.ownLists();
     const ours = o.own.lists();
@@ -611,18 +613,22 @@ export function trustingDesk(o: TrustingOptions) {
     const isSame = !!last && own?.lists?.hash === numberOf(last).hash;
     const before = isSame ? last.settings.settings.lists : undefined;
     await o.own.takes(settings.lists, numberOf(all), !before && !!own?.changed, before);
-    goesBy(server, all);
+    goesBy(server, all, news);
     return true;
   }
-  function goesBy(server: Server, all: Settled) {
+  function goesBy(server: Server, all: Settled, news?: Listing) {
     // What the owner did here while the lists were taken over counts, such as to pause all agents.
     const had = at(server);
     save({ ...had, settled: kept(all) });
     const { settings } = all.settings;
     if (had.mine.paused === undefined && settings.paused !== o.own.paused())
       o.own.setPaused(settings.paused);
-    // One that another computer has to itself can come back from here, with the limit it had.
-    const isAway = (id: string) => sync.syncedAt(id)?.mode === "away";
+    // One that another computer has to itself can come back from here, with the limit it had. The
+    // list says so before this computer has followed it.
+    const { key } = server.joined.me;
+    const homes = new Map((news?.projects ?? []).map(({ id, home }) => [id, home?.key ?? key]));
+    const isAway = (id: string) =>
+      sync.syncedAt(id)?.mode === "away" || (homes.get(id) ?? key) !== key;
     const away = Object.entries(o.own.returns()).filter(([id]) => isAway(id));
     o.own.setReturns({
       ...Object.fromEntries(away),

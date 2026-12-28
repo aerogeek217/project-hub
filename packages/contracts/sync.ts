@@ -96,7 +96,15 @@ export type Home = z.infer<typeof home>;
  * What a computer asks about where a project is worked on: that it has the project to itself from now
  * on, that it's done with that, or that it takes the project back from one that is lost.
  */
-export const moving = z.strictObject({ type: z.enum(["away", "back", "take"]), at: reached });
+export const moving = z.strictObject({
+  type: z.enum(["away", "back", "take"]),
+  at: reached,
+  /**
+   * With `away`: the key by which this computer had the project to itself before it left the server
+   * and joined again. It proves nothing and needs no proof, since any of them can take a project back.
+   */
+  was: computerKey.optional(),
+});
 
 /** What ends a first copy: the ID it gets, and the signature that this is what the computer has. */
 export const copying = z.strictObject({

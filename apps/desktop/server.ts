@@ -89,6 +89,7 @@ export function serverOf(joined: Joined, line: Line) {
           ? {
               ...{ instead: instead.id, seen: String(instead.revision) },
               seenSaid: String(instead.said),
+              ...(instead.home ? { home: instead.home } : {}),
             }
           : {}),
       });
@@ -96,8 +97,9 @@ export function serverOf(joined: Joined, line: Line) {
       return ask(at, { method: "PUT", path: `${of(id)}/copy?${query}`, body });
     },
     copied: (id: string, copying: Copying) => send(at, "POST", `${of(id)}/copied`, copying),
-    moves: (id: string, type: "away" | "back" | "take", at_: Reached) =>
-      send(at, "POST", `${of(id)}/moves`, { type, at: at_ }),
+    /** `was` is the key by which this computer had it to itself before it joined again. */
+    moves: (id: string, type: "away" | "back" | "take", at_: Reached, was?: string) =>
+      send(at, "POST", `${of(id)}/moves`, { type, at: at_, ...(was ? { was } : {}) }),
     /** Stops a copy on its way. What it was to take the place of stays there. */
     stops: (id: string) => ask(doneAnswer, { method: "DELETE", path: `${of(id)}/copy` }),
     leaves: (id: string) => ask(doneAnswer, { method: "DELETE", path: of(id) }),

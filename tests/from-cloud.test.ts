@@ -550,9 +550,11 @@ test("Hub says what else the owner has to know of their projects on other comput
   // Nothing can be chosen while this computer isn't connected.
   expect(syncNote({ ...status, differs: true, out: true })).toContain("isn't connected");
   expect(elsewhereWords({ id: "p", title: "Garden shed", computer: "Desk" })).toBe(
-    "Only on Desk for now, so here you could only read it",
+    "Only on Desk for now, so here you could only read it.",
   );
   expect(elsewhereWords({ id: "p", title: "Garden shed" })).toBeUndefined();
+  const text = "It's on this computer too, where it doesn't sync now.";
+  expect(elsewhereWords({ id: "p", title: "Garden shed", text })).toBe(text);
 });
 
 /** What an agent here with a grant is offered to start with. */

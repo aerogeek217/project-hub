@@ -187,7 +187,10 @@ const mostTimes = 10_000;
 /** So long after its last part a copy that was to take the place of another one is given up. */
 const givenUp = 24 * 60 * 60_000;
 /** A complete copy that another one takes the place of, and how far the computer has seen it. */
-export type Instead = { id: string } & Pick<Reached, "revision" | "said">;
+export type Instead = { id: string; home?: string | undefined } & Pick<
+  Reached,
+  "revision" | "said"
+>;
 
 /** When a key was last looked at, and how to do that again. */
 export type Looked = {
@@ -1035,7 +1038,9 @@ export class ProjectStore {
   #differs(there: Head | "damaged", instead: Instead, key: string): No | undefined {
     if (there === "damaged") return undefined;
     if (there.copied?.of.id !== instead.id) return no("there", words.there);
-    if (there.home && there.home.key !== key) return no("away", words.away(there.home.name));
+    // The owner can have seen that another computer has it to itself, and means that one too.
+    if (there.home && ![key, instead.home].includes(there.home.key))
+      return no("away", words.away(there.home.name));
     if (there.revision !== instead.revision || there.said !== instead.said)
       return no("moved", words.moved);
     return undefined;
@@ -1154,13 +1159,15 @@ export class ProjectStore {
    */
   moves(input: unknown, computer: Pick<Home, "key" | "name">): Moved {
     const done = this.#safely((): Moved => {
-      const { type, at } = moving.parse(input);
+      const { type, at, was } = moving.parse(input);
       const head = this.#head();
       const { home: had, ...rest } = head;
       const mine = had?.key === computer.key;
-      if (type !== "take" && had && !mine) return no("away", words.away(had.name));
+      const before = type === "away" && had?.key === was ? had : undefined;
+      if (type !== "take" && had && !mine && !before) return no("away", words.away(had.name));
       if (type !== "take" && !isAt(at, head)) return no("moved", words.moved);
-      const home = { ...{ key: computer.key, name: computer.name }, at: Date.now() };
+      const { key, name } = computer;
+      const home = { ...{ key, name }, at: before?.at ?? Date.now() };
       if (type === "away" ? !mine : !!had)
         this.#at.once(() => {
           this.#log.same(head);

@@ -94,12 +94,14 @@ export const syncStatus = z.strictObject({
       mark: z.int().nonnegative(),
     })
     .array(),
-  /** Those that only the owner's other computers have. */
+  /** Those that the owner's other computers have, and that this one hasn't or has only by itself. */
   others: z
     .strictObject({
       ...{ id: projectId, title: z.string(), key: z.string().optional() },
       /** The one computer that has it to itself. */
       computer: z.string().optional(),
+      /** That this computer has it too, by itself, or why it couldn't take it. */
+      text: text.optional(),
     })
     .array(),
   /** The owner has to say which lists count before anything comes here (`lists`). */

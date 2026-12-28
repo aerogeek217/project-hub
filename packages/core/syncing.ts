@@ -32,6 +32,22 @@ export type Stopped = {
   prefix?: string | undefined;
 };
 
+/**
+ * Whether a project goes on by itself here, so that whatever the server at that address has of it is
+ * another version, which the owner can take. One that was moved here isn't: the server knows of that,
+ * and what it has is the beginning of the one here.
+ */
+export const isApart = (
+  one: { mode: Mode; of: { address: string } } & {
+    [flag in "home" | "back" | "ending" | "emptying"]?: unknown;
+  },
+  address: string,
+): boolean =>
+  one.mode === "here" &&
+  !one.back &&
+  !one.ending &&
+  (one.of.address !== address || (!one.home && !one.emptying));
+
 /** A change of this project waits for the server's answer, so nothing else changes in it until then. */
 export class Waiting extends Error {
   constructor(readonly projectId: string) {
@@ -78,7 +94,7 @@ export const closedWords: Record<Closed, string> = {
   full: `This project takes all the room that your server has for one. ${readOnly} until you move it to this computer.`,
   unsure:
     "Hub sent this to your server and got no answer, so it can't say yet whether it was saved. Hub keeps asking. Please look again in a moment before you do it once more.",
-  out: `This computer is no longer connected to your server. ${readOnly} until you connect it again or stop syncing the project.`,
+  out: `This computer is no longer connected to the server that this project syncs with. ${readOnly} until you connect it again or stop syncing the project.`,
   clock: `This computer's clock is wrong, so your server didn't take the change. ${readOnly} until the clock is right.`,
   older: `Your server is older than Hub on this computer. ${readOnly} until the server is updated.`,
   withheld: `Your server keeps back something that one of your computers told it, so nothing from it counts here for now. ${readOnly} until it's there.`,
@@ -100,7 +116,7 @@ export const closedToAgents: Record<Closed, string> = {
   full: `This project takes all the room that the owner's server has for one. ${reads}. Tell the owner.`,
   unsure:
     "Hub sent this to the owner's server and got no answer, so nobody knows yet whether it was saved. Send the same request with the same requestId again in a moment, and Hub tells you.",
-  out: `This computer is no longer connected to the owner's server. ${reads}. Tell the owner.`,
+  out: `This computer is no longer connected to the owner's server that this project syncs with. ${reads}. Tell the owner.`,
   clock: `This computer's clock is wrong, so the owner's server didn't take the change. Tell the owner.`,
   older: `The owner's server is older than Hub on this computer. ${reads} until it's updated. Tell the owner.`,
   withheld: `The owner's server keeps back something that one of their computers told it. ${reads}. Tell the owner.`,

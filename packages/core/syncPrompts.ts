@@ -13,6 +13,10 @@ import { placesWords, sentWords, staysWords } from "./syncShown";
 export type Prompt = { message: string; detail: string; answers: readonly string[] };
 
 const agents = "agents on this computer";
+const workWords = (cloudWork: boolean) =>
+  cloudWork
+    ? `${upper(agents)} will also do what agents in the cloud hand out in this project.`
+    : `${upper(agents)} leave alone what agents in the cloud hand out, until you allow it.`;
 /** `others`: the names of the other computers that get a copy. */
 export const startPrompt = (
   title: string,
@@ -26,11 +30,28 @@ export const startPrompt = (
       ? `${listed(o.others.map(quoted))} ${o.others.length === 1 ? "gets" : "get"} a copy.`
       : "None of your other computers gets a copy.",
     "Whoever runs the server can read all of it.",
-    o.cloudWork
-      ? `${upper(agents)} will also do what agents in the cloud hand out in this project.`
-      : `${upper(agents)} leave alone what agents in the cloud hand out, until you allow it.`,
+    workWords(o.cloudWork),
   ].join("\n\n"),
   answers: ["Start syncing"],
+});
+/**
+ * The same where the server has the project already, from another computer. Whichever version the
+ * owner picks, the other one is replaced.
+ */
+export const therePrompt = (
+  title: string,
+  o: { address: string; offer: SyncOffer; cloudWork: boolean },
+): Prompt => ({
+  message: `Your server has ${quoted(title)} already. Which version should your computers use?`,
+  detail: [
+    "It got there from another of your computers, and that version can be different from the one here.",
+    "Use the server's version: Hub sends nothing. What was changed only here is replaced, after Hub has made a backup.",
+    `Use this computer's version: it replaces what the server has, for your other computers too, even if one of them has the project to itself now. Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here.`,
+    ...(placesWords(o.offer) ? [placesWords(o.offer) ?? ""] : []),
+    "Whoever runs the server can read all of it.",
+    workWords(o.cloudWork),
+  ].join("\n\n"),
+  answers: ["Use the server's version", "Use this computer's version"],
 });
 const cancelled = {
   first:
@@ -55,11 +76,14 @@ export const stopPrompt = (title: string): Prompt => ({
 What should your server keep? With a copy, your other computers and agents in the cloud can still read it as it is now. Without one, agents in the cloud can't see it any more and need new keys if you sync it again, and backups of the server go within 30 days. Your other computers keep the copies they have.`,
   answers: ["Keep a copy to read", "Delete it from the server"],
 });
-/** Nothing can be asked of a server that this computer isn't in any more. */
+/**
+ * Nothing can be asked of a server that this computer isn't in any more, and the one that it's in now
+ * knows nothing of the project.
+ */
 export const leftPrompt = (title: string): Prompt => ({
   message: `Keep ${quoted(title)} on this computer only?`,
   detail:
-    "This computer isn't connected to your server any more, so nothing changes there. Here you can change the project again, and what you change stays on this computer.",
+    "This computer isn't connected any more to the server that the project syncs with, so nothing changes there. Here you can change the project again, and what you change stays on this computer.",
   answers: ["Keep it here only"],
 });
 /** The server keeps something back, so it isn't asked for this either. */
@@ -74,6 +98,19 @@ export const takeBackPrompt = (title: string, computer: string): Prompt => ({
   detail: `Only do this if you no longer have that computer. What was changed on it and never sent is missing then, and it can't be sent later. The project goes on from what your server and this computer have.`,
   answers: ["Take it back"],
 });
+/**
+ * The same for a project that another computer has, where the server can't be asked: this computer
+ * isn't in it any more (`left`), or it keeps something back (`withheld`).
+ */
+export const goOnPrompt = (title: string, computer: string, why: "left" | "withheld"): Prompt => ({
+  message: `Go on with ${quoted(title)} on this computer only?`,
+  detail: `Only do this if you no longer have ${quoted(computer)}. ${
+    why === "left"
+      ? "This computer isn't connected any more to the server that the project syncs with"
+      : "Your server keeps something back"
+  }, so Hub doesn't ask it whether it has more. What was changed on ${quoted(computer)} and hasn't come to this computer is missing then. The project goes on from what is here, and what you change stays on this computer.`,
+  answers: ["Go on here only"],
+});
 export const settleAnswers = ["again", "theirs", "anew", "alone"] as const;
 export const settlePrompt = (title: string, why: string): Prompt => ({
   message: `What should Hub do with ${quoted(title)}?`,
@@ -83,7 +120,7 @@ Check again: if whatever was wrong is over, syncing goes on.
 
 Use the server's version: what is on this computer is replaced, after Hub has made a backup.
 
-Use this computer's version: it replaces what the server has, for your other computers too.
+Use this computer's version: it replaces what the server has, for your other computers too, even if one of them has the project to itself now.
 
 Don't sync here any more: the project goes on here by itself, and the server isn't changed.`,
   answers: [
@@ -174,7 +211,7 @@ const renames = ({ title, removed }: InTheWay, then: string) =>
  * `other` the project here that has its issue prefix.
  */
 export function stoppedWords(
-  { doubt, prefix = "" }: Stopped,
+  { doubt, prefix = "" }: Omit<Stopped, "at">,
   name: string | undefined,
   other?: InTheWay,
 ): string {
@@ -197,7 +234,7 @@ export function stoppedWords(
     case "withheld":
       return `${upper(by)} has seen changes in it that your server doesn't show here. The server may be keeping them back.`;
     case "taken":
-      return "Another of your computers went on with it while it was on this one.";
+      return "Another of your computers may have gone on with it while it was on this one.";
     case "refused":
       return "Your server doesn't take it like this any more, so Hub can't send anything.";
     case "named":
@@ -212,12 +249,24 @@ export const syncFailed = {
   out: "This computer isn't connected to a server. Connect it first, under Settings, Sync.",
   gone: "This project isn't in Hub any more.",
   moved: "This project was changed on another computer just now. Try again.",
+  /** What a project says that is set to sync with a server which this computer isn't in. */
+  left: "This computer isn't connected any more to the server that this project syncs with. You can read it, but not change it. Connect this computer to that server again under Settings, Sync. Or turn off Sync here, and the project goes on here by itself.",
+  /** The same where not all of it is there yet, so it can still be changed. */
+  leftHalfway:
+    "This computer isn't connected any more to the server that this project was being sent to. Connect it to that server again under Settings, Sync. Or turn off Sync here, and the project stays on this computer only.",
+  /** Before it can begin to sync with the server that this computer is in now. */
+  elsewhere:
+    "This project is still set to sync with another server. Turn off Sync at the top of its page first.",
+  changed:
+    "This project was changed while Hub made a backup of it, so nothing was replaced. Try again.",
   busy: "This project is syncing already, or is just being sent.",
   apart:
+    "It was changed on this computer too, so Hub doesn't replace what is here before you say so. Press Get a copy to choose.",
+  strange:
     "This computer has a project with the same ID that began in another way. Nothing was changed.",
+  /** It's on this computer by itself, and the server has it as well. */
+  alone: "It's on this computer too, where it doesn't sync now.",
   named: "Another project here has the same issue prefix. Change that one's first, and try again.",
-  there:
-    "This project is on your server already. To go on with it, choose Get a copy on the page Projects, under On your other computers.",
   new: "This computer doesn't know yet which computers are yours. Enter the code of one of them under Settings, Sync, and wait a minute.",
   unfit:
     "Something in this project's history doesn't fit, so Hub doesn't send it. Look under Settings, Data first.",
