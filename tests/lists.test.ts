@@ -17,7 +17,6 @@ import { workFields } from "../packages/contracts/work";
 import { details } from "../packages/core";
 import { backlogOf, laterWords, orderChanged } from "../packages/core/backlog";
 import { dispatch } from "../packages/core/clients";
-import { contextPages } from "../packages/core/context";
 import { readyToDispatch, refusalText, restingWork } from "../packages/core/control";
 import { partNames } from "../packages/core/epicPage";
 import { levelWords } from "../packages/core/levels";
@@ -141,8 +140,6 @@ test("nothing else offers work from a project that rests, unless the owner gave 
   const offered = () => {
     const now = get(p);
     const waits = ask(p, "Lead/one", "feed").alerts.filter((a: Reply) => a.kind === "ready");
-    const page = contextPages([now], { now: new Date(), lists: store.preferences() });
-    const told = [...page].find(([name]) => name.endsWith("context.md"))?.[1] ?? "";
     const idle = item(idea);
     if (!idle) throw Error("No idea");
     const yes = { outcome: "accept" } as const;
@@ -151,7 +148,6 @@ test("nothing else offers work from a project that rests, unless the owner gave 
       give: readyToDispatch([now], rank, Date.now(), inactive()).map((r) => r.item.id),
       left: restingWork([now], rank, Date.now(), inactive()),
       idea: entryNext(now, idle, yes, undefined, rank, new Date(), { inactive: inactive() }).text,
-      notes: told.split("## Next up\n\n")[1]?.split("\n\n## ")[0],
     };
   };
   change(first, { stage: "Done" });
@@ -160,7 +156,6 @@ test("nothing else offers work from a project that rests, unless the owner gave 
     give: [second, free],
     left: undefined,
     idea: "It'll be 2nd in the backlog. Agents can start on it then.",
-    notes: "- **DE-2** Solder it\n- **DE-4** Print the lid",
   });
   expect(write(store, (now) => named(now, "statuses", "Paused", "On the shelf"))).toBe("saved");
   status("Paused");
@@ -169,8 +164,6 @@ test("nothing else offers work from a project that rests, unless the owner gave 
     give: [],
     left: "Agents leave Demo alone while it's On the shelf, so nothing from it is here.",
     idea: "It'll be 2nd in the backlog. Agents leave this project alone while it's On the shelf.",
-    notes:
-      "_The owner has this project under On the shelf. Leave it alone, unless they ask you for something in it._",
   });
   expect(next(store, p)).toEqual([
     ["Solder it", false, { reason: "inactive", by: ["On the shelf"] }],
@@ -182,10 +175,7 @@ test("nothing else offers work from a project that rests, unless the owner gave 
   expect(next(store, p)[0]).toEqual(["Solder it", true]);
   const others = ask(p, "Lead/one", "next").items[0];
   expect(others).toMatchObject({ ready: false, bars: [{ reason: "inactive" }, {}] });
-  expect(offered()).toMatchObject({
-    alerts: [second],
-    notes: expect.stringMatching(/ask you for something in it\._\n\n- \*\*DE-2\*\* Solder it$/),
-  });
+  expect(offered().alerts).toEqual([second]);
   // An agent can't send another there that way.
   change(free, { assignee: { kind: "Agent", name: "Builder" } }, "Lead/one");
   expect(next(store, p)[1]).toEqual([
@@ -225,33 +215,23 @@ test("Give out work names every project it leaves out, each with its own status 
 });
 
 test("agents read the owner's names, with the ones that the tools take beside them (B154)", async () => {
-  const { store, p, get, ask, write: put, issue, item } = await bench();
+  const { store, p, ask, write: put, issue, item } = await bench();
   put(p, { type: "level", level: "hands-on" });
   const filter = issue("Cut the case");
   const lid = issue("Print the lid", { dependencies: [filter] });
   const agent = (op: string, payload: object) => ask(p, "Builder/one", op, payload).why ?? "";
   const plan = (id: string) => agent("decide", { id, question: "Do it", why: "So.", plan: true });
-  const page = () => {
-    const pages = contextPages([get(p)], { now: new Date(), lists: store.preferences() });
-    return [...pages].find(([name]) => name.endsWith("context.md"))?.[1] ?? "";
-  };
-  const heads = () => [...page().matchAll(/^## (.*)$/gm)].map(([, head]) => head).slice(4, 7);
   // Until the owner renames any they are the same but for one (B183), and nothing is said twice.
   expect(agent("claim", { id: filter })).toMatch(/ask them to move it to In progress \(Doing\)\./);
-  expect(heads()).toEqual(["In progress (Doing)", "Review", "To do"]);
 
   for (const [group, id, name] of [
     ["stages", "To do", "Open"],
     ["stages", "Doing", "Under way"],
     ["stages", "Review", "To check"],
     ["stages", "Done", "Shipped"],
-    ["priorities", "Normal", "Whenever"],
   ] as const)
     expect(write(store, (now) => named(now, group, id, name))).toBe("saved");
   expect(agent("claim", { id: filter })).toMatch(/ask them to move it to Under way \(Doing\)\./);
-  expect(heads()).toEqual(["Under way (Doing)", "To check (Review)", "Open (To do)"]);
-  expect(page()).toContain("Priority Whenever");
-  expect(page()).toContain("_Nothing here._");
   const edit = (id: string, stage: string, who?: string) =>
     put(p, { type: "edit", id, fields: { ...workFields.strip().parse(item(id)), stage } }, who);
   edit(filter, "Done");

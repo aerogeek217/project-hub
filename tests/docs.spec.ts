@@ -170,8 +170,7 @@ async function bridge(page: Page, options: { slow?: boolean } = {}) {
               ]),
             ),
           access: async () => null,
-          discover: async () => ({ kind: "watches", roots: [] }),
-          destinations: async () => ({ kind: "places", places: [] }),
+          discover: async () => ({ kind: "discard" }),
           docs: async (input: Record<string, unknown>) => {
             calls.push(input);
             // An older search that answers late must not replace a newer one.

@@ -770,12 +770,12 @@ export async function openCatalog(
       if (input.cover) writeCover(path, next.cover, input.cover.jpeg);
       return get(next.id) ?? next;
     }
-    /** The folders projects have, by what tells one from another, or with `removed` those of removed ones. */
-    function linkedKeys(removed = false) {
+    /** The folders projects have, by what tells one from another. */
+    function linkedKeys() {
       const linked = new Set<string>();
       for (const row of db
         .prepare(
-          `SELECT platform,path,device,fileId FROM project_location WHERE ${removed ? "NOT " : ""}(${inHub("projectId")})`,
+          `SELECT platform,path,device,fileId FROM project_location WHERE ${inHub("projectId")}`,
         )
         .iterate()) {
         const [id, path] = locationKeys({

@@ -131,7 +131,7 @@ const resultWords: Record<Activity["status"], string> = {
 };
 /** What stays with the owner, whatever access an agent has. */
 const asksFirst =
-  "Hub still asks you in a separate window before a project is moved, a program is started or money is spent.";
+  "Hub still asks you in a separate window before a folder is linked, a program is started or money is spent.";
 /** What is set up for agents, each a page of its own (B131), by its name. */
 export const agentViews = {
   access: "Agent access",

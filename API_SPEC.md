@@ -17,7 +17,6 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 | `portfolio.cover(id, digest)` | The JPEG as base64 for the project's current digest, or null |
 | `portfolio.checkLocations(projectId)` | The state of each linked path by location ID. Takes no path |
 | `portfolio.manageLocation(action)` | projectId, expectedRevision and `attach` (`folder` or `git`), `relink` or `detach` (locationId). The app picks paths and asks. Returns the project or a reason, such as `cancelled` or `conflict` |
-| `portfolio.destinations(input)` | Lists destinations, adds one with the native picker, edits its name and status IDs, removes one, dismisses a recovery notice, or moves one folder by projectId, expectedRevision, locationId and destination ID. Takes no path and no approval. Returns destinations with free bytes or null, or the moved project with `cleanupPending` |
 | `portfolio.preferences(record?)` | Reads the definitions, or saves the complete record with the revision that was read. Refuses stale revisions, changes to the stage mappings of issues, unsafe removals, and a new name that Hub uses for something else (`newClash`). A retired status or priority needs an added entry with its ID, group, name and a live replacement (ADR 0018, 0078). `review` is the default level as `{ level }`, Checkpoints when left out |
 | `portfolio.planning()`, `portfolio.plan(input)` | The planning journal, and one entry in it (see below) |
 | `portfolio.work(input)` | One action on a project's work (see below) |
@@ -80,7 +79,7 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 | `cite` | `add` and `remove` links to requirements. An agent can only add |
 | `propose` | An agent's: `fields`, `why` and `of` |
 | `session` | Owner: `start` (`objectives`, `coordinator` or null, `timeZone`, `length` as `minutes` or `until`, and with an agent as coordinator `package`: a `level` and the IDs of its `items`), `pause`, `resume`, `extend` (`was` and the new `end`) or `finish`. The requestId becomes the session's ID (ADR 0051) |
-| `undo` | Owner: takes back an answer whole. `event` is the revision of any entry of it. When an agent or the owner has acted on it since, it is `invalid` with who did what, and nothing changes. For an answer to a note the reply has `note`: `back` when its file is where it was, or `left` (ADR 0082) |
+| `undo` | Owner: takes back an answer whole. `event` is the revision of any entry of it. When an agent or the owner has acted on it since, it is `invalid` with who did what, and nothing changes. See ADR 0082 |
 | `ownerCheck` | Owner: `on` or off |
 | `level` | Owner: `level`, or null to follow the one above, for the project or the area in `capability`. For the project also `coordinator`: the one agent that closes what others finish, by name, or null for that of the other projects |
 | `requirement` | Owner: writes one from `fields`, with `from` the note or entry it was made from, which that settles. With `id` it changes fields or the `state`, and `same` says that only the wording changed |
@@ -133,12 +132,11 @@ It runs nowhere yet (ADR 0094). Everything is JSON over HTTPS. Outside of MCP, e
 
 ## Discovery
 
-`portfolio.discover` takes one command. None has a source path, a remote URL or a credential, and polling keeps a review that is open. See ADR 0012, 0017, 0020, 0022 and 0023, and packages/contracts/discovery.ts.
+`portfolio.discover` takes one command. None has a source path, a remote URL or a credential. See ADR 0012, 0017, 0020, 0022 and 0023, and packages/contracts/discovery.ts.
 
 | Commands | What they do |
 |---|---|
 | `scan`, `image`, `import`, `discard` | Scan opens the native picker. Image takes candidate and image IDs. Import takes a candidate ID, title, optional category and cover. Discard ends the review |
 | `status`, `compare`, `sync`, `unlink`, `design` | For one project and revision: the local Git state, a comparison with GitHub (optionally with a token), a refresh of a public owner/name, removing the link, and a cover from a provider |
-| `watch`, `watches`, `configureWatch`, `poll`, `watched`, `unwatch` | Saved roots: adding one asks, a poll gives only a summary, and `watched` opens a new review |
-| `batch`, `group`, `arrange`, `boundary`, `resetBoundaries` | Import 1 to 500 different IDs with status, priority, categories and tags. Group asks a provider about up to 25. Arrange corrects up to 3,000 directories, and undo takes an empty list. The app works out again which can be imported, and takes only those |
+| `batch`, `group`, `arrange` | Import 1 to 500 different IDs with status, priority, categories and tags. Group asks a provider about up to 25. Arrange corrects up to 3,000 directories, and undo takes an empty list. The app works out again which can be imported, and takes only those |
 | `ai`, `saveAI`, `storeKey`, `removeKey`, `testAI` | Settings, whether each provider has a key, whether it can be protected, and use in UTC. No reply has a key. The app checks the switch, feature, budget, provider and approval |

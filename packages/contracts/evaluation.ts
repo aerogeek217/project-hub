@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Evaluation images in `_hub` (ADR 0044, B61). Agents leave screenshots for the
- * owner in a folder Hub owns beside the context folder, one folder per project.
+ * owner in a folder Hub owns, one folder per project.
  * Every file there is untrusted: Hub checks the name, reads the type and size
  * from the bytes, and deletes only inside `_hub`. An image the owner keeps is
  * copied into managed storage, where it enters backups.

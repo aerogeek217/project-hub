@@ -1,6 +1,5 @@
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { DroppedNote } from "../../packages/contracts/context";
 import type { PendingRequest } from "../../packages/contracts/inbox";
 import { display } from "../../packages/contracts/preferences";
 import { textLimits } from "../../packages/contracts/requests";
@@ -66,7 +65,6 @@ import {
   checkNext,
   decideNext,
   handoffNext,
-  noteNext,
   proposalNext,
   reviewerNext,
   revisitNext,
@@ -1219,56 +1217,6 @@ export function SessionOpen({ row, openSessions }: { row: SessionRow; openSessio
           <div className="actions">
             <button type="button" className="soft" data-answer onClick={openSessions}>
               See all sessions
-            </button>
-          </div>
-        </div>
-      </InBar>
-    </>
-  );
-}
-
-/** A note that someone left in the folder of notes. */
-export function NoteOpen({
-  note,
-  busy,
-  answer,
-}: {
-  note: DroppedNote;
-  busy: boolean;
-  answer: (accept: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <>
-      <Title>
-        <Name text={note.file} />
-      </Title>
-      {note.text ? <PlainText text={note.text} /> : <p>This note is empty.</p>}
-      <More>
-        <p>Whatever you choose, the file moves to the folder “done”.</p>
-      </More>
-      <InBar>
-        <div className="req-form">
-          <NextStep next={noteNext(note)} id={id} />
-          <div className="actions">
-            <button
-              type="button"
-              className="primary"
-              data-answer
-              disabled={busy}
-              aria-describedby={id}
-              onClick={firstClick(() => answer(true))}
-            >
-              {note.key ? `Add to ${note.key}` : "Create issue"}
-            </button>
-            <button
-              type="button"
-              className="soft"
-              data-refuse="focus"
-              disabled={busy}
-              onClick={firstClick(() => answer(false))}
-            >
-              Dismiss
             </button>
           </div>
         </div>

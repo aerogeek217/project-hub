@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, open, opendir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { type Candidate, type Report, report, type Signal } from "../contracts/discovery";
-import { decisionKey, resolveFolders } from "../core/boundaries";
+import { resolveFolders } from "../core/boundaries";
 import { locationKeys } from "../core/locations";
 import { inspectLocation, validatePath } from "./locations";
 
@@ -35,16 +35,13 @@ function identity(info: {
 }
 export async function scan(
   root: string,
-  exclusions: string[] = [],
   linked = new Set<string>(),
-  ignored = new Set<string>(),
   /** How many levels below it. */
   depth = 10,
 ): Promise<Report> {
   const base = await inspectLocation(root, "folder");
   const directories: NonNullable<Report["directories"]> = [];
   const result: Report = { directories, items: [], limited: false, skipped: 0 };
-  const excluded = new Set(exclusions.map((name) => name.toLowerCase()));
   const queue: [string, string[], string?][] = [[root, []]];
   const visited = new Set<string>();
   let remaining = 30000;
@@ -63,20 +60,6 @@ export async function scan(
       visited.add(key);
       const names = locationKeys(folder);
       const known = names.some((k) => linked.has(k));
-      if ([decisionKey(folder), ...names].some((k) => ignored.has(k))) {
-        directories.push({
-          location: folder,
-          title: basename(path).trim().slice(0, 160) || "Project",
-          folders: folders.length ? [basename(root) || root, ...folders.slice(0, -1)] : [],
-          parent,
-          linked: known,
-          signals: [],
-          images: [],
-          pruned: true,
-        });
-        result.skipped++;
-        continue;
-      }
       const signals = new Set<Signal>();
       const images: Candidate["images"] = [];
       let git = false;
@@ -103,10 +86,6 @@ export async function scan(
         try {
           validatePath(child, process.platform);
           if (entry.isDirectory()) {
-            if (excluded.has(name.toLowerCase())) {
-              result.skipped++;
-              continue;
-            }
             if (folders.length < depth && queue.length < 3000)
               queue.push([child, [...folders, name], folder.id]);
             else result.limited = true;

@@ -8,7 +8,6 @@ import {
   type LocationAction,
 } from "../../packages/contracts/locations";
 import { changeLocation, demo } from "./catalog";
-import { MoveDialog } from "./Moves";
 
 const states: Record<Availability, string> = {
   available: "available",
@@ -52,7 +51,6 @@ export function Locations({ project, update }: Props) {
   const [refresh, setRefresh] = useState(0);
   const [online, setOnline] = useState(true);
   const [pending, setPending] = useState<LocationAction>();
-  const [moving, move] = useState<string>();
   const [choice, setChoice] = useState("");
   const target = { projectId: project.id, expectedRevision: project.revision };
   const old =
@@ -133,14 +131,6 @@ export function Locations({ project, update }: Props) {
   }
   return (
     <div className="locations">
-      {moving && (
-        <MoveDialog
-          project={project}
-          locationId={moving}
-          update={update}
-          close={() => move(undefined)}
-        />
-      )}
       <div className="row">
         <p>
           Link the folders and Git repositories this project lives in. Your files stay where they
@@ -172,11 +162,6 @@ export function Locations({ project, update }: Props) {
               </small>
             </div>
             <div className="link-actions">
-              {!demo && (
-                <button type="button" disabled={busy || !!pending} onClick={() => move(r.id)}>
-                  Move
-                </button>
-              )}
               <button
                 type="button"
                 disabled={busy || !!pending}

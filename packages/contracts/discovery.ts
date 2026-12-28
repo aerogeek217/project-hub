@@ -46,14 +46,10 @@ export const correction = z.enum([
 export type Correction = z.infer<typeof correction>;
 export const role = z.enum(["Auto", "Container", "Project", "Ignore"]);
 export type Role = z.infer<typeof role>;
-export const decisions = z.strictObject({ location, role }).array().max(10000);
-export type Decisions = z.infer<typeof decisions>;
 export const directory = candidate.extend({
   parent: id.optional(),
   linked: z.boolean().optional(),
-  pruned: z.boolean().optional(),
   role: role.optional(),
-  remembered: z.boolean().optional(),
   state: z.enum(["Container", "Project", "Contents", "Ignored", "Linked", "Limited"]).optional(),
 });
 export type Directory = z.infer<typeof directory>;
@@ -190,46 +186,16 @@ export const suggestedDetails = z.strictObject({
 });
 export type SuggestedDetails = z.infer<typeof suggestedDetails>;
 const target = { projectId: z.string().min(1), revision: z.int().positive() };
-const watchFields = {
-  enabled: z.boolean(),
-  minutes: z.int().min(1).max(1440),
-  exclusions: z
-    .string()
-    .trim()
-    .min(1)
-    .max(255)
-    .regex(/^[^/\\\r\n]+$/)
-    .array()
-    .max(64),
-};
-export const watchRoot = z.strictObject({
-  location: location.extend({ kind: z.literal("folder") }),
-  ...watchFields,
-  last: z
-    .strictObject({
-      at: z.iso.datetime(),
-      available: z.boolean(),
-      count: z.int().nonnegative(),
-      limited: z.boolean(),
-    })
-    .optional(),
-});
-export const watches = watchRoot.array().max(32);
-export type WatchRoot = z.infer<typeof watchRoot>;
 export const discovery = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("arrange"),
     operation: correction,
     ids: id.array().max(3000),
   }),
-  z.strictObject({ action: z.literal("boundary"), id, role, remember: z.boolean() }),
-  z.strictObject({ action: z.literal("resetBoundaries"), id }),
   z.strictObject({ action: z.literal("ai") }),
   z.strictObject({ action: z.literal("saveAI"), settings: aiSettings }),
   z.strictObject({ action: z.enum(["storeKey", "removeKey", "testAI"]), provider }),
-  z.strictObject({ action: z.enum(["scan", "watch", "watches"]) }),
-  z.strictObject({ action: z.enum(["watched", "poll", "unwatch"]), id: id.optional() }),
-  z.strictObject({ action: z.literal("configureWatch"), id, ...watchFields }),
+  z.strictObject({ action: z.literal("scan") }),
   z.strictObject({
     action: z.literal("batch"),
     rows: z

@@ -28,7 +28,6 @@ import { LooseIdea } from "./LooseIdea";
 import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote } from "./Menu";
 import { Messages } from "./Messages";
-import { MoveDialog } from "./Moves";
 import { NewComputers } from "./NewComputers";
 import { PictureHost } from "./Pictures";
 import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
@@ -68,7 +67,6 @@ import { lineOf } from "./useSaving";
 import { InCloud, useServer } from "./useServer";
 import { useTopics } from "./useTopics";
 import { Checked, Connected, InMessages, Leads } from "./Waiting";
-import { Watch } from "./Watches";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import "./work.css";
@@ -263,7 +261,7 @@ function App() {
     [],
   );
   /** The window with workflows, and the one to open first. */
-  const [discovering, showDiscovery] = useState<boolean | string>(false);
+  const [discovering, showDiscovery] = useState(false);
   /** The projects the owner took out of Hub, and whether their list is open (B145). */
   const removed = useRemoved(projects);
   const [removing, showRemoved] = useState(false);
@@ -277,7 +275,6 @@ function App() {
     showAll();
     if (about) nav.replace({ kind: page.kind } as Page);
   };
-  const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
   /** The form for a bug or an idea, and the project it is for (B64). */
   const [reporting, report] = useState<{ project?: string | undefined; kind: ReportKind }>();
@@ -912,12 +909,6 @@ function App() {
         <SyncNote openSync={() => showSettings("sync")} />
       </MayBeOld>
       <Main keys={keysOf} covered={nav.beside.length > 0}>
-        {/* Watched folders poll on every page, and show on Projects. */}
-        {!demo && !discovering && !preferences && (
-          <div hidden={page.kind !== "portfolio"}>
-            <Watch open={showDiscovery} />
-          </div>
-        )}
         {!projects && keep.failed && (
           <p role="alert">
             Hub couldn't open your projects. Quit Hub and start it again. If that doesn't help,
@@ -1081,7 +1072,6 @@ function App() {
             owner={ownerRows}
             triage={nowData.triage}
             pending={inbox.available ? inbox.pending : undefined}
-            drops={inbox.drops}
             sessions={nowData.sessions}
             discussions={discussions}
             topics={topics}
@@ -1333,10 +1323,6 @@ function App() {
         <Settings
           first={preferences === true ? undefined : preferences}
           server={server}
-          review={(id) => {
-            showSettings(false);
-            showDiscovery(id);
-          }}
           projects={projects}
           saved={(p, updated) => {
             adopt(updated);
@@ -1354,7 +1340,6 @@ function App() {
       )}
       {discovering && (
         <DiscoveryView
-          watched={typeof discovering === "string" ? discovering : undefined}
           close={() => showDiscovery(false)}
           add={(project) => {
             cards.made(project, choice);
@@ -1392,9 +1377,6 @@ function App() {
           close={() => showRemoved(false)}
         />
       )}
-      {suggestMove && (
-        <MoveDialog project={suggestMove} close={() => suggest(undefined)} update={put} />
-      )}
       {editing && (
         <Editor
           project={editing === "current" ? current : undefined}
@@ -1411,8 +1393,6 @@ function App() {
                 link: { projectId: p.id },
               });
             setFromSession(undefined);
-            const before = editing === "current" ? current : undefined;
-            if (!demo && before && before.status !== p.status && p.locations.length) suggest(p);
             setProjects((old) =>
               freshest([p, ...(old ?? []).filter((item) => item.id !== p.id)], old),
             );

@@ -1,5 +1,4 @@
 import type { Project } from "../contracts";
-import type { DroppedNote } from "../contracts/context";
 import { surfaceLabel } from "../contracts/harness";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { workerName } from "./agentsPage";
@@ -325,8 +324,6 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
       const { view, project: p, who } = opens.row;
       return proposalIs(p, view, who);
     }
-    case "note":
-      return told("A note someone left for you. Hub doesn't know who wrote it.");
     case "rules": {
       const { one, state } = opens;
       return one ? told(suggestionWords(one, state).says, one.by) : told(confirmSays(state));
@@ -510,12 +507,6 @@ export const replyNext = ({ who }: { who: string | undefined }): Told =>
   told(
     `${who ?? "Everyone in this topic"} gets your reply. A reply doesn't approve any work.`,
     who,
-  );
-export const noteNext = ({ key }: Pick<DroppedNote, "key">): Told =>
-  told(
-    key
-      ? `If you add it, the note becomes a comment on ${key}.`
-      : "If you create an issue, its title comes from the first line of the note.",
   );
 /** Work that was handed to a person. There is nothing to answer. */
 export const handoffNext = (p: Project, on: string): Told =>

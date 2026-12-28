@@ -195,7 +195,7 @@ async function openDesktop(page: Page, stages: Project[], github: Partial<Github
             return { ok: true, project: stages[stage] };
           },
           discover: async (cmd: { action: string; repo?: string }) => {
-            if (cmd.action !== "sync") return { kind: "watches", roots: [] };
+            if (cmd.action !== "sync") return { kind: "discard" };
             synced.push(cmd);
             await answer();
             linked();

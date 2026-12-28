@@ -180,7 +180,6 @@ export const waitsAs: Record<NeedKind, string> = {
   triage: "New bugs and ideas",
   handoff: "Handed to you",
   wake: "An agent to wake",
-  note: "A note",
   rules: "Your rules for agents",
   revisit: "To look at again",
 };

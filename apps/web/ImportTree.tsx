@@ -71,7 +71,6 @@ interface Props {
   pick: (next: Set<string>) => void;
   preview: (id: string) => void;
   adjust: (cmd: Discovery) => Promise<boolean>;
-  watched: boolean;
   undo: number;
 }
 interface Menu {
@@ -107,7 +106,6 @@ export const ImportTree = memo(function ImportTree({
   pick,
   preview,
   adjust,
-  watched,
   undo,
 }: Props) {
   const [showLinked, reveal] = useState(false);
@@ -257,8 +255,6 @@ export const ImportTree = memo(function ImportTree({
           </button>
           <small>
             {detail}
-            {row.pruned ? ", not scanned" : ""}
-            {row.remembered ? ", remembered" : ""}
           </small>
           <button
             type="button"
@@ -399,17 +395,6 @@ export const ImportTree = memo(function ImportTree({
             Show already imported ({linked})
           </label>
         )}
-        {watched && rows[0] && (
-          <button
-            className="text-link"
-            type="button"
-            onClick={() => {
-              if (rows[0]) void adjust({ action: "resetBoundaries", id: rows[0].location.id });
-            }}
-          >
-            Clear corrections
-          </button>
-        )}
       </div>
       <div
         className="scan-menu"
@@ -442,35 +427,6 @@ export const ImportTree = memo(function ImportTree({
                   </button>
                 );
               })
-            )}
-            {watched && single && (
-              <>
-                {single.role && single.role !== "Auto" && !single.remembered && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      openMenu(undefined);
-                      void adjust({
-                        action: "boundary",
-                        id: first.id,
-                        role: single.role ?? "Auto",
-                        remember: true,
-                      });
-                    }}
-                  >
-                    Remember correction
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    openMenu(undefined);
-                    void adjust({ action: "boundary", id: first.id, role: "Auto", remember: true });
-                  }}
-                >
-                  Clear correction
-                </button>
-              </>
             )}
           </>
         )}

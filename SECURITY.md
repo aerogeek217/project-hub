@@ -18,9 +18,9 @@ Read this first part, then the sections your change concerns:
 | [Planning](#planning) | The planning journal |
 | [Discovery and repositories](#discovery-and-repositories), [Git without Git](#git-without-git), [Pull requests](#pull-requests), [Publishing](#publishing), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, what Hub reads of a repository, GitHub, the owner's website, AI providers and keys |
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
-| [Harness sessions](#harness-sessions) | Sessions of Claude Code, Codex and Antigravity, answering Claude Code, and the context folder |
+| [Harness sessions](#harness-sessions) | Sessions of Claude Code, Codex and Antigravity and answering Claude Code |
 | [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
-| [Project moves](#user-approved-project-moves), [Removed projects](#removed-projects), [Saved state](#saved-state-of-a-project) | Moving folders between disks, taking a project out of Hub, and what Hub reads in place of a long history |
+| [Removed projects](#removed-projects), [Saved state](#saved-state-of-a-project) | Taking a project out of Hub, and what Hub reads in place of a long history |
 | [Hosted sync](#hosted-sync) | **Decided and built in part, and nothing syncs yet.** Projects the owner chooses, on a small server: what may leave a computer, keys for agents in the cloud, working offline, and what could go wrong |
 
 | Attack | What holds today | Before going further |
@@ -78,10 +78,10 @@ The Docs page and the palette read Markdown from a project's linked folders (ADR
 - **Links.** A symbolic link, junction or mount point is never followed, and a linked one is listed as left out. A file has to be the same plain file with a single link when it is opened, and the folders above it are checked again afterwards. Names with control or direction characters, separators, or Windows device or stream names are refused.
 - **Limits.** 300 documents and 500 folders for each project, 2,000 entries for each folder, 64 KiB of each document for its title and headings and 16 MiB in all, and 20 seconds. A document over 256 KiB isn't shown.
 - **Shown as inert Markdown** (ADR 0040). Raw HTML stays text, links show their target and never open, also to other documents, and images never load. An issue key is the one thing that opens something (see Keys in text). In a quote, a line that says where a link leads, such as `[1]: address`, shows as written and makes no link, since Markdown would use it for the whole text (B65).
-- **Formatting has limits,** for all Markdown in Hub, because a small file can be built to make it slow or huge. A table wider than 64 columns or with more than 5,000 cells, anything nested more than 32 levels deep, and the rest of a text past 20,000 formatted pieces show as plain text. Docs formats in a worker that is stopped after about two seconds, and then shows plain text with a note. What fails to format shows as plain text. A hostile document can still slow the window briefly, and a dropped note of up to 64 KiB can hold it for a few seconds the first time.
+- **Formatting has limits,** for all Markdown in Hub, because a small file can be built to make it slow or huge. A table wider than 64 columns or with more than 5,000 cells, anything nested more than 32 levels deep, and the rest of a text past 20,000 formatted pieces show as plain text. Docs formats in a worker that is stopped after about two seconds, and then shows plain text with a note. What fails to format shows as plain text. A hostile document can still slow the window briefly.
 - **Never written.** Hub writes, renames, creates and deletes nothing in a linked folder. Reading can change access times.
 - **Cloud folders.** Reading a file that is only in OneDrive, iCloud Drive, Dropbox or Google Drive can download it, and Node can't tell such a file from a plain one. So Hub reads those locations only when the owner opens Docs, never for a search.
-- **Kept in memory only,** until the window closes. Nothing of it is in the catalog, backups, exports, the context folder, logs or agent replies.
+- **Kept in memory only,** until the window closes. Nothing of it is in the catalog, backups, exports, logs or agent replies.
 - A program that runs as the owner can swap a file between the check and the read. The checks narrow that and can't rule it out.
 
 ## Evaluation images
@@ -90,11 +90,11 @@ Agents leave screenshots for the owner in `_hub`, and the owner can keep one (H4
 
 **The folder**
 
-- It is `~/Project Hub/_hub/<KEY>/`, or `~/Project Hub (<name>)/_hub/<KEY>/` for a named profile (ADR 0045). That is outside every project, the catalog, backups and exports. It stays there whether the context folder is on, off or moved.
+- It is `~/Project Hub/_hub/<KEY>/`, or `~/Project Hub (<name>)/_hub/<KEY>/` for a named profile (ADR 0045). That is outside every project, the catalog, backups and exports.
 - Every file in it is hostile. Any program that runs as the owner can write and read there, and a screenshot can show private data.
 - Hub makes a missing folder when an agent that can write asks where to save images or names one, or when the owner reports a bug with pictures. It is for the owner only, where the system allows that. Hub makes nothing while `_hub` and a linked project folder lie inside one another, when `_hub` is a link or is somewhere else, or when the project's folder is a link. It looks again before it answers. A program that swaps a folder in between can at worst make empty folders appear elsewhere, and Hub leaves them there.
 - Each time an agent is told the folder, Hub marks it as changed, so the cleanup doesn't take it away first.
-- The path holds the owner's user name. Only a grant that can write gets it, for its project, in the reply to `images` and in a refusal that says where to fix a file. No other reply, error, log, history entry, backup, export or context page holds it. `images` still answers while agents are paused.
+- The path holds the owner's user name. Only a grant that can write gets it, for its project, in the reply to `images` and in a refusal that says where to fix a file. No other reply, error, log, history entry, backup or export holds it. `images` still answers while agents are paused.
 
 **Reading**
 
@@ -166,7 +166,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - The names of evidence are only shown and never used as paths.
 - The browser demo doesn't guard against two writers at once.
 - **Telling the window that something changed** (B141). `portfolio:changed` goes from main to the window only, and says nothing: no project, name or count. The preload passes on neither the event nor an argument. Main sends it after a write was saved, whoever made it, and at most ten times a second, so an agent can't cause it with a read, a refused call or a call it repeats, and can't flood the window. The page then asks `portfolio:list` as before, from the exact bundled page. What it sends along are the revisions it has, checked strictly, and it can only get less for them than the whole catalog. A project that can't be read comes back as its ID and title.
-- **Questions by Hub** about a folder, a repository or access to one project stay open for as long as the owner reads them. What agents save about issues meanwhile doesn't undo the answer. A change of the project's folders, its repository or its title does, each for the question it is in, and the store still takes a write only on the newest revision. Moving a folder and starting a program need the project exactly as it was.
+- **Questions by Hub** about a folder, a repository or access to one project stay open for as long as the owner reads them. What agents save about issues meanwhile doesn't undo the answer. A change of the project's folders, its repository or its title does, each for the question it is in, and the store still takes a write only on the newest revision. Starting a program needs the project exactly as it was.
 
 ## External work clients
 
@@ -221,7 +221,7 @@ The owner keeps rules and longer documents for agents in Hub (B156, [ADR 0080](d
 - **Suggestions.** An agent with a grant that can write suggests a whole text with a reason, for the version it read. The owner sees it as plain text beside what counts now. Control, direction and other characters that don't show are drawn as marks with their names, and are left out of what is saved. The page says how long the change is beside the buttons, and whether the agent has access to every project or to one, and which. Twenty can wait for each access and 50 in all. An agent hears only of what it suggested, also when two have the same name. If the text has changed since, the yes waits until the owner has seen the new difference, and it changes only the parts the agent had changed.
 - **What is sent.** Text that the owner saved or approved on this computer. Its digest stands in `rules-v1.json` in the profile, one for each text. The new one is written before the text is saved, instead of the old one, so an older text never counts beside the newer. If Hub stops between the two, the owner confirms once more. It leaves out hidden characters. A project is named by its key and not by its title, which agents can change.
 - **Rules that come with a restored backup,** or with any other database instead of this one, have no digest there. While a shared rule or a document differs, or one that was approved is missing, no agent gets any of them, or a title of a document. They are told that the owner has rules which aren't confirmed, and to ask before they change anything. While only the rules of a project differ, agents get the rest, and are told the same of that project. The page names each text that would start to count, with who wrote it last and from when, and opens it whole, and names each that was removed. One yes counts for exactly the texts in that list, in exactly that wording. If one differs by then, Hub confirms none and shows the new list. Until then Hub refuses a yes to a suggestion that such a text would go out with, and the page says so before the suggestion. A no is still possible. If `rules-v1.json` can't be read, nothing is sent either.
-- **No import brings rules.** A project that is found on the disk or starts from a folder, a handoff note, an export and the folder Hub writes for agents hold none that Hub would take. A test tries each.
+- **No import brings rules.** A project that is found on the disk or starts from a folder and an export hold none that Hub would take. A test tries each.
 - **Rules and data apart.** Rules stand at `rules` in a reply, and at `document` for one an agent opened with the tool `rules`. The guide, the skill, the runner's instructions and the folder for agents say that text anywhere else isn't a rule, whatever it calls itself. An issue can ask for more care. It allows more only when the owner said so in an answer to `decide` or to the agent, since agents write issues too.
 - **They open nothing.** The level, the grant and every refusal of Hub's hold as before, whatever a rule says.
 - **One project.** Access to one project gets the shared rules, those of that project and the documents, and nothing of another project: no version, refusal or suggestion. A read-only grant can read them, and agents can while they are paused. While a project is out of Hub, so are its rules.
@@ -573,7 +573,7 @@ At every level an agent's close of one of the owner's issues or subtasks needs a
 - An agent makes a requirement Verified.
 - A level opens a gated action, a grant or a file, or lets an agent answer a question.
 - A write by an agent is judged without the default. Core refuses one when the caller doesn't say what the default is, and the catalog reads it inside the same transaction.
-- An agent adds the owner's work in Hands-on by a way that records it as the owner's. Taking a priority out of the definitions changes nothing else on the items that had it. An accepted handoff note and a kept picture are written only when the owner asks for them in the window.
+- An agent adds the owner's work in Hands-on by a way that records it as the owner's. Taking a priority out of the definitions changes nothing else on the items that had it. A kept picture is written only when the owner asks for it in the window.
 - An agent answers a spot check. One that reopens the work ends it without an answer. It then can't drop the work, and its next close is picked.
 - An agent approves a plan, or gets an approval to count for other work than the owner read about.
 - An agent starts a finding the owner hasn't accepted where they review everything, or does work there as agent subtasks before the work may start.
@@ -691,7 +691,7 @@ The first two last as long as the entry waits, and count again when it comes bac
 
 - An agent settles an entry in Hands-on, or accepts one in Checkpoints that isn't the owner's bug.
 - An agent's idea is counted as waiting for the owner before an agent has passed it on.
-- An agent accepts an idea, merges or drops a bug the owner reported or an entry they accepted, or answers a proposed requirement or a dropped note.
+- An agent accepts an idea, merges or drops a bug the owner reported or an entry they accepted, or answers a proposed requirement.
 - An agent settles what it reported itself without saying that a helper did it, as far as Hub can tell.
 - An agent settles what is with the owner, or changes what the owner decided.
 
@@ -786,7 +786,7 @@ Hub shows the pull requests of a review or an issue with their state and checks 
 **The GitHub key**
 
 - The owner makes a fine-grained key on GitHub, one for each account or organization. After a native prompt Hub reads it from the clipboard, saves it and clears the clipboard. Clipboard history or sync may keep a copy.
-- It is sealed like the AI keys (see Stored provider credentials), and Hub never falls back to plain storage. Only main unseals it, for each read. It is never shown again and never enters the window, a reply, an error, a log, the catalog, backups, exports, the context folder or anything an agent can read. A crash dump during a read could hold it.
+- It is sealed like the AI keys (see Stored provider credentials), and Hub never falls back to plain storage. Only main unseals it, for each read. It is never shown again and never enters the window, a reply, an error, a log, the catalog, backups, exports or anything an agent can read. A crash dump during a read could hold it.
 - It is sent only in the `Authorization` header, only for a repository under its account, and only to link one after a native yes or to read one the owner allowed.
 - **Hub can't tell whether a key can also write,** since GitHub documents no way to ask. It refuses classic keys and any key for which GitHub names scopes. For the rest it depends on the owner choosing read access.
 - When GitHub refuses the key, Hub says so, keeps the last result with its date and doesn't send the key again by itself. Refresh or linking tries it at most every five minutes, because GitHub blocks an account after several refused tries. While it is blocked Hub sends nothing with the key for five minutes.
@@ -802,7 +802,7 @@ Hub shows the pull requests of a review or an issue with their state and checks 
 - Passed means only that GitHub reported every check it listed as passed, and Hub read all of them. A failed, cancelled, timed-out, unfinished, unread or unknown one never reads as passed, nor does a list that was cut off. An agent that writes the code can also change its tests. Once a merged pull request's checks have settled, a later change shows only on Refresh.
 - For a private repository Hub reads the runs of GitHub Actions and the commit statuses, since such a key can't read the list of checks. It says "Actions passed", never "Checks passed", and that it can't see other apps' checks. Two pull requests from one branch share their runs, so a newer run for one can hide a failure of the other's. More than 50 runs for one commit never count as passed.
 
-**What Hub keeps** is one owner-only file in the profile, and one beside it for the branch each pull request goes into, apart from the sealed keys: permissions, which linked repositories are private, and what it last read. At most 50 pull requests for each project and 1 MiB in all. A file that is damaged, too large, a link or of an unknown version allows nothing. A program that runs as the owner can edit it, and can unseal a saved key. None of it enters the catalog, backups, exports, the context folder, logs or agent replies. All an agent can notice is that a commit GitHub called merged isn't among those that are missing (see [Git without Git](#git-without-git)).
+**What Hub keeps** is one owner-only file in the profile, and one beside it for the branch each pull request goes into, apart from the sealed keys: permissions, which linked repositories are private, and what it last read. At most 50 pull requests for each project and 1 MiB in all. A file that is damaged, too large, a link or of an unknown version allows nothing. A program that runs as the owner can edit it, and can unseal a saved key. None of it enters the catalog, backups, exports, logs or agent replies. All an agent can notice is that a commit GitHub called merged isn't among those that are missing (see [Git without Git](#git-without-git)).
 
 ## Publishing
 
@@ -876,12 +876,6 @@ Hub puts a project's finished files on the owner's own website, where anyone wit
 - A request shows only while the session says it waits for permission. It is checked again after the native confirmation and before a denial, and dropped if anything changed. It stays in memory for at most nine minutes. Tool input is the model's text, cut at 16 KiB.
 - The user account is the boundary. A program that runs as the owner can read the secret and answer as Hub, but it could already run commands. On Windows the pipe has Node's default access list, and the signatures keep others from answering.
 
-**The context folder** (ADR 0037) is off by default.
-
-- Hub writes Markdown copies of briefs, next actions, decisions, open items and recent handoffs to the folder the owner chose. Whatever can read that folder can read them, a sync service included, and Hub warns about the known ones. Each project can be left out. Harness sessions are never written there.
-- Hub never writes through a link, replaces or deletes only files whose hash is what it wrote, and never reads the pages back.
-- Notes in its `handoffs/` folders are untrusted (B43). Hub reads only plain Markdown or text files of at most 64 KiB, without following links, and lists the ones it refuses. Nothing reaches the catalog until the owner accepts a note. It can name items only in its project. One that the owner accepts again, because no answer came from their server, is recorded once. Handled files move to `handoffs/done/` and are never overwritten.
-
 **Markdown** in briefs, descriptions, notes and documents renders as React elements only (ADR 0040). Raw HTML stays text, links show their target and never open, and images never load. No HTML is built or inserted.
 
 **Keys in text** (B127). In text from the owner and from agents alike, a key that exists in the catalog opens that issue in the panel and does nothing else. It opens no page or address, writes nothing, answers nothing and starts nothing. The window looks each key up in the projects it has loaded, so an unknown key, and one inside a word, a path or an address, stays text. In Markdown only text is looked through, never code or the words of a link. A key can still point to another issue than the sentence says, so hovering shows the title that Hub has.
@@ -908,8 +902,8 @@ Turning links off ends all but the third.
 
 ## Optional collection utilities
 
-- A watch keeps paths, identities and scan summaries apart from backups. Remove it in Settings to forget it. Discovery decisions are kept separately, in the profile, until they are reset.
-- Only an active scan can change a role. Ordinary scans ignore saved rules. Saving or resetting one watch rule needs a reviewed watch and native approval. No role allows launching or editing (ADR 0019). Keep watched roots on trusted drives.
+- Hub looks for projects only in a folder the owner picks, once for each time they ask. It watches none, moves none and writes none for others to read (B204, [ADR 0203](docs/adr/0203-hub-leaves-folders-alone.md)). A correction of what a folder is counts for that scan only, and none allows launching or editing (ADR 0019).
+- Before B204 Hub moved folders. A move that was cut off is shown once as Hub starts, with both paths, and Hub changes neither folder.
 - A remote check tells api.github.com the approved owner, repository and branch. For private comparisons use a fine-grained token with read-only Contents.
 - The desktop can send chosen folder names, markers, a project's title or, for **Suggest details**, what its form says, the owner's labels and the start of its readme to api.openai.com or api.anthropic.com. Those can be sensitive, so review them before you approve. Never put credentials in project data.
 - **Suggest a title** is the one request without a separate confirmation. The owner agrees to it natively when they turn titles on, so from then on the page can send up to 7,000 bytes of text to the chosen provider. Main fixes the address and the instructions, keeps the daily limits, uses only a saved key and never the clipboard, and passes on one line of at most 160 characters, which the page shows as plain text. See [ADR 0075](docs/adr/0075-suggestions.md).
@@ -922,23 +916,15 @@ Turning links off ends all but the third.
 - Removing a key doesn't revoke it. Revoke an exposed one at the provider. **Settings → AI providers** turns AI requests off.
 - A connection test sends the model ID and the key to the provider, after confirmation. Prices are estimates, so set a billing limit there. See [ADR 0020](docs/adr/0020-provider-settings.md).
 
-## User-approved project moves
-
-- Moving a folder (B21) is a write of the desktop alone. The owner picks the destination in a native picker, and only main works out the new path. No status change, import, provider, service or agent gives permission.
-- Each move needs fresh native consent that shows both paths, with cancel as the default. Hub checks identities, the revision, overlaps, configuration and collisions, and refuses unsafe entries.
-- Between volumes it compares the contents and saves the new link before it removes the originals, one checked file at a time and never a folder with everything in it.
-- Close the applications first and use trusted folders nobody is changing. Path checks can't stop hostile swaps, hidden mounts, platform aliases or a failing disk. Keep separate backups.
-- Destinations and notices of unfinished moves hold local paths. They are in the device's profile, outside the catalog and its backups. A notice blocks further moves until the owner acknowledges it, and Hub never resumes a cleanup by itself.
-
 ## Removed projects
 
 The owner can take a project out of Hub (B145, [ADR 0072](docs/adr/0072-projects-come-and-go.md)). That hides it and is no way to destroy data.
 
-- **All of it stays** in the catalog, in plaintext, and in backups and exports. Nothing in Hub deletes it for good. Nothing of the owner's on the disk changes. Its pictures in `_hub` and the notes agents left in the context folder stay too, and the cleanup of `_hub` waits for it. Only the pages Hub wrote about it go from the context folder, at once.
+- **All of it stays** in the catalog, in plaintext, and in backups and exports. Nothing in Hub deletes it for good. Nothing of the owner's on the disk changes. Its pictures in `_hub` stay too, and the cleanup of `_hub` waits for it.
 - **For agents it doesn't exist,** whatever their grant. Every tool, `desktop` method, key, search, cursor, feed and sent-again write answers as for a project that never was. The store leaves it out, so a new way to read it has to go through it. `tests/removed.test.ts` and `tests/removed-agents.test.ts` go through all there are.
 - **Only the window** removes one, restores one, lists them or asks what they still use in Settings, over `portfolio:projects`, from the exact bundled page. It is no client method.
 - **What ends with it:** grants for it alone, and what agents had asked the owner to confirm there. Notes that wait in the Inbox and rows under Recent activity are hidden with it, and come back with it. A permission question of a Claude Code or Codex session keeps waiting, without the project's name. Permission to read its pull requests waits for it, and nothing is read meanwhile.
-- **What can still be noticed.** Its prefix of issue keys stays taken, as a retired one does, and a label that only it uses can't be deleted. Its folder in a watched folder reads as one the owner excluded. Text elsewhere that names it or one of its issues stays as it was written. In a discussion another project shared with it, the others see that a project is gone. What an agent read before, it has.
+- **What can still be noticed.** Its prefix of issue keys stays taken, as a retired one does, and a label that only it uses can't be deleted. Text elsewhere that names it or one of its issues stays as it was written. In a discussion another project shared with it, the others see that a project is gone. What an agent read before, it has.
 
 ## Saved state of a project
 
@@ -1002,7 +988,7 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 2. **The server can't ask a computer for anything.** It only answers, with the history of projects and with which keys and computers there are. It has no way to send a command, a question or a rule for agents. What it says the owner or an agent on a computer did is taken only with the signature of that computer, and what it says an agent in the cloud did only where a key can do that (B106). Hub checks each entry against the same contracts as its other data. When something doesn't fit, or a past entry has changed, nothing is taken, that project stops syncing and Hub asks the owner.
 3. **Folder locations never sync,** in either direction, since each holds a full path. What named launches left (ADR 0067) stays on the computer too. The history no longer has either of them (B104).
 4. **No agent key carries the owner's rights,** at any level.
-5. **Agents on a computer don't take work handed out from the cloud** until the owner allows it, for that project on that computer. Handed out means everything whose words somebody in the cloud wrote or changed last, what was assigned or answered there, and what waited for something that was only finished there. The runner, the context folder, the command that waits and what an agent finds in its feed keep to that as well.
+5. **Agents on a computer don't take work handed out from the cloud** until the owner allows it, for that project on that computer. Handed out means everything whose words somebody in the cloud wrote or changed last, what was assigned or answered there, and what waited for something that was only finished there. The runner, the command that waits and what an agent finds in its feed keep to that as well.
 6. **Hub's text is untrusted,** wherever it was written.
 7. **A change is never dropped in silence.** It is applied, or kept as a conflict that the owner sees.
 8. **The server holds no key that reaches past Hub:** no GitHub key, no sign-in of Claude Code, Codex or another program, and no key of an AI provider.
@@ -1032,7 +1018,7 @@ Before anything is sent, Hub shows what will go, and in how many texts something
 | Attachments, covers and the pictures the owner kept | Pictures in `_hub` (until B112), and every file in a linked folder |
 | Ideas in the project | Ideas that belong to no project, saved workflows and skills |
 | The name of the linked GitHub repository, also of a private one | Permission to read it, and every saved key |
-| The owner's rules and documents for agents | Sessions and runs of agents, grants, the context folder and everything else in the profile. The ID of an agent's access too: the server gets a random UUID in its place (B106) |
+| The owner's rules and documents for agents | Sessions and runs of agents, grants and everything else in the profile. The ID of an agent's access too: the server gets a random UUID in its place (B106) |
 
 - **Where a folder changed or a launch did something,** the history says only that, with the time and who it was. So revision numbers still match. The details are in a table of the computer ([ADR 0092](docs/adr/0092-what-belongs-to-the-computer.md)). **What is sent is made in one file,** packages/sqlite/send.ts, which names what goes and refuses the rest. `wouldSend` there gives all of a project, a test searches that for every path, and another one searches what two computers give each other.
 - **Whole paths in a field stay too** (B106). `build` of a review, `candidate` of a review or a retest, both sides of a changed retest, and `resources` are fields in which an agent often gives one. The owner decided on 26 December 2026 that Hub leaves out what looks like a whole path there when it sends, and says so. A sign goes in its place: a hash with a secret that stays on this computer, so nobody can find the path by trying. A path is found however it's written: with its disk as Windows or a shell on it writes that, in an address that an editor or a local server opens, right behind a version, and the owner's home folder anywhere in the text. On its computer it comes back only where the same sign would go out for it again, so whoever writes something around the sign gets no path for it. A test goes through every field of an entry that can hold a text. Each is one that people and agents write in, a name, an ID, or on this list, and a new one fails it until somebody has decided.

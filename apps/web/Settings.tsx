@@ -22,7 +22,6 @@ import { references } from "../../packages/core/preferences";
 import { stillUsed } from "../../packages/core/removedUses";
 import { closedSaid } from "../../packages/core/syncing";
 import { typeName } from "../../packages/core/typeName";
-import { ContextSettings } from "./ContextFolder";
 import {
   askProjects,
   checkStates,
@@ -36,14 +35,12 @@ import { Help } from "./Help";
 import { LevelSettings, unsavedLevels } from "./Levels";
 import { LinkSettings } from "./LinkSettings";
 import { DamagedHistory, LostDetails, useRebuild } from "./MayBeOld";
-import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
 import { PublishingSettings } from "./Publishing";
 import { ServerSettings } from "./ServerSettings";
 import { SureDialog } from "./SureDialog";
 import { holdsUnsaved, showDialog } from "./showDialog";
 import type { Server } from "./useServer";
-import { WatchSettings } from "./Watches";
 
 const renaming =
   "Hub needs the ones with a lock. You can rename them, and they'll go on working the same.";
@@ -119,7 +116,6 @@ export type SettingsTarget = "access" | "sessions" | "sources" | "discover";
 const alike = (a: Preferences, b: Preferences) =>
   JSON.stringify({ ...a, revision: 1 }) === JSON.stringify({ ...b, revision: 1 });
 export function Settings({
-  review,
   projects,
   close,
   saved,
@@ -128,7 +124,6 @@ export function Settings({
   agents,
   open,
 }: {
-  review: (id: string) => void;
   projects: Project[];
   close: () => void;
   saved: (p: Preferences, projects: Project[]) => void;
@@ -342,36 +337,6 @@ export function Settings({
               AI providers
             </button>
           )}
-          {!demo && (
-            <button
-              type="button"
-              className="ticket"
-              aria-pressed={panel === "places"}
-              onClick={() => panelSet("places")}
-            >
-              Project locations
-            </button>
-          )}
-          {!demo && (
-            <button
-              type="button"
-              className="ticket"
-              aria-pressed={panel === "watch"}
-              onClick={() => panelSet("watch")}
-            >
-              Watched folders
-            </button>
-          )}
-          {!demo && (
-            <button
-              type="button"
-              className="ticket"
-              aria-pressed={panel === "context"}
-              onClick={() => panelSet("context")}
-            >
-              Context folder
-            </button>
-          )}
           {publishingReady() && (
             <button
               type="button"
@@ -454,14 +419,8 @@ export function Settings({
               say("");
             }}
           />
-        ) : panel === "places" ? (
-          <PlaceSettings />
         ) : panel === "ai" ? (
           <Providers />
-        ) : panel === "watch" ? (
-          <WatchSettings review={(id) => leave(() => review(id))} />
-        ) : panel === "context" ? (
-          <ContextSettings projects={projects} />
         ) : panel === "publishing" ? (
           <PublishingSettings />
         ) : panel === "links" ? (

@@ -42,18 +42,14 @@ const resultWords = {
 export function DiscoveryView({
   close,
   add,
-  watched,
 }: {
-  watched?: string;
   close: () => void;
   add: (p: Project) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const initialWatch = useRef(watched);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [report, setReport] = useState<Report>();
-  const [watchMode, setWatchMode] = useState(false);
   function imported(ids: Set<string>) {
     if (!report) return;
     setReport({
@@ -77,13 +73,7 @@ export function DiscoveryView({
       setMessage(
         cmd.action === "arrange"
           ? ""
-          : cmd.action === "resetBoundaries"
-            ? "The corrections are cleared."
-            : cmd.action === "boundary" && cmd.remember
-              ? cmd.role === "Auto"
-                ? "The correction is cleared."
-                : "Hub will remember this correction on this computer."
-              : "The list is updated. Nothing is added until you say so.",
+          : "The list is updated. Nothing is added until you say so.",
       );
       return result.report;
     } finally {
@@ -93,7 +83,6 @@ export function DiscoveryView({
   const [selected, setSelected] = useState<Candidate>();
   useEffect(() => {
     showDialog(ref.current);
-    if (initialWatch.current) void scan("watched");
     return () => {
       void discover({ action: "discard" });
     };
@@ -107,20 +96,13 @@ export function DiscoveryView({
       ask("The projects you selected aren't added yet. Discard changes?");
     else ask("The project you changed isn't added yet. Discard changes?");
   }
-  async function scan(action: "scan" | "watched" = "scan") {
+  async function scan() {
     setBusy(true);
     setSelected(undefined);
-    setWatchMode(action !== "scan");
     setReport(undefined);
     setMessage("");
-    const result = await discover(
-      action === "watched" ? { action, id: initialWatch.current } : { action },
-    );
+    const result = await discover({ action: "scan" });
     if (result.kind === "scan") setReport(result.report);
-    else if (result.kind === "watch")
-      setMessage(
-        result.path ? "Hub can't open the watched folder." : "Choose a folder to watch first.",
-      );
     else setMessage(failure(result));
     setBusy(false);
   }
@@ -164,11 +146,6 @@ export function DiscoveryView({
             <button className="soft" type="button" onClick={() => scan()}>
               <FolderSearch size={15} /> {demo ? "Scan sample folders" : "Choose a folder"}
             </button>
-            {watched && (
-              <button type="button" onClick={() => scan("watched")}>
-                Rescan
-              </button>
-            )}
           </div>
         </div>
         <div className="scan-message" role="status">
@@ -184,7 +161,6 @@ export function DiscoveryView({
             )}
             <Collection
               rows={report.directories ?? []}
-              watched={watchMode}
               update={adjust}
               items={report.items}
               focus={selected}

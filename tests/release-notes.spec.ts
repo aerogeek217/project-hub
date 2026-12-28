@@ -75,7 +75,7 @@ async function start(page: Page, desks: RequirementDesk[], width = 1280) {
         planning: async () => [],
         preferences: async () => prefs,
         checkLocations: async () => ({}),
-        discover: async () => ({ kind: "watches", roots: [] }),
+        discover: async () => ({ kind: "discard" }),
         inbox: async () => ({ state: { pending: [] } }),
         access: async () => ({ grants: [], events: [], changes }),
       },

@@ -18,7 +18,7 @@ Project Hub keeps all your projects together on your computer, on Windows or a M
 | Connect an agent, or see what agents are doing | [Connecting an agent](#connecting-an-agent), [What your agents are doing](#what-your-agents-are-doing), [Agent sessions](#agent-sessions) |
 | Tell every agent what it may do and how you want it to work | [How agents work](#how-agents-work) |
 | Let agents take one issue after another | [Running work with agents](#running-work-with-agents) |
-| Link, move or find folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Move a folder](#move-a-project-folder), [Import projects](#import-projects), [GitHub](#git-and-github) |
+| Link or find folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Import projects](#import-projects), [GitHub](#git-and-github) |
 | Have a project on several computers, or let agents in the cloud work on it | [Sync projects](#sync-projects) |
 | Change statuses, priorities and types | [Settings](#settings) |
 | Use AI | [Optional AI](#optional-ai-for-housekeeping) |
@@ -54,7 +54,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 |---|---|---|
 | **Decision** | A question from an agent, a suggested requirement, or a project you wanted to come back to | For a question, **Answer** with an option or in your words, **Ask a question…**, or **Dismiss**. For a requirement, **Approve the requirement**, **Edit…** or **Drop**, see [Requirements](#requirements). For a project, **Snooze 7 days** or open it |
 | **Review** | Finished work to review, or a plan before an agent starts | **Approve and close**, **Approve with follow-ups…** or **Send back to fix…**. For a plan, **Approve and start** or **Send back…** |
-| **Permission** | Something an agent may only do with your yes, such as moving a folder | **Allow…**, then confirm, or **Deny…** with a comment |
+| **Permission** | Something an agent may only do with your yes, such as linking a folder | **Allow…**, then confirm, or **Deny…** with a comment |
 | **New** | A report, an idea, or a note someone left | See [New bugs and ideas](#new-bugs-and-ideas) |
 | **Message** | A question or an answer to you in [Messages](#messages), a question to you on an issue, a message there with `@Owner` in it, or how an agent closed a topic of yours | **Answer** or **Reply**, or **Mark as read** if you don't have to answer |
 | **Session** | A session that waits for you | Answer it where it runs |
@@ -141,7 +141,7 @@ A choice counts at once, and **Undo** takes it back. **Same as my other projects
 - **To restore it,** press **Undo** in the bar right after, or later open **Projects**, press **…** and choose **Removed projects**. Everything is as you left it, but agents need new access to it. If another project has its folder by now, Hub says which.
 - **If an answer you gave there can't be saved,** Hub says so and doesn't remove the project, so that nothing is lost.
 - **If a removed project still uses a label,** you can't remove that label in Settings. Hub tells you which project it is.
-- **If you choose its folder for a new project,** Hub asks whether you'd rather restore the old one. A [watched folder](#import-projects) leaves it out, as if you had chosen **Exclude** there.
+- **If you choose its folder for a new project,** Hub asks whether you'd rather restore the old one.
 
 **To be reminded of a project,** choose **Edit project** in its **Details** and set a **Reminder date**. From that day on it's in your [Inbox](#when-something-needs-you), where **Snooze 7 days** moves the date on.
 
@@ -502,33 +502,13 @@ Hub then shows each session with its folder and its model, and how long it has b
 
 **To open an issue from a chat,** click its number. When an agent names an issue in a chat on this computer, it writes the number as a link: your browser shows a short page, and Hub comes to the front with the issue. You can close the page. It works while Hub is open. It opens beside what you're doing. If you're writing in the issue that is already open, the new one waits until you've saved or closed that, and while you're typing it waits for a pause. Turn it off under **Settings → Chat links**.
 
-**To keep a folder that others can read,** open **Settings → Context folder**, choose a folder and select **Keep a context folder**. Hub writes a README, `NOW.md` and a page for each project there as plain text. Use it for agents that can't connect. Clear a project's checkbox to leave it out. If you edit a page, Hub stops updating it until you delete it. Turning the folder off leaves its files.
-
-**To get notes back from agents,** let them leave a Markdown note in that folder, under `projects/<KEY>/handoffs/`. It waits in the Inbox. **Add to PS-12** makes it a comment on the issue it names, and **Create issue** a new one. **Dismiss** adds it nowhere. **Rejected notes** in Settings lists those Hub can't take, such as those over 64 KiB.
-
 **To open an app for a project,** add it under **Program shortcuts** in the project's Details: a program you trust, an .exe on Windows or an .app on a Mac. Hub asks before each start. After the app is updated, add it again.
 
 ## Link folders and repositories
 
 Open a project's **Details**, expand **Folders and repositories**, then choose **Add folder** or **Add repository**. You can link up to 64. Use **Add repository** for a folder with a .git folder in it, and **Add folder** for worktrees and submodules. Network paths and symbolic links don't work.
 
-If a drive is away, go on in Hub, and refresh once it's back. If you moved a folder, choose **Change link** and compare both paths. **Unlink** takes only the link away. Neither changes your files. Hub doesn't back up what is in the folders, so do that yourself.
-
-## Move a project folder
-
-First add the locations you move projects to: **Settings → Project locations → Add location**. Name one, choose its folder, and select the statuses it is for, if any.
-
-- **After a status change,** Hub offers to move the folder to a location for that status. **Keep here** leaves it.
-- **At any time,** open the project's **Details** and choose **Move** beside the folder. Pick a location and check the full path.
-- **Before you confirm,** back up the files, close programs that use them and stop any sync. Keep the drives connected.
-
-What Hub does and doesn't do:
-
-- On the same drive it renames the folder. Between drives it copies the files, checks them, and only then removes the originals. Permissions and dates can differ. If those matter, move the folder with another tool and choose **Change link**.
-- It doesn't merge folders, so the name has to be free in the new location. It doesn't fix paths inside other programs.
-- It refuses a whole drive, system folders, a folder that holds your home folder or Hub's data, folders with links or drives inside, and more than 500,000 files and folders or 256 levels.
-
-**If a move was interrupted,** open Settings → Project locations and compare both folders with your backup. One may be half a copy. Keep both until you know which is complete, and use **Change link** if Hub points at the wrong one. **Dismiss** only closes the notice. Restoring a backup of Hub doesn't move a folder back.
+If a drive is away, go on in Hub, and refresh once it's back. Hub moves no folders. If you moved one, choose **Change link** and compare both paths. **Unlink** takes only the link away. Neither changes your files. Hub doesn't back up what is in the folders, so do that yourself.
 
 ## Import projects
 
@@ -550,8 +530,6 @@ Choose **Import projects…** in the search, in Settings or under **…** on Pro
 - You can review up to 500 new projects at once. Then scan again for more. A result is good for thirty minutes. If a scan stops at a limit, choose a smaller folder.
 - **Show already imported** also shows projects you already have. The folder of a project you've removed counts as new, and Hub tells you before it adds one again.
 - To import one with a cover, choose its title, select **Select this project**, show one of its pictures and choose **Add this project**.
-
-**Watched folders**, under Settings, are scanned by themselves while Hub is open. Set how often (1 to 1,440 minutes), which names to exclude, whether to **Scan automatically**, or choose **Stop watching**. **Show projects** on Projects opens what was found, and **Scan now** scans at once. A correction there can be kept with **••• → Remember correction**, and **Clear corrections** makes Hub forget those.
 
 ## Git and GitHub
 
@@ -718,7 +696,7 @@ Builds are for testing. They aren't signed for distribution, so Windows and macO
 - **Check the download.** On Windows, run `Get-FileHash .\Project-Hub-Setup-0.19.0.exe` and compare it with SHA256SUMS.txt. On a Mac, run `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` in the download folder. This only finds a damaged file.
 - **On a Mac,** open the app once, then choose **Open Anyway** in System Settings, Privacy & Security. After an update macOS may ask once about its Keychain entry. Allow it, or enter your keys again.
 - **On Windows without setup,** close Hub, extract all of `Project-Hub-<version>-win-x64-no-setup.zip` into a new folder and start `Project Hub.exe` there. It uses the same catalog and settings.
-- **If setup hangs,** look for a hidden window, then cancel it. Let folder moves finish. If the disk is quiet and it still doesn't answer, restart Windows. Don't run two installers, and don't delete the old installation or your data.
+- **If setup hangs,** look for a hidden window, then cancel it. If the disk is quiet and it still doesn't answer, restart Windows. Don't run two installers, and don't delete the old installation or your data.
 - **Before an update,** copy the whole `Project Hub` data folder while Hub is closed if you want to be able to go back.
 
 ### Make a build

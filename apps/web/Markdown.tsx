@@ -3,7 +3,7 @@ import { Component, type ReactNode, useMemo } from "react";
 import { KeyText } from "./KeyText";
 import { type Formatted, formatInline, formatMarkdown, tooWide } from "./markdownLex";
 
-// Text written by the owner, agents and dropped notes is Markdown. It is shown
+// Text written by the owner and agents is Markdown. It is shown
 // as inert React elements: raw HTML stays visible as text, links never navigate
 // and images never load (ADR 0040). An issue key that the catalog has opens that
 // issue, in text only and never in code or a link (B127). marked only tokenizes;

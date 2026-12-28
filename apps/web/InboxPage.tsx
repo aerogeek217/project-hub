@@ -10,7 +10,6 @@ import {
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
-import type { ContextResult, DroppedNote } from "../../packages/contracts/context";
 import type { InboxRequest, InboxResult } from "../../packages/contracts/inbox";
 import type { Item, WorkInput } from "../../packages/contracts/work";
 import { type Check, requestRowId, spotChecks } from "../../packages/core/checks";
@@ -77,7 +76,6 @@ import {
   ApproveOpen,
   DecideOpen,
   HandoffOpen,
-  NoteOpen,
   PlanOpen,
   ProposalOpen,
   ReviewOpen,
@@ -124,13 +122,10 @@ import { WholeCheck } from "./WholeCheck";
  * write never puts another in the place of the open one, and loses nothing the owner typed.
  */
 
-/** What the owner says to a note, or that Hub looks for new ones now. */
-type NoteRequest = { type: "accept" | "dismiss" | "back"; id: string } | { type: "status" };
-/** What the desktop holds for the owner: calls of agents, and notes left in a folder. */
+/** What the desktop holds for the owner: calls of agents. */
 export type InboxDesk = {
   error: boolean;
   send: (request: InboxRequest) => Promise<InboxResult | undefined>;
-  note: (request: NoteRequest) => Promise<ContextResult | undefined>;
 };
 export type InboxPageProps = Omit<InboxInput, "now" | "open" | "rules"> & {
   /** The page's name, with a way back when something on another page led here. */
@@ -177,13 +172,6 @@ const said = {
   denied: "You said no, and the agent knows.",
   gone: "This request is no longer waiting for you.",
 } as const;
-const noted = {
-  dismissed: "You dismissed the note. Its file is in the folder “done” now.",
-  gone: "Someone changed or moved this note just now. Hub looks at it again in a moment.",
-  failed: "Hub couldn't save this note. It's still here, so try again.",
-  unsure:
-    "Hub sent this note to your server and got no answer, so it can't say yet whether it was saved. The note is still here. Try again in a moment, and it's never saved twice.",
-} as const;
 /** It is read again before this is said, so there is nothing to reload. */
 const unreached = "Hub didn't answer. Try again in a moment.";
 
@@ -229,7 +217,6 @@ export function InboxPage({
   owner,
   triage,
   pending,
-  drops,
   sessions,
   discussions,
   topics,
@@ -314,7 +301,6 @@ export function InboxPage({
         owner,
         triage,
         pending,
-        drops,
         sessions,
         discussions,
         rules: rules.state,
@@ -327,7 +313,7 @@ export function InboxPage({
         open: openId,
       }),
     [
-      ...[projects, owner, triage, pending, drops, sessions, discussions, left, owners, old],
+      ...[projects, owner, triage, pending, sessions, discussions, left, owners, old],
       ...[rules.state, standard, there, now, openId],
     ],
   );
@@ -673,41 +659,6 @@ export function InboxPage({
       say(result?.outcome ? said[result.outcome] : unreached);
       if (result?.outcome && result.outcome !== "cancelled") finish(one);
     });
-  /** Accept records the note with the ordinary work commands. Dismiss records nothing. */
-  const settleNote = (one: string, { id: note, key, projectId }: DroppedNote, accept: boolean) =>
-    act(async () => {
-      const result = await inbox.note({ type: accept ? "accept" : "dismiss", id: note });
-      const { outcome: done, event } = result ?? {};
-      if (done !== "accepted" && done !== "dismissed") {
-        say(!done || done === "back" ? unreached : noted[done]);
-        if (done === "gone") finish(one);
-        return;
-      }
-      const line = { id: one, projectId };
-      if (done === "accepted")
-        tell({
-          ...line,
-          text: `You added the note ${key ? `to ${key} as a comment` : "as an issue"}. Its file is in the folder “done”.`,
-          ...(event === undefined ? {} : { given: [{ projectId, event, row: one }] }),
-        });
-      else tell({ ...line, text: noted.dismissed, undo: () => noteBack(one, note) });
-      finish(one);
-      // The next load shows it, if this one doesn't.
-      if (done === "accepted") refresh(await load().catch(() => projects));
-    });
-  /** A note that was dismissed has nothing in a project, so its file is all there is to bring back. */
-  const noteBack = (row: string, note: string) =>
-    answers.goBack({ id: row, projectId: "" }, async () => {
-      const result = await inbox.note({ type: "back", id: note });
-      const ok = result?.outcome === "back";
-      if (ok) answers.reopen([row]);
-      const text = ok
-        ? "Undone. The note is waiting for you again."
-        : result
-          ? "Hub couldn't restore the note. Its file is in the folder “done”."
-          : undoUnsure;
-      return { ok, text, ...(result ? {} : { again: true }) };
-    });
   const settleWork = (one: string, p: Project, action: WorkInput, done: string) =>
     act(async () => void (await work(one, p, action, done)));
   const snooze = (one: string, p: Project) => {
@@ -803,8 +754,6 @@ export function InboxPage({
       reopens.current = mayReopen() ? ids : [];
       ticksBack.current = had ?? [];
       for (const one of ids) desk.settled.delete(one);
-      // Its file is back by now, and Hub looks for that only every few seconds.
-      if (ids.some((one) => one.startsWith("drop:"))) void inbox.note({ type: "status" });
       setGone((had) => (ids.some((one) => had.has(one)) ? new Set() : had));
     }
     // What was answered together was ticked, and is again.
@@ -1296,14 +1245,6 @@ export function InboxPage({
           />
         );
       }
-      case "note":
-        return (
-          <NoteOpen
-            note={opens.note}
-            busy={busy}
-            answer={(accept) => void settleNote(here, opens.note, accept)}
-          />
-        );
       case "rules":
         return opens.one ? (
           <SuggestionOpen

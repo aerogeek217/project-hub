@@ -742,7 +742,6 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
     function review() {
       return resolveFolders(
         { directories: examples, items: [], limited: false, skipped: 1 },
-        [],
         edits.overrides,
         (l) => projects.some((p) => p.locations.some((r) => duplicate(l, r))),
       );
@@ -768,12 +767,6 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
       case "design":
       case "title":
       case "details":
-      case "watches":
-      case "configureWatch":
-      case "watch":
-      case "unwatch":
-      case "watched":
-      case "poll":
         return { kind: "error", reason: "invalid" };
       case "discard":
         edits = new FolderEdits();
@@ -781,9 +774,6 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
       case "scan":
         edits = new FolderEdits();
         return { kind: "scan", report: review() };
-      case "boundary":
-      case "resetBoundaries":
-        return { kind: "error", reason: "invalid" };
       case "arrange":
         if (!edits.correct(review().directories ?? [], cmd.operation, cmd.ids))
           throw new Conflict();

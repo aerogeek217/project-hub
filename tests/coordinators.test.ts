@@ -7,7 +7,6 @@ import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
 import { workEvent } from "../packages/contracts/work";
 import { settledWords } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
-import { contextPages } from "../packages/core/context";
 import { dispatchAction, queueFor, queueLimit } from "../packages/core/control";
 import { handedWords, leftWaiting } from "../packages/core/coordinatorPage";
 import { agentSays, helperWords, saysTo, waitsFor, waitsSays } from "../packages/core/coordinators";
@@ -1661,16 +1660,14 @@ test("the owner is told of finished work nobody came for, and why (B63)", () => 
   expect(why(false, 9)).toEqual([]);
 });
 
-test("the check itself says that it waits for a coordinator, in the app and in the context folder", () => {
+test("the check itself says that it waits for a coordinator", () => {
   const b = delegated();
   const id = b.act(issue("Trim the oscillator"));
   const request = b.deliver(id, worker);
   expect(settledWords(b.request(request))).toBe("waiting for a coordinator");
-  const page = () => contextPages([b.state.p], { now }).get("projects/PS/context.md");
-  expect(page()).toMatch(/Trim the oscillator.*held by agent Builder · waits for a coordinator/);
   expect(handedWords(b.state.p, b.request(request))).toBeUndefined();
   close(b, id, lead, { request });
-  expect(page()).not.toMatch(/waits for a coordinator/);
+  expect(settledWords(b.request(request))).not.toBe("waiting for a coordinator");
 });
 
 /* Through the store, the channel and the files */

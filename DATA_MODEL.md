@@ -165,14 +165,13 @@ Few steps rewrite anything that was stored. Those up to 13 rebuild the project t
 
 ## Files beside the catalog
 
-None of these is in the catalog, backups, exports, the context folder or logs. Deleting one resets it.
+None of these is in the catalog, backups, exports or logs. Deleting one resets it.
 
 | File | What it holds |
 |---|---|
 | harness-v1.json, harness-links-v1.json | Whether harness sessions are on and the port. Manual links from a session to a project and item, removed once the session is gone (ADR 0028) |
 | links-v1.json | Whether links from a chat open here. On without the file, off if it can't be read (B128) |
 | workflow-v1.json, runs-v1.json | What the owner switched on for working with agents. The last 200 agent runs, each for seven days after it ended: IDs, times and fixed words (ADR 0065) |
-| context-answered-v1.json | The last 200 notes from the context folder that the owner made something of: the project, the entry with its time, and where the file was and is, so that Undo restores it after a restart (B166) |
 | rules-v1.json | Readable only by the owner. One digest for each of their rules, documents and marks, of what they approved here last, and no text. Without the file agents get no rules until the owner has confirmed them (B156) |
 | crew-v1.json | Which model each agent said it is, or its run's settings name, and who coordinates it: name, session, time. Up to 200, each for seven days. The build before ignores it (B130) |
 | heard-v1.json | When Hub last heard from each remembered access: its ID and the time in milliseconds. Written at most every five minutes for each and when Hub closes, and removed with the access. A file that can't be read counts as none. The build before ignores it (B89) |
@@ -184,6 +183,7 @@ None of these is in the catalog, backups, exports, the context folder or logs. D
 | server.trust.json | Readable only by the owner, with no secret in it. What this computer said of the others and they of each other, how far each was at its last mark, which of the owner's lists on the server count here, and what this one still has to send of them. It belongs to one server and one key of this computer. A file that can't be read counts as none: then nobody but this computer counts until the owner enters a code. Backups and exports leave it out, and the build before ignores it (B106, ADR 0098, 0100) |
 | publishing-key.sealed.json | The key for the owner's website, sealed in the same way, with the website's name and when it was saved. Readable only by the owner (B201) |
 | publishing.sealed.json | For each project the owner publishes: the website, the name there, and the folder or file they picked, with a mark where that was a folder of installers (B202). Sealed in the same way, with a fingerprint of its own, so that no other program can change it unnoticed. Readable only by the owner. Not in backups, since folders and keys belong to one computer (B201) |
-| destinations-v1.json, pending-move-v1.json | Destinations with their folder's identity, names and status IDs. The notice of a move that isn't finished, with both paths |
+| pending-move-v1.json | A folder move that a build from before B204 didn't finish, with both paths. Hub shows it once as it starts, then deletes it |
+| destinations-v1.json, watch-v1.json, folder-roles-v1.json and the context-*-v1.json | From before B204, when Hub moved and watched folders and kept a context folder. Hub never reads or deletes them. Only an older build does |
 | `_hub` | Pictures of agents and of the owner's bugs. Hub deletes them after 7 or 30 days (SECURITY, Evaluation images) |
 | Browser storage | `hub.issues.v1`, the filters saved in Issues, `hub.sorted.v1`, that the owner has read what sorting Later did, `hub.order.v1`, that they have read that the backlog goes by priority, `hub.ideas.folded.v1`, whether the column of ideas is folded, `hub.ideas.kept.v1`, when the owner kept each idea that has no project (B153), and `hub.sessionsSeen.v1`, up to 50 ended work sessions whose line in the Inbox the owner hid (B138). One that isn't valid reads as empty. What earlier builds left there, such as `hub.views.v1` and `hub.density.v1`, stays and is never read (B136) |

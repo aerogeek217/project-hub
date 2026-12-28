@@ -71,7 +71,7 @@ export async function openInbox(
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
-          discover: async () => ({ kind: "watches", roots: [] }),
+          discover: async () => ({ kind: "discard" }),
           harness: async () => ({
             enabled: true,
             port: 4100,

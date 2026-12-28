@@ -44,7 +44,6 @@ export function windowOf(h: RemovedHub, dir: string) {
     plan: (caller, input) => planReply(caller, store, input),
     work: (caller, input) => workReply(store, caller, input),
     discover: (caller, input) => discover(input, prompts(caller)),
-    destinations: () => ({ kind: "places", places: [] }),
     manageLocation: (caller, input) => manageLocation(store, input, prompts(caller)),
     checkLocations: (_caller, id) => {
       if (!store.get(id)) throw Error("Project unavailable");
@@ -133,7 +132,6 @@ export function calls(p: string, h: RemovedHub, key?: string) {
       { action: "status", ...target, locationId: uuid() },
       { action: "sync", ...target, repo: "demo/sample" },
     ],
-    destinations: [],
     manageLocation: [{ action: "attach", kind: "folder", projectId: p, expectedRevision: 5 }],
     checkLocations: [p],
     publish: [{ projectId: p, check: true }],

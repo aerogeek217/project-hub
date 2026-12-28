@@ -244,7 +244,7 @@ async function openDesktop(
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
-          discover: async () => ({ kind: "watches", roots: [] }),
+          discover: async () => ({ kind: "discard" }),
           inbox: async () => ({ state: { pending: [] } }),
           access: async () => ({ grants, events: [], changes: 0 }),
           work: async (cmd: unknown) => {

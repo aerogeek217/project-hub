@@ -1229,7 +1229,7 @@ test("owner sessions outlive an hour, isolate grants and redact activity on revo
     db,
     async (ctx, method, input) => {
       if (method === "save") return { ok: true, project: db.save(input) };
-      if (method === "destinations") return { kind: "error", reason: "cancelled" };
+      if (method === "manageLocation") return { ok: false, reason: "cancelled" };
       if (method === "work") return { ok: true, project: db.work(input, ctx.client ?? "") };
       if (method === "backup") {
         await wait;
@@ -1349,19 +1349,18 @@ test("owner sessions outlive an hour, isolate grants and redact activity on revo
     expect(await call("desktop", progress)).toMatchObject({ ok: true });
     expect(
       await call("desktop", {
-        method: "destinations",
+        method: "manageLocation",
         input: {
-          action: "move",
+          action: "relink",
           projectId,
           expectedRevision: 4,
-          id: crypto.randomUUID(),
           locationId: crypto.randomUUID(),
         },
       }),
     ).toMatchObject({ reason: "cancelled" });
     expect(sessions.status().events[0]).toMatchObject({
       status: "Cancelled",
-      action: "destinations · move",
+      action: "manageLocation · relink",
     });
     const pending = call("desktop", { method: "backup" });
     await expect.poll(() => sessions.status().events[0]?.status).toBe("Running");

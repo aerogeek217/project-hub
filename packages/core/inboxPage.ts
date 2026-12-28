@@ -1,5 +1,4 @@
 import type { Project } from "../contracts";
-import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
 import type { RuleSuggested, RulesState } from "../contracts/rules";
@@ -65,7 +64,6 @@ export type Opens =
   | { pane: "proposal"; row: ProposalRow }
   /** The reports and ideas of one project that has more than three, all in `row.entries` (B64). */
   | { pane: "group"; row: GroupRow }
-  | { pane: "note"; note: DroppedNote }
   /** Work for which the owner has to wake an agent (B182). */
   | { pane: "wake"; row: WakeRow }
   /** What an agent suggests for the owner's rules, or without `one` rules they have to confirm (B156). */
@@ -103,7 +101,6 @@ const wordOf = {
   review: "Review",
   entry: "New",
   group: "New",
-  note: "New",
   rules: "Decision",
   // The owner says yes or no to a new wording, and what becomes of a project whose date has come.
   proposal: "Decision",
@@ -158,9 +155,7 @@ export type InboxInput = NeedsInput & {
   open?: string | undefined;
 };
 type Read = {
-  [K in "pending" | "drops" | "sessions" | "discussions" | "left" | "owners"]-?: NonNullable<
-    InboxInput[K]
-  >;
+  [K in "pending" | "sessions" | "discussions" | "left" | "owners"]-?: NonNullable<InboxInput[K]>;
 } & {
   /** Finished epics that other work comes before. */
   later: OwnersNow[];
@@ -421,27 +416,6 @@ const waits = {
     }),
   // An agent was to check it, and it is the owner's by now.
   owners: (read) => read.owners.map(({ waits, ...r }) => agentsRow(read, r, { waits })),
-  // A file someone left. Hub doesn't know who, nor whether they wait.
-  // Its project can be out of Hub before Hub is asked for the notes again (B145).
-  note: ({ drops, byId }) =>
-    drops.flatMap((note) => {
-      const project = byId.get(note.projectId)?.title;
-      if (project === undefined) return [];
-      return row(
-        { pane: "note", note },
-        {
-          id: `drop:${note.id}`,
-          title: `Note: ${note.file}`,
-          projectId: note.projectId,
-          project,
-          ...(note.itemId ? { itemId: note.itemId } : {}),
-          ...(note.key ? { key: note.key } : {}),
-          who: "unknown sender",
-          since: note.receivedAt,
-          stops: false,
-        },
-      );
-    }),
   // Agents go on by what counts now. With rules to confirm they ask before every change, but not
   // where only the choice of the owner's messages is to be confirmed.
   rules: ({ rules, byId }) =>
@@ -559,7 +533,6 @@ export function inboxRows(input: InboxInput): InboxRow[] {
     there: input.there,
     triage: input.triage ?? triageRows(projects, { standard, there: undefined }),
     pending: input.pending ?? [],
-    drops: input.drops ?? [],
     sessions: input.sessions ?? [],
     discussions: input.discussions ?? [],
     rules: input.rules,

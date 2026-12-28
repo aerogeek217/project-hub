@@ -15,8 +15,8 @@ import {
   docsIndex,
 } from "../contracts/docs";
 import type { Location } from "../contracts/locations";
-import { syncedService } from "../core/context";
 import { type DocKind, docOutline, docPathRule, docVerdict } from "../core/docs";
+import { syncedService } from "../core/syncFolder";
 import { checkLocation, validatePath } from "./locations";
 
 /**

@@ -78,7 +78,7 @@ export async function openHub(
         planning: async () => [],
         preferences: async () => prefs,
         checkLocations: async () => ({}),
-        discover: async () => ({ kind: "watches", roots: [] }),
+        discover: async () => ({ kind: "discard" }),
         inbox: async () => ({ state: { pending: [] } }),
         access: () => hub.hubAccess?.(),
         discuss: (input: unknown) => hub.hubDiscuss?.(input),

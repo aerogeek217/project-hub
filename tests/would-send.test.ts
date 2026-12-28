@@ -1,10 +1,9 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { z } from "zod";
-import { moveSession } from "../apps/desktop/moves";
 import { event, type Project } from "../packages/contracts";
 import type { Location } from "../packages/contracts/locations";
 import { inspectLocation } from "../packages/platform/locations";
@@ -195,7 +194,7 @@ test("a new catalog would send nothing of its folders and launches", async () =>
   store.putBack(loom);
   move(loom, { action: "relink", ...first }, place("\\\\nas\\Marzipan\\Loom", "8800154"));
 
-  // Another one is found in a folder on this disk, and Hub moves that folder.
+  // Another one is found in a folder on this disk, and that folder goes elsewhere.
   const root = join(dir, "Working cabinet", "Radio");
   mkdirSync(root, { recursive: true });
   mkdirSync(join(dir, "Archive cabinet"));
@@ -203,23 +202,11 @@ test("a new catalog would send nothing of its folders and launches", async () =>
   const [radio] = store.importBatch([
     { title: "Radio", location: await inspectLocation(root, "folder"), status: "Active" },
   ]);
-  const prompts = {
-    authorize() {},
-    choose: async () => join(dir, "Archive cabinet"),
-    confirm: async () => true,
-  };
-  const call = moveSession(store, join(dir, "profile"));
-  mkdirSync(join(dir, "profile"));
-  const places = await call({ action: "add", name: "Attic", statuses: ["Completed"] }, prompts);
-  if (places.kind !== "places" || !radio) throw Error("No place");
-  const moved = await call(
-    {
-      ...{ action: "move", id: places.places[0]?.location.id, projectId: radio.id },
-      ...{ locationId: radio.locations[0]?.id, expectedRevision: radio.revision },
-    },
-    prompts,
-  );
-  expect(moved).toMatchObject({ kind: "moved" });
+  if (!radio) throw Error("Not added");
+  const other = join(dir, "Archive cabinet", "Radio");
+  renameSync(root, other);
+  const { id } = radio.locations[0] ?? {};
+  move(radio.id, { action: "relink", locationId: id }, await inspectLocation(other, "folder"));
   expect(store.differs()).toEqual([]);
   store.close();
   // As the writes left it, before anything is worked out again.

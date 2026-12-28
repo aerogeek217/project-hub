@@ -57,10 +57,10 @@ export type Outcome = {
 
 /**
  * Save a bulk change one project at a time. Each project keeps its own revision
- * check and its own result; one conflict or failure never stops the rest, and
- * nothing here suggests a folder move. Agents write all the time, so what was
- * refused for that goes on the `newest` state, unless the very status or
- * priority the owner replaces has changed by then (B141).
+ * check and its own result; one conflict or failure never stops the rest.
+ * Agents write all the time, so what was refused for that goes on the `newest`
+ * state, unless the very status or priority the owner replaces has changed by
+ * then (B141).
  */
 export async function runBulk(
   projects: Project[],

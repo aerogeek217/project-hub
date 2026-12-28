@@ -4,14 +4,7 @@ import type { Location } from "../packages/contracts/locations";
 import { within as locationWithin } from "../packages/core/boundaries";
 import { inside } from "../packages/core/harness";
 import { duplicate, locationKeys } from "../packages/core/locations";
-import {
-  foldPath,
-  isVolumeRoot,
-  normalizeFolder,
-  overlaps,
-  systemRoots,
-  within,
-} from "../packages/core/paths";
+import { foldPath, normalizeFolder, overlaps, within } from "../packages/core/paths";
 import { durability } from "../packages/sqlite";
 
 /* Platform rules are pure, so macOS and Windows behaviour is tested on every runner (B36). */
@@ -39,28 +32,6 @@ test("containment and overlap follow each platform's rules (B36)", () => {
   expect(overlaps("/Volumes/A/x", "/Volumes/A/y", "darwin")).toBe(false);
   expect(inside("/Users/ANA/lamp", "/Users/ana/", "darwin")).toBe(true);
   expect(inside("/Users/ANA/lamp", "/Users/ana/", "linux")).toBe(false);
-});
-
-test("moves refuse whole volumes and system locations on macOS (B36)", () => {
-  expect(isVolumeRoot("/", "darwin")).toBe(true);
-  expect(isVolumeRoot("/Volumes/Archive", "darwin")).toBe(true);
-  expect(isVolumeRoot("/Volumes/Archive/", "darwin")).toBe(true);
-  expect(isVolumeRoot("/Volumes/Archive/Lamp", "darwin")).toBe(false);
-  expect(isVolumeRoot("/Volumes/Archive", "linux")).toBe(false);
-  expect(isVolumeRoot("E:\\", "win32")).toBe(true);
-  expect(isVolumeRoot("E:\\Lamp", "win32")).toBe(false);
-  const mac = systemRoots("darwin", {});
-  for (const path of ["/Applications/Lamp", "/System/Library", "/private/var/x", "/usr/local"])
-    expect(
-      mac.some((root) => overlaps(root, path, "darwin")),
-      path,
-    ).toBe(true);
-  expect(mac.some((root) => overlaps(root, "/Users/ana/Lamp", "darwin"))).toBe(false);
-  expect(mac.some((root) => overlaps(root, "/library/Lamp", "darwin"))).toBe(true);
-  expect(systemRoots("win32", { SystemRoot: "C:\\Windows", ProgramFiles: undefined })).toEqual([
-    "C:\\Windows",
-  ]);
-  expect(systemRoots("linux", {})).toEqual([]);
 });
 
 test("links that differ only by case or Unicode form are duplicates on macOS (B36)", () => {

@@ -120,7 +120,7 @@ async function open(page: Page, d: WholeCheckDesk, width = 1280, height = 900) {
         planning: async () => [],
         preferences: async () => prefs,
         checkLocations: async () => ({}),
-        discover: async () => ({ kind: "watches", roots: [] }),
+        discover: async () => ({ kind: "discard" }),
         inbox: async () => ({ state: { pending: [] } }),
         access: async () => ({ grants: [], events: [], changes }),
       },

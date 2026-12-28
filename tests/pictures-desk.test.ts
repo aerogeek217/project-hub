@@ -31,9 +31,7 @@ import { reads, release, toolsLevel } from "../packages/contracts/clients";
 import { evaluationLimits } from "../packages/contracts/evaluation";
 import { type PictureResult, pictureResult } from "../packages/contracts/pictures";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { list } from "../packages/core";
 import { dispatch, refusalWords } from "../packages/core/clients";
-import { contextPages } from "../packages/core/context";
 import { folderWords } from "../packages/core/images";
 import { requests } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
@@ -914,7 +912,6 @@ test("the folder's path goes nowhere but to the agent that may use it (B61)", as
       outsider.review("DE-1", [{ name: "DE-1-none.png" }]),
     ])),
     h.sessions.status(),
-    [...contextPages(list(h.store).projects, { now: new Date() }).values()],
   ];
   expect(replies.map((r, i) => (h.leaks(r) ? i : -1)).filter((i) => i >= 0)).toEqual([]);
   // Nor in the catalog, a backup's catalog or an export.

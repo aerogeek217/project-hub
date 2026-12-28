@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
-import type { DroppedNote } from "../packages/contracts/context";
 import type { DiscussionsWaiting } from "../packages/contracts/discussions";
 import type { PendingRequest } from "../packages/contracts/inbox";
 import { defaults } from "../packages/contracts/preferences";
@@ -8,7 +7,6 @@ import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
 import { answerAction, dismissAction, goAction, noAction } from "../packages/core/answers";
 import { backlogOf } from "../packages/core/backlog";
 import { checksOf, foundBugs } from "../packages/core/checks";
-import { noteWork } from "../packages/core/context";
 import { queueFor } from "../packages/core/control";
 import { leftWaiting } from "../packages/core/coordinatorPage";
 import type { SessionRow } from "../packages/core/harness";
@@ -34,7 +32,6 @@ import {
   decideNext,
   entryNext,
   handoffNext,
-  noteNext,
   otherAnswer,
   proposalNext,
   replyNext,
@@ -176,19 +173,9 @@ test("every kind says in one line what it is and who it is from (B139)", () => {
   const dry = other.need("Stay dry");
   other.propose({ title: "Stay dry outside" }, "It rains", dry);
   other.p = { ...other.p, status: "Paused", revisitDate: "2026-12-20" } as Project;
-  const drop: DroppedNote = {
-    id: "a".repeat(32),
-    projectId: d.p.id,
-    project: "Synth",
-    file: "solder.md",
-    text: "The joint is cold",
-    size: 17,
-    receivedAt: ms(-20),
-  };
   const got = lines(d, {
     pending: [approval],
     sessions: [session()],
-    drops: [drop],
     discussions: [
       talk(d.p.id, "question@4", "Which case fits?"),
       talk(d.p.id, "reply@5", "About the case"),
@@ -209,7 +196,6 @@ test("every kind says in one line what it is and who it is from (B139)", () => {
     "Change to a requirement: Stay dry": "A change to a requirement, from Builder.",
     "Dead key": "A new bug you reported, not planned yet.",
     "Order the glass": "Work Builder handed to Alex.",
-    "Note: solder.md": "A note someone left for you. Hub doesn't know who wrote it.",
     "Revisit Radio": "A reminder you set for December 20.",
     "Warm up in the box": "Finished work from Builder. You can look, but you don't have to.",
     "Label the jack": "Already closed by Coordinator. You can look, but you don't have to.",
@@ -780,23 +766,6 @@ test("the button for an answer has its real name (B139)", () => {
     "Keep for later",
     "Won't do",
   ]);
-});
-
-test("a note becomes a comment, or an issue of its own (B139)", () => {
-  const d = new TriageDesk(at);
-  const jack = d.issue("Wire the jack");
-  const note = { file: "solder.md", text: "The joint is cold" };
-  expect([noteNext({ key: "SY-1" }).text, noteNext({ key: undefined }).text]).toEqual([
-    "If you add it, the note becomes a comment on SY-1.",
-    "If you create an issue, its title comes from the first line of the note.",
-  ]);
-  does(d, noteWork(note, jack));
-  const { work: last } = d.p.history.at(-1) ?? {};
-  expect(last).toMatchObject({ type: "comment", item: { id: jack } });
-  const made = does(d, noteWork(note));
-  expect(itemOf(d, made)).toMatchObject({ kind: "Issue", stage: "To do" });
-  // It is planned at once, not a suggestion to sort first.
-  expect(itemOf(d, made).suggestion).toBeUndefined();
 });
 
 test("work that was handed over leaves the Inbox once someone works on it or changes it (B139)", () => {

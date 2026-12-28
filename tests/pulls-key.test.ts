@@ -12,7 +12,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { contextFolder } from "../apps/desktop/context";
 import { discoverySession } from "../apps/desktop/discovery";
 import { githubKeys, type KeyVault } from "../apps/desktop/githubKeys";
 import { manageLocation } from "../apps/desktop/locations";
@@ -1232,22 +1231,12 @@ test("the key is in nothing Hub shows, stores, logs, throws or hands to an agent
     expect(
       heard.map((one) => JSON.stringify(one) ?? "").filter((one) => one.includes(text)),
     ).toEqual([]);
-  // Backups, exports, the context folder, and every file of the profile.
+  // Backups, exports, and every file of the profile.
   const places = [d.profile, await saveBackup(join(d.profile, "catalog.sqlite"))];
   const out = join(temp(), "export");
   await exportCatalog(d.profile, out);
-  const pages = temp();
-  const context = contextFolder({
-    profile: d.profile,
-    home: temp(),
-    projects: () => list(d.store).projects,
-    fingerprint: () => "1",
-  });
-  await context.request({ type: "configure", enabled: true, folder: pages });
-  context.stop();
-  await context.sync(true);
   let files = 0;
-  for (const folder of [...places, out, pages])
+  for (const folder of [...places, out])
     for (const name of readdirSync(folder, { recursive: true, encoding: "utf8" })) {
       const path = join(folder, name);
       if (!statSync(path).isFile()) continue;

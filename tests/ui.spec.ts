@@ -1105,7 +1105,7 @@ test("folder selection preserves broader assignments through overrides and atomi
   await expect(d).toContainText("Nothing left to import");
 });
 
-test("desktop settings manage watch scope and provider permissions with a synthetic bridge", async ({
+test("desktop settings manage provider permissions with a synthetic bridge", async ({
   page,
 }) => {
   const { defaults } = await import("../packages/contracts/preferences");
@@ -1113,7 +1113,6 @@ test("desktop settings manage watch scope and provider permissions with a synthe
   await page.addInitScript(
     ({ prefs, ai }) => {
       const stored = { OpenAI: false, Claude: false };
-      let roots: unknown[] = [];
       Object.assign(window, {
         portfolio: {
           list: async () => ({ version: 2, projects: [] }),
@@ -1123,42 +1122,13 @@ test("desktop settings manage watch scope and provider permissions with a synthe
             if (cmd.action === "saveAI") ai = cmd.settings;
             if (cmd.action === "storeKey" || cmd.action === "removeKey")
               stored[cmd.provider] = cmd.action === "storeKey";
-            if (cmd.action === "watch") {
-              roots = [
-                {
-                  location: {
-                    id: crypto.randomUUID(),
-                    kind: "folder",
-                    path: "D:/Projects",
-                    platform: "win32",
-                    device: "1",
-                    fileId: "3",
-                    rootDevice: "1",
-                  },
-                  enabled: true,
-                  minutes: 5,
-                  exclusions: [],
-                },
-              ];
-            }
-            if (cmd.action === "unwatch") roots = [];
-            if (cmd.action === "configureWatch") {
-              roots = roots.map((r) => ({
-                ...(r as object),
-                enabled: cmd.enabled,
-                minutes: cmd.minutes,
-                exclusions: cmd.exclusions,
-              }));
-            }
-            return ["watch", "watches", "configureWatch", "unwatch"].includes(cmd.action)
-              ? { kind: "watches", roots }
-              : {
-                  kind: "ai",
-                  settings: ai,
-                  secure: true,
-                  usage: { day: "2026-11-03", count: 0 },
-                  stored,
-                };
+            return {
+              kind: "ai",
+              settings: ai,
+              secure: true,
+              usage: { day: "2026-11-03", count: 0 },
+              stored,
+            };
           },
         },
       });
@@ -1169,19 +1139,6 @@ test("desktop settings manage watch scope and provider permissions with a synthe
   await page.setViewportSize({ width: 1340, height: 1080 });
   await page.goto("/");
   await click("Settings");
-  await click("Watched folders");
-  await click("Add folder");
-  await page.getByLabel("Scan automatically").uncheck();
-  await page.getByLabel("Scan every (minutes)").fill("10");
-  await page.getByLabel("Excluded folder names, one per line").fill("Generated");
-  // None of it is lost by a stray click or Escape (B168).
-  await page.mouse.click(6, 500);
-  await click("Keep editing");
-  await page.keyboard.press("Escape");
-  await click("Keep editing");
-  await expect(page.getByLabel("Scan every (minutes)")).toHaveValue("10");
-  await click("Save");
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await click("AI providers");
   await expect(page.getByLabel("Use AI")).not.toBeChecked();
   await page.getByLabel("Use AI").check();
@@ -1204,11 +1161,6 @@ test("desktop settings manage watch scope and provider permissions with a synthe
   await page.screenshot({ path: "test-results/providers.png" });
   await click("Remove key");
   await expect(claude.getByText("No key saved")).toBeVisible();
-  await click("Watched folders");
-  await expect(page.getByLabel("Scan every (minutes)")).toHaveValue("10");
-  await expect(page.getByLabel("Scan automatically")).not.toBeChecked();
-  await click("Stop watching");
-  await expect(page.getByLabel("Scan automatically")).toHaveCount(0);
 });
 
 test("single cover review keeps tree edits and renamed classification colors", async ({ page }) => {
@@ -1479,11 +1431,7 @@ test("review exactly the checked projects across filtered pages", async ({ page 
           planning: async () => [],
           preferences: async () => prefs,
           discover: async (cmd: { action: string }) =>
-            cmd.action === "scan"
-              ? { kind: "scan", report: scan }
-              : cmd.action === "watches"
-                ? { kind: "watches", roots: [] }
-                : { kind: "discard" },
+            cmd.action === "scan" ? { kind: "scan", report: scan } : { kind: "discard" },
         },
       });
     },
@@ -1532,123 +1480,6 @@ test("review exactly the checked projects across filtered pages", async ({ page 
   await d.getByLabel("Select Model 400", { exact: true }).check();
   await expect(d.locator("article")).toContainText("Model 400");
   await expect(d.locator("article").getByLabel("Priority")).toHaveValue("High");
-});
-
-test("desktop destinations suggest status moves and allow manual balancing", async ({ page }) => {
-  const { defaults } = await import("../packages/contracts/preferences");
-  await page.setViewportSize({ width: 1280, height: 880 });
-  await page.addInitScript((prefs) => {
-    const loc = (path: string) => ({
-      id: crypto.randomUUID(),
-      kind: "folder" as const,
-      path,
-      device: path[0] ?? "D",
-      platform: "win32",
-      rootDevice: "D",
-      fileId: crypto.randomUUID(),
-    });
-    let source = loc("D:\\Work\\Desk Lamp");
-    let project = {
-      id: "lamp",
-      title: "Desk Lamp",
-      status: "Active",
-      revision: 1,
-      history: [],
-      locations: [source],
-    };
-    const places: import("../packages/contracts/moves").PlaceInfo[] = [
-      {
-        location: loc("D:\\Projects"),
-        name: "Main SSD",
-        statuses: ["Active"],
-        free: 92 * 1024 ** 3,
-      },
-      {
-        location: loc("E:\\Projects"),
-        name: "Work drive",
-        statuses: ["Active"],
-        free: 486 * 1024 ** 3,
-      },
-    ];
-    Object.assign(window, {
-      portfolio: {
-        list: async () => ({ version: 2, projects: [project] }),
-        planning: async () => [],
-        preferences: async () => prefs,
-        checkLocations: async () => ({ [source.id]: "available" }),
-        access: async () => null,
-        discover: async () => ({ kind: "watches", roots: [] }),
-        save: async (cmd: { fields: { status: string } }) => {
-          project = { ...project, status: cmd.fields.status, revision: 2 };
-          return { ok: true, project };
-        },
-        destinations: async (cmd: import("../packages/contracts/moves").MoveCommand) => {
-          if (cmd.action === "add")
-            places.push({
-              location: loc("F:\\Completed"),
-              name: cmd.name,
-              statuses: cmd.statuses,
-              free: 786 * 1024 ** 3,
-            });
-          if (cmd.action === "move") {
-            const target = places.find((p) => p.location.id === cmd.id);
-            await new Promise((done) => setTimeout(done, 1500));
-            if (
-              !target ||
-              cmd.expectedRevision !== 2 ||
-              cmd.locationId !== source.id ||
-              cmd.projectId !== project.id
-            )
-              throw Error();
-            source = { ...source, path: `${target.location.path}\\Desk Lamp` };
-            project = { ...project, revision: 3, locations: [source] };
-            return { kind: "moved", project, cleanupPending: false };
-          }
-          return { kind: "places", places };
-        },
-      },
-    });
-  }, defaults());
-  await page.goto("/");
-  const click = (name: string) =>
-    page.getByRole("button", { name, exact: true }).click({ timeout: 4500 });
-  await click("Settings");
-  await click("Project locations");
-  await click("Add location");
-  await page.getByLabel("Location name").fill("Archive");
-  await page.mouse.click(6, 500);
-  await click("Keep editing");
-  await page.getByRole("checkbox", { name: "Completed", exact: true }).check();
-  await click("Choose folder");
-  await expect(page.getByText("F:\\Completed", { exact: true })).toBeVisible();
-  await page.getByRole("dialog").screenshot({ path: "test-results/places.png" });
-  await click("Close settings");
-  await openProject(page, "Desk Lamp");
-  await click("Edit project");
-  await page.locator('select[name="status"]').selectOption("Completed");
-  await click("Save changes");
-  const d = page.getByRole("dialog", { name: "Move project folder" });
-  await expect(d).toContainText("F:\\Completed\\Desk Lamp");
-  await expect(d.getByLabel("Destination").locator("option")).toHaveCount(1);
-  await click("Keep here");
-  await expect(view(page)).toHaveAccessibleName("Desk Lamp");
-  await click("Back");
-  await expect(await projectCard(page, "Desk Lamp")).toContainText("Completed");
-  await openProject(page, "Desk Lamp");
-  await openPart(page, "Folders and repositories");
-  await expect(page.locator(".location-row")).toContainText("D:\\Work\\Desk Lamp");
-  await click("Move");
-  await d.getByLabel("Destination").selectOption({ index: 1 });
-  await expect(d).toContainText("E:\\Projects\\Desk Lamp");
-  await d.screenshot({ path: "test-results/move.png" });
-  await click("Review move");
-  // The browser would let a third Escape close it, however often it's told to stay (B168).
-  for (let n = 0; n < 4; n++) await page.keyboard.press("Escape");
-  await page.mouse.click(6, 500);
-  await expect(d).toContainText("Project folder moved");
-  await click("Done");
-  await expect(page.locator(".location-row")).toContainText("E:\\Projects\\Desk Lamp");
-  await expect(view(page)).toContainText("Completed");
 });
 
 test("briefs, next actions and descriptions render Markdown as inert elements (B46)", async ({
@@ -2142,7 +1973,7 @@ test("Agents shows live session requests and supports individual and total revoc
         list: async () => ({ version: 2, projects: [] }),
         planning: async () => [],
         preferences: async () => prefs,
-        discover: async () => ({ kind: "watches", roots: [] }),
+        discover: async () => ({ kind: "discard" }),
         access: async (cmd: import("../packages/contracts/clients").Access) => {
           const now = Date.now();
           if (cmd.type === "session") {
@@ -2267,7 +2098,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
           },
           planning: async () => [],
           preferences: async () => prefs,
-          discover: async () => ({ kind: "watches", roots: [] }),
+          discover: async () => ({ kind: "discard" }),
           access: async () => ({ grants: [], events: [], changes: 0 }),
           harness: async (cmd: import("../packages/contracts/harness").HarnessRequest) => {
             calls.push(cmd.type);
@@ -2589,7 +2420,7 @@ test("the folders of all projects that show are checked, each once a minute, and
           planning: async () => [],
           preferences: async () => prefs,
           access: async () => null,
-          discover: async () => ({ kind: "watches", roots: [] }),
+          discover: async () => ({ kind: "discard" }),
           checkLocations: async (id: string) => {
             calls.push(id);
             const p = projects.find((r) => r.id === id);
@@ -2626,7 +2457,7 @@ test("the folders of all projects that show are checked, each once a minute, and
   await expect.poll(async () => (await calls()).length).toBe(124);
 });
 
-test("one change to several projects saves each with a revision check, and moves no folder (B33)", async ({
+test("one change to several projects saves each with a revision check, (B33)", async ({
   page,
 }) => {
   const { defaults } = await import("../packages/contracts/preferences");
@@ -2679,22 +2510,7 @@ test("one change to several projects saves each with a revision check, and moves
           checkLocations: async (id: string) =>
             Object.fromEntries((store.get(id)?.locations ?? []).map((l) => [l.id, "available"])),
           access: async () => null,
-          discover: async () => ({ kind: "watches", roots: [] }),
-          destinations: async () => ({
-            kind: "places",
-            places: [
-              {
-                location: {
-                  ...(projects[0] as P).locations[0],
-                  id: crypto.randomUUID(),
-                  path: "F:\\Done",
-                },
-                name: "Archive",
-                statuses: ["Completed", "Paused"],
-                free: 2 ** 40,
-              },
-            ],
-          }),
+          discover: async () => ({ kind: "discard" }),
           save: async (cmd: {
             id: string;
             expectedRevision: number;
@@ -2757,7 +2573,6 @@ test("one change to several projects saves each with a revision check, and moves
   await expect(bulk.getByRole("list", { name: "Not saved" })).toHaveText(
     "Radio: someone else changed it. Try again.",
   );
-  // A bulk status change never offers a folder move, even for a linked folder.
   await bulk.getByRole("combobox", { name: "What to change" }).selectOption("status");
   await bulk.getByRole("combobox", { name: "New value" }).selectOption("Paused");
   await bulk.getByRole("button", { name: "Update 3 projects" }).click();
@@ -2886,7 +2701,7 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
     {
       id: crypto.randomUUID(),
       agent: "Builder",
-      action: "destinations · move",
+      action: "manageLocation · relink",
       message: "Move this folder to Archive?",
       detail: "From D:\\Work\\Lamp\nTo F:\\Archive\\Lamp",
       projectId: lamp.id,
@@ -2923,7 +2738,7 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
           preferences: async () => prefs,
           checkLocations: async () => ({}),
           access: async () => null,
-          discover: async () => ({ kind: "watches", roots: [] }),
+          discover: async () => ({ kind: "discard" }),
           inbox: async (req: { type: string; id?: string; comment?: string }) => {
             calls.push(req);
             if (req.type === "approve") {
@@ -3093,200 +2908,6 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await expect(title(page)).toHaveText("Wire switch");
 });
 
-test("the context folder is off by default, warns about synced folders and lists skipped files (B42)", async ({
-  page,
-}) => {
-  const { defaults } = await import("../packages/contracts/preferences");
-  const { readFileSync } = await import("node:fs");
-  const { projects } = JSON.parse(
-    readFileSync(new URL("./fixtures/harness-projects.json", import.meta.url), "utf8"),
-  );
-  // A fake desktop bridge: no real folder is written.
-  await page.addInitScript(
-    ({ prefs, projects }) => {
-      type State = import("../packages/contracts/context").ContextState;
-      const state: State = {
-        enabled: false,
-        folder: "/home/owner/Project Hub",
-        excluded: [],
-        edited: [],
-        drops: [],
-        skipped: [],
-      };
-      const calls: unknown[] = [];
-      Object.assign(window, {
-        contextCalls: calls,
-        portfolio: {
-          list: async () => ({ version: 2, projects }),
-          planning: async () => [],
-          preferences: async () => prefs,
-          discover: async () => ({ kind: "watches", roots: [] }),
-          access: async () => ({ grants: [], events: [], changes: 0 }),
-          context: async (cmd: import("../packages/contracts/context").ContextRequest) => {
-            calls.push(cmd);
-            if (cmd.type === "choose")
-              return { state: structuredClone(state), chosen: "/Users/owner/Dropbox/Hub" };
-            if (cmd.type === "configure") {
-              Object.assign(state, { enabled: cmd.enabled, folder: cmd.folder, writtenAt: 1 });
-              if (cmd.folder.includes("Dropbox")) state.synced = "Dropbox";
-              else delete state.synced;
-              state.edited = cmd.enabled ? ["NOW.md"] : [];
-            }
-            if (cmd.type === "exclude")
-              state.excluded = cmd.excluded
-                ? [...state.excluded, cmd.projectId]
-                : state.excluded.filter((id) => id !== cmd.projectId);
-            return { state: structuredClone(state) };
-          },
-        },
-      });
-    },
-    { prefs: defaults(), projects },
-  );
-  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  await page.goto("/");
-  await click("Settings");
-  await click("Context folder");
-  const panel = page.getByRole("region", { name: "Context folder" });
-  await expect(panel.getByRole("checkbox", { name: "Keep a context folder" })).not.toBeChecked();
-  await expect(panel).toContainText(
-    "Agents that you've given access don't need it, since Hub tells them the same and more. You'll usually need only one of the two.",
-  );
-  await expect(panel.getByLabel("Folder", { exact: true })).toHaveValue("/home/owner/Project Hub");
-  await panel.getByRole("button", { name: "Choose…" }).click();
-  await expect(panel.getByLabel("Folder", { exact: true })).toHaveValue("/Users/owner/Dropbox/Hub");
-  await panel.getByRole("checkbox", { name: "Keep a context folder" }).check();
-  await expect(panel).toContainText("This folder is in Dropbox.");
-  await expect(panel.getByRole("list", { name: "Skipped files" })).toContainText("NOW.md");
-  const projectsList = panel.getByRole("list", { name: "Projects in the folder" });
-  await projectsList.getByRole("checkbox", { name: "Fold Desk Lamp" }).uncheck();
-  await expect(panel.getByRole("status")).toHaveText("Fold Desk Lamp is left out.");
-  await page.screenshot({ path: "test-results/context-folder.png" });
-  const calls = await page.evaluate(
-    () => (window as unknown as { contextCalls: { type: string }[] }).contextCalls,
-  );
-  // The inbox also polls the status for dropped notes (B43).
-  expect(calls.map((c) => c.type)).toContain("status");
-  expect(calls.map((c) => c.type).filter((t) => t !== "status")).toEqual([
-    "choose",
-    "configure",
-    "exclude",
-  ]);
-});
-
-test("notes dropped in the context folder wait on the Inbox as unverified handoffs (B43, B58)", async ({
-  page,
-}) => {
-  const { defaults } = await import("../packages/contracts/preferences");
-  const { readFileSync } = await import("node:fs");
-  const { projects } = JSON.parse(
-    readFileSync(new URL("./fixtures/harness-projects.json", import.meta.url), "utf8"),
-  );
-  const [first, second] = projects as [
-    { id: string; title: string },
-    { id: string; title: string },
-  ];
-  // A fake desktop bridge with two synthetic notes; no folder is read.
-  await page.addInitScript(
-    ({ prefs, projects, first, second }) => {
-      type State = import("../packages/contracts/context").ContextState;
-      const state: State = {
-        enabled: true,
-        folder: "/home/owner/Project Hub",
-        excluded: [],
-        edited: [],
-        drops: [
-          {
-            id: "a".repeat(32),
-            projectId: first.id,
-            project: first.title,
-            file: "ideas.md",
-            text: '# Case ideas\n<img src=x onerror="window.hacked=1">',
-            size: 48,
-            receivedAt: Date.now() - 120_000,
-          },
-          {
-            id: "b".repeat(32),
-            projectId: second.id,
-            project: second.title,
-            file: "notes.txt",
-            text: "Nothing useful",
-            size: 14,
-            receivedAt: Date.now() - 60_000,
-          },
-        ],
-        skipped: ["projects/X/handoffs/huge.md"],
-      };
-      const calls: unknown[] = [];
-      Object.assign(window, {
-        contextCalls: calls,
-        portfolio: {
-          list: async () => ({ version: 2, projects }),
-          planning: async () => [],
-          preferences: async () => prefs,
-          discover: async () => ({ kind: "watches", roots: [] }),
-          access: async () => ({ grants: [], events: [], changes: 0 }),
-          context: async (cmd: import("../packages/contracts/context").ContextRequest) => {
-            if (cmd.type !== "status") calls.push(cmd);
-            if (cmd.type === "accept" || cmd.type === "dismiss") {
-              state.drops = state.drops.filter((d) => d.id !== cmd.id);
-              return {
-                state: structuredClone(state),
-                outcome: cmd.type === "accept" ? "accepted" : "dismissed",
-              };
-            }
-            return { state: structuredClone(state) };
-          },
-        },
-      });
-    },
-    { prefs: defaults(), projects, first, second },
-  );
-  await page.goto("/");
-  // Each note is a row of the Inbox, by nobody Hub knows.
-  await inboxKind(page).selectOption("New");
-  await expect(rows(page)).toHaveCount(2);
-  await expect(row(page, "notes.txt")).toBeVisible();
-  const detail = await openRow(page, "ideas.md");
-  await expect(row(page, "ideas.md")).toBeFocused();
-  await expect(detail).toContainText("Hub doesn't know who wrote it.");
-  await moreAbout(page);
-  await expect(detail).toContainText(
-    "If you create an issue, its title comes from the first line of the note.",
-  );
-  await expect(detail).toContainText("Whatever you choose, the file moves to the folder “done”.");
-  // What it says is text as it was written, and nothing of it is an element (W22).
-  const note = detail.locator(".ip-scroll");
-  await expect(note).toContainText("# Case ideas");
-  await expect(note.getByRole("heading", { name: "Case ideas" })).toHaveCount(0);
-  await expect(note).toContainText('<img src=x onerror="window.hacked=1">');
-  await expect(note.locator("img")).toHaveCount(0);
-  expect(await page.evaluate(() => (window as { hacked?: number }).hacked)).toBeUndefined();
-  await detail.getByRole("button", { name: "Create issue", exact: true }).click();
-  await expect(
-    page
-      .getByRole("status")
-      .filter({ hasText: "You added the note as an issue. Its file is in the folder “done”." }),
-  ).toBeVisible();
-  await expect(row(page, "ideas.md")).toHaveCount(0);
-  // The next one is open already.
-  await expect(title(page)).toHaveText("notes.txt");
-  await detail.getByRole("button", { name: "Dismiss", exact: true }).click();
-  await expect(
-    page
-      .getByRole("status")
-      .filter({ hasText: "You dismissed the note. Its file is in the folder “done” now." }),
-  ).toBeVisible();
-  await page.screenshot({ path: "test-results/inbox-drops.png" });
-  const calls = await page.evaluate(
-    () => (window as unknown as { contextCalls: { type: string; id: string }[] }).contextCalls,
-  );
-  expect(calls).toEqual([
-    { type: "accept", id: "a".repeat(32) },
-    { type: "dismiss", id: "b".repeat(32) },
-  ]);
-});
-
 test("a remembered desktop app shows its setup, which holds no secret, and revoking forgets it (B44)", async ({
   page,
 }) => {
@@ -3306,7 +2927,7 @@ test("a remembered desktop app shows its setup, which holds no secret, and revok
         list: async () => ({ version: 2, projects: [] }),
         planning: async () => [],
         preferences: async () => prefs,
-        discover: async () => ({ kind: "watches", roots: [] }),
+        discover: async () => ({ kind: "discard" }),
         access: async (cmd: import("../packages/contracts/clients").Access) => {
           if (cmd.type !== "status") calls.push(cmd);
           if (cmd.type === "remember")
@@ -3444,7 +3065,7 @@ async function stubDesktop(
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
-          discover: async () => ({ kind: "watches", roots: [] }),
+          discover: async () => ({ kind: "discard" }),
           inbox: async () => ({ state: { pending } }),
           access: async (req: { type: string; paused?: boolean }) => {
             if (req.type !== "status") calls.push(req);
@@ -3544,7 +3165,7 @@ test("the Inbox shows what needs you, and Agents who works on what and who is st
     {
       id: crypto.randomUUID(),
       agent: "Builder",
-      action: "destinations · move",
+      action: "manageLocation · relink",
       message: "Move this folder to Archive?",
       detail: "From D:\\Work\\Lamp\nTo F:\\Archive\\Lamp",
       projectId: lamp.id,
