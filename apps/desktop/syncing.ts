@@ -5,7 +5,13 @@ import { clockOff } from "../../packages/core/computers";
 import { PrefixTaken } from "../../packages/core/keys";
 import type { Entry } from "../../packages/core/light";
 import { isAt, writtenText } from "../../packages/core/synced";
-import { type Closed, type Stopped, SyncClosed, Waiting } from "../../packages/core/syncing";
+import {
+  type Closed,
+  isApart,
+  type Stopped,
+  SyncClosed,
+  Waiting,
+} from "../../packages/core/syncing";
 import type { Trusted } from "../../packages/core/trust";
 import { chained, signedIt, signText } from "../../packages/platform/signing";
 import type { openCatalog } from "../../packages/sqlite";
@@ -35,9 +41,16 @@ export type SyncingOptions = {
   /** Why nothing of the server counts now, although it answers. */
   barred?(): Closed | undefined;
   /** What the server said last of itself: why nothing can be changed now, or that all is well. */
-  told(why: Closed | undefined, until?: number): void;
+  told(why: Closed, until?: number): void;
+  /** It took something, so it can be reached. */
+  answered(): void;
   /** Something changed that the window or an agent that waits should see. */
   changed(id: string): void;
+  /**
+   * Whether the computer with that key isn't in the server any more, or nothing while this one
+   * hasn't heard who is.
+   */
+  isGone(key: string): boolean | undefined;
   /** Something that nobody expects, for the log. */
   failed(error: unknown): void;
   now?: () => number;
@@ -50,8 +63,17 @@ export type SyncingOptions = {
 export type Ended =
   | { is: "saved" }
   | { is: "again" }
-  /** `all`: the server does nothing for any project now, so nobody needs to ask for another one. */
-  | { is: "closed"; why: Closed; until?: number | undefined; all?: true };
+  /**
+   * `all`: the server does nothing for any project now, so nobody needs to ask for another one.
+   * `said`: it answered, and either has nothing of the project or doesn't give it now.
+   */
+  | {
+      is: "closed";
+      why: Closed;
+      until?: number | undefined;
+      all?: true;
+      said?: "missing" | "later";
+    };
 const saved: Ended = { is: "saved" };
 const again: Ended = { is: "again" };
 const closed = (why: Closed, until?: number): Ended => ({ is: "closed", why, until });
@@ -244,7 +266,13 @@ export function syncingDesk(o: SyncingOptions) {
       return await delivers(id, one);
     } finally {
       out.delete(signature);
+      tries(id, !sync.held(id));
     }
+  }
+  /** The projects in which something was sent and didn't get there, with the last try of each. */
+  const failing = new Set<string>();
+  function tries(id: string, isDone: boolean) {
+    if (isDone ? failing.delete(id) : !failing.has(id) && failing.add(id)) o.changed(id);
   }
   async function delivers(
     id: string,
@@ -305,7 +333,7 @@ export function syncingDesk(o: SyncingOptions) {
       const said = known();
       if (said) return said;
       if (!isRefusal(reply)) {
-        o.told(undefined);
+        o.answered();
         settles(id);
         o.changed(id);
         return saved;
@@ -472,7 +500,7 @@ export function syncingDesk(o: SyncingOptions) {
     }
   }
   /** What came of a project, checked and written. It throws `Doubtful` for what can't be taken. */
-  function takes(server: Server, id: string, got: News) {
+  function takes(server: Server, id: string, got: News, trusted = o.trusted()) {
     const { key } = server.joined.me;
     const { home, copy } = got;
     const one = sync.held(id)?.adding;
@@ -498,7 +526,7 @@ export function syncingDesk(o: SyncingOptions) {
       } else drops(id);
     }
     const latest = now() + clockOff;
-    const judges = { chained, signed: signedIt, trusted: o.trusted(), format, latest };
+    const judges = { chained, signed: signedIt, trusted, format, latest };
     const address = server.joined.address;
     const arrived = arriving({ ...sync.here(id), address }, rest, judges);
     const mode = !home ? "on" : home.key === key ? "here" : "away";
@@ -559,6 +587,43 @@ export function syncingDesk(o: SyncingOptions) {
     }
     return closed("offline");
   }
+  /**
+   * Whether that was this computer, which had the project to itself, left the server and joined again
+   * with another key. While the other key is still in there, it can as well be the computer that this
+   * one's catalog was copied from. Nothing as long as that isn't known.
+   */
+  function wasThis(server: Server, id: string, home: Pick<Home, "key">): boolean | undefined {
+    const before = sync.syncedAt(id)?.home?.key;
+    return home.key === before && home.key !== server.joined.me.key ? o.isGone(before) : false;
+  }
+  /**
+   * Tells the server that this computer still has a project to itself, where it knows that by the key
+   * from before. It gives why that can't be said now, or whether this computer has it.
+   */
+  async function renews(server: Server, id: string): Promise<Ended | boolean> {
+    // Any other answer says nothing of who has it.
+    const isAnswer = ({ reason }: Refusing) => ["gone", "away", "moved"].includes(reason);
+    const no = (reply: Refusing) => refused(reply) ?? (isAnswer(reply) ? false : closed("offline"));
+    try {
+      const now = await server.stands(id);
+      if (isRefusal(now)) return no(now);
+      let { home } = now.at;
+      const was = home && wasThis(server, id, home);
+      if (home && was === undefined) return closed("offline");
+      if (home && was) {
+        const { revision, chain, said, saidChain } = now.at;
+        const at = { revision, chain, said, saidChain };
+        const reply = await server.moves(id, "away", at, home.key);
+        if (isRefusal(reply)) return no(reply);
+        home = reply.at.home;
+      }
+      if (home?.key !== server.joined.me.key) return false;
+      if (sync.syncedAt(id)?.home) sync.stands(id, { home });
+      return true;
+    } catch (error) {
+      return without(error);
+    }
+  }
   /** Why the server doesn't give what is new in a project. */
   function declined(id: string, no: Refusing): Ended {
     const why = refused(no);
@@ -567,9 +632,9 @@ export function syncingDesk(o: SyncingOptions) {
     if (no.reason === "older") stops(id, { doubt: "newer" });
     else if (no.reason === "behind") stops(id, { doubt: "behind" });
     // The list of projects says where it is now, or that nobody knows of it (`listed`).
-    else if (no.reason === "gone") return closed("offline");
+    else if (no.reason === "gone") return { is: "closed", why: "offline", said: "missing" };
     else if (no.reason === "damaged") stops(id, { doubt: "refused", why: no.why });
-    else return closed("offline");
+    else return { is: "closed", why: "offline", said: "later" };
     return closed("stopped");
   }
 
@@ -589,7 +654,7 @@ export function syncingDesk(o: SyncingOptions) {
   }
   /**
    * Goes by the list of projects that the server gave: takes in what is new in each that is here, and
-   * sees where one is now. Gives those that aren't here.
+   * sees where one is now. Gives those that aren't here, or are here by themselves.
    */
   async function follows(
     server: Server,
@@ -603,7 +668,11 @@ export function syncingDesk(o: SyncingOptions) {
       const ended = await alone(() => follow(server, id, there.get(id), gone.get(id)));
       if (ended?.is === "closed" && ended.all) break;
     }
-    for (const { id } of here) there.delete(id);
+    // One that goes on by itself here leaves what the server has of it to the owner.
+    for (const { id } of here) {
+      const one = sync.syncedAt(id);
+      if (one && !isApart(one, server.joined.address)) there.delete(id);
+    }
     return [...there.values()];
   }
   /**
@@ -625,7 +694,17 @@ export function syncingDesk(o: SyncingOptions) {
     const isHere = had.mode === "here";
     // One that was moved here without telling the server has nothing to do with what is there.
     if (isHere && !had.home) return undefined;
-    if (isHere ? (one?.home ?? left)?.key === key : one && isSame(had, one)) return undefined;
+    if (
+      isHere ? had.home?.key === key && (one?.home ?? left)?.key === key : one && isSame(had, one)
+    )
+      return undefined;
+    // The server knows this computer by the key that it had before it joined again.
+    if (isHere && had.home?.key !== key) {
+      if (!one && left && wasThis(server, id, left) !== false) return undefined;
+      const mine = one?.home && (await renews(server, id));
+      if (mine) return typeof mine === "object" ? mine : undefined;
+      if (!isStill(had)) return undefined;
+    }
     if (one && !isHere) return pull(id);
     const mode = left?.key === key ? "here" : "away";
     if (left && had.mode === mode && had.home?.key === left.key) return undefined;
@@ -681,7 +760,9 @@ export function syncingDesk(o: SyncingOptions) {
     /** What copying and moving a project needs of this (copying.ts). */
     parts: {
       ...{ inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes },
-      ...{ named, server: o.server, deliver, drops, ends, alone },
+      ...{ named, server: o.server, deliver, drops, settles, ends, alone, renews, tries },
+      answered: o.answered,
+      fails: (id: string) => failing.has(id),
       /** Who ends a copy or a move that was asked for and has no answer. */
       ending(run: (id: string) => Promise<Ended>) {
         moves = run;

@@ -7,6 +7,7 @@ import { syncSwitch } from "../../apps/desktop/syncSwitch";
 import { storageOf } from "../../apps/server/node";
 import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { AgentHere, CloudRules } from "../../packages/contracts/desk";
+import type { Shared } from "../../packages/contracts/sync";
 import type { SyncRequest } from "../../packages/contracts/syncing";
 import type { Prompt } from "../../packages/core/syncPrompts";
 import { type ComputerKey, newComputerKey } from "../../packages/platform/signing";
@@ -80,10 +81,14 @@ export async function computerOn(
     rulesOf: undefined as ((ids: readonly string[]) => typeof noRules) | undefined,
     /** What the owner does while lists of another computer are taken over. */
     taking: undefined as (() => unknown) | undefined,
+    /** What the owner or an agent does while a backup is made, which has nothing of that. */
+    saving: undefined as (() => unknown) | undefined,
   };
   const told: string[] = [];
   const failures: unknown[] = [];
   let backups = 0;
+  /** How much of each project is in the last backup. */
+  let saved = new Map<string, { revision: number; said: number }>();
   /** Whether it is in the server, as far as it knows. */
   let isIn = true;
   const joined = async () => (isIn ? { address: server.address, name, me } : undefined);
@@ -110,7 +115,11 @@ export async function computerOn(
       },
       agents: (ids) => own.agentsOf?.(ids) ?? own.agents,
       rules: (ids) => own.rulesOf?.(ids) ?? own.rules,
-      backup: async () => void backups++,
+      async backup() {
+        backups++;
+        saved = new Map(it.sync.standing().map(({ id }) => [id, it.sync.sizeOf(id)]));
+        await own.saving?.();
+      },
       removed: () => void told.push("removed"),
       changed: () => {},
       failed: (error) => void failures.push(error),
@@ -142,6 +151,8 @@ export async function computerOn(
       return desk;
     },
     backups: () => backups,
+    /** How much of a project the last backup has. */
+    saved: (id: string) => saved.get(id),
     /** Time goes by on this computer. */
     later(ms: number) {
       clock += ms;
@@ -179,20 +190,24 @@ export async function computerOn(
       good(await server.signed("POST", "/v1/computers/remove", { key }, me));
       me = newComputerKey();
       desk = make();
+      switched = switches();
       good(await server.joins(me, name));
       const next = { key: me.key, name };
       good(await server.signed("POST", "/v1/computers/approve", next, by.me));
       await knows();
+      // As the app does it, before it has asked for anything else.
+      await desk.trusts.joins();
       return me.key;
     },
-    /** It joins another server, which nobody else is in yet. */
-    async moves(to: Cloud) {
+    /** It joins another server, which nobody else is in yet, or as a later one where that says so. */
+    async moves(to: Cloud, key = to.desk) {
       desk.stop();
       server = to;
-      me = to.desk;
+      isIn = true;
+      me = key;
       desk = make();
       switched = switches();
-      await knows();
+      if (key === to.desk) await knows();
     },
     /** Does something as Hub does it for the owner or an agent. */
     does: (id: string, action: object, agent?: string, requestId: string = uuid()) =>
@@ -243,3 +258,13 @@ export async function two({ waits }: { waits?: number } = {}) {
   good(await laptop.desk.copying.brings(made.id));
   return { server, desk, laptop, ...made };
 }
+
+/** What settings say of each project, by itself. A limit that was taken out isn't in it. */
+export const limitsOf = (settings: {
+  returns?: Shared["returns"] | undefined;
+  copies?: Shared["copies"] | undefined;
+}) => {
+  const plain = (all: Record<string, { to: unknown }> = {}) =>
+    Object.fromEntries(Object.entries(all).flatMap(([id, { to }]) => (to ? [[id, to]] : [])));
+  return { returns: plain(settings.returns), copies: plain(settings.copies) };
+};

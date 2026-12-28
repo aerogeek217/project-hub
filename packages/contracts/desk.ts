@@ -4,7 +4,7 @@ import { computerKey, keyId, moment } from "./computers";
 import { agentName } from "./keys";
 import { ruleAbout, ruleText } from "./rules";
 import { level } from "./server";
-import { home, listed, mark, projectId, saying, settled } from "./sync";
+import { home, listed, mark, projectId, saying, settled, signature } from "./sync";
 
 /*
  * What a computer asks the server every few seconds, and what else the owner's computers share there
@@ -45,6 +45,8 @@ export const news = z.strictObject({
   left: z.strictObject({ id: projectId, home }).array().max(5_000),
   /** The number of the shared settings, or 0 before anybody sent some. */
   settings: count,
+  /** Their signature, since a server that was put back can have others with the same number. */
+  settled: signature.optional(),
   /** Moves with everything that a computer says of the others. */
   says: count,
   rules: rulesFrom.optional(),

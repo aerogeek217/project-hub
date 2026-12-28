@@ -96,7 +96,15 @@ export type Home = z.infer<typeof home>;
  * What a computer asks about where a project is worked on: that it has the project to itself from now
  * on, that it's done with that, or that it takes the project back from one that is lost.
  */
-export const moving = z.strictObject({ type: z.enum(["away", "back", "take"]), at: reached });
+export const moving = z.strictObject({
+  type: z.enum(["away", "back", "take"]),
+  at: reached,
+  /**
+   * With `away`: the key by which this computer had the project to itself before it left the server
+   * and joined again. It proves nothing and needs no proof, since any of them can take a project back.
+   */
+  was: computerKey.optional(),
+});
 
 /** What ends a first copy: the ID it gets, and the signature that this is what the computer has. */
 export const copying = z.strictObject({
@@ -146,6 +154,16 @@ export const newer = z.strictObject({
 });
 export type Newer = z.infer<typeof newer>;
 
+/** Which number something signed has, and its hash, so that nobody can give an older one for it. */
+export const numbered = z.strictObject({ n: z.int().positive(), hash });
+export type Numbered = z.infer<typeof numbered>;
+
+/**
+ * Up to where a project has in it what a removed computer signed. `decided`: when the owner said
+ * that this version of the project is the one, with all that's in it.
+ */
+const upTo = reached.extend({ decided: moment.optional() });
+export type UpTo = z.infer<typeof upTo>;
 /**
  * What one computer says of another (ADR 0098): the owner compared its code there, so it's one of
  * theirs, or they removed it.
@@ -156,7 +174,9 @@ const said = z.strictObject({
   name: computerName,
   at: moment,
   /** For one that was removed: how far each project was, up to where what it signed counts. */
-  counts: z.record(projectId, reached).optional(),
+  counts: z.record(projectId, upTo).optional(),
+  /** For one that was removed: the settings that counted then. Later ones that it signed don't. */
+  settings: numbered.optional(),
   /** For one that was removed: it counted there until then. */
   counted: z.literal(true).optional(),
 });
@@ -179,12 +199,9 @@ export const saying = z.strictObject({
 });
 export type Saying = z.infer<typeof saying>;
 
-/** Which number something signed has, and its hash, so that nobody can give an older one for it. */
-export const numbered = z.strictObject({ n: z.int().positive(), hash });
 /** How far a computer is with a project, in which copy of it. */
 const seen = z.strictObject({ copy: z.uuid(), n: times, at: reached });
 export type Seen = z.infer<typeof seen>;
-export type Numbered = z.infer<typeof numbered>;
 /**
  * How far a computer was with each project at a time, what it said last of the others, and which
  * settings it went by, so that nobody is given an older state of any of these.
@@ -200,17 +217,37 @@ export const mark = z.strictObject({
 export type Mark = z.infer<typeof mark>;
 
 /**
+ * Pause all agents. Each time the owner pauses them has an ID, in `on`. Letting them go on moves
+ * those that this computer knew of to `off`. So one that it didn't know of still counts, whichever
+ * of the two came first, and none comes back once it's over.
+ */
+export const pause = z.strictObject({
+  on: z.uuid().array().max(20),
+  off: z.uuid().array().max(200),
+});
+export type Pause = z.infer<typeof pause>;
+/**
  * What the rules go by that isn't in a project: the owner's lists and defaults, after how many
  * returns by agents the work of a project goes to the owner, and whether all agents are paused. And
  * which computers the owner said to get a copy of a project. One computer after the other can change
- * it, and `n` goes up by one each time.
+ * it, and `n` goes up by one each time. `v` says how many times something was changed for a project,
+ * and a limit that was taken out is `null` (latest.ts).
+ *
+ * Each has all of the ones before in it, but not always: a server that was put back can have others
+ * than a computer went by, and one that was taken over takes them from anybody.
  */
 export const shared = z.strictObject({
   n: z.int().positive(),
   lists: preferences,
-  returns: z.record(projectId, returns).optional(),
-  paused: z.boolean(),
-  copies: z.record(projectId, computerKey.array().max(500)).optional(),
+  returns: z.record(projectId, z.strictObject({ v: times, to: returns.nullable() })).optional(),
+  pause,
+  copies: z
+    .record(projectId, z.strictObject({ v: times, to: computerKey.array().max(500) }))
+    .optional(),
+  /** Those that are in these as well, though the server doesn't have them before these. */
+  joined: numbered.array().max(200).optional(),
+  /** Those before that aren't in these, from one number to another. */
+  skips: z.tuple([z.int().positive(), z.int().positive()]).array().max(200).optional(),
 });
 export type Shared = z.infer<typeof shared>;
 export const signedShared = z.strictObject({

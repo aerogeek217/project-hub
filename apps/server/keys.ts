@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { News } from "../../packages/contracts/desk";
 import { type AgentKey, isWithin, type NewKey, plainName } from "../../packages/contracts/keys";
 import { keyMark } from "../../packages/core";
+import { isPaused } from "../../packages/core/pauses";
 import { misleads } from "../../packages/core/requests";
 import { computerWords } from "./computers";
 import { Days, sum, type Wait } from "./days";
@@ -183,7 +184,7 @@ export class Keys {
       return { ok: false, status: 401, why: keyWords.unknown };
     const wait = this.#days.takes(id, this.#and(cost, before), now);
     if (wait) return waits(wait);
-    return { ok: true, ...(this.#desk.settings()?.paused ? { paused: true } : {}) };
+    return { ok: true, ...(isPaused(this.#desk.settings()?.pause) ? { paused: true } : {}) };
   }
   /** With the rows that this store itself read since then, and the one with the day, read twice. */
   #and(cost: Cost, before: number): Cost {
@@ -288,7 +289,9 @@ export class Keys {
     });
     const [made, ends] = [Number(row.made), Number(row.ends)];
     const all = [...crew, ...this.#desk.crew(projects)];
-    const [shared, rules] = [this.#desk.settings(), this.#desk.ruled(projects)];
+    const [settings, rules] = [this.#desk.settings(), this.#desk.ruled(projects)];
+    const { lists, returns, pause } = settings ?? {};
+    const shared = lists && pause && { lists, returns, pause };
     return { ok: true, agent: { ...agent, made, ends, projects, crew: all, shared, rules } };
   }
 }

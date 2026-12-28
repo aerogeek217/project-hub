@@ -302,6 +302,73 @@ describe("the server is put back to an earlier state", () => {
   );
 });
 
+describe("what an agent in the cloud wrote is missing on the server when a project comes back to it", () => {
+  /** It's on the desk alone and was changed there. The server is put back to before the agent. */
+  async function missing(what: "entry" | "message", after: boolean) {
+    const it = await two();
+    const { server, desk, laptop, id, item } = it;
+    await desk.does(id, comment(item, "Before"));
+    const lead = await server.agent({ projects: [id], level: "coordinate" });
+    const back = server.keeps(id);
+    if (what === "entry") good(await lead.writes("desktop", comment(item, "From the cloud")));
+    else {
+      const start = { type: "start", item, body: "From the cloud" };
+      good(await lead.writes("discuss", { action: start }));
+    }
+    if (after) await desk.does(id, comment(item, "On top of it"));
+    await looks(laptop, desk);
+    good(await desk.asks({ type: "stop", projectId: id }, "Keep a copy to read"));
+    await desk.does(id, comment(item, "On the desk"));
+    back();
+    return it;
+  }
+  const start = (projectId: string) => ({
+    ...{ type: "start" as const, projectId, computers: [], cloudWork: false },
+  });
+  /** Until nothing is under way. That it ends at all is what these tests are about. */
+  async function goesBack(at: On, id: string) {
+    await at.asks(start(id), "Start syncing");
+    for (let n = 0; n < 5; n++) await at.desk.look();
+    return [at.mode(id), at.why(id)?.doubt];
+  }
+  const all = (["entry", "message"] as const).flatMap((what) =>
+    [false, true].flatMap((after) =>
+      [ours, theirs].map((answer) => [what, after, answer] as const),
+    ),
+  );
+  test.each(all)(
+    "an %s, with a change of this computer after it: %s. The owner chooses: %s",
+    async (what, after, answer) => {
+      const { desk, laptop, id, item } = await missing(what, after);
+      const [{ history }, sent] = [desk.get(id), desk.net.sent.length];
+      expect(await goesBack(desk, id)).toEqual(["stopped", "behind"]);
+      // Nothing of it went there, and nothing changed here.
+      expect(desk.net.sent.slice(sent).filter((one) => /^P\w+ .*projects/.test(one))).toEqual([]);
+      expect(desk.get(id).history).toEqual(history);
+      desk.restarts();
+      good(await settles(desk, id, "Check again"));
+      await looks(desk);
+      expect([desk.mode(id), desk.why(id)?.doubt]).toEqual(["stopped", "behind"]);
+      good(await settles(desk, id, answer));
+      await looks(desk, laptop);
+      expect(desk.mode(id)).toBe("on");
+      if (laptop.mode(id) === "stopped") good(await settles(laptop, id, theirs));
+      await laptop.does(id, comment(item, "Together again"));
+      await looks(desk, laptop);
+      expect(notes(desk, id)).toEqual([
+        ...["Before"],
+        ...(answer === ours && what === "entry" ? ["From the cloud"] : []),
+        ...(answer === ours && after ? ["On top of it"] : []),
+        ...(answer === ours ? ["On the desk"] : []),
+        "Together again",
+      ]);
+      expect([laptop.at(id), notes(laptop, id)]).toEqual([desk.at(id), notes(desk, id)]);
+      expect([desk.mode(id), laptop.mode(id)]).toEqual(["on", "on"]);
+      expect([desk.failures, laptop.failures]).toEqual([[], []]);
+    },
+  );
+});
+
 describe("two versions that went apart lead to the owner's choice, and that joins them", () => {
   const start = (projectId: string) => ({
     ...{ type: "start" as const, projectId, computers: [], cloudWork: false },

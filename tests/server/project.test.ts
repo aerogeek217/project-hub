@@ -5,7 +5,6 @@ import { type Agent, ProjectStore, words } from "../../apps/server/project";
 import type { tools } from "../../packages/contracts/clients";
 import { format } from "../../packages/contracts/format";
 import { type Level, looking, type Standing } from "../../packages/contracts/server";
-import type { Shared } from "../../packages/contracts/sync";
 import { nothing } from "../../packages/core/synced";
 import { allNewer, computer, hub, idOf, onTop, shared } from "./fixtures/computer";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
@@ -18,7 +17,7 @@ beforeEach(async () => {
 });
 afterEach(() => from.close());
 const uuid = () => crypto.randomUUID();
-const who = (level: Level, name = "Builder", more: Partial<Shared> = {}): Agent => ({
+const who = (level: Level, name = "Builder", more: Parameters<typeof shared>[0] = {}): Agent => ({
   ...{ key: idOf(name), name, level, shared: shared(more) },
 });
 const desk = computer();
@@ -357,6 +356,32 @@ describe.each(parts)("over %s", (_, make) => {
     expect(store.look()?.home).toBeUndefined();
   });
 
+  test("a computer that joined again keeps what it has to itself, and says by which key it had it", () => {
+    from.issue("Door");
+    const store = new ProjectStore(make(), from.id);
+    copied(store);
+    const again = { key: computer().key, name: "Laptop" };
+    const other = { key: computer().key, name: "Desk" };
+    const at = desk.ends(from.id, from.texts()).to;
+    store.moves({ type: "away", at }, { key: desk.key, name: "Laptop" });
+    const before = store.look()?.home;
+    const move = { type: "away", at, was: desk.key };
+    // Only for the one that has it now, at the very state that is there, and for nothing else.
+    for (const [input, by, reason] of [
+      [{ type: "away", at }, again, "away"],
+      [{ ...move, was: other.key }, again, "away"],
+      [{ ...move, type: "back" }, again, "away"],
+      [{ ...move, at: { ...at, said: at.said + 1 } }, again, "moved"],
+    ] as const)
+      expect(store.moves(input, by)).toMatchObject({ ok: false, reason });
+    expect(store.look()?.home).toEqual(before);
+    expect(store.moves(move, again)).toMatchObject({ ok: true });
+    expect(store.look()?.home).toEqual({ ...before, key: again.key });
+    // The answer was lost.
+    expect(store.moves(move, again)).toMatchObject({ ok: true });
+    expect(store.moves(move, { key: desk.key, name: "Laptop" })).toMatchObject({ reason: "away" });
+  });
+
   test("nothing of a project stays when it goes to one computer whole", () => {
     from.issue("Door");
     const db = new DatabaseSync(":memory:");
@@ -403,7 +428,7 @@ describe.each(parts)("over %s", (_, make) => {
       copied(store);
       const ask = calls(
         store,
-        who("work", "Builder", returns ? { returns: { [from.id]: returns } } : {}),
+        who("work", "Builder", returns ? { returns: { [from.id]: { v: 1, to: returns } } } : {}),
       );
       expect(ask("claim", { id })).toMatchObject({ ok: true });
       const done = {

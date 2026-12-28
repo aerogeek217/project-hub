@@ -2,6 +2,7 @@ import { z } from "zod";
 import { tools } from "../../packages/contracts/clients";
 import {
   approving,
+  computerKey,
   joining,
   removing,
   type SignedHead,
@@ -291,7 +292,7 @@ const payer =
     const done = await host.keys.spend(agent.key, cost, Date.now());
     if (!done.ok) throw new Stopped(done);
     // The owner can have paused all agents while the rest of the call was on its way.
-    if (agent.shared) agent.shared = { ...agent.shared, paused: !!done.paused };
+    agent.paused = !!done.paused;
   };
 /**
  * Stops a call whose key stopped working while the rest of what came with it was on its way. Whoever
@@ -735,7 +736,11 @@ async function fromComputer(
       .optional()
       .safeParse(
         query.has("instead")
-          ? [query.get("instead"), ...["seen", "seenSaid"].map((name) => number(name, 0))]
+          ? [
+              query.get("instead"),
+              ...["seen", "seenSaid"].map((name) => number(name, 0)),
+              query.get("home") ?? undefined,
+            ]
           : undefined,
       );
     if (!what || !success) return no(400, "invalid", serveWords.number);
@@ -797,10 +802,13 @@ async function fromComputer(
   // A computer asks again until it hears that all is there, so this isn't missed for good.
   return changed(await project.finish(value, head.key, sending.address), true);
 }
-/** The copy that another one takes the place of, and how far the owner's computer saw it. */
+/**
+ * The copy that another one takes the place of, how far the owner's computer saw it, and which
+ * computer had it to itself then.
+ */
 const replaced = z
-  .tuple([z.uuid(), z.int(), z.int()])
-  .transform(([id, revision, said]) => ({ id, revision, said }));
+  .tuple([z.uuid(), z.int(), z.int(), computerKey.optional()])
+  .transform(([id, revision, said, home]) => ({ id, revision, said, ...(home ? { home } : {}) }));
 /** What a part of a first copy has in it. */
 const parts = z.enum(["entries", "messages", "written"]);
 const pictures = z.strictObject({

@@ -157,6 +157,167 @@ describe("moving a project to a computer and back", () => {
   });
 });
 
+describe("a computer that has a project to itself leaves the server and joins again", () => {
+  const start = (projectId: string) => ({
+    ...{ type: "start" as const, projectId, computers: [], cloudWork: false },
+  });
+  const settle = (projectId: string) => ({ type: "settle" as const, projectId });
+  const looks = async (...all: On[]) => {
+    for (let n = 0; n < 3; n++) for (const at of all) await at.desk.look();
+  };
+  /** It's on the laptop alone and was changed there, before it left and after. */
+  async function rejoined(keep: boolean, meanwhile?: (desk: On, id: string) => Promise<unknown>) {
+    const it = await two();
+    const { server, desk, laptop, id, item } = it;
+    good(await laptop.desk.copying.away(id, keep));
+    await laptop.does(id, comment(item, "Before it left"));
+    await desk.desk.look();
+    const was = laptop.me.key;
+    await laptop.rejoins(desk);
+    await meanwhile?.(desk, id);
+    await pairs(server, desk, laptop);
+    await looks(laptop, desk);
+    return { ...it, was };
+  }
+  /** Everything of it is on both, and each gets what the other one writes. */
+  async function together(desk: On, laptop: On, id: string, item: string, had: string[]) {
+    await laptop.does(id, comment(item, "From the laptop"));
+    await desk.desk.look();
+    await desk.does(id, comment(item, "From the desk"));
+    await laptop.desk.look();
+    expect(notes(laptop, id)).toEqual([...had, "From the laptop", "From the desk"]);
+    expect([laptop.at(id), laptop.mode(id)]).toEqual([desk.at(id), "on"]);
+    expect([desk.failures, laptop.failures]).toEqual([[], []]);
+  }
+
+  test.each([
+    ["a copy to read", true],
+    ["nothing", false],
+  ])("it still has it, where the server keeps %s", async (_, keep) => {
+    const { desk, laptop, id, item, was } = await rejoined(keep);
+    expect([laptop.mode(id), laptop.why(id)]).toEqual(["here", undefined]);
+    expect(await desk.shows(id)).toEqual({ is: "away", computer: "Laptop" });
+    // Before the owner removes it, Hub still says what only it has, by the old key or the new one.
+    for (const key of keep ? [laptop.me.key] : [laptop.me.key, was])
+      expect((await desk.desk.trusts.only(key)).moved).toEqual(["Garden shed"]);
+    await laptop.does(id, comment(item, "After it came back"));
+    good(await laptop.asks(start(id), "Start syncing"));
+    await looks(laptop, desk);
+    await together(desk, laptop, id, item, ["Before it left", "After it came back"]);
+  });
+
+  test("it can start to sync again before it has looked", async () => {
+    const { server, desk, laptop, id, item } = await two();
+    good(await laptop.desk.copying.away(id, true));
+    await laptop.does(id, comment(item, "Alone"));
+    await laptop.rejoins(desk);
+    good(await laptop.desk.copying.start(id, { address: laptop.address }));
+    await pairs(server, desk, laptop);
+    await looks(laptop, desk);
+    await together(desk, laptop, id, item, ["Alone"]);
+  });
+
+  test("what it says to the server gets there, and the answer doesn't", async () => {
+    const { desk, laptop, id, item } = await two();
+    good(await laptop.desk.copying.away(id, true));
+    await laptop.does(id, comment(item, "Alone"));
+    await laptop.rejoins(desk);
+    const was = laptop.sync.syncedAt(id)?.home?.key;
+    // The server can't do it for a moment. That doesn't say that another computer has it.
+    laptop.net.before = (request) =>
+      request.url.endsWith("/moves")
+        ? Response.json({ ok: false, reason: "internal" }, { status: 500 })
+        : undefined;
+    await laptop.desk.look();
+    expect([laptop.mode(id), laptop.sync.syncedAt(id)?.home?.key]).toEqual(["here", was]);
+    laptop.net.before = undefined;
+    laptop.net.after = (request) => {
+      if (request.url.endsWith("/moves")) throw brokenConnection();
+    };
+    await laptop.desk.look();
+    expect([laptop.mode(id), laptop.sync.syncedAt(id)?.home?.key]).toEqual(["here", was]);
+    await laptop.desk.look();
+    const { key } = laptop.me;
+    expect([laptop.mode(id), laptop.sync.syncedAt(id)?.home?.key]).toEqual(["here", key]);
+  });
+
+  test("the server still gives up what it was to keep nothing of", async () => {
+    const { server, desk, laptop, id } = await two();
+    laptop.net.before = (request) => {
+      if (request.method === "DELETE") throw brokenConnection();
+    };
+    expect(await laptop.desk.copying.away(id, false)).toMatchObject({ ok: false, why: "kept" });
+    laptop.net.before = undefined;
+    await laptop.rejoins(desk);
+    await looks(laptop, desk);
+    expect([server.lists(id), laptop.mode(id)]).toEqual([undefined, "here"]);
+    expect(laptop.sync.syncedAt(id)?.emptying).toBeUndefined();
+  });
+
+  test("it stopped for something else, and the server's version comes to it alone", async () => {
+    const { server, desk, laptop, id, item } = await two();
+    good(await laptop.desk.copying.away(id, true));
+    await laptop.does(id, comment(item, "Alone"));
+    const why = { doubt: "changed" as const, at: new Date().toISOString() };
+    laptop.sync.stands(id, { mode: "stopped", was: "here", why });
+    await laptop.rejoins(desk);
+    await pairs(server, desk, laptop);
+    good(await laptop.asks(settle(id), "Use the server's version"));
+    await looks(laptop, desk);
+    expect([laptop.mode(id), notes(laptop, id), laptop.backups()]).toEqual(["here", [], 1]);
+    await laptop.does(id, comment(item, "Alone once more"));
+    expect(await desk.shows(id)).toEqual({ is: "away", computer: "Laptop" });
+  });
+
+  test("another one has it by then, and this computer's version ends that", async () => {
+    const { desk, laptop, id, item } = await rejoined(true, async (desk, id) => {
+      good(await desk.desk.copying.takeBack(id));
+      good(await desk.desk.copying.away(id, true));
+    });
+    await desk.does(id, comment(item, "On the desk"));
+    expect([laptop.mode(id), laptop.why(id)?.doubt]).toEqual(["stopped", "taken"]);
+    good(await laptop.asks(settle(id), "Use this computer's version"));
+    await looks(laptop, desk);
+    expect([laptop.mode(id), notes(laptop, id)]).toEqual(["on", ["Before it left"]]);
+    // The desk has something that is only there, so its owner says what counts.
+    expect([desk.mode(id), desk.why(id)?.doubt]).toEqual(["stopped", "taken"]);
+    good(await desk.asks(settle(id), "Use the server's version"));
+    await together(desk, laptop, id, item, ["Before it left"]);
+  });
+
+  test("another computer with a copy of its catalog doesn't take it over", async () => {
+    const { server, desk, laptop, id, item } = await two();
+    good(await laptop.desk.copying.away(id, true));
+    const dir = mkdtempSync(join(tmpdir(), "hub-copied-"));
+    const db = new DatabaseSync(laptop.path);
+    db.exec(`VACUUM INTO '${join(dir, "hub.sqlite")}'`);
+    db.close();
+    await laptop.does(id, comment(item, "On the laptop"));
+    const tablet = await computerOn(server, "Tablet", { dir });
+    await pairs(server, desk, tablet);
+    await looks(tablet, desk, laptop);
+    expect([tablet.mode(id), tablet.why(id)?.doubt]).toEqual(["stopped", "taken"]);
+    expect([laptop.mode(id), await desk.shows(id)]).toEqual([
+      "here",
+      { is: "away", computer: "Laptop" },
+    ]);
+    // Unless its owner says so, also where it leaves in the middle of that and joins again.
+    tablet.net.before = (request) => {
+      if (request.url.endsWith("/copied")) throw brokenConnection();
+    };
+    good(await tablet.asks(settle(id), "Use this computer's version"));
+    await looks(tablet);
+    expect(tablet.mode(id)).toBe("first");
+    tablet.net.before = undefined;
+    await tablet.rejoins(desk);
+    await pairs(server, desk, tablet);
+    await looks(tablet, desk, laptop);
+    expect([tablet.mode(id), laptop.mode(id), laptop.why(id)?.doubt]).toEqual([
+      ...["on", "stopped", "taken"],
+    ]);
+  });
+});
+
 describe("Hub stops anywhere", () => {
   /** Ends the program at that request, before the server has it or after. Nothing leaves any more. */
   const endsAt = (net: Net, at: number, when: "before" | "after") => {
@@ -192,14 +353,15 @@ describe("Hub stops anywhere", () => {
   };
 
   // Every request that this takes is the last one once. They're shared out, so that no test is long.
+  const parts = 8;
   const all = (["before", "after"] as const).flatMap((when) =>
-    [1, 2, 3, 4].map((from) => [when, from] as const),
+    Array.from({ length: parts }, (_, i) => [when, i + 1] as const),
   );
   test.each(all)(
-    "%s the server has a request: nothing is lost or doubled (%i of 4)",
+    "%s the server has a request: nothing is lost or doubled (from request %i)",
     async (when, from) => {
       let ends = 0;
-      for (let last = from; ; last += 4) {
+      for (let last = from; ; last += parts) {
         const server = await newServer();
         const desk = await computerOn(server, "Desk", { me: server.desk });
         await desk.knows();
@@ -240,7 +402,7 @@ describe("Hub stops anywhere", () => {
         if (!stopped) break;
         ends++;
       }
-      expect(ends).toBeGreaterThan(5);
+      expect(ends).toBeGreaterThan(2);
     },
   );
 });

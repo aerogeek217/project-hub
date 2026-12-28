@@ -555,7 +555,7 @@ test("where both went on, the owner can take what the server has in place of the
   tower.through(() => tower.says(id, topic, { type: "reply", body: "From the tower" }));
 
   const { entries, messages } = desk.gives(id);
-  expect(tower.sync.alike(id, entries, messages)).toEqual(alike);
+  expect(tower.sync.alike(id, entries, messages)).toEqual({ ...alike, isAll: false });
   tower.sync.cut(id, alike);
   fits(tower, id);
   expect(tower.at(id)).toMatchObject(alike);

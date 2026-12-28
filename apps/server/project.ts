@@ -40,6 +40,7 @@ import { HowOften } from "../../packages/core/howOften";
 import { agentsWrote, waitsForOwner } from "../../packages/core/issueTalk";
 import { prefixesOf } from "../../packages/core/keys";
 import { spotEvery } from "../../packages/core/levels";
+import { isPaused } from "../../packages/core/pauses";
 import { checkItem } from "../../packages/core/preferences";
 import { versionsAlone } from "../../packages/core/rulesText";
 import { searchWords } from "../../packages/core/searchReply";
@@ -89,7 +90,9 @@ export type Agent = {
   ends?: number;
   crew?: readonly Colleague[];
   /** The owner's lists and defaults, without which no rule applies. */
-  shared?: Shared | undefined;
+  shared?: Pick<Shared, "lists" | "returns" | "pause"> | undefined;
+  /** Whether all agents are paused, where that was asked after those lists. */
+  paused?: boolean;
   /** Which of the owner's rules for agents count, once a computer has sent them. */
   rules?: RulesHere | undefined;
 };
@@ -187,7 +190,10 @@ const mostTimes = 10_000;
 /** So long after its last part a copy that was to take the place of another one is given up. */
 const givenUp = 24 * 60 * 60_000;
 /** A complete copy that another one takes the place of, and how far the computer has seen it. */
-export type Instead = { id: string } & Pick<Reached, "revision" | "said">;
+export type Instead = { id: string; home?: string | undefined } & Pick<
+  Reached,
+  "revision" | "said"
+>;
 
 /** When a key was last looked at, and how to do that again. */
 export type Looked = {
@@ -222,7 +228,8 @@ export class ProjectStore {
   /** The sessions that were asked who they are. */
   readonly #introduced = new Set<string>();
   /** The owner's lists and defaults, for the call that runs. */
-  #shared: Shared | undefined;
+  #shared: Agent["shared"];
+  #paused = false;
   /** Something was written that the list of projects may not know of yet. */
   #news = false;
   /** The searches that have to be paid for first, each of which counts once when it comes again. */
@@ -392,7 +399,7 @@ export class ProjectStore {
     return next;
   }
   /** The owner's lists and defaults, which the store for access has and gives with each call. */
-  #settings(): Shared {
+  #settings(): NonNullable<Agent["shared"]> {
     if (!this.#shared) throw new Refused(words.noLists);
     return this.#shared;
   }
@@ -432,7 +439,7 @@ export class ProjectStore {
     const now = new Date();
     const next = writeWork(p, cmd, {
       ...{ client, agent, full, now, lists, there, wrote: this.#wrote },
-      returns: returns?.[this.#id],
+      returns: returns?.[this.#id]?.to ?? undefined,
       pick: agent !== undefined && randomInt(spotEvery) === 0,
       coordinator: there.some((one) => !("limited" in one)),
     });
@@ -627,10 +634,7 @@ export class ProjectStore {
         this.#good.set(key, last);
       }
       // The owner can have paused all agents since this call came in.
-      const { shared } = agent;
-      const paused = last && last.at >= seen ? last.paused : shared?.paused;
-      const now =
-        shared && paused !== undefined ? { ...agent, shared: { ...shared, paused } } : agent;
+      const now = last && last.at >= seen ? { ...agent, paused: last.paused } : agent;
       const reply = this.ask(now, said, paid);
       if (!this.#news || typeof reply !== "string") return reply;
       const listed = this.#listed();
@@ -659,6 +663,7 @@ export class ProjectStore {
   #ask(agent: Agent, { session, call }: z.infer<typeof agentCall>): string {
     const { key, name, level, ends, crew = [], shared } = agent;
     this.#shared = shared;
+    this.#paused = agent.paused ?? isPaused(shared?.pause);
     const { data, error } = asked.safeParse(call);
     // What isn't a call at all is told what is wrong with it, as on a computer.
     if (!data) return JSON.stringify(no("invalid", wrongInput(error, call)));
@@ -674,9 +679,9 @@ export class ProjectStore {
     const now = Date.now();
     const failed = this.#safely(() => {
       if (!this.#there()) return undefined;
-      const { paused } = this.#settings();
+      this.#settings();
       if (looks(said.operation)) return undefined;
-      if (paused) return no("paused", refusalWords.paused);
+      if (this.#paused) return no("paused", refusalWords.paused);
       const { home } = this.#head();
       return home ? no("paused", cloudWords.away(home.name)) : undefined;
     });
@@ -1035,7 +1040,9 @@ export class ProjectStore {
   #differs(there: Head | "damaged", instead: Instead, key: string): No | undefined {
     if (there === "damaged") return undefined;
     if (there.copied?.of.id !== instead.id) return no("there", words.there);
-    if (there.home && there.home.key !== key) return no("away", words.away(there.home.name));
+    // The owner can have seen that another computer has it to itself, and means that one too.
+    if (there.home && ![key, instead.home].includes(there.home.key))
+      return no("away", words.away(there.home.name));
     if (there.revision !== instead.revision || there.said !== instead.said)
       return no("moved", words.moved);
     return undefined;
@@ -1154,13 +1161,15 @@ export class ProjectStore {
    */
   moves(input: unknown, computer: Pick<Home, "key" | "name">): Moved {
     const done = this.#safely((): Moved => {
-      const { type, at } = moving.parse(input);
+      const { type, at, was } = moving.parse(input);
       const head = this.#head();
       const { home: had, ...rest } = head;
       const mine = had?.key === computer.key;
-      if (type !== "take" && had && !mine) return no("away", words.away(had.name));
+      const before = type === "away" && had?.key === was ? had : undefined;
+      if (type !== "take" && had && !mine && !before) return no("away", words.away(had.name));
       if (type !== "take" && !isAt(at, head)) return no("moved", words.moved);
-      const home = { ...{ key: computer.key, name: computer.name }, at: Date.now() };
+      const { key, name } = computer;
+      const home = { ...{ key, name }, at: before?.at ?? Date.now() };
       if (type === "away" ? !mine : !!had)
         this.#at.once(() => {
           this.#log.same(head);

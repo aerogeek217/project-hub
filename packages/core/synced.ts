@@ -13,6 +13,7 @@ export const isAt = (a: Reached, b: Reached) =>
   a.said === b.said &&
   a.saidChain === b.saidChain;
 
+const number = (one: Numbered | undefined) => (one ? [one.n, one.hash] : null);
 const point = ({ revision, chain, said, saidChain }: Reached) => [revision, chain, said, saidChain];
 const signedAs = (kind: string, ...parts: unknown[]) => `${kind}\n${JSON.stringify(parts)}`;
 /** In the order of their IDs, so that both sides write the same. */
@@ -53,11 +54,11 @@ export const sayingText = (address: string, { by, n, at, all }: Omit<Saying, "si
     "hub-computers-1",
     ...[address, by, n, at],
     all.map((one) => [
-      ...[one.kind, one.about, one.name, one.at, one.counts ? byId(one.counts, point) : null],
-      one.counted ?? null,
+      ...[one.kind, one.about, one.name, one.at],
+      one.counts ? byId(one.counts, (at) => [...point(at), at.decided ?? null]) : null,
+      ...[one.counted ?? null, number(one.settings)],
     ]),
   );
-const number = (one: Numbered | undefined) => (one ? [one.n, one.hash] : null);
 export const markText = (
   address: string,
   { key, at, projects, says, settings }: Omit<Mark, "signature">,

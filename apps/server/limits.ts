@@ -30,7 +30,7 @@ export const limits = {
   /** Bytes of a finished change from a computer. A single entry can be large. */
   adding: 4_000_000,
   /** Bytes of the owner's lists and defaults, of their rules for agents, and of what a computer asks. */
-  settings: 256_000,
+  settings: 1_000_000,
   rules: 4_000_000,
   news: 1_000_000,
   says: 1_000_000,

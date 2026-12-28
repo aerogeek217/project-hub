@@ -94,18 +94,26 @@ export const syncStatus = z.strictObject({
       mark: z.int().nonnegative(),
     })
     .array(),
-  /** Those that only the owner's other computers have. */
+  /** Those that the owner's other computers have, and that this one hasn't or has only by itself. */
   others: z
     .strictObject({
       ...{ id: projectId, title: z.string(), key: z.string().optional() },
       /** The one computer that has it to itself. */
       computer: z.string().optional(),
+      /** That this computer has it too, by itself, or why it couldn't take it. */
+      text: text.optional(),
     })
     .array(),
   /** The owner has to say which lists count before anything comes here (`lists`). */
   differs: z.boolean(),
   /** Projects here sync, and this computer is in no server any more. */
   out: z.boolean(),
+  /**
+   * The owner paused all agents here, or let them go on, and the server doesn't have that after the
+   * last look at it. Or it answered and doesn't have the lists or limits that they changed here,
+   * where `large` means that they're more than it takes.
+   */
+  unsent: z.enum(["paused", "resumed", "lists", "large", "alone"]).optional(),
 });
 export type SyncStatus = z.infer<typeof syncStatus>;
 export const syncReply = z.discriminatedUnion("ok", [

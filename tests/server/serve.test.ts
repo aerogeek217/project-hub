@@ -825,7 +825,7 @@ async function pauses(paused: boolean) {
   const had = stores.access.desk.settled();
   const { lists } = shared();
   const n = (had?.settings.settings.n ?? 0) + 1;
-  const next = me.shares("http://127.0.0.1", { ...shared(), lists, n, paused }, had, now);
+  const next = me.shares("http://127.0.0.1", shared({ lists, n, paused }), had, now);
   expect(stores.access.desk.sets(next, computer.key, "http://127.0.0.1")).toEqual({ ok: true });
 }
 
@@ -885,7 +885,7 @@ test("a write that was on its way when the owner paused all agents isn't made", 
     first = () => {
       vi.setSystemTime(Date.now() + limits.seen + 1);
       const had = stores.access.desk.settled();
-      const settings = { ...shared(), n: (had?.settings.settings.n ?? 0) + 1, paused: true };
+      const settings = shared({ n: (had?.settings.settings.n ?? 0) + 1, paused: true });
       const next = me.shares("http://127.0.0.1", settings, had, now);
       stores.access.desk.sets(next, computer.key, "http://127.0.0.1");
     };

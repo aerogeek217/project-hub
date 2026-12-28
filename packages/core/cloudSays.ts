@@ -54,10 +54,31 @@ export function syncNote({ out, differs }: SyncStatus): string | undefined {
     ? "This computer has other lists than your server, such as statuses or stages. Until you've chosen which ones to use, no other project can start syncing here."
     : undefined;
 }
+/** What the owner changes for all computers counts here at once, and elsewhere through the server. */
+export function unsentNote({ unsent }: SyncStatus): string | undefined {
+  const later = "Hub tells your server as soon as it can.";
+  switch (unsent) {
+    case "paused":
+      return `Your agents are only paused on this computer so far. The ones in the cloud and on your other computers go on. ${later}`;
+    case "resumed":
+      return `Your agents are only running again on this computer so far. Everywhere else they're still paused. ${later}`;
+    case "lists":
+      return "Your server hasn't taken your latest changes to your lists or limits, so your other computers still have the older ones. If you've only just added this computer, confirm it on the others too. Otherwise Hub keeps trying.";
+    case "alone":
+      return "Your other computers don't know this one yet, so what you change here, such as Pause all agents, doesn't reach them. Enter this computer's code on one of them, under Settings, Sync.";
+    case "large":
+      return "Your lists have become too long for your server, so your other computers still have the older ones. Remove some entries that you don't need, such as old tags.";
+    default:
+      return undefined;
+  }
+}
 export type Elsewhere = SyncStatus["others"][number];
-/** Beside a project that is on the owner's other computers and not here. */
-export const elsewhereWords = ({ computer }: Elsewhere) =>
-  computer ? `Only on ${computer} for now, so here you could only read it` : undefined;
+/** Beside a project that is on the owner's other computers and doesn't go on with them here. */
+export const elsewhereWords = ({ computer, text }: Elsewhere) =>
+  [
+    ...(computer ? [`Only on ${computer} for now, so here you could only read it.`] : []),
+    ...(text ? [text] : []),
+  ].join(" ") || undefined;
 /** Before an idea is put in a project that syncs. Until then it's on this computer alone (H38). */
 export const leavesWords =
   "This project syncs, so it all goes to your server too, to your other computers that have the project, and to agents in the cloud.";

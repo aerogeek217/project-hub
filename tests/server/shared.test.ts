@@ -76,12 +76,12 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     const get = async () =>
       settingsAnswer.parse(without(await server.signed("GET", "/v1/settings")));
     expect(await get()).toEqual({ ok: true });
-    const first = server.me.shares(server.address, shared({ returns: { one: 2 } }));
+    const first = server.me.shares(server.address, shared({ returns: { one: { v: 1, to: 2 } } }));
     const put = (by: typeof laptop, n: number, returns: number, on = first) =>
       server.signed(
         "PUT",
         "/v1/settings",
-        by.shares(server.address, shared({ n, returns: { one: returns } }), on),
+        by.shares(server.address, shared({ n, returns: { one: { v: 1, to: returns } } }), on),
         by,
       );
     const send = () => server.signed("PUT", "/v1/settings", first);
@@ -89,7 +89,11 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     // The answer was lost.
     expect(await send()).toMatchObject({ ok: true });
     expect(await put(laptop, 1, 3)).toMatchObject({
-      ...{ status: 409, reason: "moved", settings: { settings: { n: 1, returns: { one: 2 } } } },
+      ...{
+        status: 409,
+        reason: "moved",
+        settings: { settings: { n: 1, returns: { one: { v: 1, to: 2 } } } },
+      },
     });
     expect(await put(laptop, 3, 3)).toMatchObject({ status: 409, reason: "moved" });
     // Nobody says that somebody else wrote them.
@@ -99,7 +103,7 @@ describe.each(parts)("two computers, over %s", (_, make) => {
       reason: "unsigned",
     });
     // The next number alone says nothing. It has to name the ones that are there.
-    const other = server.me.shares(server.address, shared({ returns: { one: 5 } }));
+    const other = server.me.shares(server.address, shared({ returns: { one: { v: 1, to: 5 } } }));
     expect(await put(laptop, 2, 3, other)).toMatchObject({ reason: "moved" });
     const elsewhere = laptop.shares("https://other.example", shared({ n: 2 }), first);
     expect(await server.signed("PUT", "/v1/settings", elsewhere, laptop)).toMatchObject({
@@ -107,11 +111,15 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     });
     expect(await put(laptop, 2, 3)).toMatchObject({ ok: true });
     // Along with what came before, so that a computer sees that they follow on from its own.
-    const second = laptop.shares(server.address, shared({ n: 2, returns: { one: 3 } }), first);
+    const second = laptop.shares(
+      server.address,
+      shared({ n: 2, returns: { one: { v: 1, to: 3 } } }),
+      first,
+    );
     expect(await get()).toMatchObject({
       settings: {
         key: laptop.key,
-        settings: { returns: { one: 3 } },
+        settings: { returns: { one: { v: 1, to: 3 } } },
         before: second.settings.before,
       },
       passed: second.passed,
@@ -132,9 +140,12 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     const first = server.me.shares(server.address, shared());
     expect(await put(first)).toMatchObject({ ok: true });
     // The first number once more, and one on top of others than those that are there.
-    const other = laptop.shares(server.address, shared({ n: 1, returns: { one: 9 } }));
+    const other = laptop.shares(
+      server.address,
+      shared({ n: 1, returns: { one: { v: 1, to: 9 } } }),
+    );
     expect(await put(other, laptop)).toMatchObject({ reason: "moved" });
-    const third = shared({ n: 3, returns: { one: 9 } });
+    const third = shared({ n: 3, returns: { one: { v: 1, to: 9 } } });
     const on = (n: number, had: Settled) => laptop.shares(server.address, shared({ n }), had);
     expect(await put(laptop.shares(server.address, third, on(2, other)), laptop)).toMatchObject({
       reason: "moved",
@@ -155,7 +166,8 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     expect((await asks()).settings).toBe(2);
     // Nobody makes them up or changes them on the way, and they have to be newer.
     const other = laptop.shares(server.address, shared({ n: 3, paused: false }), second);
-    const changed = { ...other.settings.settings, paused: true };
+    const { pause } = shared({ paused: true });
+    const changed = { ...other.settings.settings, pause };
     const forged = { ...other, settings: { ...other.settings, settings: changed } };
     expect(await put(forged)).toMatchObject({ ok: false, reason: "unsigned" });
     expect(await put(first)).toMatchObject({ ok: false, reason: "moved" });

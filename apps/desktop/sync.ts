@@ -1,13 +1,14 @@
 import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { AgentHere, CloudRules, News } from "../../packages/contracts/desk";
 import type { Listed, Reached } from "../../packages/contracts/sync";
+import type { SyncStatus } from "../../packages/contracts/syncing";
 import type { Colleague } from "../../packages/core/elsewhere";
 import type { OnlyThere } from "../../packages/core/joined";
-import { type Closed, SyncClosed } from "../../packages/core/syncing";
+import { type Closed, isApart, SyncClosed } from "../../packages/core/syncing";
 import type { openCatalog } from "../../packages/sqlite";
 import type { Synced } from "../../packages/sqlite/synced";
-import type { Joined, Line } from "./calls";
-import { type CopyingDesk, copyingDesk, type Done } from "./copying";
+import { type Joined, type Line, NoAnswer, Strange } from "./calls";
+import { type CopyingDesk, copyingDesk, type Done, failed as didNot } from "./copying";
 import type { TrustHere } from "./joined";
 import { type Server, serverOf } from "./server";
 import { type Ended, isRefusal, type Store, syncingDesk, whyClosed } from "./syncing";
@@ -21,7 +22,10 @@ import { type Lists, trustingDesk } from "./trusting";
 export type SyncOptions = {
   profile: string;
   store: Store &
-    Pick<Awaited<ReturnType<typeof openCatalog>>, "sync" | "get" | "titleOf" | "refits" | "unfit">;
+    Pick<
+      Awaited<ReturnType<typeof openCatalog>>,
+      "sync" | "get" | "isRemoved" | "titleOf" | "refits" | "unfit"
+    >;
   /** The server that this computer joined, and its key, or nothing while it isn't in. */
   joined(): Promise<Joined | undefined>;
   /** What the server last said of who has joined. */
@@ -65,16 +69,25 @@ export function syncDesk(o: SyncOptions) {
   async function server(): Promise<Server | undefined> {
     const joined = stopped || o.readOnly ? undefined : await o.joined();
     if (!joined) had = undefined;
-    else if (had?.joined.me.key !== joined.me.key || had.joined.address !== joined.address)
+    else if (had?.joined.me.key !== joined.me.key || had.joined.address !== joined.address) {
       had = { joined, server: serverOf(joined, line) };
+      // What another one said doesn't hold for this one.
+      if (joined.address !== heard) [last, others, heard] = [undefined, [], joined.address];
+    }
     return had?.server;
   }
+  /** Whether a project syncs with the server that this computer is in, and not with one before. */
+  const isWith = ({ of }: Synced) => of.address === had?.joined.address;
   /** What was cut off since Hub is closing is no fault. */
   const failed = (error: unknown) => void (stopped || o.failed(error));
   let trouble: Trouble | undefined;
   function told(why: Closed | undefined, until?: number) {
     if (why === "out") o.removed();
     stands(why && { why, until });
+  }
+  /** The server took something or gave its news. These two aren't over because of that. */
+  function answered() {
+    if (trouble?.why !== "withheld" && trouble?.why !== "fault") told(undefined);
   }
   function stands(next: Trouble | undefined) {
     if (trouble?.why === next?.why && trouble?.until === next?.until) return;
@@ -95,9 +108,16 @@ export function syncDesk(o: SyncOptions) {
     ...{ agents: o.agents, changed: () => o.changed(), failed, now },
     readOnly: o.readOnly ?? false,
   });
+  /** Whether a computer isn't in any more, once the server has said who is, this one with them. */
+  const isGone = (key: string) => {
+    const isIn = (one: string | undefined) =>
+      o.computers().some((other) => other.key === one && other.removed === undefined);
+    return isIn(had?.joined.me.key) ? !isIn(key) : undefined;
+  };
   const barred = () => (trouble?.why === "withheld" ? trouble.why : undefined);
   const desk = syncingDesk({
-    ...{ store: o.store, server, trusted: trust.trusted, told, now, failed },
+    ...{ store: o.store, server, trusted: trust.trusted, told, answered, now, failed },
+    isGone,
     changed(id) {
       copying.came(id);
       o.changed(id);
@@ -111,16 +131,20 @@ export function syncDesk(o: SyncOptions) {
   const copying: CopyingDesk = copyingDesk({
     ...{ store: o.store, desk, trusted: trust.trusted, changed: o.changed, failed, now },
     ...{ canBegin: () => !barred() && trust.canBegin(count()), backup: o.backup, barred },
+    strange: (id) => trust.strange(id, true),
+    decides: (server, id) => trust.begins(server, id),
   });
 
   /** The projects on the server, as it last listed them, and the agents elsewhere. */
   let last: Pick<News, "projects" | "left" | "agents" | "rules"> | undefined;
   /** The projects that only some of the owner's computers have, and that this one could get. */
   let others: Listed[] = [];
+  /** The server that both are from. */
+  let heard: string | undefined;
 
   /** Whether a project is here and goes on with what others write, which any wait can change. */
   const isKept = ({ mode }: { mode?: Synced["mode"] } = {}) => mode === "on" || mode === "away";
-  const kept = () => sync.synced().filter(isKept);
+  const kept = () => sync.synced().filter((one) => isWith(one) && isKept(one));
   /** Stops what was signed by a computer that doesn't count for it. */
   function checks() {
     for (const { id } of kept()) {
@@ -150,21 +174,12 @@ export function syncDesk(o: SyncOptions) {
    * Stops what isn't as others of the owner's computers have it. What one of them says it has can be
    * newer than what came here with this look, so the server is asked for that first. If it gives
    * nothing more, it holds that back. If it refuses to say, that counts from the second time on.
-   *
-   * What a computer said before the owner took the server's version is part of what they decided
-   * about. If it still has more, it says so again.
    */
-  async function compares({ joined: { name, me } }: Server) {
-    const apartIn = (id: string) => {
-      const one = sync.syncedAt(id);
-      const all = isKept(one) ? trust.apart(id) : [];
-      const { decided = 0 } = one ?? {};
-      const said = all.length && decided ? trust.view(name, me.key)?.computers : undefined;
-      return all.filter(
-        ({ by }) => (said?.find(({ key }) => key === by)?.heard ?? decided + 1) > decided,
-      );
-    };
-    for (const { id } of kept()) {
+  async function compares() {
+    const apartIn = (id: string) => (isKept(sync.syncedAt(id)) ? trust.apart(id) : []);
+    for (const { id, mode } of kept()) {
+      // Another computer has it to itself, and the server kept nothing that this one could ask for.
+      if (mode === "away" && last?.left.some((one) => one.id === id)) continue;
       const no = apartIn(id).length ? await desk.pull(id) : undefined;
       if (no?.is === "closed" && no.all) return;
       // There was no answer, which the owner sees, and it says nothing of what is there.
@@ -175,19 +190,30 @@ export function syncDesk(o: SyncOptions) {
       else desk.parts.stops(id, { doubt: "withheld", key: apart.by });
     }
   }
+  /** Up to where the computer that a project stopped for counted when it was last tried again. */
+  const tried = new Map<string, string>();
   /**
    * Goes on by itself with a project where the owner has done what it stopped for: they confirmed the
-   * computer that wrote in it, or gave one of two projects with the same issue prefix another one.
+   * computer that wrote in it, or its next key says that this one counts up to there. Or they gave
+   * one of two projects with the same issue prefix another one, or settled it on the computer that
+   * had more of it than the server gives.
    */
   async function goOn() {
-    for (const { id } of sync.synced()) {
+    for (const { id } of sync.synced().filter(isWith)) {
       const { mode, why } = sync.syncedAt(id) ?? {};
       if (mode !== "stopped" || !why) continue;
       const counts = why.key !== undefined && trust.trusted().get(why.key);
+      const isByKey = why.doubt === "unknown" || why.doubt === "removed" || why.doubt === "behind";
+      const until = isByKey && counts && JSON.stringify([why.key, counts.until?.[id]]);
+      // Whether that is far enough shows only with what comes, so each is tried once.
+      const isNew = until && counts.until?.[id] && tried.get(id) !== until;
+      if (isNew) tried.set(id, until);
       const listed = last?.projects.find((one) => one.id === id)?.at.revision ?? 0;
       const isFree = why.prefix !== undefined && !sync.inTheWay(why.prefix, id);
       const isOver =
         (why.doubt === "unknown" && counts && !counts.until) ||
+        isNew ||
+        (why.doubt === "withheld" && why.key !== undefined && trust.agrees(id, why.key)) ||
         (why.doubt === "named" && (isFree || listed > (why.revision ?? 0)));
       if (isOver) await copying.settles.again(id);
     }
@@ -204,6 +230,51 @@ export function syncDesk(o: SyncOptions) {
     const all = o.rules(trust.shared());
     if (!(from?.key === me.key && from.digest === all.digest)) await rules(all);
   }
+  /** What this computer is to get and couldn't take, with why, and how everything stood then. */
+  const unfit = new Map<string, { was: string; why: Done; until?: number }>();
+  /** The projects in which the server lists more than it gave this computer with the last look. */
+  let late: ReadonlySet<string> = new Set();
+  /** Whether the server has more of a project than is here, by its list. */
+  function hasMore(id: string): boolean {
+    const [one, there] = [sync.syncedAt(id), last?.projects.find((all) => all.id === id)];
+    const isSame = one?.mode === "on" && there?.copy === one.of.id;
+    return isSame && (there.at.revision > one.at.revision || there.at.said > one.at.said);
+  }
+  function compared() {
+    const all = new Set(kept().flatMap(({ id }) => (hasMore(id) ? [id] : [])));
+    const isSame = all.size === late.size && [...all].every((id) => late.has(id));
+    late = all;
+    if (!isSame) o.changed();
+  }
+  /**
+   * Gets the projects that the owner wants to have on this computer. One that can't come is as large
+   * as any other, so it isn't asked for again before something changed that it can depend on. Where
+   * Hub broke on it, as with a full disk, that's in an hour. It keeps nothing from the others.
+   */
+  async function gets({ joined: { me, address } }: Server) {
+    for (const id of unfit.keys()) if (!others.some((one) => one.id === id)) unfit.delete(id);
+    for (const { id, copy, n, prefix } of others) {
+      if (!trust.copiesOf(id)?.includes(me.key) || trust.difference()) continue;
+      // The owner said on this computer that it doesn't go on with that server.
+      if (sync.syncedAt(id)?.of.address === address) continue;
+      const taken = prefix && sync.inTheWay(prefix, id);
+      const isOut = o.store.isRemoved(id);
+      const size = sync.sizeOf(id);
+      const was = JSON.stringify([copy, n, size, taken, isOut, [...trust.trusted()]]);
+      const had = unfit.get(id);
+      if (had?.was === was && !(had.until !== undefined && had.until <= now())) continue;
+      const got = isOut ? didNot("removed") : await desk.parts.alone(() => copying.brings(id));
+      if (!got) {
+        unfit.set(id, { was, why: didNot("fault"), until: now() + 60 * 60_000 });
+        o.changed();
+        continue;
+      }
+      const waits =
+        !got.ok && ["apart", "strange", "named", "stopped", "removed", "damaged"].includes(got.why);
+      if (waits) unfit.set(id, { was, why: got });
+      if (waits || unfit.delete(id)) o.changed();
+    }
+  }
   /** Asks the server for all that is new, and does what is still to be done. */
   async function looks(): Promise<Trouble | undefined> {
     const at = await server();
@@ -219,11 +290,10 @@ export function syncDesk(o: SyncOptions) {
     const news = await at.news(asking);
     if (isRefusal(news)) return troubleOf(desk.parts.refused(news)) ?? { why: "offline" };
     went();
-    // These two aren't over because the server answers.
-    if (trouble?.why !== "withheld" && trouble?.why !== "fault") told(undefined);
+    answered();
     await trust.hears(at, news);
     const isUsed = trust.shared(at.joined.address).length > 0;
-    if (news.settings || isUsed) await trust.settles(at, news.settings);
+    if (news.settings || isUsed) await trust.settles(at, news);
     last = news;
     // Nothing of the server counts while it keeps back what the owner said on another computer.
     if (isUsed && (await trust.looks(at, news)).length) {
@@ -233,13 +303,14 @@ export function syncDesk(o: SyncOptions) {
     if (trouble?.why === "withheld") told(undefined);
     await goOn();
     others = await desk.follows(at, news.projects, news.left);
+    await trust.leavesFormer(at, news.projects);
+    await trust.names(at, news.projects);
     checks();
     if (!isFit) await fits();
-    await compares(at);
+    await compares();
+    compared();
     if (isUsed) await sendsRules(at, news.rules);
-    const { key } = at.joined.me;
-    for (const { id } of others)
-      if (trust.copiesOf(id)?.includes(key) && !trust.difference()) await copying.brings(id);
+    await gets(at);
     await copying.looks();
     // Whoever looks at a project shouldn't take it for up to date.
     if (desk.broke()) stands({ why: "fault" });
@@ -248,6 +319,16 @@ export function syncDesk(o: SyncOptions) {
   }
   const troubleOf = (ended: Ended | undefined): Trouble | undefined =>
     ended?.is === "closed" ? ended : undefined;
+
+  /** What the owner changed here of what all computers share, where the server didn't get it. */
+  let unsent: SyncStatus["unsent"];
+  function sees() {
+    const paused = trust.paused();
+    const now = paused === undefined ? trust.unsaid() : paused ? "paused" : "resumed";
+    if (now === unsent) return;
+    unsent = now;
+    o.changed();
+  }
 
   let looking: Promise<Trouble | undefined> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -270,6 +351,7 @@ export function syncDesk(o: SyncOptions) {
           failed(error);
         }
       } while (more && !stopped && !found);
+      sees();
       return found;
     })();
     const all = looking;
@@ -307,6 +389,18 @@ export function syncDesk(o: SyncOptions) {
     const news = await at?.news({}).catch((error) => void desk.parts.without(error));
     return news && !isRefusal(news) ? news : undefined;
   }
+  /**
+   * Takes the owner's lists and Pause all agents as they are now, before a computer is removed that
+   * may have changed them. Whatever comes of it, nothing keeps the owner from removing that one.
+   */
+  async function settlesNow(at: Server, news: News) {
+    try {
+      await trust.hearsNow(at, news);
+      await trust.settles(at, news);
+    } catch (error) {
+      if (!(error instanceof NoAnswer) && !(error instanceof Strange)) failed(error);
+    }
+  }
   /** The titles of the projects that only this computer has, for the owner before they remove it. */
   async function only(key: string): Promise<OnlyThere> {
     const at = await server();
@@ -319,7 +413,11 @@ export function syncDesk(o: SyncOptions) {
     for (const { id, home } of projects) if (home) homes.set(id, home.key);
     for (const { id, mode, home } of sync.synced())
       if (mode === "away" && home && !homes.has(id)) homes.set(id, home.key);
-    const moved = [...homes].filter(([, by]) => by === key).map(([id]) => id);
+    // It can have had them to itself before it left the server and joined again.
+    const { name } = o.computers().find((one) => one.key === key) ?? {};
+    const before = o.computers().filter((one) => one.removed && one.name === name);
+    const keys = new Set([key, ...before.map((one) => one.key)]);
+    const moved = [...homes].filter(([, by]) => keys.has(by)).map(([id]) => id);
     const named = moved.flatMap((id) => titles.get(id) ?? o.store.titleOf(id) ?? []);
     const lone = projects.filter(
       ({ id, home }) => !home && !sync.syncedAt(id) && !trust.haveIt(id).some((by) => by !== key),
@@ -348,6 +446,8 @@ export function syncDesk(o: SyncOptions) {
       const at = await server();
       if (!at) return;
       // What was done on it before now counts, so all of that comes first.
+      const news = await asks(at);
+      if (news) await settlesNow(at, news);
       const pulled = new Set<string>();
       for (const { id } of kept())
         if (!(await desk.pull(id)) && isKept(sync.syncedAt(id))) pulled.add(id);
@@ -387,17 +487,18 @@ export function syncDesk(o: SyncOptions) {
     },
     /** Why this project can't be changed now, by what Hub heard last. */
     shut(id: string): Closed | undefined {
-      const mode = sync.syncedAt(id)?.mode;
-      if (mode === "away" || mode === "stopped") return mode;
-      return mode === "on" ? trouble?.why : undefined;
+      const one = sync.syncedAt(id);
+      if (one?.mode === "away" || one?.mode === "stopped") return one.mode;
+      if (one?.mode !== "on") return undefined;
+      return had && !isWith(one) ? "out" : trouble?.why;
     },
     /**
      * Who else works in this project: agents with a key for the cloud, and those on computers that
      * count here. The server says so, and Hub goes by it for words and for whom work waits.
      */
     elsewhere(id: string): Colleague[] {
-      const mode = sync.syncedAt(id)?.mode;
-      if (mode !== "on" && mode !== "away") return [];
+      const one = sync.syncedAt(id);
+      if (!one || !isKept(one) || !isWith(one)) return [];
       const all = trust.trusted();
       return (last?.agents ?? []).flatMap(({ id: key, computer, sessions, ...one }) => {
         const by = computer === undefined ? undefined : all.get(computer);
@@ -411,8 +512,20 @@ export function syncDesk(o: SyncOptions) {
       void look();
     },
     trouble: () => trouble,
-    /** The projects that aren't here and that this computer could get a copy of. */
-    others: () => others.filter(({ id }) => !sync.syncedAt(id)),
+    /** Whether what goes to the server in a project didn't get there with the last try. */
+    fails: desk.parts.fails,
+    /** Whether the server says that there's something new in a project, and didn't give it. */
+    isLate: (id: string) => late.has(id) && hasMore(id),
+    /** What of the owner's changes here isn't on the server yet: a pause first, or its end. */
+    unsent: () => unsent,
+    /** The projects that this computer could get a copy of: they aren't here, or here by themselves. */
+    others: () =>
+      others.filter(({ id }) => {
+        const one = sync.syncedAt(id);
+        return !one || (heard !== undefined && isApart(one, heard));
+      }),
+    /** Why one of these that this computer is to get didn't come. */
+    unfit: (id: string): Done | undefined => unfit.get(id)?.why,
     /** What the server last said of all projects and agents. */
     last: () => last,
     closed: whyClosed,
