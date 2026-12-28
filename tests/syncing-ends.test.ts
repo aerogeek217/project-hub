@@ -5,7 +5,15 @@ import type { SyncReply } from "../packages/contracts/syncing";
 import { syncFailed, waitsWords } from "../packages/core/syncPrompts";
 import { newComputerKey } from "../packages/platform/signing";
 import { png } from "./fixtures/pictures";
-import { brokenConnection, computerOn, newServer, type On, pairs, two } from "./fixtures/syncDesk";
+import {
+  brokenConnection,
+  computerOn,
+  newServer,
+  type On,
+  pairs,
+  refusedConnection,
+  two,
+} from "./fixtures/syncDesk";
 import { good } from "./server/fixtures/cloud";
 
 /*
@@ -553,6 +561,24 @@ test.each([
   expect(await desk.shows(id)).toEqual({ is: "closed", text: syncFailed.fails });
   desk.net.before = undefined;
   await rounds(1, desk);
+  expect(await desk.shows(id)).toEqual({ is: "current" });
+});
+
+test("a copy that goes on after its connection was gone is on its way again", async () => {
+  const { desk } = await two();
+  const { id } = desk.project("Glass sailing", "GL");
+  let tries = 0;
+  const shown: unknown[] = [];
+  desk.net.before = async (request) => {
+    if (!is(request, "PUT", "/copy")) return;
+    tries++;
+    if (tries < 3) throw refusedConnection();
+    if (tries > 3) shown.push(await desk.shows(id));
+  };
+  good(await desk.asks(start(id), "Start syncing"));
+  await rounds(4, desk);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown).toEqual(shown.map(() => ({ is: "sending" })));
   expect(await desk.shows(id)).toEqual({ is: "current" });
 });
 

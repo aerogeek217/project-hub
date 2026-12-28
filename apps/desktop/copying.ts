@@ -158,7 +158,11 @@ export function copyingDesk(o: CopyingOptions) {
     const sends = async (what: "entries" | "messages" | "written", from: number, all: string[]) => {
       wanted(id);
       const reply = await server.copies(id, { what, from: from + 1, texts: all, instead });
-      return isRefusal(reply) ? reply : undefined;
+      if (isRefusal(reply)) return reply;
+      // It goes on again, whatever was in its way before.
+      desk.parts.answered();
+      desk.parts.tries(id, true);
+      return undefined;
     };
     while (sent.revision < at.revision) {
       const texts = some(id, "entry", sent.revision, at.revision);

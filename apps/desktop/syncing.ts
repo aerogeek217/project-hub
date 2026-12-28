@@ -41,7 +41,9 @@ export type SyncingOptions = {
   /** Why nothing of the server counts now, although it answers. */
   barred?(): Closed | undefined;
   /** What the server said last of itself: why nothing can be changed now, or that all is well. */
-  told(why: Closed | undefined, until?: number): void;
+  told(why: Closed, until?: number): void;
+  /** It took something, so it can be reached. */
+  answered(): void;
   /** Something changed that the window or an agent that waits should see. */
   changed(id: string): void;
   /**
@@ -331,7 +333,7 @@ export function syncingDesk(o: SyncingOptions) {
       const said = known();
       if (said) return said;
       if (!isRefusal(reply)) {
-        o.told(undefined);
+        o.answered();
         settles(id);
         o.changed(id);
         return saved;
@@ -759,6 +761,7 @@ export function syncingDesk(o: SyncingOptions) {
     parts: {
       ...{ inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes },
       ...{ named, server: o.server, deliver, drops, settles, ends, alone, renews, tries },
+      answered: o.answered,
       fails: (id: string) => failing.has(id),
       /** Who ends a copy or a move that was asked for and has no answer. */
       ending(run: (id: string) => Promise<Ended>) {

@@ -85,6 +85,10 @@ export function syncDesk(o: SyncOptions) {
     if (why === "out") o.removed();
     stands(why && { why, until });
   }
+  /** The server took something or gave its news. These two aren't over because of that. */
+  function answered() {
+    if (trouble?.why !== "withheld" && trouble?.why !== "fault") told(undefined);
+  }
   function stands(next: Trouble | undefined) {
     if (trouble?.why === next?.why && trouble?.until === next?.until) return;
     trouble = next;
@@ -112,7 +116,8 @@ export function syncDesk(o: SyncOptions) {
   };
   const barred = () => (trouble?.why === "withheld" ? trouble.why : undefined);
   const desk = syncingDesk({
-    ...{ store: o.store, server, trusted: trust.trusted, told, now, failed, isGone },
+    ...{ store: o.store, server, trusted: trust.trusted, told, answered, now, failed },
+    isGone,
     changed(id) {
       copying.came(id);
       o.changed(id);
@@ -285,8 +290,7 @@ export function syncDesk(o: SyncOptions) {
     const news = await at.news(asking);
     if (isRefusal(news)) return troubleOf(desk.parts.refused(news)) ?? { why: "offline" };
     went();
-    // These two aren't over because the server answers.
-    if (trouble?.why !== "withheld" && trouble?.why !== "fault") told(undefined);
+    answered();
     await trust.hears(at, news);
     const isUsed = trust.shared(at.joined.address).length > 0;
     if (news.settings || isUsed) await trust.settles(at, news);
