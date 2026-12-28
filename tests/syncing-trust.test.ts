@@ -7,6 +7,7 @@ import {
   brokenConnection,
   computerOn,
   folder,
+  newServer,
   type On,
   pairs,
   refusedConnection,
@@ -488,6 +489,24 @@ describe("the owner's lists and Pause all agents after a computer was removed", 
     desk.net.after = undefined;
     await desk.desk.look();
     expect([desk.desk.unsent(), desk.own.paused]).toEqual([undefined, true]);
+  });
+
+  test("while nothing syncs yet, nothing of it is sent, and there is nothing to say", async () => {
+    const server = await newServer();
+    const desk = await computerOn(server, "Desk", { me: server.desk });
+    await desk.knows();
+    const { id } = desk.project("Garden shed", "GS");
+    await desk.desk.look();
+    pause(desk, true);
+    await desk.desk.look();
+    expect(desk.desk.unsent()).toBeUndefined();
+    expect(good(await server.signed("GET", "/v1/settings", undefined, desk.me))).toEqual({
+      ...{ status: 200, ok: true },
+    });
+    await desk.syncs(id);
+    await desk.desk.look();
+    expect((await serverSays(desk)).settings.paused).toBe(true);
+    expect(desk.desk.unsent()).toBeUndefined();
   });
 
   test("where nobody else is left who knows them, the owner says which count", async () => {

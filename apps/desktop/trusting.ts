@@ -825,10 +825,11 @@ export function trustingDesk(o: TrustingOptions) {
     withheld: () => missing,
     /**
      * What the owner did last with Pause all agents, as long as the server doesn't have it. Then it
-     * counts on this computer alone.
+     * counts on this computer alone. Before anything syncs there, nobody else goes by it.
      */
     paused(): boolean | undefined {
       const { mine, settled } = load() ?? {};
+      if (!settled && there === undefined && !shared().length) return undefined;
       const had = settled?.settings.settings.paused ?? false;
       const last = mine?.paused ?? (had || undefined);
       return last === (there ?? had) ? undefined : last;
