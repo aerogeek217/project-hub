@@ -121,8 +121,6 @@ export const serverStanding = z.discriminatedUnion("state", [
 ]);
 export type ServerStanding = z.infer<typeof serverStanding>;
 export const serverState = z.strictObject({
-  /** False until Hub has something to sync (B106), and then the window shows none of this. */
-  shown: z.boolean(),
   /** Whether this computer can keep a key so that nothing else reads it. */
   secure: z.boolean(),
   at: serverStanding,

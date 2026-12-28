@@ -8,14 +8,14 @@ type Hub = Awaited<ReturnType<typeof openHub>>;
 const day = Date.parse("2027-01-04T09:00:00Z");
 const key = `${"a".repeat(42)}A`;
 const joined: ServerState = {
-  ...{ shown: true, secure: true },
+  ...{ secure: true },
   at: {
     ...{ state: "joined", address: "https://hub.example.com", name: "Desk", key, asked: day },
     ...{ fresh: [], agents: [], freshAgents: [], projects: [] },
     computers: [{ key, name: "Desk", joined: day }],
   },
 };
-const none: ServerState = { shown: true, secure: true, at: { state: "none", name: "Desk" } };
+const none: ServerState = { secure: true, at: { state: "none", name: "Desk" } };
 const box = (page: Page) =>
   issue(page).getByRole("checkbox", { name: "Only for agents on my computer", exact: true });
 const open = async (page: Page, title: string) => {

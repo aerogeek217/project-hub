@@ -86,7 +86,7 @@ function hub(name: string, more: Partial<JoinedOptions> = {}) {
   let changes = 0;
   let yes = true;
   const options: JoinedOptions = {
-    ...{ profile, name, shown: true },
+    ...{ profile, name },
     vault: () => vault,
     request: (to, init) => {
       sent.push(`${init?.method} ${to}`);
@@ -152,7 +152,7 @@ const names = (state: ServerState) => joined(state).computers.map(({ name }) => 
 test("a computer that never joined asks nothing of anybody", async () => {
   const desk = hub("Desk");
   expect(await desk.ask({ type: "check" })).toEqual({
-    ...{ shown: true, secure: true },
+    ...{ secure: true },
     at: { state: "none", name: "Desk" },
   });
   await desk.look();
@@ -244,8 +244,6 @@ test("one that another computer let in is news until the owner has seen it", asy
   expect(newComputers(await laptop.ask({ type: "check" }))).toEqual([]);
   // Where it was let in it never was news.
   expect(newComputers(await desk.ask({ type: "check" }))).toEqual([]);
-  // Nothing is news for a window that shows none of this yet.
-  expect(newComputers({ ...(await laptop.ask({ type: "check" })), shown: false })).toEqual([]);
 });
 
 test("one that joins, reads and leaves between two looks is news too", async () => {
@@ -421,7 +419,7 @@ test("Stop waiting doesn't wait for what is asked already", async () => {
   const asked = [1, 2, 3].map(() => desk.ask({ type: "check" }));
   await expect.poll(() => desk.sent).toHaveLength(1);
   expect(await desk.ask({ type: "cancel" })).toEqual({
-    ...{ shown: true, secure: true },
+    ...{ secure: true },
     at: { state: "none", name: "Desk" },
   });
   expect((await Promise.all(asked)).map(({ stop }) => stop)).toEqual([
@@ -456,9 +454,9 @@ test("what the owner has seen is kept only for computers that are still in the l
   expect(kept()).not.toContain(key);
 });
 
-test("a computer that joined before does nothing while the window shows none of this", async () => {
+test("a start that only tries Hub out asks no server, also on a computer that joined", async () => {
   const desk = await first();
-  const hidden = hub("Desk", { shown: false });
+  const hidden = hub("Desk", { readOnly: true });
   const file = readFileSync(join(desk.profile, "server.sealed.json"));
   writeFileSync(join(hidden.profile, "server.sealed.json"), file);
   await hidden.look();
@@ -466,7 +464,7 @@ test("a computer that joined before does nothing while the window shows none of 
     ...([{ type: "status" }, { type: "check" }, { type: "leave" }] as const),
     { type: "join" as const, address: server.url, name: "Desk" },
   ])
-    expect(await hidden.ask(input)).toMatchObject({ shown: false, at: { state: "none" } });
+    expect(await hidden.ask(input)).toMatchObject({ secure: false, at: { state: "none" } });
   expect([hidden.sent, hidden.asked]).toEqual([[], []]);
   expect(readFileSync(join(hidden.profile, "server.sealed.json"))).toEqual(file);
 });
@@ -665,7 +663,7 @@ test("a damaged file is no key, and several steps at once wait for each other", 
   // A smoke run finds no key and makes none.
   writeFileSync(file, good);
   const smoke = joinedDesk({
-    ...{ profile: desk.profile, name: "Desk", shown: false, vault: () => vault, readOnly: true },
+    ...{ profile: desk.profile, name: "Desk", vault: () => vault, readOnly: true },
     ...{ request: fetch, changed: () => {} },
   });
   expect(await smoke.request({ type: "status" }, async () => true)).toMatchObject({
@@ -885,7 +883,6 @@ test("a key that another computer made is new here until the owner says so", asy
   await desk.ask({ type: "seen", keys: [], agents: [made?.id ?? ""] });
   desk.again();
   expect(newKeys(await desk.ask({ type: "check" }))).toEqual([]);
-  expect(newKeys({ ...over, shown: false })).toEqual([]);
 });
 
 test("removing a computer says that the keys it made go on, and they do", async () => {
@@ -1107,11 +1104,11 @@ test("a key for Claude's connectors works from their addresses alone", async () 
 const aboutAt = (at: ReturnType<typeof joined>) =>
   aboutKey(at.agents[0] as AgentKey, new Map(), { mine: at.key, ...at }, Date.now());
 
-test("only the window makes and revokes keys, and only while it shows them", async () => {
+test("only the window of a computer that joined makes and revokes keys", async () => {
   const desk = await withProjects();
   const { made } = await desk.ask(making());
   const file = readFileSync(join(desk.profile, "server.sealed.json"));
-  const hidden = hub("Desk", { shown: false });
+  const hidden = hub("Desk", { readOnly: true });
   writeFileSync(join(hidden.profile, "server.sealed.json"), file);
   const none = hub("Other");
   for (const one of [hidden, none])

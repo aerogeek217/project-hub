@@ -795,7 +795,8 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
     },
     /**
      * Writes what came from the server, once `arriving` has checked it against what is `here`. A
-     * project that is in Hub and doesn't sync yet has to be the beginning of it. Gives the project.
+     * project that is in Hub and has nothing on the list has to be the beginning of it. Gives the
+     * project.
      */
     arrive: (id: string, came: Came, { entries, messages }: Arrived) =>
       writes(id, () => {
@@ -806,14 +807,15 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         // One that the owner took out of Hub is still there, and has to be put back first.
         if (!had && isHere.get(id)) throw new Conflict("unknown");
         let from: { revision: number; said: number } = now?.at ?? nothing;
-        if (!now && had) {
+        const isNew = !now?.at.revision;
+        if (isNew && had) {
           learns(id, came);
           const same = alike(id, came.entries, came.messages);
           from = { revision: had.revision, said: going.all(id, 0, -1).length };
           if (same.revision !== from.revision || same.said !== from.said) throw new Apart(id, same);
         }
         if ((had?.revision ?? 0) !== from.revision) throw new Conflict("stale");
-        const skip = now ? { revision: 0, said: 0 } : from;
+        const skip = isNew ? from : { revision: 0, said: 0 };
         const fresh = entries.slice(skip.revision).map((entry) => inside(entry, known));
         const next = after(id, had, fresh);
         if (!next) throw new Doubtful("unsound", { revision: 1 });

@@ -7,7 +7,7 @@ import { sameLists } from "../packages/core/preferences";
 import { markText } from "../packages/core/synced";
 import { rejoined } from "../packages/core/trust";
 import { newComputerKey, signText } from "../packages/platform/signing";
-import { computerOn, newServer, type On, pairs, two } from "./fixtures/syncDesk";
+import { computerOn, newServer, type On, pairs, refusedConnection, two } from "./fixtures/syncDesk";
 import { uuid } from "./fixtures/syncing";
 import { good } from "./server/fixtures/cloud";
 
@@ -505,6 +505,47 @@ describe("the owner's lists, changed on two computers before either heard of the
     // Each in place of the other would leave neither, so the first one that said it counts.
     const cross = await both(replaces("Paused", "Planned"), replaces("Planned", "Paused"));
     expect(names(cross.desk, "statuses")).toEqual(["Active", "Planned", "Completed"]);
+  });
+
+  test("a project that can't take a replaced status now stops no news, and takes it later", async () => {
+    for (const how of ["full", "out of reach"]) {
+      const { desk, laptop, id, item } = await two();
+      const attic = desk.project("Attic", "AT");
+      await desk.syncs(attic.id);
+      await looks(laptop);
+      const from = desk.get(attic.id).status;
+      await laptop.desk.through(() =>
+        configures(laptop, ({ statuses, retired }) => {
+          const to = statuses.find((one) => one.id !== from)?.id ?? "";
+          return {
+            defaultStatus: to,
+            statuses: statuses.filter((one) => one.id !== from),
+            retired: [...retired, { group: "statuses", id: from, name: from, replacement: to }],
+          };
+        }),
+      );
+      await looks(laptop);
+      await laptop.does(id, { type: "comment", id: item, note: "News" });
+      let tries = 0;
+      desk.net.before = (request) => {
+        const { pathname } = new URL(request.url);
+        if (!pathname.includes(attic.id) || !pathname.endsWith("/changes")) return undefined;
+        tries++;
+        if (how !== "full") throw refusedConnection();
+        return Response.json({ ok: false, reason: how, why: "No room" }, { status: 507 });
+      };
+      await looks(desk);
+      expect([desk.at(id), desk.failures]).toEqual([laptop.at(id), []]);
+      expect(desk.get(attic.id).status).toBe(from);
+      // One that is full isn't asked with every look. That has a price, and it stays full.
+      const before = tries;
+      await looks(desk);
+      if (how === "full") expect(tries).toBe(before);
+      desk.net.before = undefined;
+      if (how === "full") desk.restarts();
+      await looks(desk);
+      expect(desk.get(attic.id).status).toBe(laptop.get(id).status);
+    }
   });
 
   test("the same new name on both becomes two names, and the order of either counts", async () => {

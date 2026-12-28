@@ -13,6 +13,7 @@ import {
   allowPrompt,
   cancelPrompt,
   failedWords,
+  insteadPrompt,
   leftPrompt,
   listsPrompt,
   type Prompt,
@@ -194,7 +195,13 @@ export function syncSwitch(o: SwitchOptions) {
       if (desk.trust.difference()) return no("lists");
       const why = desk.trouble()?.why;
       if (why === "withheld") return no(why);
-      const done = ended(await desk.copying.brings(id), id);
+      let got = await desk.copying.brings(id);
+      const here = got.ok || got.why !== "apart" ? undefined : store.get(id);
+      if (here) {
+        if ((await asks(insteadPrompt(here.title))) === undefined) return undefined;
+        got = await desk.copying.brings(id, true);
+      }
+      const done = ended(got, id);
       const at = await o.joined();
       const had = desk.trust.copiesOf(id) ?? [];
       if (!done && at && !had.includes(at.me.key))

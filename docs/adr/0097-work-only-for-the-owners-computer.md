@@ -1,6 +1,6 @@
 # 0097 · Work that is only for the owner's computer
 
-Accepted for B191 (PH-123), with A05, S05 and W03. Builds on [ADR 0096](0096-keys-for-agents-in-the-cloud.md) and settles how the rule in [ADR 0090](0090-sync-through-a-light-server.md) works. No agent comes from the cloud before B106, so until then the mark changes nothing for anyone.
+Accepted for B191 (PH-123), with A05, S05 and W03. Builds on [ADR 0096](0096-keys-for-agents-in-the-cloud.md) and settles how the rule in [ADR 0090](0090-sync-through-a-light-server.md) works. No agent comes from the cloud before the server runs somewhere (B107), so until then the mark changes nothing for anyone.
 
 **Problem.** Some work needs what the cloud doesn't have, such as a Mac, a device or a folder. An agent in the cloud that is offered such an issue takes it, finds out halfway and lets go again, and meanwhile nobody else can have it. Only whoever plans the work knows which issues those are.
 

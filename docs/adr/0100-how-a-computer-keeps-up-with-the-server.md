@@ -1,6 +1,6 @@
 # 0100 · How a computer keeps up with the server
 
-Accepted for B106 (PH-23), with S04 to S06 and S08. It says how Hub on a computer sends, receives, copies and moves projects that sync, and what the owner sees of it. [ADR 0098](0098-what-counts-as-the-owners.md) says whose word counts, and [ADR 0099](0099-a-change-goes-to-the-server-first.md) how a change is kept until the server has it. **Still hidden:** the section Sync in Settings, which only `HUB_SYNC` shows. Without it no computer can join a server, so no project can begin to sync.
+Accepted for B106 (PH-23), with S04 to S06 and S08. It says how Hub on a computer sends, receives, copies and moves projects that sync, and what the owner sees of it. [ADR 0098](0098-what-counts-as-the-owners.md) says whose word counts, and [ADR 0099](0099-a-change-goes-to-the-server-first.md) how a change is kept until the server has it. A computer joins a server in Settings, and before that no project can sync.
 
 **Problem.** The network can stop at any moment, the server can say anything, and Hub can be closed in the middle of a step. In all of these a change of the owner's has to count exactly once, and nothing that the server made up may count at all.
 
@@ -47,7 +47,7 @@ Whatever Hub waits for, a project can have changed by the time the answer is the
 - *Turning it off* asks what the server keeps, a copy to read or nothing, and that is the move to this computer. While the server holds something back (ADR 0098, section 6) it isn't asked, and the project goes on here alone. A copy on its way is stopped, and Hub deletes what the server has of it. That is the one thing a computer may delete there without having the project to itself. Where that copy was to take the place of the server's version, that version stays, and the prompt says so.
 - *Work from the cloud* shows above the description of its issue and as a line on the project's page. **Allow it here…** is for what the owner had before them: whatever was changed in the cloud after that stays shut. A project can be opened as a whole, there or in Details.
 - *What agents may take from the cloud, and what was cut off for another state, isn't in the history.* So each project has a mark beside its revision, and the window reads a project anew when that mark changes.
-- *A project that only the other computers have* is on the page Projects, under **On your other computers**, with **Get a copy**.
+- *A project that only the other computers have* is on the page Projects, under **On your other computers**, with **Get a copy**. If this computer has it from before it synced, as from a backup, and it was changed here since, Hub asks whether the server's version takes its place. It makes a backup first, goes back to where the two are the same, and takes the rest. What was changed only here is in that backup alone. If the rest can't come, nothing changed.
 - *An error says why.* A change that a project can't take now is refused with a reason, and each form shows that in place of its general words.
 
 **Decided on the way**

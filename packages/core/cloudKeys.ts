@@ -133,7 +133,7 @@ export function aboutKey(
 
 /** The keys that came since the owner last looked, for the line above every page. */
 export function newKeys(state: ServerState | undefined): AgentKey[] {
-  if (!state?.shown || state.at.state !== "joined") return [];
+  if (state?.at.state !== "joined") return [];
   const { agents, freshAgents } = state.at;
   return agents.filter(({ id }) => freshAgents.includes(id));
 }

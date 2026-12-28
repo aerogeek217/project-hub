@@ -1,6 +1,6 @@
 # 0095 · How a computer joins the light server
 
-Accepted for B103 (PH-20), with S07 and the part of S08 that a joined computer needs. Builds on [ADR 0094](0094-the-light-server.md) and keeps to [ADR 0090](0090-sync-through-a-light-server.md). **Hidden in the app until B106**, where it asks nobody and does nothing, since joining is of no use before a project can sync, and there is no server to join before B107.
+Accepted for B103 (PH-20), with S07 and the part of S08 that a joined computer needs. Builds on [ADR 0094](0094-the-light-server.md) and keeps to [ADR 0090](0090-sync-through-a-light-server.md). There is no server to join before B107.
 
 **Problem.** A joined computer writes as the owner, in every synced project. The server has to know such a computer for sure, without a password, an account or a web page to sign in to, because each of these is something a stranger could try. The owner has to be able to take a computer out again, and to notice one they didn't let in.
 
@@ -28,6 +28,6 @@ Accepted for B103 (PH-20), with S07 and the part of S08 that a joined computer n
 
 **How it's tested.** An agent that hadn't built it tried to break it. It found that a removed computer could still act with a message it had begun before, that a stolen one could hide another behind hundreds of removed ones, and a dozen smaller things. It tried again after the fixes and found nothing serious and a few small things. All that could be fixed is, each with a test. A later check found that a change could still wait in front of a busy project until after the removal. Since then the project itself asks whether the computer is joined, right before it changes anything. The rules on both storage parts, the whole way over HTTP with the app's code and the server's, and once in Cloudflare's own local runtime, where a repeated message is refused after the server was killed too. The settings are tested in the browser against a made-up desktop. The desktop test sends the new channel wrong input.
 
-**What B106 added.** A line on every page says when this computer isn't in the server any more while projects here sync. A project that was damaged on the server can be sent anew, and the server hears of a new short name ([ADR 0100](0100-how-a-computer-keeps-up-with-the-server.md)). `HUB_SYNC`, the switch for development that shows this in Settings, is still there.
+**What B106 added.** A line on every page says when this computer isn't in the server any more while projects here sync. A project that was damaged on the server can be sent anew, and the server hears of a new short name ([ADR 0100](0100-how-a-computer-keeps-up-with-the-server.md)).
 
 **Migration.** No schema change. Hub writes `server.sealed.json` in the profile once a computer joins, and the build before ignores it. A file that Hub can't read, such as one from a newer version, counts as none, and joining again replaces it. **Roll back** by reverting the commit. A joined computer then keeps its key and doesn't use it.

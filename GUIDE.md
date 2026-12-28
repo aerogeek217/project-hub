@@ -1,6 +1,6 @@
 # Project Hub guide
 
-Project Hub keeps all your projects together on your computer, on Windows or a Mac. You plan work, record decisions, let agents do some of it, and review what they did. It works offline.
+Project Hub keeps all your projects together on your computer, on Windows or a Mac. You plan work, record decisions, let agents do some of it, and review what they did. It works offline. Only projects that you choose to [sync](#sync-projects) need a connection to be changed.
 
 | I want to… | Read |
 |---|---|
@@ -19,6 +19,7 @@ Project Hub keeps all your projects together on your computer, on Windows or a M
 | Tell every agent what it may do and how you want it to work | [How agents work](#how-agents-work) |
 | Let agents take one issue after another | [Running work with agents](#running-work-with-agents) |
 | Link, move or find folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Move a folder](#move-a-project-folder), [Import projects](#import-projects), [GitHub](#git-and-github) |
+| Have a project on several computers, or let agents in the cloud work on it | [Sync projects](#sync-projects) |
 | Change statuses, priorities and types | [Settings](#settings) |
 | Use AI | [Optional AI](#optional-ai-for-housekeeping) |
 | Back up, restore, or fix something that went wrong | [Catalog and recovery](#catalog-and-recovery) |
@@ -612,6 +613,37 @@ Put all its installers directly in one folder, such as a .dmg for Mac beside an 
 - **Your friends run what they download,** and Hub doesn't check it. It doesn't look into a zip either, so make sure nothing private is in one. Whoever can write in that folder, an agent too, decides what your friends get.
 - **If the folder has pages later,** or a folder of pages has only installers, Hub doesn't publish it until you choose it again.
 - **If the app isn't signed,** their computer warns them, and a Mac doesn't open it until they allow it in System Settings. The page doesn't say so.
+
+## Sync projects
+
+With a small server of yours, a project can be on several of your computers, and agents in the cloud can work on it while they're off. You choose the projects one by one. All others stay on this computer only, and Hub sends nothing about them.
+
+The server isn't on the internet yet, and the steps to set one up come here with it. Until then there's nothing to connect to.
+
+**To connect your computers,** open Settings and choose **Sync**:
+
+1. On your first computer, enter the address of your server and press **Join…**. Hub shows a code. Put it into the server's settings as `HUB_SETUP_CODE`.
+2. On each other computer, do the same. Enter the code that it shows on a computer that has joined, under **Add a computer**.
+3. The new computer then asks which other computer is yours. Enter the code that the other one shows under **This computer's code**. From then on, what you do on one of them counts on both.
+
+If you no longer have one of them, press **Remove…** beside its name. Its copies stay on it, but nothing it does counts after that. If a computer that counts hasn't been heard from for two days, Hub says since when.
+
+**To sync a project,** turn on **Sync** at the top of its page. The switch is there once this computer is connected to a server. Nothing is sent yet: a window shows what gets sent, what stays here, and in how many texts something looks like a folder or an address. Choose which of your computers get a copy, and whether agents here may do work that comes from the cloud. Then press **Start syncing** and confirm it.
+
+- **What gets sent:** the issues, their history, notes, messages, attachments and pictures. Whoever runs the server can read all of it, so keep passwords and keys out of your projects.
+- **What stays here:** folders, shortcuts, ideas without a project, and every other project. Where a synced text had the whole path of a folder, the other computers read that it's on this one.
+- **The lists in Settings,** such as statuses and types, are the same on all your computers. If two of them differ, Hub shows how, and you choose.
+- **To get it on another computer,** you don't have to do anything if you selected that one. Otherwise it's on the page Projects there, under **On your other computers**, with **Get a copy**.
+
+**When you have no connection,** you can read a synced project but not change it. The words beside the switch say how it stands. If Cloudflare's free limit for a day is used up, a line says when syncing goes on. Nothing is lost.
+
+**Work from the cloud.** Agents on this computer leave alone what agents in the cloud hand out, change or ask for until you allow it. Such an issue says so above its description. **Allow it here…** allows what you had before you just then, and what is changed in the cloud later waits again. To allow all of a project, choose it in the project's Details.
+
+**To take a project off the server,** turn the switch off. Hub asks what the server keeps: a copy that your other computers and agents in the cloud can read but not change, or nothing. Turn it on again to go on syncing. If the project is on a computer that you no longer have, press **I no longer have it…** on another one. What that computer never sent is missing then.
+
+**If Hub stops syncing a project,** something on the server doesn't fit what this computer knows. Press **Decide what to do…**. You can check again, use the server's version, use this computer's version, or go on here without syncing. Hub makes a backup before it replaces anything here.
+
+**If your server keeps something back,** such as that you removed a computer on another one, Hub says so in a line under the project's menu and takes nothing from the server until it's there. If that takes longer than a few minutes, someone may have got into your server. Then make the same change on this computer too, or turn off Sync for its projects.
 
 ## Settings
 

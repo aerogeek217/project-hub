@@ -106,6 +106,9 @@ test("one write that failed as a connection broke is no day that is used up", as
   expect(await isSpent(Error("What?"), { writes, reads: () => {} })).toBe(false);
   left = 2;
   expect(await isSpent(Error("What?"), { writes, reads: () => {} })).toBe(true);
+  // A size that is too large says nothing of the day, and stays too large tomorrow.
+  const tooLarge = Error("Statement exceeded the maximum size");
+  expect(await isSpent(tooLarge, { writes: () => {}, reads: () => {} })).toBe(false);
 });
 
 test("the next day begins at midnight in UTC", () => {

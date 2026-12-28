@@ -229,8 +229,8 @@ test("a computer that was removed says by whom, and whether only the server says
     "The server at https://hub.example.com says that “Tower” removed this computer, but none of your computers confirms that.",
     "Your projects are still here. Look on another computer before you join again.",
   ]);
-  const state = (more: object, shown = true): ServerState => ({
-    ...{ shown, secure: true },
+  const state = (more: object): ServerState => ({
+    secure: true,
     at: { state: "removed", address, name: "Desk", ...more },
   });
   expect(removedNow(state({ removal }))).toBe(
@@ -241,9 +241,8 @@ test("a computer that was removed says by whom, and whether only the server says
   );
   // Not once it was put away, not where Hub shows none of this, and not before the desktop knows.
   expect(removedNow(state({ removal: { ...removal, read: true } }))).toBe("");
-  expect(removedNow(state({ removal }, false))).toBe("");
   expect(removedNow(state({}))).toBe("");
-  expect(removedNow({ shown: true, secure: true, at: at([here]) })).toBe("");
+  expect(removedNow({ secure: true, at: at([here]) })).toBe("");
 });
 
 test("a name can't end its own quotation marks", () => {

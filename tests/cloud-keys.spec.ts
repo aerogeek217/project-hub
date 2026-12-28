@@ -21,7 +21,7 @@ const key = (n: number, name: string, more: Partial<AgentKey> = {}): AgentKey =>
   ...more,
 });
 const joined = (more: Partial<Joined> = {}): ServerState => ({
-  ...{ shown: true, secure: true },
+  ...{ secure: true },
   at: {
     ...{ state: "joined", address, name: "Desk", key: mine, asked: Date.now(), fresh: [] },
     ...{ agents: [], freshAgents: [], projects: [] },
@@ -81,17 +81,6 @@ async function toKeys(page: Page) {
     .click();
   await expect(view(page)).toHaveAccessibleName("Agent access");
 }
-
-test("nothing of it shows until there is something to sync", async ({ page }) => {
-  await open(page, ({ shed }) => ({
-    ...joined({ agents: [key(1, "Night shift", { projects: [shed] })], freshAgents: [idOf(1)] }),
-    shown: false,
-  }));
-  await toKeys(page);
-  await expect(page.getByRole("heading", { name: /^Agents with access/ })).toBeVisible();
-  await expect(part(page)).toHaveCount(0);
-  await expect(line(page)).toBeEmpty();
-});
 
 test("without a server it says to join one first, and leads there", async ({ page }) => {
   await open(page, () => ({ ...joined(), at: { state: "none", name: "Desk" } }));

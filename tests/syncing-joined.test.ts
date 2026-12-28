@@ -43,7 +43,7 @@ async function hub(name: string) {
   const failures: unknown[] = [];
   let desk: SyncDesk | undefined;
   const options: JoinedOptions = {
-    ...{ profile, name, shown: true, request: fetch },
+    ...{ profile, name, request: fetch },
     vault: () => vault,
     trust: () => desk?.trusts,
     changed: () => {},

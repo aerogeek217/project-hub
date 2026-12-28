@@ -527,7 +527,7 @@ export function copyingDesk(o: CopyingOptions) {
         }
       }),
     /** Gets a project that isn't on this computer. */
-    brings: (id: string): Promise<Done> =>
+    brings: (id: string, instead = false): Promise<Done> =>
       inTurn(id, async () => {
         const server = await desk.parts.server();
         if (!server) return failed("out");
@@ -536,11 +536,21 @@ export function copyingDesk(o: CopyingOptions) {
         try {
           const got = await everything(server, id, nothing);
           if ("ok" in got) return toldOf(refused(got) ?? closed("offline"));
+          if (instead) await o.backup();
           // The owner can have begun to send the one that is here meanwhile.
           if (sync.syncedAt(id)) return done;
           const barred = o.barred?.();
           if (barred) return failed(barred);
-          takes(server, id, got);
+          try {
+            takes(server, id, got);
+          } catch (error) {
+            if (!instead || !(error instanceof Apart) || !error.same.revision) throw error;
+            // Back to where the two are the same. If the rest can't come after all, nothing changed.
+            sync.together(() => {
+              sync.cut(id, error.same);
+              takes(server, id, got);
+            });
+          }
           return done;
         } catch (error) {
           if (error instanceof Doubtful) {
@@ -589,24 +599,25 @@ export function copyingDesk(o: CopyingOptions) {
             if (barred) return failed(barred);
             const { at } = read(id);
             const same = sync.alike(id, got.entries, got.messages);
+            // Where all of it was signed as one, none of the list stays, and all of it comes anew.
             const to = lastWithin(got.written, {
               revision: Math.min(same.revision, at.revision),
               said: Math.min(same.said, at.said),
             });
-            if (!to) return failed("apart");
+            if (!same.revision) return failed("apart");
             const waits = sync.held(id)?.adding.signature;
             // If anything of it can't be taken after all, the project stays as it is here.
             sync.together(() => {
-              sync.cut(id, to);
+              if (!to) sync.unlist(id, nothing);
+              sync.cut(id, to ?? same);
               const over = { why: undefined, was: undefined, home: undefined, copied: undefined };
               sync.stands(id, { mode: "on", ...over, decided: now() });
-              const isLater = ({ to: [revision, said] }: Written) =>
-                revision > to.revision || said > to.said;
+              const [revision, said] = to ? [to.revision, to.said] : [0, 0];
               takes(server, id, {
                 ...got,
-                entries: got.entries.slice(to.revision),
-                messages: got.messages.slice(to.said),
-                written: got.written.filter(isLater),
+                entries: got.entries.slice(revision),
+                messages: got.messages.slice(said),
+                written: got.written.filter((one) => one.to[0] > revision || one.to[1] > said),
               });
             });
             const isIn = got.written.some(({ signature }) => signature === waits);

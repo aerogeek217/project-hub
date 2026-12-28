@@ -506,11 +506,10 @@ app
     pulls.tidy();
     win.once("closed", () => pulls.stop());
     win.webContents.on("render-process-gone", () => pulls.cancel());
-    // The server that this computer joins (B103, ADR 0095). Hidden until there is something to sync.
+    // The server that this computer joins (B103, ADR 0095).
     const joined = joinedDesk({
       profile,
       readOnly: smoke,
-      shown: process.env.HUB_SYNC === "1",
       name: calledHere(hostname()),
       vault: () => vault,
       request: fetch,
@@ -526,7 +525,6 @@ app
         lists: store.preferences,
         async takes(...lists) {
           store.takeLists(...lists);
-          await through(() => store.refits());
         },
         returns: () => workflow.settings().returns,
         setReturns: (returns) => workflow.limits(returns),
@@ -1243,7 +1241,7 @@ app
         for(const input of badServer)if(await window.portfolio.server(input).then(()=>true,()=>false))return false
         for(const input of [{type:"status"},{type:"check"},{type:"cancel"},{type:"leave"},{type:"seen",keys:[]},{type:"join",address:"https://hub.example.com",name:"Desk"},{type:"approve",code:"0000-0000-0000"},{type:"makeKey",name:"Night shift",level:"read",projects:[projectId],until:"2027-01-01",connector:false},{type:"revokeKey",id:"key-"+crypto.randomUUID()}]){
           const r=await window.portfolio.server(input)
-          if(r.shown||r.secure||r.made||r.at.state!=="none")return false}
+          if(r.secure||r.made||r.at.state!=="none")return false}
         const r=await window.portfolio.pulls({type:"link",projectId,revision:p.revision,repo:"demo/other"})
         return r.stopped==="missing"&&r.repo==="demo/sample"})()`,
       );
