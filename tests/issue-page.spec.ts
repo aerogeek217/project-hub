@@ -691,7 +691,7 @@ test("the owner stops what they took for themselves at the top (W30)", async ({ 
   await expect(says(issue(page))).toContainText("You're working on this until");
   await button(strip(issue(page)), "Stop work").click();
   await expect(says(issue(page))).toContainText("You stopped working on this");
-  await expect(issue(page).getByText("Nobody has this yet.")).toBeVisible();
+  await expect(issue(page).getByText("Nobody is working on this right now.")).toBeVisible();
 });
 
 test("Tab goes from the title to the top, and the focus is never lost (W30)", async ({ page }) => {

@@ -394,7 +394,7 @@ for (const size of [
       .getByRole("button", { name: /Pack the first ten/ })
       .click();
     await expect(issue(page)).toContainText("Pack the first ten");
-    await expect(is(issue(page))).toContainText("This starts when");
+    await expect(is(issue(page))).toContainText("This can start when");
     await page.keyboard.press("Escape");
     await expect(issue(page)).toHaveCount(0);
     await expect(bar(page).getByRole("button", { name: /Pack the first ten/ })).toBeFocused();

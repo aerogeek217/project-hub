@@ -652,7 +652,7 @@ test("a file an agent names opens, shows in its folder, and gives its path alone
   await expect(get.getByRole("status")).toHaveText("");
   await get.getByRole("button", { name: /^Show New panel.html in/ }).click();
   await button(page, "Open New panel.html").click();
-  await expect(get.getByRole("status")).toContainText("There's nothing there now.");
+  await expect(get.getByRole("status")).toContainText("Hub can't find it.");
   await page.screenshot({ path: "test-results/request-places.png" });
   const asked = await page.evaluate(() => (window as unknown as { asked: object[] }).asked);
   expect(asked).toEqual(

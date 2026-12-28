@@ -225,7 +225,7 @@ test("on hold, or after work that isn't done, it's nobody's turn to wake an agen
   d.call("Nav/n", "endWait", { id: d.id, note: "It passed" });
   expect(d.inbox()).toEqual([]);
   expect(d.note()?.text).toBe("Blocked by DE-2");
-  expect(d.page().says.text).toContain("This starts when");
+  expect(d.page().says.text).toContain("This can start when");
   d.store.close();
 });
 

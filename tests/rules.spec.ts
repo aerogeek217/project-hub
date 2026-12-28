@@ -474,7 +474,9 @@ test("rules that are missing after a restore are named (B156)", async ({ page })
   d.ruleEntries = kept.filter((e) => !(e.type === "version" && e.about.kind === "project"));
   await hears(page);
   await press(page, "Show it");
-  await expect(pane(page)).toContainText("agents don't get the rules for “Synth”, and they ask");
+  await expect(pane(page)).toContainText(
+    "agents don't get the rules for “Synth” and are told to ask",
+  );
   await expect(toConfirm(page)).toHaveCount(1);
   await press(page, "Continue without them");
   await expect(conclude(page)).toContainText("Agents will continue without them.");

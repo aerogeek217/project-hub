@@ -818,7 +818,7 @@ test("after the last step Hub says what is online, or that it doesn't know", asy
   };
   const lost = await h.publish();
   expect([lost.stopped, lost.online]).toEqual(["unsure", undefined]);
-  expect(publishedSays(lost).says).toContain("may be online already");
+  expect(publishedSays(lost).says).toContain("may already be online");
   h.site.onFinish = async () => {};
   expect(await h.ask({ type: "look", projectId: "boat" })).toMatchObject({ changed: true });
 });

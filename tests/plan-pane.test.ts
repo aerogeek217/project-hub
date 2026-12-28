@@ -152,7 +152,7 @@ test("where the owner checks less by now, a plan says that nobody waits for it (
   expect(pane(request, "hands-on").next).toBe(
     "If you approve, Builder can start on PS-1. You'll still review the finished work.",
   );
-  expect(pane(request, "delegated").next).toMatch(/^You review less here now/);
+  expect(pane(request, "delegated").next).toMatch(/^You no longer have to approve plans here/);
   // Another question is no plan.
   const ask = { question: "Which op-amp?", options: [], fallback: "The 741" };
   const other = b.act({ type: "ask", id, kind: "decide", decide: ask } as WorkInput, asBuilder);

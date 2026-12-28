@@ -194,9 +194,7 @@ test("an agent that keeps its work while it waits is at work, and says until whe
   await expect(shown(page, work.title)).toContainText("Builder");
   await find(page, work.key);
   await expect(issue(page).locator(".sheet")).toHaveAttribute("data-tone", "agent");
-  await expect(says(issue(page))).toContainText(
-    /Builder is waiting until .+, and you have nothing/,
-  );
+  await expect(says(issue(page))).toContainText(/Builder is waiting until .+, so there's nothing/);
   await expect(strip(issue(page))).toContainText(`Waiting for “${runs}”`);
   // A word that it goes on ends the wait.
   hub.synth.act({ type: "progress", id: work.id, note: "It passed" } as never, 0, "Builder");

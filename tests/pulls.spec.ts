@@ -1258,5 +1258,5 @@ test("turning it off and removing a key say what is left to do (B67)", async ({ 
   await expect(lines).toHaveText([/^No GitHub key is saved/, /^Hub no longer uses the key/]);
   await set(page, { keys: noKeys, status: off({ repo: "acme/Radio", clearing: true }) });
   await reopen();
-  await expect(lines).toHaveText([/^It's off now\./]);
+  await expect(lines).toHaveText([/^Pull requests are off, /]);
 });

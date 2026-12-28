@@ -302,7 +302,7 @@ test("Messages says what is true when all there is stands on issues, or was read
   await goTo(page, "Messages");
   await expect(view(page)).toContainText("No topics here", soon);
   await expect(view(page)).toContainText("All messages so far are on issues.");
-  await expect(view(page)).not.toContainText("Nobody has written");
+  await expect(view(page)).not.toContainText("No messages for you here yet");
   // Away from Messages first, or the new topic could open there and be the one to come back to.
   await goTo(page, "Issues");
   // Something for them on an issue, which they have read since.

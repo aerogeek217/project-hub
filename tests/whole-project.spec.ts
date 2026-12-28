@@ -124,7 +124,7 @@ for (const size of sizes)
     await expect(sure(page).getByRole("button", { name: "Keep it" })).toBeFocused();
     await expect(sure(page)).toContainText("Remove “Desk Lamp” from Hub?");
     await expect(sure(page)).toContainText("Its folder and files stay where they are.");
-    await expect(sure(page)).toContainText("Nothing is erased.");
+    await expect(sure(page)).toContainText("Nothing is deleted");
     await shot(page, "remove-asks");
     await page.keyboard.press("Enter");
     await expect(sure(page)).toHaveCount(0);

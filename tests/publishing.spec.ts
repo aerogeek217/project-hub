@@ -95,7 +95,7 @@ test("it asks the site when it opens, and says what changed and what went wrong"
   );
   d.next.publish = { stopped: "large", about: "clip.mp4" };
   await box.getByRole("button", { name: "Publish", exact: true }).click();
-  await expect(box.getByText(/^That is too large\..*\(clip\.mp4\)$/)).toHaveRole("status");
+  await expect(box.getByText(/^That's too large\..*\(clip\.mp4\)$/)).toHaveRole("status");
   // The words that only some need stand behind a button, for the keyboard too.
   await box.getByRole("button", { name: "About links" }).focus();
   await expect(page.getByRole("tooltip").filter({ visible: true })).toContainText("keeps the link");

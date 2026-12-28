@@ -371,7 +371,7 @@ test("a project lists its finished issues with something missing (B164)", async 
   await expect(part).toContainText(
     "This project's Git folder can't be reached right now, so Hub can't tell whether these commits are in the main branch.",
   );
-  await expect(part).not.toContainText("nothing missing");
+  await expect(part).not.toContainText("Nothing seems to be missing");
   await say(page, { ...none, alone: true });
   await press(part, "Refresh");
   await expect(part).toContainText(

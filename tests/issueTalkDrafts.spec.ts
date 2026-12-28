@@ -437,7 +437,7 @@ test("a message chosen in Messages stays what the reply is for in the Inbox (B15
   await goTo(page, "Inbox");
   await openRow(page, /Paint/);
   await expect(pane(page).getByRole("textbox", { name: "Reply to Nav" })).toBeVisible();
-  await expect(pane(page)).not.toContainText("You began this");
+  await expect(pane(page)).not.toContainText("You started this as a reply");
   await goTo(page, "Messages");
   await form.getByRole("textbox").fill(answer);
   await expect(form).toContainText("To Cam: “I'd drill it first.”");

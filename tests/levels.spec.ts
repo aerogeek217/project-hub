@@ -1137,7 +1137,7 @@ test("a spot check that ended first shows all the owner wrote, wherever they com
   await expect(bar(page)).toContainText(
     "You sent SY-1 back. It's back with Third, along with bug SY-2.",
   );
-  await expect(bar(page)).not.toContainText("Your note is kept.");
+  await expect(bar(page)).not.toContainText(/note is kept|kept your note/);
 });
 
 test("work the owner passed with its whole requirement isn't put before them again (B63)", async ({
@@ -1710,7 +1710,7 @@ test("a note on a plan that was answered in another window stands where it was (
     d.plan(trim, "Trim it by hand.", how, 2);
   });
   await expect(pane(page)).toContainText("You sent this plan back.");
-  await expect(pane(page)).not.toContainText("Your note is kept.");
+  await expect(pane(page)).not.toContainText(/note is kept|kept your note/);
   await expect(part(page, /^Your note/)).toContainText("Keep the 741.");
   await button(pane(page), "Open the new plan").click();
   await expect(pane(page)).toContainText("Trim it by hand.");

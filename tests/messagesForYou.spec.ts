@@ -422,7 +422,7 @@ for (const width of [1280, 390])
     if (width < 900) await inboxRow(page, /Which unit/).click();
     else await expect(inboxRow(page, /Which unit/)).toHaveAttribute("aria-current", "true");
     const pane = inbox(page);
-    await expect(pane).toContainText("Systems answered your question in Messages.");
+    await expect(pane).toContainText("Systems answered what you asked in Messages.");
     await expect(pane).toContainText("Answer by Systems");
     await expect(pane).toContainText("In knots");
     await expect(pane).toContainText("Why: Pilots read knots");
@@ -451,7 +451,7 @@ for (const width of [1280, 390])
     await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox, 1 waiting for you", soon);
     await goTo(page, "Inbox");
     await inboxRow(page, /Which unit/).click();
-    await expect(pane).toContainText("Systems reopened your question in Messages.");
+    await expect(pane).toContainText("Systems reopened what you asked in Messages.");
     await expect(pane).toContainText("Reopened by Systems");
     await expect(pane).toContainText("The map is in kilometers");
     await expect(pane).toContainText("Previous answer: In knots");

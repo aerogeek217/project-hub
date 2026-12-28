@@ -339,7 +339,7 @@ test("the last session's closing handoff opens on the project page (PH-9)", asyn
   await expect(silent).toContainText(
     "Hub last heard from Builder at 9:02 AM, and a report that was due at 9:22 AM never came.",
   );
-  await expect(silent).toContainText("It may still be running.");
+  await expect(silent).toContainText("The agent may still be running.");
   const delivered = panel.getByRole("region", { name: "Finished, not reviewed" });
   for (const text of [
     "abc1234",

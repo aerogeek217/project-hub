@@ -494,7 +494,7 @@ test("a retest is tied to the candidate its prerequisite's review delivered (B74
   await press("Save");
   await unfold(page);
   await expect(inspector).not.toContainText("Review it again");
-  await expect(says(inspector)).not.toContainText("This starts when");
+  await expect(says(inspector)).not.toContainText("This can start when");
   await press("Start work");
   await expectStatus(page, "In progress");
 });

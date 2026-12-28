@@ -181,7 +181,7 @@ test("the line below the box says who will see it (B150)", async () => {
   write(p, { type: "release", id });
   write(p, { type: "claim", id, worker: owner });
   expect(words()?.text).toBe("This is assigned to you. Agents can read what you write here.");
-  expect(words(false, there, true)?.text).toMatch(/^Nobody has this yet\./);
+  expect(words(false, there, true)?.text).toMatch(/^Nobody is working on this right now\./);
   // Whoever works on a step of it hears it too.
   write(p, { type: "release", id });
   expect(ask(p, "Nav/a", "claim", { id: step })).toMatchObject({ ok: true });

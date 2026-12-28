@@ -1513,7 +1513,9 @@ test("turned off is off, even while the file can be neither replaced nor deleted
   expect(after).toMatchObject({ access: "off" });
   expect(after).not.toHaveProperty("clearing");
   expect(readFileSync(file, "utf8")).not.toMatch(/allowedAt|saved/);
-  expect(pullWords.clearing).toMatch(/^It's off now\..*closes before.*turn it off again/);
+  expect(pullWords.clearing).toMatch(
+    /^Pull requests are off, .*closes before.*turn them off again/,
+  );
   // With nothing on there is nothing to clear up.
   stuck.add(file);
   expect(await d.forget()).not.toHaveProperty("clearing");
@@ -1582,7 +1584,7 @@ test("a removed key is never sent again, even while no file can be changed", asy
   expect(await d.keyAsk({ type: "list" })).toEqual({ secure: true, keys: [] });
   expect(existsSync(d.keyFile)).toBe(false);
   expect(keyClearing).toMatch(
-    /^Hub no longer uses the key you removed\..*closes before.*Remove it again then\.$/,
+    /^Hub no longer uses the key you removed, .*closes before.*so remove it again then\.$/,
   );
   // The permission ends first, so a key that can't be deleted has nothing left to read.
   const e = await allowed();
@@ -1808,7 +1810,7 @@ test("GitHub turning sign-ins away has its own line, and holds the key back", as
     key: { state: "saved" },
     problem: { reason: "blocked", until: d.clock.now + pullLimits.blockedMs },
   });
-  expect(problemWords.blocked).toMatch(/turning sign-ins away/);
+  expect(problemWords.blocked).toMatch(/blocking sign-ins/);
   d.calls();
   d.clock.now += minute;
   await d.check(true);

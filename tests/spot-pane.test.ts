@@ -63,7 +63,7 @@ test("a spot check is said to have left its list only once it has", () => {
   const { b, spot } = picked();
   const at = now.getTime();
   const said = (ms?: number) => wentWords(b.state.p, b.request(spot), false, ms).text;
-  const rest = "You can still review it on its own page.";
+  const rest = "You can still review it on its page.";
   expect(said(at + 60_000)).toBe(`PS-1 is no longer on this list. ${rest}`);
   expect(said(at + 14 * day - 1)).toBe(`PS-1 is no longer on this list. ${rest}`);
   expect(said(at + 14 * day)).toBe(`PS-1 left this list after 14 days. ${rest}`);

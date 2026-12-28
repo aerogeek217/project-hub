@@ -275,7 +275,7 @@ test("a requirement that isn't met accepts no piece that someone just asked abou
     await outbox.flush();
     const [entry] = outbox.list();
     expect(entry, how).toMatchObject({ state: "refused", refusal: { reason: "asked" } });
-    if (entry) expect(answerWords(entry, d.p).text).toContain("asked you something about SY-1");
+    if (entry) expect(answerWords(entry, d.p).text).toContain("asked you a question about SY-1");
     expect([front, back].map((id) => d.item(id).stage)).toEqual(["Review", "Review"]);
   }
 });
