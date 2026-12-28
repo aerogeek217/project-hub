@@ -1,11 +1,12 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import type { JoinedComputer } from "../../packages/contracts/computers";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { ServerRequest, ServerStanding, ServerState } from "../../packages/contracts/joined";
 import { atTime, dayOf } from "../../packages/core/dates";
 import { letInBy, removedOn, serverNews, serverWords } from "../../packages/core/joined";
 import { askServer } from "./catalog";
 import { useFocusKept } from "./focusKept";
 import { CopyText } from "./Requests";
+import { TrustedComputers, TrustFirst, WasMe } from "./TrustedComputers";
+import { canConfirm, removalSays, rowsOf, trustNews } from "./trustShown";
 import type { Server } from "./useServer";
 
 /** While this computer waits to be let in, it asks this often whether it is. */
@@ -25,11 +26,17 @@ export function ServerSettings({
   const [failed, fail] = useState(false);
   const here = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
+  /** Whether the owner's last step was to confirm a computer, so that its answer stands there. */
+  const [confirms, confirm] = useState(false);
   const [said, say] = useState("");
   const was = useRef<ServerStanding>(undefined);
   useEffect(() => {
     if (!state) return;
-    const news = was.current && serverNews(was.current, state.at);
+    const news =
+      was.current &&
+      [serverNews(was.current, state.at), trustNews(was.current, state.at)]
+        .filter(Boolean)
+        .join(" ");
     was.current = state.at;
     if (news) say(news);
   }, [state]);
@@ -43,6 +50,7 @@ export function ServerSettings({
   async function send(input: ServerRequest) {
     wait(true);
     fail(false);
+    confirm(input.type === "confirm");
     try {
       const next = await askServer(input);
       set(next);
@@ -72,6 +80,13 @@ export function ServerSettings({
   }, [waiting, set]);
   if (!state) return null;
   const { at, stop, minutes, secure } = state;
+  // It goes while a step runs, so that the same words are read out once more after it.
+  const trouble = failed
+    ? "That didn't work. Try again."
+    : !busy && stop && serverWords(stop, minutes);
+  const rows = at.state === "joined" && at.trust ? rowsOf(at) : undefined;
+  const there =
+    confirms && at.state === "joined" && (at.trust?.alone || (rows && canConfirm(rows)));
   return (
     <section ref={box} className="reading server-settings" aria-label="Sync">
       <h3 ref={heading} tabIndex={-1}>
@@ -80,20 +95,25 @@ export function ServerSettings({
       <p role="status" className="sr-only">
         {said}
       </p>
-      <div role="alert">
-        {/* It goes while a step runs, so that the same words are read out once more after it. */}
-        {failed && <p>That didn't work. Try again.</p>}
-        {!failed && !busy && stop && <p>{serverWords(stop, minutes)}</p>}
-      </div>
+      <div role="alert">{trouble && !there && <p>{trouble}</p>}</div>
       {at.state === "none" && <Join name={at.name} secure={secure} busy={busy} send={send} />}
       {at.state === "waiting" && <Waiting at={at} busy={busy} send={send} />}
-      {at.state === "joined" && <Joined at={at} busy={busy} send={send} openAccess={openAccess} />}
+      {at.state === "joined" && (
+        <Joined
+          {...{ at, busy, send, openAccess }}
+          trouble={there && trouble ? <p>{trouble}</p> : undefined}
+        />
+      )}
       {at.state === "removed" && (
         <>
-          <p>
-            This computer was removed from the server at {at.address}. Your projects are still here.
-            If you want to join again, it gets a new code.
-          </p>
+          {at.removal ? (
+            removalSays(at.removal, at.address).map((text) => <p key={text}>{text}</p>)
+          ) : (
+            <p>
+              This computer was removed from the server at {at.address}. Your projects are still
+              here. If you want to join again, it gets a new code.
+            </p>
+          )}
           <div className="row">
             <button
               type="button"
@@ -193,10 +213,13 @@ function Waiting({ at, busy, send }: Part<"waiting">) {
     </>
   );
 }
-function Joined({ at, busy, send, openAccess }: Part<"joined"> & { openAccess: () => void }) {
+function Joined({
+  trouble,
+  openAccess,
+  ...o
+}: Part<"joined"> & { trouble: ReactNode; openAccess: () => void }) {
+  const { at, busy, send } = o;
   const [code, type] = useState("");
-  const inside = at.computers.filter(({ removed }) => removed === undefined);
-  const out = at.computers.filter(({ removed }) => removed !== undefined);
   async function add(event: FormEvent) {
     event.preventDefault();
     const next = await send({ type: "approve", code });
@@ -206,10 +229,64 @@ function Joined({ at, busy, send, openAccess }: Part<"joined"> & { openAccess: (
   }
   return (
     <>
+      {at.trust && <TrustFirst {...o} rows={rowsOf(at)} trouble={trouble} />}
       <p>
         This computer has joined the server at {at.address}.
         {at.asked !== undefined && ` Hub read this list ${atTime(at.asked)}.`}
       </p>
+      {at.trust ? (
+        <TrustedComputers {...o} rows={rowsOf(at)} trouble={trouble} />
+      ) : (
+        <Computers {...o} />
+      )}
+      <form data-unsaved={code.trim() ? true : undefined} onSubmit={(event) => void add(event)}>
+        <h4>Add a computer</h4>
+        <p>
+          On the other computer, open Settings, then Sync, and enter the address above. It then
+          shows a code.
+        </p>
+        <div className="row">
+          <label className="grow">
+            The code it shows
+            <input
+              value={code}
+              onChange={(event) => type(event.target.value)}
+              placeholder="XXXX-XXXX-XXXX"
+              maxLength={60}
+              autoCapitalize="characters"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </label>
+          <button type="submit" className="primary" disabled={busy || !code.trim()}>
+            Add…
+          </button>
+        </div>
+      </form>
+      <p>
+        Agents in the cloud get a key each.{" "}
+        <button type="button" className="text-link" onClick={openAccess}>
+          Open Agent access
+        </button>
+      </p>
+      <button
+        type="button"
+        className="soft"
+        disabled={busy}
+        onClick={() => void send({ type: "leave" })}
+      >
+        Leave the server…
+      </button>
+    </>
+  );
+}
+/** The computers as the server lists them, for as long as the desktop can't say who counts (B106). */
+function Computers({ at, busy, send }: Part<"joined">) {
+  const inside = at.computers.filter(({ removed }) => removed === undefined);
+  const out = at.computers.filter(({ removed }) => removed !== undefined);
+  return (
+    <>
       <h4>Computers</h4>
       <ul className="server-computers">
         {inside.map((one) => (
@@ -259,58 +336,6 @@ function Joined({ at, busy, send, openAccess }: Part<"joined"> & { openAccess: (
           </ul>
         </details>
       )}
-      <form data-unsaved={code.trim() ? true : undefined} onSubmit={(event) => void add(event)}>
-        <h4>Add a computer</h4>
-        <p>
-          On the other computer, open Settings, then Sync, and enter the address above. It then
-          shows a code.
-        </p>
-        <div className="row">
-          <label className="grow">
-            The code it shows
-            <input
-              value={code}
-              onChange={(event) => type(event.target.value)}
-              placeholder="XXXX-XXXX-XXXX"
-              maxLength={60}
-              autoCapitalize="characters"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-            />
-          </label>
-          <button type="submit" className="primary" disabled={busy || !code.trim()}>
-            Add…
-          </button>
-        </div>
-      </form>
-      <p>
-        Agents in the cloud get a key each.{" "}
-        <button type="button" className="text-link" onClick={openAccess}>
-          Open Agent access
-        </button>
-      </p>
-      <button
-        type="button"
-        className="soft"
-        disabled={busy}
-        onClick={() => void send({ type: "leave" })}
-      >
-        Leave the server…
-      </button>
     </>
-  );
-}
-function WasMe({ one, busy, send }: { one: JoinedComputer; busy: boolean; send: Send }) {
-  return (
-    <button
-      type="button"
-      className="soft"
-      disabled={busy}
-      aria-label={`It was me: ${one.name}`}
-      onClick={() => void send({ type: "seen", keys: [one.key] })}
-    >
-      It was me
-    </button>
   );
 }
