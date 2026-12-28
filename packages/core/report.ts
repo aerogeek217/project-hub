@@ -4,8 +4,8 @@ import type { Action, Idea, PlanningEntry } from "../contracts/planning";
 import { type Item, reportImages, type WorkInput, workFields } from "../contracts/work";
 import { landed } from "./blockers";
 import { ideaAction } from "./focus";
-import { type Planned, unsureWords } from "./ideaPage";
-import { givenLimits, mb, reportLimits, reportRefused } from "./images";
+import type { Planned } from "./ideaPage";
+import { givenLimits, mb, reportLimits, reportRefused, unsureWords } from "./images";
 import { clip } from "./index";
 import { conversation, stillTo } from "./planning";
 import { listed, quoted } from "./requests";
@@ -756,6 +756,7 @@ export class ReportForm<Given extends { name: string }> {
     if (!result) return this.unheard(this.saying(sent), await desk.read());
     if ("project" in result) return { project: result.project, id };
     const { problem, image } = result;
+    if (problem === "unsure") return this.unheard(this.saying(sent), await desk.read());
     if (problem === "repeated") this.already(await desk.read());
     else {
       if (problem === "taken") this.renew();

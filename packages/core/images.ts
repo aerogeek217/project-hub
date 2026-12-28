@@ -580,6 +580,9 @@ const notKept: Record<KeepProblem, string> = {
 /** What came of a Keep that kept nothing. */
 export const keepRefused = (problem: KeepProblem) => `Nothing was kept: ${notKept[problem]}.`;
 const withoutPictures = "You can still report the bug without pictures.";
+/** For every write that nobody could answer for. It's sent again under the same ID. */
+export const unsureWords =
+  "Hub couldn't confirm that this was saved. Try again: it's never saved twice.";
 const notReported: Record<ReportProblem, string> = {
   "not-image": "Hub can't use this picture: it isn't a whole PNG or JPEG.",
   "too-large": `Hub can't use this picture: it's over ${mb(reportLimits.bytes)}, ${reportLimits.pixels / 1e6} megapixels or ${reportLimits.side.toLocaleString("en-US")} pixels a side.`,
@@ -591,6 +594,7 @@ const notReported: Record<ReportProblem, string> = {
   late: `Hub couldn't get to its picture folder in time. The disk may be slow. Try again in a moment. ${withoutPictures}`,
   repeated:
     "Hub saved this bug before, with other words or pictures. What you changed since isn't in it.",
+  unsure: unsureWords,
   storage: "Hub couldn't save the bug. Try again.",
 };
 /** Why a bug wasn't saved with its pictures, for the owner (B64). */

@@ -71,7 +71,8 @@ export const contextResult = z.strictObject({
   state: contextState,
   /** The folder the picker returned, for the owner to confirm. */
   chosen: z.string().optional(),
-  outcome: z.enum(["accepted", "dismissed", "back", "gone", "failed"]).optional(),
+  /** `unsure` when it was sent to the owner's server without an answer. Accepted again, it counts once. */
+  outcome: z.enum(["accepted", "dismissed", "back", "gone", "failed", "unsure"]).optional(),
   /** The entry an accepted note was recorded as, for taking that back. */
   event: z.number().int().positive().optional(),
 });

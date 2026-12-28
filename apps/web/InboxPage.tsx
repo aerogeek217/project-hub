@@ -181,6 +181,8 @@ const noted = {
   dismissed: "You dismissed the note. Its file is in the folder “done” now.",
   gone: "Someone changed or moved this note just now. Hub looks at it again in a moment.",
   failed: "Hub couldn't save this note. It's still here, so try again.",
+  unsure:
+    "Hub sent this note to your server and got no answer, so it can't say yet whether it was saved. The note is still here. Try again in a moment, and it's never saved twice.",
 } as const;
 /** It is read again before this is said, so there is nothing to reload. */
 const unreached = "Hub didn't answer. Try again in a moment.";

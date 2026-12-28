@@ -6,6 +6,7 @@ import {
   planningCommand,
 } from "../contracts/planning";
 import { wontDo } from "./answerNames";
+import { unsureWords } from "./images";
 import type { Ended } from "./planning";
 import { sortedByHub } from "./tiers";
 import { changedWords, nameOf } from "./triagePage";
@@ -90,8 +91,6 @@ export type Planned = { entries: PlanningEntry[] } & (
   /** `unsure` when nobody can say. `was` is what the same ID was saved as before. */
   | { ok: false; text: string; unsure?: true; was?: PlanningEntry }
 );
-export const unsureWords =
-  "Hub couldn't confirm that this was saved. Try again: it's never saved twice.";
 /** Whether a write means the same after all that was written since the owner looked. */
 function stands(action: Action, since: readonly PlanningEntry[]) {
   if (action.type === "idea") return true;

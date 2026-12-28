@@ -74,6 +74,8 @@ export const reportProblem = z.enum([
   "taken",
   "late",
   "repeated",
+  // It was sent to the owner's server without an answer. Sent again with its ID, Hub says what came of it.
+  "unsure",
   "storage",
 ]);
 export type ReportProblem = z.infer<typeof reportProblem>;

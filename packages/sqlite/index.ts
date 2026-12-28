@@ -880,6 +880,7 @@ export async function openCatalog(
     }
     /** Whose claims last no longer than any other, whatever they wait for, as Hub said last (B182). */
     let barred = (_client: string) => false;
+    const claimWaits = '"wait":{"kind":"claim"';
     /** Ends each wait in a project that no longer holds. Undefined when all of them do. */
     function cutWaits(p: Project | undefined) {
       const next = p && endClaimWaits(p, new Date(), barred);
@@ -1228,10 +1229,12 @@ export async function openCatalog(
        * Agents keep their work no longer than any other claim lasts, whatever they said they wait for:
        * those whose claims `whose` names, by who holds them (B182). It is one write, or one for each
        * project where that can't be saved, so that a project that is damaged keeps no other from it.
+       * One that syncs is a write of its own, with its `projectId`, since that goes to the server.
        */
-      endWaits(whose: (client: string) => boolean) {
+      endWaits(whose: (client: string) => boolean, projectId?: string) {
         barred = whose;
-        const all = state.having('"wait":{"kind":"claim"');
+        if (projectId !== undefined) return void transaction(db, () => cutWaits(get(projectId)));
+        const all = state.having(claimWaits).filter(sync.isHereAlone);
         const end = (ids: readonly string[]) =>
           transaction(db, () => {
             for (const projectId of ids) cutWaits(get(projectId));
@@ -1253,6 +1256,10 @@ export async function openCatalog(
         const [error] = again.flatMap((projectId) => failed(() => end([projectId])) ?? []);
         if (error) throw error;
       },
+      /** The projects that sync in which an agent keeps its work for a wait (B106). */
+      syncedWaits: () => state.having(claimWaits).filter((id) => !sync.isHereAlone(id)),
+      /** Whoever sends a request again first waits for what comes of it, where that is under way (B106). */
+      settles: (requestId: string) => sync.writer.isHeld(requestId),
       /** A project's discussions, each as its entries in order (PH-12), or `only` one of them. */
       discussions(projectId: string, only: string | null = null) {
         return threads(
