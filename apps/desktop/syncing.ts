@@ -39,7 +39,7 @@ export type SyncingOptions = {
   /** Something that nobody expects, for the log. */
   failed(error: unknown): void;
   now?: () => number;
-  /** How long a change waits for others of the same project, in milliseconds. */
+  /** How long a change waits for others of the same project and for its answer, in milliseconds. */
   waits?: number;
   /** How long to wait before asking a server again that has too much to do. */
   pause?: (ms: number) => Promise<void>;
@@ -50,6 +50,7 @@ export type Ended =
   | { is: "again" }
   /** `all`: the server does nothing for any project now, so nobody needs to ask for another one. */
   | { is: "closed"; why: Closed; until?: number | undefined; all?: true };
+const saved: Ended = { is: "saved" };
 const again: Ended = { is: "again" };
 const closed = (why: Closed, until?: number): Ended => ({ is: "closed", why, until });
 const closedToAll = (why: Closed, until?: number): Ended => ({
@@ -95,7 +96,7 @@ export function syncingDesk(o: SyncingOptions) {
   const { sync } = store;
   const now = o.now ?? Date.now;
   const pause = o.pause ?? sleep;
-  const waits = o.waits ?? 30_000;
+  const waits = o.waits ?? 40_000;
   /** The signatures of changes that never left this computer. After a start nobody knows that. */
   const unsent = new Set<string>();
   /**
@@ -103,6 +104,11 @@ export function syncingDesk(o: SyncingOptions) {
    * `refused`: the server doesn't have it and won't take it any more, whether there's news or not.
    */
   const out = new Map<string, "saved" | "dropped" | "refused" | undefined>();
+  /**
+   * Who waits for a change of theirs, by its signature. What came of it often comes out while somebody
+   * else has the turn, so whoever settles or drops one says so here.
+   */
+  const asked = new Map<string, (how: Ended) => void>();
   /** The pictures of each project that the server is known to have. */
   const pictured = new Map<string, Set<string>>();
   /** What is being asked of each project. */
@@ -118,6 +124,43 @@ export function syncingDesk(o: SyncingOptions) {
       if (turns.get(id) === over) turns.delete(id);
     });
     return next;
+  }
+  /** The same for whoever waits only until then. If their turn hasn't come by that time, it's gone. */
+  async function inTime<T>(id: string, until: number, run: () => Promise<T>) {
+    let isLate = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<undefined>((done) => {
+      const over = () => {
+        isLate = true;
+        done(undefined);
+      };
+      timer = setTimeout(over, Math.max(0, until - now()));
+    });
+    const turn = inTurn(id, async () => (isLate ? undefined : run()));
+    // Nobody hears any more what went wrong in it then.
+    turn.catch((error) => isLate && o.failed(error));
+    try {
+      return await Promise.race([turn, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** The server has the change that waits. */
+  function settles(id: string) {
+    const signature = sync.held(id)?.adding.signature;
+    sync.settle(id);
+    if (signature) ends(signature, saved);
+  }
+  /** The change that waits never counted and never will. `why` is for whoever made it. */
+  function drops(id: string, why: Ended = again) {
+    const signature = sync.held(id)?.adding.signature;
+    sync.drop(id);
+    if (signature) ends(signature, why);
+  }
+  function ends(signature: string, how: Ended) {
+    unsent.delete(signature);
+    asked.get(signature)?.(how);
   }
 
   const signs =
@@ -209,15 +252,14 @@ export function syncingDesk(o: SyncingOptions) {
     /** What the news said of it, which goes before what the answer to it says. */
     const known = (): Ended | undefined => {
       const said = out.get(signature);
-      return said === "saved" ? { is: "saved" } : said === "dropped" ? again : undefined;
+      return said === "saved" ? saved : said === "dropped" ? again : undefined;
     };
     /** It wasn't made, which only holds for what never left or what the server refused. */
-    const drops = (why: Ended) => {
-      if (sync.held(id)?.adding.signature === signature) sync.drop(id);
-      unsent.delete(signature);
+    const never = (why: Ended) => {
+      if (sync.held(id)?.adding.signature === signature) drops(id, why);
       return why;
     };
-    const stays = (why: Ended) => (unsent.has(signature) ? drops(why) : why);
+    const stays = (why: Ended) => (unsent.has(signature) ? never(why) : why);
     const server = await serverFor(id);
     if (!server) return stays(closed("out"));
     // Another key of this computer signed it, before it left the server and came back. Nobody can send
@@ -225,7 +267,7 @@ export function syncingDesk(o: SyncingOptions) {
     if (key !== server.joined.me.key) {
       out.set(signature, "refused");
       const no = await pull(id);
-      return known() ?? no ?? drops(again);
+      return known() ?? no ?? never(again);
     }
     for (let tries = 0; ; tries++) {
       let reply: Awaited<ReturnType<Server["adds"]>>;
@@ -247,9 +289,9 @@ export function syncingDesk(o: SyncingOptions) {
       if (said) return said;
       if (!isRefusal(reply)) {
         o.told(undefined);
-        sync.settle(id);
+        settles(id);
         o.changed(id);
-        return { is: "saved" };
+        return saved;
       }
       if (reply.reason === "limited" && tries < 5) {
         await pause(1_000);
@@ -262,11 +304,11 @@ export function syncingDesk(o: SyncingOptions) {
         out.set(signature, "refused");
         const no = await pull(id);
         // Where it's not among what is there, it never was.
-        return known() ?? no ?? drops(again);
+        return known() ?? no ?? never(again);
       }
       const why = refused(reply);
       if (!why) o.failed(Error(`The server refused a change: ${reply.reason} ${reply.why ?? ""}`));
-      return drops(why ?? closed("refused"));
+      return never(why ?? closed("refused"));
     }
   }
   /** Why the server does nothing for this computer now, and that it's out where it says so. */
@@ -286,7 +328,7 @@ export function syncingDesk(o: SyncingOptions) {
    */
   async function through<T>(run: () => T): Promise<T> {
     let server: Server | undefined;
-    const until = now() + waits;
+    let until = now() + waits;
     let no: SyncClosed | undefined;
     const refuse = (id: string, why: Closed) => {
       if (no?.projectId === id) throw no;
@@ -303,7 +345,8 @@ export function syncingDesk(o: SyncingOptions) {
       } catch (error) {
         if (!(error instanceof Waiting)) throw error;
         const { projectId } = error;
-        hears(projectId, await inTurn(projectId, () => finishes(projectId)));
+        const ended = await inTime(projectId, until, () => finishes(projectId));
+        hears(projectId, ended ?? closed("offline"));
         continue;
       }
       const { result, draft } = tried;
@@ -323,14 +366,52 @@ export function syncingDesk(o: SyncingOptions) {
       const by = signs(server, id)(of, from, to, draft.format);
       sync.hold(draft, by);
       unsent.add(by.signature);
-      const ended = await inTurn(id, () => deliver(id));
+      const ended = await sends(id, by.signature, until);
       if (ended.is === "saved" && draft.whole) return result;
-      hears(id, ended);
+      // What is left is another change, for which there's as much time again.
+      if (ended.is === "saved") until = now() + waits;
+      else hears(id, ended);
     }
   }
-  /** What a project waits for: a change without an answer, or the end of a move. */
-  let ends: (id: string) => Promise<Ended> = async () => again;
-  const finishes = (id: string) => (sync.held(id) ? deliver(id) : ends(id));
+  /** Sends a change that was just kept, and says what came of that one, whoever found it out. */
+  async function sends(id: string, signature: string, until: number): Promise<Ended> {
+    let known: Ended | undefined;
+    const heard = new Promise<void>((done) => {
+      asked.set(signature, (how) => {
+        known = how;
+        done();
+      });
+    });
+    const waits = () => sync.held(id)?.adding.signature === signature;
+    try {
+      const turn = inTime(id, until, async () => {
+        if (waits()) await deliver(id);
+      });
+      await Promise.race([heard, turn]);
+    } catch (error) {
+      if (!waits()) throw error;
+      o.failed(error);
+    } finally {
+      asked.delete(signature);
+    }
+    if (known) return known;
+    if (!waits()) throw Error("Nobody said what became of a change");
+    // Its turn never came, so it's as if nobody had made it.
+    if (unsent.has(signature) && !out.has(signature)) {
+      drops(id);
+      return closed("offline");
+    }
+    return closed("unsure");
+  }
+  /** How a move or a copy comes to its end that was asked for and has no answer. */
+  let moves: (id: string) => Promise<Ended> = async () => again;
+  /** Ends what a project waits for: a change without an answer, or a move. */
+  async function finishes(id: string): Promise<Ended> {
+    if (!sync.held(id)) return moves(id);
+    const ended = await deliver(id);
+    // What the server had against that one says nothing of the next.
+    return ended.is === "closed" && ended.why === "refused" && !sync.held(id) ? again : ended;
+  }
 
   /** All that is new in a project after some of it, in as many parts as it takes. */
   async function everything(
@@ -378,14 +459,14 @@ export function syncingDesk(o: SyncingOptions) {
       const isIn = got.written.some((other) => other.signature === signature);
       if (out.has(signature)) out.set(signature, isIn ? "saved" : "dropped");
       if (isIn) {
-        sync.settle(id);
+        settles(id);
         rest = {
           ...got,
           entries: got.entries.slice(entries.length),
           messages: got.messages.slice(messages.length),
           written: got.written.filter(({ to: [n, said] }) => n > to.revision || said > to.said),
         };
-      } else sync.drop(id);
+      } else drops(id);
     }
     const judges = { chained, signed: signedIt, trusted: o.trusted(), format };
     const address = server.joined.address;
@@ -457,6 +538,17 @@ export function syncingDesk(o: SyncingOptions) {
     return closed("stopped");
   }
 
+  /** Something that Hub got wrong with one project keeps nothing from the others. */
+  let broke = false;
+  async function alone<T>(run: () => Promise<T>): Promise<T | undefined> {
+    try {
+      return await run();
+    } catch (error) {
+      broke = true;
+      o.failed(error);
+      return undefined;
+    }
+  }
   /**
    * Goes by the list of projects that the server gave: takes in what is new in each that is here, and
    * sees where one is now. Gives those that aren't here.
@@ -470,13 +562,8 @@ export function syncingDesk(o: SyncingOptions) {
     const gone = new Map(left.map(({ id, home }) => [id, home]));
     const here = sync.synced().filter(({ of }) => of.address === server.joined.address);
     for (const { id } of here) {
-      try {
-        const ended = await follow(server, id, there.get(id), gone.get(id));
-        if (ended?.is === "closed" && ended.all) break;
-      } catch (error) {
-        // What is wrong with one project keeps nothing from the others.
-        o.failed(error);
-      }
+      const ended = await alone(() => follow(server, id, there.get(id), gone.get(id)));
+      if (ended?.is === "closed" && ended.all) break;
     }
     for (const { id } of here) there.delete(id);
     return [...there.values()];
@@ -526,7 +613,7 @@ export function syncingDesk(o: SyncingOptions) {
     else {
       // What still waits here can't get there any more.
       const waits = sync.held(id)?.adding.signature;
-      if (waits && !out.has(waits)) sync.drop(id);
+      if (waits && !out.has(waits)) drops(id);
       sync.stands(id, { mode, home: left });
       o.changed(id);
     }
@@ -542,21 +629,24 @@ export function syncingDesk(o: SyncingOptions) {
      * for every project.
      */
     async resumes() {
+      broke = false;
       for (const id of sync.waiting()) {
-        const ended = await inTurn(id, () => finishes(id));
-        if (ended.is === "closed" && ended.all) return ended;
+        const ended = await alone(() => inTurn(id, () => finishes(id)));
+        if (ended?.is === "closed" && ended.all) return ended;
       }
       return undefined;
     },
+    /** Whether something went wrong in Hub with one of the projects since the last `resumes`. */
+    broke: () => broke,
     follows,
     pull,
     /** What copying and moving a project needs of this (copying.ts). */
     parts: {
       ...{ inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes },
-      ...{ named, server: o.server, deliver },
+      ...{ named, server: o.server, deliver, drops, alone },
       /** Who ends a copy or a move that was asked for and has no answer. */
       ending(run: (id: string) => Promise<Ended>) {
-        ends = run;
+        moves = run;
       },
     },
   };

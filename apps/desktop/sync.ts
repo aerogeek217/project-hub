@@ -170,7 +170,9 @@ export function syncDesk(o: SyncOptions) {
     for (const { id } of others)
       if (trust.copiesOf(id)?.includes(key) && !trust.difference()) await copying.brings(id);
     await copying.looks();
-    if (trouble?.why === "fault") told(undefined);
+    // Whoever looks at a project shouldn't take it for up to date.
+    if (desk.broke()) stands({ why: "fault" });
+    else if (trouble?.why === "fault") told(undefined);
     return trouble;
   }
   const troubleOf = (ended: Ended | undefined): Trouble | undefined =>

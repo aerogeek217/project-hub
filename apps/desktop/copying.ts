@@ -54,6 +54,7 @@ export function copyingDesk(o: CopyingOptions) {
   const now = o.now ?? Date.now;
   const { inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes } =
     desk.parts;
+  const { alone, drops } = desk.parts;
   /** What a first copy failed with, for the owner to see until they try again. */
   const failures = new Map<string, Failed>();
   /** The projects that the owner doesn't want to send after all, while the copy still goes. */
@@ -447,7 +448,8 @@ export function copyingDesk(o: CopyingOptions) {
      */
     away: (id: string, keep: boolean): Promise<Done> =>
       inTurn(id, async () => {
-        for (let tries = 0; tries < 5; tries++) {
+        // Others can be writing all the while, and each time it's asked for once more.
+        for (const until = now() + 30_000; now() < until; ) {
           const server = await serverFor(id);
           if (!server) return failed("out");
           const no = await desk.pull(id);
@@ -575,7 +577,7 @@ export function copyingDesk(o: CopyingOptions) {
               said: Math.min(same.said, at.said),
             });
             if (!to) return failed("apart");
-            if (sync.held(id)) sync.drop(id);
+            drops(id);
             sync.cut(id, to);
             const over = { why: undefined, was: undefined, home: undefined, copied: undefined };
             sync.stands(id, { mode: "on", ...over });
@@ -599,7 +601,7 @@ export function copyingDesk(o: CopyingOptions) {
       /** What is here goes on by itself, and the server isn't asked about it any more. */
       alone: (id: string): Promise<Done> =>
         inTurn(id, async () => {
-          if (sync.held(id)) sync.drop(id);
+          drops(id);
           const over = { why: undefined, was: undefined, emptying: undefined };
           sync.stands(id, { mode: "here", ...isBack, ...over });
           o.changed(id);
@@ -630,7 +632,7 @@ export function copyingDesk(o: CopyingOptions) {
               if (there.reason === "damaged")
                 instead = { n: of.n, instead: { id: of.id, revision, said } };
             }
-            if (sync.held(id)) sync.drop(id);
+            drops(id);
             again(id, instead);
             begins(id);
             return done;
@@ -642,11 +644,12 @@ export function copyingDesk(o: CopyingOptions) {
 
     /** What is still to be done of all that began: copies, moves back and pictures. */
     async looks() {
-      for (const { id, mode, ending, back, emptying } of sync.synced()) {
-        if (emptying && (mode === "here" || mode === "on")) await inTurn(id, () => empties(id));
-        else if (mode === "first" || (mode === "here" && (ending || back))) await goesOn(id);
-        else if (mode === "on" && !pictured.has(id)) await pictures(id).catch(without);
-      }
+      for (const { id, mode, ending, back, emptying } of sync.synced())
+        await alone(async () => {
+          if (emptying && (mode === "here" || mode === "on")) await inTurn(id, () => empties(id));
+          else if (mode === "first" || (mode === "here" && (ending || back))) await goesOn(id);
+          else if (mode === "on" && !pictured.has(id)) await pictures(id).catch(without);
+        });
     },
     /** Something new came of a project, which can have pictures that aren't here. */
     came: (id: string) => void pictured.delete(id),
