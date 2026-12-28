@@ -89,6 +89,42 @@ test("T2 a removed computer removes nobody on a computer that knows of it", () =
   expect(counts(trustedBy("desk", saidIn(all)), "desk", 3)).toBe("counts");
 });
 
+test("T2b of two that removed each other neither counts, whichever is heard first", () => {
+  const before = [
+    list("tower", 1, says("trusts", "tower", "desk")),
+    list("desk", 1, says("trusts", "desk", "laptop"), says("trusts", "desk", "phone")),
+  ];
+  // A newer list takes the place of the one before, so it no longer says that desk let laptop in.
+  const removes = { counts: { shed: at(5) }, counted: true } as const;
+  const desk = list(
+    "desk",
+    2,
+    says("removes", "desk", "laptop", removes),
+    says("trusts", "desk", "phone"),
+  );
+  const laptop = list("laptop", 1, says("removes", "laptop", "desk", removes));
+  const ends = (...rounds: Saying[][]) => {
+    const now = rounds.reduce((known, came) => heard("tower", known, came), before);
+    return told("tower", saidIn(now));
+  };
+  const both = ends([desk, laptop]);
+  const who = trustedBy("tower", saidIn(heard("tower", before, [laptop, desk])));
+  expect(["desk", "laptop", "phone"].map((key) => counts(who, key, 5))).toEqual([
+    ...["counts", "counts", "unknown"],
+  ]);
+  expect(["desk", "laptop"].map((key) => counts(who, key, 6))).toEqual(["removed", "removed"]);
+  expect([ends([laptop, desk]), ends([laptop], [desk]), ends([laptop], [laptop, desk])]).toEqual([
+    ...[both, both, both],
+  ]);
+  // One that knew of the first removal before the other one was said stays with it.
+  expect(ends([desk], [laptop])).toBe(ends([desk]));
+  // A key that nobody but the server ever spoke of puts nobody out, also once it was removed.
+  const { counted: _, ...stranger } = removes;
+  const other = list("desk", 2, says("removes", "desk", "laptop", stranger));
+  const now = trustedBy("tower", saidIn(heard("tower", before, [other, laptop])));
+  expect(counts(now, "desk", 99)).toBe("counts");
+});
+
 test("T3 what a removed computer signs of another past doesn't count", () => {
   const [desk, laptop] = [computer(), computer()];
   const real = ["1", "2", "3", "4", "5"].map((n) => `{"real":${n}}`);

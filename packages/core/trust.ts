@@ -51,9 +51,10 @@ function least(all: readonly NonNullable<Statement["counts"]>[]): Record<string,
  * over the removals that it made and says who of those it let in stays (`removing`).
  *
  * Two that removed each other are both out, and so is whom only one of them removed: nobody can tell
- * here which of them was stolen. What the owner says on this computer goes before all others, so
- * removing the right one of them here settles it. It's the same in whatever order the server gives
- * what they said.
+ * here which of them was stolen. That holds as well where one of them counted only because the other
+ * had let it in, which that one's list no longer says. What the owner says on this computer goes
+ * before all others, so removing the right one of them here settles it. It's the same in whatever
+ * order the server gives what they said.
  */
 export function trustedBy(
   me: string,
@@ -64,13 +65,15 @@ export function trustedBy(
   );
   const lets = inOrder.filter(({ kind }) => kind === "trusts");
   const removals = inOrder.filter(({ kind, about }) => kind === "removes" && about !== me);
+  // Whoever removed one that counted had let it in, or somebody else had that they went by.
+  const letsOrLet = inOrder.filter(({ kind, counted }) => kind === "trusts" || counted);
   /** Those that one after the other let in, beginning here. */
-  const reached = (isOut: (key: string) => boolean) => {
+  const reached = (isOut: (key: string) => boolean, by = lets) => {
     const all = new Map<string, Trusted>([[me, {}]]);
     for (let more = true; more; ) {
       more = false;
-      for (const { by, about, name } of lets) {
-        if (!all.has(by) || all.has(about) || isOut(about)) continue;
+      for (const { by: from, about, name } of by) {
+        if (!all.has(from) || all.has(about) || isOut(about)) continue;
         all.set(about, { name });
         more = true;
       }
@@ -79,7 +82,7 @@ export function trustedBy(
   };
   const out = new Set<string>();
   for (;;) {
-    const may = reached((key) => out.has(key));
+    const may = reached((key) => out.has(key), letsOrLet);
     const byThose = new Set(removals.flatMap(({ by, about }) => (may.has(by) ? [about] : [])));
     // Those that nobody who may count removed. What they say is certain.
     const all = reached((key) => out.has(key) || byThose.has(key));
@@ -115,7 +118,7 @@ export function removing(
     if (until && !named.has(about)) {
       named.add(about);
       const had = mine.find((one) => one.about === about && one.kind === "removes");
-      said.push(had ?? { kind: "removes", about, name, at: gone.at, counts: until });
+      said.push(had ?? { kind: "removes", about, name, at: gone.at, counts: until, counted: true });
     }
   return [...mine.filter(({ about }) => !named.has(about)), { ...gone, kind: "removes" }, ...said];
 }
@@ -134,16 +137,19 @@ export function rejoined(theirs: readonly Said[], ours: readonly Said[]): Said[]
   return [...all.values()];
 }
 /**
- * The lists that this computer goes by from now on, once some more came. It hears nothing any more
- * from one that it knows was removed, and never an older list than it had. What it says itself is
- * only what it signed (`rejoined`).
+ * The lists that this computer goes by from now on, once some more came. It never takes an older one
+ * than it had, and hears nothing any more from one that somebody who counts here removed: with the
+ * key of a stolen computer that could come weeks later. One that is out only because of a computer
+ * that it had let in itself is still heard, since it can have removed that one as well. What this
+ * computer says itself is only what it signed (`rejoined`).
  */
 export function heard(me: string, known: readonly Saying[], came: readonly Saying[]): Saying[] {
   const trusted = trustedBy(me, saidIn(known));
+  const isIn = (key: string) => trusted.has(key) && !trusted.get(key)?.until;
+  const isOut = (key: string) => key === me || trusted.get(key)?.by?.some(isIn);
   const all = new Map(known.map((one) => [one.by, one]));
   for (const one of came)
-    if (one.by !== me && !trusted.get(one.by)?.until && one.n > (all.get(one.by)?.n ?? 0))
-      all.set(one.by, one);
+    if (!isOut(one.by) && one.n > (all.get(one.by)?.n ?? 0)) all.set(one.by, one);
   return [...all.values()];
 }
 

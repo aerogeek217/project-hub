@@ -54,6 +54,7 @@ export const sayingText = (address: string, { by, n, at, all }: Omit<Saying, "si
     ...[address, by, n, at],
     all.map((one) => [
       ...[one.kind, one.about, one.name, one.at, one.counts ? byId(one.counts, point) : null],
+      one.counted ?? null,
     ]),
   );
 const number = (one: Numbered | undefined) => (one ? [one.n, one.hash] : null);

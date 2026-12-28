@@ -35,8 +35,16 @@ export function moveSession(
   const file = join(profile, "destinations-v1.json");
   const journal = join(profile, "pending-move-v1.json");
   const read = () => (existsSync(file) ? places.parse(JSON.parse(readFileSync(file, "utf8"))) : []);
-  const pending = () =>
-    existsSync(journal) ? notice.parse(JSON.parse(readFileSync(journal, "utf8"))) : undefined;
+  const pending = () => {
+    if (!existsSync(journal)) return undefined;
+    const note = notice.parse(JSON.parse(readFileSync(journal, "utf8")));
+    // The server took the link after Hub had given up waiting, and the folder was already there.
+    const isDone =
+      store.wasMade(note.id) && existsSync(note.destination) && !existsSync(note.source);
+    if (!isDone) return note;
+    unlinkSync(journal);
+    return undefined;
+  };
   let busy = false;
   return async (input: unknown, p: Prompts): Promise<MoveResult> => {
     const parsed = moveCommand.safeParse(input);
@@ -188,18 +196,9 @@ export function moveSession(
           started = true;
         },
         async commit(next) {
-          moved = await through(() => {
-            check();
-            return store.setLocation(
-              {
-                action: "relink",
-                projectId: cmd.projectId,
-                expectedRevision: cmd.expectedRevision,
-                locationId: cmd.locationId,
-              },
-              next,
-            );
-          });
+          const { projectId, expectedRevision, locationId } = cmd;
+          const link = { action: "relink", projectId, expectedRevision, locationId };
+          moved = await through(() => store.setLocation(link, next, note.id, check));
         },
         unsure: (error) => error instanceof SyncClosed && error.closed === "unsure",
         finish() {

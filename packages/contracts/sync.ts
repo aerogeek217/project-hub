@@ -157,6 +157,8 @@ const said = z.strictObject({
   at: moment,
   /** For one that was removed: how far each project was, up to where what it signed counts. */
   counts: z.record(projectId, reached).optional(),
+  /** For one that was removed: it counted there until then. */
+  counted: z.literal(true).optional(),
 });
 export type Said = z.infer<typeof said>;
 export type Statement = Said & { by: string };
