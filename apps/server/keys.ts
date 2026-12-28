@@ -140,6 +140,28 @@ export class Keys {
     this.#over(id, by, now);
     return { ok: true };
   }
+  /**
+   * A project was deleted here, so no key is for it any more, also when it comes back one day. One
+   * that was for nothing else has ended.
+   */
+  loses(project: string, by: string, now: number) {
+    this.#at.once(() => {
+      for (const { id, projects } of this.#at.run(
+        "SELECT id,projects FROM agent_key WHERE ended IS NULL",
+      )) {
+        const all = list(projects);
+        const rest = all.filter((one) => one !== project);
+        if (rest.length === all.length) continue;
+        this.#open = undefined;
+        // The list still says what an ended one was for.
+        if (!rest.length) this.#over(String(id), by, now);
+        else {
+          const sql = "UPDATE agent_key SET projects=? WHERE id=?";
+          this.#at.run(sql, JSON.stringify(rest), String(id));
+        }
+      }
+    });
+  }
   #over(id: string, by: string, now: number) {
     this.#open = undefined;
     this.#at.run(

@@ -25,6 +25,7 @@ export function doorOf(store: ProjectStore, access: Asks) {
     (await access.isIn(computer)) ? run() : removed;
   return {
     stands: () => store.stands(),
+    listed: () => store.listed(),
     keyed: (prefix: string) => store.keyed(prefix),
     page: (...said: Parameters<ProjectStore["page"]>) => store.page(...said),
     /** `seen` is when the store for access last said that the key is good. */

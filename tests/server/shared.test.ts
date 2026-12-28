@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { deskWords } from "../../apps/server/desk";
 import { type PictureStore, pictureLimits, pictureWords } from "../../apps/server/pictures";
 import { words } from "../../apps/server/project";
@@ -27,6 +27,7 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     good(await server.signed("POST", "/v1/computers/approve", { key: laptop.key, name: "Laptop" }));
   });
   afterEach(() => {
+    vi.useRealTimers();
     from.close();
     expect(server.failures).toEqual([]);
   });
@@ -313,6 +314,55 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     // It comes back as a first copy.
     await server.copies(from);
     expect(await asks(laptop)).toMatchObject({ projects: [{ id: from.id, n: 2 }], left: [] });
+  });
+
+  test("a project that was put back to an earlier point is listed as it is now, within half an hour (B106)", async () => {
+    vi.useFakeTimers({ now: Date.UTC(2027, 0, 5, 9), toFake: ["Date"] });
+    const later = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
+    const id = from.issue("Door", { stage: "To do" });
+    await server.copies(from);
+    const back = server.keeps(from.id);
+    const says = async (note: string) => {
+      const { change } = server.owner(from.id, { type: "comment", id, note });
+      return good(await server.does(from.id, change));
+    };
+    const [first] = (await asks()).projects;
+    await says("One");
+    await says("Two");
+    const [then] = (await asks()).projects;
+    expect(then?.at.revision).toBe((first?.at.revision ?? 0) + 2);
+    back();
+    later(29);
+    expect((await asks()).projects).toEqual([then]);
+    later(2);
+    expect((await asks()).projects).toEqual([first]);
+    // Asking for what comes after a point that is no longer there says so.
+    const query = `after=${then?.at.revision}&said=0&format=${format}`;
+    expect(await server.signed("GET", `${path()}/newer?${query}`)).toMatchObject({
+      ...{ ok: false, reason: "behind" },
+    });
+    // When somebody writes in it first, nobody waits for that.
+    await says("Again");
+    await says("And again");
+    const [now] = (await asks()).projects;
+    back();
+    await says("Another");
+    const [other] = (await asks()).projects;
+    expect(other).toMatchObject({ n: (first?.n ?? 0) + 1 });
+    expect(other).not.toEqual(now);
+    // What a project said of itself can get lost on its way too.
+    const { lists } = server.about();
+    server.about().lists = () => {};
+    await says("Nobody hears");
+    server.about().lists = lists;
+    expect((await asks()).projects).toEqual([other]);
+    later(31);
+    expect((await asks()).projects).toMatchObject([{ n: (first?.n ?? 0) + 2 }]);
+    // Before its time there is nothing of it.
+    server.storage(from.id).empties();
+    server.cold();
+    later(31);
+    expect(await asks()).toMatchObject({ projects: [], left: [] });
   });
 
   test("a copy takes the place of another only where that computer has all of it, and what an agent sends again counts once", async () => {

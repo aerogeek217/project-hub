@@ -221,11 +221,16 @@ export async function cloud(make: () => Storage) {
     isIn: (computer) => access.computers.isIn(computer),
     spend: (...said) => counted(access.keys).spend(...said),
   };
+  const goes: { spent?: Host["spent"]; pictures?: (() => void) | undefined } = {};
   const host = (): Host => ({
     ...{ access: counted(access), keys: counted(access.keys), computers: access.computers },
     ...{ desk: counted(access.desk), news: (...said) => access.news(...said) },
     project: (id) => counted(doorOf(project(id), asked)),
-    pictures,
+    pictures: (id) => {
+      goes.pictures?.();
+      return pictures(id);
+    },
+    ...(goes.spent ? { spent: goes.spent } : {}),
     failed: (error) => failures.push(error),
   });
   /** What everything here took so far, and what all keys paid. */
@@ -281,6 +286,27 @@ export async function cloud(make: () => Storage) {
     /** What the owner does now on the computer, signed, and the ID of what it creates. */
     owner: (id: string, action: object) => ownerDoes(agents.me, allNewer(project(id)), id, action),
     lists: (id: string) => listedIn(access.desk).find((one) => one.id === id),
+    /** Keeps what a store has now, and gives what puts it back there, as a host does with a backup. */
+    keeps(name: string) {
+      const at = storage(name);
+      const sql =
+        "SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'";
+      const tables = at.run(sql).map((one) => ({ name: String(one.name), sql: String(one.sql) }));
+      const all = tables.map((one) => ({ ...one, rows: at.run(`SELECT * FROM "${one.name}"`) }));
+      return () => {
+        at.empties();
+        for (const { name, sql, rows } of all) {
+          at.run(sql);
+          for (const row of rows) {
+            const values = Object.values(row);
+            at.run(`INSERT INTO "${name}" VALUES(${values.map(() => "?")})`, ...values);
+          }
+        }
+        stores = new Map();
+      };
+    },
+    /** What goes wrong in the host, when a test says so, and whether its day is used up. */
+    goes,
     /** The host lets go of the projects, and not of the store for access. */
     cold() {
       stores = new Map();

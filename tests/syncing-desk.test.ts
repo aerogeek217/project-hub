@@ -149,4 +149,40 @@ describe("a project that syncs", () => {
     expect(notes(desk, id)).toEqual(["One more"]);
     expect(desk.desk.trouble()).toBeUndefined();
   });
+
+  test("when the day ends in the middle of a change, it's kept and counts once", async () => {
+    const { desk, laptop, id, item } = await two();
+    const until = Date.UTC(2027, 0, 6);
+    const no = () =>
+      Response.json({ ok: false, reason: "today", why: "No", until }, { status: 503 });
+    // The server had written it, or it hadn't. It can't say which.
+    desk.net.after = (request) => (isChange(request) ? no() : undefined);
+    expect(await why(desk.does(id, comment(item, "Written")))).toBe("unsure");
+    expect(desk.desk.trouble()).toMatchObject({ why: "today", until });
+    desk.net.after = undefined;
+    await desk.desk.look();
+    expect(notes(desk, id)).toEqual(["Written"]);
+    desk.net.before = (request) => (isChange(request) ? no() : undefined);
+    expect(await why(desk.does(id, comment(item, "Not written")))).toBe("unsure");
+    desk.net.before = undefined;
+    await desk.desk.look();
+    await laptop.desk.look();
+    for (const at of [desk, laptop]) expect(notes(at, id)).toEqual(["Written", "Not written"]);
+    expect(desk.desk.trouble()).toBeUndefined();
+    expect([desk.failures, laptop.failures]).toEqual([[], []]);
+  });
+
+  test("a project that the owner put back on the server stops on every computer, also when nobody writes", async () => {
+    const { server, desk, laptop, id, item } = await two();
+    const back = server.keeps(id);
+    await desk.does(id, comment(item, "Later"));
+    await laptop.desk.look();
+    back();
+    for (const at of [desk, laptop]) at.later(31 * 60_000);
+    for (const at of [desk, laptop]) {
+      await at.desk.look();
+      expect([at.mode(id), at.why(id)?.doubt]).toEqual(["stopped", "behind"]);
+      expect(notes(at, id)).toEqual(["Later"]);
+    }
+  });
 });

@@ -57,6 +57,9 @@ export type RulesHere = { shared: number; projects: Record<string, number>; docu
 type Ruled = RulesHere & { from: News["rules"] };
 const everyone = () => false;
 /** How the owner's settings hang together, each on top of the ones before. */
+/** How often the list of projects is compared with their stores, and how many of them at once. */
+export const compares = { every: 30 * 60_000, most: 50 };
+export type Due = { id: string; n: number };
 export const settingsChain: SettingsChain = { chained, digest: (one) => hashOf(settingsText(one)) };
 /** The highest number that settings can have on a server that has none, as after it was lost. */
 const mostSettings = 1_000_000;
@@ -96,19 +99,60 @@ export class Desk {
 
   /**
    * How far a project is now. Two of these can come in another order than they happened, so only
-   * the newer one counts. `anew` is for a first copy, which begins its count again.
+   * the newer one counts, and the project itself says which that is (`due`). `anew` is for a first
+   * copy, which begins its count again.
    */
   lists(one: Listed, anew = false) {
     const what = JSON.stringify(one);
-    this.#at.run(
-      `INSERT INTO project VALUES(?,?,?,NULL) ON CONFLICT(id) DO UPDATE SET n=excluded.n,what=excluded.what,home=NULL
-       WHERE ${anew ? "1" : "excluded.n>n AND what IS NOT NULL"}`,
-      ...[one.id, one.n, what],
-    );
+    const [had] = this.#at.run("SELECT n,what FROM project WHERE id=?", one.id);
+    if (had && !anew) {
+      // It left meanwhile.
+      if (!had.what) return;
+      if (one.n <= Number(had.n)) {
+        if (what !== had.what) this.#keep("compared", {});
+        return;
+      }
+    }
+    this.#at.run("INSERT OR REPLACE INTO project VALUES(?,?,?,NULL)", one.id, one.n, what);
+  }
+  /** Writes one row, to see whether the host still lets anything be written today. */
+  tries(now: number) {
+    this.#keep("tried", now);
   }
   /** Nothing of it is on the server any more. Where it is, the owner's other computers can still see. */
   left(id: string, where: Home) {
-    this.#at.run("UPDATE project SET n=0,what=NULL,home=? WHERE id=?", JSON.stringify(where), id);
+    const sql = "UPDATE project SET n=0,what=NULL,home=? WHERE id=? AND what IS NOT NULL";
+    this.#at.run(sql, JSON.stringify(where), id);
+  }
+  /**
+   * The projects to compare with their stores now, with how far each is by this list. Some every half
+   * hour, in turn. A store can be put back to an earlier point, or what it said can get lost, and
+   * nobody would notice before enough is written there again.
+   */
+  due(now: number): Due[] {
+    const had = (this.#kept("compared") ?? {}) as { at?: number; after?: string };
+    if (now - (had.at ?? 0) < compares.every) return [];
+    const sql = "SELECT id,n FROM project WHERE what IS NOT NULL AND id>? ORDER BY id LIMIT ?";
+    const due = this.#at
+      .run(sql, had.after ?? "", compares.most)
+      .map(({ id, n }) => ({ id: String(id), n: Number(n) }));
+    const after = due.length < compares.most ? undefined : due.at(-1)?.id;
+    this.#keep("compared", { at: now, ...(after === undefined ? {} : { after }) });
+    return due;
+  }
+  /**
+   * What the store of a project says of itself, asked after this list said `n`. When the list has
+   * changed since, that is newer. A store that has nothing was put back to before the project's time,
+   * or emptied by the computer that had it, which this gives then. Says whether the list was wrong.
+   */
+  compared({ id, n }: Due, is: Listed | undefined): boolean | Home {
+    const [row] = this.#at.run("SELECT n,what FROM project WHERE id=? AND what IS NOT NULL", id);
+    if (!row || Number(row.n) !== n || (is && JSON.stringify(is) === row.what)) return false;
+    const { home } = listed.parse(JSON.parse(String(row.what)));
+    if (is) this.lists(is, true);
+    else if (home) return home;
+    else this.#at.run("DELETE FROM project WHERE id=?", id);
+    return true;
   }
   /** The projects that keys can be for. */
   projects(): string[] {

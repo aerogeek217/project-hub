@@ -222,7 +222,7 @@ export function joinedDesk(o: JoinedOptions) {
     }
     if (no.reason === "removed") throw new Removed();
     // It failed over there, before or after it was kept.
-    if (no.reason === "internal") throw new Stopped("unclear");
+    if (no.reason === "internal" || no.reason === "today") throw new Stopped("unclear");
     const minutes = no.now === undefined ? undefined : Math.round((now() - no.now) / 60_000);
     const of = to.startsWith("/v1/keys") ? keyReasons : reasons;
     const known = Object.hasOwn(of, no.reason) ? of[no.reason] : undefined;

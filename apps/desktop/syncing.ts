@@ -237,6 +237,8 @@ export function syncingDesk(o: SyncingOptions) {
         continue;
       }
       if (reply.reason === "internal") return closed("offline");
+      // It can have counted before the day was over, so it stays and is sent again.
+      if (reply.reason === "today") return refused(reply) ?? closed("today");
       if (["moved", "away", "anew", "gone", "damaged"].includes(reply.reason)) {
         const no = await pull(id);
         // Where it's not among what is there, it never was.

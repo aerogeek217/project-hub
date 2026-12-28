@@ -44,7 +44,7 @@ export const stopPrompt = (title: string): Prompt => ({
   message: `Keep ${quoted(title)} on this computer only?`,
   detail: `Nothing is lost, and you can sync it again at any time. Until then nobody changes it on your other computers or in the cloud.
 
-What should your server keep? With a copy, your other computers and agents in the cloud can still read it as it is now. Without one, agents in the cloud can't see it any more, and backups of the server go within 30 days. Your other computers keep the copies they have.`,
+What should your server keep? With a copy, your other computers and agents in the cloud can still read it as it is now. Without one, agents in the cloud can't see it any more and need new keys if you sync it again, and backups of the server go within 30 days. Your other computers keep the copies they have.`,
   answers: ["Keep a copy to read", "Delete it from the server"],
 });
 /** Nothing can be asked of a server that this computer isn't in any more. */

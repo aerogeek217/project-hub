@@ -13,6 +13,7 @@ import type { Keys } from "./keys";
 import { PictureStore } from "./pictures";
 import { ProjectStore } from "./project";
 import { type Host, serve, serveWords } from "./serve";
+import { isSpent } from "./spent";
 import type { Row, Storage, Value } from "./storage";
 
 /*
@@ -76,6 +77,9 @@ export class HubProject extends DurableObject<Env> {
   }
   asks(id: string, ...said: Parameters<ProjectDoor["asks"]>) {
     return this.#door(id).asks(...said);
+  }
+  listed(id: string) {
+    return this.store(id).listed();
   }
   keyed(id: string, prefix: string) {
     return this.store(id).keyed(prefix);
@@ -145,8 +149,14 @@ export class HubAccess extends DurableObject<Env> {
   lists(...said: Parameters<Desk["lists"]>) {
     return this.#store.desk.lists(...said);
   }
-  left(...said: Parameters<Desk["left"]>) {
-    return this.#store.desk.left(...said);
+  compared(...said: Parameters<AccessStore["compared"]>) {
+    return this.#store.compared(...said);
+  }
+  tries(now: number) {
+    return this.#store.desk.tries(now);
+  }
+  left(...said: Parameters<AccessStore["left"]>) {
+    return this.#store.left(...said);
   }
   projects() {
     return this.#store.desk.projects();
@@ -214,6 +224,7 @@ export function hostOf(env: Env): Host {
       const object = PROJECT.get(PROJECT.idFromName(id));
       return {
         stands: () => object.stands(id),
+        listed: () => object.listed(id),
         asks: (...said) => object.asks(id, ...said),
         keyed: (prefix) => object.keyed(id, prefix),
         add: (input, key) => object.add(id, input, key),
@@ -225,6 +236,8 @@ export function hostOf(env: Env): Host {
       };
     },
     pictures: (id) => PICTURES.get(PICTURES.idFromName(id)),
+    spent: (error) =>
+      isSpent(error, { writes: () => access.tries(Date.now()), reads: () => access.isIn("") }),
     failed: (error) => console.error(error instanceof Error ? error.name : "failed"),
   };
 }

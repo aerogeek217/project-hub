@@ -590,6 +590,11 @@ export class ProjectStore {
       return { reply, now };
     }, rest);
   }
+  /** How it should be in the list of projects. While a copy is on its way, that isn't known. */
+  listed(): Listed | "copying" | undefined {
+    const head = this.#log.head();
+    return head && (head.whole ? this.#listed() : "copying");
+  }
   /** How the store for access lists it, so that a computer finds what is new at one look. */
   #listed(): Listed {
     const head = this.#head();
