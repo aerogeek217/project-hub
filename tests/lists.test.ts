@@ -105,7 +105,7 @@ test("agents get no work from a project whose status says so, under any name (B1
   // By the name the owner sees, since an ID says nothing to an agent.
   expect(next(store, p)).toEqual(unready("On hold"));
   expect(backlogSays(store, p)).toBe(
-    "Agents don't take anything from here while the project is on hold.",
+    "Agents won't start anything here while the project is on hold.",
   );
   const tick = (resting: boolean) => (now: Preferences) => ({
     ...now,
@@ -167,7 +167,7 @@ test("nothing else offers work from a project that rests, unless the owner gave 
   expect(offered()).toEqual({
     alerts: [],
     give: [],
-    left: "Agents leave Demo alone while it's On the shelf, so nothing from it is here.",
+    left: "Agents leave Demo alone while it's On the shelf, so its issues aren't listed here.",
     idea: "It'll be 2nd in the backlog. Agents leave this project alone while it's On the shelf.",
     notes:
       "_The owner has this project under On the shelf. Leave it alone, unless they ask you for something in it._",
@@ -209,13 +209,13 @@ test("Give out work names every project it leaves out, each with its own status 
       ...[rank, Date.now(), inactiveStatuses(store.preferences().statuses)],
     );
   expect(left("Active", "Paused")).toBe(
-    "Agents leave Lamp 2 alone while it's Paused, so nothing from it is here.",
+    "Agents leave Lamp 2 alone while it's Paused, so its issues aren't listed here.",
   );
   expect(left("Paused", "Completed")).toBe(
-    "Agents leave these projects alone, so nothing from them is here: Lamp 1 (Paused) and Lamp 2 (Completed).",
+    "Agents leave these projects alone, so their issues aren't listed here: Lamp 1 (Paused) and Lamp 2 (Completed).",
   );
   expect(left("Paused", "Paused", "Paused", "Completed", "Paused")).toBe(
-    "Agents leave these projects alone, so nothing from them is here: Lamp 1 (Paused), Lamp 2 (Paused), Lamp 3 (Paused) and 2 more.",
+    "Agents leave these projects alone, so their issues aren't listed here: Lamp 1 (Paused), Lamp 2 (Paused), Lamp 3 (Paused) and 2 more.",
   );
   // A project with nothing to give is no loss.
   const empty = { ...of(1, "Paused"), history: [] };
@@ -301,7 +301,7 @@ test("texts that show only now and then have the owner's names too (B154, H06)",
   );
   expect([orderChanged(1, names), laterWords(2, names)]).toEqual([
     expect.stringMatching(/the issue you had under Someday is in it too/),
-    "2 wait for epics under Someday",
+    "2 issues in epics under Someday",
   ]);
   const stands = (id: string) => {
     const at = item(id);
@@ -413,7 +413,7 @@ test("Settings says what each entry does, by the names the owner gave (B154)", (
   );
   expect(worksLike("kinds", own("Repair", { semantic: "Issue" }), p)).toBe("Works like Task.");
   expect(worksLike("lanes", own("Someday"), p)).toBe(
-    "Agents can work on the issues in these epics, as under Next.",
+    "Agents can work on issues in these epics, just like under Next.",
   );
   expect(worksLike("tags", own("Lab"), p)).toBeUndefined();
 });

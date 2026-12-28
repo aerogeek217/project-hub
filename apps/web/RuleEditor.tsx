@@ -75,18 +75,18 @@ export function editSuggestion(one: RuleSuggested, state: RulesState, read: numb
 }
 
 const hints: Record<string, string> = {
-  never: "What no agent may do, whatever a project or an issue says.",
-  ask: "What an agent asks you about before it does it.",
-  may: "What an agent can do by itself.",
+  never: "What agents must never do, whatever a project or an issue says.",
+  ask: "",
+  may: "",
   also: "Anything else that's short, such as the language to write in.",
   title: "",
-  when: "One line. Agents see it in their list and go by it.",
+  when: "One line that tells agents when to open this document.",
   body: "",
 };
 const ownHints: Record<string, string> = {
-  never: "You can add to what is never allowed, not take away from it.",
-  ask: "This counts over the rules for every project.",
-  may: "This counts over the rules for every project.",
+  never: "You can add to your shared rules here, but not remove any.",
+  ask: "This overrides any shared rule it conflicts with.",
+  may: "This overrides any shared rule it conflicts with.",
 };
 
 export function RuleEditor({
@@ -225,7 +225,7 @@ export function RuleEditor({
                   <Named text={says} name={name} />
                 </p>
               ))}
-              <p>Read it before you save it: agents are told to follow your documents.</p>
+              <p>Read it before you save, because agents are told to follow your documents.</p>
             </div>
           )}
           {fieldsOf(text).map(({ name, label, text }) => field(name, label, text))}
@@ -244,8 +244,8 @@ export function RuleEditor({
       {over && now && (
         <div className="rule-over" ref={compared} tabIndex={-1}>
           <p>
-            This is what was saved in the meantime, beside what you typed. The parts you hadn't
-            changed have the new text already.
+            Here's the latest version next to yours. The parts you hadn't changed are already up to
+            date.
           </p>
           <RuleBeside
             fields={ruleChanges(now.text, text).fields}
@@ -283,7 +283,7 @@ export function RuleEditor({
                 }
               : from && yesWaits(state, about)
                 ? {
-                    text: "Confirm your rules first. What you typed stays here.",
+                    text: "Confirm your rules first. What you typed will still be here.",
                     label: "Show changes",
                     show: confirm,
                   }
@@ -340,5 +340,5 @@ export function RuleEditor({
 }
 const leftOutSoon = (hidden: number) =>
   hidden === 1
-    ? "There's one hidden character in this text. It's left out when you save."
-    : `There are ${hidden} hidden characters in this text. They're left out when you save.`;
+    ? "This text has one hidden character. Hub will remove it when you save."
+    : `This text has ${hidden} hidden characters. Hub will remove them when you save.`;

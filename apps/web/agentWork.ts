@@ -18,7 +18,7 @@ import { useNames } from "./Settings";
 
 /* What the owner does with agents' work on Agents (H27): gives it to one, or takes it over. */
 
-const unsure = "Hub can't tell whether this was saved. Look at the issue before you try again.";
+const unsure = "Hub can't tell whether this was saved. Check the issue before you try again.";
 /** A full disk says itself what to do, and all else has words of its own below. */
 const reasonOf = ({ reason, why }: Extract<WorkResult, { ok: false }>) =>
   reason === "storage" && why ? why : reason;
@@ -38,7 +38,7 @@ export function movedOn(p: Project, seen: Item, agent: string, names: Names, now
   const name = itemKeys(p).get(seen.id) ?? quoted(seen.title);
   const nothing = "Nothing was saved.";
   if (!item) return `${name} is no longer in this project. ${nothing}`;
-  if (item.stage === "Done") return `${name} is done already, so there's nothing to take over.`;
+  if (item.stage === "Done") return `${name} is already done, so there's nothing to take over.`;
   if (setAside(item)) return `${name} is no longer planned, so there's nothing to take over.`;
   const { worker } = item;
   const who = worker && workerName(worker);
@@ -47,16 +47,18 @@ export function movedOn(p: Project, seen: Item, agent: string, names: Names, now
   );
   if (holds?.worker && holds.lease) {
     const has = workerName(holds.worker);
-    if (has === "you") return `You're working on ${name} already.`;
+    if (has === "you") return `You're already working on ${name}.`;
     return holds.worker.name === agent
       ? `${has} is working on ${name} again. ${nothing}`
       : `${has} is working on ${name} now. ${nothing}`;
   }
   if (item.stage === "Review" && seen.stage !== "Review")
-    return `${who ?? "Someone"} has finished ${name} in the meantime, and it's waiting for a review. ${nothing}`;
-  if (item.stage !== seen.stage) return `${name} is in ${names[item.stage]} now. ${nothing}`;
+    return `${who ?? "Someone"} has already finished ${name}, and it's waiting for a review. ${nothing}`;
+  if (item.stage !== seen.stage) return `${name} has moved to ${names[item.stage]}. ${nothing}`;
   if (worker?.kind !== seen.worker?.kind || worker?.name !== seen.worker?.name)
-    return who ? `${name} is with ${who} now. ${nothing}` : `Nobody has ${name} now. ${nothing}`;
+    return who
+      ? `${name} is with ${who} now. ${nothing}`
+      : `Nobody is working on ${name} now. ${nothing}`;
   return undefined;
 }
 
@@ -97,7 +99,7 @@ export function useAgentWork(
           taken = !row;
           return row && { action: dispatchAction(row.item, agent) };
         });
-        if (taken) say(`${name} is no longer free, so nothing was saved.`);
+        if (taken) say(`${name} is no longer available, so nothing was saved.`);
         else if (sent.ok)
           say(
             `You assigned ${name} to ${agentName(agent)}. ${agentName(agent)} gets it the next time it asks Hub for work.`,
@@ -126,7 +128,7 @@ export function useAgentWork(
         else
           say(
             tasks
-              ? `${name} is yours now. ${who} can still finish the subtasks that it has started under it, but can't start new ones.`
+              ? `${name} is yours now. ${who} can still finish the subtasks it has started, but can't start new ones.`
               : `${name} is yours now, and ${who} can no longer change it.`,
           );
       }),

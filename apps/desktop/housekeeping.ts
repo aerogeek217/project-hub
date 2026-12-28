@@ -114,25 +114,25 @@ export async function controlAI(
     if (
       s.enabled &&
       !(await p.confirm(
-        "Let Hub use AI models that cost money?",
+        "Let Hub use paid AI models?",
         [
-          `Hub still asks you before each request${s.titles ? ", except for a title" : ""}. It sends at most ${s.attempts} a day, and stops when it estimates that they cost ${s.dailyCents} US cents.`,
+          `You still confirm each request${s.titles ? ", except for titles" : ""}. Hub sends at most ${s.attempts} a day, and stops before their estimated cost goes over ${s.dailyCents} US cents.`,
           ...(s.titles
             ? [
-                "When you press “Suggest a title”, Hub sends what you typed there to the provider at once, with the title of the issue it's about. It sends nothing until you press it.",
+                "When you press “Suggest a title”, Hub sends your text and the title of the issue it's about to the provider right away. Nothing is sent before that.",
               ]
             : []),
-          `It may suggest ${
+          `Hub can suggest ${
             new Intl.ListFormat("en-GB").format([
               ...(s.categories ? ["categories"] : []),
               ...(s.tags ? ["tags"] : []),
               ...(s.covers ? ["covers"] : []),
               ...(s.titles ? ["titles"] : []),
-              ...(s.details ? ["what a project's details could say"] : []),
+              ...(s.details ? ["project details"] : []),
             ]) || "nothing yet"
           }.`,
           [
-            "Check these prices with each provider. They are in US dollars for a million tokens.",
+            "Check these prices with each provider. They're in US dollars per million tokens.",
             ...(["OpenAI", "Claude"] as const).map(
               (k) => `${k}, ${s[k].model}: ${s[k].input} for input, ${s[k].output} for output`,
             ),
@@ -152,7 +152,7 @@ export async function controlAI(
     if (
       !(await p.confirm(
         `Remove your ${provider} key from Hub?`,
-        "The key still works until you delete it with the provider too.",
+        "The key itself still works until you delete it with the provider.",
         "Remove key",
       ))
     )
@@ -166,7 +166,7 @@ export async function controlAI(
     if (
       !(await p.confirm(
         `Save your ${provider} key in Hub?`,
-        "Hub takes the key you copied, encrypts it for your user account on this computer and clears the clipboard. A key saved before is replaced. The clipboard's history or sync may keep a copy.",
+        "Hub encrypts the key you copied for your user account on this computer and clears the clipboard. If you already saved one, this replaces it. Clipboard history or sync may still have a copy.",
         "Save key",
       ))
     )
@@ -190,7 +190,7 @@ export async function controlAI(
   if (
     !(await p.confirm(
       `Ask ${provider} whether your key can use this model?`,
-      `${url}\n\nHub sends nothing about your projects and has nothing written. ${existsSync(file) ? "It uses your saved key." : "It takes the key you copied and clears the clipboard."}`,
+      `${url}\n\nHub sends nothing about your projects and doesn't run the model. ${existsSync(file) ? "It uses your saved key." : "It uses the key you copied and clears the clipboard."}`,
       "Ask",
     ))
   )
@@ -371,10 +371,10 @@ async function paid(
       `Send this to ${provider}?`,
       [
         url,
-        `This is paid request ${before.count + 1} of ${config.attempts} today, counted from midnight UTC. ${model} may think and answer with up to ${most.output.toLocaleString("en")} tokens, which costs up to ${(maximum / 1000000).toFixed(6)} US dollars at the prices you entered. ${provider} may charge something else.`,
+        `This is paid request ${before.count + 1} of ${config.attempts} today, counting from midnight UTC. ${model} can use up to ${most.output.toLocaleString("en")} tokens to think and answer, so this can cost up to ${(maximum / 1000000).toFixed(6)} US dollars at the prices you entered. ${provider} may charge a different amount.`,
         saved
           ? "Hub uses your saved key."
-          : "Hub takes the key you copied and clears the clipboard, whose history may keep a copy.",
+          : "Hub uses the key you copied and clears the clipboard, but clipboard history may still have a copy.",
         "This is everything Hub sends:",
         instructions,
         input,

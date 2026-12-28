@@ -168,7 +168,7 @@ test("work waiting for a decision is never offered as next or for take over (B60
     write({ type: "release", id: first }, crypto.randomUUID());
     expect(() => act(p, { type: "claim", id: first, worker: owner })).toThrow("held");
     expect(refusalText(fresh(p), first, "held")).toBe(
-      "Nothing was saved, because FI-1 waits for your answer: “Which provider first?” Answer it, or take the issue off hold.".replace(
+      "Nothing was saved, because FI-1 is waiting for your answer: “Which provider first?” Answer it, or take the issue off hold.".replace(
         "FI-1",
         itemKeys(fresh(p)).get(first) ?? "",
       ),

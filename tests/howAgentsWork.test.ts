@@ -133,7 +133,7 @@ test("a choice of messages to confirm says so by itself, and stops no agent (B15
   expect(row.title).toBe("Your messages for agents came with a restored backup");
   expect(row.stops).toBe(false);
   const stands = { standard: { review: undefined, now: at.getTime() }, there: undefined };
-  expect(whatItIs(row.opens, stands).text).toBe("You get Hub's default text to tell them for now.");
+  expect(whatItIs(row.opens, stands).text).toBe("For now, you get Hub's default messages.");
   expect(messageFor(state(), "coordinator").text).toBe(coordinatorPrompt);
   d.rules({ type: "use", seen: seenIn(state()) });
   expect(rows()).toEqual([]);
@@ -147,7 +147,7 @@ test("the owner is told when what an agent suggests is also what they tell one (
   d.suggests({ of: "document", document: 2, version: 1, why: "Short.", body: "One coat." });
   const says = state().suggestions.map((one) => suggestionWords(one, state(), undefined).next);
   expect(says[0]).toBe(
-    "If you approve it, agents get the new text from then on. It's also what you tell a reviewer.",
+    "If you approve it, agents get the new text from then on. It's also your message for a reviewer.",
   );
   expect(says[1]).not.toContain("tell");
 });

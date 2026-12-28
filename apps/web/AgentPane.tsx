@@ -418,7 +418,7 @@ export function AgentPane({
           </Rows>
         ) : (
           <p className="agents-none">
-            Nothing yet. <bdi>{row.name}</bdi> can take the first issue in the backlog that's ready.
+            Nothing yet. <bdi>{row.name}</bdi> can take the next ready issue in the backlog.
           </p>
         )}
       </Part>
@@ -601,9 +601,9 @@ export function SessionPane({
         </Part>
       )}
       <p className="agents-none">
-        Hub can't tell which agent this is. Hub can only read the session, so you answer it in its
-        own window.
-        {quietMs !== null && ` ${harness} doesn't tell Hub when it waits for you.`}
+        Hub can read this session but can't tell which agent it is. To answer it, go to the
+        session's own window.
+        {quietMs !== null && ` ${harness} doesn't let Hub know when it's waiting for you.`}
       </p>
     </>
   );
@@ -626,7 +626,7 @@ export function GonePane({
           <h2 tabIndex={-1}>{name ? <bdi>{name}</bdi> : "No longer available"}</h2>
           <p>
             {session
-              ? "This session is no longer in the list. Either it ended, or it isn't working or asking anything right now."
+              ? "This session is no longer in the list. It has either ended or gone idle."
               : "This agent is no longer in the list."}
           </p>
         </div>

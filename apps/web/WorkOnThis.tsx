@@ -379,7 +379,7 @@ function MergeBox({
   };
   return (
     <div className="req-linker">
-      <label htmlFor={id}>What is it the same as?</label>
+      <label htmlFor={id}>What is this a duplicate of?</label>
       <input
         id={id}
         ref={input}
@@ -418,7 +418,7 @@ function MergeBox({
         </ul>
       ) : (
         <p className="hint" role="status">
-          {query.trim() ? "No open issue has these words." : "There's no other open issue here."}
+          {query.trim() ? "No open issues match." : "There's no other open issue here."}
         </p>
       )}
       <button type="button" className="text-link work-cancel" onClick={close}>

@@ -27,14 +27,14 @@ import { showDialog } from "./showDialog";
 const errors = {
   conflict: "This project keeps changing, so nothing was saved. Try again.",
   invalid:
-    "Check the date, the labels and the issue prefix. You can have up to 32 labels, each different and at most 80 characters long. An issue prefix has 2 to 6 letters or digits and starts with a letter.",
-  taken: "Another project has this issue prefix, or had it before. Choose a different one.",
+    "Check the date, the labels and the issue prefix. You can add up to 32 different labels of up to 80 characters each. An issue prefix has 2 to 6 letters or digits and starts with a letter.",
+  taken: "Another project uses this issue prefix or has used it before. Choose a different one.",
   storage:
-    "Nothing was saved. Check what you typed and that there's enough free disk space, then try again.",
-  gone: "This project is no longer in Hub, so nothing was saved. What you typed is still here to copy.",
+    "Nothing was saved. Check what you typed and make sure there's enough free disk space, then try again.",
+  gone: "This project is no longer in Hub, so nothing was saved. You can still copy what you typed.",
 };
 const takenMaybeRemoved =
-  "Another project has this issue prefix, or had it before. It may be a project you removed. Choose a different prefix.";
+  "Another project uses this issue prefix or has used it before. It may be one you removed. Choose a different prefix.";
 /** What Hub fills in from a folder. Where it recognises nothing it suggests no category. */
 const nothingFilled = { title: "", category: "" };
 export function Editor({
@@ -97,7 +97,7 @@ export function Editor({
       setCover(next.digest);
     } catch {
       setError(
-        "Hub can't use this picture. Choose a PNG, JPEG or WebP file of up to 8 MB, with at most 24 megapixels and 10,000 pixels on a side.",
+        "Hub can't use this picture. Choose a PNG, JPEG or WebP file of up to 8 MB and 24 megapixels, with no side longer than 10,000 pixels.",
       );
     } finally {
       setBusy(false);

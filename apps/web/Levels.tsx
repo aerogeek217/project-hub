@@ -44,7 +44,7 @@ import { Checked, Connected, Leads } from "./Waiting";
 
 /** What an unsaved choice says when the owner is about to leave it, here and in Settings. */
 export const unsavedLevels =
-  "You haven't saved what you chose. Save it, or press Cancel to leave things as they were.";
+  "You have unsaved changes. Save them, or press Cancel to discard them.";
 
 type Choice<T> = { value: T; name: string; means: string };
 export const levels = reviewLevels.map((value) => ({ value, ...levelPicks[value] }));
@@ -315,7 +315,7 @@ export function LevelsDialog({
           <div className="req-moved">
             <p role="alert">
               {movedWords(project, base, stored)}{" "}
-              {failed?.partly ? "The rest of what you chose" : "What you chose"} isn't saved yet.
+              {failed?.partly ? "The rest of your changes" : "Your changes"} aren't saved yet.
             </p>
             <button
               type="button"

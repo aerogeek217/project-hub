@@ -2898,11 +2898,7 @@ test("the bugs a check shows are those fixed since it last failed and those a Pa
   expect(bugs()).toEqual({
     fixed: [],
     open: [],
-    stays: [
-      "Wrong label · moved, stays open",
-      "Slow start · won't be done, stays that way",
-      stays[1],
-    ],
+    stays: ["Wrong label · moved, stays open", "Slow start · won't be done", stays[1]],
   });
   const asked = openOn(state.p, id)[0]?.id;
   const pass = () => act({ type: "close", id, request: asked, closes: [slow] });
@@ -3066,7 +3062,7 @@ test("a request and its entries read in the owner's words (B60)", () => {
   );
   expect([words(second), entry()]).toEqual([
     "approved by Coordinator",
-    "Coordinator reviewed this and found it right",
+    "Coordinator reviewed this and said it looks good",
   ]);
   act(
     { type: "ask", id: act(issue("Moved", { stage: "Review" })), kind: "review", for: "Tester" },
@@ -3104,10 +3100,10 @@ test("a check says which concerns were reported, and by whom (B60)", () => {
   step("Migrate", ["skipped-tests"]);
   const review = (more: object = {}) =>
     act({ type: "review", id, note: "Ready", ...more }, asBuilder);
-  expect(said(review())).toBe("An agent subtask under it reported skipped tests.");
+  expect(said(review())).toBe("One of the agent subtasks reported skipped tests.");
   step("Measure", ["overrun"]);
   expect(said(review({ concerns: ["security"] }))).toBe(
-    "Builder reported a security-sensitive change, and agent subtasks under it reported skipped tests and a large overrun.",
+    "Builder reported a security-sensitive change, and some of the agent subtasks reported skipped tests and a large overrun.",
   );
 });
 

@@ -794,7 +794,7 @@ test("the same plan for other work says what is different about the work (W22)",
   const image = { folder: "PS", name: "scope.png", digest: "a".repeat(64) };
   const drawn = { ...last, raise: { ...last.raise, images: [image] } } as unknown as typeof last;
   expect(planChanges(b.state.p, drawn)?.around).toEqual([
-    "The pictures aren't those of the last plan.",
+    "The pictures have changed since your last answer.",
   ]);
 });
 

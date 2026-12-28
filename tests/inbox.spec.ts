@@ -154,13 +154,13 @@ const told: [string, string, string, string | RegExp][] = [
   [
     "Plan:",
     "Review",
-    "Builder sent you a plan, and work starts once you approve it.",
-    "If you approve, Builder can start on MP-1. You review the result before it's done.",
+    "Builder sent you a plan, and work can start once you approve it.",
+    "If you approve, Builder can start on MP-1. You'll still review the finished work.",
   ],
   [
     "Which filter",
     "Decision",
-    "Builder asked you a question, and this waits for your answer.",
+    "Builder asked you a question, and this can't continue until you answer.",
     "Builder gets your answer, and Hub keeps it in Docs. If you dismiss the question, the agent hears that instead.",
   ],
   [
@@ -220,7 +220,7 @@ const told: [string, string, string, string | RegExp][] = [
   [
     "Cut the legs",
     "Handoff",
-    "Builder handed this to Sam, who hears of it only from you.",
+    "Builder handed this to Sam, who won't know unless you tell them.",
     "MS-1 leaves the Inbox once someone works on it or changes it.",
   ],
   [
@@ -241,17 +241,17 @@ const told: [string, string, string, string | RegExp][] = [
 const aside: [string, string, string | RegExp][] = [
   [
     "Tint the case",
-    "Coordinator closed this already, and you can look but don't have to.",
+    "Coordinator already closed this. You can look, but you don't have to.",
     "PS-3 stays closed, whether you say it looks good or do nothing.",
   ],
   [
     "Tune the filter",
-    "A coordinator reviews what Builder finished, and you have nothing to do.",
+    "A coordinator reviews what Builder finished, so there's nothing for you to do.",
     "If you approve, PS-4 is done.",
   ],
   [
     "A second filter",
-    "Builder had this idea, your coordinator decides on it first, and you have nothing to do.",
+    "Builder had this idea, your coordinator will decide on it first, so there's nothing for you to do.",
     /^It'll be .* in the backlog\. /,
   ],
 ];
@@ -307,15 +307,19 @@ test("the issue's panel, a project's Details and Agents say it in the same words
   await open(page, { size: { width: 1280, height: 740 }, before });
   // An issue is the same wherever it is open: where it stands, its title and its answers (B181).
   for (const [part, key, name] of [
-    ["Plan:", "MP-1", "Builder sent you a plan, and work starts once you approve it."],
-    ["Which filter", "PS-1", "Builder asked you a question, and this waits for your answer."],
+    ["Plan:", "MP-1", "Builder sent you a plan, and work can start once you approve it."],
+    [
+      "Which filter",
+      "PS-1",
+      "Builder asked you a question, and this can't continue until you answer.",
+    ],
     ["Round the knob", "OS-9", "Builder finished this, and you have to review it."],
     [
       "The top shelf wobbles",
       "MS-2",
       "Builder found this bug, and you decide whether agents fix it.",
     ],
-    ["Cut the legs", "MS-1", "Builder handed this to Sam, who hears of it only from you."],
+    ["Cut the legs", "MS-1", "Builder handed this to Sam, who won't know unless you tell them."],
   ] as const) {
     await openRow(page, part);
     await find(page, key);
@@ -459,9 +463,9 @@ for (const size of [
 
     // A question of its own: the check shows it, and leads there and back.
     await openRow(page, "Print a sky");
-    const asks = pane(page).getByRole("region", { name: "Builder asked you something about this" });
+    const asks = pane(page).getByRole("region", { name: "Builder has a question about this" });
     await expect(asks).toContainText("Should the paper be black?");
-    await expect(bar(page)).toContainText("Builder asked you something about this.");
+    await expect(bar(page)).toContainText("Builder has a question about this.");
     await expect(approve).toHaveAttribute("aria-disabled", "true");
     await shot(page, `asks-open-${size.width}`);
     // A press on it, though it is off, brings them to the question.
@@ -492,7 +496,7 @@ for (const size of [
 
     // One in the text: they write an answer first, and it goes along with the yes.
     await openRow(page, "Show a legend");
-    const text = pane(page).getByRole("region", { name: "Builder asks you something here" });
+    const text = pane(page).getByRole("region", { name: "Builder has a question for you" });
     await expect(text.locator("blockquote")).toHaveText(["Should it show on phones too?"]);
     const answer = text.getByRole("textbox", { name: "Your answer (required)" });
     await approve.click({ force: true });
@@ -529,7 +533,7 @@ test("what stops an agent comes first, and what is only worth a look is folded a
   ]);
   // It opens on the first, and says what it stops, which is all that is amber beside it.
   await expect(title(page)).toHaveText("Fixer wants to install the test tools");
-  await expect(bar(page)).toContainText("Fixer can't go on until you answer.");
+  await expect(bar(page)).toContainText("Fixer can't continue until you answer.");
   await openRow(page, "Volume jumps");
   await expect(bar(page)).toContainText("");
   await expect(pane(page)).toContainText("Two people have seen it.");
@@ -550,7 +554,7 @@ test("what stops an agent comes first, and what is only worth a look is folded a
   await ideas.locator("summary").click();
   await openRow(page, "A second filter");
   await expect(is(pane(page))).toHaveText(
-    "Builder had this idea, your coordinator decides on it first, and you have nothing to do.",
+    "Builder had this idea, your coordinator will decide on it first, so there's nothing for you to do.",
   );
   await expect(strip(pane(page))).toContainText("You can also decide yourself.");
   await expect(waits(page)).toHaveText(count ?? "");
@@ -1000,7 +1004,7 @@ test("the keys go on to the next one from Undo, and typing keeps the focus (W22)
     linkEvent,
   );
   await page.keyboard.type("ause of the case");
-  await expect(page.locator(".link-line")).toContainText("PS-3 opens when you stop typing.");
+  await expect(page.locator(".link-line")).toContainText("PS-3 will open when you stop typing.");
   await expect(issue(page)).toHaveCount(0);
   await expect(issue(page)).toBeVisible(soon);
   await expect(page.locator(".link-line")).toHaveCount(0);

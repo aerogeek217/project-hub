@@ -58,8 +58,8 @@ export function Promotion({
         Convert to project
       </h2>
       <p>
-        This is what the new project in {category} starts with. Change what you like. Hub took up to
-        4,000 characters of the conversation for each part, and the project links to all of it.
+        The new project in {category} will start with this. Hub used up to 4,000 characters of the
+        conversation for each part, and the project links to all of it.
       </p>
       {theirs && (
         <p>
@@ -72,7 +72,7 @@ export function Promotion({
             New since you opened this
           </h3>
           {since}
-          <p>None of this is in the text below. Add what you need, then choose Create project.</p>
+          <p>The text below doesn't include this. Add what you need, then choose Create project.</p>
         </section>
       )}
       <label>
@@ -150,8 +150,8 @@ export function Promotion({
       </button>
       <h3>Workflow</h3>
       <small>
-        The project gets its own copy of these steps. Another template replaces them. Hub doesn't
-        run any of it.
+        The project gets its own copy of these steps, but Hub doesn't run them. Choosing another
+        template replaces them.
       </small>
       <label>
         Workflow template
@@ -179,8 +179,8 @@ export function Promotion({
         change={(workflow) => update({ workflow })}
       />
       <p>
-        You can change all of this in the project later. You can still read the conversation then,
-        but not add to it.
+        You can change all of this later in the project. You'll still be able to read the
+        conversation, but not add to it.
       </p>
       <footer>
         <button type="button" onClick={cancel}>

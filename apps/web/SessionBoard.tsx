@@ -56,7 +56,7 @@ const groupWords = ({ Doing, Done }: Names): Record<BoardGroup, string> => ({
 });
 /** What a row says that stands in another group than it belongs to by now (B141). */
 const byNow = ({ Doing, Done }: Names): Record<BoardGroup, string> => ({
-  lapsed: "Has stopped reporting by now",
+  lapsed: "No longer reporting",
   working: `${Doing} now`,
   waiting: "Assigned to someone else now",
   free: "Not being worked on now",
@@ -191,7 +191,7 @@ export function OpenSession({
         </h2>
         <small className="session-phase" data-phase={ended ? "over" : phase}>
           {ended
-            ? `Ended ${on(session.end)}${onClock(session.end, zone)}. Show new changes says what came of it.`
+            ? `Ended ${on(session.end)}${onClock(session.end, zone)}. Press Show new changes to see how it went.`
             : phase === "paused"
               ? "Paused, but the clock keeps running."
               : "Running"}
@@ -204,9 +204,9 @@ export function OpenSession({
       </div>
       {sync?.stale && (
         <p className="session-due" role="alert">
-          This window hasn't heard from Hub
-          {sync.at ? ` since ${time(new Date(sync.at).toISOString())}` : " yet"}, so what you see
-          may be old. The time left is right.
+          This window hasn't been updated
+          {sync.at ? ` since ${time(new Date(sync.at).toISOString())}` : " yet"}, so it may be out
+          of date. The time left is still correct.
         </p>
       )}
       <ul className="session-goals" aria-label="Goals">
@@ -222,7 +222,7 @@ export function OpenSession({
         <Fact name="Ends">
           {time(session.end)}, {zoneName(ends.zone)}
           {session.end !== session.original.end && (
-            <small> It was {time(session.original.end)} at first.</small>
+            <small> Originally {time(session.original.end)}.</small>
           )}
         </Fact>
         <Fact name="Total time worked">{span(board.effort)}</Fact>
@@ -549,7 +549,7 @@ export function useLength(zone: string, form: string) {
   };
 }
 export const never = "The clocks go forward that day and skip this time. Choose another one.";
-export const say = "Say how long, or until when.";
+export const say = "Set a duration or an end time.";
 export const week = 7 * 24 * 60 * 60_000;
 
 /** What a form would do, or why it can't, said as it changes. */
@@ -593,8 +593,8 @@ export function ExtendForm({
         e.reason === "over"
           ? sessionWords.over
           : Date.parse(end) <= Date.parse(session.end)
-            ? `Choose a time later than ${time(session.end)}. To end it sooner, finish the session.`
-            : "The end can be seven days from now at most.";
+            ? `Choose a time after ${time(session.end)}. To end the session sooner, finish it.`
+            : "A session can end at most seven days from now.";
     }
   return (
     <WriteForm
@@ -612,7 +612,7 @@ export function ExtendForm({
       {length.fields("Add time")}
       <Effect wrong={wrong}>
         {effect &&
-          `The session then ends ${at(effect.end)} instead of ${time(effect.was)}, which is ${span(effect.added)} more. That leaves ${span(effect.left.after)} instead of ${span(effect.left.before)}. An issue with its own time limit keeps it.`}
+          `The session will end ${at(effect.end)} instead of ${time(effect.was)}, ${span(effect.added)} later. That leaves ${span(effect.left.after)} instead of ${span(effect.left.before)}. Issues with their own time limit keep it.`}
       </Effect>
     </WriteForm>
   );
@@ -648,8 +648,8 @@ export function FinishForm({
       save={(_, requestId) => change({ type: "finish", id: session.id }, requestId)}
     >
       <p>
-        The session ends now, {span(Date.parse(session.end) - now)} before {time(session.end)}. If
-        you want to continue later, start a new one.
+        This ends the session now, {span(Date.parse(session.end) - now)} before {time(session.end)}.
+        To continue later, start a new one.
       </p>
       {held.length > 0 && (
         <>
@@ -665,8 +665,8 @@ export function FinishForm({
             ))}
           </ul>
           <p>
-            Hub can't stop an agent. It tells each one that the time is over the next time it asks,
-            and still takes a last report.
+            Hub can't stop an agent directly. It lets each one know that time is up the next time
+            that agent checks in, and the agent can still send one last report.
           </p>
         </>
       )}

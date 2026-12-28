@@ -146,7 +146,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await expect(ask).toContainText("These have to be settled first.");
   await expect(ask.getByRole("listitem")).toHaveText([
     /SY-5 Tune the filter.*It's with Builder\./,
-    /SY-7 Trim the oscillator.*It waits for your review\./,
+    /SY-7 Trim the oscillator.*It's waiting for your review\./,
   ]);
   await expect(button(ask, "Close epic")).toHaveCount(0);
   await page.screenshot({ path: "test-results/epic-close-first-1280.png" });
@@ -193,7 +193,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
     await expect(forget).toHaveCount(0);
     await expect(ask).toBeVisible();
     await leave();
-    await expect(forget).toContainText("Leave the epic open, and forget what you chose?");
+    await expect(forget).toContainText("Leave the epic open and discard your choice?");
     await button(forget, "Go back").click();
     await expect(other).toHaveValue(box);
   }
@@ -209,7 +209,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await button(bar(page), "Undo").last().click();
   await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
   await expect(bar(page)).toContainText(
-    "Undone. SY-1 is open again. SY-5 and SY-6 are as before too.",
+    "Undone. SY-1 is open again. SY-5 and SY-6 are back as before too.",
   );
   expect([filter, knob].map((id) => d.item(id).parent)).toEqual([play, play]);
 
@@ -312,7 +312,7 @@ for (const width of [1280, 390])
     expect(d.item(bars)).toMatchObject({ parent: loop, stage: "To do" });
     await button(bar(page), "Undo").last().click();
     await expect(bar(page)).toContainText(
-      "Undone. SY-1 is open again. SY-5, SY-6, SY-7 and 1 more are as before too.",
+      "Undone. SY-1 is open again. SY-5, SY-6, SY-7 and 1 more are back as before too.",
     );
     expect(d.item(loop).parent).toBe(play);
   });
@@ -428,5 +428,5 @@ for (const width of [1280, 390])
     await narrow.selectOption("No epic");
     await expect(rows.locator("[data-pick]")).toHaveText(["Buy screws"]);
     await narrow.selectOption("Print the case");
-    await expect(view(page)).toContainText("Nothing in the backlog fits this filter.");
+    await expect(view(page)).toContainText("Nothing in the backlog matches this filter.");
   });

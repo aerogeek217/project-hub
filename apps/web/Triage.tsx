@@ -752,7 +752,7 @@ export function EntryStanding({
                 : ownersAway(project, item.id)
                   ? "You decided not to do this."
                   : "This won't be done.")}{" "}
-            No agent works on it now.
+            Agents won't work on it.
           </p>
         )}
         {putAwayHolds(project, item).map(line)}

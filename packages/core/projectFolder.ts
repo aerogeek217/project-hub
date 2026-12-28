@@ -45,6 +45,6 @@ export const folderIs = ({ holders }: Pick<ChosenFolder, "holders">) =>
 export function heldWords({ holders }: Pick<ChosenFolder, "holders">) {
   const names = listed(holders.map(({ title }) => quoted(title, 60)));
   if (folderIs({ holders }) === "held")
-    return `${names} ${holders.length > 1 ? "have" : "has"} this folder in Hub already, so a new project can't start from it.`;
-  return `You removed ${names} from Hub, and ${holders.length > 1 ? "they have" : "it has"} this folder.`;
+    return `${names} already ${holders.length > 1 ? "have" : "has"} this folder, so you can't start a new project from it.`;
+  return `You removed ${names} from Hub, but ${holders.length > 1 ? "they're still linked" : "it's still linked"} to this folder.`;
 }

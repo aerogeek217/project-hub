@@ -91,7 +91,7 @@ export function FolderStart({
     return (
       <section className="folder-start" aria-label="The project's folder" ref={box}>
         {path}
-        <small>Hub links this folder to the project, and changes nothing in it.</small>
+        <small>Hub links this folder to the project but doesn't change anything in it.</small>
         <div className="actions">
           <button type="button" className="text-link" disabled={busy} onClick={drop}>
             Don't use it

@@ -356,7 +356,7 @@ export function ReportDialog({
           {before && (
             <div className="report-before">
               <p>
-                Hub saved what was here before, as <Said text={before.name} />.
+                What you wrote here last time was saved as <Said text={before.name} />.
               </p>
               <button type="button" className="soft" onClick={() => show(before)}>
                 Open <Said text={before.name} />
@@ -372,9 +372,7 @@ export function ReportDialog({
             })}
             <p className="hint" id={`${id}-first`}>
               {form.empty ? (
-                <span role="alert">
-                  {bug ? "Say what happened first." : "Say what the idea is first."}
-                </span>
+                <span role="alert">{bug ? "Describe what happened." : "Describe your idea."}</span>
               ) : text.title?.trim() ? (
                 "All of this goes into the description."
               ) : (
@@ -450,9 +448,9 @@ export function ReportDialog({
           <p role="status">
             {overWords(long) ??
               (busy === "pictures"
-                ? "Nothing is sent until every picture is read. Remove one to go on without it."
+                ? "Nothing is sent until every picture is ready. Remove one to go on without it."
                 : form.paused &&
-                  `You changed something, so nothing is sent yet. Press ${saveLabel[kind]} when you're ready.`)}
+                  `You changed something, so nothing has been sent yet. Press ${saveLabel[kind]} when you're ready.`)}
           </p>
           {failed && (
             <div className="report-failed">
@@ -678,8 +676,8 @@ function PictureBox({ form, over }: { form: ReportForm<File>; over: boolean }) {
         </button>
         <p className="hint" id={`${id}-how`}>
           {full
-            ? `That's all ${reportImages}. Remove one to add another.`
-            : `Or paste it, or drop it here. Up to ${reportImages}.`}
+            ? `You can add up to ${reportImages}. Remove one to add another.`
+            : `You can also paste or drop pictures here, up to ${reportImages}.`}
         </p>
       </div>
       {smaller && <p className="hint">{smaller}</p>}
@@ -689,8 +687,8 @@ function PictureBox({ form, over }: { form: ReportForm<File>; over: boolean }) {
         </p>
       )}
       <p className="hint" id={`${id}-who`}>
-        Agents working on this project can open your pictures. They aren't in backups unless you
-        keep them.
+        Agents working on this project can open your pictures. Backups only include the ones you
+        keep.
       </p>
       <p role="status" className="sr-only">
         {said}

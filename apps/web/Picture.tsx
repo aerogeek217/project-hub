@@ -251,7 +251,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
               refuse(
                 today(project),
                 of,
-                `${quoted(title, 60)} is an idea in ${quoted(project.title, 60)}, so it can't go in an epic of ${quoted(card.project.title, 60)}.`,
+                `${quoted(title, 60)} is an idea in ${quoted(project.title, 60)}, so it can't be added to an epic in ${quoted(card.project.title, 60)}.`,
               );
             }),
         }
@@ -430,7 +430,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                       <p className="epic-none">
                         {is === "lane" ? (
                           <>
-                            Nothing here.<span> Drag an epic or an idea in.</span>
+                            Nothing here.<span> Drag in an epic or an idea.</span>
                           </>
                         ) : cards.length ? (
                           `Nothing was closed in the last ${doneDays} days.`
@@ -453,7 +453,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                 Issues <span>{count.loose}</span>
               </h2>
               <p className="dim">
-                An epic groups the issues that work towards one goal. Drag an idea into {names.Now},{" "}
+                An epic groups issues that share one goal. Drag an idea into {names.Now},{" "}
                 {names.Next} or {names.Later} to start one.
               </p>
               <Rows rows={view.loose} {...list("loose")}>
@@ -467,7 +467,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
               count={count.without}
               rows={view.without}
               {...list("without")}
-              hint="Open one to give it an epic."
+              hint="Open one to choose its epic."
             >
               {({ project, view, key, title, met, gone, moved }) => (
                 <>

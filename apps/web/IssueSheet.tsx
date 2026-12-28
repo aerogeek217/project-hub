@@ -775,7 +775,7 @@ function Says({
 /** What else there is of it, each a line that opens it here. An agent has some of it to do. */
 function AlsoWaits({ rows, open }: { rows: readonly InboxRow[]; open: (row: InboxRow) => void }) {
   const parts = [
-    { says: "Also waits for you:", rows: rows.filter(({ look }) => !look) },
+    { says: "Also waiting for you:", rows: rows.filter(({ look }) => !look) },
     { says: "Also here:", rows: rows.filter(({ look }) => look) },
   ];
   return parts.map(

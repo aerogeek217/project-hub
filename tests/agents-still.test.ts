@@ -161,7 +161,7 @@ test("work that has stopped keeps its line, and says what has become of it (B163
   const done = { ...epic, title: "Cables", stage: "Done" as const };
   hub.synth.act({ type: "edit", id: cables.epic, fields: done }, 0);
   const left = [
-    ["Songs", "Nothing in it is open now"],
+    ["Songs", "No open issues left"],
     ["Sounds", "No longer stopped"],
     ["Knobs", "On hold now"],
     ["Shell", "Under Later now"],

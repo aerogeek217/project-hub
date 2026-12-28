@@ -299,7 +299,7 @@ test("what waits for the owner says so in the panel and leads to its row (B127)"
   await goTo(page, "Issues");
   await find(page, "mp-1");
   // Once, above the title, with whose turn it is and the answers (B181, W30).
-  const asked = "Builder asked you a question, and this waits for your answer.";
+  const asked = "Builder asked you a question, and this can't continue until you answer.";
   await expect(strip(page)).toContainText(asked);
   await expect(strip(page)).toContainText("Your turn");
   await expect(issue(page).locator("h2").first()).toHaveAccessibleDescription(asked);
@@ -566,7 +566,7 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   await find(page, "ra-2");
   const idea = ideaIn(page);
   await expect(strip(page)).toContainText(
-    "App had this idea, your coordinator decides on it first, and you have nothing to do.",
+    "App had this idea, your coordinator will decide on it first, so there's nothing for you to do.",
   );
   // Nobody named an epic, so it goes into none by itself.
   const where = idea.getByLabel(/^Epic/);
@@ -728,9 +728,7 @@ test("an error in a folded field opens the fold and goes to the field (B127)", a
   await field(page, "Affected files").fill("src/*");
   await more.locator("summary").click();
   await save.click();
-  await expect(issue(page).getByRole("alert")).toContainText(
-    "Something in “Affected files” isn't right.",
-  );
+  await expect(issue(page).getByRole("alert")).toContainText("Check “Affected files”.");
   await expect(more).toHaveAttribute("open");
   await expect(field(page, "Affected files")).toBeFocused();
   await field(page, "Affected files").fill("");

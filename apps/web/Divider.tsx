@@ -130,7 +130,7 @@ export function Divider({ side, label }: { side: Side; label: string }) {
       aria-valuemax={Math.max(width, root().clientWidth)}
       aria-valuetext={`${width} pixels`}
       tabIndex={0}
-      title="Drag to change the width. Double-click for the usual width."
+      title="Drag to resize. Double-click to reset."
       onPointerDown={press}
       onPointerMove={move}
       onPointerUp={end}

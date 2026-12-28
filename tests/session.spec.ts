@@ -179,7 +179,7 @@ test("the owner starts, pauses, extends and finishes a session by keyboard (PH-5
   await form.getByLabel("Goals, one on each line").fill("Tune the filter\n\nTest it");
   // There is no usual length: it has to be said.
   await form.getByRole("button", { name: "Start now" }).press("Enter");
-  await expect(form.getByRole("alert")).toHaveText("Say how long, or until when.");
+  await expect(form.getByRole("alert")).toHaveText("Set a duration or an end time.");
   await form.getByLabel("Hours").fill("1");
   await form.getByLabel("Minutes").fill("30");
   await expect(form.getByRole("status")).toContainText("1 h 30 min from now");
@@ -229,13 +229,13 @@ test("the owner starts, pauses, extends and finishes a session by keyboard (PH-5
       .replace(" ", "T");
   const end = Date.parse(work.session.end);
   await more.getByLabel(/^Until \(/).fill(zoned(end - 20 * 60_000));
-  await expect(more.getByRole("status")).toContainText("To end it sooner, finish the session.");
+  await expect(more.getByRole("status")).toContainText("To end the session sooner, finish it.");
   await more.getByRole("button", { name: "Extend" }).press("Enter");
-  await expect(more.getByRole("alert")).toContainText("Choose a time later than");
+  await expect(more.getByRole("alert")).toContainText("Choose a time after");
   await more.getByLabel("How long").selectOption("Add time");
   await more.getByLabel("Minutes").fill("45");
   await expect(more.getByRole("alert")).toHaveCount(0);
-  await expect(more.getByRole("status")).toContainText("45 min more. That leaves 2 h 1");
+  await expect(more.getByRole("status")).toContainText("45 min later. That leaves 2 h 1");
   await page.screenshot({ path: "test-results/session-extend.png", fullPage: true });
   await more.getByRole("button", { name: "Extend" }).press("Enter");
   await expect(extend).toBeFocused();
@@ -264,7 +264,7 @@ test("finishing names who still has work, on a narrow window (PH-5)", async ({ p
   const panel = panelOf(page);
   await panel.getByRole("button", { name: "Finish the work session" }).click();
   const form = panel.getByRole("form", { name: "Finish the work session" });
-  await expect(form).toContainText("The session ends now, 1 h 15 min before 11:00 AM.");
+  await expect(form).toContainText("This ends the session now, 1 h 15 min before 11:00 AM.");
   await expect(form.getByRole("listitem")).toHaveCount(3);
   await expect(form).toContainText("A report has been due since 9:22 AM");
   await expect(form).toContainText("Hub can't stop an agent.");
@@ -276,7 +276,7 @@ test("finishing names who still has work, on a narrow window (PH-5)", async ({ p
   await expect(last).toContainText("Ended December 21 at 9:44 AM.");
   await expect(last).toContainText("3 may still be running");
   await last.getByRole("button", { name: "Show summary" }).click();
-  await expect(last).toContainText("You finished it before its end at 11:00 AM.");
+  await expect(last).toContainText("It was due to end at 11:00 AM, but you finished it early.");
 });
 
 test("a window that Hub no longer answers says so, and still counts down (PH-5)", async ({
@@ -313,7 +313,7 @@ test("a window that Hub no longer answers says so, and still counts down (PH-5)"
   });
   await page.clock.runFor(6 * 60_000);
   await expect(panelOf(page).getByRole("alert")).toContainText(
-    "This window hasn't heard from Hub since 9:44 AM, so what you see may be old. The time left is right.",
+    "This window hasn't been updated since 9:44 AM, so it may be out of date. The time left is still correct.",
   );
   await expect(fact(page, "Time left")).toHaveText(/^1 h (8|9) min$/);
 });
@@ -353,7 +353,7 @@ test("the last session's closing handoff opens on the project page (PH-9)", asyn
   await expect(panel.getByRole("region", { name: "What's left to do" })).toContainText(
     "Needs a new work session, and has to be assigned again",
   );
-  await expect(panel).toContainText("Hub doesn't know whether finished work was merged");
+  await expect(panel).toContainText("Hub can't tell whether finished work was merged");
   // It leads to the item.
   await delivered.getByRole("button", { name: /Filter sweep/ }).click();
   await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeVisible();

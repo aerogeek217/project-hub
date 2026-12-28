@@ -833,7 +833,7 @@ test("a project that can't be read is named, and everything else keeps up", asyn
   hub.report("Knob squeaks", air);
   const box = page.locator(".may-be-old");
   await expect(box).toHaveText(
-    "Hub can't read Air data right now, so what you see of it may be old. All your other projects are up to date.Try again",
+    "Hub can't read Air data right now, so what you see for it may be out of date. All your other projects are up to date.Try again",
     soon,
   );
   // The others go on.
@@ -919,14 +919,14 @@ test("a project whose saved state differs is named until the owner has it rebuil
   await expect(box).toBeEmpty();
   hub.store.differ(hub.id, 1);
   await expect(box).toHaveText(
-    "The saved state of Radio doesn't match its history. Nothing is lost, because Hub reads the history until you rebuild the saved state.Rebuild it",
+    "The saved state of Radio doesn't match its history. Nothing is lost. Hub uses the history until you rebuild the saved state.Rebuild it",
     soon,
   );
   // Work goes on meanwhile.
   hub.issue("Softer attack");
   await expect(issueRow(page, "Softer attack")).toBeVisible(soon);
   await box.getByRole("button", { name: "Rebuild it" }).click();
-  await expect(box).toContainText("Hub couldn't rebuild it, because the disk is full.");
+  await expect(box).toContainText("The rebuild failed because the disk is full.");
   full = false;
   await box.getByRole("button", { name: "Try again" }).click();
   await expect(box).toBeEmpty(soon);
@@ -938,7 +938,7 @@ test("details of a folder that are missing are said, with nothing to press, and 
   page,
 }) => {
   const said =
-    "Some details about the folders or old file checks of Radio are missing or don't match its history. Its folders stay linked as they are now. An older backup may still have the details.";
+    "Some details about the folders or old file checks of Radio are missing or don't match its history. Its folders stay linked. An older backup may still have the details.";
   const hub: Hub = await openHub(page, {
     also: states(() => hub),
     before(hub) {
@@ -990,7 +990,7 @@ test("a history that can't be read is said, with nothing to press, and the proje
   page,
 }) => {
   const said =
-    "Hub can't read part of the history of Radio, probably because its file on the disk is damaged. The project still works, but Hub may not be able to make new backups. Hub's guide says what to do, under Catalog and recovery.";
+    "Hub can't read part of the history of Radio, probably because its file on disk is damaged. The project still works, but Hub may not be able to make new backups. For help, see Catalog and recovery in Hub's guide.";
   const hub: Hub = await openHub(page, { also: states(() => hub), before: alone });
   await ready(page);
   await goTo(page, "Issues");

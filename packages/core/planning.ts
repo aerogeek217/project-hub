@@ -88,10 +88,10 @@ const about = (turn: Turn) => `For “${turn.text.slice(0, 90)}” — `;
 function followUp(turn: Turn) {
   const question = {
     Note: "What would a small prototype help you learn?",
-    Alternative: "Which constraint makes this preferable to the other options?",
-    Research: "What evidence would contradict this finding?",
+    Alternative: "What makes this a better choice than the other options?",
+    Research: "What would prove this finding wrong?",
     Feasibility: "What measurable result would make this worth pursuing?",
-    Requirement: "How will you verify this requirement?",
+    Requirement: "How will you check that this requirement is met?",
   }[turn.kind];
   return `${about(turn)}${question}`;
 }
@@ -214,7 +214,7 @@ export function notYours(messages: readonly PlanningEntry[]) {
     ].join(" and ");
     return who ? `${who} wrote ${what}.` : `Hub didn't record who wrote ${what}.`;
   });
-  const then = "In the project all of this is recorded as yours, so read it first.";
+  const then = "The project will show all of this as yours, so read it first.";
   return {
     text: `${lines.join(" ")} ${then}`,
     /** The agents in it, in their order. */
@@ -248,8 +248,8 @@ function messages(entries: PlanningEntry[], id: string) {
  */
 export function copied(entries: PlanningEntry[], id: string) {
   const { idea } = conversation(entries, id);
-  const from = "Hub copied this from an idea that was in no project";
-  const how = "Each message stands in a quote, below who wrote it.";
+  const from = "Hub copied this from an idea that wasn't in a project";
+  const how = "Each message is quoted, with its author above it.";
   const [first = "", ...rest] = messages(entries, id);
   const more = rest.length ? " The rest is in the comments." : "";
   const whole = `${from}. ${how}${more}\n\n${first}`;
@@ -270,7 +270,7 @@ export function copied(entries: PlanningEntry[], id: string) {
     title: idea.title,
     description: fits
       ? whole
-      : `${from}. Its first message is too long to stand here, so the whole conversation is in the comments.`,
+      : `${from}. Its first message is too long to fit here, so the whole conversation is in the comments.`,
     comments: parts.map((text, i) => head(i + 1, parts.length) + text),
   };
 }

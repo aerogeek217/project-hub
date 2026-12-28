@@ -167,7 +167,7 @@ test("a question that was opened again stays until they press, also with a messa
   });
   await goTo(page, "Inbox");
   await openRow(page, /hinge/);
-  await expect(strip(pane(page))).toContainText("Nav reopened what you asked.", soon);
+  await expect(strip(pane(page))).toContainText("Nav reopened your question.", soon);
   await page.waitForTimeout(4000);
   await page.screenshot({ path: "test-results/again-reopened.png" });
   expect(waiting(hub)).toEqual(["It's out of stock."]);
@@ -380,7 +380,7 @@ test("a question that was opened again and answered stays until they press (B184
   });
   await goTo(page, "Inbox");
   await openRow(page, /hinge/);
-  await expect(strip(pane(page))).toContainText("Nav reopened what you asked.", soon);
+  await expect(strip(pane(page))).toContainText("Nav reopened your question.", soon);
   await page.waitForTimeout(4000);
   await page.screenshot({ path: "test-results/again-answered.png" });
   // The page said "This is no longer waiting for you" while they were reading.

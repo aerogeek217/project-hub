@@ -131,7 +131,7 @@ test("the board neither hides an idea nor asks for it, since the column has it (
   expect(titles(key.ideas.ideas)).toEqual(["A second voice"]);
   // One in a project that isn't chosen is told as before.
   const other = boardOf(from(d, { words: "SY-2" }, new Set([d.other.p.id])));
-  expect(other.board.asked?.text).toContain("which you haven't picked at the top");
+  expect(other.board.asked?.text).toContain("which isn't selected at the top");
   expect(boardOf(from(d, {}, new Set([d.other.p.id]))).left).toEqual({ others: 4, none: 1 });
   // An idea the owner wrote down shows at once, also one that belongs to no project.
   const had = from(d);
@@ -194,7 +194,7 @@ test("a card says whose idea it is and since when, and the line what agents had 
   expect(theirsLine(rows("sorting"), false)).toBe("1 from agents is new");
   expect(theirsLine(rows("kept"), true)).toBe("1 more from agents was kept for later");
   expect(theirsLine(rows("kept", "sorting"), true)).toBe(
-    "2 more from agents are new or were kept for later",
+    "2 more from agents are new or kept for later",
   );
 });
 
@@ -211,8 +211,8 @@ test("while the owner reads each keeps its place and says what became of it (B15
   const live = ideasNow(had, then, newestOf(d.projects()), by);
   expect(live.ideas.map(({ title, moved, waits }) => [title, moved, waits])).toEqual([
     ["A second voice", "Won't do", undefined],
-    ["Keys that glow", "An epic under Now now", undefined],
-    ["Clip it to a strap", "An issue now", undefined],
+    ["Keys that glow", "Became an epic under Now", undefined],
+    ["Clip it to a strap", "Became an issue", undefined],
     ["A box for the stage", "No longer waiting here", undefined],
   ]);
   expect(JSON.stringify(placesOfIdeas(live, false))).toBe(

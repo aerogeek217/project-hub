@@ -158,7 +158,7 @@ export const waitsThere = (cards: readonly ProjectCard[]) => {
   return n ? thereWaits(n) : undefined;
 };
 const thereWaits = (n: number) =>
-  `${many(n, "thing")} there ${n === 1 ? "is" : "are"} waiting for you.`;
+  `${many(n, "thing")} ${n === 1 ? "is" : "are"} waiting for you there.`;
 
 export function shelfOf(from: ShelfFrom): Shelf {
   const { found, needs, triage, lanes, made } = from;

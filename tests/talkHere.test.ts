@@ -166,21 +166,21 @@ test("the line below the box says who will see it (B150)", async () => {
     return spot && hearsWords(spot, question, reaches, undefined, left);
   };
   expect(words()?.text).toBe(
-    "Nobody has this yet. The agent that takes it will see what you write.",
+    "Nobody is working on this right now. The agent that takes it on will see what you write.",
   );
   expect(words(true)?.text).toBe("Any agent in this project can answer this.");
   ask(p, "Builder/x", "claim", { id });
   const step = ask(p, "Builder/x", "task", { parent: id, title: "Measure" }).id;
   expect(words()).toEqual({ text: "Builder will see this.", name: "Builder" });
   expect(words(true, () => false)?.text).toBe(
-    "Builder isn't connected now. It will see this once it is.",
+    "Builder isn't connected right now, but will see this once it is.",
   );
   write(p, { type: "release", id });
   write(p, { type: "claim", id, worker: { kind: "Human", name: "Sam" } });
-  expect(words()?.text).toMatch(/^Sam .*has this, and Hub can't tell people\./);
+  expect(words()?.text).toMatch(/^This is assigned to Sam .*but Hub can't notify people\./);
   write(p, { type: "release", id });
   write(p, { type: "claim", id, worker: owner });
-  expect(words()?.text).toBe("You have this yourself. Agents can read what you write here.");
+  expect(words()?.text).toBe("This is assigned to you. Agents can read what you write here.");
   expect(words(false, there, true)?.text).toMatch(/^Nobody has this yet\./);
   // Whoever works on a step of it hears it too.
   write(p, { type: "release", id });

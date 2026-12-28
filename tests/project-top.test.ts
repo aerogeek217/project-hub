@@ -146,7 +146,7 @@ test("a press that isn't saved can be tried again, and is never made twice (PH-1
   d.unread = true;
   expect(await back("delegated", null)).toMatchObject({
     ...{ ok: false, again: true },
-    text: "Hub couldn't confirm that your Undo was saved.",
+    text: "Hub couldn't confirm that this was undone.",
   });
 });
 

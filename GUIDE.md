@@ -138,7 +138,7 @@ A choice counts at once, and **Undo** takes it back. **Same as my other projects
 **To remove a project,** open its **Details**, choose **Remove from Hub…** at the very end, and confirm. Neither you nor agents see the project any longer. An agent that had access to this project alone loses it.
 
 - **Your files stay where they are,** and Hub erases nothing. The project stays in Hub's file and in your backups, so removing one isn't a way to get rid of something private.
-- **To restore it,** press **Undo** in the bar right after, or later open **Projects**, press **…** and choose **Removed projects**. Everything is as you left it, but agents need new access to it. If another project has its folder by now, Hub says which.
+- **To restore it,** press **Undo** in the bar right after, or later open **Projects**, press **…** and choose **Removed projects**. Everything is as you left it. Agents that only had access to that project need access again. If another project has its folder by now, Hub says which.
 - **If an answer you gave there can't be saved,** Hub says so and doesn't remove the project, so that nothing is lost.
 - **If a removed project still uses a label,** you can't remove that label in Settings. Hub tells you which project it is.
 - **If you choose its folder for a new project,** Hub asks whether you'd rather restore the old one. A [watched folder](#import-projects) leaves it out, as if you had chosen **Exclude** there.
@@ -219,7 +219,7 @@ After you save, **Link an issue** finds work that's already there or adds someth
 
 What you haven't put in order goes by its priority. With the same priority, what belongs to an epic under **Now** comes first, then what is due sooner, then the oldest.
 
-**An epic under Later** keeps its issues out of the backlog, and agents leave them alone. A line below the backlog has them, such as **7 wait for epics under Later**. Move the epic to **Now** or **Next** and they come back. What an agent has started goes on. You can still start one of them yourself, assign it to an agent by name, or put it in a work session.
+**An epic under Later** keeps its issues out of the backlog, and agents leave them alone. A line below the backlog has them, such as **7 issues in epics under Later**. Move the epic to **Now** or **Next** and they come back. What an agent has started goes on. You can still start one of them yourself, assign it to an agent by name, or put it in a work session.
 
 **Show agent subtasks** adds what agents made for themselves, under the issue they belong to.
 
@@ -332,11 +332,11 @@ A work session is time you set aside for a project, for one agent or several. Op
 
 - **Pause** tells agents to stop for now. The end stays where it is.
 - **Extend** adds time, and shows the new end first.
-- **Finish** ends it now. Hub can't stop an agent: it hears of it when it next asks Hub.
+- **Finish** ends it now. Hub can't stop an agent directly. Each one finds out the next time it checks in.
 
 **Total time worked** adds up every worker's time, so it can be more than the time that has passed.
 
-Afterwards **Show summary** lists what came of each issue, what was tested, what was left out, what waits for you and where to go on. Hub doesn't know whether work was merged, released or installed.
+Afterwards **Show summary** lists what came of each issue, what was tested, what was left out, what waits for you and where to go on. Hub can't tell whether finished work was merged, released or installed.
 
 ### If something stops during a work session
 

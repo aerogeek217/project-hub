@@ -220,7 +220,7 @@ for (const size of sizes)
     await expect(line).toHaveCount(1);
     await expect(line).toContainText("Sounds of its own");
     await expect(line.locator("p")).toHaveText(
-      "Pocket Synth: PS-10 waits for your answer. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12 waits for PS-10. 1 more is open.",
+      "Pocket Synth: PS-10 is waiting for your answer. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12 waits for PS-10. 1 more is open.",
     );
     await expect(line.locator(".agents-by")).toHaveText("for 2 hours");
     // It is quiet, since the question is in the Inbox: no amber here, and no count in the menu.
@@ -431,7 +431,7 @@ test("one agent's page says what it is, what it works on with its reports, and w
     /The first note clicks\s*Merged into PS-3: “The same click\.”/,
   ]);
   await expect(part(page, "Up next")).toContainText(
-    "Nothing yet. Planner can take the first issue in the backlog that's ready.",
+    "Nothing yet. Planner can take the next ready issue in the backlog.",
   );
   await part(page, "Coordinates").getByRole("button").click();
   await expect(title(page)).toHaveText("Builder");
@@ -806,7 +806,7 @@ test("a program's session that no agent covers is a row of its own (H27)", async
   // The one that Tester runs in isn't a second Tester.
   await expect(agent(page, /^Tester/)).toHaveCount(1);
   await openAgent(page, "Sketch");
-  await expect(pane(page)).toContainText("Hub can't tell which agent this is.");
+  await expect(pane(page)).toContainText("can't tell which agent it is.");
   await expect(pane(page).locator(".agents-facts")).toContainText(
     "Asks forYour permission: “Run the tests?”",
   );
@@ -875,7 +875,7 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
   const { revision } = hub.synth.p;
   const noise = box.getByRole("listitem").filter({ hasText: "Measure the noise" });
   await noise.getByRole("button", { name: /^Assign/ }).click();
-  await expect(did(page)).toContainText("PS-2 is no longer free, so nothing was saved.");
+  await expect(did(page)).toContainText("PS-2 is no longer available, so nothing was saved.");
   await expect(did(page)).not.toContainText("You assigned");
   expect(hub.synth.item(hub.ids.noise).worker?.name).toBe("Scout");
   expect(hub.synth.p.revision).toBe(revision);
@@ -884,7 +884,8 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
 test("Assign work leaves out what agents leave alone, and says so (B154, W21)", async ({
   page,
 }) => {
-  const line = "Agents leave Pocket Synth alone while it's Paused, so nothing from it is here.";
+  const line =
+    "Agents leave Pocket Synth alone while it's Paused, so its issues aren't listed here.";
   const next = part(page, "Up next");
   const give = pane(page).getByRole("button", { name: "Assign work…" });
   let there = "";
@@ -1030,7 +1031,7 @@ const meanwhile: [string, (hub: Awaited<ReturnType<typeof openAgents>>) => void,
   [
     "delivered",
     ({ notes, ids }) => notes.send(ids.inbox, "Scout", 0),
-    /^Scout has finished FN-2 in the meantime, and it's waiting for a review\. Nothing was saved\.$/,
+    /^Scout has already finished FN-2, and it's waiting for a review\. Nothing was saved\.$/,
   ],
   [
     "done",
@@ -1038,7 +1039,7 @@ const meanwhile: [string, (hub: Awaited<ReturnType<typeof openAgents>>) => void,
       const request = notes.send(ids.inbox, "Scout", 0);
       notes.act({ type: "close", id: ids.inbox, request }, 0);
     },
-    /^FN-2 is done already, so there's nothing to take over\.$/,
+    /^FN-2 is already done, so there's nothing to take over\.$/,
   ],
 ];
 for (const [what, change, words] of meanwhile)
@@ -1065,7 +1066,7 @@ test("the issue takes nothing over either that was delivered in the meantime (B3
   const { revision } = hub.notes.p;
   await take.click();
   await expect(issue(page).getByRole("alert")).toContainText(
-    "Scout changed this just now, so nothing was saved.",
+    "Scout just changed this, so nothing was saved.",
   );
   expect(hub.notes.p.revision).toBe(revision);
 });
@@ -1080,7 +1081,7 @@ test("what a silent agent left is the owner's once they take it over (B35, H27)"
     .getByRole("button", { name: "FN-2 Show the inbox first" })
     .click();
   await expect(says(issue(page))).toHaveText(
-    "Scout went quiet an hour ago, and you can reassign this.",
+    "Scout went quiet an hour ago, so you can reassign this.",
   );
   await expect(issue(page).getByRole("button", { name: "Take over" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -1416,7 +1417,7 @@ test("Hub not answering is said, and what was there stays (W21)", async ({ page 
   await openAgent(page, "Builder");
   hub.fail();
   await expect(view(page).getByRole("alert")).toContainText(
-    "Hub isn't answering right now, so what you see here may be out of date.",
+    "Hub can't update this page right now, so it may be out of date.",
     soon,
   );
   await expect(title(page)).toHaveText("Builder");

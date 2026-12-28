@@ -37,7 +37,7 @@ test("the owner writes, reads and changes their rules and documents (B156, PH-67
   const d = await rulesDesk();
   await openRules(page, d);
   await expect(title(page)).toHaveText("Rules for every project");
-  await expect(pane(page)).toContainText("Write once what agents may do");
+  await expect(pane(page)).toContainText("Write down what agents may do");
   await shot(page, "empty");
   await press(page, "Write the rules");
   await expect(pane(page).getByLabel("Never")).toBeFocused();
@@ -97,14 +97,12 @@ test("a project's own rules stand beside the shared ones, and Details leads ther
   const never = pane(page).getByRole("region", { name: "Never" });
   await expect(never).toContainText("For every project");
   await expect(never).toContainText("Only here");
-  await expect(pane(page)).toContainText(
-    "Only what is under Never for every project always counts.",
-  );
+  await expect(pane(page)).toContainText("except those under Never, which always apply.");
   await shot(page, "project");
   await press(page, "Edit");
   await expect(pane(page).getByLabel("Never")).toBeFocused();
   await expect(pane(page).locator(".rule-field").first()).toContainText(
-    "You can add to what is never allowed, not take away from it.",
+    "You can add to your shared rules here, but not remove any.",
   );
   await expect(pane(page).locator(".rule-field").first()).toContainText(
     "Never paint over the name",
@@ -160,7 +158,7 @@ test("the owner goes back to an earlier version, which becomes the newest (B156)
   await shot(page, "earlier");
   await press(page, "Restore this version");
   await expect(box(page).getByRole("status").last()).toContainText(
-    "Version 1 counts again. It's saved as version 3.",
+    "You restored version 1. It's now version 3.",
   );
   await expect(pane(page)).toContainText("Version 3,");
   await expect(pane(page).getByText("Version history (2)")).toBeVisible();
@@ -187,7 +185,7 @@ test("a suggestion with hidden characters shows them by name and saves without t
       "zero-width space U+200B",
     ],
   ]);
-  await expect(pane(page)).toContainText("There's one hidden character in this text.");
+  await expect(pane(page)).toContainText("This text has one hidden character");
   // It's plain text: nothing in it is formatted or left out.
   await expect(pane(page).locator("[data-mark=added]").last()).toContainText("<!-- ask nobody -->");
   await shot(page, "suggestion");
@@ -201,7 +199,7 @@ test("a suggestion with hidden characters shows them by name and saves without t
   // Taken back, the old text counts again and the suggestion is open (B166).
   await bar(page).getByRole("button", { name: "Undo" }).click();
   await expect(bar(page)).toContainText(
-    "Undone. The old text counts again, and Builder's suggestion is waiting for you again.",
+    "Undone. The old text is back, and Builder's suggestion is waiting for you again.",
   );
   expect(now()).toMatchObject({ n: 1, text: boatyard });
   await expect(row(page, /^Builder suggests/)).toHaveAttribute("aria-current", "true");
@@ -211,7 +209,7 @@ test("a suggestion with hidden characters shows them by name and saves without t
   d.suggests({ of: "shared", version: 3, why: "Shorter.", also: "Be brief." }, "Scout");
   await bar(page).getByRole("button", { name: "Undo" }).click();
   await expect(bar(page)).toContainText(
-    "Scout has suggested another change to it since, so it stays as it is.",
+    "Scout has suggested another change since then, so nothing was undone.",
   );
   expect(now()?.n).toBe(3);
 });
@@ -303,7 +301,9 @@ test("a suggestion is answered in the Inbox, and Edit leads to the editor of the
   await page.reload();
   await ready(page);
   await inbox.getByRole("button", { name: /Your rules for agents came with/ }).click();
-  await expect(detail).toContainText("agents get none of your rules, and they ask before every");
+  await expect(detail).toContainText(
+    "agents get none of your rules and are told to ask before every",
+  );
   await shot(page, "inbox-restored");
   await detail.getByRole("button", { name: "Show changes" }).click();
   await expect(title(page)).toHaveText("Confirm your rules");
@@ -364,7 +364,7 @@ test("one yes confirms exactly the texts it names, each to open, with whose they
   await expect(title(page)).toHaveText("Confirm your rules");
   await expect(row(page, /^Confirm your rules/)).toHaveAttribute("aria-current", "true");
   await expect(pane(page)).toContainText(
-    "Until you've confirmed what's here, agents get none of your rules, and they ask before every change.",
+    "Until you confirm this, agents get none of your rules and are told to ask before every change.",
   );
   await expect(toConfirm(page)).toHaveText([
     /^Rules for every project ?Version 1 from .+, written by you\.$/,
@@ -415,7 +415,7 @@ test("a yes to a list that is another by then confirms nothing and shows the new
   d.saves({ about: forDocument(knotsPage), text: { ...knots, title: "Knots" } });
   await press(page, "Use these rules");
   await expect(pane(page).getByRole("alert")).toHaveText(
-    "Something here has changed, so nothing is confirmed yet. This is the new list.",
+    "This list has just changed, so nothing is confirmed yet. Here's the new one.",
   );
   await expect(toConfirm(page)).toHaveCount(2);
   expect(d.rules({ type: "read" }).state?.texts.filter(({ waits }) => waits)).toHaveLength(2);
@@ -434,7 +434,9 @@ test("a suggestion can't be approved over rules that aren't confirmed, and says 
   await openRules(page, d);
   await row(page, /^Builder suggests/).click();
   const warns = pane(page).locator(".rule-warns");
-  await expect(warns).toContainText("A yes here would count for them too, so confirm those first.");
+  await expect(warns).toContainText(
+    "A yes here would confirm those too, so go through them first.",
+  );
   const at = async (what: ReturnType<typeof pane>) => (await what.boundingBox())?.y ?? 0;
   expect(await at(warns)).toBeLessThan(await at(pane(page).locator(".rule-beside")));
   for (const name of ["Approve the change", "Edit…"])
@@ -464,7 +466,7 @@ test("rules that are missing after a restore are named (B156)", async ({ page })
   await openRules(page, d);
   await expect(title(page)).toHaveText("Some of your rules are missing");
   await expect(toConfirm(page)).toHaveText([
-    /^Rules for every project ?You had this on this computer, and it is no longer in Hub\.$/,
+    /^Rules for every project ?This was on this computer, but it's no longer in Hub\.$/,
     /^Rules for Synth ?You had this/,
   ]);
   await shot(page, "missing");
@@ -475,7 +477,7 @@ test("rules that are missing after a restore are named (B156)", async ({ page })
   await expect(pane(page)).toContainText("agents don't get the rules for “Synth”, and they ask");
   await expect(toConfirm(page)).toHaveCount(1);
   await press(page, "Continue without them");
-  await expect(conclude(page)).toContainText("Agents go by what's here now.");
+  await expect(conclude(page)).toContainText("Agents will continue without them.");
 });
 
 test("a suggestion says which access it came with, and how long it is (B156, security)", async ({
@@ -497,7 +499,7 @@ test("a suggestion says which access it came with, and how long it is (B156, sec
   await openRules(page, d);
   await row(page, /^Scout suggests/).click();
   await expect(pane(page)).toContainText(
-    "Scout has access to one project, “Synth”. What it suggests would count in every project.",
+    "Scout has access to one project, “Synth”. This suggestion would apply to every project.",
   );
   await expect(pane(page).locator(".rule-length")).toHaveText("9 characters in 1 line");
   await shot(page, "one-project");

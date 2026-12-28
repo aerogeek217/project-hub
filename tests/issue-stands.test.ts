@@ -85,7 +85,7 @@ describe("what waits for the owner", () => {
     expect(stands(b, id).says).toBe(mine);
     b.act(hold(id, "Rain"));
     expect(stands(b, id).says).toBe(
-      "You put this up for review, but it's on hold, so nobody reviews it until you take it off hold.",
+      "You put this up for review, but it's on hold, so nobody will review it until you take it off hold.",
     );
   });
   it("doesn't call it finished either when an agent is to review what they put there (B189)", () => {
@@ -94,11 +94,11 @@ describe("what waits for the owner", () => {
     claim(b, id, builder);
     b.act({ type: "release", id, note: "Half of it" } as WorkInput, builder);
     edit(b, id, { stage: "Review" });
-    expect(stands(b, id).says).toBe("Planner reviews this, and you have nothing to do.");
+    expect(stands(b, id).says).toBe("Planner will review this, so there's nothing for you to do.");
     const other = make(b, "Label the pumps", { reviewer: { kind: "Agent", name: "Planner" } });
     send(b, other);
     expect(stands(b, other).says).toBe(
-      "Planner reviews what Builder finished, and you have nothing to do.",
+      "Planner reviews what Builder finished, so there's nothing for you to do.",
     );
   });
   it("still says who finished it when the owner puts it back from Done (B189)", () => {
@@ -153,7 +153,7 @@ describe("what waits for the owner", () => {
     const idea = b.act(issue("Show the moon", {}, { suggest: true, origin: "idea" }), asBuilder);
     expect(stands(b, idea)).toEqual({
       ...{ tone: "agent", turn: "With your coordinator" },
-      says: "Builder had this idea, your coordinator decides on it first, and you have nothing to do.",
+      says: "Builder had this idea, your coordinator will decide on it first, so there's nothing for you to do.",
       more: "You can also decide yourself.",
     });
   });
@@ -165,17 +165,17 @@ describe("what agents have", () => {
     const id = make(b);
     expect(stands(b, id)).toEqual({
       ...{ tone: "idle", turn: "Not started" },
-      says: "Nobody has started on this yet, and you have nothing to do.",
+      says: "Nobody has started on this yet, so there's nothing for you to do.",
     });
     claim(b, id, builder);
     expect(stands(b, id)).toEqual({
       ...{ tone: "agent", turn: "With Builder" },
-      says: "Builder is working on this, and you have nothing to do.",
+      says: "Builder is working on this, so there's nothing for you to do.",
     });
     b.state.now = later(2);
     expect(stands(b, id)).toEqual({
       ...{ tone: "stuck", turn: "Stuck", act: "takeOver", about: "claim" },
-      says: "Builder went quiet 2 hours ago, and you can reassign this.",
+      says: "Builder went quiet 2 hours ago, so you can reassign this.",
     });
   });
   it("says who checks it, with a way to do that themselves", () => {
@@ -184,7 +184,7 @@ describe("what agents have", () => {
     send(b, id);
     expect(stands(b, id)).toEqual({
       ...{ tone: "agent", turn: "With Planner", act: "checkSelf" },
-      says: "Planner reviews what Builder finished, and you have nothing to do.",
+      says: "Planner reviews what Builder finished, so there's nothing for you to do.",
     });
   });
   it("says who sent it back, until that agent starts again", () => {
@@ -199,7 +199,7 @@ describe("what agents have", () => {
     claim(b, id, builder);
     expect(stands(b, id)).toEqual({
       ...{ tone: "agent", turn: "With Builder", about: "back" },
-      says: "Builder is fixing what you sent back, and you have nothing to do.",
+      says: "Builder is fixing what you sent back, so there's nothing for you to do.",
     });
     const l = led();
     const other = make(l);
@@ -217,7 +217,7 @@ describe("what nobody has to act on", () => {
     b.act({ type: "close", id });
     expect(stands(b, id)).toMatchObject({
       ...{ tone: "done", turn: "Finished" },
-      says: expect.stringMatching(/^You approved this at .+, and nobody has to do anything\.$/),
+      says: expect.stringMatching(/^You approved this at .+, so there's nothing left to do\.$/),
     });
   });
   it("says what it waits for, and never leaves out that the owner can end a hold", () => {
@@ -226,12 +226,12 @@ describe("what nobody has to act on", () => {
     const second = make(b, "Show gusts", { dependencies: [first] });
     expect(stands(b, second)).toEqual({
       ...{ tone: "idle", turn: "Not started", about: "blocked" },
-      says: "This starts when PS-1 is done, and you have nothing to do.",
+      says: "This can start when PS-1 is done, so there's nothing for you to do.",
     });
     b.act(hold(second, "The new mast comes in March"));
     expect(stands(b, second)).toEqual({
       ...{ tone: "idle", turn: "On hold", act: "unhold", about: "hold" },
-      says: "This is on hold, so nobody works on it until you take it off hold.",
+      says: "This is on hold, so nobody will work on it until you take it off hold.",
       more: "Why: The new mast comes in March",
     });
   });
@@ -277,14 +277,14 @@ describe("what the tester found that wasn't so (B181)", () => {
     change(b, id, { assignee: { kind: "Human", name: "Owner" } });
     expect(stands(b, id)).toEqual({
       ...{ tone: "you", turn: "Your turn" },
-      says: "This is yours, and you haven't started on it yet.",
+      says: "This is yours, but you haven't started yet.",
     });
     const other = make(b, "Heat the sensor");
     b.state.p = { ...b.state.p, status: "Paused" };
     const inactive = new Map([["Paused", "Paused"]]);
     const now = { standard: { review: undefined, now: +b.state.now }, there: undefined, inactive };
     expect(issueStands(b.state.p, itemOf(b, other), now).says.text).toBe(
-      "Agents leave this project alone while it's Paused, so nobody starts on this.",
+      "Agents leave this project alone while it's Paused.",
     );
     expect(issueStands(b.state.p, itemOf(b, id), now).tone).toBe("you");
   });
@@ -294,9 +294,9 @@ describe("what the tester found that wasn't so (B181)", () => {
     const first = make(b, "Read the wind sensor");
     const id = make(b, "Show gusts", { dependencies: [first] });
     plan(b, id);
-    expect(says(b, id)).toBe("Builder sent you a plan, and you have to answer it.");
+    expect(says(b, id)).toBe("Builder sent you a plan, and it's waiting for your answer.");
     plan(b, first);
-    expect(says(b, first)).toBe("Builder sent you a plan, and work starts once you approve it.");
+    expect(says(b, first)).toBe("Builder sent you a plan, and work can start once you approve it.");
   });
   it("says who stopped working on it, the owner as well", () => {
     const b = bench();
@@ -304,7 +304,7 @@ describe("what the tester found that wasn't so (B181)", () => {
     b.act({ type: "claim", id, worker: { kind: "Human", name: "Owner" } } as WorkInput);
     expect(says(b, id)).toMatch(/^You're working on this until /);
     b.act({ type: "release", id });
-    expect(says(b, id)).toBe("You stopped working on this, and an agent can continue.");
+    expect(says(b, id)).toBe("You stopped working on this, so an agent can pick it up.");
   });
   it("says that work comes to the owner after an agent that may not close it (PH-86)", () => {
     const b = bench();
@@ -318,7 +318,7 @@ describe("what the tester found that wasn't so (B181)", () => {
     send(b, id);
     expect(stands(b, id)).toEqual({
       ...{ tone: "agent", turn: "With Checker", act: "checkSelf" },
-      says: "Checker reviews what Builder finished, and you have nothing to do.",
+      says: "Checker reviews what Builder finished, so there's nothing for you to do.",
       more: "After that it comes to you.",
     });
   });
@@ -328,7 +328,7 @@ describe("what the tester found that wasn't so (B181)", () => {
     claim(b, id, builder);
     const now = { standard: { review: undefined, now: +b.state.now }, there: undefined };
     const is = issueStands(b.state.p, itemOf(b, id), now);
-    expect(is.says.text).toBe("Builder is working on this, and you have nothing to do.");
+    expect(is.says.text).toBe("Builder is working on this, so there's nothing for you to do.");
     expect(besides(is).says.text).toBe("Builder is working on this.");
   });
   it("keeps the note of who gave it on, also once someone else goes on with it", () => {
@@ -422,19 +422,19 @@ describe("what the tester found that wasn't so (B181)", () => {
     const first = make(b, "Read the wind sensor");
     const same = found("The wind sensor reads nothing");
     into(same, first);
-    expect(says(b, same)).toBe("This went into PS-1, and the work goes on there.");
+    expect(says(b, same)).toBe("This was merged into PS-1, and the work continues there.");
     change(b, first, { stage: "Done" });
-    expect(says(b, same)).toBe("This went into PS-1, and that is done.");
+    expect(says(b, same)).toBe("This was merged into PS-1, and that is done.");
     const other = found("Gusts are missing");
     const twice = found("No gusts");
     into(twice, other);
-    expect(says(b, twice)).toBe("This went into PS-3, which nobody has decided on yet.");
+    expect(says(b, twice)).toBe("This was merged into PS-3, which nobody has decided on yet.");
     b.act({ type: "triage", id: other, outcome: "drop" } as WorkInput);
-    expect(says(b, twice)).toBe("This went into PS-3, which won't be done.");
+    expect(says(b, twice)).toBe("This was merged into PS-3, which won't be done.");
     b.act({ type: "triage", id: other, outcome: "back" } as WorkInput);
     into(other, make(b, "Show gusts"));
     expect(says(b, twice)).toBe(
-      "This went into PS-3, which went into PS-5, and the work goes on there.",
+      "This was merged into PS-3, which was merged into PS-5, and the work continues there.",
     );
   });
   it("says that finished work is finished, also while it is on hold", () => {
@@ -445,7 +445,7 @@ describe("what the tester found that wasn't so (B181)", () => {
       b.act(hold(id, "Parts are late"));
       expect(stands(b, id)).toEqual({
         ...{ tone: "idle", turn: "On hold", about: "hold", act: "unhold" },
-        says: "Builder finished this, but it's on hold, so nobody reviews it until you take it off hold.",
+        says: "Builder finished this, but it's on hold, so nobody will review it until you take it off hold.",
         more: "Why: Parts are late",
       });
     }
@@ -457,13 +457,13 @@ describe("what the tester found that wasn't so (B181)", () => {
     expect(stands(b, id)).toEqual({
       ...{ tone: "you", turn: "Your turn", act: "stop" },
       says: expect.stringMatching(
-        /^You're working on this until \d+:\d+ [AP]M, and agents leave it alone until then\.$/,
+        /^You're working on this until \d+:\d+ [AP]M, so agents will leave it alone\.$/,
       ),
     });
     b.state.now = later(1);
     expect(stands(b, id)).toMatchObject({
       act: "goOn",
-      says: expect.stringMatching(/^Your half hour for this ended at .+, and you can continue/),
+      says: expect.stringMatching(/^Your 30 minutes on this ran out at .+, but you can continue/),
     });
   });
   it("says that something was opened again, and that all of a milestone is done", () => {
@@ -475,14 +475,16 @@ describe("what the tester found that wasn't so (B181)", () => {
     const id = make(b, "Warn before frost", { parent: under });
     change(b, id, { stage: "Done" });
     expect(says(b, under)).toBe(
-      "Everything in this milestone is done, and you can mark it as done.",
+      "Everything in this milestone is done, so you can mark it as done.",
     );
     change(b, id, { stage: "To do" });
     expect(says(b, id)).toMatch(/^You reopened this at .+, and nobody has started on it since\.$/);
-    expect(says(b, under)).toBe("Nobody has started on this yet, and you have nothing to do.");
+    expect(says(b, under)).toBe(
+      "Nobody has started on this yet, so there's nothing for you to do.",
+    );
     claim(b, id, builder);
     b.act({ type: "release", id }, builder);
-    expect(says(b, id)).toBe("Builder stopped working on this, and another agent can continue.");
+    expect(says(b, id)).toBe("Builder stopped working on this, so another agent can pick it up.");
   });
   it("names what is on hold above an agent's own part of it (B59)", () => {
     const b = bench();
@@ -491,9 +493,9 @@ describe("what the tester found that wasn't so (B181)", () => {
     const fields = { title: "Read the forecast", kind: "Subtask", parent: id };
     const part = b.act({ type: "create", fields } as WorkInput, builder);
     b.act({ type: "release", id }, builder);
-    expect(says(b, part)).toBe("Nobody has started on this yet, and you have nothing to do.");
+    expect(says(b, part)).toBe("Nobody has started on this yet, so there's nothing for you to do.");
     b.act(hold(id, "Parts are late"));
-    expect(says(b, part)).toMatch(/^This starts once you take \S+ off hold\.$/);
+    expect(says(b, part)).toMatch(/^This can start once you take \S+ off hold\.$/);
     expect(stands(b, part).tone).toBe("idle");
   });
 });

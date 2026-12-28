@@ -24,12 +24,11 @@ export interface Prompts {
 }
 function describe({ before, after }: LocationDelta) {
   if (!after) return `${before?.path}\n\nYour files stay where they are.`;
-  if (!before)
-    return `${after.path}\n\nHub only remembers where it is. It copies nothing and changes nothing in it.`;
+  if (!before) return `${after.path}\n\nLinking doesn't copy or change anything in this folder.`;
   const identity = sameDirectory(before, after)
     ? "It's the same folder in another location."
-    : "This isn't the folder that was linked before. Only go on if you know it's the right one.";
-  return `Linked until now\n${before.path}\n\nLinked from now on\n${after.path}\n\n${identity} Your files stay where they are.`;
+    : "This isn't the folder that was linked before. Only continue if you're sure it's the right one.";
+  return `Current folder\n${before.path}\n\nNew folder\n${after.path}\n\n${identity} Your files stay where they are.`;
 }
 export async function manageLocation(
   store: Store,

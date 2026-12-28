@@ -185,7 +185,7 @@ test("the status is set right in Details, and Undo puts it back (B134)", async (
   changes(d, { status: "Paused" });
   await button(bar, "Undo").click();
   await expect(bar).toContainText(
-    "Someone else has set “Synth” to Paused by now, so Hub left that.",
+    "Someone else already set “Synth” to Paused, so your change wasn't saved.",
   );
   await expect(status).toHaveValue("Paused");
 });
@@ -348,7 +348,9 @@ test("details an AI model suggests stand beside the form until the owner uses th
   ]);
   await button(view(page), "Edit project").click();
   const line = form.locator(".suggest [role=status]");
-  await expect(press).toHaveAccessibleDescription("Hub shows you what it sends to Claude first.");
+  await expect(press).toHaveAccessibleDescription(
+    "You'll see what goes to Claude before Hub sends it.",
+  );
   await press.click();
   await expect.poll(() => ai.asked.length).toBe(1);
   ai.answer();
@@ -385,7 +387,7 @@ test("details an AI model suggests stand beside the form until the owner uses th
   await next.fill("Order two boards");
   await button(box, "Undo: Next action").click();
   await expect(next).toHaveValue("Order two boards");
-  await expect(line).toHaveText("You changed “Next action” since then, so it stays as it is.");
+  await expect(line).toHaveText("You changed “Next action” since then, so Hub didn't undo it.");
   await button(box, "Use the rest").click();
   await expect(brief).toHaveValue(details.brief);
   await expect(button(box, "Undo: Tags")).toBeVisible();
@@ -399,7 +401,7 @@ test("details an AI model suggests stand beside the form until the owner uses th
   await press.click();
   await expect.poll(() => ai.asked.length).toBe(3);
   ai.answer();
-  await expect(line).toHaveText(/^Claude couldn't tell anything from that\./);
+  await expect(line).toHaveText(/^Claude needs more to go on\./);
   // Nothing was saved until now.
   expect(d.p.brief).toBe("A synth.");
   await button(form, "Save changes").click();
@@ -439,7 +441,7 @@ test("Details are one press away from the page of a project, from an issue and f
   await button(projects(page), "Synth").click();
   const loose = view(page).getByRole("region", { name: /^Issues/ });
   await expect(loose).toContainText("Tune the filter");
-  await expect(loose).toContainText("An epic groups the issues that work towards one goal.");
+  await expect(loose).toContainText("An epic groups issues that share one goal.");
   await button(view(page), "Details of Synth").click();
   await expect(about).toBeVisible();
   // Beside its name on an issue.

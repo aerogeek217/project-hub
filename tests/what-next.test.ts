@@ -291,23 +291,23 @@ test("approving a plan lets its agent start, and sending it back doesn't (B139)"
     return got;
   };
   expect(said(first, planChoice.go)).toEqual([
-    "If you approve, Builder can start on SY-1. You review the result before it's done.",
+    "If you approve, Builder can start on SY-1. You'll still review the finished work.",
     false,
     true,
     "Builder can start on SY-1.",
   ]);
   // What it waits for first still has to be done, so approving alone starts nothing.
   expect(said(trim, planChoice.go)).toEqual([
-    "If you approve, Builder can start on SY-2 once SY-1 is done. You review the result before it's done.",
+    "If you approve, Builder can start on SY-2 once SY-1 is done. You'll still review the finished work.",
     false,
     false,
     "Builder can start on SY-2 once SY-1 is done.",
   ]);
   expect(said(first, planChoice.no)).toEqual([
-    "No agent starts on SY-1 until you've approved a new plan.",
+    "Agents can't start on SY-1 until you approve a new plan.",
     false,
     false,
-    "Builder gets your note.",
+    "Builder will get your note.",
   ]);
   // The result really does come to them.
   const r = asked(d, d.plan(first, "Use the smaller one", "Solder it in", tick()));
@@ -321,7 +321,7 @@ test("approving a plan lets its agent start, and sending it back doesn't (B139)"
   const late = asked(d, d.plan(jack, "Use a socket", "It fits", 10));
   d.act({ type: "level", level: "checkpoints" }, 11);
   expect([planPane(d.p, late, now(d, 11).standard)?.next, starts(d, jack)]).toEqual([
-    "You review less here now, so an agent may start without your answer.",
+    "You no longer have to approve plans here, so an agent may start without your answer.",
     true,
   ]);
 });
@@ -392,7 +392,7 @@ test("work that is done stays on the board for a week, and in the list after tha
   expect(checkNext(d.p, trim).text).toBe("If you approve, SY-1 is done.");
   does(d, { type: "close", id: trim, request });
   const done = { list: false, backlog: false, ideas: false };
-  const number = "SY-1 is done, so the filters leave it out.";
+  const number = "SY-1 is done, so the filters hide it.";
   expect(found(d, trim)).toEqual({ ...done, number, board: "Done" });
   const later = new Date(ms((doneDays + 1) * 24 * 60));
   expect(found(d, trim, later)).toEqual({ ...done, number, board: undefined });
@@ -475,7 +475,7 @@ test("a requirement that still has open work isn't said to be met (B139)", () =>
   // Something new is planned for it while they look.
   const more = d.piece("Fit a switch", [day]);
   expect(wholeNext(d.p, check, []).text).toBe(
-    "If you approve, SY-2 is done. SY-R1 isn't met yet, because SY-3 isn't done.",
+    "If you approve, SY-2 is done. SY-R1 isn't met yet because SY-3 isn't done.",
   );
   does(d, { type: "close", id: sleep, request: check.requests[0]?.id });
   expect([stage(d, sleep), stage(d, more)]).toEqual(["Done", "To do"]);
@@ -699,7 +699,7 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   expect(found(d, id)).toEqual({
     ...{ list: false, board: undefined, backlog: false, ideas: true },
-    number: "SY-4 is an idea, so the filters leave it out.",
+    number: "SY-4 is an idea, so the filters hide it.",
   });
   const drop = give({ outcome: "drop" });
   expect(drop).toMatchObject({
@@ -709,7 +709,7 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   expect(found(d, id)).toEqual({
     ...{ list: false, board: undefined, backlog: false, ideas: false },
-    number: "SY-4 won't be done, so the filters leave it out.",
+    number: "SY-4 won't be done, so the filters hide it.",
   });
   // Into something that waits itself, nobody works on that yet either.
   const more = d.bug("Soft hiss", "", { minutes: -30 });

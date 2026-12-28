@@ -209,8 +209,8 @@ test("an idea ends once, and only a dropped one opens again", () => {
 
 /* What a copied conversation says */
 
-const from = "Hub copied this from an idea that was in no project";
-const how = "Each message stands in a quote, below who wrote it.";
+const from = "Hub copied this from an idea that wasn't in a project";
+const how = "Each message is quoted, with its author above it.";
 /** Whatever ends a line for a window, a terminal or a program that reads the text. */
 const breaks = ["\r\n", "\n", "\v", "\f", "\r", "\u001c", "\u001d", "\u001e", "\u0085"];
 const ends = /(\r\n|\u2028|\u2029|(?!\t)\p{Cc})/u;
@@ -363,7 +363,7 @@ test("nothing in a message passes for Hub's words or for another message, and no
       ]);
     else
       expect(description).toBe(
-        `${from}. Its first message is too long to stand here, so the whole conversation is in the comments.`,
+        `${from}. Its first message is too long to fit here, so the whole conversation is in the comments.`,
       );
     const parts = comments.map((one, i) => {
       const [top, ...others] = read(one);
@@ -479,7 +479,7 @@ test("a first message goes in the description up to the last character that fits
   expect(sized(1 + room)).toMatchObject({ comments: [] });
   expect(sized(1 + room).description).toHaveLength(descriptionMost);
   const over = sized(2 + room);
-  expect(over.description).toContain("too long to stand here");
+  expect(over.description).toContain("too long to fit here");
   expect(over.comments).toHaveLength(1);
 });
 
@@ -1161,7 +1161,7 @@ test("no agent brings back what the owner made an idea of, or works on it or und
         // In Hands-on an agent hears first that it brings nothing back there.
         expect(said.accept, `${way} at ${level}`).toBe(triageWords.ownersAway);
         if (level !== "hands-on" && level !== undefined) {
-          expect(said.claim).toBe("This is parked, so nobody works on it.");
+          expect(said.claim).toBe("This is parked, so nobody will work on it.");
           expect(said["a step"]).toMatch(/above this is parked, so no work goes under it\.$/);
           expect(said["its text"]).toBe(
             "This is parked, so its text stays as it is. Add what you know with comment.",
@@ -1330,7 +1330,9 @@ test("a plan for a part ends once nobody works on what it is in, and says why", 
     for (const plan of plans) {
       const { resolution } = b.request(plan);
       expect(resolution, what).toMatchObject({ outcome: "ended", by: { actor: "Owner" } });
-      expect(planSettled(p, b.request(plan)), what).toBe(`${words}, so this plan needs no answer.`);
+      expect(planSettled(p, b.request(plan)), what).toBe(
+        `${words}, so you don't need to answer this plan.`,
+      );
     }
     // The parts are as they were, and the write's own entry comes last.
     for (const one of [part, deep]) {
@@ -1376,7 +1378,7 @@ test("every plan for a part ends, however many there are, and a new one can be s
   expect(refusal(() => b.act(yes as WorkInput)).reason).toBe("invalid");
   expect(refusal(() => sent(b, part))).toEqual({
     reason: "invalid",
-    why: "PS-1 above this is parked, so nobody works on it.",
+    why: "PS-1 above this is parked, so nobody will work on it.",
   });
   b.act({ type: "accept", id });
   // The same once the owner has said that the whole of it won't be done.
@@ -1459,7 +1461,7 @@ test("a parked bug isn't closed with a check, and an agent isn't asked to fix it
   };
   expect(found()).toEqual({ open: [hum, hiss], stays: [] });
   park(b, hiss);
-  expect(found()).toEqual({ open: [hum], stays: [[hiss, "kept for later, stays open"]] });
+  expect(found()).toEqual({ open: [hum], stays: [[hiss, "kept for later, so it stays open"]] });
   // Nor does an agent that reads the work find it among the bugs to fix there.
   const store = await openCatalog(":memory:");
   try {
@@ -1496,6 +1498,6 @@ test("agents are told whom Later keeps waiting, and that an idea isn't planned",
 });
 
 test("words about what is parked don't say that it was put away", () => {
-  expect(triageSays.parked).toBe("This is parked as an idea, so nobody works on it.");
+  expect(triageSays.parked).toBe("This is parked as an idea, so nobody will work on it.");
   expect(levelWords.freeIdea).toContain("Only the owner decides");
 });

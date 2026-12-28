@@ -87,7 +87,7 @@ describe("what the owner answers before they approve (B144, W26)", () => {
     // Nothing they write in the check stands for an answer to that.
     expect(stillAsked(asked, { reply: "Black", noReply: true })).toBe("open");
     expect(askedWords(asked, "open").text).toBe(
-      "Builder asked you something about this. Answer that first, and then you can approve it.",
+      "Builder has a question about this. Answer it first, then you can approve.",
     );
     // Answered in this window, it holds nothing now, though it isn't saved yet.
     expect(ownerAsks(d.p, [check], (one) => one === question).open).toEqual([]);
@@ -118,7 +118,7 @@ describe("what the owner answers before they approve (B144, W26)", () => {
     for (const draft of [{}, { reply: " \n" }] as Draft[])
       expect(stillAsked(asked, draft)).toBe("text");
     expect(askedWords(asked, "text").text).toBe(
-      "Builder asks you something here. Write an answer first, and then you can approve it.",
+      "Builder has a question for you. Answer it first, then you can approve.",
     );
     const replyTo = textsAsked(asked);
     expect(stillAsked(asked, { reply: "Yes", replyTo })).toBeUndefined();
@@ -209,7 +209,7 @@ describe("an answer and the question it was for (B144)", () => {
     expect(draft.reply).toBe("Yes, please");
     expect(stillAsked(asked, draft)).toBe("new");
     expect(askedWords(asked, "new", draft).text).toBe(
-      "Builder asks something else since you wrote your answer. Look at that first, and then you can approve it.",
+      "Builder has asked something new since you wrote your answer. Look at that first, then you can approve.",
     );
     // With a no they go along as they are, and say what they were about.
     expect(replyIn(asked, draft)).toBe(
@@ -331,6 +331,6 @@ it("doesn't save a yes when a question came in its five seconds (B144)", async (
   expect(sent).toEqual([]);
   const [entry] = box.list();
   expect(entry && answerWords(entry, d.p).text).toBe(
-    "Your answer wasn't saved, because Builder asked you something about SY-1 in the meantime. Answer that first.",
+    "Builder asked you a question about SY-1 in the meantime, so your answer wasn't saved. Answer the question first.",
   );
 });

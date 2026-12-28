@@ -107,7 +107,7 @@ describe("where a requirement stands", () => {
     b.verify([user, technical]);
     for (const id of [user, technical]) {
       expect(stands(b, id)).toEqual({ text: "Met", wait: false, state: "folded" });
-      expect(says(b, id)).toEqual(["You reviewed this on 2026-12-22, and it's met."]);
+      expect(says(b, id)).toEqual(["You marked this on 2026-12-22 as met."]);
     }
   });
 
@@ -143,7 +143,7 @@ describe("where a requirement stands", () => {
     b.move(two ?? "", { stage: "Done" });
     b.move(one ?? "", { stage: "Done" });
     expect(stands(b, id)).toMatchObject({ text: "Reopened, then built again", mayCheck: true });
-    expect(says(b, id)[0]).toMatch(/By now it's all done again\.$/);
+    expect(says(b, id)[0]).toMatch(/Everything is done again now\.$/);
   });
 
   test("one that is put away says so and asks for nothing, even with all its work done", () => {
@@ -513,7 +513,7 @@ describe("what agents propose", () => {
       {
         part: "for",
         label: "Kind",
-        now: "User. Only you can say that this requirement is met.",
+        now: "User. Only you can mark this requirement as met.",
         next: "Technical. An agent can finish this without asking you.",
       },
       { part: "capability", label: "Epic", now: "None", next: "Sound" },
@@ -637,11 +637,11 @@ describe("the form", () => {
     expect(problem({})).toBeUndefined();
     expect(problem({ title: " \u200b " })).toEqual({ part: "title", text: "Give it a title." });
     expect(problem({ title: "x".repeat(161) })?.text).toBe(
-      "This has 161 characters, and 160 is the most.",
+      "This has 161 characters. The limit is 160.",
     );
     expect(problem({ statement: "x".repeat(4001) })).toEqual({
       part: "statement",
-      text: "This has 4,001 characters, and 4,000 is the most.",
+      text: "This has 4,001 characters. The limit is 4,000.",
     });
     expect(problem({ criteria: [box("fine"), box("y".repeat(1001))] })).toMatchObject({
       part: "criteria",
@@ -649,7 +649,7 @@ describe("the form", () => {
     });
     const many = Array.from({ length: 21 }, (_, i) => box(`Criterion ${i}`));
     expect(problem({ criteria: many })?.text).toBe(
-      "A requirement can have up to 20 criteria, and this has 21.",
+      "A requirement can have up to 20 criteria, and this one has 21.",
     );
     expect(problem({ criteria: [...many.slice(1), box(" ")] })).toBeUndefined();
     for (const ref of ["R3", "PS-R3", "a b", "x".repeat(17)])
@@ -808,8 +808,8 @@ describe("the form", () => {
         `${which}, which you removed here, ${how === "both" ? "are" : "is"} in H33 now. `;
       expect(tookOut("H33", typed, was, now)).toBe(
         {
-          out: `${is("Criterion 4")}It stays removed in this form, so saving removes it there too.`,
-          both: `${is("Criteria 4 and 5")}They stay removed in this form, so saving removes them there too.`,
+          out: `${is("Criterion 4")}It's still removed in this form, so saving will remove it there too.`,
+          both: `${is("Criteria 4 and 5")}They're still removed in this form, so saving will remove them there too.`,
           rewritten: undefined,
           kept: undefined,
         }[how],
@@ -991,13 +991,13 @@ test("a save that failed out of sight names its requirement and says what is kep
   const view = b.view(b.need("Stay in tune"));
   const words = (form: object) =>
     Object.values(unsavedWords(b.state.p, { title: "", typed: true, unsure: false, ...form }));
-  expect(words({ view })).toEqual(["PS-R1", "Nothing was saved. What you typed is kept."]);
+  expect(words({ view })).toEqual(["PS-R1", "Nothing was saved. What you typed is still here."]);
   // Nothing was typed over a proposal, so nothing is said to be kept.
   expect(words({ view, typed: false })).toEqual(["PS-R1", "Nothing was saved."]);
   // A new one has no key yet. Its title may come from a note, so it stands apart from Hub's words.
   expect(words({ title: "Fit in a “coat” pocket", unsure: true })).toEqual([
     'New requirement “Fit in a "coat" pocket”',
-    "Hub couldn't confirm that this was saved. What you typed is kept.",
+    "Hub couldn't confirm that this was saved. What you typed is still here.",
   ]);
 });
 

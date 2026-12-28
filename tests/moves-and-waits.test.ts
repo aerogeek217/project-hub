@@ -88,7 +88,7 @@ describe("work that waits for a wake-up", () => {
       const made = await make(d, id, move, false);
       expect(made).toMatchObject({
         ok: false,
-        asks: `SY-1 is waiting for “${runs}”. If you move it, nobody hears when that's over. Move it anyway?`,
+        asks: `SY-1 is waiting for “${runs}”. If you move it, nobody will be told when that's over. Move it anyway?`,
       });
       expect(wakeWait(d.item(id), at)).toMatchObject({ for: runs });
     }
@@ -117,7 +117,7 @@ describe("work that waits for a wake-up", () => {
     });
     expect(back).toMatchObject({
       ok: false,
-      text: "SY-1 has changed since, so it stays as it is.",
+      text: "SY-1 has changed since, so this can't be undone.",
     });
     expect(wakeWait(d.item(id), time)).toMatchObject({ for: runs });
   });
@@ -138,7 +138,7 @@ describe("work that waits for a wake-up", () => {
     const id = waits(d);
     const other = d.issue("Print the lid", { stage: "Doing" });
     expect(waitAsks(d.p, [id, other], "Review", at)).toBe(
-      `SY-1 is waiting for “${runs}”. If you move it, nobody hears when that's over. Move all anyway?`,
+      `SY-1 is waiting for “${runs}”. If you move it, nobody will be told when that's over. Move all anyway?`,
     );
     expect(waitAsks(d.p, [id, other], "Done", at)).toBeUndefined();
     const change = { to: "status", id: "Review" } as const;
@@ -201,7 +201,7 @@ describe("work that waits for a wake-up", () => {
     letGo(d, ids[0], 2);
     const later = { now: at + 180_000, prefs };
     const back = await undoMany(writes(d), d.p, made.changed, later);
-    expect(back.text).toContain("SY-1 has changed since, so it stays as it is");
+    expect(back.text).toContain("SY-1 has changed since, so that can't be undone");
     expect(back.text).not.toContain("wasn't changed");
   });
   test("to another status of the same kind it goes on waiting", async () => {
@@ -280,7 +280,7 @@ describe("Undo after Start it myself, when an agent acted meanwhile", () => {
     const back = await undoStart(writes(d), id, was, prefs, at);
     expect(back).toMatchObject({
       ok: false,
-      text: "SY-1 has changed since, so it stays as it is.",
+      text: "SY-1 has changed since, so this can't be undone.",
     });
     expect(d.item(id)).toMatchObject({ stage: "Doing", worker: { name: "Owner" } });
     expect(d.item(id).lease).toBeTruthy();

@@ -218,7 +218,7 @@ test("a card goes to another column by its menu, at once and with Undo (W21, B13
   await expect(bar(page)).toContainText("Moved SY-1 to Later.");
   d.down = 9;
   await button(bar(page), "Undo").last().click();
-  await expect(bar(page)).toContainText("Hub couldn't confirm that your Undo was saved.");
+  await expect(bar(page)).toContainText("Hub couldn't confirm that this was undone.");
   d.down = 0;
   await button(bar(page), "Try again").click();
   await expect(bar(page)).toContainText("Undone. SY-1 is back under Now.");
@@ -350,7 +350,7 @@ test("an idea becomes an epic where it is dropped, or an issue in the epic under
   const sent = d.sent.length;
   await idea(page, "A strap").dragTo(card(page, "Hear stations at night"));
   await expect(bar(page)).toContainText(
-    "“A strap” is an idea in “Synth”, so it can't go in an epic of “Radio”.",
+    "“A strap” is an idea in “Synth”, so it can't be added to an epic in “Radio”.",
   );
   expect(d.sent).toHaveLength(sent);
   expect(d.item(strap).suggestion).toBe("parked");
@@ -544,7 +544,7 @@ test("what the owner drags goes by how it is now, and they hear what changed (W2
   await page.mouse.move(to.x + 70, to.y + 56, { steps: 3 });
   await page.mouse.up();
   await expect(bar(page)).toContainText(
-    "Moved SY-3 to Next. It had been moved to Now since you read it.",
+    "Moved SY-3 to Next. It had been moved to Now in the meantime.",
   );
   await expect(cards(page, "Next")).toHaveText(["Follow a clock", "Print the case"]);
   await expect(cards(page, "Now")).toHaveText(["Play a tune", "Louder"]);
@@ -638,7 +638,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   const form = what(page);
   await form.getByLabel(/^Epic/).selectOption({ label: "SY-1: Play a tune" });
   await expect(form).toContainText(/It'll be .* in the backlog\. Agents can start on it then\./);
-  await expect(form).toContainText("It counts toward SY-R1 then.");
+  await expect(form).toContainText("It'll also be linked to SY-R1.");
   await button(form, "Add to backlog").click();
   await expect(card(page, "Play a tune")).toContainText("1 of 3 done");
   expect(d.item(voice).cites).toHaveLength(1);
@@ -692,7 +692,7 @@ test("what a coordinator still sorts is one line, and what nobody sorted is coun
   await expect(ideas(page).locator(".idea-note")).toHaveCount(3);
   await expect(idea(page, "Third voice")).toContainText("Builder's idea");
   await button(ideas(page), "Third voice").click();
-  await expect(what(page)).toContainText("your coordinator decides on it first");
+  await expect(what(page)).toContainText("your coordinator will decide on it first");
   await expect(what(page)).toContainText("You can also decide yourself.");
   // It stays open for the next visit.
   await page.keyboard.press("Escape");
@@ -774,8 +774,8 @@ test("the choice of projects filters it, and says what it leaves out (W21, B132)
     "5 more in other projects and 1 without a project, and 2 of them are waiting for you",
   );
   await expect(cards(page, "Now")).toHaveText(["Hear stations at night"]);
-  await expect(column(page, "Next")).toContainText("Nothing here. Drag an epic or an idea in.");
-  await expect(ideas(page)).toContainText("Nothing here. Write one down, however rough.");
+  await expect(column(page, "Next")).toContainText("Nothing here. Drag in an epic or an idea.");
+  await expect(ideas(page)).toContainText("Have an idea? Write it down, however rough.");
   await button(left, "Show all projects").click();
   await expect(left).toHaveCount(0);
   await expect(topBar(page).getByRole("list", { name: "Chosen projects" })).toHaveCount(0);

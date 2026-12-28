@@ -103,8 +103,8 @@ export function SavedWorkflowOpen({
         {kind}, {moment(one.at)}. <Named text={`${wrote.says}.`} name={wrote.name ?? ""} />
       </p>
       <p className="rule-tells">
-        This isn't one of your rules or documents, so agents don't get it with them. Hub keeps every
-        version and never runs it.
+        Agents don't get this along with your rules and documents. Hub keeps every version but never
+        runs any of them.
       </p>
       {saved.versions.length > 1 && (
         <label className="saved-version">

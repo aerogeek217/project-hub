@@ -106,7 +106,7 @@ test("a new topic stays in the project it was written for, or isn't sent (PH-14)
   await goTo(page, "Agents");
   await goTo(page, "Messages");
   if (!(await form.count())) await newTopic(page);
-  const gone = "Air data can no longer be chosen. Choose another project, so this can be sent.";
+  const gone = "Air data is no longer available. Choose another project.";
   await expect(form.getByRole("alert")).toHaveText(gone, soon);
   expect(await chosen(page, "Project")).toBe("Air data");
   await form.getByRole("button", { name: "Start topic" }).click();
@@ -133,7 +133,7 @@ test("who the owner chose stays chosen when that agent no longer has access (PH-
   await form.getByLabel("Title").fill("For Systems alone");
   await form.getByLabel("Message").fill("Can you do it?");
   hub.grants = [];
-  await expect(form).toContainText("Systems has no access to Radio now.", soon);
+  await expect(form).toContainText("Systems doesn't have access to Radio now.", soon);
   expect(await chosen(page, "Who is it for?")).toBe("Systems");
   await form.getByRole("button", { name: "Start topic" }).click();
   await expect(topic(page).locator("header")).toContainText("Waiting for Systems to answer");
@@ -166,7 +166,9 @@ test("an issue in another project gets only what that project may read (PH-14)",
   await description.fill("CAN, since the client leaves");
   await make.getByRole("combobox", { name: "Project" }).selectOption("Air data");
   await expect(description).toHaveValue("");
-  await expect(make).toContainText("What agents in Air data can't read of this topic isn't filled");
+  await expect(make).toContainText(
+    "Parts of this topic that agents in Air data can't read were left out",
+  );
   // Nothing is lost by a look at another one, and the one that read it all along has it.
   await make.getByRole("combobox", { name: "Project" }).selectOption("Nav");
   await expect(description).toHaveValue("CAN, since the client leaves");
@@ -268,7 +270,7 @@ test("a reply that was refused says so where the owner is by then (PH-12)", asyn
   await after(page).getByRole("button", { name: "Open the topic" }).click();
   await expect(heading(page)).toHaveText("Which bus?");
   await expect(replyText(page)).toHaveValue("CAN");
-  await expect(reply(page).getByRole("alert")).toContainText("it won't be there twice");
+  await expect(reply(page).getByRole("alert")).toContainText("It's never saved twice");
   await expect(after(page)).toHaveCount(0);
   await expect(topicRow(page, /Which bus/)).not.toContainText("not sent");
 

@@ -15,25 +15,25 @@ export const messages = {
   reserved:
     "Nothing was saved, because another issue in progress changes the same files. Finish that one first.",
   unscoped:
-    "Nothing was saved. This project wants to know first which files the issue changes. Edit the issue and fill them in under More.",
+    "Nothing was saved. Edit the issue, open More and add the files it will change, then try again.",
   mismatch: "Nothing was saved, because there's a newer version to review.",
   started:
-    "Nothing was saved, because the work on this has started already. To review a newer version, make a new issue.",
+    "Nothing was saved, because work on this has already started. To review a newer version, create a new issue.",
   open: "Nothing was saved, because this project already has a work session. Finish that one first.",
-  over: "Nothing was saved, because the time for this is over.",
+  over: "Nothing was saved, because the time for this has run out.",
   sessionPaused:
     "Nothing was saved, because this issue belongs to a work session you paused. Resume the session first.",
   expired: "Nothing was saved, because nobody is working on this issue now.",
   conflict: "Someone changed this project just now, so nothing was saved. Try again.",
   invalid:
     "Nothing was saved. Check the dates, the parent and the links. A subtask needs a parent.",
-  storage: "Hub can't tell whether this was saved. Look at it before you try again.",
+  storage: "Hub can't tell whether this was saved. Check before you try again.",
   forbidden: "Hub doesn't allow this change, so nothing was saved.",
   limited:
-    "Nothing was saved, because too much is waiting for you in this project already. Answer some of it first.",
+    "Nothing was saved, because too much is already waiting for you in this project. Answer some of it first.",
 };
 const hidden =
-  "Nothing was saved, because the text has characters that can't be seen. Type it again without them.";
+  "Nothing was saved, because the text has invisible characters. Type it again without them.";
 /**
  * Why a write was refused. About triage and what work waits for Hub says it in whole sentences, for
  * the owner as well (B64, B182).

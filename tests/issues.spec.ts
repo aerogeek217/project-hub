@@ -108,7 +108,7 @@ test("the list shows tasks and bugs that aren't done, and filters narrow it down
   await words(page).fill("CASE the");
   await expect(titles(page)).toHaveText(["Print the case"]);
   await words(page).fill("nothing like it");
-  await expect(view(page)).toContainText("No issue fits these filters.");
+  await expect(view(page)).toContainText("No issues match these filters.");
 
   // The filters and the view are as they were when the owner comes back, and the board has them too.
   await words(page).fill("");
@@ -249,7 +249,7 @@ test("a number finds its issue, also when a filter hides it (B133)", async ({ pa
   await expect(titles(page)).toHaveText(["Draw the panel"]);
   const key = "SY-10";
   await words(page).fill(key);
-  await expect(asked(page)).toContainText(`${key} is done, so the filters leave it out.`);
+  await expect(asked(page)).toContainText(`${key} is done, so the filters hide it.`);
   await expect(rows(page)).toHaveCount(0);
   await button(asked(page), "Show it").click();
   await expect(titles(page)).toHaveText(["Order the knobs"]);
@@ -259,7 +259,7 @@ test("a number finds its issue, also when a filter hides it (B133)", async ({ pa
   await expect(asked(page)).toHaveText(/^There's no issue SY-99\.\s*$/);
 
   await words(page).fill("SY-8");
-  await expect(asked(page)).toContainText("SY-8 is an idea, so the filters leave it out.");
+  await expect(asked(page)).toContainText("SY-8 is an idea, so the filters hide it.");
 
   // On the board it stands in the first column (B153).
   await page.keyboard.press("Escape");
@@ -724,7 +724,7 @@ test("a card that someone has dropped meanwhile goes, and the bar says so (B133)
   d.act({ type: "dismiss", id }, 1, "Coordinator");
   await hears(page);
   await row(page, "Draw the panel").dragTo(column(page, "In progress"));
-  await expect(bar(page)).toContainText("It was just decided that SY-1 won't be done.");
+  await expect(bar(page)).toContainText("Someone just decided not to do SY-1.");
   await expect(row(page, "Draw the panel")).toHaveCount(0);
 });
 
@@ -770,7 +770,7 @@ test("words say when a filter hides an issue that has them, and show it (B133)",
   await openIssues(page);
   await words(page).fill("knobs");
   await expect(asked(page)).toContainText(
-    "1 issue has this word, but the filters leave it out. Show it",
+    "1 issue has this word, but the filters hide it. Show it",
   );
   await expect(rows(page)).toHaveCount(0);
   await button(asked(page), "Show it").click();
@@ -956,7 +956,7 @@ test("what waits for an epic under Later is folded away, and says once that the 
   await expect(order).toHaveText(["Solder the board", "Sew a strap"]);
   const told = view(page).locator(".issue-told");
   await expect(told).toContainText("and the issue you had under Later is in it too.");
-  const fold = view(page).locator("details", { hasText: "2 wait for epics under Later" });
+  const fold = view(page).locator("details", { hasText: "2 issues in epics under Later" });
   await fold.locator("summary").click();
   await expect(fold.locator(".pick")).toHaveText(["Pick a colour", "Draw the lid"]);
   await expect(row(page, "Draw the lid").locator(".issue-epic")).toHaveText("Print the case");
@@ -1019,7 +1019,7 @@ test("the backlog has what agents take next, in their order, and the owner chang
   await openIssues(page, "Backlog");
   await choose(page, "Synth");
   await expect(head(page)).toContainText(
-    "Agents start with the first one that's ready. Drag an issue to change the order, or use the arrows.",
+    "Agents start with the first issue that's ready. Drag issues to change the order, or use the arrows.",
   );
   const first = ["Draw the panel", "Wire the jack", "The knob squeaks"];
   const order = () => view(page).locator("ol .pick");
@@ -1062,7 +1062,7 @@ test("each project has a backlog of its own, and nothing is dragged into another
   await open(page, d);
   await openIssues(page, "Backlog");
   await expect(head(page)).toContainText(
-    "In each project, agents start with the first one that's ready.",
+    "In each project, agents start with the first issue that's ready.",
   );
   const synths = column(page, "Synth");
   const radio = column(page, "Radio");
@@ -1217,7 +1217,7 @@ test("a project with nothing in it says what to do (B133)", async ({ page }) => 
   const d = await desk();
   await open(page, d);
   await openIssues(page);
-  await expect(view(page)).toContainText("There are no issues yet.");
+  await expect(view(page)).toContainText("No issues yet.");
   await issuesView(page, "Board");
   await expect(column(page, "To do")).toContainText("Nothing here.");
   await issuesView(page, "Backlog");

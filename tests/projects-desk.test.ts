@@ -318,7 +318,7 @@ test("the search finds a removed project's folder, and asks before it makes a se
       found.report.items.find((item) => item.title === title)?.location.id;
     const rows = [{ id: id("Radio") }, { id: id("Synth") }];
     const added = await search({ action: "batch", rows }, prompts);
-    expect(asked[0]?.match(/You removed “Synth” from Hub, and it has this folder\./g)).toHaveLength(
+    expect(asked[0]?.match(/You removed “Synth” from Hub, but it has this folder\./g)).toHaveLength(
       1,
     );
     expect(added).toMatchObject({
@@ -336,7 +336,7 @@ test("the search finds a removed project's folder, and asks before it makes a se
         { ...had, title: "B" },
       ]),
     ).toBe(
-      "You removed “A” and “B” from Hub, and they have this folder. This adds a new project. To get one of them back instead, open Projects, press the three dots and choose Removed projects.",
+      "You removed “A” and “B” from Hub, but they have this folder. This adds a new project. To get one of them back instead, open Projects, press the three dots and choose Removed projects.",
     );
   } finally {
     b.end();
@@ -523,7 +523,7 @@ test("Settings hears what a removed project still uses, and why that can't go (B
     const without = { ...was, categories: was.categories.filter(({ id }) => id !== "Lighting") };
     expect(() => b.store.configure(without, undefined)).toThrow("Protected definition");
     expect(stillUsed(was, without, await uses())).toBe(
-      "You removed “Lamp” from Hub, and it still uses “Lighting”. Restore it first, or keep “Lighting”.",
+      "You removed “Lamp” from Hub, but it still uses “Lighting”. Restore it first, or keep “Lighting”.",
     );
     // What nothing uses can go, and nothing is said of it.
     const spare = { ...was, categories: was.categories.filter(({ id }) => id !== "Electronics") };
@@ -545,7 +545,7 @@ test("Settings hears what a removed project still uses, and why that can't go (B
     await b.ask({ type: "remove", projectId: lamp.id });
     expect(() => b.store.configure(urgent(), undefined)).toThrow();
     expect(stillUsed(was, urgent(), await uses())).toBe(
-      "An agent was working on an issue with the priority “High” when you removed “Lamp”. Hub waits up to half an hour for that agent, so replace the priority after that.",
+      "An agent was working on an issue with the priority “High” when you removed “Lamp”. Hub gives that agent up to half an hour, so wait until then to replace the priority.",
     );
     // Both at once: one after the other is said.
     expect(stillUsed(was, { ...urgent(), categories: without.categories }, await uses())).toContain(
@@ -584,8 +584,8 @@ test("the question before a removal says what goes, what stays and whom it stops
   expect(words.ask).toBe("Remove “Synth” from Hub?");
   expect(words.what).toContain("Its folder and files stay where they are.");
   expect(words.agents.map(({ text }) => text)).toEqual([
-    "Builder and Tester are working on SYN-1 and SYN-2, and can no longer tell Hub about that.",
-    "Builder has access to this project alone, and that ends.",
+    "Builder and Tester are working on SYN-1 and SYN-2, and won't be able to report back to Hub.",
+    "Builder has access to this project only, and that access ends.",
   ]);
   const none = removalWords({ ...p, locations: [] }, leavesBehind(p, [], undefined));
   expect(none.what).toContain("Nothing on your disk changes.");
@@ -608,7 +608,7 @@ test("the question before a removal says what goes, what stays and whom it stops
     [[], [here], [away]].map((holders) => folderIs({ holders })),
   );
   expect(heldWords({ holders: [here, { ...here, title: "C" }] })).toBe(
-    "“A” and “C” have this folder in Hub already, so a new project can't start from it.",
+    "“A” already and “C” have this folder, so you can't start a new project from it.",
   );
-  expect(heldWords({ holders: [away] })).toBe("You removed “B” from Hub, and it has this folder.");
+  expect(heldWords({ holders: [away] })).toBe("You removed “B” from Hub, but it has this folder.");
 });

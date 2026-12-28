@@ -76,7 +76,7 @@ test("it is still given to that agent, and says that nobody is working on it (B1
   d.edit({ assignee: { kind: "Agent", name: "Builder" } });
   d.letGo({});
   d.call("Nav/n", "endWait", { id: d.id, note: "Passed" });
-  expect.soft(d.page().says.text).not.toContain("hasn't started on it yet");
+  expect.soft(d.page().says.text).not.toContain("hasn't started yet");
   expect.soft(d.note()).toBe("Ready to continue, not being worked on");
   // It is that agent's to do, so the name stays beside it.
   expect.soft(d.who()).toBe("Builder");
@@ -97,7 +97,7 @@ test("work that was given to an agent and put back without a wait says that nobo
   expect
     .soft(d.page().says.text)
     .toBe(
-      "Builder stopped working on this. It's still assigned to Builder, and other agents leave it alone until you assign it to one of them.",
+      "Builder stopped working on this. It's still assigned to Builder, so other agents will leave it alone until you reassign it.",
     );
   // Given to someone else since, it is theirs and waits for nothing more of the owner.
   const other = await desk({ lead: false });
@@ -107,7 +107,7 @@ test("work that was given to an agent and put back without a wait says that nobo
   other.edit({ assignee: { kind: "Agent", name: "Nav" } });
   expect.soft(other.inbox()).toEqual([]);
   expect.soft(other.who()).toBe("Nav");
-  expect.soft(other.page().says.text).toContain("Nav has this but hasn't started on it yet");
+  expect.soft(other.page().says.text).toContain("Nav has this but hasn't started yet");
 });
 
 test("an agent that let go of work with a step of its own isn't shown as having it (B182)", async () => {
@@ -189,7 +189,7 @@ test("pressing it when someone has said it already gets an answer that is about 
   const no = refusal(() => d.write(d.p, action));
   expect(no).toMatchObject({ reason: "invalid", why: expect.stringContaining("said already") });
   expect(refusedWith(action, no as never)).toBe(
-    "Nothing was saved. Nav has said already that this wait is over.",
+    "Nothing was saved. Nav already said that this wait is over.",
   );
 });
 
@@ -318,6 +318,6 @@ test("work that a person put back says the same in the list and on its page (B18
   d.write(d.p, { type: "release", id: d.id });
   expect(d.note()).toBe("Not being worked on");
   expect(d.page().says.text).toBe(
-    "Sam stopped working on this. It's still assigned to Sam, and other agents leave it alone until you assign it to one of them.",
+    "Sam stopped working on this. It's still assigned to Sam, so other agents will leave it alone until you reassign it.",
   );
 });

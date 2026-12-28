@@ -209,7 +209,7 @@ test("a title and Enter add one issue after another to the epic (B152)", async (
 
   // Its number brings an issue that is there already, and so do words of its title.
   await field.fill("SY-13");
-  const found = view(page).getByRole("listbox", { name: "Issues that are there already" });
+  const found = view(page).getByRole("listbox", { name: "Existing issues" });
   await expect(found.getByRole("option")).toHaveText(["SY-13 Smooth the lidIn Print the case"]);
   await expect(button(view(page), "Move here")).toBeVisible();
   await page.screenshot({ path: "test-results/epic-add-1280.png" });
@@ -229,7 +229,7 @@ test("a title and Enter add one issue after another to the epic (B152)", async (
   await field.fill("SY-4");
   await expect(found.getByRole("option")).toContainText("It's in this epic already.");
   await page.keyboard.press("Enter");
-  await expect(view(page).locator(".epic-added")).toHaveText("SY-4 is in this epic already.");
+  await expect(view(page).locator(".epic-added")).toHaveText("SY-4 is already in this epic.");
   await expect(field).toHaveValue("SY-4");
   await page.keyboard.press("Escape");
   await expect(field).toHaveCount(0);
@@ -307,7 +307,7 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
   await openPicture(page);
   await button(card(page, "Print the case"), "Print the case").click();
   await expect(view(page)).toContainText(
-    "Agents leave these issues alone while the epic is under Later.",
+    "w won't work on these issues.hile the epic is under Later.",
   );
   await page.screenshot({ path: "test-results/epic-later-1280.png" });
   // What an agent has started goes on, so the line doesn't say that they leave everything alone.
@@ -317,9 +317,9 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
   await hears(page);
   await expect(view(page)).toContainText("Builder is working");
   await expect(view(page)).toContainText(
-    "Agents finish what has been started here, and start nothing else while the epic is under Later.",
+    "w only finish work that's already started.hile the epic is under Later.",
   );
-  await expect(view(page)).not.toContainText("Agents leave these issues alone");
+  await expect(view(page)).not.toContainText("agents won't work on these issues");
   await page.screenshot({ path: "test-results/epic-later-begun-1280.png" });
   // What nobody has planned goes to the epic, since the backlog doesn't have it.
   await button(view(page), "Add SY-14 to the epic").click();
@@ -338,7 +338,7 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
   await button(view(page), "Back").click();
   await expect(heading(page)).toHaveText("Print the case");
   await view(page).getByRole("combobox", { name: "Roadmap", exact: true }).selectOption("Now");
-  await expect(view(page)).not.toContainText("Agents leave these issues alone");
+  await expect(view(page)).not.toContainText("agents won't work on these issues");
 });
 
 test("j, k, Enter and Escape are enough on an epic's page (W6, B152)", async ({ page }) => {
@@ -445,7 +445,7 @@ test("the rest is under … in the row, or says there why it can't be done (B152
   ]);
   await page.screenshot({ path: "test-results/epic-row-menu-1280.png" });
   await button(knobs, "Change epic…").click();
-  const ask = page.getByRole("dialog", { name: "Move SY-5 to which epic?" });
+  const ask = page.getByRole("dialog", { name: "Move SY-5 to another epic" });
   await expect(ask.getByRole("listitem")).toHaveText(["Print the case Later"]);
   await page.screenshot({ path: "test-results/epic-move-1280.png" });
   await ask.getByRole("button", { name: /Print the case/ }).click();
@@ -598,7 +598,7 @@ test("several issues change at once, and what doesn't fit is named and stays tic
   await page.screenshot({ path: "test-results/epic-ticked-more-1280.png" });
   await more.getByRole("button", { name: /^Won't do/ }).click();
   await expect(titles(page, "next")).toHaveText(["Read the pots"]);
-  await expect(bar(page)).toContainText("SY-3 waits for your review.");
+  await expect(bar(page)).toContainText("SY-3 is waiting for your review.");
   await expect(ticked(page)).toContainText("1 selected");
   await expect(boxOf(page, "SY-3 Trim the oscillator")).toBeChecked();
   await page.screenshot({ path: "test-results/epic-ticked-left-1280.png" });
@@ -620,7 +620,7 @@ test("several issues change at once, and what doesn't fit is named and stays tic
   // A check is never answered for several, and a choice that fits none of them says why.
   const status = await forAll(page, "Status");
   await expect(button(status, "Mark as done")).toHaveAttribute("aria-disabled", "true");
-  await expect(status).toContainText("SY-3 waits for your review.");
+  await expect(status).toContainText("SY-3 is waiting for your review.");
   await button(status, "Mark as done").press("Enter");
   await expect(status).toBeVisible();
   expect(d.item(trim).stage).toBe("Review");
@@ -785,7 +785,7 @@ for (const width of [1280, 390])
     await button(view(page), "Close epic").click();
     await expect(ask).toContainText("These have to be settled first.");
     await expect(ask.getByRole("listitem")).toHaveText([
-      /SY-3 Trim the oscillator.*It waits for your review\./,
+      /SY-3 Trim the oscillator.*It's waiting for your review\./,
       /SY-4 Tune the filter.*It's with Builder\./,
     ]);
     await page.screenshot({ path: `test-results/epic-page-close-first-${width}.png` });

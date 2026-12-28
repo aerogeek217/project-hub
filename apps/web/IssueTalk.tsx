@@ -352,7 +352,7 @@ export function IssueTalk({
                 <small>
                   {[
                     ...(d.items.some((i) => i.id === id && i.created)
-                      ? ["This was made from it"]
+                      ? ["This issue was created from this topic"]
                       : []),
                     ...(standsWords(d) ? [standsWords(d)] : []),
                   ].join(". ")}
@@ -385,8 +385,7 @@ export function IssueTalk({
           >
             {nameOf(project, elsewhere.id)} <bdi>{elsewhere.title}</bdi>
           </button>
-          {typed.has(sayIn(project.id, elsewhere.id)) &&
-            ". What you haven't sent yet is in the box there."}
+          {typed.has(sayIn(project.id, elsewhere.id)) && ". Your unsent message is there too."}
         </p>
       ) : (
         talk && (
@@ -1103,8 +1102,8 @@ function Shut({
         <textarea name="why" rows={2} maxLength={discussionLimits.outcome} />
       </label>
       <p className="here-stands">
-        Then nobody has to answer this, and <Named text={nameIn(d.by)} name={nameIn(d.by)} /> is
-        told so.
+        Nobody will have to answer this, and <Named text={nameIn(d.by)} name={nameIn(d.by)} /> will
+        be told.
       </p>
     </WriteForm>
   );

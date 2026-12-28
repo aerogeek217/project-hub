@@ -42,7 +42,7 @@ test("a check that goes to the owner and back while it is open stays, says so an
   await expect(row).toContainText("Waiting for Planner");
   await row.click();
   await expect(is(page)).toHaveText(
-    "Planner reviews what Builder finished, and you have nothing to do.",
+    "Planner reviews what Builder finished, so there's nothing for you to do.",
   );
   const stays = await restOn(page, "Shorten the address form");
 
@@ -63,7 +63,7 @@ test("a check that goes to the owner and back while it is open stays, says so an
   d.who({ Planner: true, Scout: true });
   await page.clock.runFor(1200);
   await expect(is(page)).toHaveText(
-    "Planner reviews what Builder finished, and you have nothing to do.",
+    "Planner reviews what Builder finished, so there's nothing for you to do.",
   );
   await expect(row).toContainText("Waiting for Planner");
   await expect(row).toHaveAttribute("aria-current", "true");
@@ -107,7 +107,7 @@ test("a work session that ends while the owner reads it stays, and says that it 
   const was = (await row.boundingBox())?.y ?? -1;
   await page.clock.runFor(31_000);
   await expect(session.locator(".session-phase")).toHaveText(
-    "Ended at 12:00 PM. Show new changes says what came of it.",
+    "Ended at 12:00 PM. Press Show new changes to see how it went.",
   );
   await expect(session.getByRole("button", { name: "Pause" })).toHaveAttribute(
     "aria-disabled",

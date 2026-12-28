@@ -294,7 +294,7 @@ export function findFor(
   const inEpic = new Set([...issuesOf(p, epic), ...unplannedOf(p, epic)].map(({ id }) => id));
   const find = (row: IssueRow): Found => {
     const { item } = row;
-    if (inEpic.has(item.id)) return { row, not: "is in this epic already" };
+    if (inEpic.has(item.id)) return { row, not: "is already in this epic" };
     const not = whyNot(p, item, { to: "epic", epic }, { now });
     return not ? { row, not } : { row };
   };
@@ -334,7 +334,7 @@ export async function addIssue(
   const closed = (p: Project): Made => ({
     ok: false,
     project: p,
-    text: `The epic was closed meanwhile, so ${quoted(title, titleShown)} wasn't added.`,
+    text: `The epic has been closed, so ${quoted(title, titleShown)} wasn't added.`,
   });
   if (!open(project)) return closed(project);
   let ask: string | undefined;

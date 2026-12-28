@@ -50,10 +50,13 @@ const plain = ({ revision: _r, ...item }: ReturnType<IdeaDesk["item"]>) => item;
 /** An issue with a step under it that someone has to settle first, and how that reads. */
 const steps: Record<string, { make: (d: IdeaDesk, step: string) => void; why: string }> = {
   "an agent holds": { make: (d, step) => d.claim(step, -10), why: "is with Builder" },
-  "waits for a review": { make: (d, step) => d.deliver(step, -10), why: "waits for your review" },
+  "is waiting for a review": {
+    make: (d, step) => d.deliver(step, -10),
+    why: "is waiting for your review",
+  },
   "waits for an answer": {
     make: (d, step) => d.ask(step, "Which paper?", -10),
-    why: "waits for your answer",
+    why: "is waiting for your answer",
   },
   "has a plan to read": {
     make: (d, step) => {
@@ -148,7 +151,7 @@ test("what becomes of a step while the epic closes is said, and Undo has all of 
   const then = await closeEpic(racing.asOne(second), d.p, tune, none, [knob, panel], context);
   expect(then).toMatchObject({
     ok: false,
-    text: "Removed 2 issues from the epic. SY-5 is open in “Play a tune” by now, so that stays open. Have a look first.",
+    text: "Removed 2 issues from the epic. SY-5 is now open in “Play a tune”, so the epic stays open. Have a look first.",
   });
   // Tried again under the same answer it closes, and Undo brings back what each try did (B150).
   const again = await closeEpic(writes(d).asOne(second), d.p, tune, none, [late], context);
@@ -177,7 +180,7 @@ test("Undo of a closed epic brings back what an earlier try had put away (B150, 
   expect(once).toMatchObject({ ok: true, text: "You closed “Play a tune”." });
   expect(await undo(d, part)).toMatchObject({
     ok: true,
-    text: "Undone. SY-1 is open again. SY-2 and SY-3 are as before too.",
+    text: "Undone. SY-1 is open again. SY-2 and SY-3 are back as before too.",
   });
   expect(all(d)).toBe(had);
 });
@@ -188,7 +191,7 @@ test("a card with a plan or a question stays, and opens that instead (B133, B152
       d.handsOn();
       return d.plan(id, "Sand it", "It's rough");
     },
-    "waits for your answer": (d, id) => d.ask(id, "Which paper?", -10),
+    "is waiting for your answer": (d, id) => d.ask(id, "Which paper?", -10),
   };
   for (const [why, ask] of Object.entries(asks))
     for (const to of ["Done", "Doing", "Review"]) {
@@ -265,7 +268,7 @@ test("closing an epic asks about the epics and milestones in it, and closes none
   expect(closing.open.map(({ id }) => id)).toEqual([loop, show, empty]);
   expect(await closeEpic(writes(d), d.p, tune, undefined, [], context)).toMatchObject({
     ok: false,
-    text: "SY-3, SY-5 and SY-7 are open in “Play a tune” by now, so that stays open. Have a look first.",
+    text: "SY-3, SY-5 and SY-7 are now open in “Play a tune”, so the epic stays open. Have a look first.",
   });
   // Won't do never puts away what is in them.
   expect(cantLeave(d.p, closing, { to: "drop" }, at)).toEqual([
@@ -286,7 +289,7 @@ test("closing an epic asks about the epics and milestones in it, and closes none
   expect(d.item(inShow)).toMatchObject({ parent: show, stage: "To do" });
   expect(await undo(d, part)).toMatchObject({
     ok: true,
-    text: "Undone. SY-1 is open again. SY-3, SY-5 and SY-7 are as before too.",
+    text: "Undone. SY-1 is open again. SY-3, SY-5 and SY-7 are back as before too.",
   });
   for (const id of [loop, show, empty]) expect(d.item(id).parent).toBe(tune);
 });
@@ -310,13 +313,13 @@ test("a question in the messages keeps an issue from Done, and from nothing else
     moveIssue(writes(d), d.p, id, stage(to), prefs, { from, talk });
   expect(await move(knob, "Done", "To do", talk)).toMatchObject({
     ...{ ok: false, check: true, talk: { topic: talk[0]?.discussion, item: knob } },
-    text: "SY-1 waits for your answer, so it stays in To do.",
+    text: "SY-1 is waiting for your answer, so it stays in To do.",
   });
   expect(all(d)).toBe(had);
   // One in the step of another issue comes first there too. Being named asks nothing.
   const under = [inTalk(d, step)];
   expect((await move(panel, "Done", "To do", under)).text).toBe(
-    "SY-2 has SY-3 in it, which waits for your answer, so SY-2 stays in To do.",
+    "SY-2 has SY-3 in it, which is waiting for your answer, so SY-2 stays in To do.",
   );
   // It finishes nothing to start on it, to give it to someone or to hold it.
   expect((await move(knob, "Doing", "To do", talk)).ok).toBe(true);
@@ -338,8 +341,8 @@ test("a question in the messages keeps an issue from Done, and from nothing else
   const done = { to: "status", id: "Done" } as const;
   d.act({ type: "accept", id: knob }, -1);
   const many = await changeMany(writes(d), d.p, [knob, panel], done, { ...context, talk });
-  expect(many.text).toContain("You closed 1 of 2 issues. SY-1 waits for your answer.");
-  expect(many.left).toEqual([{ id: knob, why: "waits for your answer" }]);
+  expect(many.text).toContain("You closed 1 of 2 issues. SY-1 is waiting for your answer.");
+  expect(many.left).toEqual([{ id: knob, why: "is waiting for your answer" }]);
   // Nothing finishes what is done, so it opens again with its question.
   const over = [inTalk(d, panel)];
   expect((await move(panel, "To do", "Done", over)).ok).toBe(true);
@@ -360,8 +363,8 @@ test("Hub looks for a question before each of several goes to Done (B150, W26)",
   );
   const done = { to: "status", id: "Done" } as const;
   const many = await changeMany(sends, d.p, ids, done, context);
-  expect(many.text).toContain("You closed 2 of 3 issues. SY-2 waits for your answer.");
-  expect(many.left).toEqual([{ id: panel, why: "waits for your answer" }]);
+  expect(many.text).toContain("You closed 2 of 3 issues. SY-2 is waiting for your answer.");
+  expect(many.left).toEqual([{ id: panel, why: "is waiting for your answer" }]);
   expect(ids.map((id) => d.item(id).stage)).toEqual(["Done", "To do", "Done"]);
   // Undo that would close one again stops at it as well.
   const back = { to: "status", id: "To do" } as const;
@@ -374,7 +377,7 @@ test("Hub looks for a question before each of several goes to Done (B150, W26)",
   });
   expect(undone).toMatchObject({
     ok: false,
-    text: "SY-1 waits for your answer, so it stays in To do.",
+    text: "SY-1 is waiting for your answer, so it stays in To do.",
   });
   expect(d.item(feet).stage).toBe("Done");
 });
@@ -385,8 +388,8 @@ test("an epic isn't closed past a question in its messages or in those of what i
   const knob = d.issue("Smooth the knob", { parent: tune });
   const talk = [inTalk(d, tune), inTalk(d, knob)];
   expect(closingOf(d.p, tune, at, talk).first).toEqual([
-    { id: tune, why: "waits for your answer" },
-    { id: knob, why: "waits for your answer" },
+    { id: tune, why: "is waiting for your answer" },
+    { id: knob, why: "is waiting for your answer" },
   ]);
   const had = all(d);
   // Also when it is asked while the owner has the choice before them, which the window can't know.
@@ -395,7 +398,7 @@ test("an epic isn't closed past a question in its messages or in those of what i
     const late = { ...context, talk: [], look: async () => asked };
     const kept = await closeEpic(writes(d), d.p, tune, none, [knob], late);
     expect(kept).toMatchObject({ ok: false, at: asked[0]?.item });
-    expect(kept.text).toContain("waits for your answer, so “Play a tune” stays open.");
+    expect(kept.text).toContain("is waiting for your answer, so “Play a tune” stays open.");
   }
   expect(all(d)).toBe(had);
   // Or while its issues go where the owner said, which stays so.
@@ -404,7 +407,7 @@ test("an epic isn't closed past a question in its messages or in those of what i
   const late = await closeEpic(last, d.p, tune, none, [knob], { ...context, look: async () => [] });
   expect(late).toMatchObject({ ok: false, at: tune });
   expect(late.text).toBe(
-    "Removed SY-2 from the epic. SY-1 waits for your answer, so “Play a tune” stays open.",
+    "Removed SY-2 from the epic. SY-1 is waiting for your answer, so “Play a tune” stays open.",
   );
   expect(d.item(tune).stage).toBe("To do");
 });
@@ -418,7 +421,7 @@ test("taking back that an epic was opened again closes it past no question (B150
   const sends = writes(d, undefined, async () => [inTalk(d, tune)]);
   expect(await undoReopen(sends, d.p, tune, undefined, was, { prefs })).toMatchObject({
     ok: false,
-    text: "Nav asked you something about SY-1, so nothing was changed. Answer that first.",
+    text: "Nav has a question for you about SY-1, so nothing was changed. Answer it first.",
   });
   expect(d.item(tune).stage).toBe("To do");
   expect((await undoReopen(writes(d), d.p, tune, undefined, was, { prefs })).ok).toBe(true);
@@ -447,13 +450,13 @@ test("nothing goes to Done when nobody can say whether a question waits (B150, W
       "unread",
       failed,
       (name: string) =>
-        `Hub couldn't check whether an agent asked you something about ${name}, so nothing was changed.`,
+        `Hub couldn't check whether an agent has a question about ${name}, so nothing was changed.`,
     ],
     [
       "unreadable",
       never,
       (name: string) =>
-        `Hub can't read the messages of “${d.p.title}”, so it can't tell whether someone asked you something about ${name} first. Nothing was changed.`,
+        `Hub can't read the messages in “${d.p.title}”, so there may be a question about ${name} that you haven't seen. Nothing was changed.`,
     ],
   ] as const) {
     expect(await move(look, "Done")).toMatchObject({ ok: false, held, text: says("SY-2") });
@@ -490,7 +493,7 @@ test("it says how far several got when Hub could no longer look (B150, W26)", as
   const done = { to: "status", id: "Done" } as const;
   const many = await changeMany(sends, d.p, ids, done, context);
   expect(many.text).toContain(
-    "You closed 1 of 3 issues. Hub couldn't check whether an agent asked you something about the other 2, so nothing more was changed.",
+    "You closed 1 of 3 issues. Hub couldn't check whether an agent has a question about the other 2, so nothing more was changed.",
   );
   expect(many).toMatchObject({ rest: ids.slice(1), held: "unread" });
 });

@@ -73,7 +73,7 @@ test("the command wakes the coordinator when it's named, when it's time to look 
   expect(await since(await place())).toEqual([]);
 });
 
-test("the agent that let go of it hears that too, in the session that did (B182)", async () => {
+test("the agent that stopped working on this hears that too, in the session that did (B182)", async () => {
   const { b, id, other: mine, place, since, letGo } = await desk();
   await letGo();
   const [first, second] = [await place(mine, "a1"), await place(mine, "a2")];

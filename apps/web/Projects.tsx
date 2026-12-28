@@ -258,7 +258,7 @@ export function Projects(props: Props) {
   // Whether it says something of them is as it was, and what it says is as it is now.
   const hidden =
     shelf.hidden.length > 0 &&
-    (hiddenWords(latest.shelf) ?? "None of your projects has another status now.");
+    (hiddenWords(latest.shelf) ?? "All your projects have this status now.");
   const [theirs, showTheirs] = useState(false);
   const theirsLine = theirsWords(shelf.theirs);
   const ideas = asPlaced(theirs ? [...shelf.ideas, ...shelf.theirs] : shelf.ideas, [
@@ -397,7 +397,9 @@ export function Projects(props: Props) {
               type="button"
               className="text-link"
               // The line above can have a Show all of its own.
-              aria-label={lostOnly ? "Show all, also those whose folder is there" : undefined}
+              aria-label={
+                lostOnly ? "Show all projects, not just those with a missing folder" : undefined
+              }
               onClick={() => set({ lost: !lostOnly })}
             >
               {lostOnly ? "Show all" : `Show only ${lost.length === 1 ? "that" : "those"}`}
@@ -438,16 +440,14 @@ export function Projects(props: Props) {
           <h2>{props.removed ? "You have no projects in Hub" : "No projects yet"}</h2>
           <p>
             {props.removed
-              ? "Start one, or restore a removed one from the three dots."
-              : "Start one with just a name, or import those you have on this computer."}
+              ? "Start a new one, or use the three dots to restore one you removed."
+              : "Start one with just a name, or import projects from this computer."}
           </p>
         </div>
       ) : !cards.length ? (
         <div className="empty">
           <p>
-            {hidden || !looks
-              ? "None of your projects has this status."
-              : "No project matches what you're looking for."}
+            {hidden || !looks ? "None of your projects has this status." : "No matching projects."}
           </p>
         </div>
       ) : (

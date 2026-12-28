@@ -12,7 +12,7 @@ const grants = [{ name: "Builder" }, { name: "Nav" }];
 const start = (more: object) => ({ action: { type: "start", kind: "question", ...more } });
 const thread = (page: Page, words: string) =>
   issue(page).locator(".sheet-talk .here-list > li").filter({ hasText: words });
-const line = (page: Page) => view(page).getByText("no longer waits for you");
+const line = (page: Page) => view(page).getByText("is no longer waiting for you");
 /** Whoever asked closes the topic themselves. */
 function closes(hub: Hub, id: string) {
   const { length: seen } = hub.store.discussions(hub.id).find(([one]) => one?.id === id) ?? [];
@@ -68,10 +68,10 @@ for (const [where, size] of [
     for (const one of await line(page).all()) await expect(one).toBeInViewport({ ratio: 1 });
     const first = line(page).filter({ hasText: "Blue or green?" });
     await expect(first).toHaveText(
-      "“Blue or green?” no longer waits for you. What you haven't sent yet is still there, on RA-1 Rear cover.",
+      "“Blue or green?” is no longer waiting for you. Your unsent reply is still there, on RA-1 Rear cover.",
     );
     await expect(line(page).filter({ hasText: "Paint" })).toHaveText(
-      "“Paint” no longer waits for you. What you haven't sent yet is still there, among the topics about the whole project.",
+      "“Paint” is no longer waiting for you. Your unsent reply is still there, among the topics about the whole project.",
     );
     await first.getByRole("button").click();
     await expect(issue(page).getByRole("heading", { name: "Rear cover" })).toBeVisible();
@@ -143,9 +143,9 @@ test("the Inbox says whose messages Hub can't read, since questions there are mi
   });
   await goTo(page, "Inbox");
   await expect(rows(page)).toHaveCount(1, soon);
-  const says = view(page).getByText("Hub can't read the messages of");
+  const says = view(page).getByText("Hub can't read the messages in");
   await expect(says).toHaveText(
-    "Hub can't read the messages of “Synth”, so questions from there may be missing here. Try again",
+    "Hub can't read the messages in “Synth”, so some questions may be missing here. Try again",
     soon,
   );
   await expect(says).toBeInViewport({ ratio: 1 });

@@ -891,7 +891,7 @@ test("only the owner keeps a picture, once, and only one its request names (B61)
   expect(workspace(state.p).items.get(id)).toEqual({ ...item, revision: at + 1 });
   const entry = state.p.history.at(-1);
   expect(entry).toMatchObject({ actor: "Owner", work: { type: "keep", kept } });
-  expect(entry && said(entry)).toBe("You kept a picture of this");
+  expect(entry && said(entry)).toBe("You kept a picture from this");
   expect(keptOf(state.p, verify, kept)).toEqual(kept);
   expect(keptOf(state.p, verify, { folder: "DE", name: "DE-1-b.png" })).toBeUndefined();
   expect(refusal(() => keep(id))).toEqual({ reason: "invalid" });

@@ -80,7 +80,7 @@ test("rules from a restored backup wait in the Inbox until the owner has confirm
     true,
   ]);
   expect(row && stopWords(row)).toEqual({
-    ...{ text: "Agents ask before every change until you've confirmed them.", wait: true },
+    ...{ text: "Agents will ask before every change until you confirm these rules.", wait: true },
   });
   expect(read().needs).toHaveLength(1);
   const { state } = d.rules({ type: "read" });

@@ -60,11 +60,11 @@ const both = (
   one: string,
   many = one.replace(/^is /, "are ").replace(/^waits /, "wait "),
 ): Stands => ({ one, many });
-export const asBefore = both("is as it was before", "are as they were before");
+export const asBefore = both("is back to how it was", "are back to how they were");
 /** How something stands now that the answer about it is gone. */
 function standsNow(p: Project, id: string, { whose, status, sorts, checker }: Reader): Stands {
   const owner = whose === "your";
-  const answer = both(`waits for ${whose} answer again`);
+  const answer = both(`is waiting for ${whose} answer again`);
   const checks = (on: string) => {
     const [check] = [...requests(p).values()].filter(
       (r) => r.on === on && !r.resolution && !isSpot(r) && r.kind !== "decide",
@@ -75,7 +75,7 @@ function standsNow(p: Project, id: string, { whose, status, sorts, checker }: Re
     const named = !by ? undefined : by.kind === "Agent" ? by.name : "a coordinator";
     const has = item && checker?.(item);
     const who = !named || has?.mine ? whose : `${has?.name ?? named}'s`;
-    return both(`waits for ${who} review again`);
+    return both(`is waiting for ${who} review again`);
   };
   const need = requirements(p).get(id);
   if (need) {
@@ -86,7 +86,7 @@ function standsNow(p: Project, id: string, { whose, status, sorts, checker }: Re
     if (state === "dropped") return both("is dropped again");
     if (state === "deferred") return both("is kept for later again");
     const [check] = need.work.flatMap((on) => checks(on) ?? []);
-    return check ?? both("stands as it did before", "stand as they did before");
+    return check ?? both("is back to how it was", "are back to how they were");
   }
   const item = workspace(p).items.get(id);
   if (!item) return asBefore;
@@ -200,7 +200,7 @@ function givenBack(p: Project, entry: Entry, view: OwnersView) {
   if (id === undefined)
     return isDue(p)
       ? both("is waiting for you again")
-      : both(`is ${offUntil(p)} again`, "are as they were before");
+      : both(`is ${offUntil(p)} again`, "are back to how they were");
   if (wrote) return undefined;
   if (putAwayBy(p, entry, id)) return both("is dropped");
   if (still && workspace(p).items.get(id)?.suggestion === "parked")
@@ -213,14 +213,14 @@ export function undoneText(p: Project, entry: Entry, view: OwnersView) {
   const stands = givenBack(p, entry, view);
   if (id === undefined || !stands)
     return wrote && id !== undefined
-      ? `Undone. The comment on ${nameOf(p, id)} is gone again.`
+      ? `Undone. Your comment on ${nameOf(p, id)} is gone.`
       : `Undone. ${quoted(p.title)} ${stands?.one}.`;
   const number = itemNumbers(p);
   rest.sort((a, b) => (number.get(a) ?? 0) - (number.get(b) ?? 0));
   const names = rest.slice(0, most).map((one) => nameOf(p, one));
   if (rest.length > most) names.push(`${rest.length - most} more`);
   return `Undone. ${capital(whatWaits(stands, nameOf(p, id)))} ${stands.one}.${
-    names.length ? ` ${listed(names)} ${rest.length > 1 ? "are" : "is"} as before too.` : ""
+    names.length ? ` ${listed(names)} ${rest.length > 1 ? "are" : "is"} back as before too.` : ""
   }`;
 }
 /** The same where nothing was written yet, so these stand as they did all along. */
@@ -239,7 +239,7 @@ export function undoneNow(p: Project, ids: readonly string[], view: OwnersView) 
 const whatWaits = ({ the, name }: Stands, thing: string) =>
   name ?? (the ? `${the} ${thing}` : thing);
 /** What is said when nobody could tell whether Undo got through. */
-export const undoUnsure = "Hub couldn't confirm that your Undo was saved.";
+export const undoUnsure = "Hub couldn't confirm that this was undone.";
 /** Why something wasn't put back as it was. Then it names the Undo, not what it wrote for it. */
 export const undoFailed = ({ unsure, text }: Extract<Sent, { ok: false }>) =>
   unsure === undefined ? { text } : { text: undoUnsure, unsure: true as const };

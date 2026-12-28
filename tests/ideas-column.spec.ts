@@ -294,7 +294,7 @@ test("ideas nobody has touched for a month are offered one by one, and Keep for 
   await expect(step).toContainText("2 more after this one.");
   await shot(page, "old-step");
   await button(step, "Keep for later").click();
-  await expect(bar(page)).toContainText("Hub brings it up again in a month.");
+  await expect(bar(page)).toContainText("Hub will bring it up again in a month.");
   expect(d.sent).toMatchObject([{ type: "triage", id: echo, outcome: "park" }]);
   // Taken back it lies there as long as before.
   await expect(ideas(page)).toContainText("2 untouched for a month.");

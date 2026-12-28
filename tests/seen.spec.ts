@@ -172,7 +172,7 @@ test("a message that is open in the Inbox shows what the agent adds, and an answ
   // A double press is one, so it doesn't send what the first one held back.
   await send.dblclick();
   await expect(pane(page).getByRole("alert")).toHaveText(
-    "App wrote more while you were writing, so your reply isn't sent yet. Read it, then press Answer again.",
+    "App wrote more while you were writing, so your reply hasn't been sent yet. Read that first, then press Answer again.",
   );
   await expect(said).toBeInViewport();
   await stands(send, at);
@@ -241,7 +241,7 @@ test("in Messages a reply waits for what came while it was written, and one more
     return read.ok ? read.discussions[0]?.length : 0;
   };
   await send.click();
-  await expect(talk.getByRole("alert")).toContainText("so your reply isn't sent yet");
+  await expect(talk.getByRole("alert")).toContainText("so your reply hasn't been sent yet");
   await expect(talk.getByText("the chip is gone")).toBeInViewport();
   expect(count()).toBe(2);
   await send.click();

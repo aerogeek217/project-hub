@@ -35,7 +35,7 @@ export function WentTo({
     <p>
       <bdi>{quoted(d.subject, 80)}</bdi>{" "}
       {waited
-        ? `no longer waits for you. What you haven't sent yet is still there, ${on ? "on" : "among"}`
+        ? `is no longer waiting for you. Your unsent reply is still there, ${on ? "on" : "among"}`
         : `is ${on ? "on" : "among"}`}{" "}
       <button
         type="button"
@@ -51,7 +51,7 @@ export function WentTo({
           "the topics about the whole project"
         )}
       </button>
-      {waited ? "." : ` now.${unsent ? " What you haven't sent yet is there too." : ""}`}
+      {waited ? "." : ` now.${unsent ? " Your unsent reply is there too." : ""}`}
     </p>
   );
 }

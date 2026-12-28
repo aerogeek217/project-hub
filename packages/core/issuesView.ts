@@ -118,7 +118,7 @@ const leftFor = (row: Listed, { prefs, now }: Pick<IssuesFrom, "prefs" | "now">)
   if (row.away || row.item.stage !== "To do") return movedTo(row, prefs.stages);
   const { project: p, item } = row;
   return heldByEpic(p, item, facts(p).items, { now })
-    ? `Its epic is under ${namesOf(prefs).Later} now`
+    ? `Its epic is now under ${namesOf(prefs).Later}`
     : undefined;
 };
 const says = (row: Listed, moved: string | undefined): Listed =>
@@ -136,9 +136,9 @@ function linesNow(
   const { asked, hidden } = had;
   const key = asked?.row?.key ?? words.trim().toUpperCase();
   return {
-    ...(asked ? { asked: now.asked ?? { text: `${key} fits your filters now.` } } : {}),
+    ...(asked ? { asked: now.asked ?? { text: `${key} matches your filters now.` } } : {}),
     ...(hidden
-      ? { hidden: now.hidden ?? { text: "The filters leave out nothing more.", one: false } }
+      ? { hidden: now.hidden ?? { text: "The filters no longer hide anything.", one: false } }
       : {}),
   };
 }
@@ -202,7 +202,7 @@ export function liveView(
             epic: had.epic,
           };
         }),
-        ...(group.still ? { still: now?.still ?? "Agents take work from here again." } : {}),
+        ...(group.still ? { still: now?.still ?? "Agents can start work here again." } : {}),
       };
     });
     return {

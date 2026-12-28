@@ -196,7 +196,7 @@ function changeWords(field: GroomField, from: string, to: string) {
       if (!to) return `removed ${from} as its reviewer`;
       return `asked ${to} to review it${from ? ` instead of ${from}` : ""}`;
     case "computerOnly":
-      return to ? "kept it for agents on your computer" : "opened it to agents in the cloud too";
+      return to ? "limited it to agents on your computer" : "opened it to agents in the cloud too";
     default: {
       const name = field === "due" ? "due date" : "priority";
       if (!to) return `removed the ${name}, which was ${from}`;

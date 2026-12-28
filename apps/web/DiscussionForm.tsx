@@ -17,16 +17,16 @@ export type Refused = { reason: string; why: string };
 /** What the owner is told when a write in a topic was refused (PH-12). Agents have words of their own. */
 export const refusals: Partial<Record<string, string>> & { storage: string } = {
   conflict:
-    "Something changed in the meantime, or an earlier version of this was saved already. Have a look, then send it again if you still need to.",
+    "Something has changed, or an earlier version of this was already saved. Take a look, then send it again if you still need to.",
   changed:
     "Someone wrote in this topic while you were writing, so this wasn't saved. Read what's new, then send it again.",
   resolved:
-    "This topic was closed while you were writing, so this wasn't saved. Read the answer it has now, then send yours again.",
+    "This topic was closed while you were writing, so this wasn't saved. Read the current answer, then send yours again.",
   audience:
-    "This topic was shared while you were writing, so your message wasn't sent. See below who can read it now, then send it again.",
-  full: "There's no more room in this topic. Start a new one to go on.",
+    "This topic was shared while you were writing, so your message wasn't sent. Check below who can read it now, then send it again.",
+  full: "This topic is full. Start a new one to continue.",
   storage:
-    "Hub can't tell whether this was saved. Send it again to be sure: it won't be there twice.",
+    "Hub couldn't confirm that this was saved. Send it again to be sure. It's never saved twice.",
   invalid: "Hub couldn't save this. Check the text and try again.",
 };
 /** Why this write was refused, in the owner's words. Hub names only what is wrong in their own text. */
@@ -39,8 +39,8 @@ export const isUnsure = ({ why }: Refused) => why === refusals.storage;
 /** What came while the owner was writing a reply, which waits until they have read it (B141). */
 export const moreWords = (names: string[], button = "Reply") =>
   names.length
-    ? `${nameList([...new Set(names)], 2)} wrote more while you were writing, so your reply isn't sent yet. Read it, then press ${button} again.`
-    : `This topic was closed or reopened while you were writing, so your reply isn't sent yet. Have a look, then press ${button} again.`;
+    ? `${nameList([...new Set(names)], 2)} wrote more while you were writing, so your reply hasn't been sent yet. Read that first, then press ${button} again.`
+    : `This topic was closed or reopened while you were writing, so your reply hasn't been sent yet. Take a look, then press ${button} again.`;
 export const text = (data: FormData, name: string) => String(data.get(name) ?? "");
 
 /**

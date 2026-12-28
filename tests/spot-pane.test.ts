@@ -64,8 +64,8 @@ test("a spot check is said to have left its list only once it has", () => {
   const at = now.getTime();
   const said = (ms?: number) => wentWords(b.state.p, b.request(spot), false, ms).text;
   const rest = "You can still review it on its own page.";
-  expect(said(at + 60_000)).toBe(`PS-1 is no longer in this list. ${rest}`);
-  expect(said(at + 14 * day - 1)).toBe(`PS-1 is no longer in this list. ${rest}`);
+  expect(said(at + 60_000)).toBe(`PS-1 is no longer on this list. ${rest}`);
+  expect(said(at + 14 * day - 1)).toBe(`PS-1 is no longer on this list. ${rest}`);
   expect(said(at + 14 * day)).toBe(`PS-1 left this list after 14 days. ${rest}`);
 });
 
@@ -143,7 +143,7 @@ test("an answer to a spot check that comes to nothing says why, and leads back t
   await outbox.flush();
   expect(said()).toEqual([
     {
-      text: "Third reopened PS-1 first, so your answer wasn't saved. Your note is kept.",
+      text: "Third reopened PS-1 first, so your answer wasn't saved. Hub kept your note.",
       // What they wrote is there to copy, since the work has no check to put it in.
       open: { request: spot, label: "Open" },
       retry: false,
@@ -203,7 +203,7 @@ function half(also: string[] = []) {
   const one = picked([tune, ...also], b);
   return { ...one, tune, rest };
 }
-const since = "Closed by Coordinator. You reviewed PS-R1 since.";
+const since = "Closed by Coordinator. You've since reviewed PS-R1.";
 
 test("work the owner has checked whole since is over with as a spot check (B63)", () => {
   const { b, id, spot, tune, rest } = half();

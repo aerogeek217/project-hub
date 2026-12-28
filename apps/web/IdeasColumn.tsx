@@ -325,7 +325,7 @@ export function IdeasColumn<Id extends string>({
         {own.more}
         {!ideas.length && (
           <p className="dim">
-            {searched ? "No idea has this." : "Nothing here. Write one down, however rough."}
+            {searched ? "No ideas match." : "Have an idea? Write it down, however rough."}
           </p>
         )}
         {theirs.length > 0 &&

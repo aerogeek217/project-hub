@@ -145,8 +145,8 @@ test("history keeps the first window and every change to it (PH-2)", async () =>
     .history.slice(-3)
     .map((one) => workSaid(one, new Map()));
   expect(said).toEqual([
-    "You started a work session, which runs until December 21 at 1:00 PM (America/New_York)",
-    "You extended the work session, which runs until December 21 at 2:00 PM (America/New_York)",
+    "You started a work session until December 21 at 1:00 PM (America/New_York)",
+    "You extended the work session until December 21 at 2:00 PM (America/New_York)",
     "You finished the work session",
   ]);
   store.close();
@@ -191,7 +191,7 @@ test("of two starts one wins, and the other says why (PH-2)", async () => {
   expect(() => session(p, start, { revision })).toThrow("Conflict");
   expect(refusal(() => session(p, start))).toEqual({
     reason: "open",
-    why: expect.stringContaining("has a work session already"),
+    why: expect.stringContaining("already has a work session"),
   });
   expect(projectSessions(get(p)).size).toBe(1);
   // The next one starts only when someone starts it.

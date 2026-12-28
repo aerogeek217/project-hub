@@ -164,7 +164,7 @@ test("the map shows what is left of each area and folds the finished ones (B62)"
   ]);
   await chip(page, "SY-R2").click();
   await expect(heading(panel(page, "SY-R2"))).toBeFocused();
-  await expect(panel(page, "SY-R2")).toContainText(/You reviewed this .*, and it's met\./);
+  await expect(panel(page, "SY-R2")).toContainText(/You marked this .* as met\./);
   await press(panel(page, "SY-R2"), "Close");
   await expect(chip(page, "SY-R2")).toBeFocused();
 
@@ -258,17 +258,17 @@ test("the owner says they have checked a requirement themselves, and that it is 
 
   await press(asked, "Mark as met…");
   await press(asked, "Mark as met");
-  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
-  await expect(asked).toContainText("Your answer is being saved.");
+  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(asked).toContainText("Saving your answer…");
   await press(bar(page), "Undo");
   await expect(button(asked, "Mark as met")).toBeVisible();
   await expect(heading(asked)).toBeFocused();
   expect(d.sent).toEqual([]);
   await press(asked, "Mark as met");
-  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("Saving in 5 seconds.");
   await page.clock.runFor(5000);
   await expect(asked.locator(".work-stage")).toHaveText("Met. User requirement in Power.");
-  await expect(asked).toContainText(/You reviewed this .*, and it's met\./);
+  await expect(asked).toContainText(/You marked this .* as met\./);
   await expect(button(asked, "Mark as met…")).toHaveCount(0);
   expect(d.sent).toEqual([
     {
@@ -310,7 +310,7 @@ test("the owner checks a technical requirement and finds it isn't met (B62)", as
   await press(asked, "Not met…");
   await box(asked, "What went wrong (required)").fill("The mixer still reads the knobs");
   await press(asked, "Add a bug");
-  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("Saving in 5 seconds.");
   await page.clock.runFor(5000);
   await expect(asked.locator(".work-stage")).toContainText("Not met");
   await expect(asked).toContainText(/it wasn't met\. Still open: SY-10\./);
@@ -354,7 +354,7 @@ test("a project without requirements says what they are for, until the owner wri
   const title = box(fresh, "Title");
   await expect(title).toBeFocused();
   await expect(fresh.getByRole("radio", { name: /^User/ })).toBeChecked();
-  await expect(fresh).toContainText("Only you can say that this requirement is met.");
+  await expect(fresh).toContainText("Only you can mark this requirement as met.");
   await shot(page, "form");
   // Nothing is sent that Hub can't keep. The field says why, and has the focus.
   await press(fresh, "Save");
@@ -416,7 +416,7 @@ test("the owner accepts a proposed requirement and hears its work is already don
   await expect(asked).toContainText("Builder");
   await expect(asked).toContainText("Players asked for it.");
   await expect(await moreAbout(page)).toContainText(
-    "Only you can say that this requirement is met. Epic: Sound.",
+    "Only you can mark this requirement as met. Epic: Sound.",
   );
   await press(asked, "Approve the requirement");
   await expect(bar(page)).toContainText(
@@ -566,7 +566,7 @@ test("a proposed change shows all it would do, what the owner changed since firs
     /Criterion 3 \(you changed this since\).*Now.*Battery and mains sound alike.*Suggested.*Removed/s,
     /Title.*Now.*Stay in tune for an hour.*Suggested.*Stay in tune all evening/s,
     /Criterion 2.*An hour later.*Three hours later/s,
-    /Kind.*User\. Only you can say that this requirement is met\..*Technical\. An agent can finish this without asking you\./s,
+    /Kind.*User\. Only you can mark this requirement as met\..*Technical\. An agent can finish this without asking you\./s,
   ]);
   await shot(page, "triage");
 
@@ -642,7 +642,7 @@ test("text that moved while the form was open keeps what the owner typed (B62)",
   await press(edit, "Save");
   // A screen reader hears the sentence, and reads the texts when the owner goes to them.
   await expect(edit.getByRole("alert")).toHaveText(
-    "SY-R1 changed while you had it open. What you typed is kept.",
+    "SY-R1 changed while you had it open. What you typed is still here.",
   );
   await expect(moved.locator(".req-change")).toHaveText([
     /Title.*Before.*Stay in tune for a show.*Now.*Stay in tune for two hours/s,
@@ -670,7 +670,7 @@ test("an accept is refused when the text moved, and shows the new text (B62)", a
   const change = await proposal(page, "Stay in tune for an hour");
   d.rewrite(tune, { title: "Stay in tune for two hours" });
   await press(change, "Approve the change");
-  await expect(change.getByRole("alert")).toContainText("SY-R1 has changed since you read it.");
+  await expect(change.getByRole("alert")).toContainText("SY-R1 has changed in the meantime.");
   await press(change, "Show it");
   await expect(change.locator(".req-change")).toHaveText([
     /you changed this since.*Stay in tune for two hours.*Stay in tune all evening/s,
@@ -847,7 +847,7 @@ test("what the owner did to a change goes on once that is accepted in the Inbox 
   await press(panel(page, "SY-R1"), "Edit");
   const edit = form(page, "Edit SY-R1");
   await expect(edit.getByRole("alert")).toHaveText(
-    "The change to SY-R1 was answered while you had it open. What you typed is kept. Criterion 4, which you removed here, is in SY-R1 now. It stays removed in this form, so saving removes it there too.",
+    "The change to SY-R1 was answered while you had it open. What you typed is still here. Criterion 4, which you removed here, is in SY-R1 now. It stays removed in this form, so saving removes it there too.",
   );
   await shot(page, "took-out");
   await press(edit, "Continue editing");
@@ -916,7 +916,7 @@ test("a save refused after the owner has left is told in the bar, which opens it
   await expect(bar(page)).toHaveCount(0);
   answer();
   await expect(bar(page).getByRole("alert")).toHaveText(
-    "SY-R1 Nothing was saved. What you typed is kept.Open",
+    "SY-R1 Nothing was saved. What you typed is still here.Open",
   );
   await fits(page, 1280);
   await shot(page, "not-saved-elsewhere");
@@ -925,7 +925,7 @@ test("a save refused after the owner has left is told in the bar, which opens it
   await expect(title).toBeFocused();
   await expect(title).toHaveValue("Hold the pitch");
   await expect(edit.getByRole("alert")).toHaveText(
-    "SY-R1 changed while you had it open. What you typed is kept.",
+    "SY-R1 changed while you had it open. What you typed is still here.",
   );
   await expect(bar(page)).toHaveCount(0);
   await press(edit, "Keep my version");
@@ -943,7 +943,7 @@ test("a save refused after the owner has left is told in the bar, which opens it
   await goTo(page, "Inbox");
   answer();
   await expect(bar(page).getByRole("alert")).toContainText(
-    "New requirement “Fit in a coat pocket” Hub couldn't confirm that this was saved. What you typed is kept.",
+    "New requirement “Fit in a coat pocket” Hub couldn't confirm that this was saved. What you typed is still here.",
   );
   await press(bar(page), "Open");
   await expect(box(fresh, "Title")).toHaveValue("Fit in a coat pocket");
@@ -1057,7 +1057,7 @@ test("a change answered in the Inbox after its form was begun ends that form's d
   await press(panel(page, "SY-R1"), "Edit");
   const edit = form(page, "Edit SY-R1");
   await expect(edit.getByRole("alert")).toHaveText(
-    "The change to SY-R1 was answered while you had it open. What you typed is kept.",
+    "The change to SY-R1 was answered while you had it open. What you typed is still here.",
   );
   await press(edit, "Cancel");
   await meanwhile(page, () => d.propose({ title: "Stay in tune all night" }, "It is.", tune));
@@ -1079,7 +1079,7 @@ test("the owner hears that a requirement was dropped before they save it (B62)",
   d.set(tune, "dropped", 1);
   await press(edit, "Save");
   await expect(edit.getByRole("alert")).toHaveText(
-    "SY-R1 was dropped while you had it open. What you typed is kept.",
+    "SY-R1 was dropped while you had it open. What you typed is still here.",
   );
   await expect(button(edit, "Save")).toHaveCount(0);
   await expect(button(edit, "Continue editing")).toBeFocused();

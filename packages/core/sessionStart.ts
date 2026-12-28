@@ -158,7 +158,7 @@ export function beforeStart(
   return {
     ...(strict.size
       ? {
-          changes: `You approve everything in ${some([...strict])} now. Until this session ends, ${who} ${
+          changes: `You currently approve everything in ${some([...strict])}. Until this session ends, ${who} ${
             level === "delegated" ? "approves finished work" : "approves small things"
           }, and agents start without asking you.`,
         }
@@ -170,9 +170,9 @@ export function beforeStart(
       asks,
       `What ${who} did itself${level === "checkpoints" ? "" : " or leaves to you"}`,
       `${level === "checkpoints" ? "All finished work" : "Finished work"}, if Hub hasn't heard from ${who} for 4 hours`,
-      "Work with a problem someone reported, new ideas and new requirements",
+      "Work with a reported problem, new ideas and new requirements",
       ...(marked.length ? [`${keysOf(marked)}, marked “Require my review”`] : []),
-      ...(last.length ? [`${keysOf(last)}, which may be the last for a requirement`] : []),
+      ...(last.length ? [`${keysOf(last)}, which may complete a requirement`] : []),
       ...(theirs ? [`${issues(theirs)} already waiting for your review`] : []),
     ],
   };

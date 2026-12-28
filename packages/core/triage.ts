@@ -145,19 +145,19 @@ export const triageWords = {
     "Only the owner says what an idea becomes, its lane and its priority, so leave out kind, lane and priority. If you'd give it another priority, say so in note.",
   epicIdea: "Only an idea can become an epic, and this is a bug.",
   epicStarted: "Someone has started this, so it can't become an epic.",
-  epicLinked: "This is linked to a requirement, and an epic can't be. Take that link away first.",
+  epicLinked: "This is linked to a requirement, and epics can't be. Remove that link first.",
   epicHolds:
-    "A bug was merged into this, and nobody would fix it in an epic. Restore that bug first.",
+    "A bug was merged into this, and it wouldn't get fixed as part of an epic. Restore the bug first.",
   leaveBack: "leave is for something that waits in triage. Leave it out to restore this.",
   note: "Say why in note. The owner and whoever reported it will read it.",
   mine: "This is yours to answer, so leave out leave and doneBy.",
-  never: "Nobody has decided anything on this, so there's nothing to undo.",
-  waiting: "This is waiting for a decision already.",
-  planned: "This is planned already, so there's nothing left to decide.",
+  never: "Nobody has decided on this yet, so there's nothing to undo.",
+  waiting: "This is already waiting for a decision.",
+  planned: "This is already planned, so there's nothing left to decide.",
   putAway: "This was planned when it was dropped, so it can't go back to the new bugs and ideas.",
   wasPlanned:
     "This was planned when it was kept for later, so it can't go back to the new bugs and ideas.",
-  sorted: "Hub kept this as an idea when it was updated",
+  sorted: "Hub kept this as an idea during an update",
   gone: "This was planned when it was dropped, so there's nothing left to decide.",
   parkGone: "This won't be done, so it can't become an idea. Restore it first.",
   parkHolds: "Only an issue can become an idea, not an epic or a milestone.",
@@ -544,7 +544,7 @@ function backWrong(p: Project, item: Item, items: Items) {
   const { parent } = (idea ? trail.idea : undefined) ?? trail.from;
   const was = parent && items.get(parent);
   if (was && within(was, item.id, items))
-    return `This was under ${keyOf(p, was.id)}, and that is under this now. Move ${keyOf(p, was.id)} first.`;
+    return `This was under ${keyOf(p, was.id)}, which is now under this. Move ${keyOf(p, was.id)} first.`;
   if (idea) {
     if (!takenIn(item)) return undefined;
     if (item.stage !== "To do") return triageWords.parkStarted;

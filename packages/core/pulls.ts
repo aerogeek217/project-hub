@@ -440,21 +440,21 @@ export const stateWords: Record<PullState, string> = {
 };
 export const problemWords: Record<PullReason, string> = {
   offline: "Couldn't reach GitHub.",
-  denied: "GitHub won't show this repository. It may be private or renamed.",
-  limited: "GitHub's hourly limit is reached.",
+  denied: "GitHub won't show this repository. It may be private, or it may have been renamed.",
+  limited: "GitHub's hourly limit has been reached.",
   slow: "GitHub took too long to answer.",
   unreadable: "GitHub's answer was too large or not what Hub expected.",
-  refused: "GitHub refused your key. It may have ended or been deleted.",
-  blocked: "GitHub is turning sign-ins away for a while, after too many it refused.",
+  refused: "GitHub refused your key. It may have expired or been deleted.",
+  blocked: "GitHub is blocking sign-ins for a while, because too many failed.",
   reach:
-    "Your key can't read all of this repository. Check that it covers the repository, that it can read pull requests, Actions and commit statuses, and that it has been approved.",
-  classic: "This key is of an older kind that can change things on GitHub. Make a new one.",
+    "Your key can't read all of this repository. Make sure that it covers the repository, can read pull requests, Actions and commit statuses, and has been approved.",
+  classic: "This key is an older type that can change things on GitHub. Make a new one.",
   locked: "Hub can't open the saved key on this computer. Save it again.",
   public: "This repository is public, so it needs no key. Link it without one.",
 };
 export const pullWords = {
   none: "No pull request is linked.",
-  elsewhere: "This links to another repository, which Hub didn't look at.",
+  elsewhere: "The linked pull request is in another repository, so Hub didn't look it up.",
   fork: "from a fork",
   changed: "It has changed since this was sent to you",
   missing: "GitHub has no pull request with this number.",
@@ -463,7 +463,7 @@ export const pullWords = {
   others: "Checks from other apps aren't shown.",
   /** Turned off while the file that holds the permission and the results can't be changed. */
   clearing:
-    "It's off now. Hub couldn't delete what it read yet, and keeps trying. If Hub closes before that works, turn it off again next time.",
+    "Pull requests are off, but Hub hasn't been able to delete what it read yet. It will keep trying. If Hub closes before that works, turn them off again next time.",
 };
 /** The address as text to copy, never a link. */
 export const pullAddress = (repo: string, number: number) =>

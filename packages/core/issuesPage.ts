@@ -299,10 +299,10 @@ export function finder(projects: readonly Project[], typed: string) {
 function whyAway(row: IssueRow, input: IssuesInput, board: boolean) {
   const { item, key: name, project } = row;
   const { filters, choice, steps } = input;
-  const leaves = (is: string) => `${name} ${is}, so the filters leave it out.`;
+  const leaves = (is: string) => `${name} ${is}, so the filters hide it.`;
   if (choice.size && !choice.has(project.id))
-    return `${name} is in ${project.title}, which you haven't picked at the top.`;
-  if (row.gone) return leaves("went away with an answer that you undid");
+    return `${name} is in ${project.title}, which isn't selected at the top.`;
+  if (row.gone) return leaves("was removed when you undid an answer");
   if (item.suggestion === "dismissed" && (board || !ofStatus(row, filters.status, input)))
     return leaves(item.into ? "was merged into something else" : "won't be done");
   if (row.under && !steps) return `${name} is an agent subtask, and those are hidden.`;
@@ -416,7 +416,7 @@ export function letThrough(input: IssuesInput, board = false): Let {
 function hiddenWords(n: number, more: boolean, what: string) {
   const one = n === 1;
   const counted = more ? "more" : one ? "issue" : "issues";
-  return `${n} ${counted} ${one ? "has" : "have"} ${what}, but the filters leave ${one ? "it" : "them"} out.`;
+  return `${n} ${counted} ${one ? "has" : "have"} ${what}, but the filters hide ${one ? "it" : "them"}.`;
 }
 /**
  * How many issues of a project aren't done yet, agents' own left out: what the list shows of it
@@ -569,10 +569,10 @@ export const looseWords = (n: number) =>
 
 /** Nothing shows: why, and what to do. */
 export function noneWords(projects: number, any: boolean) {
-  if (!projects) return "Add a project first. Its issues show here.";
+  if (!projects) return "Add a project first. Its issues will show up here.";
   return any
-    ? "No issue fits these filters."
-    : "There are no issues yet. Use New issue at the top to write the first one.";
+    ? "No issues match these filters."
+    : "No issues yet. Use New issue at the top to add the first one.";
 }
 /** Whether there is any issue at all that isn't an agent's own. */
 export const anyIssue = (projects: readonly Project[]) =>

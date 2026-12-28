@@ -109,7 +109,7 @@ test("a queue that is late never ends the next wait (B186)", async () => {
   const was = project();
   expect(await end(b, file, { since: first, outcome: "result" })).toMatchObject({
     code: 0,
-    text: "Nothing changed on DE-1. That wait is over, and this waits for something else by now.",
+    text: "Nothing changed on DE-1. That wait is over, and this is now waiting for something else.",
     asked: 1,
   });
   expect([over(), project()]).toEqual([undefined, was]);
@@ -131,7 +131,7 @@ test("a time that names no wait there at all is wrong, and says so (B186)", asyn
   await b.deliver("Antigravity", "a1", id);
   expect(await end(b, file, { since })).toMatchObject({
     code: 0,
-    text: "Nothing changed on DE-1. This doesn't wait for a wake-up, so there is nothing to end.",
+    text: "Nothing changed on DE-1. This isn't waiting for a wake-up, so there's nothing to end.",
   });
 });
 
@@ -143,7 +143,7 @@ test("when someone works on it again, or has said it already, nothing changes (B
   expect(both.map(({ code }) => code)).toEqual([0, 0]);
   expect(both.map(({ text }) => text.replace("Claude has", "Antigravity has")).sort()).toEqual([
     "DE-1: that wait is over. Nobody is working on this now. Claude sees that it can continue, and so does Antigravity (agent, a1).",
-    "Nothing changed on DE-1. Antigravity has said already that this wait is over.",
+    "Nothing changed on DE-1. Antigravity already said that this wait is over.",
   ]);
   expect(project().history.filter(({ work }) => work?.type === "endWait")).toHaveLength(1);
   await b.call("Claude", "c1", "claim", { id });
@@ -151,14 +151,14 @@ test("when someone works on it again, or has said it already, nothing changes (B
   for (const o of [{ since }, {}])
     expect(await end(b, other, o)).toMatchObject({
       code: 0,
-      text: "Nothing changed on DE-1. Claude is working on this, so there is nothing to end.",
+      text: "Nothing changed on DE-1. Claude is working on this, so there's no wait to end.",
     });
   // One that keeps the issue while it waits goes on by itself.
   const keeps = { id, note: "x", wait: { for: runs, minutes: 60 } };
   await b.call("Claude", "c1", "progress", keeps);
   expect(await end(b, other)).toMatchObject({
     code: 0,
-    text: expect.stringContaining("Claude still has this and continues it"),
+    text: expect.stringContaining("Claude still has this and will continue"),
   });
   expect(project().history.length).toBe(was.history.length + 1);
 });
@@ -463,7 +463,7 @@ test("the built client ends a wait and shows no grant (B186)", async () => {
   const second = await run(what, { PROJECT_HUB_GRANT: secret });
   expect(second).toEqual({
     code: 0,
-    out: "Nothing changed on DE-1. Claude has said already that this wait is over.\n",
+    out: "Nothing changed on DE-1. Claude already said that this wait is over.\n",
   });
   const none = await run(what, { PROJECT_HUB_GRANT: "" });
   expect([none.code, none.out]).toEqual([2, expect.stringContaining("no access to ask Hub with")]);

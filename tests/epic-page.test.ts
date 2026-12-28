@@ -162,7 +162,7 @@ test("a title adds an issue to the epic, and can be taken back (B152)", async ()
   // An epic that is closed takes nothing in.
   const [stale, sends] = [d.p, ownerWrites(d)];
   d.change(tune, { stage: "Done" }, -1);
-  const text = "The epic was closed meanwhile, so “Fit the feet” wasn't added.";
+  const text = "The epic has been closed, so “Fit the feet” wasn't added.";
   for (const way of [sends, ownerWrites(d)])
     expect(await addIssue(way, stale, tune, "Fit the feet")).toMatchObject({ ok: false, text });
 });
@@ -183,14 +183,14 @@ test("what is typed finds an issue that is there by its number or its title (B15
   };
   for (const typed of ["SY-4", "sy-4", "#4", "4", " 4 "])
     expect(found(typed)).toEqual({ exact: [lid, undefined] });
-  expect(found("SY-3")).toEqual({ exact: [knob, "is in this epic already"] });
+  expect(found("SY-3")).toEqual({ exact: [knob, "is already in this epic"] });
   expect(found("SY-6")).toEqual({ exact: [done, "is done"] });
   expect(found("XY-4")).toEqual([]);
   // Those that can come here first, and none that is done.
   expect(found("smooth")).toEqual([
     [lid, undefined],
     [sand, "is with Builder"],
-    [knob, "is in this epic already"],
+    [knob, "is already in this epic"],
   ]);
   expect(found("s")).toEqual([]);
   // Neither the epic itself nor another is an issue.

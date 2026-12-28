@@ -398,7 +398,7 @@ export function checkWords(
     );
   else if (checked)
     out.push(
-      `You reviewed this on ${day(checked.at)}, but ${named(reopened)} ${reopened.length === 1 ? "was" : "were"} reopened after that.${done ? " By now it's all done again." : ""}`,
+      `You reviewed this on ${day(checked.at)}, but ${named(reopened)} ${reopened.length === 1 ? "was" : "were"} reopened after that.${done ? " Everything is done again now." : ""}`,
     );
   else if (view.unchecked)
     out.push("Everything for this is built, but you haven't reviewed it yet.");
@@ -422,7 +422,7 @@ export function criterionMet(view: RequirementView, n: number): boolean | undefi
 
 /** What each kind changes, for the one choice in the form and wherever it is told. */
 export const kindWords = {
-  user: { name: "User", means: "Only you can say that this requirement is met." },
+  user: { name: "User", means: "Only you can mark this requirement as met." },
   technical: { name: "Technical", means: "An agent can finish this without asking you." },
 } as const;
 
@@ -556,8 +556,8 @@ export const proposedDifferences = (p: Project, view: RequirementView) =>
  */
 export function stateMoved(key: string, was: Reading, now: Reading): string | undefined {
   const did = {
-    proposed: "proposed",
-    accepted: was.state === "proposed" ? "accepted" : "restored",
+    proposed: "suggested",
+    accepted: was.state === "proposed" ? "approved" : "restored",
     deferred: "kept for later",
     dropped: "dropped",
   }[now.state];
@@ -734,7 +734,7 @@ export function draftProblem(
   const { title, statement, criteria, ref } = said(draft);
   const long = (text: string, max: number) =>
     text.length > max
-      ? `This has ${text.length.toLocaleString("en")} characters, and ${max.toLocaleString("en")} is the most.`
+      ? `This has ${text.length.toLocaleString("en")} characters. The limit is ${max.toLocaleString("en")}.`
       : undefined;
   if (drawsNothing(title)) return { part: "title", text: "Give it a title." };
   const tooLong = long(title, titleMax);
@@ -744,7 +744,7 @@ export function draftProblem(
   if (statement && drawsNothing(statement))
     return {
       part: "statement",
-      text: "There's nothing to see in this text. Write it again, or leave it empty.",
+      text: "This text has only invisible characters. Write it again, or leave it empty.",
     };
   for (const { id, text } of criteria) {
     const much = long(text, requirementText.criterion);
@@ -753,12 +753,12 @@ export function draftProblem(
   if (criteria.length > requirementLimits.criteria)
     return {
       part: "criteria",
-      text: `A requirement can have up to ${requirementLimits.criteria} criteria, and this has ${criteria.length}.`,
+      text: `A requirement can have up to ${requirementLimits.criteria} criteria, and this one has ${criteria.length}.`,
     };
   if (ref && !ownId.safeParse(ref).success)
     return {
       part: "ref",
-      text: `An ID can have up to ${requirementText.ownId} letters, digits and dots, such as H33. R with a number is what Hub uses itself.`,
+      text: `An ID can have up to ${requirementText.ownId} letters, digits and dots, such as H33. IDs like R5 are reserved for Hub.`,
     };
   return undefined;
 }
@@ -888,7 +888,7 @@ export function tookOut(
   );
   if (!out.length) return undefined;
   const one = out.length === 1;
-  return `${one ? "Criterion" : "Criteria"} ${listed(out)}, which you removed here, ${one ? "is" : "are"} in ${key} now. ${one ? "It stays" : "They stay"} removed in this form, so saving removes ${one ? "it" : "them"} there too.`;
+  return `${one ? "Criterion" : "Criteria"} ${listed(out)}, which you removed here, ${one ? "is" : "are"} now in ${key}. ${one ? "It's still" : "They're still"} removed in this form, so saving will remove ${one ? "it" : "them"} there too.`;
 }
 /**
  * A new requirement that turned out to be saved, though nobody heard so then. `same` says the
@@ -939,7 +939,7 @@ export function unsavedWords(
   const became = unsure ? "Hub couldn't confirm that this was saved." : "Nothing was saved.";
   return {
     about: view ? needName(p, view) : `New requirement ${quoted(title, 60)}`,
-    text: typed ? `${became} What you typed is kept.` : became,
+    text: typed ? `${became} What you typed is still there.` : became,
   };
 }
 

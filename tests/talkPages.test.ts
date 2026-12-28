@@ -171,7 +171,7 @@ test("approving waits for a question to the owner on the issue, or on the step b
   expect(asked(id).talk).toEqual([{ topic, item: id, who: "Nav", text: "Blue or green?" }]);
   expect(stillAsked(asked(id), {})).toBe("open");
   expect(askedWords(asked(id), "open").text).toBe(
-    "Nav asked you something about this. Answer that first, and then you can approve it.",
+    "Nav has a question about this. Answer it first, then you can approve.",
   );
   expect(asked(other).talk).toHaveLength(1);
   b.mine({ type: "reply", to: null, body: "Blue", answer: true, seen: 1 }, topic);
@@ -220,7 +220,7 @@ test("a yes isn't saved when a question was written on the issue in its five sec
   const [entry] = outbox.list();
   const words = entry && answerWords(entry, b.get(b.p));
   expect(words).toEqual({
-    text: "Your answer wasn't saved, because Nav asked you something about DE-1 in the meantime. Answer that first.",
+    text: "Nav asked you a question about DE-1 in the meantime, so your answer wasn't saved. Answer the question first.",
     open: { talk: { topic, reply: true }, on: id, label: "Open the question" },
     retry: true,
   });
@@ -233,13 +233,13 @@ test("a yes isn't saved when a question was written on the issue in its five sec
   // The question counts as well when the messages can't be read, and the window knows of it.
   lost = 2;
   shown = b.waiting();
-  expect((await again())?.text).toContain("Nav asked you something about DE-1");
+  expect((await again())?.text).toContain("Nav has a question for you about DE-1");
   // When nobody can say whether there is one, the yes isn't saved either, and the bar says why.
   b.mine({ type: "reply", to: null, body: "Blue", answer: true, seen: 1 }, topic);
   shown = b.waiting();
   lost = 2;
   expect(await again()).toMatchObject({
-    text: "Your answer wasn't saved, because Hub couldn't check whether an agent asked you something about DE-1.",
+    text: "Hub couldn't check whether an agent has a question about DE-1, so your answer wasn't saved.",
     retry: true,
   });
   // Another look can help there, so nothing offers to go on without one.
@@ -248,7 +248,7 @@ test("a yes isn't saved when a question was written on the issue in its five sec
   // It never helps where the messages can't be read, so there the owner can go on (ADR 0071).
   never = true;
   expect(await again()).toMatchObject({
-    text: "Your answer wasn't saved. Hub can't read the messages of “Demo”, so it can't tell whether someone asked you something about DE-1 first.",
+    text: "Your answer wasn't saved. Hub can't read the messages in “Demo”, so there may be a question about DE-1 that you haven't seen.",
     ...{ retry: true, anyway: "Approve anyway" },
   });
   expect(sent).toEqual([]);
@@ -298,7 +298,7 @@ test("an approval stops at a question about whatever closes with it (B150, W26)"
   await outbox.flush();
   const [entry] = outbox.list();
   expect(entry && answerWords(entry, b.get(b.p))).toMatchObject({
-    text: "Your answer wasn't saved, because Nav asked you something about DE-2 in the meantime. Answer that first.",
+    text: "Nav asked you a question about DE-2 in the meantime, so your answer wasn't saved. Answer the question first.",
     open: { talk: { topic, reply: true }, on: bug },
   });
   expect([id, bug].map((one) => b.item(one)?.stage)).toEqual(["Review", "To do"]);

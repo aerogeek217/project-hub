@@ -94,9 +94,9 @@ export const askedWords = (asked: OwnerAsks, left: Left, { replyTo = [] }: Draft
       : ((left === "new" ? fresh : asked.inText[0])?.who ?? "");
   return {
     text: {
-      open: `${who} asked you something about this. Answer that first, and then you can approve it.`,
-      text: `${who} asks you something here. Write an answer first, and then you can approve it.`,
-      new: `${who} asks something else since you wrote your answer. Look at that first, and then you can approve it.`,
+      open: `${who} has a question about this. Answer it first, then you can approve.`,
+      text: `${who} has a question for you. Answer it first, then you can approve.`,
+      new: `${who} has asked something new since you wrote your answer. Look at that first, then you can approve.`,
     }[left],
     names: [who],
   };

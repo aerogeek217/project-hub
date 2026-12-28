@@ -262,7 +262,7 @@ export function MessageOpen({
           Reopened by <bdi>{nameIn(ended.by)}</bdi>, {agoFrom(Date.parse(ended.at), now)}
         </small>
         <PlainText text={ended.reason ?? ""} />
-        <PlainText text={`The ${outcomeName(d).toLowerCase()} until then: ${text}`} />
+        <PlainText text={`Previous ${outcomeName(d).toLowerCase()}: ${text}`} />
         {at === messages.length && <i ref={end} aria-hidden="true" />}
       </li>
     );
@@ -332,7 +332,7 @@ export function MessageOpen({
             {wide && (
               <p className="hint">
                 Other projects can read this too, so open the {waiting.item ? "issue" : "topic"} to{" "}
-                {own.has ? "send your reply. It's there as well." : "reply."}
+                {own.has ? "send your reply. You'll find it there." : "reply."}
               </p>
             )}
             <div className="actions">{button}</div>
@@ -389,7 +389,7 @@ export function MessageOpen({
               </p>
               {!forThis && (
                 <p className="ip-since">
-                  You began this as a reply to{" "}
+                  You started this as a reply to{" "}
                   {own.aimed ? (
                     <>
                       <bdi>{whom}</bdi>: <bdi>{quoted(own.aimed.text, 80)}</bdi>
@@ -448,7 +448,7 @@ export function MessageOpen({
                   className="soft"
                   data-refuse="focus"
                   onClick={firstClick(() => {
-                    const seen = () => done(`You've read ${quoted(waiting.subject)}.`);
+                    const seen = () => done(`Marked ${quoted(waiting.subject)} as read.`);
                     if (stands)
                       void goOn().then((kept) => (kept ? seen() : setError(refusals.storage)));
                     else

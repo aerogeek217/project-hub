@@ -80,7 +80,11 @@ function awayWords({ waiting, silent, away }: Reach) {
     who.length ? [`${names(who)} ${who.length > 1 ? more : one}`] : [];
   const parts = [
     ...say(waiting, "hasn't seen this yet", "haven't seen this yet"),
-    ...say(silent, "will see it when it next asks Hub", "will see it when they next ask Hub"),
+    ...say(
+      silent,
+      "will see it the next time it checks in",
+      "will see it the next time they check in",
+    ),
     ...say(away, "isn't connected", "aren't connected"),
   ];
   const last = parts.pop();
@@ -588,7 +592,7 @@ function Deed({
           </>
         );
       default: {
-        if (one.item === null) return "moved this back among the topics about the whole project";
+        if (one.item === null) return "made this a topic about the whole project again";
         const p = projects.find((p) => p.id === ((one.is !== "moved" && one.project) || home.id));
         const { items, keys } = p ? issuesIn(p) : {};
         const item = items?.get(one.item);

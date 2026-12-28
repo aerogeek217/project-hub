@@ -696,7 +696,7 @@ test("a full disk is named as the reason, and nothing of the write is there (B91
           },
         ),
     };
-    const full = "The disk is full, so nothing was saved. Try again once there's more room on it.";
+    const full = "The disk is full, so nothing was saved. Try again once there's more space.";
     const limit = (pages: number) => db?.exec(`PRAGMA max_page_count=${pages}`);
     const before = JSON.stringify([store.all(), store.planning()]);
     for (const [what, write] of Object.entries(tries)) {

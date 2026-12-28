@@ -152,12 +152,12 @@ export function splitWords(p: Project, { ticks, words }: Went): string {
       }),
     );
   if (ticks?.all && words && ticks.to.join() === words)
-    return `What you selected and wrote is with ${name([words])} now.`;
+    return `What you selected and wrote has moved to ${name([words])}.`;
   return [
     ...(ticks
-      ? [`${ticks.all ? "What" : "Some of what"} you selected is with ${name(ticks.to)} now.`]
+      ? [`${ticks.all ? "What" : "Some of what"} you selected has moved to ${name(ticks.to)}.`]
       : []),
-    ...(words ? [`What you wrote is with ${name([words])} now.`] : []),
+    ...(words ? [`What you wrote has moved to ${name([words])}.`] : []),
   ].join(" ");
 }
 
@@ -171,18 +171,18 @@ export function goneWords(
   { cleared, went }: Pick<Draft, "cleared" | "went">,
   wrote = false,
 ): string[] {
-  const why = "since it was about something that changed.";
-  const kept = wrote ? " What you wrote is kept." : "";
+  const why = "because it was about something that has changed.";
+  const kept = wrote ? " What you wrote is still here." : "";
   const { ticks, words } = went ?? {};
   if (!cleared) return went ? [splitWords(p, went)] : [];
   if (!ticks)
     return [
-      `${cleared === "all" ? "What" : "Some of what"} you selected is cleared, ${why}${kept}`,
+      `${cleared === "all" ? "What" : "Some of what"} you selected was cleared ${why}${kept}`,
       ...(words ? [splitWords(p, { words })] : []),
     ];
   const some = splitWords(p, { ticks: { ...ticks, all: false } }).replace(/\.$/, "");
   return [
-    `${some}${cleared === "all" ? ". The rest is cleared" : ", and some is cleared"}, ${why}${kept}`,
+    `${some}${cleared === "all" ? ". The rest was cleared" : ", and some was cleared"} ${why}${kept}`,
     ...(words ? [splitWords(p, { words })] : []),
   ];
 }

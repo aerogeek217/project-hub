@@ -104,7 +104,7 @@ export async function countToward(
     (p) => itemOf(p, id)?.parent === parent,
   );
   return sent.ok
-    ? { project: sent.project, text: `It counts toward ${key}.` }
+    ? { project: sent.project, text: `It's now linked to ${key}.` }
     : { project: sent.project, text: `It isn't linked to ${key} yet: ${sent.text}` };
 }
 /** Keeps what is an idea already (B153). It changes nothing but when it was last touched. */
@@ -226,7 +226,7 @@ export async function moveTo(
     return {
       ok: false,
       project,
-      text: `${nameOf(project, id)} was moved since, so it stays there.`,
+      text: `${nameOf(project, id)} has moved again since, so Hub left it there.`,
     };
   const sent = await sends.send((p): { action: WorkInput } | undefined => {
     const item = epic(p);
@@ -243,11 +243,11 @@ export async function moveTo(
   const had = from ?? itemOf(seen, id)?.lane;
   const text =
     was === undefined && had !== lane
-      ? `${name} is under ${laneName(lane)} already.`
+      ? `${name} is already under ${laneName(lane)}.`
       : `${from === undefined ? `Moved ${name} to` : `Undone. ${name} is back under`} ${laneName(lane)}.${
           was === undefined || was === had
             ? ""
-            : ` It had been moved to ${laneName(was)} since you read it.`
+            : ` It had been moved to ${laneName(was)} in the meantime.`
         }`;
   return { ok: true, project: sent.project, text, ...(was === undefined ? {} : { was }) };
 }
@@ -255,5 +255,5 @@ export async function moveTo(
 /** The requirement an issue is linked to with that, said before the owner puts it there. */
 export function linkWords(p: Project, epic: string) {
   const view = linksTo(p, epic);
-  return view && `It counts toward ${requirementKey(p, view)} then.`;
+  return view && `It'll also be linked to ${requirementKey(p, view)}.`;
 }

@@ -56,7 +56,7 @@ test("a plan for work under Later is approved, and nothing says that it starts (
     "Builder can start on SY-2 once the epic “Print the case” is under Now or Soon, or you assign SY-2 to Builder.";
   const yes = button(pane(page), "Approve the plan");
   await expect(yes).toHaveAccessibleDescription(
-    `If you approve, ${once} You review the result before it's done.`,
+    `If you approve, ${once} You'll still review the finished work.`,
   );
   await expect(button(pane(page), "Approve and start")).toHaveCount(0);
   await shot(page, "plan-later");

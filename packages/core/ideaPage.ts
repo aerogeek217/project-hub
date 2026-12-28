@@ -47,7 +47,7 @@ export function becameWords({ how, entry }: Ended, projects: readonly Project[])
   const key = nameOf(project, item);
   return {
     short: `Put in ${name}, as ${key}`,
-    words: `You put this in ${name}. It goes on there as ${key}.`,
+    words: `You put this in ${name}. It's ${key} there.`,
     name,
     to: { project, item, label: `Open ${key}` },
   };
@@ -67,8 +67,8 @@ export function sortedWords(projects: readonly Project[], later: number, lane = 
     n === 1 ? `1 issue from ${lane} into an idea` : `${n} issues from ${lane} into ideas`;
   const rest =
     later === 1
-      ? ` The other one in ${lane} counts as planned now.`
-      : ` The other ${later} in ${lane} count as planned now.`;
+      ? ` The other one in ${lane} is now planned.`
+      : ` The other ${later} in ${lane} are now planned.`;
   return `When Hub was updated, it turned ${kept}.${later ? rest : ""}`;
 }
 
@@ -115,7 +115,7 @@ export async function sendPlan(
 ): Promise<Planned> {
   const cmd = planningCommand.safeParse({ requestId: id, expected: had.length, action: what });
   const invalid =
-    "Nothing was saved. Something is missing or too long. Research needs to say where it's from.";
+    "Nothing was saved, because something is missing or too long. Research needs a source.";
   if (!cmd.success) return { ok: false, entries: had, text: invalid };
   const { action } = cmd.data;
   let entries = had;

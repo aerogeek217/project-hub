@@ -121,7 +121,7 @@ export function backlogOf(input: BacklogInput): Backlog {
     if (empty && chosen.length > 1 && !groomedRows(project, now).length) return [];
     const rests = inactive.get(project.status);
     const still =
-      rests && `Agents don't take anything from here while the project is ${rests.toLowerCase()}.`;
+      rests && `Agents won't start anything here while the project is ${rests.toLowerCase()}.`;
     return [
       {
         ...{ project, drawn: project, count: ids.length },
@@ -207,7 +207,7 @@ export function afterThat(ids: readonly string[], id: string, after: string) {
   const at = others.indexOf(after);
   return at < 0 ? undefined : others[at + 1];
 }
-export const farWords = `Hub keeps the order you set for ${orderMost} issues in each project. Move it further up, or give it a higher priority.`;
+export const farWords = `Hub only keeps your order for each project's first ${orderMost} issues. Move this one further up, or raise its priority.`;
 /**
  * Puts one of them at another place, counted among all that can be taken next. All else keeps its
  * place, also when an agent has begun one or added one since the owner looked.
@@ -252,15 +252,15 @@ export async function placeIssue(
   return {
     ok: true,
     project: sent.project,
-    text: at ? `${nameOf(sent.project, id)} is number ${at} in the backlog now.` : "",
+    text: at ? `${nameOf(sent.project, id)} is now number ${at} in the backlog.` : "",
   };
 }
 
 /** What the owner is told once, since the update put more in the backlog than they had there. */
 export const orderChanged = (n: number, { Later }: Names = hubNames) =>
-  `The backlog goes by priority now, and ${
+  `The backlog is now sorted by priority, and ${
     n === 1 ? `the issue you had under ${Later} is` : `the ${n} issues you had under ${Later} are`
-  } in it too. To keep one for later, open it, go to Details and choose “Convert to idea”.`;
+  } in it too. To keep one for later, open its Details and choose “Convert to idea”.`;
 /** The line that folds away what waits, and the epic each of it waits for. */
 export const laterWords = (n: number, { Later }: Names = hubNames) =>
-  n === 1 ? `1 waits for an epic under ${Later}` : `${n} wait for epics under ${Later}`;
+  n === 1 ? `1 issue in an epic under ${Later}` : `${n} issues in epics under ${Later}`;

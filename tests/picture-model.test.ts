@@ -587,7 +587,7 @@ test("everything stands where it was, and says what is so now (W21, B132, B141)"
     ["Order the case", "In an epic now"],
   ]);
   expect(says(now2.ideas).filter(([title]) => title === "A second voice")).toEqual([
-    ["A second voice", "An issue now"],
+    ["A second voice", "Became an issue"],
   ]);
   // The heads count what is there now.
   const count = countsOf(pictureView(from([d.p])), +now);

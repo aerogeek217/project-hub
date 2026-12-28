@@ -771,8 +771,8 @@ function Need({
       {page && record.statement && <PlainText text={record.statement} />}
       {page && record.pending && (
         <p className="whole-proposal">
-          <bdi>{view.proposal?.by ?? record.pending.by}</bdi> suggested a change to this. What you
-          review is the text you see here.{" "}
+          <bdi>{view.proposal?.by ?? record.pending.by}</bdi> suggested a change to this. You're
+          reviewing the text as it is now, without that change.{" "}
           <button
             type="button"
             className="text-link"

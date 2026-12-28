@@ -147,7 +147,7 @@ export function checkText(p: Project, r: Request): CheckText {
 export function concernSentence(p: Project, r: Request) {
   const { review, tasks } = reportedOn(p, r.on);
   const under = concernText(tasks.flatMap((t) => t.concerns));
-  const from = tasks.length > 1 ? "agent subtasks under it" : "an agent subtask under it";
+  const from = tasks.length > 1 ? "some of the agent subtasks" : "one of the agent subtasks";
   const who = sentBy(p, r) ?? "The agent";
   if (review.length)
     return `${who} reported ${concernText(review)}${under ? `, and ${from} reported ${under}` : ""}.`;
@@ -229,7 +229,7 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
       const parked = item.suggestion === "parked";
       stays.push({
         item,
-        why: parked ? "kept for later, stays open" : "won't be done, stays that way",
+        why: parked ? "kept for later, so it stays open" : "won't be done",
       });
       continue;
     }
@@ -475,10 +475,10 @@ export function sinceWords(p: Project, close: { agent?: string; spot?: string; d
   if (!needs) return undefined;
   const names =
     needs.length > 3
-      ? `all ${needs.length} requirements it was made for`
+      ? `all ${needs.length} requirements it was for`
       : listed(needs.map((view) => needName(p, view)));
   const by = `Closed by ${close.agent ?? "an agent"}${doneByWords(close.doneBy, close.agent)}`;
-  return `${by}. You reviewed ${names} since.`;
+  return `${by}. You've since reviewed ${names}.`;
 }
 
 export type SpotCheckRow = {
@@ -563,7 +563,7 @@ export function settledWords(r: Request, p?: Project): string {
       return "you sent it back";
     case "approved":
       // Handed on by a coordinator, it opened the owner's own check.
-      return forCoordinator(r) && s.next ? `left to you by ${by}` : `approved by ${by}`;
+      return forCoordinator(r) && s.next ? `passed on to you by ${by}` : `approved by ${by}`;
     case "changes":
       return `sent back by ${by}`;
     case "ended":
@@ -604,14 +604,14 @@ export function wentWords(
   // It leaves the list by itself, and nothing else has happened to it (B63).
   if (!s && isSpot(r)) {
     const left =
-      now >= spotUntil(r) ? `left this list after ${spotDays} days` : "is no longer in this list";
-    return { text: `${key} ${left}. You can still review it on its own page.` };
+      now >= spotUntil(r) ? `left this list after ${spotDays} days` : "is no longer on this list";
+    return { text: `${key} ${left}. You can still review it on its page.` };
   }
   if (!s)
     return {
       text: item?.heldFor
-        ? `${key} waits for your answer to a question first. This review comes back after that.`
-        : `${key} is on hold. This review comes back once you take it off hold.`,
+        ? `You need to answer a question about ${key} first. This review will come back after that.`
+        : `${key} is on hold. This review will come back once you take it off hold.`,
     };
   if (isPlan(r)) {
     const next = nextPlan(p, r);
@@ -646,7 +646,7 @@ export function wentWords(
     return {
       text: isSpot(newer)
         ? `${closerOf(newer)} closed ${key} again${doneByWords(newer.doneBy, closerOf(newer))}.`
-        : `${sentBy(p, newer) ?? "The agent"} finished ${key} again${moved ? ", and this time a coordinator reviews it" : ""}.`,
+        : `${sentBy(p, newer) ?? "The agent"} finished ${key} again${moved ? ", and this time a coordinator will review it" : ""}.`,
       ...to,
     };
   }

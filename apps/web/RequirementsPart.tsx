@@ -158,15 +158,16 @@ export function RequirementsPart({
         </button>
         {!rows.length && (
           <span className="quiet">
-            Write down what this project has to do. Agents work towards it, and you review it.
+            Write down what this project has to do. Agents work toward it, and you review the
+            result.
           </span>
         )}
       </p>
       {!rows.length && waiting[0] && (
         <p className="req-waiting">
           {waiting.length === 1
-            ? "An agent suggested one, which waits in your Inbox."
-            : `Agents suggested ${waiting.length}, which wait in your Inbox.`}{" "}
+            ? "An agent suggested one. It's waiting in your Inbox."
+            : `Agents suggested ${waiting.length}. They're waiting in your Inbox.`}{" "}
           <button
             type="button"
             className="text-link"

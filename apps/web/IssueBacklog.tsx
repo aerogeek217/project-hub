@@ -26,7 +26,7 @@ import { useFollow } from "./useFollow";
 
 const orderKey = "hub.order.v1";
 export const nothingNext = "The backlog is empty. Use New issue at the top to plan something.";
-export const nothingOfIt = "Nothing in the backlog fits this filter.";
+export const nothingOfIt = "Nothing in the backlog matches this filter.";
 
 type Props = {
   /** The page, where the focus follows a row that was moved. */
@@ -108,7 +108,10 @@ function Changes({
       {work.alert}
       <Groomed project={project} work={work} />
       {(scopeRequired(project) || !several) && (
-        <label className="issue-files" title="Agents have to say it before they start.">
+        <label
+          className="issue-files"
+          title="Agents have to list the files they'll change before they start."
+        >
           <input
             type="checkbox"
             checked={asked}
@@ -273,7 +276,7 @@ function Group({
         </ol>
       )}
       {!rows.length && (
-        <p className="dim">{later.length ? "Agents have nothing to take here." : nothingNext}</p>
+        <p className="dim">{later.length ? "Agents can't start on anything yet." : nothingNext}</p>
       )}
       {ids.length > rows.length && (
         <button

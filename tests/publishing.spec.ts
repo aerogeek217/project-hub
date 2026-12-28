@@ -49,9 +49,7 @@ test("from no key to published, one step after the other", async ({ page }) => {
 
   d.next.saveKey = { stopped: "noclip" };
   await box.getByRole("button", { name: "Paste key" }).click();
-  await expect(box.getByRole("status")).toContainText(
-    "There is no publishing key on the clipboard",
-  );
+  await expect(box.getByRole("status")).toContainText("There's no publishing key on the clipboard");
   d.next.saveKey = { domain };
   await box.getByRole("button", { name: "Paste key" }).click();
 
@@ -93,7 +91,7 @@ test("it asks the site when it opens, and says what changed and what went wrong"
   d.next.look = { online: { ...online, by: "Scout", shared: "on" }, changed: true };
   const box = await details(page, d);
   await expect(box).toContainText(
-    "by Scout. Your files have changed since. Anyone with its link can open it.",
+    "by Scout. Your files have changed since. Anyone with the link can open it.",
   );
   d.next.publish = { stopped: "large", about: "clip.mp4" };
   await box.getByRole("button", { name: "Publish", exact: true }).click();

@@ -116,7 +116,7 @@ test("what another agent has to be woken for asks the owner for nothing, and the
   const top = strip(issue(page));
   await expect(issue(page).locator(".sheet")).toHaveAttribute("data-tone", "idle");
   await expect(says(issue(page))).toContainText(
-    "Coordinator has to wake an agent once this can continue, and you have nothing to do.",
+    "Coordinator has to wake an agent once this can continue, so there's nothing for you to do.",
   );
   await button(top, "Mark as ready").click();
   await expect(top.locator(".sheet-turn")).toHaveText("Ready to continue");
@@ -197,7 +197,7 @@ test("an agent that keeps its work while it waits is at work, and says until whe
   await expect(says(issue(page))).toContainText(
     /Builder is waiting until .+, and you have nothing/,
   );
-  await expect(strip(issue(page))).toContainText(`What it waits for: “${runs}”`);
+  await expect(strip(issue(page))).toContainText(`Waiting for “${runs}”`);
   // A word that it goes on ends the wait.
   hub.synth.act({ type: "progress", id: work.id, note: "It passed" } as never, 0, "Builder");
   hub.changed();
@@ -250,7 +250,7 @@ test("text that Hub can't take is refused with words about it (W31)", async ({ p
   await find(page, work.key);
   await cameOut(page).fill("It \u202epassed");
   await button(strip(issue(page)), "Mark as ready").click();
-  await expect(issue(page)).toContainText("the text has characters that can't be seen");
+  await expect(issue(page)).toContainText("the text has invisible characters");
   await expect(issue(page)).not.toContainText("A subtask needs a parent");
   await expect(cameOut(page)).toHaveValue("It \u202epassed");
   expect(hub.synth.item(work.id).wait).not.toHaveProperty("over");

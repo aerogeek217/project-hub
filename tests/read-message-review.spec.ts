@@ -143,7 +143,7 @@ test("a question for the owner isn't cleared as if it needed no answer (B184, PH
   });
   await goTo(page, "Inbox");
   await openRow(page, /brass or steel/);
-  await expect(inbox(page)).toContainText("Nav asked you something here, and you have to answer");
+  await expect(inbox(page)).toContainText("Nav asked you something here, and you haven't answered");
   await expect(inbox(page).getByRole("button", { name: "Answer", exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/review-question.png" });
   await expect(inbox(page)).not.toContainText("You don't have to answer.");
@@ -237,7 +237,7 @@ test("a reply that isn't sent stays, and the page leads to it (B184, B150)", asy
   await button(page).click();
   await expect(rows(page)).toHaveCount(0, soon);
   const line = page.locator(".ip-after");
-  await expect(line).toContainText("What you haven't sent yet is still there");
+  await expect(line).toContainText("Your unsent reply is still there");
   await find(page, "RA-1");
   await allSaid(issue(page));
   await expect(issue(page).getByRole("textbox", { name: "Your reply" })).toHaveValue(
@@ -340,7 +340,7 @@ test("how a question ended stays with its button while the owner reads it (B184,
   await expect(button(page)).toBeVisible();
   await page.waitForTimeout(3000);
   await page.screenshot({ path: "test-results/review-ended.png" });
-  await expect(inbox(page)).toContainText("Nav answered what you asked.");
+  await expect(inbox(page)).toContainText("Nav answered your question.");
   await expect(button(page)).toBeVisible();
   hub.close();
 });
@@ -516,7 +516,7 @@ test("a question that was opened again is cleared, and stays in the list when th
   });
   await goTo(page, "Inbox");
   await openRow(page, /hinge/);
-  await expect(inbox(page)).toContainText("Nav reopened what you asked. Reply or mark it as read.");
+  await expect(inbox(page)).toContainText("Nav reopened your question. Reply or mark it as read.");
   await button(page).click();
   await expect(page.locator(".answers")).toContainText("RA-1", soon);
   await expect(rows(page)).toHaveCount(1);
@@ -583,7 +583,7 @@ test("finished work and a question come before the message, and stay once that i
   const also = issue(page).locator(".sheet-also");
   await also.getByRole("button", { name: /hinge squeaks/ }).click();
   await expect(panel(page)).toContainText("Nav wrote to you. Reply or mark it as read.");
-  await expect(also).toContainText("Also waits for you:");
+  await expect(also).toContainText("Also waiting for you:");
   await button(page, panel).click();
   await expect(panel(page).locator(".sheet-turn")).toHaveText("Your turn", soon);
   await expect(button(page, panel)).toHaveCount(0);

@@ -230,7 +230,7 @@ test("no agent begins or adds anything on what nobody accepted, by any way", () 
       const how = word === "parked" ? "is parked" : "isn't planned";
       expect(tries(b, id)).toEqual(
         refused(
-          `This ${how}, so nobody works on it.`,
+          `This ${how}, so nobody will work on it.`,
           `${key} above this ${how}, so no work goes under it.`,
         ),
       );

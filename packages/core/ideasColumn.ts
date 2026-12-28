@@ -105,8 +105,8 @@ export function ideaNow(
     issueRows(project).get(item.id)?.away ??
     (takenIn(item)
       ? item.kind === "Epic"
-        ? `An epic under ${display([...lanes], item.lane)} now`
-        : "An issue now"
+        ? `Became an epic under ${display([...lanes], item.lane)}`
+        : "Became an issue"
       : "No longer an idea");
   return { ...stays, project, item, title: item.title, moved };
 }
@@ -142,7 +142,7 @@ export function theirsLine(rows: readonly IdeaCard[], more: boolean) {
   const from = `${rows.length} ${more ? "more " : ""}from agents`;
   if (!kept) return `${from} ${rows.length === 1 ? "is" : "are"} new`;
   if (kept === rows.length) return `${from} ${kept === 1 ? "was" : "were"} kept for later`;
-  return `${from} are new or were kept for later`;
+  return `${from} are new or kept for later`;
 }
 /** Whose idea a card is and since when: the words, the agent that is named in them, and the time. */
 export function ideaFrom({ project, item, of, from, at }: IdeaCard) {

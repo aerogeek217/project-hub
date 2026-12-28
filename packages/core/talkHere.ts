@@ -181,7 +181,7 @@ export function standsHere(d: Discussion, spot: Spot): string {
   if (d.state === "resolved") return "Closed";
   if (d.kind === "update") return "";
   if (d.answered) return "Answered";
-  if (overWith(d, spot)) return "Nobody has to answer this now";
+  if (overWith(d, spot)) return "This no longer needs an answer";
   if (!d.to) return "Nobody has answered yet";
   return isOwner(d.to) ? "Waiting for your answer" : `Waiting for ${nameIn(d.to)} to answer`;
 }
@@ -202,14 +202,14 @@ export function hearsWords(
     const name = agentName(to);
     const text = reaches(to)
       ? "will see this."
-      : "isn't connected now. It will see this once it is.";
+      : "isn't connected right now, but will see this once it is.";
     return { text: `${name} ${text}`, name };
   }
   if (holder?.kind === "Agent") {
     const name = agentName(holder.name);
     const text = reaches(holder.name)
       ? `${name} will see this.`
-      : `${name} isn't connected now. It will see this once it is.`;
+      : `${name} isn't connected right now, but will see this once it is.`;
     return { text, name };
   }
   // Nobody has what is done or put away, or will take it.
@@ -217,7 +217,7 @@ export function hearsWords(
   if (holder?.kind === "Human" && !over) {
     const name = personName(holder.name);
     return {
-      text: `${name} has this, and Hub can't tell people. Agents in this project can read it here.`,
+      text: `This is assigned to ${name}, but Hub can't notify people. Agents in this project can read it here.`,
       name,
     };
   }
@@ -233,8 +233,10 @@ export function hearsWords(
   if (asks) return { text: "Any agent in this project can answer this." };
   if (over) return { text: "Agents in this project can read this here." };
   if (holder && !left)
-    return { text: "You have this yourself. Agents can read what you write here." };
-  return { text: "Nobody has this yet. The agent that takes it will see what you write." };
+    return { text: "This is assigned to you. Agents can read what you write here." };
+  return {
+    text: "Nobody is working on this right now. The agent that takes it on will see what you write.",
+  };
 }
 
 /** What there is to read in a topic: its messages, how it was closed, and why it was reopened. */

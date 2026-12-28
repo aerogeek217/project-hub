@@ -9,8 +9,8 @@ import { firstClick } from "./press";
 
 const folder = /Mac/.test(navigator.platform) ? "Finder" : "folder";
 const problems: Record<NonNullable<PlaceResult["problem"]>, string> = {
-  gone: "There's nothing there now. The agent may have moved it, or worked on another computer.",
-  kind: "Hub opens only web pages, PDFs and pictures. You can open this one from its folder.",
+  gone: "Hub can't find it. The agent may have moved it, or worked on another computer.",
+  kind: "Hub can only open web pages, PDFs and pictures. Open this one from its folder.",
   elsewhere: "That isn't on this computer.",
   failed: `Your computer couldn't open it. Try Show in ${folder}.`,
 };

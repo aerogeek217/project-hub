@@ -16,19 +16,19 @@ const uses: Partial<Record<Group, Record<string, string>>> = {
   kinds: {
     Epic: "A larger piece of work with issues under it.",
     Milestone: "A date or goal that issues lead up to.",
-    Issue: "One piece of work. A new issue starts as this.",
+    Issue: "One piece of work. This is the default.",
     Subtask: "A step in another issue.",
   },
   stages: {
     "To do": "Nobody has started on it.",
     Doing: "Someone is working on it.",
-    Review: "The work is finished and has to be reviewed.",
+    Review: "The work is finished and needs a review.",
     Done: "It's reviewed and closed.",
   },
   lanes: {
-    Now: "The epics you want worked on first.",
-    Next: "The epics you want worked on after that.",
-    Later: "Epics that can wait. Agents leave the issues in them alone.",
+    Now: "Epics you want worked on first.",
+    Next: "Epics you want worked on after that.",
+    Later: "Epics that can wait. Agents leave their issues alone.",
   },
 };
 
@@ -37,7 +37,7 @@ export const roleOf = (group: Group, id: string): string | undefined => uses[gro
 /** What Hub does with an entry the owner added, where it does anything. */
 export function worksLike(group: Group, { semantic }: Definition, p: Preferences) {
   if (group === "lanes")
-    return `Agents can work on the issues in these epics, as under ${display(p.lanes, "Next")}.`;
+    return `Agents can work on issues in these epics, just like under ${display(p.lanes, "Next")}.`;
   if (group !== "kinds" && group !== "stages") return undefined;
   const like = p[group].find(({ id }) => id === semantic);
   return (

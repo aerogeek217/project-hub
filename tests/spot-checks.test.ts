@@ -448,7 +448,7 @@ test("an ignored spot check blocks nothing and lets its pictures go", () => {
   expect(list(at + 14 * day)).toEqual([]);
   expect(settledWords(b.request(spot))).toBe("worth a look");
   expect(wentWords(p, b.request(spot)).text).toBe(
-    "PS-1 left this list after 14 days. You can still review it on its own page.",
+    "PS-1 left this list after 14 days. You can still review it on its page.",
   );
   // The pictures stay that long, and then a week as after any answer.
   const gone = () => imageReferences([b.state.p]).map((r) => r.resolvedAt);

@@ -282,7 +282,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
         how === "released"
           ? `${who} gave this back ${at}`
           : how === "handedOff"
-            ? `Handed over to ${last.ended?.to ?? "anyone"} ${at}, but not started again yet`
+            ? `Handed over to ${last.ended?.to ?? "anyone"} ${at}, but not picked up yet`
             : how === "reviewed" || how === "returned"
               ? `Sent back ${at}`
               : `${who} was taken off this ${at}`,
@@ -301,7 +301,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
       over
         ? {
             // Without a clock here, the limit is that of a session that has ended.
-            text: `${who} is still working on this, but the time for it ended ${clock?.cutoff ? on(clock.cutoff) : "with an earlier work session"}`,
+            text: `${who} is still working on this, but the time for it ran out ${clock?.cutoff ? on(clock.cutoff) : "with an earlier work session"}`,
             tone: "open",
           }
         : {

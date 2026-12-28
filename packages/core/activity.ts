@@ -54,7 +54,7 @@ function sorted(entry: ItemEntry, it: string, name: (id: string) => string): str
         back: `deciding on ${it} again`,
       }[outcome];
     if (left) return `left ${it} to you${what ? ` and suggests ${what.replace(it, "it")}` : ""}`;
-    return what ? `suggests ${what}` : `can't tell what to do with ${it}`;
+    return what ? `suggests ${what}` : `isn't sure what to do with ${it}`;
   }
   if (!outcome) return `decided on ${it}`;
   return {
@@ -75,7 +75,7 @@ function asked({ work, actor }: ItemEntry, it: string) {
   const [said] = work.resolve ?? [];
   const { outcome, choice, decision } = said ?? {};
   if (outcome === "approved")
-    return actor === "Owner" ? `approved ${it}` : `reviewed ${it} and found it right`;
+    return actor === "Owner" ? `approved ${it}` : `reviewed ${it} and said it looks good`;
   // An agent that leaves what it did itself to the owner gives no verdict on it (B63).
   if (outcome === "ended") return `left the review of ${it} to you`;
   if (outcome === "dismissed") return `dismissed the question about ${it}`;
@@ -109,7 +109,7 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
       return `started on ${it}`;
     case "progress":
       return item.wait
-        ? `keeps ${it} while it waits for ${quoted(item.wait.for, waitMost)}`
+        ? `kept ${it} while waiting for ${quoted(item.wait.for, waitMost)}`
         : `reported on ${it}`;
     case "review":
       return `finished ${it}, and it's ready for review`;
@@ -118,11 +118,11 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
     // The one who works on it, or the owner who takes it from them: it is free either way.
     case "release":
       return item.wait
-        ? `made ${it} free until ${quoted(item.wait.for, waitMost)} is over`
+        ? `set ${it} aside until ${quoted(item.wait.for, waitMost)} is over`
         : `made ${it} free again`;
     case "endWait": {
       const over = item.wait?.kind === "wake" ? item.wait.over : undefined;
-      if (!over) return `ended the time an agent had to wait on ${it}`;
+      if (!over) return `ended an agent's wait on ${it}`;
       const ended = outcomeWords(over);
       return ended ? `said that the wait on ${it} ${ended}` : `said that ${it} can continue`;
     }
@@ -139,7 +139,7 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
     case "unhold":
       return `took ${it} off hold`;
     case "unreserve":
-      return `released the files of ${it}`;
+      return `released the files reserved for ${it}`;
     case "attach":
       return `attached a file to ${it}`;
     case "ask":
@@ -150,17 +150,17 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
         ? `want to review ${it} yourself`
         : `no longer need to review ${it} yourself`;
     case "keep":
-      return `kept a picture of ${it}`;
+      return `kept a picture from ${it}`;
     case "retest":
-      return `changed which version ${it} is about`;
+      return `changed the version to review for ${it}`;
     case "writes":
-      return `said which files ${it} changes`;
+      return `updated the affected files for ${it}`;
     case "assign":
       return item.assignment
         ? `assigned ${it} in a work session`
         : `took ${it} out of ${actor === "Owner" ? "the" : "its"} work session`;
     case "cite":
-      return `changed which requirements ${it} is for`;
+      return `changed the requirements linked to ${it}`;
     case "triage":
       return sorted(entry, it, name);
   }
@@ -191,7 +191,7 @@ const acts = {
 function sessionDid({ act, session }: SessionEvent) {
   if (act !== "start" && act !== "extend") return acts[act];
   const timeZone = zoneOf(session.timeZone);
-  return `${acts[act]}, which runs until ${moment(session.end, { timeZone })} (${timeZone})`;
+  return `${acts[act]} until ${moment(session.end, { timeZone })} (${timeZone})`;
 }
 /** What was done to a requirement (B62). */
 function requirementDid({ act, requirement: r }: RequirementEvent) {
@@ -246,7 +246,7 @@ export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Proje
   };
   if (p && putsAway(p, one)) {
     const named = ofItem(entry) ? entry.work.item : work.type === "requirement" && work.requirement;
-    return `${who} removed ${named ? quoted(named.title) : "something"} with the answer it came from`;
+    return `${who} removed ${named ? quoted(named.title) : "something"} along with the answer it came from`;
   }
   if (ofItem(entry)) {
     const { item, type } = entry.work;
@@ -264,8 +264,8 @@ export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Proje
       return `${who} changed the order of the backlog`;
     case "scope":
       return work.required
-        ? `${who} asked agents to name an issue's affected files before they start`
-        : `${who} let agents start without naming an issue's affected files`;
+        ? `${who} required agents to list an issue's affected files before starting`
+        : `${who} let agents start without listing an issue's affected files`;
     case "session":
       return `${who} ${sessionDid(work)}`;
     case "requirement":
@@ -275,7 +275,7 @@ export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Proje
     case "undo": {
       const { ids: [id = ""] = [], words } = (p && tookBack(p, entry)) ?? {};
       const what = items.get(id)?.title ?? (p && requirements(p).get(id)?.record.title);
-      return `${who} took back that ${who === "You" ? "you" : "they"} ${words?.(quoted(what ?? "")) ?? "decided something"}`;
+      return `${who} undid this: ${who === "You" ? "you" : "they"} ${words?.(quoted(what ?? "")) ?? "decided something"}`;
     }
   }
 }

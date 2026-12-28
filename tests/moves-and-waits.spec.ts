@@ -128,7 +128,7 @@ test("a question that only begins with @Owner is in the way of Done everywhere, 
       topic = hub.agent("Nav", "discuss", asks("RA-2")).discussion;
     },
   });
-  const why = "It waits for your answer.";
+  const why = "It's waiting for your answer.";
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
   // In the Inbox.
   await openRow(page, /brass or steel/);
@@ -262,7 +262,7 @@ test("work that waits for a wake-up asks before a move ends the wait (B182, B189
     "Mark as done",
   ]);
   const asked = page.getByRole("alertdialog", {
-    name: "RA-1 is waiting for “The endurance run”. If you move it, nobody hears when that's over. Move it anyway?",
+    name: "RA-1 is waiting for “The endurance run”. If you move it, nobody will be told when that's over. Move it anyway?",
   });
   await button(top, "Move to Review").click();
   await button(asked, "Leave it there").click();

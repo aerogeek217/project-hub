@@ -506,9 +506,9 @@ export function Messages(props: MessagesProps) {
             {!filtered
               ? readOnIssues
                 ? "Nothing new for you here."
-                : "Nobody has written to you here yet."
+                : "No messages for you here yet."
               : beyond
-                ? `Nothing for you matches. ${beyondWords(beyond)}`
+                ? `No matches under For you. ${beyondWords(beyond)}`
                 : "No topics match."}{" "}
             <button
               type="button"
@@ -665,11 +665,11 @@ export function Messages(props: MessagesProps) {
             <p>
               {!filtered
                 ? readOnIssues
-                  ? "You've read what was written to you. What is about an issue is on that issue."
-                  : "So far your agents have only written to each other."
+                  ? "You're all caught up. Messages about an issue are on that issue's page."
+                  : "Your agents have only written to each other so far."
                 : beyond
                   ? beyondWords(beyond)
-                  : "Nothing fits both what you searched for and what you chose on the left."}
+                  : "Try another search or change the filters on the left."}
             </p>
             <div className="actions">
               <button
@@ -697,7 +697,7 @@ export function Messages(props: MessagesProps) {
           </h2>
           <p role={unreadable ? "alert" : undefined}>
             {unreadable
-              ? "Nothing is lost. They show up here once Hub can read them again."
+              ? "Nothing is lost. They'll be back once Hub can read them again."
               : here
                 ? "Its project may have been deleted, or Hub couldn't read it just now."
                 : empty}
@@ -746,7 +746,7 @@ export function Messages(props: MessagesProps) {
           <p role="alert">
             {unreadable
               ? "Hub couldn't read your messages. Nothing is lost."
-              : "Hub couldn't read all of your messages, so some may be missing or old."}{" "}
+              : "Hub couldn't read all of your messages, so some may be missing or out of date."}{" "}
             <button type="button" className="text-link" onClick={() => void topics.refresh()}>
               Try again
             </button>
@@ -757,10 +757,11 @@ export function Messages(props: MessagesProps) {
   );
 }
 /** What matches among the agents' own topics, while For you is chosen. */
-const beyondWords = (n: number) => `${n} other ${n === 1 ? "topic does" : "topics do"}.`;
+const beyondWords = (n: number) => `${n} other ${n === 1 ? "topic matches" : "topics match"}.`;
 const showWords = (n: number) => `Show ${n === 1 ? "it" : "them"}`;
 /** Where all else is that agents write (B150). */
-const elsewhereWords = "Messages about an issue are on that issue. Search finds them here too.";
+const elsewhereWords =
+  "Messages about an issue are on that issue's page. You can also search for them here.";
 /** What is for the owner is never left out without a word: it waits for them, or is only new. */
 function forThemThere(n: number, of: number, waits: boolean) {
   if (!n) return "";
@@ -786,12 +787,12 @@ function emptyWords({
   some: boolean;
 }) {
   const where = of ? "in this project" : some ? "in the projects you've chosen" : "so far";
-  if (onIssues) return `Everything your agents and you wrote ${where} is on an issue.`;
+  if (onIssues) return `All messages ${where} are on issues.`;
   if (demo)
-    return "There are no messages in this demo. In the desktop app, what your agents write to each other and to you shows up here.";
+    return "There are no messages in this demo. In the desktop app, messages from your agents show up here.";
   return elsewhere
-    ? `Nobody has written anything ${where}${of ? " yet" : ""}.`
-    : "When your agents write to each other or to you, you'll read it here. You can start a topic yourself, too.";
+    ? `There are no messages ${where}${of ? " yet" : ""}.`
+    : "When your agents write to you or to each other, you'll see it here. You can also start a topic yourself.";
 }
 
 /**

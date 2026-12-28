@@ -237,8 +237,8 @@ test("an idea says before it goes into a project that syncs that it leaves the c
   await goTo(page, "Projects");
   const ideas = page.getByRole("region", { name: "Ideas without a project" });
   await ideas.getByRole("button", { name: "Lamp" }).click();
-  const says = page.getByRole("status").filter({ hasText: "Agents that work in" });
-  await expect(says).toContainText("every message included. It can't be taken out again.");
+  const says = page.getByRole("status").filter({ hasText: "Agents working in" });
+  await expect(says).toContainText("every message included. You can't take it back out.");
   desk.status = { ...desk.status, ...sync(hub) };
   await news(page);
   await expect(says).toContainText("This project syncs, so it all goes to your server too");

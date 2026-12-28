@@ -167,7 +167,9 @@ test("an issue is made once, another is linked, and both lead back to the topic 
   await t.getByRole("button", { name: /Publish airspeed/ }).click();
   await fold(page, "Messages");
   const about = issue(page).getByRole("list", { name: "Topics about this" });
-  await expect(about).toContainText("This was made from it. Nobody has answered yet");
+  await expect(about).toContainText(
+    "This issue was created from this topic. Nobody has answered yet",
+  );
   await about.getByRole("button", { name: question }).click();
   await expect(issue(page)).toHaveCount(0);
   await goTo(page, "Issues");
@@ -189,7 +191,7 @@ test("what couldn't be confirmed is sent again without a second copy (PH-12)", a
   const t = topic(page);
   hub.lose = true;
   await send(page, "In knots, please.");
-  await expect(reply(page).getByRole("alert")).toContainText("it won't be there twice");
+  await expect(reply(page).getByRole("alert")).toContainText("It's never saved twice");
   await expect(replyText(page)).toHaveValue("In knots, please.");
   await reply(page).getByRole("button", { name: "Reply", exact: true }).click();
   await expect(replyText(page)).toHaveValue("");
@@ -288,7 +290,7 @@ test("the owner shares a topic from a message on, and stops it again (PH-14)", a
   await form.getByLabel("What can they read?").selectOption("Everything so far");
   await expect(form).toContainText("They'll see the title, all 2 messages so far and everything");
   await form.getByLabel("What can they read?").selectOption({ index: 2 });
-  await expect(form).toContainText("the last message and everything that's written from now on");
+  await expect(form).toContainText("the last message and everything written from now on");
   await expect(form).toContainText("One earlier message stays private.");
   await form.getByRole("button", { name: "Share", exact: true }).click();
   await expect(t.locator("header")).toContainText("Radio, shared with Air data");

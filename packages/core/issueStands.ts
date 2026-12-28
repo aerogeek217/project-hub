@@ -60,7 +60,7 @@ export type About =
 /** What decides who can start on it. `names` and `inactive` are from the owner's own lists (B154). */
 export type StandsNow = Now & { inactive?: Inactive; names?: Names };
 
-const nothing = "and you have nothing to do.";
+const nothing = "so there's nothing for you to do.";
 /** The same where something else on the issue waits for the owner, so that they do have something to do. */
 export const besides = (is: Stands): Stands => ({
   ...is,
@@ -186,7 +186,7 @@ function waitsWith(opens: Opens, now: StandsNow): Stands | undefined {
       return {
         tone: "done",
         turn: "Finished",
-        says: told(`${by} ${word} this already, and you can look but don't have to.`, by),
+        says: told(`${by} already ${word} this. You can look, but you don't have to.`, by),
       };
     }
     case "plan": {
@@ -197,17 +197,17 @@ function waitsWith(opens: Opens, now: StandsNow): Stands | undefined {
       const waits = rests || item?.hold || (item && blockedBy(item, workspace(p).items).length);
       return waits
         ? you(
-            told(`${by} sent you a plan, and you have to answer it.`, by),
+            told(`${by} sent you a plan, and it's waiting for your answer.`, by),
             rests ? told(rests) : undefined,
           )
-        : you(told(`${by} sent you a plan, and work starts once you approve it.`, by));
+        : you(told(`${by} sent you a plan, and work can start once you approve it.`, by));
     }
     case "decide": {
       const { request: r, blocks } = opens.row;
       const by = askerOf(r?.by.agent);
       return you(
         told(
-          `${by} asked you a question, and ${blocks ? "this waits for your answer" : "you have to answer it"}.`,
+          `${by} asked you a question, and ${blocks ? "this can't continue until you answer" : "you haven't answered it yet"}.`,
           by,
         ),
       );
@@ -215,12 +215,12 @@ function waitsWith(opens: Opens, now: StandsNow): Stands | undefined {
     case "discuss": {
       const { event, who } = opens.waiting;
       if (asksIn(event))
-        return you(told(`${who} asked you something here, and you have to answer it.`, who));
+        return you(told(`${who} asked you something here, and you haven't answered yet.`, who));
       // The strip has the button that clears it. What it asks, if anything, only they can tell (B184).
       const says = event.startsWith("reopened@")
-        ? `${who} reopened what you asked.`
+        ? `${who} reopened your question.`
         : event.startsWith("outcome@")
-          ? `${who} answered what you asked.`
+          ? `${who} answered your question.`
           : `${who} wrote to you.`;
       return {
         ...you(told(`${says} Reply or mark it as read.`, who)),
@@ -241,7 +241,9 @@ function waitsWith(opens: Opens, now: StandsNow): Stands | undefined {
           }
         : {
             // Only the owner sees Hub, so whoever it is hears of it from them.
-            ...you(told(`${by} handed this to ${to}, who hears of it only from you.`, by, to)),
+            ...you(
+              told(`${by} handed this to ${to}, who won't know unless you tell them.`, by, to),
+            ),
             act: "takeOver",
           };
     }
@@ -294,7 +296,7 @@ function withAgents(
     if (waits.kind === "work")
       return idle(
         told(
-          `Everything in this ${item.kind.toLowerCase()} is done, but other work comes first, ${nothing}`,
+          `Everything in this ${item.kind.toLowerCase()} is done, but it's blocked by other work, ${nothing}`,
         ),
         "Waiting",
       );
@@ -309,7 +311,7 @@ function withAgents(
     return {
       ...{ tone: "stuck", turn: "Stuck" },
       says: told(
-        `${next.name} hasn't reviewed this for over a day, but you can do it instead.`,
+        `${next.name} has had over a day to review this, so you can do it instead.`,
         next.name,
       ),
     };
@@ -322,12 +324,12 @@ function withAgents(
   if (why && !next)
     return {
       ...{ tone: "stuck", turn: "Stuck" },
-      says: finished(p, item, by, "but no agent has come to review it, so you can do it."),
+      says: finished(p, item, by, "but no agent has picked up the review, so you can do it."),
     };
   const name = next?.name ?? (row.reviewer ? agentName(row.reviewer) : undefined);
   if (!name)
     return {
-      ...agent("agents", told(`An agent reviews ${what}, ${nothing}`, of)),
+      ...agent("agents", told(`An agent will review ${what}, ${nothing}`, of)),
       act: "checkSelf",
     };
   // Nobody was chosen to close it, and the agent it names only looks first.
@@ -337,11 +339,11 @@ function withAgents(
   const starts = (who: string) => `${who.charAt(0).toUpperCase()}${who.slice(1)}`;
   const at = name === "a coordinator" ? starts(name) : name;
   return {
-    ...agent(name, told(`${at} reviews ${what}, ${nothing}`, at, of)),
+    ...agent(name, told(`${at} will review ${what}, ${nothing}`, at, of)),
     ...(after === null
       ? { more: told("After that it comes to you.") }
       : after
-        ? { more: told(`${after} looks at it after that.`, after) }
+        ? { more: told(`After that, ${after} will look at it.`, after) }
         : {}),
     act: "checkSelf",
   };
@@ -361,13 +363,14 @@ function entry({ mine, origin, who, waits, item }: EntryRow): Stands {
   if (waits === "coordinator")
     return {
       ...{ tone: "agent", turn: "With your coordinator" },
-      says: and("your coordinator decides on it first, and you have nothing to do."),
+      says: and("your coordinator will decide on it first, so there's nothing for you to do."),
       more: told("You can also decide yourself."),
     };
-  if (waits === "nobody")
-    return idle(and("nobody has decided on it yet, and you can do that."), "New");
+  if (waits === "nobody") return idle(and("and nobody has decided on it yet, but you can."), "New");
   if (item.stage === "Done" || item.stage === "Review")
-    return you(and("the work on it is done already, and you decide whether it counts."));
+    return you(
+      and("the work on it is already done, and you decide whether to add it to the plan."),
+    );
   return you(and(`and you decide whether agents ${idea ? "build" : "fix"} it.`));
 }
 
@@ -380,30 +383,29 @@ const are = (ids: readonly string[]) => (ids.length === 1 ? "is" : "are");
 /** What became of the issue that another one was merged into, and of the one that went into. */
 function went(p: Project, id: string, at: string) {
   const to = workspace(p).items.get(at);
-  const also = at === id ? "" : `which went into ${nameOf(p, at)}`;
+  const also = at === id ? "" : `which was merged into ${nameOf(p, at)}`;
   const and = (words: string) => (also ? `${also}, ${words}` : words);
-  if (!to || (takenIn(to) && to.stage !== "Done")) return `${and("and the work goes on there")}.`;
+  if (!to || (takenIn(to) && to.stage !== "Done")) return `${and("and the work continues there")}.`;
   if (to.stage === "Done") return `${and("and that is done")}.`;
-  if (to.into) return `${and("which is a requirement now")}.`;
+  if (to.into) return `${and("which is now a requirement")}.`;
   if (to.suggestion === "parked") return `${and("which is kept for later")}.`;
   if (waitsInTriage(to)) return `${and("which nobody has decided on yet")}.`;
   return `${and("which won't be done")}.`;
 }
 /** What was decided about something that isn't in the plan. */
 function decided(p: Project, item: Item): Stands {
-  if (waitsInTriage(item))
-    return idle(told("Nobody has decided on this yet, and you can do that."), "New");
+  if (waitsInTriage(item)) return idle(told("Nobody has decided on this yet, but you can."), "New");
   const { by, said, outcome } = decidedWords(p, item.id) ?? {};
   if (item.suggestion === "parked")
     return idle(
-      told(`${by ?? "You"} kept this for later, so nobody works on it.`, by),
+      told(`${by ?? "You"} kept this for later, so nobody is working on it.`, by),
       "Not started",
     );
   if (item.into?.type === "item") {
     const { id } = item.into;
     const at = landed(id, workspace(p).items);
     return {
-      ...idle(told(`This went into ${nameOf(p, id)}, ${went(p, id, at)}`), "Closed"),
+      ...idle(told(`This was merged into ${nameOf(p, id)}, ${went(p, id, at)}`), "Closed"),
       leads: at === id ? [id] : [id, at],
     };
   }
@@ -411,14 +413,14 @@ function decided(p: Project, item: Item): Stands {
     const state = requirements(p).get(item.into.id)?.record.state;
     const rests =
       state === "dropped"
-        ? "but that was dropped"
+        ? "but it was dropped"
         : state === "deferred"
-          ? "but that is kept for later"
-          : "and the work goes on for that";
-    return idle(told(`This is a requirement now, ${rests}.`), "Closed");
+          ? "but it's kept for later"
+          : "and the work continues there";
+    return idle(told(`This is now a requirement, ${rests}.`), "Closed");
   }
   // It went with an answer they took back, was decided in triage, or was put away by hand since.
-  const goes = (why: string) => `${why}, so nobody works on it.`;
+  const goes = (why: string) => `${why}, so nobody will work on it.`;
   if (putAway(p).has(item.id)) return idle(told(goes(awayWhy.slice(0, -1))), "Closed");
   if (outcome === "drop" && said) return idle(told(goes(said), by), "Closed");
   const mine = ownersAway(p, item.id);
@@ -433,12 +435,12 @@ function held(p: Project, item: Item): Stands {
       ? done(
           question
             ? "but it's on hold until a question about it is answered."
-            : "but it's on hold, so nobody reviews it until you take it off hold.",
+            : "but it's on hold, so nobody will review it until you take it off hold.",
         )
       : told(
           question
             ? "This is on hold until a question about it is answered."
-            : "This is on hold, so nobody works on it until you take it off hold.",
+            : "This is on hold, so nobody will work on it until you take it off hold.",
         );
   return {
     ...idle(says, "On hold"),
@@ -476,7 +478,7 @@ function closed(p: Project, item: Item, now: number): Stands {
   return {
     ...{ tone: "done", turn: "Finished" },
     says: told(
-      `${by} ${did}${at ? ` ${atTime(at.at, { now })}` : ""}, and nobody has to do anything.`,
+      `${by} ${did}${at ? ` ${atTime(at.at, { now })}` : ""}, so there's nothing left to do.`,
       by === "You" ? undefined : by,
     ),
   };
@@ -489,9 +491,7 @@ function begun(p: Project, item: Item, now: number): Stands | undefined {
     if (name === "you") {
       const until = item.lease ? lately(item.lease.until, { now }) : "you stop";
       return {
-        ...you(
-          told(`You're working on this until ${until}, and agents leave it alone until then.`),
-        ),
+        ...you(told(`You're working on this until ${until}, so agents will leave it alone.`)),
         act: "stop",
       };
     }
@@ -520,7 +520,7 @@ function begun(p: Project, item: Item, now: number): Stands | undefined {
       return {
         ...you(
           told(
-            `Your half hour for this ended ${atTime(stopped.at, { now })}, and you can continue.`,
+            `Your 30 minutes on this ran out ${atTime(stopped.at, { now })}, but you can continue.`,
           ),
         ),
         ...{ act: "goOn", about: "claim" },
@@ -529,7 +529,7 @@ function begun(p: Project, item: Item, now: number): Stands | undefined {
     return {
       ...{ tone: "stuck", turn: "Stuck", act: "takeOver", about: "claim" },
       says: told(
-        `${who} went quiet ${agoWords(now - stopped.heard)}, and you can reassign this.`,
+        `${who} went quiet ${agoWords(now - stopped.heard)}, so you can reassign this.`,
         who,
       ),
     };
@@ -553,7 +553,7 @@ function toFix(item: Item, { actor, agent: name }: Project["history"][number]): 
   const named = by === "You" ? undefined : by;
   if (to === "you") return you(told(`${by} sent this back, and it's yours to fix.`, named));
   return to
-    ? agent(to, told(`${by} sent this back, ${to} has to fix it, ${nothing}`, named, to))
+    ? agent(to, told(`${by} sent this back for ${to} to fix, ${nothing}`, named, to))
     : idle(
         told(`${by} sent this back, and nobody has started on it again yet.`, named),
         "Unassigned",
@@ -568,11 +568,10 @@ function resting(p: Project, item: Item, { standard, names = hubNames, inactive 
   if (forPerson(item)) return undefined;
   const { items } = workspace(p);
   const rests = restsWith(p, item, items, { inactive });
-  if (rests)
-    return `Agents leave this project alone while it's ${rests}, so nobody starts on this.`;
+  if (rests) return `Agents leave this project alone while it's ${rests}.`;
   const later = heldByEpic(p, item, items, { now: standard.now });
   return later
-    ? `Agents leave this alone until you move ${nameOf(p, later.id)} to ${names.Now} or ${names.Next}.`
+    ? `Agents will leave this alone until you move ${nameOf(p, later.id)} to ${names.Now} or ${names.Next}.`
     : undefined;
 }
 /** The owner or someone else is to do it, who sends nobody a plan. */
@@ -597,25 +596,25 @@ function cantStart(p: Project, item: Item, now: StandsNow): Stands | undefined {
     : undefined;
   if (held)
     return {
-      ...idle(told(`This starts once you take ${nameOf(p, held.id)} off hold.`)),
+      ...idle(told(`This can start once you take ${nameOf(p, held.id)} off hold.`)),
       ...{ about: "blocked", leads: [held.id] },
     };
   const waits = blockedBy(item, items);
   if (waits.length)
     return {
-      ...idle(told(`This starts when ${several(p, waits)} ${are(waits)} done, ${nothing}`)),
+      ...idle(told(`This can start when ${several(p, waits)} ${are(waits)} done, ${nothing}`)),
       ...{ about: "blocked", leads: waits },
     };
   const plan = forPerson(item) ? undefined : planOn(p, item, items, standard);
   if (plan?.state === "waiting") {
     const above = plan.on === item.id ? "" : ` for ${nameOf(p, plan.on)}`;
     return {
-      ...you(told(`This starts once you've answered the plan${above}.`)),
+      ...you(told(`This can start once you've answered the plan${above}.`)),
       ...{ about: "plan", leads: [plan.on] },
     };
   }
   if (plan && plan.state !== "approved" && claimWaits(p, item, items, standard))
-    return idle(told(`An agent has to send you a plan before it starts on this, ${nothing}`));
+    return idle(told(`An agent has to send you a plan before it starts, ${nothing}`));
   const taken = [
     ...new Set(reservedBy(item, items, sharing(p, standard.now, true)).map(({ id }) => id)),
   ];
@@ -623,7 +622,7 @@ function cantStart(p: Project, item: Item, now: StandsNow): Stands | undefined {
     return {
       ...idle(
         told(
-          `This starts when ${several(p, taken)} ${are(taken)} done, because they change the same files, ${nothing}`,
+          `This can start when ${several(p, taken)} ${are(taken)} done, because they change the same files, ${nothing}`,
         ),
       ),
       ...{ about: "taken", leads: taken },
@@ -663,8 +662,8 @@ export function issueStands(p: Project, item: Item, now: StandsNow, row?: InboxR
   if (putBack(p, item) && item.assignee) {
     const [had = "Someone", whose = "someone"] = [item.worker, item.assignee].map(nameFor);
     const stopped = `${had === "you" ? "You" : had} stopped working on this`;
-    if (whose === "you") return you(told(`${stopped}, and it's still yours to do.`, had));
-    const more = "and other agents leave it alone until you assign it to one of them";
+    if (whose === "you") return you(told(`${stopped}, but it's still assigned to you.`, had));
+    const more = "so other agents will leave it alone until you reassign it";
     return idle(
       told(`${stopped}. It's still assigned to ${whose}, ${more}.`, had, whose),
       idleWords(item),
@@ -673,23 +672,23 @@ export function issueStands(p: Project, item: Item, now: StandsNow, row?: InboxR
   const to = nameFor(
     letGo(p, item, at) ? null : (item.assignee ?? (item.stage === "Doing" ? item.worker : null)),
   );
-  if (to === "you") return you(told("This is yours, and you haven't started on it yet."));
-  if (to) return agent(to, told(`${to} has this but hasn't started on it yet, ${nothing}`, to));
+  if (to === "you") return you(told("This is yours, but you haven't started yet."));
+  if (to) return agent(to, told(`${to} has this but hasn't started yet, ${nothing}`, to));
   if (item.stage === "Doing") {
     // Whoever had it has let go of it, or it is there because the owner put it there.
     const had = nameFor(item.worker);
     const says =
       had === "you"
-        ? told("You stopped working on this, and an agent can continue.")
+        ? told("You stopped working on this, so an agent can pick it up.")
         : had
-          ? told(`${had} stopped working on this, and another agent can continue.`, had)
-          : told("Nobody is working on this now, and an agent can continue.");
+          ? told(`${had} stopped working on this, so another agent can pick it up.`, had)
+          : told("Nobody is working on this now, so an agent can pick it up.");
     return idle(says, idleWords(item));
   }
   // Not all of them come to the Inbox by themselves.
   if (allDone(p, item))
     return idle(
-      told(`Everything in this ${item.kind.toLowerCase()} is done, and you can mark it as done.`),
+      told(`Everything in this ${item.kind.toLowerCase()} is done, so you can mark it as done.`),
       "Waiting",
     );
   const again = reopened(p, item.id);

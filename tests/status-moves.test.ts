@@ -172,7 +172,7 @@ describe("the owner starts on it themselves", () => {
     const writesBefore = d.p.revision;
     const made = await startIssue(sends, id, prefs, at);
     expect(made).toMatchObject({ ok: false });
-    expect(made.text).toMatch(/^Builder has started on SY-\d+ since, so it stays with them\.$/);
+    expect(made.text).toMatch(/^Builder has already started on SY-\d+, so it stays with them\.$/);
     expect(d.p.revision).toBe(writesBefore);
     expect(d.item(id).worker).toMatchObject({ name: "Builder" });
   });
@@ -185,7 +185,7 @@ describe("the owner starts on it themselves", () => {
     if (!was) throw Error("Nothing to take back");
     const back = await undoStart(writes(d), id, was, prefs, at);
     expect(back.ok).toBe(false);
-    expect(back.text).toMatch(/has changed since, so it stays as it is\.$/);
+    expect(back.text).toMatch(/has changed since, so that can't be undone\.$/);
     expect(d.item(id).stage).toBe("Review");
   });
 });

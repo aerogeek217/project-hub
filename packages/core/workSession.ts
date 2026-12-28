@@ -29,11 +29,11 @@ export class SessionError extends Error {
 /** Why a session's change was refused, in plain words. */
 export const sessionWords: Record<Refusal, string> = {
   invalid:
-    "That change doesn't fit this work session as it is now. The end also has to be later than now, and at most seven days away.",
-  open: "This project has a work session already. Finish it before you start another one.",
+    "This work session can't be changed like that right now. Its end also has to be in the future, at most seven days away.",
+  open: "This project already has a work session. Finish it before you start another one.",
   over: "This work session has ended. Start a new one.",
   mismatch:
-    "The end of this session has changed since you read it. Look at the new time before you extend it.",
+    "This session's end time has changed since you looked. Check the new time before you extend it.",
   owner: "Only the owner starts, pauses, resumes, extends or finishes a work session.",
 };
 /** Each session as it now stands, oldest first. */

@@ -262,7 +262,7 @@ function Fits({
       </button>
       {!fits.length && (
         <small id={id}>
-          {left.length > 3 ? "It fits none of them." : leftWords(project, left)}
+          {left.length > 3 ? "You can't do this for any of these." : leftWords(project, left)}
         </small>
       )}
     </li>

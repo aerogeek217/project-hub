@@ -304,7 +304,7 @@ function leftWords(left: LeftOut, out: readonly AgentRow[]) {
   const waits = out.filter((row) => row.state === "waits").length;
   const words = leftOutWords(left);
   if (!waits) return words;
-  if (out.length === 1) return `${words}, which is waiting for you`;
+  if (out.length === 1) return `${words}, waiting for you`;
   return `${words}. ${waits} of them ${waits === 1 ? "is" : "are"} waiting for you`;
 }
 function byState(rows: AgentRow[]): AgentGroup[] {
@@ -586,7 +586,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
     }
     case "release":
       if (item.wait?.kind === "wake")
-        return said(`Stopped working on ${it} until this is over`, item.wait.for);
+        return said(`Stopped working on ${it} to wait for this`, item.wait.for);
       return said(`Stopped working on ${it}`, note);
     case "return":
       return said(`Sent ${it} back`, work.note?.replace(changesRequested, ""));
@@ -594,7 +594,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       return step ? undefined : said("Closed it", note);
     case "answer":
       return resolve?.[0]?.outcome === "approved"
-        ? said(`Reviewed ${it} and found it right`, note)
+        ? said(`Reviewed ${it} and passed it`, note)
         : said("Answered", note);
     case "create":
       if (step) return undefined;
@@ -604,7 +604,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
     case "triage": {
       const { left, advice, outcome } = work.triage ?? {};
       if (left) return said("Left the decision to you", note);
-      if (advice || !outcome) return said("Said what it would do", note);
+      if (advice || !outcome) return said("Made a recommendation", note);
       const did = {
         ...{ accept: "Added it to the plan", merge: "Merged it", drop: "Decided not to do it" },
         ...{ park: "Kept it for later", back: "Moved it back to New" },

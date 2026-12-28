@@ -358,7 +358,7 @@ test("work under something in triage says what it waits for, before anything abo
     }
     h.act({ type: "triage", id, outcome: "drop" });
     expect(h.says(builder, under)).toBe(
-      `PS-2 above this isn't planned, so nobody works on it. ${triageSays.under("PS-2")}`,
+      `PS-2 above this isn't planned, so nobody will work on it. ${triageSays.under("PS-2")}`,
     );
     h.store.close();
   }

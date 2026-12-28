@@ -400,7 +400,7 @@ test("search, order and labels find projects, and one press clears them (B134)",
   await expect(names(page)).toHaveText(["Lantern"]);
   await expect(says(page)).toContainText("Not shown: 1 Paused.");
   await search.fill("nothing like it");
-  await expect(projects(page)).toContainText("No project matches what you're looking for.");
+  await expect(projects(page)).toContainText("No matching projects.");
   await button(projects(page), "Clear filters").click();
   await expect(search).toBeFocused();
   await expect(names(page)).toHaveText(["Synth", "Lantern", "Radio"]);
@@ -713,7 +713,7 @@ test("For agents says what it's for, and copies the rules (H01, B134)", async ({
   await openProject(page);
   const fold = await openPart(page, "For agents");
   const what =
-    "Hub gives its guide for working on issues to every agent you connect, and you can copy it here for any other.";
+    "Every agent you connect gets Hub's guide for working on issues. Copy it here for any other agent.";
   await expect(fold.locator("p")).toHaveText([what]);
   await expect(fold).not.toContainText("Claim an issue before you change anything");
   await button(fold, "Copy the guide").click();
@@ -727,7 +727,9 @@ test("For agents says what it's for, and copies the rules (H01, B134)", async ({
     document.execCommand = () => false;
   });
   await button(fold, "Copy the guide").click();
-  await expect(fold.getByRole("status")).toHaveText("Hub couldn't copy it. Here it is to select.");
+  await expect(fold.getByRole("status")).toHaveText(
+    "Couldn't copy. Select the text below instead.",
+  );
   await expect(fold.locator("code")).toContainText("Claim an issue before you change anything");
   await button(fold, "Agent access").click();
   await expect(page.getByRole("heading", { name: "Agent access", exact: true })).toBeVisible();
@@ -823,7 +825,7 @@ test("a line says when folders are missing, and shows only those projects (B31, 
   await button(says(page), "Show only those").click();
   await expect(names(page)).toHaveText(["Lamp", "Organ"]);
   await expect(card(page, "Lamp")).toContainText("Hub can't find its folder.");
-  await button(says(page), "Show all, also those whose folder is there").click();
+  await button(says(page), "Show all projects, not just those with a missing folder").click();
   await expect(names(page)).toHaveCount(5);
   // Once they are found, the line goes, and so does what it showed.
   await button(says(page), "Show only those").click();

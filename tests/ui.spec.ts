@@ -179,7 +179,7 @@ test("keyboard search and labels find a project, and its card has the focus agai
   await page.keyboard.press("Escape");
   await expect(details).toBeFocused();
   await page.getByRole("combobox", { name: "Tag" }).selectOption("Studio");
-  await expect(page.getByText("No project matches what you're looking for.")).toBeVisible();
+  await expect(page.getByText("No matching projects.")).toBeVisible();
   await page.getByText("Clear filters").press("Enter");
   await expect(search).toBeFocused();
   await expect(cards).toHaveCount(3);
@@ -307,7 +307,7 @@ test("a hold removes Claim and refuses Done until the owner lifts it (B70)", asy
   await d.getByLabel("Why this has to wait").fill("Wait for the board");
   await press("Put on hold");
   await expect(says(issue(page))).toHaveText(
-    "This is on hold, so nobody works on it until you take it off hold.",
+    "This is on hold, so nobody will work on it until you take it off hold.",
   );
   await expect(issue(page).locator(".sheet-strip")).toContainText("Wait for the board");
   await expect(claim).toHaveCount(0);
@@ -354,7 +354,7 @@ test("an issue keeps the files it changes until they are free again (B72)", asyn
 
   await add("Tune the cutoff", "Firmware/Filter/cutoff.c");
   await expect(says(inspector)).toHaveText(
-    "This starts when PS-1 is done, because they change the same files, and you have nothing to do.",
+    "This can start when PS-1 is done, because they change the same files, so there's nothing for you to do.",
   );
   await expect(claim).toHaveCount(0);
   await moveButton(page).click();
@@ -380,9 +380,7 @@ test("an issue keeps the files it changes until they are free again (B72)", asyn
   await d.getByLabel("Require affected files").check();
   await add("Check the manual");
   await press("Start work");
-  await expect(
-    d.getByText("This project wants to know first which files PS-3 changes."),
-  ).toBeVisible();
+  await expect(d.getByText("PS-3 doesn't say which files it will change")).toBeVisible();
   await press("Edit");
   await moreFields(page);
   await d.getByLabel("Changes no files").check();
@@ -484,7 +482,7 @@ test("a retest is tied to the candidate its prerequisite's review delivered (B74
     "PS-1 Shared core has changed since this was set up. Review it again with the new version.",
   );
   await expect(says(inspector)).toHaveText(
-    "This starts when PS-1 is done, and you have nothing to do.",
+    "This can start when PS-1 is done, so there's nothing for you to do.",
   );
   await page.screenshot({ path: "test-results/recheck.png", fullPage: true });
 
@@ -594,7 +592,7 @@ test("dependency controls and inert attachments in a narrow window", async ({ pa
   await d.getByRole("checkbox", { name: "Measure" }).check();
   await press("Save");
   await expect(says(issue(page))).toHaveText(
-    "This starts when PS-2 is done, and you have nothing to do.",
+    "This can start when PS-2 is done, so there's nothing for you to do.",
   );
   await expect(moveButton(page)).toHaveCount(0);
   await says(issue(page)).getByRole("button", { name: "PS-2", exact: true }).click();
@@ -604,7 +602,7 @@ test("dependency controls and inert attachments in a narrow window", async ({ pa
   await d.getByRole("checkbox", { name: "Verify" }).check();
   await press("Save");
   await expect(d.getByRole("alert")).toContainText(
-    "Nothing was saved, because these issues would block each other. Pick another parent, or another issue under Blocked by.",
+    "Nothing was saved, because these issues would will block each other. Pick another parent, or another issue under Blocked by.",
   );
   await d.getByRole("checkbox", { name: "Verify" }).uncheck();
   await press("Save");
@@ -1849,7 +1847,7 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   await page.getByLabel("Issue prefix").fill("sc");
   await click("Create project");
   await expect(page.getByRole("alert")).toContainText(
-    "Another project has this issue prefix, or had it before. Choose a different one.",
+    "Another project uses this issue prefix or has used it before. Choose a different one.",
   );
   await page.getByLabel("Issue prefix").fill("");
   await click("Create project");
@@ -3081,7 +3079,7 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   ]);
   // What was handed on is the issue itself, and its answer leads to the list of who has it (B181).
   await openRow(page, "Wire switch");
-  await expect(pane(page)).toContainText("who hears of it only from you");
+  await expect(pane(page)).toContainText("who won't know unless you tell them");
   await page.keyboard.press("a");
   await page.keyboard.press("Enter");
   // That list is open, at whoever has it now.

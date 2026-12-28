@@ -415,7 +415,7 @@ function Page({
             const title = titleOf(about, now?.text);
             setTurn((n) => n + 1);
             aim.current = true;
-            return say(`Saved: ${title}.${left} Here's room for the next one.`);
+            return say(`Saved: ${title}.${left} You can write the next one now.`);
           }
           wrote(now ? rowOf(about) : "shared", `${n ? `Saved as version ${n}.` : "Saved."}${left}`);
         }}
@@ -504,7 +504,7 @@ function Page({
       return (
         <>
           <h2 tabIndex={-1}>No longer available</h2>
-          <p>It was answered or archived in the meantime.</p>
+          <p>This has been answered or archived.</p>
         </>
       );
     return (
@@ -581,7 +581,7 @@ function PickProject({
   return (
     <>
       <h2 tabIndex={-1}>Which project is it for?</h2>
-      <p className="ip-dim">Its rules add to the ones for every project.</p>
+      <p className="ip-dim">These rules come on top of your shared ones.</p>
       <ul className="rule-pick">
         {byTitle(projects).map((p) => {
           const about = { kind: "project", project: p.id } as const;
@@ -595,7 +595,7 @@ function PickProject({
               >
                 <ProjectDot id={p.id} /> <bdi>{p.title}</bdi>
               </button>
-              {has && <span className="ip-dim">has rules of its own</span>}
+              {has && <span className="ip-dim">already has rules</span>}
             </li>
           );
         })}

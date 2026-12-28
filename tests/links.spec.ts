@@ -65,7 +65,7 @@ test("a key that nothing has changes nothing, and Hub says so (W24)", async ({ p
   await ready(page);
   await goTo(page, "Issues");
   await link(page, "RA-99");
-  await expect(said(page)).toHaveText("There is no RA-99 in this Hub.");
+  await expect(said(page)).toHaveText("Hub couldn't find RA-99.");
   await expect(page.getByRole("heading", { name: "Issues", level: 1 })).toBeFocused();
   await line(page).getByRole("button", { name: "Close this message" }).click();
   await expect(line(page)).toHaveCount(0);
@@ -77,7 +77,7 @@ test("a key that nothing has changes nothing, and Hub says so (W24)", async ({ p
   await expect(page.getByRole("heading", { name: "Issues", level: 1 })).toBeVisible();
   // The next link takes the place of what was said.
   await link(page, "XX-1");
-  await expect(said(page)).toHaveText("There is no XX-1 in this Hub.");
+  await expect(said(page)).toHaveText("Hub couldn't find XX-1.");
   await link(page, "RA-1");
   await expect(item(page, "Tune the filter")).toBeVisible();
   await expect(line(page)).toHaveCount(0);
@@ -95,7 +95,7 @@ test("a link waits for a dialog, says so there, and opens when it closes (W24)",
   await link(page, "RA-2");
   // In the dialog, since nothing outside it can be read or pressed while it is open.
   await expect(settings.getByRole("status").filter({ hasText: "RA-2" })).toHaveText(
-    "RA-2 opens when you close this.",
+    "RA-2 will open when you close this.",
   );
   await page.waitForTimeout(700);
   await expect(settings.getByLabel("New name")).toHaveValue("Someday");
@@ -132,7 +132,7 @@ test("a link never takes what the owner is writing (W24)", async ({ page }) => {
   await edit(page);
   const title = issue(page).getByLabel("Title", { exact: true });
   await title.fill("Draw the front panel");
-  const waits = "RA-1 opens when you've saved or closed what you're writing.";
+  const waits = "RA-1 will open once you've saved or closed what you're writing.";
   await link(page, "RA-1");
   await expect(said(page)).toHaveText(waits);
   await page.waitForTimeout(700);

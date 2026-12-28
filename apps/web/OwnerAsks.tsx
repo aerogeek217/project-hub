@@ -99,7 +99,7 @@ export function OpenAsks({ project, asked }: { project: Project; asked: OwnerAsk
       {all.map(({ id: ask, who, text, to }, i) => (
         <section className="asks-first" key={ask} aria-labelledby={`${id}-${ask}`}>
           <h3 id={`${id}-${ask}`}>
-            <bdi>{who}</bdi> asked you something about this
+            <bdi>{who}</bdi> has a question about this
           </h3>
           <PlainText text={text} />
           {/* It answers nothing by itself, so it works also while something else stops the answers. */}
@@ -146,7 +146,7 @@ export function AsksFirst({
           {asked.inText.map(({ request, who, questions }, i) => (
             <Fragment key={`${request} ${who}`}>
               <h3 id={i === 0 ? `${id}-text` : undefined}>
-                <bdi>{who}</bdi> asks you something here
+                <bdi>{who}</bdi> has a question for you
               </h3>
               {questions.map((one) => (
                 <blockquote key={one}>

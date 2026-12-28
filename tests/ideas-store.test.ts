@@ -802,20 +802,20 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
     expect(entrySays(entry)).toBe("Hub kept this as an idea during an update");
     const said = decidedWords(p, first);
     expect(said).toEqual({
-      words: "Hub kept this as an idea when it was updated.",
-      said: "Hub kept this as an idea when it was updated",
+      words: "Hub kept this as an idea during an update.",
+      said: "Hub kept this as an idea during an update",
       ...{ at: entry.at, outcome: "park" },
     });
     const item = u.item(first);
     if (!item) throw Error("No item");
-    const words = "Hub kept this as an idea when it was updated";
+    const words = "Hub kept this as an idea during an update";
     expect(answeredWords(p, item)).toBe(`${words}, so there's nothing left to decide.`);
     // Whoever reads the item sees the same, and that nobody works on it.
     const grant = { client: "c/lead", name: "Coordinator", projectId: u.id, write: true };
     const request = { schemaVersion: 1, requestId: uuid(), operation: "inspect" };
     expect(dispatch(u.store, grant, { ...request, payload: { id: first } })).toMatchObject({
       triage: { state: "parked", answer: { outcome: "parked", by: "Hub" } },
-      levelSays: expect.stringContaining("This is parked as an idea, so nobody works on it."),
+      levelSays: expect.stringContaining("This is parked as an idea, so nobody will work on it."),
     });
     // An agent that tries is told the same, and the owner that it can't go back to the new ones.
     u.act({ type: "level", level: "delegated" });
@@ -894,7 +894,7 @@ test("only the owner says in which lane what Hub sorted is planned", async () =>
     expect(u.item(first)?.lane).toBe("Now");
     expect(refusal(() => u.act({ type: "accept", id: first }, "Coordinator"))).toEqual({
       reason: "forbidden",
-      why: "Hub kept this as an idea when it was updated, so only the owner accepts it.",
+      why: "Hub kept this as an idea during an update, so only the owner accepts it.",
     });
     u.act({ type: "accept", id: first });
     expect(u.item(first)).toMatchObject({ suggestion: "accepted", lane: "Later" });

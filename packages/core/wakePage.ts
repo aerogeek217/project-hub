@@ -136,27 +136,27 @@ export function wakeSays(
         ? told(`Nobody is working on this, and ${agent} has to start an agent on it.`, agent)
         : told("Nobody is working on this, and you have to start an agent on it."),
       more: told(
-        `${which} let go of it ${atTime(wait.at, { now })}. ${by ?? "You"} said ${atTime(over.at, { now })} that ${ended ? `the wait ${ended}` : "it can continue"}${over.note ? `: ${over.note}` : "."}`,
+        `${which} stopped working on this ${atTime(wait.at, { now })}. ${by ?? "You"} said ${atTime(over.at, { now })} that ${ended ? `the wait ${ended}` : "it can continue"}${over.note ? `: ${over.note}` : "."}`,
         from,
         by,
       ),
     };
   }
   const due = lookDue(wait, now);
-  const look = wait.look && !due ? ` Look ${atTime(wait.look, { now })} at the latest.` : "";
+  const look = wait.look && !due ? ` Check ${atTime(wait.look, { now })} at the latest.` : "";
   const away = instead && agentName(instead.name);
   const says = agent
     ? due
       ? told(
-          `It's time for ${agent} to look whether this can continue, and you have nothing to do.`,
+          `It's time for ${agent} to check whether this can continue, so there's nothing for you to do.`,
           agent,
         )
       : told(
-          `${agent} has to wake an agent once this can continue, and you have nothing to do.`,
+          `${agent} has to wake an agent once this can continue, so there's nothing for you to do.`,
           agent,
         )
     : due
-      ? told("It's time to look whether this can continue, and to wake an agent if it can.")
+      ? told("It's time to check whether this can continue, and to wake an agent if it can.")
       : told(
           instead && away
             ? `${whyNot({ ...instead, name: away })}, so you have to wake an agent once this can continue.`
@@ -177,10 +177,10 @@ export function keepsSays(who: string, item: Item, now: number) {
   return (
     wait && {
       says: told(
-        `${who} is waiting until ${lately(wait.until, { now })}, and you have nothing to do.`,
+        `${who} is waiting until ${lately(wait.until, { now })}, so there's nothing for you to do.`,
         who,
       ),
-      more: told(`What it waits for: ${whole(wait.for)}`),
+      more: told(`Waiting for ${whole(wait.for)}`),
     }
   );
 }

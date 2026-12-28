@@ -333,12 +333,12 @@ function Status({ project, update }: { project: Project; update: (p: Project) =>
     choose(undefined);
     if (saved?.ok) {
       update(saved.project);
-      return { ok: true, project: saved.project, text: `${name} is ${named(status)} now.` };
+      return { ok: true, project: saved.project, text: `${name} is now ${named(status)}.` };
     }
     if (saved?.reason !== "clash")
       return { ok: false, text: `Hub couldn't change the status of ${name}. Try again.` };
     update(saved.now);
-    const text = `Someone else has set ${name} to ${named(saved.now.status)} by now, so Hub left that.`;
+    const text = `Someone else already set ${name} to ${named(saved.now.status)}, so your change wasn't saved.`;
     return { ok: false, text };
   }
   return (
@@ -516,8 +516,8 @@ function ForAgents({
   return (
     <>
       <p>
-        Hub gives its guide for working on issues to every agent you connect, and you can copy it
-        here for any other.
+        Every agent you connect gets Hub's guide for working on issues. Copy it here for any other
+        agent.
       </p>
       <div className="actions">
         <button type="button" className="soft" onClick={() => setCopied(copyText(guide))}>
@@ -535,7 +535,7 @@ function ForAgents({
         )}
         <small role="status">
           {copied && "Copied"}
-          {copied === false && "Hub couldn't copy it. Here it is to select."}
+          {copied === false && "Couldn't copy. Select the text below instead."}
         </small>
       </div>
       {copied === false && (
@@ -589,7 +589,7 @@ function About({
         {project.brief ? (
           <Markdown className="brief" text={project.brief} />
         ) : (
-          <p className="quiet">No description yet. You can add one with Edit project.</p>
+          <p className="quiet">No description yet. Add one with Edit project.</p>
         )}
         <dl>
           {facts

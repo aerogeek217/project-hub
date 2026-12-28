@@ -429,7 +429,7 @@ export function TopicPane({
       ...{ type: "watch", projectId: home.id, discussion: d.id, how },
     });
     const done = how
-      ? "Muted. Hub still tells you when someone asks you something here or mentions you."
+      ? "Muted. You'll still be told when someone asks you something or mentions you here."
       : "No longer muted.";
     setSaid(ok ? { text: done } : notSaved);
   };
@@ -525,7 +525,7 @@ export function TopicPane({
             run: () =>
               void act(
                 { type: "move", item: null },
-                "Moved. It's among the topics about the whole project.",
+                "Moved. This topic is now about the whole project.",
               ),
           },
         ]
@@ -716,7 +716,7 @@ export function TopicPane({
               {later ? (
                 <>
                   <bdi>{nameIn(later.by)}</bdi> wrote more while you were writing
-                  {evenLater.length > 0 && `, and there's ${evenLater.length} more`}.{" "}
+                  {evenLater.length > 0 && `, and ${evenLater.length} more came after that`}.{" "}
                   <button
                     type="button"
                     className="text-link"

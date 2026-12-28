@@ -105,9 +105,9 @@ test("a topic that goes elsewhere while the owner writes in it leaves a line, an
   await thread(page, "Which hinge?").getByRole("button", { name: "Reply" }).click();
   await thread(page, "Which hinge?").getByRole("textbox").fill("The brass one, since");
   hub.agent("Nav", "discuss", move(id, null));
-  const left = thread(page, "What you haven't sent yet is there too.");
+  const left = thread(page, "Your unsent message is there too.");
   await expect(left).toHaveText(
-    "“Hinges” is among the topics about the whole project now. What you haven't sent yet is there too.",
+    "“Hinges” is among the topics about the whole project now. Your unsent reply is there too.",
     soon,
   );
   // It keeps its place among the others, and the keys go on from there.
@@ -162,7 +162,7 @@ test("what the owner writes on an issue goes along when that is merged, and no t
   await box(page).getByRole("textbox").focus();
   work(hub, { type: "triage", id: from, outcome: "merge", into, note: "Same" });
   await expect(talk(page)).toContainText(
-    "This was merged, so messages about this are on RA-1 Rear cover. What you haven't sent yet is in the box there.",
+    "This was merged, so messages about this are on RA-1 Rear cover. Your unsent message is there too.",
     soon,
   );
   await expect(talk(page).getByRole("button", { name: "RA-1 Rear cover" }).last()).toBeFocused();
@@ -356,7 +356,7 @@ test("a reply from the Inbox goes to whoever wrote what is open there, and says 
   );
   await here.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(view(page)).toContainText(
-    "You replied to Cam. What Nav wrote is still waiting for you.",
+    "You replied to Cam. The message from Nav is still waiting for you.",
     soon,
   );
   await expect(here.getByRole("textbox")).toHaveCount(0);
@@ -374,14 +374,14 @@ test("in the row of another agent a reply says whom it was begun for, and change
   await openNth(page, cam);
   await pane(page).getByRole("textbox").fill(answer);
   await openNth(page, nav);
-  const begun = pane(page).getByText("You began this as a reply to Cam");
-  await expect(begun).toContainText(`You began this as a reply to Cam: “${camsText}”`);
+  const begun = pane(page).getByText("You started this as a reply to Cam");
+  await expect(begun).toContainText(`You started this as a reply to Cam: “${camsText}”`);
   // What it says and what the button does go together.
   await expect(pane(page).getByRole("textbox", { name: "Reply to Cam" })).toHaveValue(answer);
   await expect(pane(page)).toContainText("Cam gets your reply.");
   await pane(page).getByRole("button", { name: "Reply", exact: true }).click();
   await expect(view(page)).toContainText(
-    "You replied to Cam. What Nav wrote is still waiting for you.",
+    "You replied to Cam. The message from Nav is still waiting for you.",
     soon,
   );
   expect(lastIn(hub)).toEqual({ body: answer, to: camsText });
@@ -399,7 +399,7 @@ test("in the row of another agent a reply says whom it was begun for, and change
   await expect(field).toHaveValue("Yes, both");
   await openNth(page, cam);
   await expect(pane(page)).toContainText(
-    "You began this as a reply to Nav: “Paint is matte. @Owner, fine?”",
+    "You started this as a reply to Nav: “Paint is matte. @Owner, fine?”",
   );
   await openNth(page, nav);
   await pane(page).getByRole("button", { name: "Reply", exact: true }).click();
@@ -471,9 +471,9 @@ test("the line about a topic that moved is there when the owner comes back to th
   await issue(page).getByRole("button", { name: "Close", exact: true }).click();
   hub.agent("Nav", "discuss", move(id, "RA-2"));
   await open(page, "Rear cover");
-  const left = thread(page, "What you haven't sent yet is there too.");
+  const left = thread(page, "Your unsent message is there too.");
   await expect(left).toHaveText(
-    "“Hinges” is on RA-2 Front cover now. What you haven't sent yet is there too.",
+    "“Hinges” is on RA-2 Front cover now. Your unsent reply is there too.",
     soon,
   );
   // Also when they come from elsewhere, and once more.
@@ -485,7 +485,7 @@ test("the line about a topic that moved is there when the owner comes back to th
   // It says so wherever the topic goes on to.
   hub.agent("Nav", "discuss", move(id, null));
   await expect(left).toHaveText(
-    "“Hinges” is among the topics about the whole project now. What you haven't sent yet is there too.",
+    "“Hinges” is among the topics about the whole project now. Your unsent reply is there too.",
     soon,
   );
   await left.getByRole("button").click();
@@ -524,7 +524,7 @@ test("Messages says where a topic went that the owner was writing in there (B150
   await goTo(page, "Messages");
   const line = view(page).getByText("“Hinges” is on");
   await expect(line).toHaveText(
-    "“Hinges” is on RA-1 Rear cover now. What you haven't sent yet is there too.",
+    "“Hinges” is on RA-1 Rear cover now. Your unsent reply is there too.",
     soon,
   );
   await line.getByRole("button").click();

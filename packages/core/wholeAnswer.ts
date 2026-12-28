@@ -121,7 +121,7 @@ export function failWords(p: Project, check: Check, draft: Draft): string {
       : []),
     first
       ? `${name(back)} ${back.length === 1 ? "goes" : "go"} back${to ? ` to ${to}` : ""}, and Hub adds a bug for ${back.length === 1 ? "it" : "them"}.`
-      : "Nothing goes back, and Hub adds the bug as an issue of its own.",
+      : "Nothing is sent back, and Hub adds the bug as a separate issue.",
     ...(stay.length ? [`${name(stay)} ${stay.length === 1 ? "is" : "are"} approved.`] : []),
     ...(unmet.size ? staysWords(p, met, done) : []),
   ].join(" ");

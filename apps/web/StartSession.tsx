@@ -83,7 +83,7 @@ export function StartSession({
     length.at === null
       ? never
       : end && end <= now
-        ? "Choose a time later than now."
+        ? "Choose a time in the future."
         : end - now > week
           ? "A session can last seven days at most."
           : "";
@@ -224,7 +224,7 @@ export function StartSession({
           {[
             some && holds(level, lead),
             ends &&
-              `The session ends ${atClock(ends, zone, dayOf(now, zone))}, ${zoneName(zone)}. That's ${span(end - now)} from now. Pausing doesn't move the end.`,
+              `The session ends ${atClock(ends, zone, dayOf(now, zone))}, ${zoneName(zone)}, ${span(end - now)} from now. Pausing doesn't extend it.`,
           ]
             .filter(Boolean)
             .join(" ")}
@@ -240,7 +240,7 @@ const gone = (lead: string | undefined, there: Parameters<typeof leadWords>[1]) 
 const holds = (level: ReviewLevel, lead: string | undefined) =>
   `Until the session ends, only ${
     level === "hands-on" ? "you" : `you and ${lead ?? "your coordinator"}`
-  } can approve this work. The rest of the project stays as it is.`;
+  } can approve this work. Nothing changes for the rest of the project.`;
 
 /** One epic, or a few issues, by some letters of a name or a number. */
 function PickWork({
@@ -382,7 +382,7 @@ function PickWork({
             </div>
           ))}
           {!rows.length && (
-            <p>{all.length ? "Nothing open goes by that." : "This project has no open issues."}</p>
+            <p>{all.length ? "Nothing open matches that." : "This project has no open issues."}</p>
           )}
           {more > 0 && <p>{more} more. Type part of a name or a number.</p>}
         </div>

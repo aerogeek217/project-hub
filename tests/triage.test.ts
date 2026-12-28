@@ -778,7 +778,7 @@ test("an agent puts back only what an agent decided and nobody has touched since
   d.tell(child, { outcome: "accept", under: target });
   d.move(parent, { parent: child });
   const [was] = [itemKeys(d.state.p).get(parent)];
-  const loop = `This was under ${was}, and that is under this now. Move ${was} first.`;
+  const loop = `This was under ${was}, which is now under this. Move ${was} first.`;
   expect(d.tell(child, { outcome: "back" }, owner)).toEqual({ reason: "invalid", why: loop });
   expect(back(child)).toEqual(no(loop));
   d.move(parent, { parent: null });

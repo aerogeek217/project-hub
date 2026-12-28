@@ -297,7 +297,7 @@ test("an app that has access and is silent isn't called disconnected (PH-15)", a
     hub.agent("App", "discuss", start(`For ${name}`, "Hm?", { to: { kind: "Agent", name } }));
   for (const name of ["Systems", "Nav", "Flight"]) ask(name);
   await openTopic(page, /For Systems/);
-  await expect(said(page, 1)).toContainText("Systems will see it when it next asks Hub.");
+  await expect(said(page, 1)).toContainText("Systems will see it the next time it checks in.");
   await topicRow(page, /For Nav/).click();
   await expect(said(page, 1)).toContainText("Nav hasn't seen this yet.");
   await topicRow(page, /For Flight/).click();

@@ -791,7 +791,7 @@ function LinkWork({
         value={query}
         maxLength={160}
         autoComplete="off"
-        placeholder="Its number or title, or a new one"
+        placeholder="Number, title or a new issue"
         onChange={(e) => {
           setQuery(e.target.value);
           say("");
@@ -1162,7 +1162,7 @@ export function RequirementForm({
         <div className="req-moved">
           <p role="alert">
             {nameOf(project, entry.id)} changed while you had this open.
-            {typed && " What you typed is kept."} It reads like this now.
+            {typed && " What you typed is still here."} The latest version is below.
           </p>
           <EntryText text={[entry.title, entry.description].filter(Boolean).join("\n\n")} />
           <Also project={project} rows={alsoReported(project, [entry.id])} />
@@ -1185,7 +1185,7 @@ export function RequirementForm({
         <div className="req-moved">
           <p role="alert">
             {went ?? `${key} changed while you had it open.`}
-            {typed && " What you typed is kept."}
+            {typed && " What you typed is still here."}
             {took && ` ${took}`}
           </p>
           {moved.length > 0 && <Differences list={moved} sides={["Before", "Now"]} />}

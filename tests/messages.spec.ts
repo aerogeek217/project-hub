@@ -94,7 +94,7 @@ test("the topics of all projects are listed, the last written first, and one is 
   await choose(page, "Radio");
   await expect(topics(page)).toHaveText([/Which bus\?/]);
   await expect(view(page).locator(".left-out")).toContainText(
-    "1 more in another project, which is waiting for you",
+    "1 more in another project, waiting for you",
   );
   await view(page).getByRole("button", { name: "Show all projects" }).click();
   await expect(topics(page)).toHaveCount(2);
@@ -411,7 +411,7 @@ test("how far a message got shows where it matters, and a muted topic is quiet (
   });
 
   await pick(page, "Mute");
-  await expect(note(page)).toContainText("Muted. Hub still tells you when someone asks you");
+  await expect(note(page)).toContainText("Muted. You'll still be told when someone asks you");
   await topicRow(page, /Hi/).click();
   await unread(page, false);
   hub.agent("Systems", "discuss", says(discussion, "One more"));
@@ -449,7 +449,7 @@ test("a project leads to its topics, and an empty Hub says what comes here (W21)
   const hub = await openHub(page);
   await goTo(page, "Messages");
   await expect(view(page)).toContainText("No messages yet");
-  await expect(view(page)).toContainText("You can start a topic yourself, too.");
+  await expect(view(page)).toContainText("You can also start a topic yourself.");
   await expect(count(page)).toHaveText("0 topics");
   hub.add("Air data", "AD");
   hub.agent("App", "discuss", start("Which bus?", "Hm?"));
@@ -460,16 +460,14 @@ test("a project leads to its topics, and an empty Hub says what comes here (W21)
   await expect(view(page).getByRole("navigation", { name: "Breadcrumb" })).toContainText(
     "Air data",
   );
-  await expect(view(page)).toContainText("Nobody has written anything in this project yet.");
+  await expect(view(page)).toContainText("There are no messages in this project yet.");
   await expect(view(page).locator(".left-out")).toContainText("1 more in another project");
   // The menu has the topics of every project that is chosen, and none is there either.
   await goTo(page, "Inbox");
   await choose(page, "Air data");
   await goTo(page, "Messages");
   await expect(entry(page, "Messages")).toHaveAttribute("aria-current", "page");
-  await expect(view(page)).toContainText(
-    "Nobody has written anything in the projects you've chosen.",
-  );
+  await expect(view(page)).toContainText("There are no messages in the projects you've chosen.");
   hub.close();
 });
 

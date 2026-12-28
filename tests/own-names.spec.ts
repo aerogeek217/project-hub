@@ -96,7 +96,7 @@ test("every page has the owner's own names for the columns and the statuses (B15
     if (name === "List") await everyIssue(page);
     await clean(page, name);
     if (name === "Backlog")
-      await expect(view(page)).toContainText("1 waits for an epic under Someday");
+      await expect(view(page)).toContainText("1 issue in an epic under Someday");
   }
   // What an agent moves while the owner is in the page stays where it stood and says so.
   await openPicture(page);

@@ -556,7 +556,7 @@ test("the owner sets a level only on an area, and only when it changes something
     expect(refusal(() => b.act(level("hands-on", id)))).toEqual(area);
   const same = {
     reason: "invalid",
-    why: "That changes nothing about who approves finished work here.",
+    why: "That doesn't change anything in who approves finished work here.",
   };
   for (const action of [level(null), level(null, audio), level(null, story)])
     expect(refusal(() => b.act(action))).toEqual(same);

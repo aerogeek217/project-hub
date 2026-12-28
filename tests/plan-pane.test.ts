@@ -103,8 +103,8 @@ test("a plan's pane says who wants to start on what, and what a go-ahead also co
     under: `Under it: PS-2 ${apart("Cut it")}.`,
     also: "Approving it also lets Builder start on PS-2.",
     starts: true,
-    next: "If you approve, Builder can start on PS-1. You review the result before it's done.",
-    afterNo: "No agent starts on PS-1 until you've approved a new plan.",
+    next: "If you approve, Builder can start on PS-1. You'll still review the finished work.",
+    afterNo: "Agents can't start on PS-1 until you approve a new plan.",
   });
   // What an agent changes since isn't covered, so it isn't said to be. What they add is.
   b.move(early, { title: "Cut it short" }, asBuilder);
@@ -134,7 +134,7 @@ test("a bug from a failed check needs no plan, so a go-ahead isn't said to cover
   const request = send();
   expect(planCovers(b.state.p, read(request))).toEqual([]);
   expect(pane(request).next).toBe(
-    "If you approve, Builder can start on PS-1. You review the result before it's done.",
+    "If you approve, Builder can start on PS-1. You'll still review the finished work.",
   );
 });
 
@@ -143,14 +143,14 @@ test("where the owner checks less by now, a plan says that nobody waits for it (
   const request = send();
   level("checkpoints");
   expect(pane(request)).toMatchObject({
-    next: "You review less here now, so an agent may start without your answer.",
-    afterNo: "You review less here now, so an agent may start all the same.",
+    next: "You no longer have to approve plans here, so an agent may start without your answer.",
+    afterNo: "You no longer have to approve plans here, so an agent may start anyway.",
   });
   expect(starts()).toBe(true);
   // By the owner's default too, once the project has no level of its own.
   level(null);
   expect(pane(request, "hands-on").next).toBe(
-    "If you approve, Builder can start on PS-1. You review the result before it's done.",
+    "If you approve, Builder can start on PS-1. You'll still review the finished work.",
   );
   expect(pane(request, "delegated").next).toMatch(/^You review less here now/);
   // Another question is no plan.
@@ -210,10 +210,10 @@ test("a plan says what else keeps the work from starting, and so does the line o
   const below = other.send(sub);
   const above = other.send(piece);
   expect(other.pane(above).next).toBe(
-    "If you approve, Builder can start on PS-1. You review the result before it's done.",
+    "If you approve, Builder can start on PS-1. You'll still review the finished work.",
   );
   expect(other.pane(below).next).toBe(
-    "If you approve, Builder can start on PS-2 once you've answered the plan for PS-1. You review the result before it's done.",
+    "If you approve, Builder can start on PS-2 once you've answered the plan for PS-1. You'll still review the finished work.",
   );
   other.go(below);
   expect(other.starts(sub)).toBe(false);
@@ -331,22 +331,22 @@ test("a settled plan says what became of it, on the work and in the activity (B6
     ],
     [
       ({ b, id }) => b.move(id, { stage: "Doing" }),
-      "You started PS-1, so this plan needs no answer.",
+      "You started PS-1, so you don't need to answer this plan.",
       undefined,
     ],
     [
       ({ b, id }) => b.move(id, { stage: "Done" }),
-      "You finished PS-1, so this plan needs no answer.",
+      "You finished PS-1, so you don't need to answer this plan.",
       undefined,
     ],
     [
       ({ b, id }) => b.act({ type: "dismiss", id }),
-      "You marked PS-1 as won't do, so this plan needs no answer.",
+      "You marked PS-1 as won't do, so you don't need to answer this plan.",
       undefined,
     ],
     [
       ({ b, id }) => b.move(id, { title: "Cut it" }, asCoordinator),
-      "Coordinator changed PS-1 after this plan was sent, so it no longer counts.",
+      "Coordinator changed PS-1 after this plan was sent, so the plan is out of date.",
       undefined,
     ],
     // One they had said go ahead to says what has ended that, also once another has come.
@@ -392,7 +392,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
     // What the work was waiting for is part of what they read, if an agent takes that away.
     [
       ({ b, id }) => b.move(id, { dependencies: [] }, asCoordinator),
-      "Coordinator changed what blocks PS-1 after this plan was sent, so it no longer counts.",
+      "Coordinator changed what blocks PS-1 after this plan was sent, so the plan is out of date.",
       undefined,
       true,
     ],
@@ -464,7 +464,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
   const x = planning();
   const r = x.read(x.send());
   expect(planSaved(x.b.state.p, r, planChoice.go)).toBe("Builder can start on PS-1.");
-  expect(planSaved(x.b.state.p, r, planChoice.no)).toBe("Builder gets your note.");
+  expect(planSaved(x.b.state.p, r, planChoice.no)).toBe("Builder will get your note.");
 });
 
 test("an answer to any other question keeps its name in the activity (B63)", () => {
@@ -512,12 +512,12 @@ test("one that ended says why the answer came too late, and where the new plan i
     next: second,
   });
   expect(wentWords(b.state.p, read(first)).text).toBe(
-    "Builder changed PS-1 after this plan was sent, so it no longer counts.",
+    "Builder changed PS-1 after this plan was sent, so the plan is out of date.",
   );
   go(second);
   expect(went()).not.toHaveProperty("next");
   expect(wentWords(b.state.p, read(second), true)).toEqual({
-    text: "You had answered this plan already.",
+    text: "You'd already answered this plan.",
   });
 });
 
@@ -558,34 +558,30 @@ test("the work says where its plan stands, as a claim would find it (B63)", () =
     // It says that they may start where a claim goes through, and nowhere else.
     expect(starts(on)).toBe(text.startsWith("You approved the plan"));
   };
-  const unless = "before it starts on this, unless you move it to In progress yourself.";
-  says(id, `An agent has to send you a plan ${unless}`);
-  says(sub, `An agent has to send you a plan ${unless}`);
+  const unless = "before they start on this, unless you move it to In progress yourself.";
+  says(id, `Agents have to send you a plan ${unless}`);
+  says(sub, `Agents have to send you a plan ${unless}`);
   const first = send();
-  says(id, "No agent starts on this before you've answered the plan.");
-  says(sub, "No agent starts on this before you've answered the plan for PS-1.", {
+  says(id, "Agents can't start on this until you answer the plan.");
+  says(sub, "Agents can't start on this until you answer the plan for PS-1.", {
     label: "Read the plan",
     request: first,
   });
   no(first);
   const above = { label: "Open PS-1", item: id };
-  says(id, `You sent back the last plan. An agent has to send a new one ${unless}`);
-  says(
-    sub,
-    `You sent back the last plan for PS-1. An agent has to send a new one ${unless}`,
-    above,
-  );
+  says(id, `You sent back the last plan. Agents have to send a new one ${unless}`);
+  says(sub, `You sent back the last plan for PS-1. Agents have to send a new one ${unless}`, above);
   go(send());
   says(id, "You approved the plan, so agents don't have to ask again.");
   says(sub, "You approved the plan for PS-1, and this is part of it.", above);
   b.move(sub, { title: "Cut it short" }, asCoordinator);
   says(
     sub,
-    `The plan you approved for PS-1 doesn't cover this. An agent has to send you a plan ${unless}`,
+    `The plan you approved for PS-1 doesn't cover this. Agents have to send you a plan ${unless}`,
     above,
   );
   b.move(id, { title: "Trim it" }, asCoordinator);
-  says(id, `An agent has to send you a new plan ${unless}`);
+  says(id, `Agents have to send you a new plan ${unless}`);
   // On hold nobody starts whatever is said, and work that has started needs none.
   b.act({ type: "hold", id, reason: "Waiting for parts" });
   expect(line()).toBeUndefined();

@@ -439,7 +439,9 @@ function Small({ project, source, image, named }: Ask & { named: Image }) {
       <div>
         {facts?.changed && <p className="picture-note">{source.changed}</p>}
         {!kept && (facts?.kept === "damaged" || facts?.kept === "lost") && (
-          <p className="picture-note">Hub's kept copy is damaged. Open it to see more.</p>
+          <p className="picture-note">
+            The copy you kept is missing or damaged. Open the picture for details.
+          </p>
         )}
         <p className="picture-note" role="status">
           {known.saving ? "Saving…" : known.refused}
@@ -708,12 +710,14 @@ function Large({ project, source, image: start, close }: Ask & { close: () => vo
   const step = (by: number) => go(order[(place + by + order.length) % order.length] ?? at);
   let offer: ReactNode = null;
   if (facts && done)
-    offer = <p className="picture-note">It's saved with the project and in every backup.</p>;
+    offer = (
+      <p className="picture-note">This picture is saved with the project and in every backup.</p>
+    );
   else if (facts?.kept === "lost")
     offer = (
       <p className="picture-note">
-        You kept an earlier one, and Hub's copy of it is missing or damaged. This is another
-        picture, so it can't mend that copy.
+        You kept an earlier picture, but Hub's copy of it is missing or damaged. This is a different
+        picture, so it can't repair that copy.
       </p>
     );
   else if (big) offer = <p className="picture-note">{big}</p>;
@@ -731,8 +735,8 @@ function Large({ project, source, image: start, close }: Ask & { close: () => vo
         </button>
         <p className="picture-note" id={`${id}-keep`}>
           {facts.kept === "damaged"
-            ? "Hub's kept copy is missing or damaged, so backups fail. Keeping this again mends it."
-            : "Keep saves this one with the project and in every backup. It can't be removed later."}
+            ? "The copy you kept is missing or damaged, so backups fail. Keep this picture again to fix that."
+            : "Keep saves this picture with the project and in every backup. You can't remove it later."}
         </p>
       </>
     );

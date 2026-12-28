@@ -156,7 +156,7 @@ test("one project or several can be chosen, and each page says what it leaves ou
   // The menu counts everything that needs the owner, whatever is chosen.
   await expectNeedYou(page, 2);
   await goTo(page, "Agents");
-  await expect(leftOut(page)).toContainText("1 more in another project, which is waiting for you");
+  await expect(leftOut(page)).toContainText("1 more in another project, waiting for you");
   await goTo(page, "Issues");
   await expect(leftOut(page)).toContainText("2 more in other projects");
   await expect(view(page).locator("tbody tr")).toHaveCount(0);

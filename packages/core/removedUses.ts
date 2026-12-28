@@ -29,14 +29,14 @@ export function stillUsed(
       const by = kept.has(id) ? [] : removed.filter(({ uses }) => uses[key].includes(id));
       if (!by.length) continue;
       const [still, back] = by.length > 1 ? ["they still use", "them"] : ["it still uses", "it"];
-      return `You removed ${listed(by.map(titled))} from Hub, and ${still} ${quoted(name)}. Restore ${back} first, or keep ${quoted(name)}.`;
+      return `You removed ${listed(by.map(titled))} from Hub, but ${still} ${quoted(name)}. Restore ${back} first, or keep ${quoted(name)}.`;
     }
   }
   for (const { group, id, name } of next.retired.slice(was.retired.length)) {
     const by = group === "priorities" && removed.find(({ held }) => held.includes(id));
     // Nobody can go on with the work there, so the claim runs out by itself.
     if (by)
-      return `An agent was working on an issue with the priority ${quoted(name)} when you removed ${titled(by)}. Hub waits up to half an hour for that agent, so replace the priority after that.`;
+      return `An agent was working on an issue with the priority ${quoted(name)} when you removed ${titled(by)}. Hub gives that agent up to half an hour, so wait until then to replace the priority.`;
   }
   return undefined;
 }

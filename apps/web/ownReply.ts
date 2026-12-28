@@ -70,7 +70,7 @@ export function cameOf(
   if (asks && !answers)
     return { text: `${replied} The question is still waiting for your answer.`, waits: true };
   if (about !== message && !answers)
-    return { text: `${replied} What ${who} wrote is still waiting for you.`, waits: true };
+    return { text: `${replied} The message from ${who} is still waiting for you.`, waits: true };
   return { text: replied, waits: false };
 }
 /** What a reply was first sent with, so that sending it again is the same write. */

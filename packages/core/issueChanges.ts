@@ -149,7 +149,7 @@ function ownStop(
     case "hold":
       return unplanned ?? asks ?? (item.hold ? "is on hold already" : undefined);
     case "unhold":
-      return item.heldFor ? "waits for your answer" : undefined;
+      return item.heldFor ? "is waiting for your answer" : undefined;
     case "epic":
       return notToEpic(p, item, change.epic);
     case "park":
@@ -187,7 +187,7 @@ function notParked(p: Project, item: Item, now: number) {
   const { items } = facts(p);
   if (!ownerTriage(p, item, { outcome: "park" }, items, new Date(now))) return undefined;
   if (item.kind !== "Issue" && item.kind !== "Subtask") return "isn't a single issue";
-  return item.stage === "To do" ? "has something started in it" : started(item);
+  return item.stage === "To do" ? "has a child issue that's already started" : started(item);
 }
 function notToEpic(p: Project, item: Item, epic: string | null) {
   const above = item.parent ? facts(p).items.get(item.parent) : undefined;
@@ -224,7 +224,7 @@ const gone: Stop = { why: "is no longer in Hub" };
 export type Left = { id: string; why: string; at?: string };
 /** How many of those that weren't changed are named. */
 const leftShown = 3;
-/** "SY-4 is with Builder, SY-6 waits for your review." */
+/** "SY-4 is with Builder, SY-6 is waiting for your review." */
 export function leftWords(p: Project, left: readonly Left[]) {
   if (!left.length) return "";
   const by = new Map<string, string[]>();
@@ -314,7 +314,7 @@ async function changeOne(
   if (isThere(item, change, now)) return { ok: true, project };
   if (change.to === "status") {
     const to = prefs.stages.find((one) => one.id === change.id);
-    if (!to) return { ok: false, project, why: "wasn't changed: that status is gone" };
+    if (!to) return { ok: false, project, why: "wasn't changed: that status no longer exists" };
     const asks = waitAsks(project, [id], to.semantic as Item["stage"], now);
     const sure = lost?.get(id) === asks ? asks : undefined;
     const moved = await moveIssue(sends, project, id, to, prefs, {
@@ -401,12 +401,12 @@ function didWords(p: Project, change: Change, ids: readonly string[], of: number
         : `Moved ${what} to ${display([...names.stages], change.id)}.`;
     case "priority":
       return change.id === undefined
-        ? `${what} ${is === "is" ? "has" : "have"} the priority of the project now.`
+        ? `${what} now ${is === "is" ? "has" : "have"} the project's priority.`
         : `Set the priority of ${what} to ${display([...names.priorities], change.id)}.`;
     case "who":
       return change.who
         ? `Assigned ${what} to ${whoWords(change.who) === "You" ? "you" : change.who.name}.`
-        : `${what} ${is} unassigned now.`;
+        : `${what} ${is} now unassigned.`;
     case "epic": {
       const epic = change.epic && itemIn(p, change.epic);
       return epic
@@ -515,7 +515,7 @@ export async function changeMany(
   };
 }
 const stoppedWords = (p: Project, rest: readonly string[]) =>
-  `Hub stopped there, so ${rest.length === 1 ? nameOf(p, rest[0] ?? "") : `the ${rest.length} after it`} ${rest.length === 1 ? "stays" : "stay"} as before.`;
+  `Hub stopped there, so ${rest.length === 1 ? nameOf(p, rest[0] ?? "") : `the other ${rest.length}`} ${rest.length === 1 ? "wasn't" : "weren't"} changed.`;
 
 /** Whether it still is as the change left it, so that taking it back undoes nobody else's. */
 function stillSo(p: Project, { id, change, was }: Changed, now: number) {
@@ -538,7 +538,7 @@ async function undoOne(
   const newer = (p: Project): Undone => ({
     ok: false,
     project: p,
-    why: itemIn(p, id) ? "has changed since, so it stays as it is" : "is no longer in Hub",
+    why: itemIn(p, id) ? "has changed since, so that can't be undone" : "is no longer in Hub",
   });
   if (!stillSo(project, changed, now)) return newer(project);
   if (change.to === "status") {

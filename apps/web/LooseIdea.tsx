@@ -270,7 +270,7 @@ export function LooseIdea(props: Props) {
               if (made?.projectId)
                 await openMade(made.projectId).catch(() =>
                   setError(
-                    "Hub made the project, but can't open it. Press Ctrl+R, or Cmd+R on a Mac, to reload Hub.",
+                    "Hub created the project but can't open it. Press Ctrl+R, or Cmd+R on a Mac, to reload Hub.",
                   ),
                 );
             }}
@@ -515,9 +515,9 @@ function WorkOnFree({ id, entries, projects, now, busy, notes, put, keep, drop }
             </label>
           </div>
           <p className="hint" role="status" id={`${at}-says`}>
-            Agents that work in {project ? <bdi>{project.title}</bdi> : "that project"} can then
-            read all of this, every message included.{goesUp && ` ${leavesWords}`} It can't be taken
-            out again.
+            Agents working in {project ? <bdi>{project.title}</bdi> : "that project"} will be able
+            to read all of this, including every message.{goesUp && ` ${leavesWords}`} You can't
+            take it back out.
           </p>
         </>
       )}

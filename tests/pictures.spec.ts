@@ -636,7 +636,7 @@ test("Keep says what it means, keeps the picture shown, and then says Kept (B61)
   await small(page, openAfter).click();
   const keep = large(page).getByRole("button", { name: "Keep", exact: true });
   await expect(keep).toHaveAccessibleDescription(
-    "Keep saves this one with the project and in every backup. It can't be removed later.",
+    "Keep saves this picture with the project and in every backup. You can't remove it later.",
   );
   await shot(page, "keep", false);
   await keep.focus();
@@ -801,7 +801,7 @@ test("a picture that changed since the pane showed it is shown again there, and 
   await goTo(page, "Inbox");
   await openCheck(page);
   await page.clock.runFor(500);
-  await expect(frames(page).nth(1)).toContainText("Hub's kept copy is damaged.");
+  await expect(frames(page).nth(1)).toContainText("The copy you kept is missing or damaged.");
   await expect(frames(page).nth(1)).not.toContainText("After, Kept");
 });
 
@@ -862,12 +862,12 @@ test("with a picture open the owner can still undo an answer (B61)", async ({ pa
   await expect(title(page)).toHaveText("Search page");
   await small(page, openBefore).click();
   const line = large(page).locator(".answer");
-  await expect(line).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
+  await expect(line).toContainText("You approved SY-1. Saving in 5 seconds.");
   await expect(large(page).getByRole("heading")).toBeFocused();
   await expect(shown(page, before)).toBeVisible();
   await shot(page, "answer-waiting", false);
   await press(line, "Undo");
-  await expect(line).toContainText("Undone. SY-1 waits for your review again.");
+  await expect(line).toContainText("Undone. SY-1 is waiting for your review again.");
   await expect(line.getByRole("button", { name: "Undo" })).toHaveCount(0);
   // The button went, and the arrows still work.
   await page.keyboard.press("ArrowRight");
@@ -971,14 +971,14 @@ test("a picture too large to keep, or whose kept copy is damaged, says so before
   await page.keyboard.press("ArrowRight");
   const again = dialog.getByRole("button", { name: "Keep again" });
   await expect(again).toHaveAccessibleDescription(
-    "Hub's kept copy is missing or damaged, so backups fail. Keeping this again mends it.",
+    "The copy you kept is missing or damaged, so backups fail. Keep this picture again to fix that.",
   );
   await shot(page, "kept-damaged", false);
   await again.click();
   await expect(dialog.getByRole("status").first()).toHaveText("Kept");
 
   await page.keyboard.press("ArrowRight");
-  await expect(keeps).toContainText("This is another picture, so it can't mend that copy.");
+  await expect(keeps).toContainText("This is a different picture, so it can't repair that copy.");
   await expect(dialog.getByRole("button", { name: /^Keep/ })).toHaveCount(0);
   await shot(page, "kept-lost", false);
   await page.keyboard.press("Escape");
@@ -1052,7 +1052,7 @@ const states: [name: string, sent: Sent, words: string][] = [
   [
     "kept-copy-damaged",
     { ...twoPages[1], kept: "damaged" },
-    "Hub's kept copy is damaged. Open it to see more.",
+    "The copy you kept is missing or damaged. Open the picture for details.",
   ],
 ];
 for (const [name, sent, words] of states)
@@ -1078,7 +1078,7 @@ for (const [name, sent, words] of states)
     }
     await page.keyboard.press("Escape");
     await press(details(page), "Approve and close");
-    await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
+    await expect(bar(page)).toContainText("You approved SY-1. Saving in 5 seconds.");
   });
 
 test("a slow disk is said to be slow, and one that couldn't be read can be tried again (B61)", async ({

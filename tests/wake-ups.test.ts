@@ -159,7 +159,7 @@ test("anybody who can write says that it's over, and then whoever waits hears it
   const before = d.get(d.p).revision;
   expect(d.call("Nav/n", "endWait", { id: d.id, note })).toMatchObject({
     ...{ ok: false, reason: "invalid" },
-    why: "Nav has said already that this wait is over.",
+    why: "Nav already said that this wait is over.",
   });
   expect(d.get(d.p).revision).toBe(before);
   d.call("Nav/n", "claim", { id: d.id });
@@ -222,7 +222,7 @@ test("a release without a wait is what it was, and no other tool ends or starts 
   expect(d.inspect()).not.toHaveProperty("wait");
   expect(d.call("Nav/n", "endWait", { id: d.id, note: "x" })).toMatchObject({
     ...{ ok: false, reason: "invalid" },
-    why: "This doesn't wait for a wake-up, so there is nothing to end.",
+    why: "This isn't waiting for a wake-up, so there's nothing to end.",
   });
   d.store.close();
 });
@@ -286,7 +286,7 @@ test("an agent keeps its work while it waits, without a word in between (B182)",
   // Nobody ends it for the one that has it.
   expect(d.call("Nav/n", "endWait", { id: d.id, note: "x" })).toMatchObject({
     ...{ ok: false, reason: "invalid" },
-    why: "Builder still has this and continues it once the wait is over. Only the one who has it says so earlier, with progress.",
+    why: "Builder still has this and will continue once the wait is over. Only whoever has it can end the wait sooner, with progress.",
   });
   // Without a sign of life it is free again once that time is over.
   at(191);

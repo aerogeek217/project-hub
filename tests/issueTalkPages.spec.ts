@@ -23,7 +23,9 @@ const talk = (page: Page) => issue(page).getByRole("region", { name: "Conversati
 const thread = (page: Page, words: string | RegExp) =>
   talk(page).locator(".here-list > li").filter({ hasText: words });
 const last = (page: Page) =>
-  view(page).getByText("Messages about an issue are on that issue. Search finds them here too.");
+  view(page).getByText(
+    "Messages about an issue are on that issue's page. You can also search for them here.",
+  );
 const on = (item: string, body: string, more: object = {}) => ({
   action: { type: "start", item, body, ...more },
 });
@@ -138,7 +140,7 @@ test("a question on an issue is in the Inbox once, with its key, and leads to th
   await expect(row(page, "Blue or green?")).toContainText("RA-1");
   await openRow(page, "Blue or green?");
   // It opens as the issue itself, the conversation at the question (B181).
-  const nav = "Nav asked you something here, and you have to answer it.";
+  const nav = "Nav asked you something here, and you haven't answered yet.";
   await expect(says(pane(page))).toHaveText(nav);
   await expect(pane(page).getByRole("heading", { name: "Rear cover" })).toBeVisible();
   await expect(pane(page).getByRole("list", { name: "Messages about this" })).toContainText(
@@ -206,10 +208,10 @@ test("Approve waits for a question on the issue, and leads to it there (B150, W2
   });
   await goTo(page, "Inbox");
   await openRow(page, /Rear cover/);
-  await expect(pane(page)).toContainText("Builder asked you something about this", soon);
+  await expect(pane(page)).toContainText("Builder has a question about this", soon);
   await pane(page).getByRole("button", { name: "Approve and close" }).click({ force: true });
   await expect(pane(page)).toContainText(
-    "Builder asked you something about this. Answer that first, and then you can approve it.",
+    "Builder has a question about this. Answer it first, then you can approve.",
   );
   await expect(pane(page).getByRole("button", { name: "Answer it" })).toBeFocused();
   await pane(page).getByRole("button", { name: "Answer it" }).click();
@@ -217,7 +219,7 @@ test("Approve waits for a question on the issue, and leads to it there (B150, W2
   await expect(answer.getByRole("textbox")).toBeFocused();
   await answer.getByRole("textbox").fill("Green.");
   await answer.getByRole("button", { name: "Answer", exact: true }).click();
-  await expect(pane(page)).not.toContainText("Builder asked you something about this", soon);
+  await expect(pane(page)).not.toContainText("Builder has a question about this", soon);
   hub.close();
 });
 
@@ -258,9 +260,7 @@ test("the owner moves a topic to the issue it names, and back (B150)", async ({ 
   expect(entries?.[0]?.id).toBe(id);
   await issue(page).getByRole("button", { name: "Close", exact: true }).click();
   await choose("Move off RA-2");
-  await expect(topic(page)).toContainText(
-    "moved this back among the topics about the whole project",
-  );
+  await expect(topic(page)).toContainText("made this a topic about the whole project again");
   await goTo(page, "Agents");
   await goTo(page, "Messages");
   await expect(topicRow(page, "Hinges").locator(".key")).toHaveCount(0);
@@ -301,9 +301,7 @@ test("Messages says what is true when all there is stands on issues, or was read
   });
   await goTo(page, "Messages");
   await expect(view(page)).toContainText("No topics here", soon);
-  await expect(view(page)).toContainText(
-    "Everything your agents and you wrote so far is on an issue.",
-  );
+  await expect(view(page)).toContainText("All messages so far are on issues.");
   await expect(view(page)).not.toContainText("Nobody has written");
   // Away from Messages first, or the new topic could open there and be the one to come back to.
   await goTo(page, "Issues");
@@ -322,7 +320,7 @@ test("Messages says what is true when all there is stands on issues, or was read
   await expect(view(page)).toContainText("Nothing new for you here.");
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(view(page)).toContainText(
-    "You've read what was written to you. What is about an issue is on that issue.",
+    "You're all caught up. Messages about an issue are on that issue's page.",
   );
   await expect(view(page)).not.toContainText("only written to each other");
   hub.close();

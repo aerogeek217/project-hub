@@ -187,7 +187,7 @@ export function Labels({
               {r.create ? `Create “${r.name}”` : r.name}
             </button>
           ))}
-        {!options.length && <small>Type a new name to add it.</small>}
+        {!options.length && <small>Type a name to create a label.</small>}
       </div>
     </div>
   );

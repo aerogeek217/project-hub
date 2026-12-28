@@ -270,9 +270,7 @@ export function AgentsPage(props: AgentsPageProps) {
       )}
       <div className="ip-after">
         {access?.error && (
-          <p role="alert">
-            Hub isn't answering right now, so what you see here may be out of date.
-          </p>
+          <p role="alert">Hub can't update this page right now, so it may be out of date.</p>
         )}
         <AfterLine after={said ? { text: said } : undefined} />
       </div>

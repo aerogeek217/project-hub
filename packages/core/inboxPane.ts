@@ -9,13 +9,13 @@ export function stopWords({ opens, stops, who, look }: InboxRow): { text: string
   const asks = who ?? "An agent";
   switch (opens.pane) {
     case "session":
-      return { text: "This session can't go on until you answer.", wait: true };
+      return { text: "This session can't continue until you answer.", wait: true };
     case "approve":
     case "decide":
-      return { text: `${asks} can't go on until you answer.`, wait: true };
+      return { text: `${asks} can't continue until you answer.`, wait: true };
     case "rules":
       return {
-        text: `Agents ask before every change${stopsAll(opens.state) ? "" : " there"} until you've confirmed them.`,
+        text: `Agents will ask before every change${stopsAll(opens.state) ? "" : " there"} until you confirm these rules.`,
         wait: true,
       };
     // What approving it does says already who starts then (B139).

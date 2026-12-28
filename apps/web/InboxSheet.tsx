@@ -18,7 +18,7 @@ import { whatId } from "./WhatNext";
 /** Whether an issue takes the place of the list as well (B181). */
 export const wideInbox = "wide:inbox";
 
-const readWords = "You marked it as read.";
+const readWords = "You marked this as read.";
 
 /** What is open in the Inbox when that is an issue: the same sheet as in the panel (B181). */
 export function InboxSheet({

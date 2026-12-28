@@ -204,11 +204,11 @@ export function planPane(p: Project, r: Request, standard: Standard): PlanPane |
     starts: asks && !later && !stillBars(p, r).length,
     // Where they check less now nobody waits for them, so nothing may say so.
     next: asks
-      ? `If you approve, ${canStart(p, r, r.by.agent ?? "an agent", standard)}${seen ? " You review the result before it's done." : ""}`
-      : "You review less here now, so an agent may start without your answer.",
+      ? `If you approve, ${canStart(p, r, r.by.agent ?? "an agent", standard)}${seen ? " You'll still review the finished work." : ""}`
+      : "You no longer have to approve plans here, so an agent may start without your answer.",
     afterNo: asks
-      ? `No agent starts on ${work} until you've approved a new plan.`
-      : "You review less here now, so an agent may start all the same.",
+      ? `Agents can't start on ${work} until you approve a new plan.`
+      : "You no longer have to approve plans here, so an agent may start anyway.",
   };
 }
 /** What the owner should know of earlier plans for the same work, to read this one by. */
@@ -306,7 +306,7 @@ export const planSaved = (
 ) =>
   choice === planChoice.go
     ? canStart(p, r, sender(r), { now, ...(names ? { names } : {}) })
-    : `${sender(r)} gets your note.`;
+    : `${sender(r)} will get your note.`;
 
 /** What became of a plan, as one sentence. Undefined while it waits, and for any other request. */
 export function planSettled(p: Project, r: Request): string | undefined {
@@ -315,8 +315,8 @@ export function planSettled(p: Project, r: Request): string | undefined {
   if (s.outcome === "dismissed") return "You dismissed this plan.";
   if (s.outcome === "ended")
     return s.why === "superseded"
-      ? `${whyEnded(p, r)} after this plan was sent, so it no longer counts.`
-      : `${whyEnded(p, r)}, so this plan needs no answer.`;
+      ? `${whyEnded(p, r)} after this plan was sent, so the plan is out of date.`
+      : `${whyEnded(p, r)}, so you don't need to answer this plan.`;
   if (s.choice === planChoice.no) return "You sent this plan back.";
   const since = workspace(p).items.get(r.on)?.stage === "To do" && endedSince(p, r);
   return since ? `You approved this plan, but ${since} since.` : "You approved this plan.";
@@ -324,7 +324,7 @@ export function planSettled(p: Project, r: Request): string | undefined {
 /** Why an answer to a plan came too late, to say with what became of the answer. */
 export function planLate(p: Project, r: Request) {
   const s = r.resolution;
-  if (s?.outcome !== "ended") return "You had answered this plan already";
+  if (s?.outcome !== "ended") return "You'd already answered this plan";
   return `${whyEnded(p, r)}${s.why === "superseded" ? " after this plan was sent" : ""}`;
 }
 /** The plan that waits on the same work now that this one is settled, if there is one. */
@@ -358,7 +358,7 @@ export function startLine(
         (r) => r.on === now.on && isPlan(r) && !r.resolution,
       );
       return {
-        text: `No agent starts on this before you've answered the plan${above ? ` for ${above}` : ""}.`,
+        text: `Agents can't start on this until you answer the plan${above ? ` for ${above}` : ""}.`,
         ...(above && plan ? { to: { label: "Read the plan", request: plan.id } } : {}),
       };
     }
@@ -371,14 +371,14 @@ export function startLine(
       };
     case "turned-down":
       return {
-        text: `You sent back the last plan${above ? ` for ${above}` : ""}. An agent has to send a new one before it starts on this, ${unless}.`,
+        text: `You sent back the last plan${above ? ` for ${above}` : ""}. Agents have to send a new one before they start on this, ${unless}.`,
         ...to,
       };
     case "needed":
       return {
         text: `${
           above ? `The plan you approved for ${above} doesn't cover this. ` : ""
-        }An agent has to send you a ${now.lapsed && !above ? "new " : ""}plan before it starts on this, ${unless}.`,
+        }Agents have to send you a ${now.lapsed && !above ? "new " : ""}plan before they start on this, ${unless}.`,
         ...to,
       };
   }

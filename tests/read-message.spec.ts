@@ -58,7 +58,7 @@ test("opened from the Inbox, a long talk shows the message, and one press takes 
   await press(page);
   await expect(rows(page)).toHaveCount(1, soon);
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
-  await expect(page.getByText("You marked it as read.")).toBeVisible();
+  await expect(page.getByText("You marked this as read.")).toBeVisible();
   // Hub has it as read by the owner, and the topic stays open.
   const entries = hub.store
     .discussions(hub.id)
@@ -85,7 +85,7 @@ test("how an agent answered the owner's question is cleared the same way (B184, 
   });
   await goTo(page, "Inbox");
   await openRow(page, /hinge/);
-  await expect(top(page)).toContainText("Nav answered what you asked. Reply or mark it as read.");
+  await expect(top(page)).toContainText("Nav answered your question. Reply or mark it as read.");
   await press(page);
   await expect(rows(page)).toHaveCount(0, soon);
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(0), soon);

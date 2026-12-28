@@ -418,7 +418,7 @@ export async function writeOn(
       return {
         ok: false as const,
         project: now,
-        text: `${who} changed this just now, so nothing was saved. Look at what's there now, then do it again if you still want to.`,
+        text: `${who} just changed this, so nothing was saved. Take a look, and try again if you still want to.`,
       };
     if ("step" in is)
       return {
@@ -439,7 +439,7 @@ export async function writeOn(
       ok: false as const,
       project: now,
       clash: is.clash,
-      text: `${listed(said)}, so nothing was saved. Choose again if you want it different.`,
+      text: `${listed(said)}, so nothing was saved. Choose again if you want something else.`,
     };
   };
   on(latest);

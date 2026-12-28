@@ -463,8 +463,8 @@ function CloseEpic({
         {!first.length && unplanned > 0 && (
           <p>
             {unplanned === 1
-              ? "One more in it isn't planned yet, and stays as it is."
-              : `${unplanned} more in it aren't planned yet, and stay as they are.`}
+              ? "One issue in this epic isn't planned yet, and will stay that way."
+              : `${unplanned} issues in this epic aren't planned yet, and will stay that way.`}
           </p>
         )}
         {!first.length && unmet.length > 0 && (
@@ -499,7 +499,7 @@ function CloseEpic({
       </footer>
       {asks && (
         <SureDialog
-          text="Leave the epic open, and forget what you chose?"
+          text="Leave the epic open and discard your choice?"
           yes="Leave it open"
           no="Go back"
           answer={(sure) => {

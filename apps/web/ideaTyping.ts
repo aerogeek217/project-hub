@@ -94,10 +94,10 @@ export function endWords(typed: readonly Typed[]) {
     ...(makes.length ? [`creating the ${oneMade ? "project" : "projects"}`] : []),
   ];
   const did = [
-    ...(sends.length ? [`You haven't sent what you wrote about ${named(sends)}.`] : []),
+    ...(sends.length ? [`What you wrote about ${named(sends)} hasn't been sent.`] : []),
     ...(makes.length
       ? [
-          `You changed what ${named(makes)} would start with as ${oneMade ? "a project" : "projects"}.`,
+          `The changes you made to turn ${named(makes)} into ${oneMade ? "a project" : "projects"} aren't saved.`,
         ]
       : []),
   ];
@@ -106,7 +106,7 @@ export function endWords(typed: readonly Typed[]) {
   return {
     text: `Close Hub without ${lost.join(" or ")}?`,
     more: [
-      `${did.join(" ")} Hub keeps that only while it's open. ${saved} saved, with every message in ${ideas === 1 ? "it" : "them"}.`,
+      `${did.join(" ")} You'll lose that if you close Hub now. ${saved} saved, with all the messages already in ${ideas === 1 ? "it" : "them"}.`,
     ],
   };
 }

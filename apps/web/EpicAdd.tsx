@@ -107,14 +107,14 @@ export function EpicAdd({
         // biome-ignore lint/a11y/noAutofocus: they have just asked for it
         autoFocus
         role="combobox"
-        aria-label="Title of a new issue, or the number of one that's there"
+        aria-label="Title of a new issue, or the number of an existing one"
         aria-expanded={rows.length > 0}
         aria-controls={`${id}-found`}
         aria-activedescendant={at < 0 ? undefined : `${id}-${at}`}
         aria-autocomplete="list"
         aria-describedby={`${id}-said`}
         autoComplete="off"
-        placeholder="Title, or the number of an issue"
+        placeholder="Title or issue number"
         maxLength={160}
         value={typed}
         onChange={(e) => {
@@ -145,8 +145,8 @@ export function EpicAdd({
       </button>
       {rows.length > 0 && (
         <div className="epic-found">
-          <p>{exact ? "This one is there already:" : "There already. Move one here instead?"}</p>
-          <div role="listbox" id={`${id}-found`} aria-label="Issues that are there already">
+          <p>{exact ? "Found this issue:" : "Or move an existing issue here:"}</p>
+          <div role="listbox" id={`${id}-found`} aria-label="Existing issues">
             {rows.map((one, i) => (
               <button
                 key={one.row.id}

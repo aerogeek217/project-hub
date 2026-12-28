@@ -456,7 +456,7 @@ export function Troubles({
     const words =
       item.worker?.kind === "Agent"
         ? `${who} hasn't reported for ${lasted(stopped.heard, now)}, so nobody is working on this now.`
-        : `${isYou(item.worker) ? "Your" : `${who}'s`} half hour is over, so nobody is working on this now.`;
+        : `${isYou(item.worker) ? "Your" : `${who}'s`} 30 minutes are up, so nobody is working on this now.`;
     lines.push([
       "claim",
       <>
@@ -636,7 +636,7 @@ export function OwnerCheck({ project, item, now, send }: Omit<IssueProps, "selec
   const line = item.ownerCheck
     ? "No agent can close this without you."
     : (itemLine(project, item, workspace(project).items, { review, now }) ??
-      "Then no agent can close this without you.");
+      "Agents won't be able to close this without you.");
   return (
     <div className="owner-check panel-card">
       <label>
@@ -898,7 +898,7 @@ function WhoWorks({ project, item, now, send, stops }: IssueProps & { stops: boo
             <Named text={words} name={worker} />
             {yours
               ? ` until ${timeOf(lease.until)}.`
-              : `. If Hub hears nothing more, this is free again at ${timeOf(lease.until)}.`}
+              : `. If nothing more comes in, someone else can take over at ${timeOf(lease.until)}.`}
           </p>
           <div className="actions">
             <button type="button" onClick={() => (transfer ? closeTransfer() : setTransfer(true))}>
@@ -921,7 +921,7 @@ function WhoWorks({ project, item, now, send, stops }: IssueProps & { stops: boo
           </small>
         </div>
       ) : (
-        <p className="quiet">Nobody can start on this now.</p>
+        <p className="quiet">Nobody can start on this right now.</p>
       )}
       {transfer && live && (
         <form
@@ -930,7 +930,7 @@ function WhoWorks({ project, item, now, send, stops }: IssueProps & { stops: boo
             e.preventDefault();
             const data = new FormData(e.currentTarget);
             const worker = roleValue(data, "Recipient");
-            if (!worker) return setError("Fill in who gets it.");
+            if (!worker) return setError("Fill in the recipient.");
             if (await send({ type: "handoff", id, worker, note: String(data.get("note")) })) {
               closeTransfer();
               setError("");
@@ -1014,7 +1014,7 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
       await send({ type: "attach", id, attachment: { name: file.name, content } });
     } catch {
       setError(
-        "The file wasn't attached. It has to be a text file of up to 32 KB with something in it.",
+        "The file wasn't attached. Choose a text file that isn't empty and isn't over 32 KB.",
       );
     }
   }
@@ -1040,7 +1040,7 @@ function Activity({ project, item, now, send, sheet }: IssueProps & { sheet: boo
             maxLength={16000}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder={live ? "Say how far it is" : "Say what you found"}
+            placeholder={live ? "Say how it's going" : "Say what you found"}
           />
         </label>
       )}
@@ -1273,7 +1273,7 @@ function Details({ project, item, now, send, select }: IssueProps) {
           >
             Convert to idea
           </button>{" "}
-          <small>Then nobody works on it until you plan it.</small>
+          <small>Nobody will work on it until you plan it.</small>
         </p>
       )}
       <p>

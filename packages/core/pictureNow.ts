@@ -135,7 +135,7 @@ export function pictureNow(
     const row = { ...was, project, view: now, key: requirementKey(project, now), title };
     return put(
       { ...row, waits: 0 },
-      state === "accepted" && capability ? "Has an epic now" : "No longer one you agreed to",
+      state === "accepted" && capability ? "Has an epic now" : "No longer approved",
     );
   };
   const last = byId(view.ended);

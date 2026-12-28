@@ -243,7 +243,7 @@ test("what went with its answer says so, and not that the owner decided against 
   const need = b.write(b.p, { type: "requirement", fields: { title: "It shimmers" } });
   undoLast();
   const p = b.get(b.p);
-  const why = "This came from an answer that you undid.";
+  const why = "You undid the answer that added this.";
   expect(decidedWords(p, idea)?.words).toBe(why);
   const view = requirements(p).get(need);
   expect(view && checkWords(p, view, () => "")).toEqual([why]);
@@ -255,8 +255,8 @@ test("what went with its answer says so, and not that the owner decided against 
   const { items } = workspace(p);
   expect(p.history.slice(-3).map((one) => workSaid(one, items, p))).toEqual([
     "You wrote the requirement “It shimmers”",
-    "You removed “It shimmers” with the answer it came from",
-    "You took back that you added “It shimmers”",
+    "You removed “It shimmers” along with the answer it came from",
+    "You undid this: you added “It shimmers”",
   ]);
 });
 
@@ -364,7 +364,7 @@ test("a window that knows the priority is gone has no Undo, and says why", async
   });
 });
 
-const back = (words: string) => `The owner took back that they ${words}`;
+const back = (words: string) => `The owner undid this: they ${words}`;
 test("the feed says how it was right after the Undo for good, and an agent hears what counts now", async () => {
   for (const [first, second, heard] of [
     ["return", "return", `${back("sent DE-1 back")}, then sent it back again.`],

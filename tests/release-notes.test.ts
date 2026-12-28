@@ -362,10 +362,12 @@ test("the page says what is in the range, and why nothing is (B68)", () => {
   );
   // One they checked and found not met is a check all the same.
   const last = "The last review that still counts was on day 5.";
-  expect(page(d, 9).says).toBe(`Nothing you've reviewed since day 9 counts as met now. ${last}`);
+  expect(page(d, 9).says).toBe(
+    `Nothing you've reviewed since day 9 counts as met right now. ${last}`,
+  );
   expect(page(d, 10).says).toBe(`You haven't reviewed any requirements since day 10. ${last}`);
   d.check([apart], on(12, 12));
-  const technical = "technical. Select the checkbox above for a draft of";
+  const technical = "technical. Select the checkbox above to include";
   expect(page(d, 10).says).toBe(
     `The only requirement you've reviewed and found met since day 10 is ${technical} it.`,
   );
@@ -391,13 +393,13 @@ test("the lines beside the draft name what isn't in it, five at most (B68)", () 
   d.check([first, second], on(11, 5));
   d.check([first], on(12, 2));
   expect(page(d, 1).beside).toEqual([
-    "SY-R1 was also reviewed before day 1, so your last notes may have it.",
+    "SY-R1 was also reviewed before day 1, so your last release notes may include it.",
   ]);
   d.check([second], on(12, 2));
   for (let i = 0; i < rest.length; i += 4) d.check(rest.slice(i, i + 4), on(12, 2));
   d.set(rest[0] ?? "", "dropped");
   const again =
-    "SY-R1 and SY-R2 were also reviewed before day 1, so your last notes may have them.";
+    "SY-R1 and SY-R2 were also reviewed before day 1, so your last release notes may include them.";
   expect(page(d, 1).beside).toEqual([
     "SY-R3 is left out, because it no longer counts as met.",
     again,
@@ -407,12 +409,12 @@ test("the lines beside the draft name what isn't in it, five at most (B68)", () 
   d.piece("Paint the case", [done], { stage: "Done" });
   expect(page(d, 1).beside).toEqual([
     "SY-R3, SY-R4, SY-R5, SY-R6, SY-R7 and 2 more are left out, because they no longer count as met.",
-    "Everything for SY-R10 is built, but you haven't reviewed it as it is now, so it's left out.",
+    "Everything for SY-R10 is built, but you haven't reviewed the current version, so it's left out.",
     again,
   ]);
   d.piece("Turn off the light", [need("Sleep when it's dark")], { stage: "Done" });
   expect(page(d, 1).beside[1]).toBe(
-    "Everything for SY-R10 and SY-R11 is built, but you haven't reviewed them as they are now, so they're left out.",
+    "Everything for SY-R10 and SY-R11 is built, but you haven't reviewed the current versions, so they're left out.",
   );
   const late = desk();
   late.need("Charge over USB-C", {}, on(12, 4));
@@ -420,7 +422,7 @@ test("the lines beside the draft name what isn't in it, five at most (B68)", () 
   expect(page(late, 1).beside).toEqual([]);
   late.check([late.need("Fold flat", {}, on(12, 4))], on(12, 6));
   expect(page(late, 1).beside).toEqual([
-    "The first requirement in this project was written on day 4. What was finished before that is only in a draft if it has a requirement.",
+    "This project's first requirement was written on day 4. Anything finished before that is only included if it has a requirement.",
   ]);
   expect(page(late, 7).beside).toEqual([]);
 });
@@ -437,19 +439,19 @@ test("what the owner typed stays until they ask for a new draft (B68)", () => {
   // An emptied box has a way back to the draft.
   const empty = typedOver(notes.text, " ", mine);
   expect(rangeWords(notes, "2026-12-01", day, empty)).toBe(
-    "A new draft would have 1 requirement you've reviewed since day 1.",
+    "A new draft would include 1 requirement you've reviewed since day 1.",
   );
   expect(replaceWords(notes, empty)).toBe("Fill in the draft");
 
   d.check([d.need("Fold flat", {}, on(11, 2))], on(12, 3));
   const more = page(d, 1).notes;
-  const kept = "Your text is still from an earlier draft.";
+  const kept = "Your text is based on an earlier draft.";
   expect(rangeWords(more, "2026-12-01", day, mine)).toBe(
-    `A new draft would have 2 requirements you've reviewed since day 1. ${kept}`,
+    `A new draft would include 2 requirements you've reviewed since day 1. ${kept}`,
   );
   expect(replaceWords(more, mine)).toBe("Replace draft");
   expect(rangeWords(more, "2026-12-01", day, empty)).toBe(
-    "A new draft would have 2 requirements you've reviewed since day 1.",
+    "A new draft would include 2 requirements you've reviewed since day 1.",
   );
   // Typing goes on from the same draft, unless it says what the new one does.
   expect(typedOver(more.text, "- Tuned", mine)?.from).toBe("- Stay in tune");
@@ -472,24 +474,24 @@ test("the lines beside a text of the owner's own say what a new draft would do (
   const beside = (own = mine) => besideWords(page(d, 1).notes, "2026-12-01", day, own);
   // It holds for whatever they typed.
   const first =
-    "The first requirement in this project was written on day 2. What was finished before that is only in a draft if it has a requirement.";
+    "This project's first requirement was written on day 2. Anything finished before that is only included if it has a requirement.";
   expect(beside()).toEqual([first]);
   d.set(fold, "dropped");
   const gone = "SY-R2 no longer counts as met, so a new draft would leave it out.";
-  expect(beside()).toEqual([`${gone} Your text may still have it.`, first]);
+  expect(beside()).toEqual([`${gone} Your text may still mention it.`, first]);
   // An emptied box has none of it, and neither has a text begun from a draft without it.
   expect(beside(typedOver("", " ", mine))).toEqual([gone, first]);
   expect(beside(typedOver(page(d, 1).notes.text, "- In tune"))).toEqual([gone, first]);
   d.set(rain, "dropped");
   d.piece("Paint the case", [glow], { stage: "Done" });
   expect(beside()).toEqual([
-    "SY-R2 and SY-R3 no longer count as met, so a new draft would leave them out. Your text may still have them.",
-    "Everything for SY-R4 is built, but you haven't reviewed it as it is now, so a new draft would leave it out.",
+    "SY-R2 and SY-R3 no longer count as met, so a new draft would leave them out. Your text may still mention them.",
+    "Everything for SY-R4 is built, but you haven't reviewed the current version, so a new draft would leave it out.",
     first,
   ]);
   d.piece("Turn off the light", [d.need("Sleep when it's dark")], { stage: "Done" });
   expect(beside()[1]).toBe(
-    "Everything for SY-R4 and SY-R5 is built, but you haven't reviewed them as they are now, so a new draft would leave them out.",
+    "Everything for SY-R4 and SY-R5 is built, but you haven't reviewed the current versions, so a new draft would leave them out.",
   );
 });
 

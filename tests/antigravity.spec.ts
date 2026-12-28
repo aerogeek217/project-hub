@@ -147,7 +147,9 @@ for (const size of sizes) {
     if (size.width > 900) await openAgent(page, "star-map");
     else await agent(page, "star-map").click();
     await expect(title(page)).toHaveText("star-map");
-    await expect(pane(page)).toContainText("Antigravity doesn't tell Hub when it waits for you.");
+    await expect(pane(page)).toContainText(
+      "Antigravity doesn't let Hub know when it's waiting for you.",
+    );
     await expect(pane(page).locator(".agents-facts")).toContainText("Modela-model");
     expect(await wide(page)).toEqual([]);
     await shot(page, "agent");
@@ -195,7 +197,9 @@ for (const size of sizes) {
     await expect(setup).toContainText('"mcpServers"');
     await expect(setup).toContainText("gravity.grant");
     await expect(d).toContainText("Add this to ~/.gemini/config/mcp_config.json");
-    await expect(d).toContainText("Antigravity asks you before it uses a tool, so allow Hub's.");
+    await expect(d).toContainText(
+      "When Antigravity asks whether it can use Hub's tools, allow it.",
+    );
     await expect(d).toContainText("These steps follow Google's documentation.");
     await expect(d).not.toContainText("Nobody has tried");
     expect(await wide(page)).toEqual([]);

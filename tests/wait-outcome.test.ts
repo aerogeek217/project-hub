@@ -69,7 +69,7 @@ test("whoever reads the issue hears how its wait came out (B186)", async () => {
     ]);
     expect(d.page().more?.text).toMatch(
       new RegExp(
-        `^Builder \\(session b\\) let go of it at .+\\. Nav said at .+ that the wait ${words}: `,
+        `^Builder \\(session b\\) stopped working on this at .+\\. Nav said at .+ that the wait ${words}: `,
       ),
     );
     // It is still there to read once someone goes on.
@@ -114,7 +114,7 @@ test("without an outcome every word is what it was (B186)", async () => {
     ...{ for: "The run", from: "Builder (agent, b)", over: true },
   });
   expect(d.page().more?.text).toMatch(
-    /^Builder \(session b\) let go of it at .+\. Nav said at .+ that it can continue: It ran/,
+    /^Builder \(session b\) stopped working on this at .+\. Nav said at .+ that it can continue: It ran/,
   );
   expect(d.inbox().map(({ opens }) => whatItIs(opens, d.goes()).text)).toEqual([
     "Work Builder stopped, ready to continue.",
@@ -155,7 +155,7 @@ test("the tool ends only the wait it names, and says why it ended none (B186)", 
   const no = { ok: false, reason: "invalid" };
   expect(d.end({ since })).toMatchObject({
     ...{ ...no, cause: "other-wait" },
-    why: "That wait is over, and this waits for something else by now.",
+    why: "That wait is over, and this is now waiting for something else.",
   });
   expect(d.end({ since: iso(3) })).toMatchObject({
     ...no,
@@ -178,12 +178,12 @@ test("the tool ends only the wait it names, and says why it ended none (B186)", 
   d.call("Nav/n", "claim", { id: d.id });
   expect(d.end()).toMatchObject({
     ...{ ...no, cause: "no-wait" },
-    why: "Nav is working on this, so there is nothing to end.",
+    why: "Nav is working on this, so there's no wait to end.",
   });
   d.call("Nav/n", "release", { id: d.id });
   expect(d.end({ since })).toMatchObject({
     ...{ ...no, cause: "no-wait" },
-    why: "This doesn't wait for a wake-up, so there is nothing to end.",
+    why: "This isn't waiting for a wake-up, so there's nothing to end.",
   });
   d.store.close();
 });

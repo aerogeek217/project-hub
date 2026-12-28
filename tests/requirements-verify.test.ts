@@ -315,15 +315,15 @@ test("a check that doesn't hold is refused, and changes nothing at all (B62)", (
     "PS-R1 still has open work: PS-1, PS-2 and PS-4. It can't be marked as met yet.",
   );
   // It isn't one the owner has accepted, or isn't there.
-  refused(() => b.verify([idea]), "PS-R2 is proposed. Only an accepted one is reviewed.");
-  refused(() => b.verify([later]), "PS-R3 is deferred. Only an accepted one is reviewed.");
+  refused(() => b.verify([idea]), "PS-R2 is proposed. You can only review accepted requirements.");
+  refused(() => b.verify([later]), "PS-R3 is deferred. You can only review accepted requirements.");
   refused(
     () => b.verify([crypto.randomUUID()]),
     "One of these is not a requirement in this project.",
   );
   // The work isn't on it, or no such check.
-  refused(() => b.verify([tune], [unrelated]), "PS-3 isn't work on what you reviewed.");
-  const noCheck = "One of these isn't a review that waits for you.";
+  refused(() => b.verify([tune], [unrelated]), "PS-3 isn't part of what you reviewed.");
+  const noCheck = "One of these isn't waiting for your review.";
   refused(() => b.verify([tune], [crypto.randomUUID()]), noCheck);
   refused(() => b.verify([tune], [tune]), noCheck);
   // An agent's Review of the work isn't the owner's check of it, nor is a question about it.
@@ -343,7 +343,7 @@ test("a check that doesn't hold is refused, and changes nothing at all (B62)", (
     type: "create",
     fields: { kind: "Subtask", title: "Solder", parent: oscillator },
   });
-  const notBug = "isn't an open bug under work you reviewed here, so it can't be closed with it.";
+  const notBug = "isn't an open bug in the work you reviewed, so it can't be closed with it.";
   refused(() => b.verify([tune], checks, { closes: [other] }), `PS-3 ${notBug}`);
   refused(() => b.verify([tune], checks, { closes: [plain] }), `PS-6 ${notBug}`);
   refused(() => b.verify([tune], checks, { closes: [oscillator] }), `PS-1 ${notBug}`);
@@ -358,12 +358,12 @@ test("a check that doesn't hold is refused, and changes nothing at all (B62)", (
   b.change(tune, { title: "Holds its pitch" });
   refused(
     () => b.verify([{ id: tune, wording }], checks),
-    "PS-R1 has changed since you read it. Read it again before you review it.",
+    "PS-R1 has changed in the meantime. Read it again before you review it.",
   );
   // Nor is one nobody has written yet the wording that was read.
   refused(
     () => b.verify([{ id: tune, wording: b.view(tune).wording + 1 }], checks),
-    "PS-R1 has changed since you read it. Read it again before you review it.",
+    "PS-R1 has changed in the meantime. Read it again before you review it.",
   );
   // Someone settled one of the checks first, or the work went back to an agent.
   b.act({ type: "close", id: oscillator, request: checks[0] });
@@ -376,7 +376,7 @@ test("a check that doesn't hold is refused, and changes nothing at all (B62)", (
   const held = JSON.stringify(state.p);
   expect(refusal(() => b.verify([tune], [again]))).toEqual({
     reason: "held",
-    why: "PS-2 is on hold, so it can't be accepted. Lift the hold first.",
+    why: "PS-2 is on hold, so it can't be accepted. Take it off hold first.",
   });
   expect(JSON.stringify(state.p)).toBe(held);
   b.act({ type: "unhold", id: warmUp });
@@ -753,11 +753,11 @@ test("a bug with a check of its own is settled there, ticked or not (B62)", () =
         why,
       });
     };
-    refused([bug], [fixed], "PS-2 goes back, so it can't be closed as well.");
+    refused([bug], [fixed], "You're sending PS-2 back, so it can't be closed as well.");
     refused(
       [small],
       [request],
-      "PS-3 is a bug of PS-1, which goes back, so it can't be closed yet.",
+      "PS-3 is a bug in PS-1, which you're sending back, so it can't be closed yet.",
     );
     again();
     b.verify(failed, [request, fixed], { note: "No", closes: [bug], back: [request] });
@@ -767,7 +767,7 @@ test("a bug with a check of its own is settled there, ticked or not (B62)", () =
     b.act({ type: "hold", id: small, reason: "Parts are late" });
     expect(refusal(() => b.verify([tune], [request, fixed], { closes: [small] }))).toEqual({
       reason: "held",
-      why: "PS-3 is on hold, so it can't be closed. Lift the hold first.",
+      why: "PS-3 is on hold, so it can't be closed. Take it off hold first.",
     });
   }
 });

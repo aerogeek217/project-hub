@@ -236,7 +236,7 @@ test("a question that came a moment ago keeps work from Done in the panel too, a
       expect([sent.ok, d.item(knob).stage], `${how}, on ${on}`).toEqual([false, "To do"]);
       if (how === "with choices" && on === "a step")
         expect(sent).toMatchObject({
-          text: "SY-1 has SY-2 in it, which waits for your answer, so nothing was saved.",
+          text: "SY-1 has SY-2 in it, which is waiting for your answer, so nothing was saved.",
         });
     }
 });

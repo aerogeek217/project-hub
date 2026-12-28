@@ -51,10 +51,10 @@ export type SuggestionWords = {
 /** With which access a suggestion came. `only` is what the project it was for is called. */
 function accessOf({ by, about, only }: RuleSuggested, name: string | undefined) {
   if (only === undefined) return `${by} has full access.`;
-  const one = `${by} has access to one project, ${name ? quoted(name) : "which isn't in Hub now"}.`;
+  const one = `${by} has access to one project, ${name ? quoted(name) : "which is no longer in Hub"}.`;
   return about.kind === "project" && about.project === only
     ? one
-    : `${one} What it suggests would count in every project.`;
+    : `${one} This suggestion would apply to every project.`;
 }
 /**
  * What an agent suggests, in a sentence. A title is only there to say which document it is.
@@ -75,7 +75,7 @@ export function suggestionWords(
       row: `${by} suggests a new document, ${quoted(what)}`,
       says: `${by} suggests a new document.`,
       ...{ title: what, isNew: true, yes: "Add the document", no: "Drop" },
-      next: "If you add it, agents find it in their list and can read it.",
+      next: "If you add it, agents will see it in their list and can open it.",
       access,
     };
   const document = about.kind === "document";
@@ -86,7 +86,7 @@ export function suggestionWords(
       : `${by} suggests a change to your rules`,
     says: `${by} suggests a change to ${document ? "this document" : "your rules"}.`,
     ...{ title: what, isNew: false, yes: "Approve the change", no: "Keep current text" },
-    next: `If you approve it, agents get the new text from then on.${role ? ` It's also what you tell ${roleNames[role]}.` : ""}`,
+    next: `If you approve it, agents get the new text from then on.${role ? ` It's also your message for ${roleNames[role]}.` : ""}`,
     access,
   };
 }
@@ -106,7 +106,7 @@ export function answeredWords(approve: boolean, { isNew, title }: SuggestionWord
       ? `You dropped ${what}. Nothing was added.`
       : `You kept the current text of ${what}.`;
   const said = isNew
-    ? `You added ${what}. Agents find it in their list.`
+    ? `You added ${what}. Agents will see it in their list.`
     : `You approved the change to ${what}. Agents get it from now on.`;
   return hidden ? `${said} ${leftOutSaid(hidden)}` : said;
 }
@@ -124,7 +124,7 @@ export function undoneAnswer(
     return {
       text: !approved
         ? `Undone. ${waits}`
-        : `Undone. ${shownAs(reply.state, about) ? "The old text counts again, and" : "Agents no longer get it, and"} ${waits}`,
+        : `Undone. ${shownAs(reply.state, about) ? "The old text is back, and" : "Agents no longer get it, and"} ${waits}`,
     };
   if (reply.reason !== "changed") return { text: wentWrong(reply), again: true };
   const now = reply.state && shownAs(reply.state, about);
@@ -132,7 +132,7 @@ export function undoneAnswer(
     (one) => aboutKey(one.about) === aboutKey(about) && one.base === now?.n,
   );
   return {
-    text: `${next ? `${next.by} has suggested another change to it` : "You've changed it"} since, so it stays as it is. You can go back to an earlier version of it under How agents work.`,
+    text: `${next ? `${next.by} has suggested another change` : "You've changed the text"} since then, so nothing was undone. You can restore an earlier version under How agents work.`,
   };
 }
 /** How long a text is, of what there is room for. */
@@ -148,7 +148,7 @@ export function wrongWith(about: RuleAbout, given: RuleText): string | undefined
   if (isSet(text)) {
     const over = lengthOf(text) - limitOf(about);
     return over > 0
-      ? `This is ${letters(over)} too long. Shorten it, or put a part of it in a document.`
+      ? `This is ${letters(over)} too long. Shorten it, or move part of it to a document.`
       : undefined;
   }
   if (!text.title) return "It needs a title.";
@@ -157,9 +157,11 @@ export function wrongWith(about: RuleAbout, given: RuleText): string | undefined
   if (text.title.length > ruleLimits.title)
     return `The title is ${letters(text.title.length - ruleLimits.title)} too long.`;
   if (text.when.length > ruleLimits.when)
-    return `The line that says when to read it is ${letters(text.when.length - ruleLimits.when)} too long.`;
+    return `“When to read it” is ${letters(text.when.length - ruleLimits.when)} too long.`;
   const over = text.body.length - ruleLimits.body;
-  return over > 0 ? `The text is ${letters(over)} too long. Make two documents of it.` : undefined;
+  return over > 0
+    ? `The text is ${letters(over)} too long. Split it into two documents.`
+    : undefined;
 }
 export const hiddenIn = (text: RuleText) =>
   Object.values(text).reduce((sum, part) => sum + hiddenCount(part), 0);
@@ -168,13 +170,13 @@ export const leftOutSaid = (hidden: number) =>
 /** Why a write of the owner's went wrong, in words for them. */
 export function wentWrong({ reason }: Extract<RulesResult, { ok: false }>) {
   if (reason === "changed")
-    return "This has changed in the meantime, so nothing is saved yet. Read what it says now.";
-  if (reason === "answered") return "You've answered this already.";
+    return "This has changed since you opened it, so nothing is saved yet. Read the latest version first.";
+  if (reason === "answered") return "You've already answered this.";
   if (reason === "limited")
-    return "Agents can have 50 documents at most. Archive one first, and then try again.";
+    return "You can have up to 50 documents for agents. Archive one, then try again.";
   if (reason === "unconfirmed") return yesWaitsSaid;
   if (reason === "invalid")
-    return "This is too long or something is missing, so Hub can't save it as it is.";
+    return "Hub can't save this, because it's too long or something is missing.";
   return "Hub couldn't save this. Please try again.";
 }
 
@@ -211,7 +213,7 @@ function writtenBy({ n, at, suggested }: RuleShown): Pick<ToConfirm, "says" | "n
   if (!suggested) return { says: `${from}, written by you.` };
   const name = withoutHidden(suggested.by);
   const how = suggested.edited
-    ? `written by you on what ${name} suggested`
+    ? `written by you based on ${name}'s suggestion`
     : `suggested by ${name} and approved by you`;
   return { says: `${from}, ${how}.`, name };
 }
@@ -238,8 +240,8 @@ export function toConfirmList(
       says: shown?.away
         ? "It's archived here, so agents won't get it."
         : shown
-          ? "They're taken back here, so there are none."
-          : "You had this on this computer, and it is no longer in Hub.",
+          ? "These rules have been removed here."
+          : "This was on this computer, but it's no longer in Hub.",
     };
   });
 }
@@ -257,15 +259,15 @@ function roleToConfirm(state: RulesState, key: string, digest: string | null) {
   const shown = shownAs(state, about);
   return shown
     ? { title, says: `It would be ${quoted(titleOf(about, shown.text))}.`, opens: about }
-    : { title, says: "It would be a document that isn't here, so you'd get Hub's default text." };
+    : { title, says: "The document for it isn't here, so you'd get Hub's default text." };
 }
 /** What there is to say about that: why it waits, what agents do until then, and the button. */
 export function confirmWords(state: RulesState, nameOf: (project: string) => string | undefined) {
   if (!unconfirmed(state))
     return {
       title: "Confirm your messages",
-      says: "A restored backup has other messages for a coordinator, a worker or a reviewer than you had chosen on this computer. Until you've confirmed them, you get Hub's default text there.",
-      ...{ button: "Use these messages", done: "These are your messages." },
+      says: "A backup was restored, and some of your messages for agents aren't the ones you'd chosen on this computer. Until you confirm them, you'll get Hub's default text instead.",
+      ...{ button: "Use these messages", done: "Your messages are confirmed." },
     };
   const came = state.texts.some(({ waits }) => waits);
   const some = seenIn(state).flatMap(({ key }) => {
@@ -275,24 +277,24 @@ export function confirmWords(state: RulesState, nameOf: (project: string) => str
     return [`the rules for ${name ? quoted(name) : "a project that isn't in Hub"}`];
   });
   const until = stopsAll(state)
-    ? "agents get none of your rules, and they ask before every change"
-    : `agents don't get ${listed(some)}, and they ask before every change there`;
+    ? "agents get none of your rules and are told to ask before every change"
+    : `agents don't get ${listed(some)} and are told to ask before every change there`;
   return {
     title: came ? "Confirm your rules" : "Some of your rules are missing",
-    says: `${came ? "What's in Hub now isn't what you last approved on this computer" : "You had rules or documents on this computer that are no longer in Hub"}, probably because a backup was restored. Until you've confirmed what's here, ${until}.`,
+    says: `${came ? "Some rules or documents in Hub aren't the ones you last approved on this computer" : "You had rules or documents on this computer that are no longer in Hub"}, probably because a backup was restored. Until you confirm this, ${until}.`,
     ...(came
       ? { button: "Use these rules", done: "Agents get these rules from now on." }
-      : { button: "Continue without them", done: "Agents go by what's here now." }),
+      : { button: "Continue without them", done: "Agents will continue without them." }),
   };
 }
 /** What the one yes counts for, beside its button. */
 export function confirmHow(list: readonly ToConfirm[]) {
   const [texts, gone] = [true, false].map((is) => list.filter(({ digest }) => !!digest === is));
   const n = texts?.length ?? 0;
-  if (!n) return "Your yes means that you know. Agents then go by what's here.";
+  if (!n) return "If you continue, agents get only what's still in Hub.";
   const all = n === 1 ? "it" : "each of them";
   const what = n === 1 ? "exactly this one" : `exactly these ${n}`;
-  return `Open ${all} and read ${n === 1 ? "it" : "them"} first. Your yes counts for ${what}, word for word as ${n === 1 ? "it is" : "they are"} now${gone?.length ? ", and for continuing without the rest" : ""}.`;
+  return `Open ${all} and read ${n === 1 ? "it" : "them"} first. You're confirming ${what}, word for word as ${n === 1 ? "it is" : "they are"} now${gone?.length ? ", and that agents continue without the rest" : ""}.`;
 }
 /** Beside a text that is open: that agents don't get it, or get none, until the owner confirms. */
 export function notConfirmedSaid(state: RulesState, shown: RuleShown | undefined) {
@@ -300,30 +302,30 @@ export function notConfirmedSaid(state: RulesState, shown: RuleShown | undefined
   if (shown?.waits)
     return "You haven't confirmed this since a backup was restored, so agents don't get it.";
   return stopsAll(state)
-    ? "Agents get none of your rules until you've confirmed what is here since a backup was restored."
+    ? "A backup was restored, so agents get none of your rules until you confirm them."
     : undefined;
 }
 /** The same in one line, where a list says what each row is. */
 export const confirmSays = (state: RulesState) =>
   !unconfirmed(state)
-    ? "You get Hub's default text to tell them for now."
+    ? "For now, you get Hub's default messages."
     : stopsAll(state)
       ? "Agents get none of your rules right now."
       : "Agents don't get all of your rules right now.";
 /** Why a yes to a suggestion has to wait, before the owner reads on. */
 export const yesWaitsSaid =
-  "Some of your rules aren't confirmed yet since a backup was restored. A yes here would count for them too, so confirm those first.";
+  "You haven't confirmed all of your rules since a backup was restored. A yes here would confirm those too, so go through them first.";
 
 /** What came of a choice of whom a document is the message for. `state` is from before it. */
 export function markedWords(state: RulesState, document: string, role: RuleRole | null) {
   const had = state.roles.find((one) => one.document === document)?.role;
-  const back = had ? `What you tell ${roleNames[had]} is Hub's default text again.` : "";
-  if (!role) return back || "Nobody gets this as a message.";
+  const back = had ? `Your message for ${roleNames[had]} is Hub's default text again.` : "";
+  if (!role) return back || "This isn't a message for anyone.";
   const last = state.roles.find((one) => one.role === role);
   const text = last && last.document !== document ? textOf(state, last.document) : undefined;
   return [
-    `This is your message for ${roleNames[role]} now.`,
-    ...(text ? [`${quoted(text)} no longer is.`] : []),
+    `This is now your message for ${roleNames[role]}.`,
+    ...(text ? [`It replaces ${quoted(text)}.`] : []),
     ...(back ? [back] : []),
   ].join(" ");
 }

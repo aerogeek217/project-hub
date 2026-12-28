@@ -917,8 +917,8 @@ test("a title is suggested once the owner turned titles on and saved a key, and 
     const settings = { ...initialAI(), enabled: true, titles: true, attempts: 4 };
     await call({ action: "saveAI", settings }, p);
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toContain("asks you before each request, except for a title.");
-    expect(asked[0]).toContain("When you press “Suggest a title”, Hub sends what you typed there");
+    expect(asked[0]).toContain("You still confirm each request, except for titles.");
+    expect(asked[0]).toContain("When you press “Suggest a title”, Hub sends your text");
     expect(asked[0]).toContain("categories, tags, covers and titles");
     // Without a saved key nothing goes out, and nothing is read from the clipboard.
     expect(await title()).toEqual({ kind: "error", reason: "credential" });
@@ -1014,8 +1014,8 @@ test("a project's details are suggested from its form and its readme, once the o
     expect(await details()).toEqual({ kind: "error", reason: "disabled" });
     const settings = { ...initialAI(), enabled: true, details: true };
     await call({ action: "saveAI", settings }, p);
-    expect(asked[0]).toContain("Hub still asks you before each request. ");
-    expect(asked[0]).toContain("covers and what a project's details could say.");
+    expect(asked[0]).toContain("You still confirm each request. ");
+    expect(asked[0]).toContain("covers and project details.");
     expect(await details()).toEqual({ kind: "error", reason: "credential" });
     await call({ action: "storeKey", provider: "Claude" }, p);
 

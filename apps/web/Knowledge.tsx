@@ -47,7 +47,7 @@ function Source({ entry, project }: { entry?: Entry; project: Project }) {
   const row = entry && { revision: entry.revision, note: noteOn(entry) };
   const noteOf = useNotes(project.id, row ? [row] : []);
   const statusOf = useStatusOf();
-  if (!entry) return <p>Hub doesn't know which change this is about.</p>;
+  if (!entry) return <p>Hub can't find the change this is about.</p>;
   const w = asWritten(entry).work;
   const { items } = workspace(project);
   return (
@@ -376,7 +376,7 @@ export function Knowledge({
       ) : (
         <p className="blank">
           {query
-            ? "No document matches."
+            ? "No documents match."
             : "Write down a decision, a design or anything else worth keeping."}
         </p>
       )}

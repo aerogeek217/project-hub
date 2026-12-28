@@ -165,7 +165,7 @@ test("workers with different budgets, and every way work can stand, are each tol
   at(46);
   expect(words(quick as string)?.slice(0, 2)).toEqual([
     "working",
-    "open: Builder is still working on this, but the time for it ended at 14:45",
+    "open: Builder is still working on this, but the time for it ran out at 14:45",
   ]);
   b.store.close();
 });
@@ -215,7 +215,7 @@ test("questions, corrections, handoffs and a pause read as what they are (PH-5)"
   expect(words(back)?.slice(0, 2)).toEqual(["free", "Sent back at 14:05"]);
   expect(words(given)?.slice(0, 2)).toEqual([
     "free",
-    "Handed over to Tester at 14:05, but not started again yet",
+    "Handed over to Tester at 14:05, but not picked up yet",
   ]);
   expect(words(moved)?.slice(0, 2)).toEqual(["free", "open: Builder was taken off this at 14:05"]);
   expect(board().counts).toEqual({
@@ -333,7 +333,7 @@ test("work held over from an earlier session says that its time is up (PH-5)", a
   at(30);
   expect(words(late)).toEqual([
     "working",
-    "open: Builder is still working on this, but the time for it ended with an earlier work session",
+    "open: Builder is still working on this, but the time for it ran out with an earlier work session",
   ]);
   expect(board().rows.find((r) => r.item.id === late)?.clock).toBeNull();
   // Five minutes each since it began: what either did before then counts for nothing.

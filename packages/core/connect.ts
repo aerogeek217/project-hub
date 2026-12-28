@@ -29,7 +29,7 @@ export const connectHosts: { id: ConnectHost; label: string; where: string; note
     label: "Antigravity",
     where:
       "Add this to ~/.gemini/config/mcp_config.json, then restart Antigravity. If the file lists other servers, add only the project-hub part, under mcpServers.",
-    note: "Antigravity asks you before it uses a tool, so allow Hub's. These steps follow Google's documentation.",
+    note: "When Antigravity asks whether it can use Hub's tools, allow it. These steps follow Google's documentation.",
   },
 ];
 export const serverName = "project-hub";
@@ -46,7 +46,7 @@ export const connectReaches: { id: ConnectReach; label: string; what: string }[]
   {
     id: "run",
     label: "One run",
-    what: "Only one run of the program has this name, for a script or the runner.",
+    what: "Only a single run has this name, such as one from a script or the runner.",
   },
 ];
 /** A path as Windows writes it. */
@@ -74,14 +74,14 @@ export function connectWhere(host: ConnectHost, reach: ConnectReach, windows = f
       : where;
   }
   if (host === "antigravity")
-    return "Add this to .agents/mcp_config.json in the folder, trust the folder in Antigravity, then restart it. Keep that file out of Git, because its paths are this computer's.";
+    return "Add this to .agents/mcp_config.json in the folder, trust the folder in Antigravity, then restart it. Keep that file out of Git, because its paths only work on this computer.";
   if (reach === "folder")
     return host === "codex"
-      ? "Add this to .codex/config.toml in the folder, and trust the folder in Codex. Keep that file out of Git, because its paths are this computer's."
-      : "Run this once in a terminal, in the folder. Claude Code keeps it for that folder and writes nothing into it.";
+      ? "Add this to .codex/config.toml in the folder, and trust the folder in Codex. Keep that file out of Git, because its paths only work on this computer."
+      : "Run this once in a terminal, in the folder. Claude Code remembers it for that folder without adding any files there.";
   return host === "codex"
     ? "Put these after codex exec."
-    : "Put these after claude -p. Only this connection to Hub is used, and no other server is started.";
+    : "Put these after claude -p. That run uses only this connection to Hub and starts no other servers.";
 }
 
 type Paths = { runtime: string; script: string; grantFile: string };

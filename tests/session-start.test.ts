@@ -138,7 +138,7 @@ test("the start says what still comes to the owner, and what it changes for work
   const says = (level: "hands-on" | "checkpoints" | "delegated", lead?: string, picked = [area]) =>
     beforeStart(b.state.p, picked, { level, lead }, goesBy());
   const asks = "Questions from agents, and anything that needs your permission";
-  const rest = "Work with a problem someone reported, new ideas and new requirements";
+  const rest = "Work with a reported problem, new ideas and new requirements";
   expect(says("delegated", "Planner")).toEqual({
     yours: [
       asks,
@@ -166,7 +166,7 @@ test("the start says what still comes to the owner, and what it changes for work
   // An epic they check all of: the session wins for as long as it runs.
   b.act({ type: "level", level: "hands-on", capability: area });
   expect(says("delegated", "Planner").changes).toBe(
-    "You approve everything in Checkout redesign now. Until this session ends, Planner approves finished work, and agents start without asking you.",
+    "You currently approve everything in Checkout redesign. Until this session ends, Planner approves finished work, and agents start without asking you.",
   );
   expect(says("checkpoints", "Planner", [one]).changes).toContain(
     "Planner approves small things, and agents start without asking you.",
@@ -177,6 +177,6 @@ test("the start says what still comes to the owner, and what it changes for work
   b.act({ type: "level", level: null, capability: area });
   b.act({ type: "level", level: "hands-on" });
   expect(says("delegated", "Planner").changes).toContain(
-    "You approve everything in this project now.",
+    "You currently approve everything in this project.",
   );
 });

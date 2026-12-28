@@ -409,7 +409,7 @@ test("a finding names the requirements it serves, and they count once the owner 
     c.set(need, "deferred");
     expect(c.write("issue", { ...filed, requirements: ["H33"] })).toMatchObject({
       reason: "invalid",
-      why: "H33 is deferred, so it takes no new links.",
+      why: "H33 is deferred, so nothing new can be linked to it.",
     });
   } finally {
     c.store.close();

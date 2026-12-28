@@ -206,7 +206,7 @@ export function putsAway(p: Project, { work, revision }: Entry) {
   return !!thing && trails(p).put.get(thing.id)?.revision === revision;
 }
 /** What the page of such a thing says of itself. */
-export const awayWhy = "This came from an answer that you undid.";
+export const awayWhy = "You undid the answer that added this.";
 
 /** What ends the time in which an answer can be taken back: the entry, and what it says. */
 export type Ended = {
@@ -274,7 +274,7 @@ export function endedBy(
   const said = (e: Entry, id: string, how = ""): Ended => ({
     text:
       e.work?.type === "writes" && how === shares
-        ? `${whoDid(e) === "You" ? "You've taken" : `${whoDid(e)} has taken`} the same files for ${name(id)} since.`
+        ? `${whoDid(e) === "You" ? "You've started using" : `${whoDid(e)} has started using`} the same files for ${name(id)} since.`
         : `${didWords(p, e, name(id))}${name(id) === it || !how ? "" : `, ${how}`}.`,
     ...madeBy(e),
     ...(e.work?.type === "claim" || e.work?.type === "progress"
@@ -315,7 +315,7 @@ export function endedBy(
       return `which is for ${it}`;
     const refs = ({ dependencies, milestone }: Item) => [...dependencies, milestone ?? ""];
     if (refs(item).some((id) => made.has(id) && !(had && refs(had).includes(id))))
-      return `which goes on from ${it}`;
+      return `which builds on ${it}`;
     if (item.milestone && by(item.milestone, e) && item.milestone !== had?.milestone)
       return `which is part of ${it}`;
     // What it is in was finished or put away with this as it is.
@@ -354,7 +354,11 @@ export function endedBy(
     if (onItem(work)) {
       const { id } = work.item;
       if (later && by(id, e))
-        found = said(e, id, made.has(id) ? `which came from ${it}` : "which had the same answer");
+        found = said(
+          e,
+          id,
+          made.has(id) ? `which came from ${it}` : "which was part of the same answer",
+        );
       else if (later) {
         const how = builds(e, work);
         if (how) found = said(e, id, how);
@@ -370,7 +374,7 @@ export function endedBy(
       const checks = act === "verify" || act === "fail";
       if (by(r.id, e)) found = plain(e, `${checks ? "reviewed" : "changed"} ${key}`);
       else if (checks && [...before.keys()].some((id) => by(id, e) && view?.work.includes(id)))
-        found = plain(e, `reviewed ${key}, which ${it} is for,`);
+        found = plain(e, `reviewed ${key}, which ${it} is linked to,`);
       else if (r.capability && by(r.capability, e) && act !== "propose")
         found = plain(e, `changed ${key}, which belongs to ${it},`);
     } else if (work.type === "document") {
@@ -380,7 +384,7 @@ export function endedBy(
         found = plain(e, `started a work session with ${it}`);
     } else if (work.type === "level") {
       if (work.capability && by(work.capability, e))
-        found = plain(e, `chosen who reviews what's in ${it}`);
+        found = plain(e, `chosen who reviews the work in ${it}`);
     }
   }
   /** From its first entry on. What came in the same moment is taken for later. */
@@ -423,8 +427,8 @@ const begun = (i: Item | undefined) => i?.stage === "Doing" || i?.stage === "Rev
 /** What became of work that `who` took, as it is now and not as it was when they began. */
 function takenWords(item: Item | undefined, who: string, it: string) {
   if (item?.stage === "Done") return `${who} has already finished ${it}`;
-  if (item?.stage === "Review") return `${who} has handed ${it} in since`;
-  if (item?.stage === "To do") return `${who} started on ${it} and gave it back since`;
+  if (item?.stage === "Review") return `${who} has finished ${it} since`;
+  if (item?.stage === "To do") return `${who} started on ${it} and then gave it back`;
   return `${who} has already started on ${it}`;
 }
 /** Who that is by now: someone else can have it, after the one who took it first gave it back. */
@@ -447,7 +451,7 @@ function didWords(p: Project, { work, actor, agent }: Entry, it: string) {
       return takenWords(now, tookIt(now, { actor, agent }), it);
     }
     case "review":
-      return it === "this" ? `${has} handed this in since` : `${has} already finished ${it}`;
+      return it === "this" ? `${has} finished this since` : `${has} already finished ${it}`;
     case "ask":
       if (raise?.decide?.plan)
         return `${has} sent a newer plan${it === "this" ? "" : ` for ${it}`} since`;
@@ -457,9 +461,7 @@ function didWords(p: Project, { work, actor, agent }: Entry, it: string) {
     case "close":
       return `${has} closed ${it} since`;
     case "endWait":
-      return onlyCuts(work)
-        ? `${has} changed ${it} since`
-        : `${has} said since that ${it} can continue`;
+      return onlyCuts(work) ? `${has} changed ${it} since` : `${has} since let ${it} continue`;
     case "writes":
       return `${has} changed the files of ${it} since`;
     case "release":
@@ -518,7 +520,7 @@ function gaveWords(p: Project, work: WorkEvent, it: string, agent = false): stri
     case "dismiss":
       return `decided not to do ${it}`;
     case "endWait":
-      return `said that ${it} can continue`;
+      return `let ${it} continue`;
     case "triage": {
       const { outcome, into, under } = triage ?? {};
       const key = (id: string) => itemKeys(p).get(id) ?? "another issue";
@@ -550,8 +552,8 @@ export const plannedWords = (it: string, { kind, stage }: Item, agent = false) =
   return stage === "To do" ? `added ${it} to the backlog` : `planned ${it}`;
 };
 function needWords({ act, requirement: r }: RequirementWork, it: string) {
-  if (act === "verify") return `reviewed ${it}, and it's met`;
-  if (act === "fail") return `reviewed ${it}, and it isn't met`;
+  if (act === "verify") return `marked ${it} as met`;
+  if (act === "fail") return `marked ${it} as not met`;
   if (r.state === "dropped") return `dropped ${it}`;
   if (r.state === "deferred") return `kept ${it} for later`;
   return act === "settle" ? `approved ${it}` : undefined;
@@ -771,10 +773,10 @@ export function takenBack(p: Project, event: number) {
 export const undoWords = {
   owner: "Only the owner undoes what they decided.",
   part: "Only the owner's writes are part of an answer.",
-  already: "You've undone that already.",
-  none: "There's no answer of yours here to undo.",
+  already: "You've already undone that.",
+  none: "There's no answer here for you to undo.",
   changed: "Something else has changed since, so this can no longer be undone.",
-  priority: "It had a priority that you've removed in Settings since, so it stays as it is.",
+  priority: "You've since removed its old priority in Settings, so this can no longer be undone.",
 } as const;
 /** The answer that an entry is part of, or why it can't be taken back. */
 export function undoable(

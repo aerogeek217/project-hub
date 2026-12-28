@@ -63,7 +63,7 @@ test("the owner reads a question on the issue and answers it there, and whoever 
   await expect(question).toContainText("Builder");
   // That it waits for them stands once, at the top (W26).
   await expect(says(issue(page))).toHaveText(
-    "Builder asked you something here, and you have to answer it.",
+    "Builder asked you something here, and you haven't answered yet.",
   );
   await expect(threads(page)).not.toContainText("Waiting");
   await question.getByRole("button", { name: "Answer: “Blue or green?”", exact: true }).click();
@@ -136,7 +136,7 @@ test("what the owner writes on an issue reaches whoever has it, and says who tha
   // Where nobody has the issue yet, it says so.
   await open(page, "Front cover");
   await expect(box(page)).toContainText(
-    "Nobody has this yet. The agent that takes it will see what you write.",
+    "Nobody is working on this right now. The agent that takes it on will see what you write.",
   );
   await box(page).getByRole("checkbox").check();
   await expect(box(page)).toContainText("Any agent in this project can answer this.");
@@ -235,7 +235,7 @@ test("nothing moves under what the owner writes, and a reply waits for what came
   await expect(question).toContainText("Or the steel one?", soon);
   await question.getByRole("button", { name: "Reply" }).click();
   await expect(question.getByRole("alert")).toHaveText(
-    "Nav wrote more while you were writing, so your reply isn't sent yet. Read it, then press Reply again.",
+    "Nav wrote more while you were writing, so your reply hasn't been sent yet. Read that first, then press Reply again.",
   );
   await question.getByRole("button", { name: "Reply" }).click();
   await expect(question.getByRole("alert")).toHaveCount(0);

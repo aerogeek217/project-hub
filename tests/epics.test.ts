@@ -61,8 +61,8 @@ test("each change says of each issue why it doesn't fit it (B152)", () => {
   expect(why({ to: "status", id: "Done" })).toEqual([
     undefined,
     "is with Builder",
-    "waits for your review",
-    "waits for your answer",
+    "is waiting for your review",
+    "is waiting for your answer",
     undefined,
     // It is so already, and there is nothing to save.
     undefined,
@@ -79,24 +79,24 @@ test("each change says of each issue why it doesn't fit it (B152)", () => {
   expect(why({ to: "park" })).toEqual([
     undefined,
     "is with Builder",
-    "waits for your review",
-    "waits for your answer",
+    "is waiting for your review",
+    "is waiting for your answer",
     "has been started already",
     "is done",
     undefined,
   ]);
   expect(why({ to: "drop" })[4]).toBe("has been started already");
   expect(why({ to: "hold", reason: "Parts" }).slice(0, 3)).toEqual([
-    ...[undefined, undefined, "waits for your review"],
+    ...[undefined, undefined, "is waiting for your review"],
   ]);
   // How many it fits, and the others by name with the reason.
   const { fits, left } = fitsOf(d.p, all, { to: "drop" }, { now: now.getTime() });
   expect(fits).toEqual([knob, loose]);
   expect(leftWords(d.p, left.slice(0, 2))).toBe(
-    "SY-4 is with Builder, SY-5 waits for your review.",
+    "SY-4 is with Builder, SY-5 is waiting for your review.",
   );
   expect(leftWords(d.p, left)).toBe(
-    "SY-4 is with Builder, SY-5 waits for your review, SY-6 waits for your answer, and 2 more weren't changed.",
+    "SY-4 is with Builder, SY-5 is waiting for your review, SY-6 is waiting for your answer, and 2 more weren't changed.",
   );
   const same = [knob, held, started].map((id) => ({ id, why: "is with Builder" }));
   expect(leftWords(d.p, same)).toBe("SY-3, SY-4 and SY-7 are with Builder.");
@@ -118,7 +118,7 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   // The one that someone has moved on since stays where that put it.
   d.change(started, { parent: null }, 2);
   expect(await taken(moved)).toMatchObject({
-    text: "Undone. 1 of 2 is as it was before. SY-7 has changed since, so it stays as it is.",
+    text: "Undone. 1 of 2 is back to how it was. SY-7 has changed since, so this can't be undone.",
   });
   expect(d.item(knob).parent).toBe(tune);
   expect(d.item(started).parent).toBeNull();
@@ -127,7 +127,7 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   expect(high.text).toBe("Set the priority of 2 issues to High.");
   expect(await taken(high)).toMatchObject({
     ok: true,
-    text: "Undone. Both are as they were before.",
+    text: "Undone. Both are back to how they were.",
   });
   expect(d.item(knob).priority).toBeUndefined();
 
@@ -196,7 +196,7 @@ test("when Hub can no longer save it stops and says where (B152)", async () => {
   const two = await changeMany(writes(d), d.p, [knob, paint], to, context);
   d.down = 100;
   const lost = await undoMany(writes(d), d.p, two.changed, context);
-  expect(lost).toMatchObject({ ok: false, text: "Hub couldn't confirm that your Undo was saved." });
+  expect(lost).toMatchObject({ ok: false, text: "Hub couldn't confirm that this was undone." });
   expect(lost.rest?.map(({ id }) => id)).toEqual([knob, paint]);
   d.down = 0;
   expect(await undoMany(writes(d), d.p, lost.rest ?? [], context)).toMatchObject({
@@ -214,14 +214,14 @@ test("an epic is closed once the owner says where its open issues go (B152)", as
   expect(first).toMatchObject({
     first: [
       { id: held, why: "is with Builder" },
-      { id: sent, why: "waits for your review" },
-      { id: asked, why: "waits for your answer" },
+      { id: sent, why: "is waiting for your review" },
+      { id: asked, why: "is waiting for your answer" },
     ],
     unplanned: 1,
   });
   expect(await close({ to: "none" })).toMatchObject({
     ok: false,
-    text: "SY-4 is with Builder, SY-5 waits for your review and SY-6 waits for your answer, so “Play a tune” stays open.",
+    text: "SY-4 is with Builder, SY-5 is waiting for your review and SY-6 is waiting for your answer, so “Play a tune” stays open.",
   });
   d.act({ type: "release", id: held }, 1);
   for (const id of [sent, asked]) d.change(id, { parent: box }, 1);
@@ -231,7 +231,7 @@ test("an epic is closed once the owner says where its open issues go (B152)", as
   const late = d.issue("Wire the port", { parent: tune });
   expect(await close({ to: "epic", epic: box }, open)).toMatchObject({
     ok: false,
-    text: "SY-10 is open in “Play a tune” by now, so that stays open. Have a look first.",
+    text: "SY-10 is now open in “Play a tune”, so the epic stays open. Have a look first.",
   });
   expect(d.item(knob).parent).toBe(tune);
 

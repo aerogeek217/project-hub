@@ -126,14 +126,14 @@ test("Undo goes by the newest state, and an agent that was faster is named", asy
   sends.see(read);
   expect(await takeBack(sends, read, event, view)).toMatchObject({
     ok: true,
-    text: "Undone. SY-1 waits for your review again.",
+    text: "Undone. SY-1 is waiting for your review again.",
   });
   // Pressed in another window, which still has it as given.
   const revision = d.p.revision;
   const other = ownerWrites(d);
   expect(await takeBack(other, read, event, view)).toMatchObject({
     ok: true,
-    text: "You've undone that already.",
+    text: "You've already undone that.",
   });
   expect(d.p.revision).toBe(revision);
 
@@ -159,7 +159,7 @@ test("after Undo a check is said to wait for whoever has it by now (B181)", asyn
     return (await takeBack(ownerWrites(d), d.p, last(d), by)).text;
   };
   expect(await says()).toBe("Undone. SY-1 waits for Checker's review again.");
-  expect(await says({ mine: true })).toBe("Undone. SY-1 waits for your review again.");
+  expect(await says({ mine: true })).toBe("Undone. SY-1 is waiting for your review again.");
   expect(await says({ mine: false, name: "Third" })).toBe(
     "Undone. SY-1 waits for Third's review again.",
   );
@@ -172,7 +172,7 @@ test("a reply that got lost takes it back once, and what wasn't saved can be tri
   d.lost = 1;
   expect(await takeBack(sends, d.p, event, view)).toMatchObject({
     ok: true,
-    text: "Undone. SY-1 waits for your review again.",
+    text: "Undone. SY-1 is waiting for your review again.",
   });
   expect(d.p.history.filter(({ work }) => work?.type === "undo")).toHaveLength(1);
   const second = approved(d, "Tune the filter");
@@ -214,7 +214,7 @@ test("the bar says how things stand now, and goes when there is nothing left to 
   expect(says()).toEqual({ undo: true });
   // Taken back in another window, it says the same there.
   await undo(d, event);
-  expect(says()).toEqual({ text: "Undone. SY-1 waits for your review again.", back: true });
+  expect(says()).toEqual({ text: "Undone. SY-1 is waiting for your review again.", back: true });
 
   // Sent back, taken up, and handed in again: the last of these is what counts.
   d.act({ type: "return", id, note: "It's rough" }, -9);

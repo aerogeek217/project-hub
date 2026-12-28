@@ -76,7 +76,10 @@ export function runningNow(
     names:
       names.length > 1
         ? { ok: true, says: `You have ${names.length} names: ${nameList(names)}.` }
-        : { ok: false, says: `You have ${names.length === 1 ? "one name" : "no names"} so far.` },
+        : {
+            ok: false,
+            says: `You have ${names.length === 1 ? "only one name so far" : "no names yet"}.`,
+          },
     levels: handed.length
       ? {
           ok: true,

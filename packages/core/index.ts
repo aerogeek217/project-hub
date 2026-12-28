@@ -81,10 +81,7 @@ export class Conflict extends Error {
 /** The disk had no room for a write, so none of it is there. What it says is for the owner too. */
 export class DiskFull extends Error {
   constructor(options?: ErrorOptions) {
-    super(
-      "The disk is full, so nothing was saved. Try again once there's more room on it.",
-      options,
-    );
+    super("The disk is full, so nothing was saved. Try again once there's more space.", options);
   }
 }
 /** Goes with the reason `storage`, which alone says that nobody knows whether something was saved. */

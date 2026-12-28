@@ -61,7 +61,7 @@ export function ConfirmOpen({
     if (!here.current) return;
     if (reply.reason === "changed" && reply.state) {
       setRead(reply.state);
-      setError("Something here has changed, so nothing is confirmed yet. This is the new list.");
+      setError("This list has just changed, so nothing is confirmed yet. Here's the new one.");
     } else setError(wentWrong(reply));
   }
   const rows = (name: string, some: readonly ToConfirm[] = []) =>

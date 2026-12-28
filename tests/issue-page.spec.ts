@@ -34,14 +34,14 @@ const box = (scope: Locator) =>
   scope.getByRole("form", { name: "Write about this issue" }).getByRole("textbox").first();
 /** Everything of it can be seen, without scrolling. */
 const inView = (one: Locator) => expect(one).toBeInViewport({ ratio: 1 });
-const nothing = "and you have nothing to do.";
+const nothing = "so there's nothing for you to do.";
 
 test("each kind of issue says in color, by its status and in a sentence who has to act (W30)", async ({
   page,
 }) => {
   const at = await open(page);
   const kinds = [
-    ["todo", "To do", "Not started", "idle", `This starts when ${at.base.key} `],
+    ["todo", "To do", "Not started", "idle", `This can start when ${at.base.key} `],
     ["work", "In progress", "With Builder", "agent", `Builder is working on this, ${nothing}`],
     ["check", "Review", "Your turn", "you", "Builder finished this, and you have to review it."],
     [
@@ -56,7 +56,7 @@ test("each kind of issue says in color, by its status and in a sentence who has 
       "In progress",
       "With Builder",
       "agent",
-      `You sent this back, Builder has to fix it, ${nothing}`,
+      `You sent this back for Builder to fix, ${nothing}`,
     ],
     ["done", "Done", "Finished", "done", "You approved this"],
     ["bug", "New", "Your turn", "you", "Builder found this bug, and you decide whether agents"],
@@ -103,7 +103,7 @@ test("what waits looks the same and is answered in both places (W22, W30)", asyn
   await expect(work).toContainText("Second try. You wrote");
   await expect(work).toContainText("Put it under the clock instead.");
   await button(strip(issue(page)), "Approve and close").click();
-  await expect(strip(issue(page))).toContainText("Your answer is being saved.");
+  await expect(strip(issue(page))).toContainText("Saving your answer…");
   await expect(strip(issue(page))).toContainText("You approved this", { timeout: 15_000 });
   await expectStatus(page, "Done");
   await expect(button(issue(page), "Undo").first()).toBeVisible();
@@ -220,7 +220,7 @@ test("what agents do while the owner types leaves the top and their words (W28, 
   hub.changed();
   await expect(strip(issue(page))).toContainText("Builder sent a newer version.");
   await expect(why).toHaveValue("The hour is wrong.");
-  await expect(issue(page).getByText("Also waits for you")).toHaveCount(0);
+  await expect(issue(page).getByText("Also waiting for you")).toHaveCount(0);
   await expect(issue(page).getByText("The hour is wrong.")).toHaveCount(1);
   await button(strip(issue(page)), "Show it").click();
   await expect(issue(page).locator(".sheet-work")).toContainText(verify.changed);
@@ -356,7 +356,7 @@ test("what was typed for a check that is over stands once in the Inbox too (W28)
   const by = { type: "close", id: check.id, note: "Read it" };
   hub.synth.act(by as never, 0);
   hub.changed();
-  await expect(says(one)).toContainText("nobody has to do anything");
+  await expect(says(one)).toContainText("so there's nothing left to do");
   await expect(one.getByText("The hour is wrong.")).toHaveCount(1);
   await button(one, "Discard").click();
   await expect(one.getByText("The hour is wrong.")).toHaveCount(0);
@@ -476,7 +476,9 @@ test("a question beside finished work stands once and is answered on the same pa
   await expect(one.getByText("Which clock?")).toHaveCount(1);
   await expect(one.locator(".sheet-also")).toHaveCount(0);
   await button(one, "Answer it").click();
-  await expect(says(one)).toHaveText("Builder asked you a question, and you have to answer it.");
+  await expect(says(one)).toHaveText(
+    "Builder asked you a question, and you haven't answered it yet.",
+  );
   await expect(one.getByRole("radio", { name: "Yes" })).toBeVisible();
   // The work is one click away again.
   await one.locator(".sheet-also").getByRole("button", { name: check.title }).click();
@@ -491,7 +493,9 @@ test("a question beside finished work stands once and is answered on the same pa
   await expect(strip(panel)).toContainText("Builder sent a newer version.");
   await expect(panel.getByText("Which clock?")).toHaveCount(1);
   await button(panel, "Answer it").click();
-  await expect(says(panel)).toHaveText("Builder asked you a question, and you have to answer it.");
+  await expect(says(panel)).toHaveText(
+    "Builder asked you a question, and you haven't answered it yet.",
+  );
 });
 
 test("a message not sent in the Inbox is found again once its issue is done (W28)", async ({
@@ -500,7 +504,7 @@ test("a message not sent in the Inbox is found again once its issue is done (W28
   const { check } = await open(page);
   await openRow(page, check.title);
   await box(pane(page)).fill("Paint the banner green, please.");
-  const left = page.getByText("isn't sent yet. It's still there.");
+  const left = page.getByText("hasn't been sent yet.");
   // While its page is open there, the box says so itself.
   await expect(left).toHaveCount(0);
   await button(strip(pane(page)), "Approve and close").click();
@@ -587,7 +591,7 @@ for (const where of ["panel", "Inbox"])
       }
       await button(one, "Answer it").click();
       await expect(says(one)).toHaveText(
-        "Builder asked you a question, and you have to answer it.",
+        "Builder asked you a question, and you haven't answered it yet.",
       );
       const done = one.locator(".sheet-also").getByRole("button", { name: title });
       await done.click();
@@ -648,7 +652,7 @@ test("of two questions on one issue the second opens once the first is answered 
   await page.getByRole("combobox", { name: "Kind" }).selectOption("Decision");
   await openRow(page, "Millimetres or inches?");
   const one = pane(page);
-  await expect(one.getByText("Also waits for you:")).toBeVisible();
+  await expect(one.getByText("Also waiting for you:")).toBeVisible();
   await one.getByRole("radio", { name: "Yes" }).check();
   await button(strip(one), "Answer").click();
   await expect(one.locator(".sheet-work")).toContainText("A total for the week too?");

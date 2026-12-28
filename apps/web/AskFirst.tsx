@@ -147,7 +147,7 @@ export function AskFirst({
             }}
           />
         </label>
-        <p className="hint">Every agent in this project can read what you write here.</p>
+        <p className="hint">Every agent in this project can read your question.</p>
       </WriteForm>
       <div className="actions ip-beside">
         <button type="button" onClick={onePress(close)}>

@@ -210,9 +210,7 @@ test("nothing is sent before five seconds, and Undo sends nothing (B60)", async 
   const ask = d.ask(d.issue("Map the encoder"), "What first?");
   d.look();
   expect(d.choose(ask)).toBe("posted");
-  expect(d.words(ask)?.text).toBe(
-    "You answered “What first?” with “Volume”. Hub saves this in 5 seconds.",
-  );
+  expect(d.words(ask)?.text).toBe("You answered “What first?” with “Volume”. Saving in 5 seconds.");
   await vi.advanceTimersByTimeAsync(undoMs - 1);
   expect([d.sent.length, d.state(ask)]).toEqual([0, "waiting"]);
   expect(d.outbox.undo(ask)).toBe(true);
@@ -270,7 +268,7 @@ test("a spot check waits five seconds, is undone and is answered as any check is
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.request(two.spot).resolution).toMatchObject({ outcome: "failed" });
   expect(d.words(two.spot)?.text).toBe(
-    "You sent SY-2 back. It's back with Builder, with bug SY-4.",
+    "You sent SY-2 back. It's back with Builder, along with bug SY-4.",
   );
   // Reopened by an agent while the answer waits, it is told as that, and nothing is lost.
   d.fail(three.spot);
@@ -290,18 +288,18 @@ test("a plan is answered in the owner's words, with no document, and undone as a
   const plan = d.plan(id);
   d.look();
   d.answer(plan, goAction(d.request(plan)));
-  expect(d.words(plan)?.text).toBe("You approved the plan for SY-1. Hub saves this in 5 seconds.");
+  expect(d.words(plan)?.text).toBe("You approved the plan for SY-1. Saving in 5 seconds.");
   await vi.advanceTimersByTimeAsync(undoMs - 1);
   d.outbox.undo(plan);
   await vi.advanceTimersByTimeAsync(undoMs);
   expect([d.sent.length, d.request(plan).resolution]).toEqual([0, undefined]);
   // A no takes what they wrote with it, and there is no document to open for either.
   d.answer(plan, noAction(d.request(plan), "Keep the 741"));
-  expect(d.words(plan)?.text).toBe("You sent back the plan for SY-1. Hub saves this in 5 seconds.");
+  expect(d.words(plan)?.text).toBe("You sent back the plan for SY-1. Saving in 5 seconds.");
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.request(plan).resolution).toMatchObject({ choice: 1, note: "Keep the 741" });
   expect(d.words(plan)).toEqual({
-    text: "You sent back the plan for SY-1. Builder gets your note.",
+    text: "You sent back the plan for SY-1. Builder will get your note.",
     retry: false,
   });
   const second = d.plan(id, "Trim it by hand");
@@ -335,7 +333,7 @@ test("an answer never counts for work that was changed after its plan, and says 
     await vi.advanceTimersByTimeAsync(undoMs);
     expect(d.sent.length - sent).toBe(1);
     expect(d.request(plan).resolution?.outcome).toBe("ended");
-    const text = `Coordinator changed SY-1 after this plan was sent, so your answer wasn't saved.${said === "no" ? " Your note is kept." : ""}`;
+    const text = `Coordinator changed SY-1 after this plan was sent, so your answer wasn't saved.${said === "no" ? " Hub kept your note." : ""}`;
     expect(d.words(plan)).toMatchObject({ text, retry: false });
     expect(() => d.act({ type: "claim", id, worker }, builder)).toThrow();
     // Once there is a new plan it leads there, and the answer to that is the last word.
@@ -360,8 +358,8 @@ test("another window's answer to a plan is taken for this one's only when it say
   d.act({ type: "level", level: "hands-on" });
   const cases: [(r: Request) => AnswerInput, (r: Request) => AnswerInput, string | undefined][] = [
     [goAction, (r) => noAction(r, "Keep the 741"), ""],
-    [(r) => noAction(r, "Keep the 741"), (r) => noAction(r, "Keep it"), " Your note is kept."],
-    [(r) => noAction(r, "Keep the 741"), goAction, " Your note is kept."],
+    [(r) => noAction(r, "Keep the 741"), (r) => noAction(r, "Keep it"), " Hub kept your note."],
+    [(r) => noAction(r, "Keep the 741"), goAction, " Hub kept your note."],
     [goAction, dismissAction, ""],
     // It says all they said, so it is saved whichever window did it.
     [goAction, goAction, undefined],
@@ -380,7 +378,7 @@ test("another window's answer to a plan is taken for this one's only when it say
     ]);
     if (kept !== undefined)
       expect(d.words(plan)?.text).toBe(
-        `You had answered this plan already, so your answer wasn't saved.${kept}`,
+        `You'd already answered this plan, so your answer wasn't saved.${kept}`,
       );
     if (kept === undefined || d.request(plan).resolution?.choice !== 1) continue;
     // A note of theirs isn't in the next plan, so the line leads to where it is.
@@ -585,7 +583,7 @@ test("a stale answer goes again at the new revision with the same request ID (B6
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.sent).toHaveLength(5);
   expect(d.words(other)).toEqual({
-    text: "Your answer wasn't saved, because SY-1 keeps changing. It's still here, so try again.",
+    text: "Your answer wasn't saved because SY-1 keeps changing. It's still here, so try again.",
     open: { request: other, label: "Open" },
     retry: true,
   });
@@ -693,7 +691,7 @@ test("an answer that never arrived is not sent again on its own (B60)", async ()
   d.choose(ask);
   await vi.advanceTimersByTimeAsync(undoMs * 3);
   expect(d.words(ask)?.text).toBe(
-    "The disk is full, so nothing was saved. Try again once there's more room on it. Your answer is still here.",
+    "The disk is full, so nothing was saved. Try again once there's more space. Your answer is still here.",
   );
   d.outbox.retry(ask);
   await settle();
@@ -706,7 +704,7 @@ test("a superseded, closed or returned check is not answered, and says why (B60)
     [
       "Sent again",
       (id) => d.deliver(id, "Ready, really"),
-      "Builder finished SY-1 again, so your answer wasn't saved. Your note is kept.",
+      "Builder finished SY-1 again, so your answer wasn't saved. Hub kept your note.",
     ],
     [
       "Closed by an agent",
@@ -786,7 +784,7 @@ test("a request that left the list while the owner was on it says what became of
   const first = review();
   d.act({ type: "hold", id, reason: "After the show" });
   expect(said(first).text).toBe(
-    "SY-1 is on hold. This review comes back once you take it off hold.",
+    "SY-1 is on hold. This review will come back once you take it off hold.",
   );
   d.act({ type: "unhold", id });
   const ask = d.act(
@@ -800,7 +798,7 @@ test("a request that left the list while the owner was on it says what became of
     builder,
   );
   expect(said(first).text).toBe(
-    "SY-1 waits for your answer to a question first. This review comes back after that.",
+    "You need to answer a question about SY-1 first. This review will come back after that.",
   );
   d.act({ type: "answer", id, request: ask, outcome: "dismissed" });
   expect(said(ask)).toEqual({ text: "This question is no longer open." });
@@ -932,7 +930,7 @@ test("forbidden, limited and held keep the answer for another try (B60)", async 
     ],
     [
       { ok: false, reason: "limited" },
-      "Your answer wasn't saved, because too much is waiting for you in this project already. Answer some of the rest first.",
+      "Too much is already waiting for you in this project, so your answer wasn't saved. Answer some of the rest first.",
     ],
     [{ ok: false, reason: "invalid" }, "Hub couldn't save this answer."],
   ];
@@ -969,14 +967,14 @@ test("forbidden, limited and held keep the answer for another try (B60)", async 
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.state(check)).toBe("refused");
   expect(d.words(check)).toEqual({
-    text: "Your answer wasn't saved, because SY-3 is on hold. Take it off hold first.",
+    text: "SY-3 is on hold, so your answer wasn't saved. Take it off hold first.",
     open: { item: id, label: "Open" },
     retry: true,
   });
   d.act({ type: "unhold", id });
   d.look();
   expect(d.words(check)).toEqual({
-    text: "It is no longer on hold, and your answer is still here. Send it again.",
+    text: "This is off hold now and your answer is still here, so send it again.",
     open: { request: check, label: "Open" },
     retry: true,
   });
@@ -1003,7 +1001,7 @@ test("forbidden, limited and held keep the answer for another try (B60)", async 
   );
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.words(paint)).toEqual({
-    text: "Your answer wasn't saved, because SY-4 waits for your answer to a question. Answer that first.",
+    text: "You need to answer a question about SY-4 first, so this answer wasn't saved.",
     open: { request: colour, label: "Open the question" },
     retry: true,
   });
@@ -1036,7 +1034,7 @@ test("a refused answer names itself, and is not sent again once the owner change
   d.outbox.edited(first);
   expect(d.changes).toBe(changes + 1);
   expect(d.words(first)).toEqual({
-    text: "Your answer wasn't saved, because too much is waiting for you in this project already. Answer some of the rest first. You changed your answer since, so send it again.",
+    text: "Too much is already waiting for you in this project, so your answer wasn't saved. Answer some of the rest first. You've since changed your answer, so send it again.",
     open: { request: first, label: "Open" },
     retry: false,
   });
@@ -1143,7 +1141,7 @@ test("a bug closed while a Pass waits is left out, and the saved line says so (B
   await vi.advanceTimersByTimeAsync(undoMs);
   const open = { request: third, label: "Open" };
   expect(d.words(third)).toEqual({
-    text: "Your answer wasn't saved, because a bug you'd close with it is on hold. Open it and answer again.",
+    text: "Your answer would also close a bug that's on hold, so it wasn't saved. Open the review and answer again.",
     open,
     retry: false,
   });
@@ -1152,7 +1150,7 @@ test("a bug closed while a Pass waits is left out, and the saved line says so (B
   d.act({ type: "edit", id: moved, fields: { kind: "Subtask", title: "Bent", parent: other } });
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.words(third)).toEqual({
-    text: "Hub couldn't save this answer. Open it and answer again.",
+    text: "Hub couldn't save this answer. Open the review and answer again.",
     open,
     retry: false,
   });
@@ -1250,7 +1248,7 @@ test("a refusal while the window closes keeps it open and says why (B60)", async
   // Main hears that it stays, so that the next close asks again about what is typed (B91).
   expect(d.stayed).toEqual(["close"]);
   expect(d.words(ask)?.text).toContain(
-    "Your answer wasn't saved, because too much is waiting for you in this project already. Answer some of the rest first.",
+    "Too much is already waiting for you in this project, so your answer wasn't saved. Answer some of the rest first.",
   );
   // The owner has been told, so closing again goes through.
   expect(d.outbox.leaving("close")).toBe(false);
@@ -1333,7 +1331,7 @@ test("an answer that can't be a write is refused before it waits (B60)", async (
   await expect(d.outbox.flush()).resolves.toBe(false);
   expect(d.sent).toHaveLength(0);
   expect(d.words(check)).toEqual({
-    text: "What you answered is no longer in Hub, so your answer wasn't saved.",
+    text: "You answered something that's no longer in Hub, so your answer wasn't saved.",
     retry: false,
   });
 });
@@ -1349,17 +1347,17 @@ test("what an answer did reads in the owner's words (B60)", async () => {
   d.answer(dismissed, dismissAction(d.request(dismissed)));
   // It is said with one press, so there is no note.
   expect(d.outbox.list()[0]?.action).not.toHaveProperty("note");
-  expect(said()).toEqual(["You dismissed “Which knob?”. Hub saves this in 5 seconds."]);
+  expect(said()).toEqual(["You dismissed “Which knob?”. Saving in 5 seconds."]);
   await d.outbox.flush();
   expect(said()).toEqual(["You dismissed “Which knob?”. Builder will see that."]);
   d.answer(open, answerAction(d.request(open), { why: "24" }, uuid()));
   // A saved line makes room for the next answer.
-  expect(said()).toEqual(["You answered “How many detents?”. Hub saves this in 5 seconds."]);
+  expect(said()).toEqual(["You answered “How many detents?”. Saving in 5 seconds."]);
   d.fail(check, "The label is upside down\nand too small");
   await d.outbox.flush();
   const bug = d.request(check).resolution?.bug;
   expect(answerWords(d.outbox.of(check) as never, d.seen)).toEqual({
-    text: "You sent SY-2 back. It's back with Builder, with bug SY-3.",
+    text: "You sent SY-2 back. It's back with Builder, along with bug SY-3.",
     open: { item: bug, label: "Open the bug" },
     retry: false,
   });
@@ -1377,14 +1375,14 @@ test("what an answer did reads in the owner's words (B60)", async () => {
     title,
   }));
   d.answer(second, passAction(d.request(second), ups, [bug ?? ""]));
-  expect(said().at(-1)).toBe("You approved SY-2. Hub saves this in 5 seconds.");
+  expect(said().at(-1)).toBe("You approved SY-2. Saving in 5 seconds.");
   await d.outbox.flush();
   expect(said().at(-1)).toBe(
     "You approved SY-2. It's closed now. 2 follow-ups added. 1 bug closed.",
   );
   expect(workspace(d.p).items.get(ups[0]?.id ?? "")?.title).toBe("Bigger font");
   d.fail(again);
-  expect(said().at(-1)).toBe("You sent SY-1 back. Hub saves this in 5 seconds.");
+  expect(said().at(-1)).toBe("You sent SY-1 back. Saving in 5 seconds.");
 });
 
 test("the owner's text loses hidden characters and keeps its line breaks (B60)", () => {

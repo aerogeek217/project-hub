@@ -464,15 +464,12 @@ test("the page names every text that starts to count, with who wrote it last and
     const rows = toConfirmList(state, (id) => names.get(id));
     const at = /Version \d from [^,]+(, \d{4})?,? [^,]*, /;
     expect(rows.map(({ title, says, name }) => [title, says.replace(at, "… "), name])).toEqual([
-      ["Rules for every project", "… written by you on what Builder suggested.", "Builder"],
+      ["Rules for every project", "… written by you based on Builder's suggestion.", "Builder"],
       ["Rules for Dinghy", "… written by you.", undefined],
       ["Tides", "… suggested by Builder and approved by you.", "Builder"],
       ["Your message for a reviewer", "It would be “Tides”.", undefined],
-      [
-        ...["Rules for Radio", "You had this on this computer, and it is no longer in Hub."],
-        undefined,
-      ],
-      ["A document", "You had this on this computer, and it is no longer in Hub.", undefined],
+      [...["Rules for Radio", "This was on this computer, but it's no longer in Hub."], undefined],
+      ["A document", "This was on this computer, but it's no longer in Hub.", undefined],
       ["Your message for a worker", "It would be Hub's default text.", undefined],
     ]);
     for (const { says, digest } of rows.slice(0, 3)) {
@@ -521,7 +518,7 @@ test("a project that is out of Hub isn't named, and what was approved of it stay
     expect(again.sent(boat).ownWaits).toContain("hasn't confirmed their rules for project DIN");
     const words = confirmWords(again.state(), () => "Dinghy");
     expect(words.says).toContain(
-      "agents don't get the rules for “Dinghy”, and they ask before every",
+      "agents don't get the rules for “Dinghy” and are told to ask before every",
     );
     expect(words.button).toBe("Continue without them");
   } finally {

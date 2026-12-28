@@ -164,7 +164,7 @@ test("the owner answers a Decide and the work unblocks (B60)", async ({ page }) 
   await expect(title(page)).toHaveText("Map the rotary encoder");
   await expect(details(page).getByRole("heading", { name: encoder })).toBeVisible();
   await expect(says(details(page))).toHaveText(
-    "Builder asked you a question, and this waits for your answer.",
+    "Builder asked you a question, and this can't continue until you answer.",
   );
   // The choices stand out, one is suggested, and none is chosen for the owner.
   const choice = details(page).getByRole("group", { name: "Your choice" });
@@ -191,7 +191,7 @@ test("the owner answers a Decide and the work unblocks (B60)", async ({ page }) 
   // It waits with Undo focused, still counted in the menu, and nothing is written yet. The next
   // one takes its place at once.
   await expect(bar(page)).toContainText(
-    "You answered “What should the encoder control first?” with “Volume”. Hub saves this in 5 seconds.",
+    "You answered “What should the encoder control first?” with “Volume”. Saving in 5 seconds.",
   );
   await expect(bar(page).getByRole("button", { name: "Undo" })).toBeFocused();
   await expect(title(page)).toHaveText("Label the function row");
@@ -226,7 +226,7 @@ test("Undo writes nothing and gives the answer back (B60)", async ({ page }) => 
   await button(page, "Answer").click();
   await bar(page).getByRole("button", { name: "Undo" }).click();
   await expect(bar(page)).toContainText(
-    "Undone. “What should the encoder control first?” waits for your answer again.",
+    "Undone. “What should the encoder control first?” is waiting for your answer again.",
   );
   await expect(bar(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
   await expect(details(page).getByRole("radio", { name: "Volume", exact: true })).toBeChecked();
@@ -256,14 +256,14 @@ test("Undo writes nothing and gives the answer back (B60)", async ({ page }) => 
   // A question can be dismissed instead, with one press, and Undo has what they typed.
   await button(page, "Dismiss").click();
   await expect(bar(page)).toContainText(
-    "You dismissed “What should the encoder control first?”. Hub saves this in 5 seconds.",
+    "You dismissed “What should the encoder control first?”. Saving in 5 seconds.",
   );
   await bar(page).getByRole("button", { name: "Undo" }).click();
   await expect(other).toBeChecked();
   await expect(own).toHaveValue("Neither for now");
   await button(page, "Dismiss").click();
   await expect(bar(page)).toContainText(
-    "You dismissed “What should the encoder control first?”. Hub saves this in 5 seconds.",
+    "You dismissed “What should the encoder control first?”. Saving in 5 seconds.",
   );
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText(
@@ -299,10 +299,10 @@ test("the owner fails a Verify: the work goes back and a bug is filed (B60)", as
     "MP-2 goes back to Builder, and Hub adds a bug for it.",
   );
   await button(page, "Send back").click();
-  await expect(bar(page)).toContainText("You sent MP-2 back. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("You sent MP-2 back. Saving in 5 seconds.");
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText(
-    "You sent MP-2 back. It's back with Builder, with bug MP-3.",
+    "You sent MP-2 back. It's back with Builder, along with bug MP-3.",
   );
   const works = (await stored(page)) ?? [];
   const [bug, back] = works.slice(-2);
@@ -357,7 +357,7 @@ test("a title is suggested for the bug when work goes back (B146)", async ({ pag
   await expect.poll(() => ai.asked.length).toBe(2);
   ai.answer();
   await expect(details(page).locator(".suggest [role=status]")).toHaveText(
-    "Claude gave no title that Hub can use. Try again, or write one yourself.",
+    "Claude gave a usable title. Try again, or write one yourself.",
   );
   await expect(bug).toHaveValue("It clicks. On the left side.");
   // One that was cut off says so, and what can be done about it (B200).
@@ -365,7 +365,7 @@ test("a title is suggested for the bug when work goes back (B146)", async ({ pag
   await expect.poll(() => ai.asked.length).toBe(3);
   ai.answer();
   await expect(details(page).locator(".suggest [role=status]")).toHaveText(
-    "The answer from Claude was too long for one request and was cut off. Try again, or choose another model in Settings, under AI providers. You may still pay for this one.",
+    "Claude's answer was too long and got cut off. Try again, or choose another model in Settings, under AI providers. You may still be charged for this one.",
   );
   await expect(bug).toHaveValue("It clicks. On the left side.");
 });
@@ -377,12 +377,12 @@ test("Pass with follow-ups adds them (B60)", async ({ page }) => {
   const list = details(page).getByLabel("Follow-ups, one per line");
   await expect(list).toBeFocused();
   await list.fill(Array.from({ length: 11 }, (_, i) => `Item ${i}`).join("\n"));
-  await expect(details(page)).toContainText("Hub can add 10 at a time, and you have 11.");
+  await expect(details(page)).toContainText("You can add up to 10 at a time, and you have 11.");
   await expect(button(page, "Approve with 11 follow-ups")).toBeDisabled();
   await list.fill("- Order matt vinyl\n\n- Print a spare sheet\n");
-  await expect(details(page)).toContainText("Hub adds each one as a new issue.");
+  await expect(details(page)).toContainText("Each line becomes a new issue.");
   await button(page, "Approve with 2 follow-ups").click();
-  await expect(bar(page)).toContainText("You approved MP-2. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("You approved MP-2. Saving in 5 seconds.");
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("You approved MP-2. It's closed now. 2 follow-ups added.");
   const works = ((await stored(page)) ?? []).slice(-3);
@@ -404,7 +404,7 @@ test("a waiting answer follows the owner to another page, and a second answer se
   await goTo(page, "Issues");
   await expect(view(page)).toHaveAccessibleName("Issues");
   await expect(bar(page)).toContainText(
-    "You answered “What should the encoder control first?” with “Volume”. Hub saves this in 5 seconds.",
+    "You answered “What should the encoder control first?” with “Volume”. Saving in 5 seconds.",
   );
   expect(await stored(page)).toBeNull();
   await goTo(page, "Inbox");
@@ -412,7 +412,7 @@ test("a waiting answer follows the owner to another page, and a second answer se
   await openRow(page, /Review/);
   await button(page, "Approve and close").click();
   // The first is written at once, and its line gives way to that of the second (B166).
-  await expect(bar(page)).toContainText("You approved MP-2. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("You approved MP-2. Saving in 5 seconds.");
   await expect(bar(page).locator(".answer")).toHaveCount(1);
   await expect.poll(() => verdicts(page, "answered")).toBe(1);
   expect(await verdicts(page, "passed")).toBe(0);
@@ -422,14 +422,14 @@ test("a waiting answer follows the owner to another page, and a second answer se
   expect(await verdicts(page, "answered")).toBe(1);
   await expectNeedYou(page, 1);
   // The first has its Undo on its issue, for as long as no agent has acted on it.
-  await expect(bar(page)).toContainText("Undone. MP-2 waits for your review again.");
+  await expect(bar(page)).toContainText("Undone. MP-2 is waiting for your review again.");
   await expect(bar(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
   await openProject(page, "Macro Pad");
   await allWork(page);
   await issueRow(page, "MP-1").click();
   await issue(page).locator(".last-answer").getByRole("button", { name: "Undo" }).click();
   await expect(bar(page)).toContainText(
-    "Undone. “What should the encoder control first?” waits for your answer again.",
+    "Undone. “What should the encoder control first?” is waiting for your answer again.",
   );
   await expectNeedYou(page, 2);
 });
@@ -439,7 +439,7 @@ test("reloading before the five seconds saves the answer once (B60)", async ({ p
   await openRow(page, /Decision/);
   await details(page).getByRole("radio", { name: "Volume", exact: true }).check();
   await button(page, "Answer").click();
-  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("Saving in 5 seconds.");
   expect(await stored(page)).toBeNull();
   await page.reload();
   await expectNeedYou(page, 1);
@@ -465,7 +465,7 @@ test("a superseded check says so and keeps the note (B60)", async ({ page }) => 
   await details(page).getByLabel("What went wrong").fill("The sweep clicks at the top");
   await button(page, "Send back").click();
   await page.clock.runFor(5000);
-  const told = "Builder finished SY-1 again, so your answer wasn't saved. Your note is kept.";
+  const told = "Builder finished SY-1 again, so your answer wasn't saved. Hub kept your note.";
   await expect(bar(page).getByRole("alert")).toContainText(told);
   await expect(bar(page).getByRole("button", { name: "Try again" })).toHaveCount(0);
 
@@ -522,13 +522,13 @@ test("refusals keep the answer and say why (B60)", async ({ page }) => {
   await expect(button(page, "Approve and close")).toBeEnabled();
   await again.click();
   await expect(alert).toContainText(
-    "Your answer wasn't saved, because too much is waiting for you in this project already. Answer some of the rest first.",
+    "Too much is already waiting for you in this project, so your answer wasn't saved. Answer some of the rest first.",
   );
   await page.screenshot({ path: "test-results/request-refused.png" });
   // The project moved on: Hub reads it again, and finds the work on hold.
   await again.click();
   await expect(alert).toContainText(
-    "Your answer wasn't saved, because SY-1 is on hold. Take it off hold first.",
+    "SY-1 is on hold, so your answer wasn't saved. Take it off hold first.",
   );
   await expect(waits(page)).toHaveText("Empty");
   await again.click();
@@ -682,7 +682,7 @@ test("a coordinator's review is only worth a look, and isn't counted (B60)", asy
     /^Review.*Filter sweep.*Synth.*Coordinator is reviewing this.*3 h/s,
   ]);
   await openRow(page, "Filter sweep");
-  const checker = "Coordinator reviews what Builder finished, and you have nothing to do.";
+  const checker = "Coordinator reviews what Builder finished, so there's nothing for you to do.";
   await expect(says(details(page))).toHaveText(checker);
   await expect(details(page)).toContainText("3 h ago");
   await expect(details(page)).toContainText("Sweep is smooth");
@@ -822,8 +822,8 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
 
   // Pass goes through the same five seconds, with the same Undo.
   await press(page, "Approve and close");
-  await expect(bar(page)).toContainText("You approved MP-2. Hub saves this in 5 seconds.");
-  await expect(issue(page).locator(".sheet-strip")).toContainText("Your answer is being saved.");
+  await expect(bar(page)).toContainText("You approved MP-2. Saving in 5 seconds.");
+  await expect(issue(page).locator(".sheet-strip")).toContainText("Saving your answer…");
   await bar(page).getByRole("button", { name: "Undo" }).click();
   await expect(
     issue(page).getByRole("button", { name: "Approve and close", exact: true }),
@@ -848,7 +848,7 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   await press(page, "Send back");
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText(
-    "You sent MP-2 back. It's back with Builder, with bug MP-3.",
+    "You sent MP-2 back. It's back with Builder, along with bug MP-3.",
   );
   await expect(onItem(page)).toContainText("you sent it back");
   await expect(issue(page)).toContainText("You sent this back");
@@ -877,7 +877,7 @@ test("Require my review is set when filing and switched in the panel (B60)", asy
   await newTask(page);
   await issue(page).getByLabel("Title", { exact: true }).fill("New key map");
   const mark = issue(page).getByRole("checkbox", { name: "Require my review", exact: true });
-  await expect(mark).toHaveAccessibleDescription("Then no agent can close it.");
+  await expect(mark).toHaveAccessibleDescription("Agents won't be able to close it without you.");
   await expect(mark).not.toBeChecked();
   await mark.check();
   await page.screenshot({ path: "test-results/new-item-mark.png", fullPage: true });
@@ -1041,7 +1041,7 @@ test("the issue, its lists and the card of its project show a decision in amber 
   await issueRow(page, "Pick knobs").click();
   await expect(issue(page).getByRole("heading", { name: "Metal or plastic?" })).toBeVisible();
   await expect(says(issue(page))).toHaveText(
-    "Builder asked you a question, and this waits for your answer.",
+    "Builder asked you a question, and this can't continue until you answer.",
   );
   await expect(issue(page)).not.toContainText("On hold ·");
   await page.screenshot({ path: "test-results/decision-board.png", fullPage: true });
@@ -1097,7 +1097,7 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
     await goTo(page, "Inbox");
     await openRow(page, /Review/);
     await button(page, "Approve and close").click();
-    await expect(bar(page)).toContainText("You approved MP-2. Hub saves this in 5 seconds.");
+    await expect(bar(page)).toContainText("You approved MP-2. Saving in 5 seconds.");
   };
   // An item: its form still says Review when the answer closes it.
   await pass();
@@ -1196,7 +1196,7 @@ test("a refused answer is not sent again once the owner chose another, and lines
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await calls(page)).length).toBe(2);
   await expect(alert).toContainText(
-    "Your answer wasn't saved, because too much is waiting for you in this project already. Answer some of the rest first.",
+    "Too much is already waiting for you in this project, so your answer wasn't saved. Answer some of the rest first.",
   );
   await expect(inbox(page).locator('.inbox-row[aria-current="true"]')).toBeFocused();
 
@@ -1206,7 +1206,7 @@ test("a refused answer is not sent again once the owner chose another, and lines
   await details(page).getByRole("radio", { name: "No", exact: true }).check();
   await expect(again).toHaveCount(0);
   await expect(alert).toContainText("“Yes” to “Mono or stereo jack?”");
-  await expect(alert).toContainText("You changed your answer since, so send it again.");
+  await expect(alert).toContainText("You've since changed your answer, so send it again.");
   await button(page, "Answer").click();
   await page.clock.runFor(5000);
   await expect(alert).toContainText("“No” to “Mono or stereo jack?”");
@@ -1253,7 +1253,7 @@ test("a held key can't undo the answer it gave, and the bar is announced (B60)",
   const undo = bar(page).getByRole("button", { name: "Undo" });
   await expect(undo).toBeFocused();
   await expect(undo).toHaveAccessibleDescription(
-    "You answered “What should the encoder control first?” with “Volume”. Hub saves this in 5 seconds.",
+    "You answered “What should the encoder control first?” with “Volume”. Saving in 5 seconds.",
   );
   // Down again without coming up is the key repeating.
   await page.keyboard.down("Enter");
@@ -1371,10 +1371,10 @@ test("a follow-up too long for a title is said, not cut (B60)", async ({ page })
   const list = details(page).getByLabel("Follow-ups, one per line");
   await list.fill(`Order matt vinyl\nPrint ${"a spare sheet and ".repeat(12)}`);
   await expect(details(page)).toContainText(
-    "A title can have 160 characters. “Print a spare sheet and a spare sheet an…” has 221.",
+    "A title can have up to 160 characters. “Print a spare sheet and a spare sheet an…” has 221.",
   );
   await expect(button(page, "Approve with 2 follow-ups")).toBeDisabled();
   await list.fill("Order matt vinyl\nPrint a spare sheet");
-  await expect(details(page)).toContainText("Hub adds each one as a new issue.");
+  await expect(details(page)).toContainText("Each line becomes a new issue.");
   await expect(button(page, "Approve with 2 follow-ups")).toBeEnabled();
 });

@@ -73,7 +73,7 @@ test("what an agent has to wake for says so in the list, on the board and on its
   const is = d.page();
   expect(is).toMatchObject({ tone: "idle", turn: "Waiting for a wake-up", act: "ready" });
   expect(is.says.text).toBe(
-    "Lead has to wake an agent once this can continue, and you have nothing to do.",
+    "Lead has to wake an agent once this can continue, so there's nothing for you to do.",
   );
   expect(is.more?.text).toMatch(
     new RegExp(
@@ -82,7 +82,7 @@ test("what an agent has to wake for says so in the list, on the board and on its
   );
   at(301);
   expect(d.page().says.text).toBe(
-    "It's time for Lead to look whether this can continue, and you have nothing to do.",
+    "It's time for Lead to check whether this can continue, so there's nothing for you to do.",
   );
   d.store.close();
 });
@@ -99,7 +99,9 @@ test("the page says which session let go, before the wait is over and after it (
   at(5);
   d.call("Nav/n", "endWait", { id: d.id, note: "All passed" });
   expect(d.page().more).toMatchObject({
-    text: expect.stringMatching(/^Builder \(session 0b7c1e52\) let go of it at .+\. Nav said at /),
+    text: expect.stringMatching(
+      /^Builder \(session 0b7c1e52\) stopped working on this at .+\. Nav said at /,
+    ),
     names: ["Builder", "Nav"],
   });
   at(10);
@@ -130,7 +132,7 @@ test("what the owner has to wake an agent for is in the Inbox, and hurries once 
   expect(d.inbox()[0]?.stops).toBe(true);
   expect(inboxView(d.inbox()).groups[0]?.id).toBe("stops");
   expect(d.page().says.text).toBe(
-    "It's time to look whether this can continue, and to wake an agent if it can.",
+    "It's time to check whether this can continue, and to wake an agent if it can.",
   );
   d.store.close();
 });
@@ -157,11 +159,11 @@ test("once it's over it stands out, and says that nobody is working on it (B182)
     says: { text: "Nobody is working on this, and Lead has to start an agent on it." },
   });
   expect(d.page().more?.text).toMatch(
-    /^Builder \(session b\) let go of it at .+\. Nav said at .+ that it can continue: All 6 hours passed$/,
+    /^Builder \(session b\) stopped working on this at .+\. Nav said at .+ that it can continue: All 6 hours passed$/,
   );
   d.call("Nav/n", "claim", { id: d.id });
   expect(d.note()).toBeUndefined();
-  expect(d.page().says.text).toBe("Nav is working on this, and you have nothing to do.");
+  expect(d.page().says.text).toBe("Nav is working on this, so there's nothing for you to do.");
   d.store.close();
 });
 
@@ -189,7 +191,7 @@ test("the owner's row stays when an agent says it's over, until someone goes on 
   expect(d.who()).toBe("Nav");
   expect(d.note()?.text).toBe("Ready to continue");
   expect(d.page().says.text).toBe(
-    "Nav has this but hasn't started on it yet, and you have nothing to do.",
+    "Nav has this but hasn't started yet, so there's nothing for you to do.",
   );
   d.store.close();
 });
@@ -202,7 +204,7 @@ test("what the owner says is over asks them for nothing more, and still stands o
   expect(d.needs()).toEqual([]);
   expect(d.note()).toEqual({ text: "Ready to continue, unassigned", ready: true });
   expect(d.page().more?.text).toMatch(
-    /^Builder \(session b\) let go of it at .+\. You said at .+ that it can continue\.$/,
+    /^Builder \(session b\) stopped working on this at .+\. You said at .+ that it can continue\.$/,
   );
   d.store.close();
 });
@@ -240,9 +242,9 @@ test("an agent that keeps its work while it waits says until when, and isn't qui
   const is = d.page();
   expect(is.tone).toBe("agent");
   expect(is.says.text).toMatch(
-    /^Builder is waiting until \d+:\d\d\s[AP]M, and you have nothing to do\.$/,
+    /^Builder is waiting until \d+:\d\d\s[AP]M, so there's nothing for you to do\.$/,
   );
-  expect(is.more?.text).toBe(`What it waits for: “${runs}”`);
+  expect(is.more?.text).toBe(`Waiting for “${runs}”`);
   const [moves] = moving([d.project()], Date.now());
   expect(moves).toMatchObject({ agent: "Builder", state: "working", text: d.note()?.text });
   at(181);

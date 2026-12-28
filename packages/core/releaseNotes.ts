@@ -188,20 +188,20 @@ export function rangeWords(notes: ReleaseNotes, since: string, day: Day, mine?: 
   const last = lastChecked && `The last review that still counts was on ${day(lastChecked)}.`;
   const says = count
     ? old || (mine && blank)
-      ? [`A new draft would have ${counted(count)} ${from}.`]
+      ? [`A new draft would include ${counted(count)} ${from}.`]
       : [`This draft was made from ${counted(count)} ${from}.`]
     : technical
       ? [
           `The only ${one ? "requirement" : "requirements"} you've reviewed and found met since ${day(since)} ${one ? "is" : "are"} technical.`,
-          `Select the checkbox above for a draft of ${one ? "it" : "them"}.`,
+          `Select the checkbox above to include ${one ? "it" : "them"}.`,
         ]
       : checked
-        ? [`Nothing ${from} counts as met now.`, last]
+        ? [`Nothing ${from} counts as met right now.`, last]
         : [
             `You haven't reviewed any requirements since ${day(since)}.`,
             last ?? "You'll see a requirement here once you've reviewed it and found it met.",
           ];
-  return [...says, old && !blank && "Your text is still from an earlier draft."]
+  return [...says, old && !blank && "Your text is based on an earlier draft."]
     .filter(Boolean)
     .join(" ");
 }
@@ -229,8 +229,8 @@ export function besideWords(notes: ReleaseNotes, since: string, day: Day, mine?:
   const left = named(leftOut.map(({ name }) => name));
   const open = named(unchecked);
   const had = mine?.text.trim() && mine.from !== notes.text;
-  const still = (them: string) => (had ? ` Your text may still have ${them}.` : "");
-  const again = `also reviewed before ${day(since)}, so your last notes may have`;
+  const still = (them: string) => (had ? ` Your text may still mention ${them}.` : "");
+  const again = `also reviewed before ${day(since)}, so your last release notes may include`;
   return [
     ...line(
       leftOut.map(({ name }) => name),
@@ -243,13 +243,13 @@ export function besideWords(notes: ReleaseNotes, since: string, day: Day, mine?:
     ),
     ...line(
       unchecked,
-      `Everything for ${open} is built, but you haven't reviewed it as it is now, so ${mine ? "a new draft would leave it out" : "it's left out"}.`,
-      `Everything for ${open} is built, but you haven't reviewed them as they are now, so ${mine ? "a new draft would leave them out" : "they're left out"}.`,
+      `Everything for ${open} is built, but you haven't reviewed the current version, so ${mine ? "a new draft would leave it out" : "it's left out"}.`,
+      `Everything for ${open} is built, but you haven't reviewed the current versions, so ${mine ? "a new draft would leave them out" : "they're left out"}.`,
     ),
     ...line(before, `${named(before)} was ${again} it.`, `${named(before)} were ${again} them.`),
     ...(firstWritten && notes.count
       ? [
-          `The first requirement in this project was written on ${day(firstWritten)}. What was finished before that is only in a draft if it has a requirement.`,
+          `This project's first requirement was written on ${day(firstWritten)}. Anything finished before that is only included if it has a requirement.`,
         ]
       : []),
   ];

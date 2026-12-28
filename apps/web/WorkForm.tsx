@@ -125,7 +125,7 @@ function Needs({
           {name}
         </label>
       ))}
-      {!rows.some(({ found }) => found) && <small>No requirement matches.</small>}
+      {!rows.some(({ found }) => found) && <small>No matching requirements.</small>}
     </fieldset>
   );
 }
@@ -564,7 +564,7 @@ export function WorkForm({
           const first = wrong.includes("resources") ? "resources" : (wrong[0] ?? "title");
           setError(
             first === "resources"
-              ? "Something in “Affected files” isn't right. Write one path on each line, each only once, without *, ? or .. in it."
+              ? "Check “Affected files”. Enter one path per line, with no duplicates and no *, ? or .. in them."
               : "Something isn't filled in right. Check the title, the dates and the names.",
           );
           return goTo(
@@ -578,7 +578,7 @@ export function WorkForm({
         }
         const cites = data.getAll("cites").map(String);
         if (cites.length > requirementLimits.cites) {
-          setError(`An issue can be for up to ${requirementLimits.cites} requirements.`);
+          setError(`An issue can have up to ${requirementLimits.cites} requirements.`);
           return goTo("cites");
         }
         setError("");
@@ -661,7 +661,7 @@ export function WorkForm({
               <input type="checkbox" name="ownerCheck" aria-describedby="new-owner-check" />
               Require my review
             </label>
-            <small id="new-owner-check">Then no agent can close it.</small>
+            <small id="new-owner-check">Agents won't be able to close it without you.</small>
           </div>
         </>
       )}
@@ -754,7 +754,7 @@ export function WorkForm({
               name="resources"
               rows={3}
               defaultValue={item?.resources?.join("\n")}
-              placeholder="One per line, such as src/core. Leave this empty if you don't know."
+              placeholder="One per line, such as src/core. Leave blank if you're not sure."
             />
           </label>
           <fieldset className="checks">

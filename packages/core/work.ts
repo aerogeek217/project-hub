@@ -623,11 +623,11 @@ const why = {
   requirementSettle: "Only the owner settles what is proposed for a requirement.",
   requirementPropose: "Agents propose requirements. Yours are written, not proposed.",
   otherProposal: "This proposal isn't the one you answered. Read it again.",
-  noProposal: "Nothing is proposed for this requirement.",
+  noProposal: "This requirement has no open proposal.",
   dropOrKeep:
     "A proposed requirement is accepted or dropped, and a proposed change is accepted or not.",
   capability: "A capability is a top-level epic in this project.",
-  requirementFrom: "What this requirement was made from isn't in this project.",
+  requirementFrom: "The document or issue this came from isn't in this project.",
   unlink: "Only the owner removes a link between work and a requirement.",
   linkOpen:
     "An agent links only open work to a requirement. Only the owner links work that is done, parked or dropped.",
@@ -642,7 +642,7 @@ const why = {
   linkedTask:
     "This task is linked to a requirement, so only the owner can move it among their work.",
   requirementCheck: "Only the owner says whether a requirement is met.",
-  noCheck: "One of these isn't a review that waits for you.",
+  noCheck: "One of these isn't waiting for your review.",
   sameFollowUp: "Two of these follow-ups have the same ID.",
   takenBack:
     "The owner took this work back from you or assigned it to someone else. Leave it, with your steps under it, unless they ask you to go on.",
@@ -659,8 +659,8 @@ const why = {
     "This is a step of an agent's work. Say what you wait for on the issue above it, which keeps that and its steps.",
   waitStage:
     "Only work in Doing waits for a wake-up. Release this without wait, and whoever has it next goes on.",
-  noWait: "This doesn't wait for a wake-up, so there is nothing to end.",
-  otherWait: "That wait is over, and this waits for something else by now.",
+  noWait: "This isn't waiting for a wake-up, so there's nothing to end.",
+  otherWait: "That wait is over, and this is now waiting for something else.",
   noSuchWait:
     "No wait here began at that time. The reply to release gives it as since, and so do queue and inspect.",
   claimBug:
@@ -669,8 +669,8 @@ const why = {
 /** Why nobody ends the wait of an agent that keeps the work meanwhile, or that has it by now (B182). */
 const whyWaits = ({ worker, wait }: Item) =>
   wait?.kind === "claim"
-    ? `${worker?.name ?? "Someone"} still has this and continues it once the wait is over. Only the one who has it says so earlier, with progress.`
-    : `${worker?.name ?? "Someone"} is working on this, so there is nothing to end.`;
+    ? `${worker?.name ?? "Someone"} still has this and will continue once the wait is over. Only whoever has it can end the wait sooner, with progress.`
+    : `${worker?.name ?? "Someone"} is working on this, so there's no wait to end.`;
 /** Whether some work ever waited from that moment on, also while an agent kept it (B186). */
 const waitedFrom = (p: Pick<Project, "history">, id: string, at: string) =>
   p.history.some(({ work: now, undone }) => {
@@ -764,7 +764,10 @@ function linked(
     if (!view) throw refused("invalid", why.noRequirement);
     const { state } = view.record;
     if (state === "deferred" || state === "dropped")
-      throw refused("invalid", `${requirementKey(p, view)} is ${state}, so it takes no new links.`);
+      throw refused(
+        "invalid",
+        `${requirementKey(p, view)} is ${state}, so nothing new can be linked to it.`,
+      );
   }
   // An agent leaves room for the owner's.
   const { cites, citesByAgents } = requirementLimits;
@@ -772,7 +775,7 @@ function linked(
     throw refused(
       "limited",
       owner
-        ? `An item can be linked to at most ${cites} requirements.`
+        ? `An issue can have up to ${cites} requirements.`
         : `An agent can bring an item to at most ${citesByAgents} requirements.`,
     );
   return [...keeps, ...add];
@@ -877,7 +880,7 @@ function requirementWrite(
     if (criteria.length > requirementLimits.criteria)
       throw refused(
         "limited",
-        `A requirement has at most ${requirementLimits.criteria} criteria, and this would make ${criteria.length}.`,
+        `A requirement can have at most ${requirementLimits.criteria} criteria, and this would make ${criteria.length}.`,
       );
     const statement = f.statement === undefined ? base?.statement : f.statement;
     const ref = own === undefined ? base?.ref : own;
@@ -921,7 +924,7 @@ function requirementWrite(
     if ([...records.values()].filter(theirs).length >= perProject)
       throw refused(
         "limited",
-        `This project already holds ${perProject} requirements. Drop some first.`,
+        `This project is at its limit of ${perProject} requirements. Drop some first.`,
       );
   };
   if (a.type === "propose") {
@@ -995,7 +998,7 @@ function requirementWrite(
       // says they accepted a change would tell of one nobody made.
       if (!isNew && factsOf(taken) === factsOf(record))
         throw invalid(
-          `Approving this changes nothing about ${key} now. Keep the current text instead.`,
+          `Approving this would no longer change ${key}. Keep the current text instead.`,
         );
       // Nobody has checked a new one, so there is no check for `same` to keep.
       return isNew
@@ -1014,13 +1017,13 @@ function requirementWrite(
   }
   const { record } = view;
   if (record.state === "proposed")
-    throw invalid(`${key} is still a proposal. Accept it, with your changes, or drop it.`);
+    throw invalid(`${key} is still a proposal. Approve it, with your changes, or drop it.`);
   const state = a.state ?? record.state;
   if (!a.fields && state === record.state) throw invalid(`${key} is already ${state}.`);
   if (record.state === "dropped" && state !== "dropped") room();
   const { pending, ...next } = changed(record, a.fields ?? {});
   if (state === record.state && factsOf(next) === factsOf(record))
-    throw invalid(`That changes nothing about ${key}.`);
+    throw invalid(`That doesn't change anything in ${key}.`);
   // A dropped requirement takes the change proposed to it along.
   return written(
     "write",
@@ -1208,7 +1211,7 @@ function checkWhole(
     const { state, criteria } = view.record;
     const name = requirementKey(p, view);
     if (state !== "accepted")
-      throw invalid(`${name} is ${state}. Only an accepted one is reviewed.`);
+      throw invalid(`${name} is ${state}. You can only review accepted requirements.`);
     if (answer.wording !== view.wording)
       throw invalid(`${name} has changed since you read it. Read it again before you review it.`);
     const unknown = answer.unmet?.find((n) => !criteria.some((one) => one.n === n));
@@ -1225,7 +1228,7 @@ function checkWhole(
     if (r.resolution || work.stage !== "Review")
       throw invalid(`The review of ${key(work.id)} was already settled.`);
     if (!answers.some(({ view }) => view.work.includes(work.id)))
-      throw invalid(`${key(work.id)} isn't work on what you reviewed.`);
+      throw invalid(`${key(work.id)} isn't part of what you reviewed.`);
     return { id, work, back: !!a.back?.includes(id) };
   });
   const accepted = pieces.filter((piece) => !piece.back);
@@ -1239,7 +1242,7 @@ function checkWhole(
         undefined,
         item.hold,
         undefined,
-        `${key(item.id)} is on hold, so it can't be ${done}. Lift the hold first.`,
+        `${key(item.id)} is on hold, so it can't be ${done}. Take it off hold first.`,
       );
   };
   // A bug is closed with the piece it is under, and only when that piece is accepted. One that
@@ -1251,13 +1254,13 @@ function checkWhole(
     const under = bug?.parent ? pieceOn.get(bug.parent) : undefined;
     if (!bug?.found || setAside(bug) || bug.stage === "Done" || !(own ?? under))
       throw invalid(
-        `${bug ? key(id) : "One of these"} isn't an open bug under work you reviewed here, so it can't be closed with it.`,
+        `${bug ? key(id) : "One of these"} isn't an open bug in the work you reviewed, so it can't be closed with it.`,
       );
-    if (own?.back) throw invalid(`${key(id)} goes back, so it can't be closed as well.`);
+    if (own?.back) throw invalid(`You're sending ${key(id)} back, so it can't be closed as well.`);
     if (own) return [];
     if (under?.back)
       throw invalid(
-        `${key(id)} is a bug of ${key(under.work.id)}, which goes back, so it can't be closed yet.`,
+        `${key(id)} is a bug in ${key(under.work.id)}, which you're sending back, so it can't be closed yet.`,
       );
     free(bug, "closed");
     return [bug];
@@ -1812,7 +1815,7 @@ function update(
       if (a.since && a.since !== wait.at) throw nothingEnds("other-wait", why.otherWait);
       if (wait.over) {
         const by = wait.over.by.kind === "Agent" ? wait.over.by.name : "The owner";
-        throw nothingEnds("over", `${by} has said already that this wait is over.`);
+        throw nothingEnds("over", `${by} already said that this wait is over.`);
       }
       plainText(a.note);
       const by =

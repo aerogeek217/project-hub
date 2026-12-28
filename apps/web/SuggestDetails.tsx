@@ -87,7 +87,7 @@ export function SuggestDetails({
       show(undefined);
       use({});
     }
-    say("The suggestions went with the folder they were about.");
+    say("Hub removed the suggestions, because they were for the previous folder.");
   }
   const at = useRef(chosen);
   useEffect(() => {
@@ -112,21 +112,23 @@ export function SuggestDetails({
     if (!here.current) return;
     wait(false);
     if (of && at.current !== of)
-      return say("You changed the folder meanwhile. Ask again if you like.");
+      return say(
+        "You changed the folder, so the suggestions no longer fit. Ask again if you like.",
+      );
     if (result.kind === "details") {
       const { details } = result;
       const something = names.some((name) => details[name].length);
       if (something) {
         use({});
         show({ from, folder: of, details });
-      } else say(`${from} couldn't tell anything from that. Write a line about it and try again.`);
+      } else say(`${from} needs more to go on. Write a line about the project and try again.`);
       return;
     }
     const reason = result.kind === "error" ? result.reason : "invalid";
     say(
       reason === "cancelled"
         ? "Nothing was sent."
-        : failed(from, reason, "nothing that Hub can use. Try again, or fill it in yourself"),
+        : failed(from, reason, "anything usable. Try again, or fill in the details yourself"),
     );
     look(reason);
   }
@@ -154,7 +156,7 @@ export function SuggestDetails({
     if (!one) return;
     // What they changed since is theirs, so it stays. It can also have changed nothing.
     if (takeBack([one]) || one.was === one.now) use({ ...used, [name]: undefined });
-    else say(`You changed “${fieldNames[name]}” since then, so it stays as it is.`);
+    else say(`You changed “${fieldNames[name]}” since then, so Hub didn't undo it.`);
   }
   const waiting = rows.filter(({ name }) => !used[name]);
   return (
@@ -180,7 +182,7 @@ export function SuggestDetails({
               (found
                 ? `${found.from} made suggestions. Nothing is saved until you save the project.`
                 : title.trim()
-                  ? `Hub shows you what it sends to ${from} first.`
+                  ? `You'll see what goes to ${from} before Hub sends it.`
                   : "Give your project a title first.")}
         </span>
       </div>

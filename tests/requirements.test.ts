@@ -836,8 +836,8 @@ test("links go only on the owner's issues and subtasks, to requirements still in
   invalid(() => b.cite(work, [crypto.randomUUID()]), unknown);
   invalid(() => b.cite(work, [work]), unknown);
   for (const [state, words] of [
-    ["deferred", "PS-R1 is deferred, so it takes no new links."],
-    ["dropped", "PS-R1 is dropped, so it takes no new links."],
+    ["deferred", "PS-R1 is deferred, so nothing new can be linked to it."],
+    ["dropped", "PS-R1 is dropped, so nothing new can be linked to it."],
   ] as const) {
     b.set(id, state);
     invalid(() => b.cite(work, [id]), words);
@@ -1135,7 +1135,7 @@ test("the owner adds a link an agent made, which makes it the owner's (B62)", ()
   expect(b.view(other).byAgent).toEqual([late]);
   expect(refusal(() => b.cite(late, [id]))).toEqual({
     reason: "invalid",
-    why: "That changes nothing about its links.",
+    why: "That doesn't change anything in its links.",
   });
   // One that is new comes along in the same write, and one taken off too.
   b.cite(late, [other, third]);
@@ -1302,7 +1302,7 @@ test("accepting a change undoes nothing the owner changed since (B62)", () => {
   const stale = { proposal: before.proposal?.revision, outcome: "accept" };
   const moved = {
     reason: "invalid",
-    why: "PS-R1 has changed since you read it. Read it again before you approve it.",
+    why: "PS-R1 has changed in the meantime. Read it again before you approve it.",
   };
   const settle = (more: object) => b.act({ type: "settle", id, ...stale, ...more } as WorkInput);
   expect(refusal(() => settle({ read: before.record.revision }))).toEqual(moved);
@@ -1447,7 +1447,7 @@ test("an accept that would change nothing is refused, and the text can be kept (
   const before = b.state.p;
   const nothing = {
     reason: "invalid",
-    why: "Approving this changes nothing about PS-R1 now. Keep the current text instead.",
+    why: "Approving this would no longer change PS-R1. Keep the current text instead.",
   };
   expect(refusal(() => b.settle(id, "accept"))).toEqual(nothing);
   expect(refusal(() => b.settle(id, "accept", { fields: { title: "Stay in tune" } }))).toEqual(
@@ -1474,7 +1474,7 @@ test("an accepted change that would be too long is refused in words (B62)", () =
   b.change(id, { criteria: [...numbers(), ...many(3)] });
   expect(refusal(() => b.settle(id, "accept"))).toEqual({
     reason: "limited",
-    why: "A requirement has at most 20 criteria, and this would make 23.",
+    why: "A requirement can have at most 20 criteria, and this would make 23.",
   });
   b.settle(id, "accept", { fields: { criteria: [...numbers(), ...many(2)] } });
   expect(b.record(id).criteria).toHaveLength(20);
@@ -1537,7 +1537,7 @@ test("the owner accepts a proposed requirement, edited or not, or drops it (B62)
     for (const outcome of ["drop", "keep"] as const)
       expect(() => b.settle(dropped, outcome, more)).toThrow();
   // It is a proposal until it is settled: nothing else changes it.
-  const first = "PS-R3 is still a proposal. Accept it, with your changes, or drop it.";
+  const first = "PS-R3 is still a proposal. Approve it, with your changes, or drop it.";
   expect(refusal(() => b.change(dropped, { title: "Mine" }))).toEqual({
     reason: "invalid",
     why: first,
@@ -1595,7 +1595,7 @@ test("an agent proposes only a real change to an accepted requirement, one at a 
   const invalid = (write: () => unknown, why: string) =>
     expect(refusal(write)).toEqual({ reason: "invalid", why });
   for (const fields of [{}, { title: "Stay in tune" }, { criteria: [{ n: 1 }] }, { for: "user" }])
-    invalid(() => b.propose(fields, id), "That changes nothing about PS-R1.");
+    invalid(() => b.propose(fields, id), "That doesn't change anything in PS-R1.");
   invalid(
     () => b.propose({ criteria: [{ n: 2, text: "All day" }] }, id),
     "PS-R1 has no criterion 2. Leave the number out for a new one.",
@@ -1658,7 +1658,7 @@ test("criterion numbers are never used twice (B62)", () => {
   for (const more of [{}, { title: "Stay in tune", criteria: [{ n: 1 }, { n: 6 }, { n: 7 }] }])
     expect(refusal(() => b.change(id, more))).toEqual({
       reason: "invalid",
-      why: "That changes nothing about PS-R1.",
+      why: "That doesn't change anything in PS-R1.",
     });
   expect(() => b.act({ type: "requirement", id })).toThrow();
   // The same number twice, and a criterion that says nothing.
@@ -1816,7 +1816,7 @@ test("a project, an agent, a requirement and an item each have their limits (B62
   b.cite(work, ids);
   expect(refusal(() => b.cite(work, [id]))).toEqual({
     reason: "limited",
-    why: "An item can be linked to at most 16 requirements.",
+    why: "An issue can have up to 16 requirements.",
   });
   b.act({ type: "cite", id: work, add: [id], remove: ids.slice(0, 1) });
   expect(b.item(work).cites).toHaveLength(16);
@@ -1844,7 +1844,7 @@ test("a project holds 500 requirements, not counting dropped ones (B62)", () => 
   b.state.p = project.parse({ ...b.state.p, revision: history.length, history });
   const full = {
     reason: "limited",
-    why: "This project already holds 500 requirements. Drop some first.",
+    why: "This project is at its limit of 500 requirements. Drop some first.",
   };
   // Agents' proposals count apart, and take their place only when the owner accepts one.
   b.set(ids[0] as string, "dropped");
@@ -2055,7 +2055,7 @@ test("a link changes nobody's turn, and history names requirement entries (B62)"
   const { items } = workspace(b.state.p);
   expect(b.state.p.history.slice(-6).map((one) => workSaid(one, items))).toEqual([
     "Builder assigned “Trim the oscillator” to Alex",
-    "Coordinator changed which requirements “Trim the oscillator” is for",
+    "Coordinator changed the requirements linked to “Trim the oscillator”",
     "Builder suggested a change to the requirement “Stay in tune”",
     "You decided on the requirement “Stay in tune”",
     "You wrote the requirement “Stay in tune”. It's kept for later",

@@ -136,7 +136,7 @@ for (const size of sizes)
     await expect(projects(page).getByRole("heading", { level: 1 })).toHaveText("Projects");
     await expect(topBar(page).getByRole("button", { name: "All projects" })).toBeVisible();
     await expect(projects(page).locator(".project-card").first()).toBeVisible();
-    await expect(bar(page)).toContainText("“Desk Lamp” is out of Hub. Its files are still there.");
+    await expect(bar(page)).toContainText("“Desk Lamp” is out of Hub. Its files weren't touched.");
     expect(await sideways(page)).toBe(0);
     await shot(page, "removed-bar");
     await bar(page).getByRole("button", { name: "Undo" }).click();
@@ -164,7 +164,7 @@ for (const size of sizes)
     await expect(removed(page).getByRole("status")).toHaveText("“Macro Pad” is back in Hub.");
     await expect(rows.first().getByRole("button")).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(removed(page)).toContainText("There are no removed projects now.");
+    await expect(removed(page)).toContainText("There are no more removed projects.");
     await expect(removed(page).getByRole("button", { name: "Close" })).toBeFocused();
     await page.keyboard.press("Escape");
     await openProject(page, "Macro Pad");
@@ -186,7 +186,7 @@ for (const size of sizes)
     await newProject(page);
     await nth(3);
     await expect(folder(page).getByRole("alert")).toHaveText(
-      "“Desk Lamp” has this folder in Hub already, so a new project can't start from it.",
+      "“Desk already Lamp” has this folder, so you can't start a new project from it.",
     );
     await expect(press(page, "Open “Desk Lamp”")).toBeFocused();
     await expect(field(page, "Title")).toHaveValue("");
@@ -202,7 +202,7 @@ for (const size of sizes)
     await newProject(page);
     await nth(3);
     await expect(folder(page).getByRole("alert")).toHaveText(
-      "You removed “Desk Lamp” from Hub, and it has this folder.",
+      "You removed “Desk Lamp” from Hub, but it has this folder.",
     );
     expect(await folder(page).getByRole("button").allInnerTexts()).toEqual([
       "Restore “Desk Lamp”",
@@ -230,7 +230,7 @@ for (const size of sizes)
     await field(page, "Next action").fill("Sand it");
     await nth(3);
     await expect(folder(page).getByRole("alert")).toHaveText(
-      "You removed “Desk Lamp two” and “Desk Lamp” from Hub, and they have this folder.",
+      "You removed “Desk Lamp two” and “Desk Lamp” from Hub, but they have this folder.",
     );
     await press(page, "Restore “Desk Lamp”").click();
     await expect(sure(page)).toContainText("Discard unsaved changes?");
@@ -295,9 +295,9 @@ test("the question says who is working there and whose access ends, and what the
   await openProject(page, "Radio");
   const asks = await leaves(page);
   await expect(asks).toContainText(
-    "Scout is working on RA-1, and can no longer tell Hub about that.",
+    "Scout is working on RA-1, and won't be able to report back to Hub.",
   );
-  await expect(asks).toContainText("Scout has access to this project alone, and that ends.");
+  await expect(asks).toContainText("Scout has access to this project only, and that access ends.");
   await shot(page, "remove-asks-agents");
   await asks.getByRole("button", { name: "Remove from Hub" }).click();
   await expect(bar(page)).toContainText("“Radio” is out of Hub.");
@@ -335,7 +335,7 @@ test("a window that is on something in a project that goes says so, and loses no
   await expect(bar(page)).toContainText("with “Small”.");
   hub.store.remove(hub.id);
   await expect(bar(page).getByRole("alert")).toHaveText(
-    "Your answer What you answered is no longer in Hub, so your answer wasn't saved.",
+    "Your answer You answered something that's no longer in Hub, so your answer wasn't saved.",
     { timeout: 10_000 },
   );
   await shot(page, "answer-lost");
@@ -367,7 +367,7 @@ test("a window that is on something in a project that goes says so, and loses no
   await expect(page.getByText("This project is no longer in Hub.")).toBeAttached();
   await edit.getByRole("button", { name: "Save changes" }).click();
   await expect(edit.getByRole("alert")).toHaveText(
-    "This project is no longer in Hub, so nothing was saved. What you typed is still here to copy.",
+    "This project is no longer in Hub, so nothing was saved. You can still copy what you typed.",
   );
   await expect(edit.getByRole("textbox", { name: "Next action" })).toHaveValue("Solder the jack");
   expect(hub.store.all()).toHaveLength(1);
@@ -491,7 +491,7 @@ test("what came from a folder goes with it, suggestions and what they left behin
   await expect(field(page, "Title")).toHaveValue("Shop");
   await expect(suggested).toHaveCount(0);
   await expect(form(page).locator(".suggest [role=status]")).toHaveText(
-    "The suggestions went with the folder they were about.",
+    "Hub removed the suggestions, because they were for the previous folder.",
   );
   await expect(categories(page)).toHaveValue("Software");
   await expect(tags).toHaveValue("Gift");
@@ -504,7 +504,7 @@ test("what came from a folder goes with it, suggestions and what they left behin
   await expect(categories(page)).toHaveValue("");
   ai.answer();
   await expect(form(page).locator(".suggest [role=status]")).toHaveText(
-    "You changed the folder meanwhile. Ask again if you like.",
+    "You changed the folder, so the suggestions no longer fit. Ask again if you like.",
   );
   await expect(suggested).toHaveCount(0);
 
@@ -619,7 +619,7 @@ for (const size of sizes)
     const says = box.getByRole("alert");
     await box.getByRole("button", { name: "Remove Lighting" }).click();
     await expect(says).toHaveText(
-      "You removed “Lamp” from Hub, and it still uses “Lighting”. Restore it first, or keep “Lighting”.",
+      "You removed “Lamp” from Hub, but it still uses “Lighting”. Restore it first, or keep “Lighting”.",
     );
     await expect(says).toBeInViewport({ ratio: 1 });
     // The two buttons keep their words, however long the sentence beside them is.
@@ -650,7 +650,7 @@ test("a priority that a removed project holds says why it can't be replaced yet"
   await box.getByRole("combobox", { name: "Replace High with" }).selectOption("Normal");
   await box.getByRole("button", { name: "Save settings" }).click();
   await expect(box.getByRole("alert")).toHaveText(
-    "Your settings weren't saved. An agent was working on an issue with the priority “High” when you removed “Radio”. Hub waits up to half an hour for that agent, so replace the priority after that.",
+    "Your settings weren't saved. An agent was working on an issue with the priority “High” when you removed “Radio”. Hub gives that agent up to half an hour, so wait until then to replace the priority.",
   );
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await sideways(page)).toBe(0);
@@ -682,7 +682,7 @@ test("removing stops when an answer can't be saved, and nothing of it is lost", 
     (await leaves(page)).getByRole("button", { name: "Remove from Hub" }).click();
   await remove();
   await expect(bar(page)).toContainText(
-    "“Radio” is still in Hub, because an answer you gave there isn't saved. See to that first, then remove it again.",
+    "“Radio” wasn't removed, because one of your answers there couldn't be saved. Take care of that first, then try again.",
   );
   await expect(view(page).getByRole("heading", { level: 1 })).toHaveText("Radio");
   for (const size of [...sizes].reverse()) {
@@ -692,7 +692,7 @@ test("removing stops when an answer can't be saved, and nothing of it is lost", 
   }
   // The same as long as that answer stands there.
   await remove();
-  await expect(bar(page)).toContainText("“Radio” is still in Hub");
+  await expect(bar(page)).toContainText("“Radio” wasn't removed");
   expect(hub.store.get(hub.id)).toBeDefined();
   hub.work = work;
   await bar(page).getByRole("button", { name: "Try again" }).click();
@@ -714,7 +714,7 @@ test("with every project removed, the pages say where they are, and whose letter
   await openProject(page, "Radio");
   await (await leaves(page)).getByRole("button", { name: "Remove from Hub" }).click();
   await expect(projects(page).locator(".empty")).toHaveText(
-    "You have no projects in HubStart one, or restore a removed one from the three dots.",
+    "You have no projects in HubStart a new one, or use the three dots to restore one you removed.",
   );
   await shot(page, "removed-every-one");
   await goTo(page, "Inbox");
@@ -733,7 +733,7 @@ test("with every project removed, the pages say where they are, and whose letter
   await form(page).locator("input[name=key]").fill("RA");
   await create(page).click();
   await expect(form(page).getByRole("alert")).toHaveText(
-    "Another project has this issue prefix, or had it before. It may be a project you removed. Choose a different prefix.",
+    "Another project uses this issue prefix or has used it before. It may be one you removed. Choose a different prefix.",
   );
   await form(page).locator("input[name=key]").fill("RT");
   await create(page).click();
@@ -755,7 +755,7 @@ test("with every project removed, the pages say where they are, and whose letter
   await expect(form(page)).toHaveCount(0);
   await (await moreFor(page)).getByRole("button", { name: "Removed projects" }).click();
   await expect(removed(page)).toContainText(
-    "Restore one and it's here again as you left it. Agents need new access to it.",
+    "Restore one to get it back as you left it. Agents with access to that project only will need access again.",
   );
   await removed(page).getByRole("button", { name: "Restore Radio" }).first().click();
   await expect(removed(page).getByRole("status")).toContainText(

@@ -270,7 +270,7 @@ function Views({
         show={state.show}
         hint={
           backlog &&
-          `${several ? "In each project, agents" : "Agents"} start with the first one that's ready. Drag an issue to change the order, or use the arrows.`
+          `${several ? "In each project, agents" : "Agents"} start with the first issue that's ready. Drag issues to change the order, or use the arrows.`
         }
         pick={backlog && <EpicFilter {...{ projects, choice, filters }} set={state.filter} />}
         filters={

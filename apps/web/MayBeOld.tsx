@@ -38,12 +38,12 @@ export function MayBeOld({
         <>
           <p>
             {old !== undefined ? (
-              `Hub can't read your projects right now. What you see is from ${lately(old, { now })} and may be old.`
+              `Hub can't read your projects right now. What you see is from ${lately(old, { now })} and may be out of date.`
             ) : (
               <>
                 Hub can't read {names(unread)} right now, so{" "}
                 {unread.some((one) => one.shows)
-                  ? `what you see of ${them} may be old`
+                  ? `what you see for ${them} may be out of date`
                   : `${them === "it" ? "it" : "they"} ${are} shown`}
                 . All your other projects are up to date.
               </>
@@ -91,7 +91,7 @@ export function LostDetails({ of }: { of: readonly Titled[] }) {
   return (
     <>
       Some details about the folders or old file checks of {names(of)} are missing or don't match{" "}
-      {its}. {them} folders stay linked as they are now. An older backup may still have the details.
+      {its}. {them} folders stay linked. An older backup may still have the details.
     </>
   );
 }
@@ -99,9 +99,9 @@ export function LostDetails({ of }: { of: readonly Titled[] }) {
 export function DamagedHistory({ of }: { of: readonly Titled[] }) {
   return (
     <>
-      Hub can't read part of the history of {names(of)}, probably because its file on the disk is
+      Hub can't read part of the history of {names(of)}, probably because its file on disk is
       damaged. {of.length === 1 ? "The project still works" : "The projects still work"}, but Hub
-      may not be able to make new backups. Hub's guide says what to do, under Catalog and recovery.
+      may not be able to make new backups. For help, see Catalog and recovery in Hub's guide.
     </>
   );
 }
@@ -121,10 +121,10 @@ export function useRebuild(again: () => Promise<unknown>) {
   };
 }
 const notRebuilt: Record<NotRebuilt, string> = {
-  full: "Hub couldn't rebuild it, because the disk is full. Make some room, then try again.",
+  full: "The rebuild failed because the disk is full. Free up some space, then try again.",
   damaged:
-    "Hub couldn't rebuild it, because part of its file on the disk is damaged. Your projects still work, but Hub can't make new backups. Hub's guide says what to do, under Catalog and recovery.",
-  failed: "Hub couldn't rebuild it. Try again, and restart Hub if that doesn't help.",
+    "The rebuild failed because part of Hub's data file is damaged. Your projects still work, but Hub can't make new backups. For help, see Catalog and recovery in Hub's guide.",
+  failed: "The rebuild failed. Try again, and restart Hub if that doesn't help.",
 };
 function Differs({ of, again }: { of: readonly Titled[]; again: () => Promise<unknown> }) {
   const { busy, failed, rebuild } = useRebuild(again);
@@ -136,8 +136,7 @@ function Differs({ of, again }: { of: readonly Titled[]; again: () => Promise<un
         ) : (
           <>The saved states of {names(of)} don't match their histories. </>
         )}
-        {failed ??
-          "Nothing is lost, because Hub reads the history until you rebuild the saved state."}
+        {failed ?? "Nothing is lost. Hub uses the history until you rebuild the saved state."}
       </p>
       <button type="button" className="primary" disabled={busy} onClick={() => void rebuild(of)}>
         {busy

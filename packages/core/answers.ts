@@ -770,7 +770,7 @@ export function answerWords(e: Entry, p: Project | undefined, names?: Names): Wo
   const said = saidWords(e, p, r, key);
   if (e.state === "waiting" || e.state === "sending")
     return {
-      text: `${said} ${e.state === "waiting" ? `Hub saves this in ${undoMs / 1000} seconds.` : "Saving your answer…"}`,
+      text: `${said} ${e.state === "waiting" ? `Saving in ${undoMs / 1000} seconds.` : "Saving your answer…"}`,
       retry: false,
     };
   if (e.state === "saved") {
@@ -790,7 +790,7 @@ export function answerWords(e: Entry, p: Project | undefined, names?: Names): Wo
       const to = items?.get(e.on)?.worker?.name;
       const bug = a.bug && keys?.get(a.bug.id);
       return {
-        text: `${said} It's ${backWith(to)}${bug ? `, with bug ${bug}` : ""}.`,
+        text: `${said} It's ${backWith(to)}${bug ? `, along with bug ${bug}` : ""}.`,
         ...(a.bug ? { open: { item: a.bug.id, label: "Open the bug" } } : {}),
         retry: false,
       };
@@ -808,7 +808,7 @@ export function answerWords(e: Entry, p: Project | undefined, names?: Names): Wo
   const { text, ...rest } = refusedWords(e, p, r, key);
   // The pane shows another answer now, so this one is not offered again.
   return e.edited && rest.retry
-    ? { ...rest, text: `${text} You changed your answer since, so send it again.`, retry: false }
+    ? { ...rest, text: `${text} You've since changed your answer, so send it again.`, retry: false }
     : { text, ...rest };
 }
 /** What the owner decided, and on what: "You approved OS-5." */
@@ -822,9 +822,7 @@ function saidWords(e: Entry, p: Project | undefined, r: Request | undefined, key
     return `You answered ${what}${chosen ? ` with ${quoted(chosen, 60)}` : ""}.`;
   }
   if (a.type === "verify") {
-    const one = answeredOn(p, a, e.given === "passed").length < 2;
-    const met = { passed: one ? "it's" : "they're", failed: one ? "it isn't" : "they aren't" };
-    return `You reviewed ${key}, and ${met[e.given === "passed" ? "passed" : "failed"]} met.`;
+    return `You marked ${key} as ${e.given === "passed" ? "met" : "not met"}.`;
   }
   if (a.type === "return") return `You sent ${key} back.`;
   return r && isSpot(r) ? `You said ${key} looks good.` : `You approved ${key}.`;
@@ -853,7 +851,8 @@ function needsOf(p: Project, a: Whole, met: boolean) {
     });
 }
 /** Where work is that was sent back, after "It's". */
-const backWith = (to: string | undefined) => (to ? `back with ${to}` : "back to be worked on");
+const backWith = (to: string | undefined) =>
+  to ? `back with ${to}` : "ready to be worked on again";
 /** What an answer is about: its item, or its requirements, of those only the ones that failed when any did. */
 const answered = (p: Project, e: Entry) =>
   e.action.type === "verify"
@@ -880,7 +879,7 @@ function wholeWords(a: Whole, e: Entry, p: Project | undefined, said: string): W
   const returned = are(
     back.map((id) => nameOf(p, id)),
     `is ${backWith(to)}`,
-    "are back to be worked on",
+    "are ready to be worked on again",
   );
   // One that is met with open work left, such as a piece it shares that goes back, is asked again with that.
   const met = a.requirements.filter((one) => one.met).map(({ id }) => id);
@@ -892,9 +891,9 @@ function wholeWords(a: Whole, e: Entry, p: Project | undefined, said: string): W
     text: [
       said,
       ...(back.length
-        ? [`${returned}${bug ? `, with bug ${bug}` : ""}.`]
+        ? [`${returned}${bug ? `, along with bug ${bug}` : ""}.`]
         : bug
-          ? [`Hub made bug ${bug} for it.`]
+          ? [`Hub added bug ${bug}.`]
           : []),
       ...shut,
       ...(verified.length ? [`${are(verified, "is", "are")} met.`] : []),
@@ -923,7 +922,7 @@ function wholeRefused(a: Whole, e: Entry, p: Project): Words | undefined {
   };
 }
 const wroteWords = (e: Entry) =>
-  e.given === "failed" || followUpsOf(e.action) > 0 ? " What you wrote is kept." : "";
+  e.given === "failed" || followUpsOf(e.action) > 0 ? " Hub kept what you wrote." : "";
 /** Where the owner reads again what they answered: a check of it that waits still, or else what it is about. */
 function readAgain(e: Entry, p: Project): Target {
   const known = requests(p);
@@ -950,7 +949,7 @@ function refusedWords(
   const asked = reason === "asked" ? e.refusal?.question : undefined;
   if (p && typeof asked === "object")
     return {
-      text: `Your answer wasn't saved, because ${asked.who} asked you something about ${nameOf(p, asked.item)} in the meantime. Answer that first.`,
+      text: `${asked.who} asked you a question about ${nameOf(p, asked.item)} in the meantime, so your answer wasn't saved. Answer the question first.`,
       open: {
         ...{ talk: { topic: asked.topic, reply: true }, on: asked.item },
         label: "Open the question",
@@ -963,8 +962,8 @@ function refusedWords(
     return {
       text:
         workspace(p).items.get(question.on)?.heldFor === question.id
-          ? `Your answer wasn't saved, because ${about} waits for your answer to a question. Answer that first.`
-          : `Your answer wasn't saved, because ${question.by.agent ?? "an agent"} asked you something about ${about} in the meantime. Answer that first.`,
+          ? `You need to answer a question about ${about} first, so this answer wasn't saved.`
+          : `${question.by.agent ?? "An agent"} asked you a question about ${about} in the meantime, so your answer wasn't saved. Answer the question first.`,
       open: { request: question.id, label: "Open the question" },
       retry: true,
     };
@@ -979,7 +978,7 @@ function refusedWords(
   const again = { open, retry: true };
   if (reason === "unread")
     return {
-      text: `Your answer wasn't saved, because Hub couldn't check whether an agent asked you something about ${key}.${wroteWords(e)}`,
+      text: `Hub couldn't check whether an agent has a question about ${key}, so your answer wasn't saved.${wroteWords(e)}`,
       ...again,
     };
   if (reason === "unreadable" && p)
@@ -995,20 +994,20 @@ function refusedWords(
   if (reason === "ended" && p && r) return endedWords(e, p, r);
   if (reason === "ended" || reason === "gone")
     return {
-      text: "What you answered is no longer in Hub, so your answer wasn't saved.",
+      text: "You answered something that's no longer in Hub, so your answer wasn't saved.",
       retry: false,
     };
   if (reason === "held") {
     const item = p && workspace(p).items.get(e.on);
     if (item?.heldFor)
       return {
-        text: `Your answer wasn't saved, because ${key} waits for your answer to a question. Answer that first.`,
+        text: `You need to answer a question about ${key} first, so this answer wasn't saved.`,
         open: { request: item.heldFor, label: "Open the question" },
         retry: true,
       };
     if (item?.hold)
       return {
-        text: `Your answer wasn't saved, because ${key} is on hold. Take it off hold first.`,
+        text: `${key} is on hold, so your answer wasn't saved. Take it off hold first.`,
         open: { item: e.on, label: "Open" },
         retry: true,
       };
@@ -1016,17 +1015,17 @@ function refusedWords(
     const bugs = a.type === "close" || a.type === "verify" ? (a.closes ?? []) : [];
     if (p && bugs.some((id) => workspace(p).items.get(id)?.hold))
       return {
-        text: "Your answer wasn't saved, because a bug you'd close with it is on hold. Open it and answer again.",
+        text: "Your answer would also close a bug that's on hold, so it wasn't saved. Open the review and answer again.",
         ...anew,
       };
     return {
-      text: "It is no longer on hold, and your answer is still here. Send it again.",
+      text: "This is off hold now and your answer is still here, so send it again.",
       ...again,
     };
   }
   if (reason === "conflict")
     return {
-      text: `Your answer wasn't saved, because ${key} keeps changing. It's still here, so try again.`,
+      text: `Your answer wasn't saved because ${key} keeps changing. It's still here, so try again.`,
       ...again,
     };
   if (reason === "storage")
@@ -1038,11 +1037,13 @@ function refusedWords(
     };
   if (reason === "limited")
     return {
-      text: "Your answer wasn't saved, because too much is waiting for you in this project already. Answer some of the rest first.",
+      text: "Too much is already waiting for you in this project, so your answer wasn't saved. Answer some of the rest first.",
       ...again,
     };
   const said = `Hub couldn't save this answer.${why ? ` ${why}` : ""}`;
-  return stuck ? { text: `${said} Open it and answer again.`, ...anew } : { text: said, ...again };
+  return stuck
+    ? { text: `${said} Open the review and answer again.`, ...anew }
+    : { text: said, ...again };
 }
 
 /** Whether it was a yes, so that it goes by that name. */
@@ -1095,10 +1096,10 @@ function endedWords(e: Entry, p: Project, r: Request): Words {
   const next = kept && !(newer && showsIn(p, r, newer, !!followUpsOf(a))) ? undefined : newer;
   // Who did the work, on an agent's word, is a sentence of its own, so this can't join it (B63).
   const lost = r.resolution?.doneBy
-    ? `${text} So your answer wasn't saved.`
+    ? `${text} Your answer wasn't saved.`
     : `${text.replace(/\.$/, "")}, so your answer wasn't saved.`;
   return {
-    text: `${lost}${kept ? " Your note is kept." : ""}`,
+    text: `${lost}${kept ? " Hub kept your note." : ""}`,
     open: next
       ? { request: next, label: nextLabel(r) }
       : // Where the owner can read what they wrote, and take it along.

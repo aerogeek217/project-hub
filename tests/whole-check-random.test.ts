@@ -226,7 +226,7 @@ test("whatever the page of a whole check offers, core accepts (B62)", async () =
         const waits = words
           .split(". ")
           .some(
-            (s) => s.includes(" met yet, because ") && ` ${s}`.includes(` ${needName(p, view)}`),
+            (s) => s.includes(" met yet because ") && ` ${s}`.includes(` ${needName(p, view)}`),
           );
         if (one.met) expect([view.status === "verified", waits], told).toEqual([!waits, waits]);
       }

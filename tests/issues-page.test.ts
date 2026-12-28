@@ -270,24 +270,24 @@ test("a key finds its issue, and one line says why the filters hide it (B133)", 
   for (let n = 0; n < 12; n++) d.issue(`Spare part ${n}`);
   expect(titles(list(d, { filters: { words: "sy-2" } }).rows)).toEqual(["Tune the filter"]);
   expect(asked("SY-10")).toMatchObject({
-    text: "SY-10 is done, so the filters leave it out.",
+    text: "SY-10 is done, so the filters hide it.",
     row: { key: "SY-10" },
   });
-  expect(asked("SY-9")?.text).toBe("SY-9 won't be done, so the filters leave it out.");
-  expect(asked("SY-1")?.text).toBe("SY-1 is an epic, so the filters leave it out.");
-  expect(asked("SY-8")?.text).toBe("SY-8 is an idea, so the filters leave it out.");
+  expect(asked("SY-9")?.text).toBe("SY-9 won't be done, so the filters hide it.");
+  expect(asked("SY-1")?.text).toBe("SY-1 is an epic, so the filters hide it.");
+  expect(asked("SY-8")?.text).toBe("SY-8 is an idea, so the filters hide it.");
   expect(asked("SY-5")?.text).toBe("SY-5 is an agent subtask, and those are hidden.");
   expect(asked("SY-2", { filters: { status: "To do" } })?.text).toBe(
-    "SY-2 has the status In progress, so the filters leave it out.",
+    "SY-2 has the status In progress, so the filters hide it.",
   );
   expect(asked("SY-2", { filters: { who: "nobody" } })?.text).toBe(
-    "SY-2 is with Builder, so the filters leave it out.",
+    "SY-2 is with Builder, so the filters hide it.",
   );
   expect(asked("SY-3", { filters: { who: ownerId } })?.text).toBe(
-    "SY-3 is unassigned, so the filters leave it out.",
+    "SY-3 is unassigned, so the filters hide it.",
   );
   expect(asked("RA-1", { choice: only(d.p) })?.text).toBe(
-    "RA-1 is in Radio, which you haven't picked at the top.",
+    "RA-1 is in Radio, which isn't selected at the top.",
   );
   expect(asked("SY-99")).toEqual({ text: "There's no issue SY-99." });
   // Asked for, it shows with all else as it was.
@@ -306,7 +306,7 @@ test("words say how many more have them, and what shows those (B133)", () => {
   expect(hidden({})).toBeUndefined();
   expect(hidden({ words: "squeaks" })).toBeUndefined();
   expect(hidden({ words: "case" })).toEqual({
-    text: "1 issue has this word, but the filters leave it out.",
+    text: "1 issue has this word, but the filters hide it.",
     one: true,
     show: {
       list: false,
@@ -316,13 +316,13 @@ test("words say how many more have them, and what shows those (B133)", () => {
   });
   // The idea, what is done and the agent's own.
   const wide = hidden({ words: "e" });
-  expect(wide?.text).toBe("3 more have this word, but the filters leave them out.");
+  expect(wide?.text).toBe("3 more have this word, but the filters hide them.");
   expect(wide?.show).toMatchObject({ steps: true, filters: { type: "all", status: "any" } });
   const all = list(d, { steps: true, filters: wide?.show?.filters ?? {} });
   expect(all.count).toBe(list(d, { filters: { words: "e" } }).count + 3);
   expect(all.hidden).toBeUndefined();
   expect(hidden({ words: "tune the", who: "nobody" })?.text).toBe(
-    "1 issue has these words, but the filters leave it out.",
+    "1 issue has these words, but the filters hide it.",
   );
   expect(hidden({ words: "tune the", who: "nobody" })?.show?.filters.who).toBe("anyone");
   // Another project that isn't chosen has a line of its own.
@@ -363,7 +363,7 @@ test("a number on its own finds the issues that have it (B133)", () => {
   const [, second] = [...issueRows(d.p).keys()];
   d.change(second ?? "", { stage: "Done" }, -1);
   expect(list(d, { filters: { words: "2" } }).hidden?.text).toBe(
-    "1 more has this number, but the filters leave it out.",
+    "1 more has this number, but the filters hide it.",
   );
 });
 
@@ -726,7 +726,7 @@ test("an issue an agent moved meanwhile stays where it is, and the move says whe
   const moved = await moveIssue(sends, seen, panel, stage("Review"), prefs, { from: "To do" });
   expect(moved).toMatchObject({
     ok: false,
-    text: "Someone has moved SY-1 to In progress since, so it stays there.",
+    text: "Someone already moved SY-1 to In progress, so Hub left it there.",
   });
 });
 
@@ -803,7 +803,7 @@ const done: Record<string, { make: (d: IdeaDesk) => string; asks: string | undef
       d.check([need], -10);
       return id;
     },
-    asks: "You reviewed “Stay in tune” with this done, and that will no longer count. Reopen it?",
+    asks: "You reviewed “Stay in tune” after this was done, and that will no longer count. Reopen it?",
   },
   "what an agent finished for itself": {
     make: (d) => {
@@ -857,7 +857,7 @@ test("a move says so when someone dropped the issue meanwhile, or kept it for la
     moveIssue(writes(d), d.p, id, stage("In progress"), prefs, { from: "To do" });
   expect(await move(gone)).toMatchObject({
     ok: false,
-    text: "It was just decided that SY-1 won't be done.",
+    text: "Someone just decided not to do SY-1.",
   });
   d.decide(bug, { outcome: "back" }, -4, "");
   d.decide(bug, { outcome: "park" }, -3, "");
@@ -867,7 +867,7 @@ test("a move says so when someone dropped the issue meanwhile, or kept it for la
   d.decide(bug, { outcome: "merge", into: same } as never, -1, "");
   expect((await move(bug)).text).toBe("SY-3 was merged into SY-2 a moment ago.");
   const put = await placeIssue(writes(d), d.p, gone, prefs.priorities, same);
-  expect(put.text).toBe("It was just decided that SY-1 won't be done.");
+  expect(put.text).toBe("Someone just decided not to do SY-1.");
 });
 
 /* The backlog */
@@ -924,7 +924,7 @@ test("the backlog has what agents take next, in their order, by project (W17, W2
     ids: { length: 3 },
   });
   expect(backlog(d).groups[1]?.still).toBe(
-    "Agents don't take anything from here while the project is paused.",
+    "Agents won't start anything here while the project is paused.",
   );
 });
 
@@ -960,10 +960,10 @@ test("a move in the backlog writes the order Hub keeps, and nothing else moves (
   expect(order()).toEqual([one, two, three]);
   const put = (id: string, before: string | undefined) =>
     placeIssue(writes(d), d.p, id, prefs.priorities, before);
-  expect((await put(three, one)).text).toBe("SY-3 is number 1 in the backlog now.");
+  expect((await put(three, one)).text).toBe("SY-3 is now number 1 in the backlog.");
   expect(order()).toEqual([three, one, two]);
   expect(d.p.history.at(-1)?.work).toMatchObject({ type: "order", ids: [three] });
-  expect((await put(three, undefined)).text).toBe("SY-3 is number 3 in the backlog now.");
+  expect((await put(three, undefined)).text).toBe("SY-3 is now number 3 in the backlog.");
   expect(order()).toEqual([one, two, three]);
   // While it is saved it stands there already, with one an agent has added since.
   expect(backlogIds(d.p, prefs.priorities, [two, one])).toEqual([two, one, three]);
@@ -982,7 +982,7 @@ test("Hub keeps the first 50 places, and says so for one further down (B133)", a
   const revision = d.p.revision;
   const far = await placeIssue(writes(d), d.p, ids[52] ?? "", prefs.priorities, ids[51]);
   expect(far).toMatchObject({ ok: false, text: farWords });
-  expect(farWords).toMatch(/^Hub keeps the order you set for 50 issues in each project\./);
+  expect(farWords).toMatch(/^Hub only keeps your order for each project's first 50 issues\./);
   expect(d.p.revision).toBe(revision);
 });
 
@@ -1023,9 +1023,11 @@ test("what waits for an epic under Later is folded away with its epic, and comes
   ]);
   expect(backlogIds(d.p, prefs.priorities)).toContain(strap);
   expect(backlog(d).fromLater).toBe(1);
-  expect(orderChanged(2)).toMatch(/^The backlog goes by priority now, and the 2 issues you had/);
-  expect(laterWords(1)).toBe("1 waits for an epic under Later");
-  expect(laterWords(7)).toBe("7 wait for epics under Later");
+  expect(orderChanged(2)).toMatch(
+    /^The backlog is now sorted by priority, and the 2 issues you had/,
+  );
+  expect(laterWords(1)).toBe("1 issue in an epic under Later");
+  expect(laterWords(7)).toBe("7 issues in epics under Later");
   d.change(epic, { lane: "Next" });
   expect(folded()).toEqual([]);
   expect(backlogIds(d.p, prefs.priorities).slice(3)).toEqual([later, step, strap]);
@@ -1186,7 +1188,7 @@ test("where everything stood, each row, card and count is as it is now (B141, W2
   // A line above the rows stays as well, and says what is so now.
   const there = saved("list", { filters: { ...noFilters, words: "SY-2" } });
   const line = liveView(asked.view, there);
-  expect(line.tab === "list" && line.list.asked?.text).toBe("SY-2 fits your filters now.");
+  expect(line.tab === "list" && line.list.asked?.text).toBe("SY-2 matches your filters now.");
 });
 
 test("one epic narrows the list, the board and the backlog, and rows say which they are in (B152)", () => {
@@ -1229,7 +1231,7 @@ test("one epic narrows the list, the board and the backlog, and rows say which t
   // One that is named by its number says which epic it is in.
   const named = rows.get(lid)?.key ?? "";
   const told = letThrough(ask(d, { filters: { epic: at(sound), words: named } }));
-  expect(told.asked?.text).toBe(`${named} is in “Box”, so the filters leave it out.`);
+  expect(told.asked?.text).toBe(`${named} is in “Box”, so the filters hide it.`);
   const words = letThrough(ask(d, { filters: { epic: at(sound), words: "print" } }));
   expect(words.hidden?.show?.filters.epic).toBe("any");
   expect(isFiltered({ ...noFilters, epic: "none" }, true)).toBe(true);

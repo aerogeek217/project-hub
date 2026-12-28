@@ -56,7 +56,7 @@ export function versionBy({ by }: Pick<Definition, "by">): { says: string; name?
 export function versionLabel(one: Definition) {
   const { by } = one;
   const who = !by
-    ? "Hub doesn't know by whom"
+    ? "author unknown"
     : by.actor === "Owner"
       ? "by you"
       : `by the agent ${nameOf(by)}`;

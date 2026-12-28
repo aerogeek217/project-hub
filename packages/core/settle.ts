@@ -112,17 +112,17 @@ export async function afterLook(
 }
 /** What is in the way where Hub can never read the messages of a project. */
 export const blindWords = (p: Project, name: string) =>
-  `Hub can't read the messages of ${quoted(p.title)}, so it can't tell whether someone asked you something about ${name} first.`;
+  `Hub can't read the messages in ${quoted(p.title)}, so there may be a question about ${name} that you haven't seen.`;
 /** Why nothing was changed when nobody could say whether a question waits. `more` is whether some was. */
 export function unseenWords(p: Project, unseen: Unseen, name: string, more = false) {
   if (unseen === "unread")
-    return `Hub couldn't check whether an agent asked you something about ${name}, so nothing${more ? " more" : ""} was changed.`;
+    return `Hub couldn't check whether an agent has a question about ${name}, so nothing${more ? " more" : ""} was changed.`;
   return `${blindWords(p, name)} Nothing${more ? " more" : ""} was changed.`;
 }
 /** The same for any of the reasons, about what a write was for. */
 export function heldWords(p: Project, action: WorkInput, held: Held) {
   if (held.held === "asked")
-    return `${held.asks.who} asked you something about ${nameOf(p, held.asks.item)}, so nothing was changed. Answer that first.`;
+    return `${held.asks.who} has a question for you about ${nameOf(p, held.asks.item)}, so nothing was changed. Answer it first.`;
   return unseenWords(p, held.held, "id" in action && action.id ? nameOf(p, action.id) : "this");
 }
 
@@ -144,7 +144,7 @@ export const waitsForCheck = (p: Project, item: Item) =>
 /** What it waits with, for the owner or for a check, and what someone opens to settle that. */
 export type Asks = { why: string; is: "plan" | "question" | "check"; talk?: TalkAsk };
 export function asking(p: Project, item: Item, talk: Talk = []): Asks | undefined {
-  const answer = { why: "waits for your answer", is: "question" } as const;
+  const answer = { why: "is waiting for your answer", is: "question" } as const;
   if (awaitingDecision(item)) return answer;
   const open = openOn(p, item);
   if (open.some(isPlan)) return { why: "has a plan for you to read", is: "plan" };
@@ -158,7 +158,10 @@ export function asking(p: Project, item: Item, talk: Talk = []): Asks | undefine
   if (asked) return { ...answer, talk: asked };
   if (!waitsForCheck(p, item)) return undefined;
   const check = open.find(isCheck);
-  return { why: check?.for ? "waits for a review" : "waits for your review", is: "check" };
+  return {
+    why: check?.for ? "is waiting for a review" : "is waiting for your review",
+    is: "check",
+  };
 }
 /** The same as the end of a sentence about it. */
 export const asksWords = (p: Project, item: Item, talk?: Talk) => asking(p, item, talk)?.why;

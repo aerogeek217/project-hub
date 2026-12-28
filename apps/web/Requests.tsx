@@ -226,7 +226,7 @@ export function useGive(p: Project, check: Check) {
     (e) => e.id === behind && (e.state === "waiting" || e.state === "sending"),
   );
   const said = first
-    ? `Your answer on ${answerAbout(first, p).key ?? "part of this"} is being saved first.`
+    ? `Your answer on ${answerAbout(first, p).key ?? "part of this"} is still being saved, so try again in a moment.`
     : error;
   return {
     under: state === "waiting" || state === "sending" || answered,
@@ -265,7 +265,7 @@ export const onePress = (act: () => void) => (e: MouseEvent) => {
     addEventListener(type, second, { capture: true, once: true });
   act();
 };
-export const saving = <p className="req-saving">Your answer is being saved.</p>;
+export const saving = <p className="req-saving">Saving your answer…</p>;
 /** The two places that can show one request, and which of them had the focus last. */
 const places = ".inbox-detail, .issue-panel";
 let lastIn: Element | null = null;
@@ -383,7 +383,7 @@ export function Reported({
   who: string;
 }) {
   return reportedIn(project, r).map(({ view, criteria }) => (
-    <Section key={view.record.id} title={`What ${who} says of ${requirementKey(project, view)}`}>
+    <Section key={view.record.id} title={`What ${who} says about ${requirementKey(project, view)}`}>
       <ol className="whole-criteria">
         {criteria.map((one) => (
           <li key={one.n} value={one.n}>
@@ -430,7 +430,7 @@ export function CheckBody({
   const bare = !text.changed && !text.test && !text.expected && !text.build;
   return (
     <>
-      {bare && <p className="req-meta">Nobody said what changed or how to test it.</p>}
+      {bare && <p className="req-meta">There's no note on what changed or how to test it.</p>}
       {text.changed && (
         <Section title="What changed">
           <PlainText text={text.changed} />
@@ -566,7 +566,7 @@ function NewsLine({ news, id }: { news: News | undefined; id: string }) {
   return (
     <>
       <p className="sr-only" role="status">
-        {news && "An agent reported a problem with this just now. Read that before you approve it."}
+        {news && "An agent just reported a problem with this. Read about it before you approve."}
       </p>
       {news && (
         <div className="req-news">
@@ -661,9 +661,9 @@ export function followUpsIn(draft: Draft) {
   const long = titles.find((t) => t.length > titleMax);
   const unfit =
     titles.length > requestLimits.followUps
-      ? `Hub can add ${requestLimits.followUps} at a time, and you have ${titles.length}.`
+      ? `You can add up to ${requestLimits.followUps} at a time, and you have ${titles.length}.`
       : long
-        ? `A title can have ${titleMax} characters. ${quoted(long, 40)} has ${long.length}.`
+        ? `A title can have up to ${titleMax} characters. ${quoted(long, 40)} has ${long.length}.`
         : undefined;
   return { titles, unfit };
 }
@@ -687,7 +687,7 @@ export function FollowUps({
         />
       </label>
       <p className="hint" id={id} aria-live="polite">
-        <Said text={followUpsIn(draft).unfit ?? "Hub adds each one as a new issue."} />
+        <Said text={followUpsIn(draft).unfit ?? "Each line becomes a new issue."} />
       </p>
     </>
   );
@@ -837,7 +837,7 @@ export function VerifyAnswer({
       {item.hold && !inSheet && (
         <p className="req-stopped">
           {item.heldFor
-            ? `${key} waits for your answer to a question, so you can't approve it yet. Answer that first.`
+            ? `You need to answer a question about ${key} before you can approve it.`
             : `${key} is on hold, so you can't approve it. Take it off hold first.`}
         </p>
       )}
@@ -1024,7 +1024,7 @@ export function WaitAnswer({
       {item.hold && !inSheet && (
         <p className="req-stopped">
           {item.heldFor
-            ? `${key} waits for your answer to a question, so you can't approve it yet. Answer that first.`
+            ? `You need to answer a question about ${key} before you can approve it.`
             : `${key} is on hold, so you can't approve it. Take it off hold first.`}
         </p>
       )}
@@ -1192,7 +1192,7 @@ export function EndedPane({
           !(inSheet && r.resolution?.why === "closed") && (
             <p className="req-stopped">
               <Said text={text} />
-              {kept && along ? " Your note is kept." : ""}
+              {kept && along ? " Hub kept your note." : ""}
             </p>
           )}
       {!under && next && (

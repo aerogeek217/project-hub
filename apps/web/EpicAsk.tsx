@@ -102,7 +102,7 @@ export function AskEpic({
   leave: () => void;
 }) {
   return (
-    <Ask title={`Move ${what} to which epic?`} leave={leave}>
+    <Ask title={`Move ${what} to another epic`} leave={leave}>
       {(close) => (
         <>
           <ul className="epic-others">
@@ -144,7 +144,7 @@ export function AskHold({
   const [reason, setReason] = useState("");
   const said = reason.trim();
   return (
-    <Ask title={`Why put ${what} on hold?`} leave={leave}>
+    <Ask title={`Why are you putting ${what} on hold?`} leave={leave}>
       {(close) => (
         <form
           data-unsaved={!!said || undefined}
@@ -160,7 +160,7 @@ export function AskHold({
             autoFocus
             aria-label="Reason"
             maxLength={500}
-            placeholder="Such as: waiting for parts"
+            placeholder="For example, waiting for parts"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />

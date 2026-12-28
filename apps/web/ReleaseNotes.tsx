@@ -115,7 +115,7 @@ export function ReleaseNotes({ project }: { project: Project }) {
         />
       </label>
       <p className="release-hint" id={`${id}-day`}>
-        For notes since your last release, choose the day you released it.
+        For notes since your last release, choose the day it came out.
       </p>
       {(notes.technical > 0 || technical) && (
         <label className="check">
@@ -124,7 +124,7 @@ export function ReleaseNotes({ project }: { project: Project }) {
             checked={technical}
             onChange={(e) => set({ technical: e.target.checked })}
           />
-          Also the technical requirements ({notes.technical})
+          Include technical requirements ({notes.technical})
         </label>
       )}
       <p role="status" id={`${id}-range`}>
@@ -172,7 +172,7 @@ export function ReleaseNotes({ project }: { project: Project }) {
                     ? "The box is empty, so there's nothing to copy."
                     : copyText(text)
                       ? "Copied"
-                      : "Couldn't copy. Select the text in the box and copy it yourself.",
+                      : "Couldn't copy. Select the text in the box instead.",
                 })
               }
             >
@@ -183,7 +183,7 @@ export function ReleaseNotes({ project }: { project: Project }) {
               {copied?.text === text && <span key={copied.times}>{copied.says}</span>}
             </span>
           </div>
-          <p>Hub doesn't publish this or save it. Copy it before you close Hub.</p>
+          <p>Hub doesn't publish or save this, so copy it before you close Hub.</p>
         </>
       )}
       {besideWords(notes, since, dayText, mine).map((line) => (

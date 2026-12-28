@@ -141,7 +141,7 @@ export function CheckShown({
   const { reviewed } = text;
   return (
     <>
-      {bare && <p className="ip-dim">Nobody said what changed or how to test it.</p>}
+      {bare && <p className="ip-dim">There's no note on what changed or how to test it.</p>}
       {text.changed &&
         (said ? (
           <Section title="What changed">

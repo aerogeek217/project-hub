@@ -159,7 +159,7 @@ test("where only agents have written, everything shows until the owner chooses (
   await goTo(page, "Messages");
   await expect.poll(() => names(page), soon).toEqual(["Which map?"]);
   await showWhose(page, "For you");
-  await expect(view(page)).toContainText("Nobody has written to you here yet.");
+  await expect(view(page)).toContainText("No messages for you here yet.");
   await view(page).getByRole("button", { name: "Show all topics" }).first().click();
   await expect.poll(() => names(page)).toEqual(["Which map?"]);
   // What an agent's page leads to is all that it wrote.
@@ -422,7 +422,7 @@ for (const width of [1280, 390])
     if (width < 900) await inboxRow(page, /Which unit/).click();
     else await expect(inboxRow(page, /Which unit/)).toHaveAttribute("aria-current", "true");
     const pane = inbox(page);
-    await expect(pane).toContainText("Systems answered what you asked in Messages.");
+    await expect(pane).toContainText("Systems answered your question in Messages.");
     await expect(pane).toContainText("Answer by Systems");
     await expect(pane).toContainText("In knots");
     await expect(pane).toContainText("Why: Pilots read knots");
@@ -451,10 +451,10 @@ for (const width of [1280, 390])
     await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox, 1 waiting for you", soon);
     await goTo(page, "Inbox");
     await inboxRow(page, /Which unit/).click();
-    await expect(pane).toContainText("Systems reopened what you asked in Messages.");
+    await expect(pane).toContainText("Systems reopened your question in Messages.");
     await expect(pane).toContainText("Reopened by Systems");
     await expect(pane).toContainText("The map is in kilometers");
-    await expect(pane).toContainText("The answer until then: In knots");
+    await expect(pane).toContainText("Previous answer: In knots");
     expect(await tooWide(page)).toBeLessThanOrEqual(0);
     await page.waitForTimeout(1500);
     await page.screenshot({ path: `test-results/for-you-reopened-${width}.png` });
@@ -545,7 +545,7 @@ for (const width of [1280, 390])
     const search = view(page).getByRole("searchbox", { name: "Search messages" });
     const none = view(page).locator(".talk-none");
     await search.fill("crimping");
-    await expect(none).toContainText("Nothing for you matches. 1 other topic does.");
+    await expect(none).toContainText("No matches under For you. 1 other topic matches.");
     expect(await tooWide(page)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: `test-results/for-you-beyond-${width}.png` });
     // It keeps the words, and the owner's place in them.
@@ -555,7 +555,7 @@ for (const width of [1280, 390])
     await expect(search).toBeFocused();
     await showWhose(page, "For you");
     hub.agent("Nav", "discuss", start("Which tool?", "Is crimping needed?"));
-    await expect(none).toContainText("Nothing for you matches. 2 other topics do.", soon);
+    await expect(none).toContainText("No matches under For you. 2 other topics match.", soon);
     await expect(none.getByRole("button")).toHaveText("Show them");
     // Where nothing matches at all there is only the way back to all.
     await search.fill("nothing like it");

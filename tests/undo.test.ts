@@ -60,7 +60,7 @@ test("an approval goes back, and the check is open again as it was", () => {
   const lines = b.state.p.history.map((one) => workSaid(one, items, b.state.p));
   expect(lines.slice(-2)).toEqual([
     "You approved “Tune the filter”",
-    "You took back that you approved “Tune the filter”",
+    "You undid this: you approved “Tune the filter”",
   ]);
 });
 
@@ -267,7 +267,7 @@ test("an agent that read the answer is told once what was taken back and what ho
   b.act({ type: "close", id, request });
   const seen = b.state.p.revision;
   undo(b);
-  const says = "The owner took back that they approved PS-1, so it waits for their review again.";
+  const says = "The owner undid this: they approved PS-1, so it waits for their review again.";
   const [heard, ...more] = undoneSince(b.state.p, seen);
   expect(heard && [heard.revision, undoHeard(b.state.p, heard)]).toEqual([seen + 1, says]);
   expect(more).toEqual([]);

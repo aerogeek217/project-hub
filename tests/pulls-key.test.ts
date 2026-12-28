@@ -1442,7 +1442,7 @@ test("the owner reads one notice at a time, with the way on", () => {
   expect(notice(problem("limited"))).toEqual({ text: problemWords.limited });
   const until = new Date(2026, 11, 22, 14, 20).getTime();
   expect(notice({ problem: { reason: "limited", at: noon, until } })).toEqual({
-    text: "GitHub's hourly limit is reached. Try again after 14:20.",
+    text: "GitHub's hourly limit has been reached. Try again after 14:20.",
   });
 });
 
@@ -1451,7 +1451,7 @@ test("a check never says it has no pull request while Hub couldn't look", () => 
   const say = (more: object) => noPulls(pullsResult.parse({ ...at, ...more }));
   expect(say({})).toBe("No pull request is linked.");
   expect(say({ elsewhere: true })).toBe(
-    "This links to another repository, which Hub didn't look at.",
+    "The linked pull request is in another repository, so Hub didn't look it up.",
   );
   expect(say({ rows: [{ number: 41 }] })).toBeUndefined();
   expect(say({ at: undefined })).toBe("Hub hasn't read this yet.");
@@ -1973,7 +1973,7 @@ test("a permission is for the link of that time, not another at the same revisio
 
 test("the prompts say what a link replaces, and what the key is for", () => {
   expect(linkPrompt(repo, "Radio").detail).toMatch(
-    /Another repository linked to the project now is replaced, and Hub stops reading it/,
+    /this one replaces it and Hub stops reading the old one/,
   );
   const save = savePrompt("demo").detail;
   expect(save).toMatch(/reads? pull requests and their checks/);
@@ -2090,7 +2090,7 @@ test("what could not be deleted is told of the permission or of the key, never o
     clearing: true,
   });
   expect(await f.status()).not.toHaveProperty("clearing");
-  expect(keyClearing).toMatch(/the key is back next time/);
+  expect(keyClearing).toMatch(/the key will be back next time/);
 });
 
 test("what was read shows and lasts for the session when the file can't be replaced", async () => {

@@ -102,7 +102,7 @@ test("Keep for later gives an idea another month, decides nothing and tells no a
   const kept = await become(writer(d), d.p, id, { to: "idea" }, (one) => one);
   expect(kept).toMatchObject({
     ok: true,
-    text: "You kept SY-1 for later. Hub brings it up again in a month.",
+    text: "You kept SY-1 for later. Hub will bring it up again in a month.",
   });
   expect(old(d)).toEqual([]);
   // Undo takes back this one, and not what they had said before.
@@ -185,7 +185,7 @@ test("the column has a line for them, which stays while its cards do (B153, B141
     "3 untouched for a month",
   ]);
   expect(untouchedWords("2026-11-03T12:00:00.000Z", now.getTime(), 2)).toBe(
-    "Nobody has touched this since November 3. Keep it for later, and Hub brings it up again in a month. 2 more after this one.",
+    "Nobody has touched this since November 3. If you keep it for later, Hub will bring it up again in a month. 2 more after this one.",
   );
 });
 

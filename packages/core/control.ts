@@ -96,9 +96,9 @@ export function restingWork(
   const [only] = left;
   if (!only) return undefined;
   if (left.length === 1)
-    return `Agents leave ${only.title} alone while it's ${inactive.get(only.status)}, so nothing from it is here.`;
+    return `Agents leave ${only.title} alone while it's ${inactive.get(only.status)}, so its issues aren't listed here.`;
   const more = left.length - restingMost;
-  return `Agents leave these projects alone, so nothing from them is here: ${listed([
+  return `Agents leave these projects alone, so their issues aren't listed here: ${listed([
     ...left.slice(0, restingMost).map((p) => `${p.title} (${inactive.get(p.status)})`),
     ...(more > 0 ? [`${more} more`] : []),
   ])}.`;
@@ -132,7 +132,7 @@ export function refusalText(
     return `Nothing was saved, because ${who} is working on ${name(item)} right now. Wait until ${who} is done, or open ${name(item)} and take over first.`;
   }
   if (reason === "unscoped")
-    return `Nothing was saved. This project wants to know first which files ${name(item)} changes. Edit ${name(item)} and fill in Affected files under More.`;
+    return `Nothing was saved, because ${name(item)} doesn't say which files it will change. Edit ${name(item)} and fill in Affected files under More.`;
   if (reason === "mismatch")
     return `Nothing was saved, because there's a newer version to review. Open ${name(item)} to see it.`;
   if (reason === "held") {
@@ -145,7 +145,7 @@ export function refusalText(
       const which = held === item ? name(item) : `${name(held)}, above ${name(item)},`;
       const said = quoted(question);
       const end = /[.?!]\u201d$/.test(said) ? "" : ".";
-      return `Nothing was saved, because ${which} waits for your answer: ${said}${end} Answer it, or take the issue off hold.`;
+      return `Nothing was saved, because ${which} is waiting for your answer: ${said}${end} Answer it, or take the issue off hold.`;
     }
     // The item's own hold keeps the usual words; its panel shows the reason.
     if (held === item) return undefined;

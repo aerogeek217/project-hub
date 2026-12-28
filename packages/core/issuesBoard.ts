@@ -144,7 +144,7 @@ export const opensOn = (
   columns.find(({ cards }) => cards.length)?.id ??
   (ideas.length ? ideasId : undefined);
 export const olderWords = (n: number) =>
-  `${n} more ${n === 1 ? "was" : "were"} done over ${doneDays} days ago`;
+  `${n} more ${n === 1 ? "was" : "were"} finished over ${doneDays} days ago`;
 export const freshWords = (n: number) =>
   n ? `${n} new ${n === 1 ? "bug" : "bugs"}` : "No new bugs";
 
@@ -182,7 +182,7 @@ export function reopenAsks(p: Project, id: string) {
   );
   const gone = "and that will no longer count";
   const lost = names.length
-    ? `You reviewed ${names.length > 2 ? `${names.length} requirements` : listed(names)} with this done, ${gone}`
+    ? `You reviewed ${names.length > 2 ? `${names.length} requirements` : listed(names)} after this was done, ${gone}`
     : close.checked
       ? `You reviewed this after ${agent} closed it, ${gone}`
       : close.unchecked
@@ -211,7 +211,7 @@ export function waitAsks(p: Project, ids: readonly string[], to: Item["stage"], 
     waits.length > 1
       ? [`${waits.length} of these are waiting for something`, "them"]
       : [waits[0], "it"];
-  return `${is}. If you move ${it}, nobody hears when that's over. Move ${ids.length > 1 ? "all" : "it"} anyway?`;
+  return `${is}. If you move ${it}, nobody will be told when that's over. Move ${ids.length > 1 ? "all" : "it"} anyway?`;
 }
 /** Which waits a yes to that question gives up, each with the question about it alone. */
 export const waitsLost = (
@@ -250,7 +250,7 @@ export function leftWords(p: Project, id: string) {
     return `${name} was merged into ${nameOf(p, item.into.id)} a moment ago.`;
   return item.into
     ? `${name} became a requirement a moment ago.`
-    : `It was just decided that ${name} won't be done.`;
+    : `Someone just decided not to do ${name}.`;
 }
 export type Moved = Made & {
   /** The status to put it back to, where that leaves everything as it was. */
@@ -330,7 +330,7 @@ export async function moveIssue(
       };
     }
     if (item && statusOf(item) !== from)
-      return no(`Someone has moved ${name} to ${nameAt(item)} since, so it stays there.`);
+      return no(`Someone already moved ${name} to ${nameAt(item)}, so Hub left it there.`);
     const under = item && step(p, item);
     if (under) {
       const why = stepWhy(p, under);
@@ -425,13 +425,13 @@ export async function startIssue(
   }
   const who = item && heldBy(item, now);
   const why = who
-    ? `${who === "someone" ? "Someone" : who} has started on ${name} since, so it stays with them.`
+    ? `${who === "someone" ? "Someone" : who} has already started on ${name}, so it stays with them.`
     : sent.ok
-      ? `${name} has changed, so Hub didn't start it.`
+      ? `${name} has changed, so you haven't started on it.`
       : ((sent.reason && refusalText(then, id, sent.reason, namesOf(prefs))) ?? sent.text);
   return { ok: false, project: then, text: leftWords(then, id) ?? why };
 }
-const sinceWords = "has changed since, so it stays as it is";
+const sinceWords = "has changed since, so that can't be undone";
 const changedSince = (name: string) => `${name} ${sinceWords}.`;
 /**
  * Takes that back: they let go of it, and it is where it was and with whom it was. What an agent has

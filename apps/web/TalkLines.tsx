@@ -69,14 +69,14 @@ export function TalkLines({
       <div role="status">
         {missed.length > 0 && (
           <p>
-            Hub can't read the messages of{" "}
+            Hub can't read the messages in{" "}
             <bdi>
               {nameList(
                 missed.map(({ title }) => quoted(title)),
                 3,
               )}
             </bdi>
-            , so questions from there may be missing here.{" "}
+            , so some questions may be missing here.{" "}
             <button type="button" className="text-link" onClick={() => void topics.refresh()}>
               Try again
             </button>
@@ -85,7 +85,7 @@ export function TalkLines({
       </div>
       {wrote.map(({ project, item }) => (
         <p key={item.id}>
-          What you wrote on{" "}
+          Your draft on{" "}
           <button
             type="button"
             className="text-link"
@@ -93,7 +93,7 @@ export function TalkLines({
           >
             {itemKeys(project).get(item.id)} <bdi>{item.title}</bdi>
           </button>{" "}
-          isn't sent yet. It's still there.
+          hasn't been sent yet.
         </p>
       ))}
       {left.map(({ id, d, project, on }) => (

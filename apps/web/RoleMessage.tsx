@@ -60,7 +60,7 @@ export function RoleMessage({
       <Copy text={text} label={`what to tell ${roleNames[role]}`} />
       <p className="running-from">
         {!state ? (
-          "This is Hub's default text. Hub couldn't read your documents."
+          "Hub couldn't read your documents, so this is its default text."
         ) : !link ? (
           <>
             This is Hub's default text.{" "}
@@ -123,8 +123,8 @@ export function RoleChoice({
         </select>
       </label>
       <p className="hint" id={hint}>
-        You copy the message under Running work with agents. Each has one, so a new choice takes the
-        place of the last.
+        Copy the message from Running work with agents. Each role can have only one, so this
+        replaces the current one.
       </p>
     </div>
   );

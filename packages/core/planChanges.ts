@@ -151,7 +151,7 @@ function changedAround(p: Project, earlier: Request, r: Request): string[] {
     ...(fresh.length
       ? [`New under it since your last answer: ${listed(fresh.map((one) => fullName(p, one)))}.`]
       : []),
-    ...(drawn(earlier) !== drawn(r) ? ["The pictures aren't those of the last plan."] : []),
+    ...(drawn(earlier) !== drawn(r) ? ["The pictures have changed since your last answer."] : []),
   ];
 }
 /** What a plan changes since the owner last answered one for this work, or undefined when they never did. */

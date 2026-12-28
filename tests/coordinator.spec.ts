@@ -131,7 +131,7 @@ test("some work is left to one agent, all on one screen (B138)", async ({ page }
   const level = start.getByRole("combobox", { name: "Who approves finished work?" });
   await expect(level.locator("option:checked")).toHaveText("Planner");
   await start.getByRole("button", { name: "Start now" }).click();
-  await expect(start.getByRole("alert")).toHaveText("Say how long, or until when.");
+  await expect(start.getByRole("alert")).toHaveText("Set a duration or an end time.");
   await start.getByRole("button", { name: "8 hours" }).click();
   await expect(start.getByRole("alert")).toHaveCount(0);
   await expect(start.getByRole("region", { name: "What still comes to you" })).toContainText(
@@ -139,7 +139,7 @@ test("some work is left to one agent, all on one screen (B138)", async ({ page }
   );
   const says = start.locator(".session-effect");
   await expect(says).toContainText(
-    "Until the session ends, only you and Planner can approve this work. The rest of the project stays as it is.",
+    "Until the session ends, only you and Planner can approve this work. Nothing changes for the rest of the project.",
   );
   await expect(says).toContainText("That's 8 h from now.");
   // Nothing of it has to be scrolled, also with the longest words there can be.
@@ -184,7 +184,7 @@ test("a few issues are picked by number or name, and the start says what it chan
   await expect(found(page)).toHaveCount(0);
   await expect(start).toBeVisible();
   await find(page).fill("nothing like it");
-  await expect(start.getByRole("listbox")).toHaveText("Nothing open goes by that.");
+  await expect(start.getByRole("listbox")).toHaveText("Nothing open matches that.");
   await find(page).fill("2");
   await expect(found(page).first()).toContainText("SY-2 Shorten the address form");
   await find(page).press("Enter");
@@ -203,7 +203,7 @@ test("a few issues are picked by number or name, and the start says what it chan
   await expect(start.getByRole("alert")).toHaveText("Choose the agent that coordinates this work.");
   await lead.selectOption("Planner");
   await expect(start).toContainText(
-    "You approve everything in Checkout redesign now. Until this session ends, Planner approves finished work, and agents start without asking you.",
+    "You currently approve everything in Checkout redesign. Until this session ends, Planner approves finished work, and agents start without asking you.",
   );
   await expect(start).toContainText("SY-10, marked “Require my review”");
   expect(await hidden(page)).toBe(0);
@@ -329,7 +329,7 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   await expect(waits).toContainText("Waiting for Planner");
   await waits.click();
   await expect(is(page)).toHaveText(
-    "Planner reviews what Builder finished, and you have nothing to do.",
+    "Planner reviews what Builder finished, so there's nothing for you to do.",
   );
   await pane(page).getByRole("button", { name: "Review it myself" }).click();
   await expect(next(page)).toHaveText(

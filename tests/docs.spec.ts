@@ -232,12 +232,12 @@ test("Docs lists linked-folder docs by folder with their states, reads one and r
     /Inert notes\s*0001-inert\.md/,
   ]);
   await expect(d.getByRole("region", { name: "synth-notes · Folder" })).toContainText(
-    "The drive isn't connected, so nothing was read.",
+    "The drive isn't connected, so no docs are shown.",
   );
   await repo.getByText("Left out (2)").click();
   await expect(repo.locator(".doc-left-out li")).toHaveText([
     "docs/secret.md · a link",
-    "evil\uFFFDgnp.md · a name Hub won't read",
+    "evil\uFFFDgnp.md · skipped because of its name",
   ]);
 
   // Opening a doc is a Back step; Escape returns focus to the doc that was opened.
@@ -268,7 +268,7 @@ test("Docs lists linked-folder docs by folder with their states, reads one and r
     "Reading docs from linked folders…",
   );
   await expect(d.getByRole("button", { name: "Refresh" })).toBeDisabled();
-  await expect(repo).toContainText("Reading took too long. Showing what was read in time.");
+  await expect(repo).toContainText("Reading took too long, so some docs may be missing here.");
   await expect(d).toContainText("Some folders are too large to read in full");
 
   // A cloud-synced location is read when Docs opens, and says why the palette leaves it alone.
@@ -282,7 +282,7 @@ test("Docs lists linked-folder docs by folder with their states, reads one and r
   await openProject(page, "Lamp");
   await projectLinks(page).getByRole("link", { name: "Docs", exact: true }).click();
   await expect(d.getByRole("region", { name: "lamp · Folder" })).toContainText(
-    "This folder is in OneDrive. Hub reads it only when you open Docs, because reading can download files.",
+    "This folder is in OneDrive. Hub only reads it when you open Docs, because that can download files.",
   );
   await expect(d).toContainText("No docs found.");
 
@@ -341,7 +341,7 @@ test("a document too slow to format is shown as written, and the window stays us
   const reader = d.locator(".doc-reader");
   await expect(reader.getByRole("heading", { level: 3, name: "Slow sample" })).toBeFocused();
   await expect(reader).toContainText(
-    "This document took too long to format, so it is shown as written.",
+    "This document took too long to format, so it's shown as plain text.",
   );
   await expect(reader.locator("pre.doc-plain")).toContainText("*a *a *a");
   expect(await reader.locator("em").count()).toBe(0);
@@ -458,7 +458,9 @@ test("the browser demo keeps Hub's notes and says the desktop app reads linked f
   await projectLinks(page)
     .getByRole("link", { name: /^Docs \(\d+\)$/ })
     .click();
-  await expect(d.getByText("Docs from linked folders are read by the desktop app.")).toBeVisible();
+  await expect(
+    d.getByText("Docs from linked folders only show up in the desktop app."),
+  ).toBeVisible();
   await expect(d.getByRole("heading", { name: "Notes in Hub" })).toBeVisible();
   await expect(d.getByLabel("Search docs")).toBeVisible();
   await expect(d.locator(".doc-row")).toHaveCount(0);

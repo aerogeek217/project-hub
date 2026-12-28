@@ -82,16 +82,16 @@ const paragraphs = (...lines: (string | undefined)[]) => lines.filter(Boolean).j
 export const saveKeyPrompt = (domain: string): Prompt => ({
   message: `Save the publishing key for ${domain}?`,
   detail: paragraphs(
-    `With it Hub can put projects on ${domain} and see which ones are there. It can't open or change your links.`,
-    "Hub takes the key you copied, locks it away for your user account on this computer and then clears the clipboard. Clipboard history or sync may still keep a copy.",
-    `When you open Publishing in a project, Hub asks ${domain} how that project stands. A key saved before is replaced.`,
+    `The key lets Hub put projects on ${domain} and see which ones are there. It can't open or change your links.`,
+    "Hub encrypts the key you copied for your user account on this computer, then clears the clipboard. Clipboard history or sync may still have a copy.",
+    `When you open Publishing in a project, Hub asks ${domain} for that project's status. If you already saved a key, this one replaces it.`,
   ),
   yes: "Save key",
 });
 export const removeKeyPrompt = (domain: string): Prompt => ({
   message: `Remove the publishing key for ${domain}?`,
   detail: paragraphs(
-    "Hub deletes the key and can't publish from this computer any more. What is online stays online.",
+    "Hub deletes the key and can no longer publish from this computer. Anything that's online stays online.",
     `The key itself still works until you revoke it on ${adminOf(domain)}`,
   ),
   yes: "Remove key",
@@ -119,16 +119,16 @@ export function choosePrompt(
     message: `Publish ${titled(title)} at ${addressOf(place)}?`,
     detail: paragraphs(
       place.path,
-      `From now on Publish puts ${what} there. Hidden files stay out. Nothing is uploaded yet.`,
+      `From now on, Publish uploads ${what} to that address, except hidden files. Nothing is uploaded yet.`,
       place.installers &&
-        `Your friends run these on their own computers, and Hub doesn't check them. Now in the folder: ${names.map(fileNamed).join(", ")}.`,
+        `Your friends run these on their own computers, and Hub doesn't check them. The folder has these now: ${names.map(fileNamed).join(", ")}.`,
       there
-        ? `${titled(there.title)} is at that address now, since ${dayOf(Date.parse(there.at))}. The first time you publish, this replaces it. ${there.shared === "none" ? "It has no link yet." : "Its link stays the same."}`
-        : "Nobody can open it until you make a link for it on the site's admin page.",
+        ? `${titled(there.title)} has been at that address since ${dayOf(Date.parse(there.at))}, and it's replaced the first time you publish. ${there.shared === "none" ? "It has no link yet." : "Its link stays the same."}`
+        : "Nobody can open it until you create a link for it on the site's admin page.",
       before && addressOf(before) !== addressOf(place)
-        ? `What is at ${addressOf(before)} stays there until you remove it on the admin page.`
+        ? `The version at ${addressOf(before)} stays online until you remove it on the admin page.`
         : undefined,
-      "If you let one agent approve all finished work in this project, it may publish this too.",
+      "If you let one agent approve all finished work in this project, that agent can publish this too.",
     ),
     yes: "Use this",
   };
@@ -138,41 +138,42 @@ const limitMb = (bytes: number) => `${bytes / 1024 / 1024} MB`;
 export const publishStops: Record<PublishStop, string> = {
   cancelled: "Nothing was changed.",
   nokey: "Save a publishing key first.",
-  noclip: "There is no publishing key on the clipboard. Copy it on the admin page and try again.",
-  unsealed: "This computer can't lock a key away safely, so Hub won't save one.",
+  noclip: "There's no publishing key on the clipboard. Copy one from the admin page and try again.",
+  unsealed: "Hub can't store a key securely on this computer, so it won't save one.",
   unsaved: "Hub couldn't save that. Try again.",
   uncleared:
-    "The key is saved, but Hub couldn't clear the clipboard. Copy something else, so the key isn't left there.",
-  refused: "The site doesn't take this key any more. Make a new one on the admin page.",
-  offline: "Hub can't reach the site. Check your connection and try again.",
-  site: "The site couldn't do that. Try again in a few minutes.",
-  declined: "Your website doesn't take these files. It may need an update first.",
-  replaced: "Something else was published there meanwhile. Look at it, then try again.",
+    "The key is saved, but Hub couldn't clear the clipboard. Copy something else so the key doesn't stay on it.",
+  refused: "Your website no longer accepts this key. Make a new one on the admin page.",
+  offline: "Hub can't reach your website. Check your connection and try again.",
+  site: "Something went wrong on your website. Try again in a few minutes.",
+  declined: "Your website didn't accept these files. It may need an update first.",
+  replaced:
+    "Something else was published there in the meantime. Take a look at it, then try again.",
   unset: "The owner hasn't chosen what to publish yet.",
-  name: "Use small letters, numbers and single hyphens, such as my-boat. A few names, such as admin, are taken.",
-  taken: "Another project in Hub has this address. Choose another one.",
-  missing: "What you chose isn't there any more. Build the project again, or choose another place.",
+  name: "Use lowercase letters, numbers and single hyphens, such as my-boat. A few names, such as admin, are reserved.",
+  taken: "Another project in Hub already uses this address. Choose a different one.",
+  missing: "The file or folder you chose is gone. Build the project again, or choose another one.",
   noindex:
-    "This folder has no index.html, and no installer such as .dmg or .exe directly in it. Choose the folder with the finished pages or the installers.",
-  installers: `A folder of installers can have ${publishLimits.installers} of them. Take the old ones out.`,
+    "There's no index.html or installer, such as a .dmg or .exe, directly in this folder. Choose the one with the finished pages or the installers.",
+  installers: `You can publish up to ${publishLimits.installers} installers at a time. Take the old ones out of the folder.`,
   mixed:
-    "There are other files beside the installers. Put the installers in a folder of their own.",
+    "There are other files in the folder with the installers. Put the installers in a separate folder.",
   switched:
-    "This folder has installers now and had pages when it was chosen, or the other way around. Choose it again if that's right.",
+    "This folder used to have pages and now has installers, or the other way around. If that's right, choose it again.",
   source:
     "This looks like the project's source code. Choose the folder with the finished pages, often called dist or build.",
   unsafe:
-    "Hub can't publish this one. Its name has a sign that isn't allowed, maybe a hidden one, or it leads somewhere else.",
-  private: "This looks like a key or a password, so Hub doesn't publish it. Take it out first.",
-  many: `There are more than ${publishLimits.files.toLocaleString("en")} files in it, so this may be the wrong folder.`,
-  large: `That is too large. A file can have ${limitMb(publishLimits.file)}, and a project ${limitMb(publishLimits.project)}.`,
-  empty: "There is nothing in it.",
-  moved: "The files changed while Hub was reading them. Try again when they are finished.",
-  busy: "Hub is publishing something else. Try again when that is done.",
-  stopped: "The upload was stopped. What was online is still there.",
+    "Hub can't publish this. Its name has a character that isn't allowed, possibly an invisible one, or it's a link to somewhere else.",
+  private: "This looks like a key or a password, so Hub won't publish it. Take it out first.",
+  many: `This folder has more than ${publishLimits.files.toLocaleString("en")} files in it, so it may be the wrong one.`,
+  large: `That's too large. A file can be up to ${limitMb(publishLimits.file)}, and a project up to ${limitMb(publishLimits.project)}.`,
+  empty: "There's nothing to publish in this folder.",
+  moved: "The files changed while Hub was reading them. Try again once they've stopped changing.",
+  busy: "Hub is still publishing something else. Try again when that's done.",
+  stopped: "The upload was stopped. What was online before is still online.",
   unsure:
-    "Your website didn't answer at the last step, so the new version may be online already. Publish again to be sure.",
-  gone: "This project isn't in Hub any more.",
+    "Your website didn't respond at the last step, so the new version may already be online. Publish again to make sure.",
+  gone: "This project is no longer in Hub.",
 };
 export const stopLine = ({ stopped, about }: Pick<PublishingState, "stopped" | "about">) =>
   stopped && `${publishStops[stopped]}${about ? ` (${about})` : ""}`;
@@ -191,7 +192,7 @@ export function onlineLine({ online, changed }: PublishingState, now?: number) {
 /** Who can open it. */
 export function sharedLine({ online }: PublishingState) {
   if (!online) return undefined;
-  if (online.shared === "on") return "Anyone with its link can open it.";
+  if (online.shared === "on") return "Anyone with the link can open it.";
   return online.shared === "off"
     ? "Its link is stopped, so nobody can open it."
     : "It has no link yet, so nobody can open it.";
