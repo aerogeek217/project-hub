@@ -789,6 +789,228 @@ test("a key for some addresses goes by who connected, or by what is in front of 
   }
 });
 
+/** Sends something of which nothing comes before `finish`, and says whether anybody waits for that. */
+function slowly(
+  method: string,
+  path: string,
+  body: Uint8Array<ArrayBuffer>,
+  headers: Record<string, string> = {},
+) {
+  const address = "http://127.0.0.1";
+  const isRead = { is: false };
+  let finish = () => {};
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      async pull(to) {
+        isRead.is = true;
+        await new Promise<void>((done) => {
+          finish = done;
+        });
+        to.enqueue(body);
+        to.close();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const signed = joined
+    ? signedHeaders(computer, { method, address, path }, Buffer.from(body), Date.now())
+    : {};
+  const sent = { method, headers: { ...signed, ...headers }, body: stream, duplex: "half" };
+  const reply = serve(new Request(address + path, sent as RequestInit), host, Date.now());
+  return { reply, finish: () => finish(), isRead: () => isRead.is };
+}
+const soon = () => new Promise((done) => setTimeout(done, 5));
+/** The owner's settings with all agents paused or not, on top of the ones that are there. */
+async function pauses(paused: boolean) {
+  const had = stores.access.desk.settled();
+  const { lists } = shared();
+  const n = (had?.settings.settings.n ?? 0) + 1;
+  const next = me.shares("http://127.0.0.1", { ...shared(), lists, n, paused }, had, now);
+  expect(stores.access.desk.sets(next, computer.key, "http://127.0.0.1")).toEqual({ ok: true });
+}
+
+test("a write that was on its way when the owner paused all agents isn't made", async () => {
+  const door = from.issue("Door", { stage: "To do" });
+  const texts = await copied();
+  const { key } = keyFor([from.id]);
+  const auth = { authorization: `Bearer ${key}` };
+  const revision = () => stores.project(from.id).look()?.revision;
+  const claim = () => ({ id: door, requestId: uuid(), expectedRevision: revision() });
+  const tool = (name: string, given: object) => ({
+    ...{ jsonrpc: "2.0", id: 1, method: "tools/call" },
+    params: { name, arguments: { ...given, session: "s1" } },
+  });
+  const calls = `/v1/projects/${from.id}/calls`;
+  const plain = (
+    operation: string,
+    { requestId = uuid(), ...payload }: Record<string, unknown>,
+  ) => ({
+    session: "s1",
+    call: { schemaVersion: 1, requestId, operation, payload },
+  });
+  vi.useFakeTimers({ now, toFake: ["Date"] });
+  for (const [path, body] of [
+    ["/mcp", tool("claim", claim())],
+    [calls, plain("claim", claim())],
+  ] as const) {
+    const one = slowly("POST", path, Buffer.from(JSON.stringify(body)), auth);
+    await soon();
+    await pauses(true);
+    vi.setSystemTime(Date.now() + 5_000);
+    one.finish();
+    const said = await (await one.reply).text();
+    expect(said).toContain("paused");
+    expect(revision()).toBe(texts.length);
+    // It still reads, and once the owner lets them go on it writes.
+    expect((await call(key, "list", {}, { at: Date.now() })).body).toMatchObject({ ok: true });
+    await pauses(false);
+  }
+  // One that waited in front of the project hears it as well, without another look at its key.
+  const store = stores.project(from.id);
+  const run = store.ask.bind(store) as (...of: unknown[]) => string;
+  const { spend } = asked;
+  let looks = 0;
+  asked.spend = (...of) => {
+    looks++;
+    return spend(...of);
+  };
+  try {
+    let first = () => {};
+    store.ask = ((...of: unknown[]) => {
+      const done = run(...of);
+      first();
+      first = () => {};
+      return done;
+    }) as typeof store.ask;
+    first = () => {
+      vi.setSystemTime(Date.now() + limits.seen + 1);
+      const had = stores.access.desk.settled();
+      const settings = { ...shared(), n: (had?.settings.settings.n ?? 0) + 1, paused: true };
+      const next = me.shares("http://127.0.0.1", settings, had, now);
+      stores.access.desk.sets(next, computer.key, "http://127.0.0.1");
+    };
+    const said = await Promise.all(
+      [1, 2, 3].map((n) => {
+        const says = { type: "start", kind: "update", audience: "project", to: null };
+        const action = { ...says, subject: `News ${n}`, body: "It opens again." };
+        return call(key, "discuss", { action }, { at: Date.now() });
+      }),
+    );
+    expect(said.map(({ body }) => body.reason ?? "said")).toEqual(["said", "paused", "paused"]);
+    expect([store.look()?.said, looks]).toEqual([1, 1]);
+  } finally {
+    asked.spend = spend;
+  }
+  expect(failures).toEqual([]);
+});
+
+test("a picture that is on its way counts neither for a removed computer nor for a deleted project", async () => {
+  const texts = await copied();
+  joined = true;
+  const path = `/v1/projects/${from.id}/pictures`;
+  const picture = Buffer.from("a picture");
+  const digest = createHash("sha256").update(picture).digest("hex");
+  const put = `${path}?digest=${digest}`;
+  const asks = Buffer.from(JSON.stringify({ digests: [digest] }));
+  const misses = () => stores.pictures(from.id).misses([digest]);
+  const { computers } = stores.access;
+  const isIn = computers.isIn.bind(computers);
+  const removedNow = (is: boolean) => {
+    computers.isIn = is ? () => false : isIn;
+  };
+  vi.useFakeTimers({ now, toFake: ["Date"] });
+  for (const [method, to, body] of [
+    ["PUT", put, picture],
+    ["POST", path, asks],
+  ] as const) {
+    const one = slowly(method, to, body);
+    await soon();
+    removedNow(true);
+    one.finish();
+    const said = await one.reply;
+    expect([said.status, await said.json()]).toMatchObject([401, { reason: "removed" }]);
+    removedNow(false);
+  }
+  expect(misses()).toEqual([digest]);
+  // The project goes while the picture is about to be stored, or right after that.
+  const { pictures } = host;
+  let meanwhile = () => {};
+  host.pictures = (id) => {
+    const all = pictures(id);
+    return {
+      ...{ get: (one) => all.get(one), misses: (some) => all.misses(some), drop: () => all.drop() },
+      put: (one, bytes) => {
+        meanwhile();
+        return all.put(one, bytes);
+      },
+    };
+  };
+  meanwhile = () => {
+    stores.project(from.id).leaves(computer.key);
+    stores.pictures(from.id).drop();
+  };
+  const at = onTop(nothing, texts);
+  expect(
+    (await send("POST", `/v1/projects/${from.id}/moves`, JSON.stringify({ type: "away", at })))
+      .status,
+  ).toBe(200);
+  const late = await send("PUT", put, picture);
+  expect([late.status, await late.json()]).toMatchObject([404, { reason: "gone" }]);
+  expect(misses()).toEqual([digest]);
+  expect(failures).toEqual([]);
+});
+
+test("keys that have used up their share take no place from the others", async () => {
+  await copied();
+  const full = Array.from({ length: 5 }, () => keyFor([from.id]).key);
+  const { keys } = stores.access;
+  const used = new Set(full.map((key) => hashOf(key)));
+  host.keys = {
+    ...{ list: (at) => keys.list(at), make: (...of) => keys.make(...of) },
+    ...{ end: (...of) => keys.end(...of), spend: (...of) => keys.spend(...of) },
+    enter: (hash, ...of) =>
+      used.has(hash)
+        ? { ok: false, status: 429, why: keyWords.day, after: 60 }
+        : keys.enter(hash, ...of),
+  };
+  const other = keyFor([from.id]);
+  const asks = { ...{ jsonrpc: "2.0", id: 7, method: "tools/call" }, params: { name: "list" } };
+  const text = Buffer.from(JSON.stringify(asks));
+  const auth = (key: string) => ({ authorization: `Bearer ${key}` });
+  vi.useFakeTimers({ now, toFake: ["setTimeout", "clearTimeout"] });
+  const quick = async () => void (await vi.advanceTimersByTimeAsync(1));
+  // Each of them sends as many calls as it can, and the end of none of these comes.
+  const all = full.flatMap((key) =>
+    Array.from({ length: limits.atOnce.key }, () => slowly("POST", "/mcp", text, auth(key))),
+  );
+  await quick();
+  const { atOnce, arrives } = limits.over;
+  expect(all.filter((one) => one.isRead())).toHaveLength(atOnce.all);
+  const list = call(other.key, "list");
+  await quick();
+  expect((await list).status).toBe(200);
+  // Without a place nothing of it is read, and it hears why all the same.
+  const last = await all.at(-1)?.reply;
+  expect([last?.status, await last?.json()]).toMatchObject([
+    ...[429, { reason: "limited", why: keyWords.day }],
+  ]);
+  await vi.advanceTimersByTimeAsync(arrives + 1);
+  expect((await Promise.all(all.map(({ reply }) => reply))).map(({ status }) => status)).toEqual(
+    all.map(() => 429),
+  );
+  // An agent is told in its own way as soon as there's room for that.
+  const one = slowly("POST", "/mcp", text, auth(full[0] ?? ""));
+  await quick();
+  one.finish();
+  const said = await one.reply;
+  expect(said.status).toBe(200);
+  expect(await said.json()).toMatchObject({ id: 7, result: { isError: true } });
+  // The other address says it with its status, and reads nothing.
+  const plain = slowly("POST", `/v1/projects/${from.id}/calls`, text, auth(full[0] ?? ""));
+  expect([(await plain.reply).status, plain.isRead()]).toEqual([429, false]);
+  expect(failures).toEqual([]);
+});
+
 describe.each(parts)("access over %s", (_, make) => {
   /** The store for access, with one computer joined. */
   const joinedTo = (storage = make()) => {

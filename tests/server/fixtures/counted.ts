@@ -5,6 +5,8 @@ import server, {
   HubProject as Project,
 } from "../../../apps/server/cloudflare";
 
+export { HubPictures } from "../../../apps/server/cloudflare";
+
 import { limits } from "../../../apps/server/limits";
 import type { ProjectStore } from "../../../apps/server/project";
 

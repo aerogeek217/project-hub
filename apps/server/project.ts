@@ -63,7 +63,7 @@ import {
   toldList,
 } from "./calls";
 import type { RulesHere } from "./desk";
-import { type Turned, tooMany } from "./keys";
+import { type Good, type Turned, tooMany } from "./keys";
 import { changes, limits, recent, rows, stored } from "./limits";
 import { Damaged, type Head, jsonOf, Log, Refused, sealOf, textsIn } from "./log";
 import { Dearer, Full, Meter, type Paid } from "./meter";
@@ -192,7 +192,7 @@ export type Instead = { id: string } & Pick<Reached, "revision" | "said">;
 /** When a key was last looked at, and how to do that again. */
 export type Looked = {
   seen: number;
-  again(): Promise<{ ok: true } | Turned> | { ok: true } | Turned;
+  again(): Promise<Good | Turned> | Good | Turned;
 };
 
 /** What the tables of a copy begin with while the complete one is still there. */
@@ -217,7 +217,7 @@ export class ProjectStore {
   /** The calls of agents that are here, whether they run or wait. */
   readonly #underWay = new UnderWay(limits.atOnce, 2 * limits.arrives);
   /** When each key was last looked at from here. */
-  readonly #good = new Map<string, number>();
+  readonly #good = new Map<string, { at: number; paused: boolean }>();
   readonly #searches = new HowOften({ session: limits.searches.key, access: limits.searches.all });
   /** The sessions that were asked who they are. */
   readonly #introduced = new Set<string>();
@@ -616,19 +616,26 @@ export class ProjectStore {
     const { key } = agent;
     const rest = operation === "search" ? breath : 0;
     return this.#turns.next(async (): Promise<Said | { needs: Paid } | { stopped: Turned }> => {
-      const seen = Math.max(looked?.seen ?? 0, this.#good.get(key) ?? 0);
-      if (looked && Date.now() - seen > limits.seen) {
+      const { seen = 0 } = looked ?? {};
+      let last = this.#good.get(key);
+      if (looked && Date.now() - Math.max(seen, last?.at ?? 0) > limits.seen) {
         const now = Date.now();
         const good = await looked.again();
         this.#good.delete(key);
         if (!good.ok) return { stopped: good };
-        this.#good.set(key, now);
+        last = { at: now, paused: !!good.paused };
+        this.#good.set(key, last);
       }
-      const reply = this.ask(agent, said, paid);
+      // The owner can have paused all agents since this call came in.
+      const { shared } = agent;
+      const paused = last && last.at >= seen ? last.paused : shared?.paused;
+      const now =
+        shared && paused !== undefined ? { ...agent, shared: { ...shared, paused } } : agent;
+      const reply = this.ask(now, said, paid);
       if (!this.#news || typeof reply !== "string") return reply;
-      const now = this.#listed();
+      const listed = this.#listed();
       this.#news = false;
-      return { reply, now };
+      return { reply, now: listed };
     }, rest);
   }
   /** How it should be in the list of projects. While a first copy is on its way, that isn't known. */

@@ -27,7 +27,13 @@ import { agentMade, agentTasks, ownerOf, perProject, setAside, taskAmong } from 
  */
 
 /** Who wrote a history entry (B47, B55). */
-export type Author = { actor: "Owner" | "Migration" | "Agent"; agent?: string; session?: string };
+export type Author = {
+  actor: "Owner" | "Migration" | "Agent";
+  agent?: string;
+  session?: string;
+  /** An agent in the cloud, which writes with a key (B106). */
+  key?: string;
+};
 /** A settled request: the resolution, the entry that settled it, and the owner's note. */
 export type Settled = Resolution & {
   revision: number;
@@ -65,6 +71,7 @@ const author = (e: Author): Author => ({
   actor: e.actor,
   ...(e.agent ? { agent: e.agent } : {}),
   ...(e.session ? { session: e.session } : {}),
+  ...(e.key ? { key: e.key } : {}),
 });
 
 /** Every request in a project by ID, in the order raised. Cached per project. */

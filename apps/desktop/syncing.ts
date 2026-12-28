@@ -1,6 +1,7 @@
 import { format } from "../../packages/contracts/format";
 import type { Home, Listed, Reached, Written } from "../../packages/contracts/sync";
 import { arriving, Doubtful, type Got } from "../../packages/core/arriving";
+import { clockOff } from "../../packages/core/computers";
 import { PrefixTaken } from "../../packages/core/keys";
 import type { Entry } from "../../packages/core/light";
 import { isAt, writtenText } from "../../packages/core/synced";
@@ -496,7 +497,8 @@ export function syncingDesk(o: SyncingOptions) {
         };
       } else drops(id);
     }
-    const judges = { chained, signed: signedIt, trusted: o.trusted(), format };
+    const latest = now() + clockOff;
+    const judges = { chained, signed: signedIt, trusted: o.trusted(), format, latest };
     const address = server.joined.address;
     const arrived = arriving({ ...sync.here(id), address }, rest, judges);
     const mode = !home ? "on" : home.key === key ? "here" : "away";

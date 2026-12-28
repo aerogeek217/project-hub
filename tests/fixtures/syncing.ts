@@ -1,5 +1,6 @@
 import type { Location } from "../../packages/contracts/locations";
 import { arriving, type Got } from "../../packages/core/arriving";
+import { clockOff } from "../../packages/core/computers";
 import { writtenText } from "../../packages/core/synced";
 import type { Trusted } from "../../packages/core/trust";
 import {
@@ -127,7 +128,8 @@ export async function computerAt(path: string, me: ComputerKey = newComputerKey(
     /** Takes that in, after the checks that everything from a server goes through. */
     takes(id: string, got: Got, trusted: readonly ComputerKey[] = [], format = 49) {
       const counts = new Map<string, Trusted>([me, ...trusted].map(({ key }) => [key, {}]));
-      const judges = { chained, signed: signedIt, trusted: counts, format };
+      const latest = Date.now() + clockOff;
+      const judges = { chained, signed: signedIt, trusted: counts, format, latest };
       const arrived = arriving({ ...sync.here(id), address: hub }, got, judges);
       return sync.arrive(id, { ...got, mode: "on" }, arrived);
     },

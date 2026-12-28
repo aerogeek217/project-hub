@@ -85,8 +85,9 @@ const here = (): Here => ({
   ...{ id: from.id, address: hub, had: undefined, from: nothing },
   chainsAt: ({ revision, said }) => (revision || said ? undefined : nothing),
 });
+const latest = Number.POSITIVE_INFINITY;
 const takes = (got: Got, trusted = trustedBy(tower.key, both), more: Partial<Here> = {}) =>
-  arriving({ ...here(), ...more }, got, { chained, signed: signedIt, trusted, format });
+  arriving({ ...here(), ...more }, got, { chained, signed: signedIt, trusted, format, latest });
 /** Why it takes nothing, or that it takes all of it. */
 function doubt(...of: Parameters<typeof takes>) {
   try {
@@ -143,6 +144,35 @@ test("what an honest server gives is taken whole, and in parts", () => {
     history: had.history.map((e) => ({ ...e, after: { ...e.after, title: "Other" } })),
   };
   expect(doubt(rest, undefined, { ...more, had: unlike })).not.toBe("taken");
+});
+
+test("what is here can end in the middle of what was signed as one, as after a backup", () => {
+  const { entries } = takes(good);
+  const first = good.copy.to.revision;
+  for (const n of [1, first - 1]) {
+    const texts = good.entries.slice(0, n);
+    const chainsAt: Here["chainsAt"] = ({ revision }) => onTop(nothing, texts.slice(0, revision));
+    const more = {
+      ...{ had: after(from.id, undefined, entries.slice(0, n)), chainsAt },
+      ...{ from: onTop(nothing, texts, []), copied: good.copy },
+    };
+    const rest: Got = { ...good, entries: good.entries.slice(n) };
+    expect(takes(rest, undefined, more).entries).toEqual(entries.slice(n));
+    // It still says all that is in it, so nothing before or after that point can be another.
+    const others = other(good.entries, 0, (good.entries[0] ?? "").replace("Garden", "Kitchen"));
+    const unlike: Here["chainsAt"] = ({ revision }) => onTop(nothing, others.slice(0, revision));
+    const start = onTop(nothing, others.slice(0, n), []);
+    const at = onTop(start, rest.entries, good.messages);
+    expect(doubt({ ...rest, at }, undefined, { ...more, chainsAt: unlike, from: start })).toBe(
+      "changed",
+    );
+    // Only the first one can begin before that, and it has to go on from there.
+    const [one, two, three] = good.written;
+    if (!one || !two || !three) throw Error();
+    expect(doubt({ ...rest, written: [one, one, two, three] }, undefined, more)).toBe("changed");
+    const short = { ...one, to: [n - 1, 0] as [number, number] };
+    expect(doubt({ ...rest, written: [short, two, three] }, undefined, more)).toBe("changed");
+  }
 });
 
 test("what a computer signed can't be left out, changed, moved or put together otherwise", () => {
@@ -234,6 +264,7 @@ test("what is newer than this Hub, or can't be read, is left", () => {
     signed: signedIt,
     trusted: trustedBy(tower.key, both),
     format: format - 1,
+    latest,
   };
   expect(() => arriving(here(), good, old)).toThrow("newer");
   const last = entries.length - 1;

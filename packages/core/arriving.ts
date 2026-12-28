@@ -154,6 +154,8 @@ export type Judges = {
   trusted: ReadonlyMap<string, Trusted>;
   /** The newest kind of entry that this Hub knows. */
   format: number;
+  /** The latest that anything can have been written, by the clock here. */
+  latest: number;
 };
 /** What this computer has of a project already. */
 export type Here = {
@@ -241,11 +243,16 @@ export function arriving(here: Here, got: Got, judges: Judges): Arrived {
     entries: new Set(got.entries.map((_, i) => from.revision + i + 1)),
     said: new Set(got.messages.map((_, i) => from.said + i + 1)),
   };
-  for (const one of got.written) {
+  for (const [n, one] of got.written.entries()) {
     const [start, stop] = [reachedAt(one.from), reachedAt(one.to)];
     const about = { revision: one.from[0] + 1, said: one.from[1] + 1, key: one.key };
-    const inOrder = one.from[0] >= at[0] && one.from[1] >= at[1];
+    // What is here can end inside of the first one, as after a backup that was made in the middle of
+    // it. Its hash is over all of it, so it says as much of the part that is here.
+    const before = n === 0 && one.from[0] <= at[0] && one.from[1] <= at[1];
+    const inOrder = before || (one.from[0] >= at[0] && one.from[1] >= at[1]);
     if (!start || !stop || !inOrder || stop.revision < start.revision || stop.said < start.said)
+      throw new Doubtful("changed", about);
+    if (before && (stop.revision < at[0] || stop.said < at[1]))
       throw new Doubtful("changed", about);
     // What was signed for an earlier copy is in this one only as far as it was sent with it.
     if (one.of && !isUpTo(one.to, copy.to)) throw new Doubtful("changed", about);
@@ -255,22 +262,24 @@ export function arriving(here: Here, got: Got, judges: Judges): Arrived {
       !signed(one.key, writtenText(one.of ?? copy.of, id, start, stop, one.format), one.signature)
     )
       throw new Doubtful("changed", about);
-    const wrote = entries.slice(start.revision - from.revision, stop.revision - from.revision);
+    const first = Math.max(start.revision, from.revision);
+    const wrote = entries.slice(first - from.revision, stop.revision - from.revision);
     // A project that never synced can have been changed in ways that no entry says.
-    const last = entries[start.revision - from.revision - 1] ?? had?.history.at(-1);
-    if (start.revision > 0 && !follows(last?.after, wrote)) throw new Doubtful("unsound", about);
+    const last = entries[first - from.revision - 1] ?? had?.history.at(-1);
+    if (first > 0 && !follows(last?.after, wrote)) throw new Doubtful("unsound", about);
     at = one.to;
     for (let n = start.revision + 1; n <= stop.revision; n++) ofKeys.entries.delete(n);
     for (let n = start.said + 1; n <= stop.said; n++) ofKeys.said.delete(n);
   }
   // What a computer took back counts as never written, so what comes after is judged by the rest.
-  let known = new Known(had, here.asSent);
+  let known = new Known(had, here.asSent, judges.latest);
   let took = false;
   if (ofKeys.entries.size)
     for (const [i, entry] of entries.entries()) {
       const { revision, work } = entry;
       if (ofKeys.entries.has(revision)) {
-        if (took) known = new Known(after(id, had, entries.slice(0, i)), here.asSent);
+        if (took)
+          known = new Known(after(id, had, entries.slice(0, i)), here.asSent, judges.latest);
         took = false;
         if (isStrange(entry, known)) throw new Doubtful("strange", { revision });
       }

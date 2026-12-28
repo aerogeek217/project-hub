@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, onTestFinished, test } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
 import { contextFolder } from "../apps/desktop/context";
 import { evaluationRoot, pictureDesk } from "../apps/desktop/evaluation";
 import { manageLocation } from "../apps/desktop/locations";
+import { moveSession } from "../apps/desktop/moves";
 import { projectsDesk } from "../apps/desktop/projects";
 import { rulesHere } from "../apps/desktop/rules";
 import { agentsHere, rulesFor } from "../apps/desktop/sharing";
@@ -348,6 +349,73 @@ describe("what the owner sends without an answer", () => {
     expect(await second.undone(id, Number(event))).toBe("back");
     expect(await accepts(second)).toMatchObject({ outcome: "accepted" });
     expect(desk.get(id).history.filter(isIt)).toHaveLength(2);
+  });
+});
+
+describe("a folder that moves while the server doesn't answer", () => {
+  /** The shed's folder in one location and another one that it can go to. */
+  async function moving() {
+    const all = await two();
+    const { desk, id } = all;
+    const [profile, source, target] = ["Profile", "Working/Shed", "Archive"].map((name) =>
+      join(realpathSync(desk.dir), name),
+    ) as [string, string, string];
+    for (const path of [profile, source, target]) mkdirSync(path, { recursive: true });
+    writeFileSync(join(source, "plan.txt"), "Four walls");
+    const prompts = { authorize() {}, choose: async () => source, confirm: async () => true };
+    const { revision: expectedRevision } = desk.get(id);
+    const link = { action: "attach", projectId: id, kind: "folder", expectedRevision };
+    const linked = await manageLocation(desk.store, link, prompts, desk.desk.through);
+    const folder = linked.ok && linked.project.locations.at(-1);
+    if (!folder) throw Error("It isn't linked");
+    const moves = moveSession(desk.store, profile, desk.desk.through);
+    const to = { ...prompts, choose: async () => target };
+    const added = await moves({ action: "add", name: "Archive", statuses: [] }, to);
+    if (added.kind !== "places" || !added.places[0]) throw Error("It has nowhere to go");
+    const move = () =>
+      moves(
+        {
+          ...{ action: "move", id: added.places[0]?.location.id, projectId: id },
+          ...{ locationId: folder.id, expectedRevision: desk.get(id).revision },
+        },
+        prompts,
+      );
+    const list = async () => {
+      const said = await moves({ action: "list" }, prompts);
+      return said.kind === "places" ? said.notice : said;
+    };
+    const linkedTo = () => desk.get(id).locations.find((one) => one.id === folder.id)?.path;
+    return { ...all, source, dest: join(target, "Shed"), move, list, linkedTo };
+  }
+
+  test("it stays where it went, and Hub sees by itself that the link got there", async () => {
+    const { desk, laptop, id, source, dest, move, list, linkedTo } = await moving();
+    desk.net.after = (request) => {
+      if (!isChange(request)) return;
+      desk.net.down = true;
+      throw brokenConnection();
+    };
+    expect(await move()).toEqual({ kind: "error", reason: "recovery" });
+    expect([existsSync(source), existsSync(join(dest, "plan.txt"))]).toEqual([false, true]);
+    // Nobody knows yet whether the link counts, so the owner is shown both folders.
+    expect(linkedTo()).toBe(source);
+    expect(await list()).toMatchObject({ source, destination: dest });
+    desk.net.after = undefined;
+    desk.net.down = false;
+    for (const at of [desk, laptop]) await at.desk.look();
+    expect(linkedTo()).toBe(dest);
+    expect(await list()).toBeUndefined();
+    expect(laptop.at(id)).toEqual(desk.at(id));
+  });
+
+  test("it goes back where the server never got the change", async () => {
+    const { desk, id, source, dest, move, list, linkedTo } = await moving();
+    const { revision } = desk.get(id);
+    desk.net.down = true;
+    expect(await move()).toMatchObject({ kind: "error", reason: "storage" });
+    expect([existsSync(source), existsSync(dest)]).toEqual([true, false]);
+    expect([linkedTo(), await list()]).toEqual([source, undefined]);
+    expect(desk.get(id).revision).toBe(revision);
   });
 });
 

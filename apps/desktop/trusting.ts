@@ -618,6 +618,11 @@ export function trustingDesk(o: TrustingOptions) {
     trusted,
     asks,
     hears,
+    /** The same, also where nothing new was counted, as what each of them has isn't. */
+    hearsNow(server: Server, news: News) {
+      asked = undefined;
+      return hears(server, news);
+    },
     settles,
     /** Hub starts, and the owner had paused all agents on all their computers and in the cloud. */
     starts() {
@@ -687,7 +692,8 @@ export function trustingDesk(o: TrustingOptions) {
       heads: Readonly<Record<string, Reached>> = {},
     ) {
       const had = at(server);
-      const gone = { about, name, at: now(), counts: { ...reach(), ...heads } };
+      const counted = trusted().has(about) ? { counted: true as const } : {};
+      const gone = { about, name, at: now(), counts: { ...reach(), ...heads }, ...counted };
       const keep = stays.map((one) => ({ about: one.key, name: one.name, at: now() }));
       says(server, removing(server.joined.me.key, had.lists, gone, keep));
       await sendsList(server);
@@ -709,7 +715,9 @@ export function trustingDesk(o: TrustingOptions) {
         // Of two that removed each other, only the owner says which one it is.
         if (!until || until[id] || (said?.kind !== "removes" && !by.some(isIn))) continue;
         const gone: Said =
-          said?.kind === "removes" ? said : { kind: "removes", about, name, at: now() };
+          said?.kind === "removes"
+            ? said
+            : { kind: "removes", about, name, at: now(), counted: true };
         all.set(about, { ...gone, counts: { ...(gone.counts ?? until), [id]: one.at } });
       }
       const next = [...all.values()];
@@ -721,6 +729,13 @@ export function trustingDesk(o: TrustingOptions) {
     read(keys: readonly string[]) {
       const had = load();
       if (had) save({ ...had, seen: [...new Set([...had.seen, ...keys])].slice(-500) });
+    },
+    /** The computers that count and have this project, as they last signed. */
+    haveIt(id: string): string[] {
+      const all = trusted();
+      return (load()?.marks ?? []).flatMap(({ key, projects }) =>
+        projects[id] && all.has(key) && !all.get(key)?.until ? [key] : [],
+      );
     },
     /** Which computers get a copy of a project, as the owner said on one of them. */
     copiesOf(id: string): readonly string[] | undefined {

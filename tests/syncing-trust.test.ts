@@ -369,6 +369,31 @@ describe("a computer is removed on one that doesn't have a project", () => {
     expect([desk.mode(kite.id), notes(desk, kite.id)]).toEqual(["on", ["Only there"]]);
   });
 
+  test("before that, the owner hears what only that computer has", async () => {
+    const { desk, laptop, kitchen, kite, id } = await three();
+    const only = (at: On, about: On) => at.desk.trusts.only(about.me.key);
+    const none = { moved: [], unnamed: 0, lone: [] };
+    expect(await only(desk, laptop)).toEqual({ ...none, lone: ["Kite"] });
+    expect(await only(desk, kitchen)).toEqual({ ...none, lone: [] });
+    // Kitchen gets a copy too, so it isn't only on Laptop any more.
+    good(await kitchen.desk.copying.brings(kite.id));
+    await late([kitchen, desk]);
+    expect(await only(desk, laptop)).toEqual(none);
+    // One that was moved there is in front of everything else, whatever the server keeps of it.
+    const title = desk.get(id).title;
+    good(await laptop.desk.copying.away(id, true));
+    good(await laptop.desk.copying.away(kite.id, false));
+    expect(await only(desk, laptop)).toEqual({ ...none, moved: [title], unnamed: 1 });
+    // Kitchen had the second one, so it knows what that is called.
+    const both = await only(kitchen, laptop);
+    expect({ ...both, moved: [...both.moved].sort() }).toEqual({ ...none, moved: [title, "Kite"] });
+    expect(await only(desk, kitchen)).toEqual(none);
+    // What it heard last is still true where the server doesn't answer.
+    await desk.desk.look();
+    desk.net.down = true;
+    expect(await only(desk, laptop)).toEqual({ ...none, moved: [title], unnamed: 1 });
+  });
+
   test("where the server says nothing just then, what the others have goes on counting", async () => {
     const { desk, laptop, kitchen, kite } = await three();
     good(await kitchen.desk.copying.brings(kite.id));

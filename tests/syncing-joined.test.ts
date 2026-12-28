@@ -178,6 +178,11 @@ describe("the Sync page and what syncs", () => {
     await together(laptop, kitchen);
     await together(laptop, attic);
     await desk.look();
+    const { id } = laptop.project("Kite", "KI");
+    await laptop.look();
+    const start = await laptop.syncing.copying.start(id, { address: server.url });
+    expect(start).toMatchObject({ ok: true });
+    await laptop.look();
     const before = await desk.ask({ type: "check" });
     expect(counts(before)).toEqual({
       ...{ Desk: "here", Laptop: "counts", Kitchen: "counts", Attic: "counts" },
@@ -196,6 +201,9 @@ describe("the Sync page and what syncs", () => {
     expect(counts(removed)).toEqual({
       ...{ Desk: "here", Laptop: "removed", Kitchen: "counts", Attic: "unknown" },
     });
+    expect(desk.asked.at(-1)?.detail).toContain(
+      "none of your other computers has a copy of “Kite”",
+    );
     await desk.look();
     const told = await laptop.ask({ type: "check" });
     expect(told.at).toMatchObject({ state: "removed", removal: { read: false } });

@@ -50,10 +50,41 @@ export const confirmPrompt = (name: string, code: string) => ({
   detail: `From then on, what is done on it counts here as done by you, and so does every computer that you confirm on it. Only go on if it's yours and shows the code ${code}.`,
   yes: "It's mine",
 });
+/**
+ * What only one of the owner's computers has, as far as Hub knows. `moved`: the titles of projects
+ * that were moved to it, and `unnamed` how many more of these there are that were never here. `lone`:
+ * the titles of others that none of the other computers has a copy of.
+ */
+export type OnlyThere = { moved: readonly string[]; unnamed: number; lone: readonly string[] };
+function onlyThereWords({ moved, unnamed, lone }: OnlyThere): string[] {
+  const [away, alone] = [moved.length + unnamed, lone.length];
+  const more =
+    unnamed === 1 ? "one project that isn't here" : `${unnamed} projects that aren't here`;
+  const names = nameList([...moved.map(quoted), ...(unnamed ? [more] : [])], 8);
+  const [it, was, there] = away === 1 ? ["it", "was", "this project"] : ["them", "were", "these"];
+  return [
+    ...(away
+      ? [
+          `${upper(names)} ${was} moved to that computer. Your other computers don't have what changed in ${it} since then, and won't get it after this. If you can, move ${there} back first.`,
+        ]
+      : []),
+    ...(alone
+      ? [
+          `As far as Hub knows, none of your other computers has a copy of ${nameList(lone.map(quoted), 8)}. ${alone === 1 ? "It stays" : "They stay"} on the server, and you can still get a copy of ${alone === 1 ? "it" : "them"} here.`,
+        ]
+      : []),
+  ];
+}
+const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const nothingThere: OnlyThere = { moved: [], unnamed: 0, lone: [] };
 /** `keys`: so many keys that were made on it are in use. */
-export const removePrompt = (name: string, keys = 0) => ({
+export const removePrompt = (name: string, keys = 0, only = nothingThere) => ({
   message: `Remove ${quoted(name)} from the server?`,
-  detail: `It gets and sends nothing more from now on. The copies of your projects that are on it stay there, because Hub can't delete them from here.${keys ? ` ${keys === 1 ? "A key for an agent that was made on it goes" : `${keys} keys for agents that were made on it go`} on working. If you don't trust that computer any more, revoke ${keys === 1 ? "it" : "them"} under Agent access.` : ""}`,
+  detail: `${onlyThereWords(only)
+    .map((one) => `${one}\n\n`)
+    .join(
+      "",
+    )}It gets and sends nothing more from now on. The copies of your projects that are on it stay there, because Hub can't delete them from here.${keys ? ` ${keys === 1 ? "A key for an agent that was made on it goes" : `${keys} keys for agents that were made on it go`} on working. If you don't trust that computer any more, revoke ${keys === 1 ? "it" : "them"} under Agent access.` : ""}`,
   yes: "Remove",
 });
 export const leavePrompt = (last: boolean) => ({

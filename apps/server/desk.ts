@@ -56,10 +56,10 @@ const no = (reason: "moved" | "unsigned" | "removed"): No => ({
 export type RulesHere = { shared: number; projects: Record<string, number>; documents: number };
 type Ruled = RulesHere & { from: News["rules"] };
 const everyone = () => false;
-/** How the owner's settings hang together, each on top of the ones before. */
 /** How often the list of projects is compared with their stores, and how many of them at once. */
 export const compares = { every: 30 * 60_000, most: 50 };
 export type Due = { id: string; n: number };
+/** How the owner's settings hang together, each on top of the ones before. */
 export const settingsChain: SettingsChain = { chained, digest: (one) => hashOf(settingsText(one)) };
 /** The highest number that settings can have on a server that has none, as after it was lost. */
 const mostSettings = 1_000_000;
@@ -127,6 +127,19 @@ export class Desk {
     const { copy } = listed.parse(JSON.parse(String(row.what)));
     const sql = "UPDATE project SET n=0,what=NULL,home=?,copy=? WHERE id=?";
     this.#at.run(sql, JSON.stringify(where), copy, id);
+    this.#unruled(id);
+  }
+  /** The owner's rules for a project go with it. The computer that sends them sees that they changed. */
+  #unruled(id: string) {
+    const rules = this.#rules();
+    if (!rules?.projects[id]) return;
+    const { [id]: _, ...projects } = rules.projects;
+    const { from } = rules;
+    const digest = hashOf(`${from?.digest} without ${id}`);
+    const is: Ruled = { ...rules, projects, from: from && { ...from, digest } };
+    this.#at.run("DELETE FROM rule WHERE about=?", aboutKey({ kind: "project", project: id }));
+    this.#keep("rules", is);
+    this.#ruled = { is };
   }
   /**
    * The projects to compare with their stores now, with how far each is by this list. Some every half
@@ -184,8 +197,9 @@ export class Desk {
   }
   /**
    * Takes newer ones, on top of those that are there. Some can lie between, as when the server was
-   * taken back to an earlier point. A server that has none takes those that the owner has. Nobody can
-   * begin with a number so high that none comes after it.
+   * taken back to an earlier point. Then any of the computers can bring back what another one signed.
+   * A server that has none takes those that the owner has. Nobody can begin with a number so high that
+   * none comes after it.
    */
   sets(one: Settled, by: string, address: string): { ok: true } | (No & Partial<Settled>) {
     if (!this.#isIn(by)) return no("removed");
@@ -193,8 +207,7 @@ export class Desk {
     const had = this.settled();
     // The same again, since the answer was lost.
     if (had?.settings.signature === signature) return { ok: true };
-    if (said.key !== by || !signedIt(by, sharedText(address, said), signature))
-      return no("unsigned");
+    if (!signedIt(said.key, sharedText(address, said), signature)) return no("unsigned");
     if (!follows(one, had, settingsChain) || (!had && said.settings.n > mostSettings))
       return { ...no("moved"), ...had };
     this.#keep("settings", one);

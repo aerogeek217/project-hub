@@ -49,6 +49,11 @@ export const limits = {
   atOnce: { key: 8, all: 32 },
   /** So many milliseconds the rest of a call by an agent can take to arrive. */
   arrives: 20_000,
+  /**
+   * A key that has used up its share is only told so. Its program has to say first which of its calls
+   * that is for, so this much of it is read, for so long, and of so many at once.
+   */
+  over: { most: 64_000, arrives: 1_000, atOnce: { key: 2, all: 8 } },
   /** Calls with one key in a minute. */
   minute: 120,
   /**

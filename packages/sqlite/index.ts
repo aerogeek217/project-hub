@@ -991,14 +991,19 @@ export async function openCatalog(
      */
     function differs(): Differing[] {
       return state.differs().flatMap(({ projectId: id, lost, damaged }) => {
-        const title = removedAt(id) === undefined && titleOf.get(id)?.title;
+        const title = nameOf(id);
         const how = { ...(lost ? { lost } : {}), ...(damaged ? { damaged } : {}) };
-        return typeof title === "string" ? [{ id, title, ...how }] : [];
+        return title === undefined ? [] : [{ id, title, ...how }];
       });
+    }
+    /** What a project is called, unless it is out of Hub. */
+    function nameOf(id: string): string | undefined {
+      const title = removedAt(id) === undefined && titleOf.get(id)?.title;
+      return typeof title === "string" ? title : undefined;
     }
     const { writer: _, ...syncs } = sync;
     return {
-      get,
+      ...{ get, titleOf: nameOf },
       /** The projects that sync, for whoever sends and receives (B106). */
       sync: syncs,
       ...rulesShelf(db, transaction, (id) => !!exists.get(id) && removedAt(id) === undefined),
@@ -1781,17 +1786,34 @@ export async function openCatalog(
       /** A cover or kept image by its digest, for a project that syncs (B106), and one that came. */
       picture: (key: string) => (path === ":memory:" ? undefined : readPicture(path, key)),
       takePicture: (key: string, bytes: Uint8Array) => takePicture(path, key, bytes),
-      setLocation(input: unknown, candidate: Location | null) {
+      /**
+       * `request` names a change that something else depends on, such as where a folder is by then.
+       * Whoever asks for that one again hears whether it was made or can still be (B106). `check`
+       * refuses a new one by throwing.
+       */
+      setLocation(
+        input: unknown,
+        candidate: Location | null,
+        request?: string,
+        check?: () => void,
+      ) {
         const action = locationAction.parse(input);
+        const payload = JSON.stringify({ location: action });
         return transaction(db, () => {
+          const previous = request && replay(request, payload);
+          if (previous) return previous;
+          check?.();
           const current = get(action.projectId);
           if (!current) throw new Conflict();
           const next = applyLocation(current, action, candidate, new Date().toISOString());
-          record(next, null, null);
+          record(next, request ?? null, request ? payload : null);
           placeAt(next);
           return next;
         });
       },
+      /** Whether a change of a project was made that came with this request. */
+      wasMade: (request: string) =>
+        !!db.prepare("SELECT 1 FROM history WHERE requestId=?").get(request),
       all: () => every(portfolio.all()),
       notes,
       /** Each project with its revision, for whoever only asks whether anything changed. */
