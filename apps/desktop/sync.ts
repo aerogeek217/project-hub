@@ -25,9 +25,10 @@ export type SyncOptions = {
   computers(): readonly JoinedComputer[];
   request: typeof fetch;
   own: Lists;
-  agents(): AgentHere[];
-  /** The owner's rules for agents, as the ones in the cloud get them. */
-  rules(): CloudRules;
+  /** Who has access here to these projects. */
+  agents(projects: readonly string[]): AgentHere[];
+  /** The owner's rules for agents, as the ones in the cloud get them for these projects. */
+  rules(projects: readonly string[]): CloudRules;
   /** A backup that is made and checked before anything is replaced. */
   backup(): Promise<void>;
   /** The server says that this computer was removed. */
@@ -88,6 +89,7 @@ export function syncDesk(o: SyncOptions) {
       copying.came(id);
       o.changed(id);
     },
+    barred: () => (trouble?.why === "withheld" ? trouble.why : undefined),
     ...(o.waits === undefined ? {} : { waits: o.waits }),
     ...(o.pause === undefined ? {} : { pause: o.pause }),
   });
@@ -95,7 +97,7 @@ export function syncDesk(o: SyncOptions) {
   const count = () => o.computers().filter(({ removed }) => removed === undefined).length;
   const copying: CopyingDesk = copyingDesk({
     ...{ store: o.store, desk, trusted: trust.trusted, changed: o.changed, failed, now },
-    ...{ canBegin: () => trust.canBegin(count()), backup: o.backup },
+    ...{ canBegin: () => trouble?.why !== "withheld" && trust.canBegin(count()), backup: o.backup },
   });
 
   /** The projects on the server, as it last listed them, and the agents elsewhere. */
@@ -130,7 +132,7 @@ export function syncDesk(o: SyncOptions) {
     const isIn = o.computers().some(({ key, removed }) => key === from?.key && !removed);
     const by = from && trust.trusted().get(from.key);
     if (!isMine && isIn && by && !by.until) return;
-    const all = o.rules();
+    const all = o.rules(trust.shared());
     if (!(from?.key === me.key && from.digest === all.digest)) await rules(all);
   }
   /** Asks the server for all that is new, and does what is still to be done. */
@@ -144,24 +146,31 @@ export function syncDesk(o: SyncOptions) {
     // What was sent before comes first, since nothing else changes in that project until then.
     const waits = await desk.resumes();
     if (waits?.is === "closed") return waits;
-    const { asking, went } = trust.asks(at);
+    const { asking, went } = await trust.asks(at);
     const news = await at.news(asking);
     if (isRefusal(news)) return troubleOf(desk.parts.refused(news)) ?? { why: "offline" };
     went();
-    told(undefined);
+    // These two aren't over because the server answers.
+    if (trouble?.why !== "withheld" && trouble?.why !== "fault") told(undefined);
     await trust.hears(at, news);
-    trust.looks(at);
-    await goOn();
-    const isUsed = sync.synced().some(({ of }) => of.address === at.joined.address);
+    const isUsed = trust.shared(at.joined.address).length > 0;
     if (news.settings || isUsed) await trust.settles(at, news.settings);
-    others = await desk.follows(at, news.projects, news.left);
     last = news;
+    // Nothing of the server counts while it keeps back what the owner said on another computer.
+    if (isUsed && (await trust.looks(at, news)).length) {
+      stands({ why: "withheld" });
+      return trouble;
+    }
+    if (trouble?.why === "withheld") told(undefined);
+    await goOn();
+    others = await desk.follows(at, news.projects, news.left);
     checks();
     if (isUsed) await sendsRules(at, news.rules);
     const { key } = at.joined.me;
     for (const { id } of others)
       if (trust.copiesOf(id)?.includes(key) && !trust.difference()) await copying.brings(id);
     await copying.looks();
+    if (trouble?.why === "fault") told(undefined);
     return trouble;
   }
   const troubleOf = (ended: Ended | undefined): Trouble | undefined =>
@@ -183,6 +192,8 @@ export function syncDesk(o: SyncOptions) {
         try {
           found = await looks().catch((error) => troubleOf(desk.parts.without(error)));
         } catch (error) {
+          // Whoever looks at a project shouldn't take it for up to date.
+          if (!stopped) stands({ why: "fault" });
           failed(error);
         }
       } while (more && !stopped && !found);
@@ -214,7 +225,7 @@ export function syncDesk(o: SyncOptions) {
     view: trust.view,
     async joins() {
       const at = await server();
-      if (at) trust.begins(at);
+      if (at) trust.joins(at);
       void look();
     },
     async lets(key, name) {

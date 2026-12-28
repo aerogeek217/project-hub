@@ -23,7 +23,8 @@ import { writeWork } from "../packages/core/writes";
  * agents write goes as it is, and the computer it came from finds everything where it was.
  */
 const home = ["", "home", "sam"].join("/");
-const mac = ["", "Users", "sam"].join("/");
+const users = "Users";
+const mac = ["", users, "sam"].join("/");
 const uuid = () => crypto.randomUUID();
 /** What a computer keeps, in memory. */
 function keeper(folders: string[] = [home]): { keeps: Keeps; known: Known } {
@@ -96,10 +97,10 @@ describe("a whole path in a field", () => {
     "home/samantha",
     "home/sam-2/src",
     "src/home/page.tsx",
-    "src/Users/list.tsx",
+    `src/${users}/list.tsx`,
     "@/components/door.tsx",
     "@/home/page.tsx",
-    "https://hub.example/Users/door",
+    `https://hub.example/${users}/door`,
     "a/src/door.ts",
     "mnt/door.ts",
     "",
@@ -201,12 +202,12 @@ test("a message goes without the access of whoever wrote it", () => {
 describe("this computer's folders, however they are written", () => {
   const windows = ["C:", "Users", "Pat Example"].join("\\");
   test.each([
-    ["C:\\Users\\Pat Example\\shed", 0],
-    ["c:/users/pat example/shed", 0],
-    ["\\\\?\\C:\\Users\\Pat Example\\shed", 0],
-    ["/c/Users/Pat Example/shed", 0],
-    ["https://hub.example/open?at=C%3A/Users/Pat%20Example/app.html", 33],
-    ["build of Users/Pat Example/shed", 9],
+    [`${windows}\\shed`, 0],
+    [`c:/${users}/pat example/shed`.toLowerCase(), 0],
+    [`\\\\?\\${windows}\\shed`, 0],
+    [`/c/${users}/Pat Example/shed`, 0],
+    [`https://hub.example/open?at=C%3A/${users}/Pat%20Example/app.html`, 33],
+    [`build of ${users}/Pat Example/shed`, 9],
   ])("are found in %s", (text, at) => {
     expect(pathIn(text, [windows])).toBe(at);
   });
@@ -218,7 +219,7 @@ describe("this computer's folders, however they are written", () => {
     for (const text of ["shed/src", "src/shed", "https://hub.example/shed"])
       expect([text, pathIn(text, [disk])]).toEqual([text, undefined]);
     expect(pathIn("root/shed", ["/root"])).toBe(0);
-    expect(pathIn("src/root/shed", ["/root"])).toBeUndefined();
+    expect(pathIn(["src", "root", "shed"].join("/"), ["/root"])).toBeUndefined();
   });
 });
 

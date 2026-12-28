@@ -60,6 +60,12 @@ test("each computer says in a line whether what is done on it counts here", () =
   expect(says(of(laptop))).toBe("Confirmed on this computer.");
   expect(says(of(laptop, { confirmedBy: [attic] }))).toBe("Confirmed on “Attic”.");
   expect(says(of(laptop, { confirmedBy: [desk, attic] }))).toBe("Confirmed on this computer.");
+  // While it runs it says each day how far it is.
+  const heard = (days: number) => ({ heard: Date.now() - days * 24 * 60 * 60_000 });
+  expect(says(of(laptop, heard(1)))).toBe("Confirmed on this computer.");
+  expect(says(of(laptop, heard(3)))).toMatch(
+    /^Confirmed on this computer\. Nothing heard from it since \w+ \d+/,
+  );
   expect(says(of(laptop, { confirmedThis: false }))).toBe(
     "Confirmed on this computer. It hasn't confirmed this one yet.",
   );

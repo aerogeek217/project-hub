@@ -122,9 +122,23 @@ export function removing(
   return [...mine.filter(({ about }) => !named.has(about)), { ...gone, kind: "removes" }, ...said];
 }
 /**
+ * What this computer says of the others where the server has another list with its signature: it lost
+ * its own, as when its files were put back from a backup, and may have said something since. Of each
+ * computer the newest word counts, and between two of the same time the one that puts it out.
+ */
+export function rejoined(theirs: readonly Said[], ours: readonly Said[]): Said[] {
+  const all = new Map(theirs.map((one) => [one.about, one]));
+  for (const one of ours) {
+    const had = all.get(one.about);
+    if (!had || one.at > had.at || (one.at === had.at && one.kind === "removes"))
+      all.set(one.about, one);
+  }
+  return [...all.values()];
+}
+/**
  * The lists that this computer goes by from now on, once some more came. It hears nothing any more
- * from one that it knows was removed, and never an older list than it had. What it says itself comes
- * from nobody else.
+ * from one that it knows was removed, and never an older list than it had. What it says itself is
+ * only what it signed (`rejoined`).
  */
 export function heard(me: string, known: readonly Saying[], came: readonly Saying[]): Saying[] {
   const trusted = trustedBy(me, saidIn(known));
@@ -133,6 +147,15 @@ export function heard(me: string, known: readonly Saying[], came: readonly Sayin
     if (one.by !== me && !trusted.get(one.by)?.until && one.n > (all.get(one.by)?.n ?? 0))
       all.set(one.by, one);
   return [...all.values()];
+}
+
+/**
+ * The same without what anybody could fill them with: the lists of computers that count here for
+ * something, and of those that did before.
+ */
+export function counted(me: string, known: readonly Saying[], all: readonly Saying[]): Saying[] {
+  const trusted = trustedBy(me, saidIn(all));
+  return all.filter(({ by }) => trusted.has(by) || known.some((one) => one.by === by));
 }
 
 /** Why what a computer wrote doesn't count as the owner's. */

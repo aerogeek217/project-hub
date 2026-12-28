@@ -534,11 +534,8 @@ app
         paused: () => agents.isPaused,
         setPaused: (on) => agents.pause(on),
       },
-      agents: () => {
-        const ids = store.sync.synced().map(({ id }) => id);
-        return agentsHere(agents.status().grants, ids, store.sync.aliasFor);
-      },
-      rules: () => rulesFor(rules.read(), (id) => !!store.sync.syncedAt(id)),
+      agents: (ids) => agentsHere(agents.status().grants, ids, store.sync.aliasFor),
+      rules: (ids) => rulesFor(rules.read(), (id) => ids.includes(id)),
       backup: async () => void (await saveBackup(path, "manual", store.doubt)),
       removed: joined.removed,
       changed: () => news(),
@@ -1066,7 +1063,7 @@ app
         const { change } = action;
         if ("projectId" in change && !store.get(change.projectId)) throw Error("Unknown project");
         workflow.change(change);
-        if ("projectId" in change && store.sync.syncedAt(change.projectId))
+        if ("projectId" in change)
           syncing?.wants({ returns: { [change.projectId]: change.returns } });
         stay.update();
         return status();

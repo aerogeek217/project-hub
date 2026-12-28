@@ -10,6 +10,7 @@ import { workflowStore } from "../apps/desktop/workflow";
 import { mayStart } from "../apps/runner/choose";
 import { realHub, talk } from "../apps/runner/hub";
 import { closedToAgents, SyncClosed } from "../packages/core/syncing";
+import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { brokenConnection, computerOn, newServer, type On, two } from "./fixtures/syncDesk";
 import { uuid } from "./fixtures/syncing";
@@ -125,6 +126,32 @@ describe("agents and the owner's window with a project that syncs", () => {
     await laptop.desk.look();
     expect(laptop.at(id)).toEqual(desk.at(id));
     expect(laptop.get(id).history.at(-1)?.work).toMatchObject({ type: "endWait" });
+  });
+
+  test("the command that waits wakes no agent for work that the cloud gave it", async () => {
+    const { server, desk, id } = await two();
+    const { asks } = await agentOn(desk, "Painter");
+    const kinds = ["work", "answers", "returned", "checks", "reports", "notes", "messages"];
+    const news = async () => {
+      const said = await asks("wait", { projectId: id, kinds });
+      expect(said).toMatchObject({ ok: true });
+      return (said.news as { about: string }[]).filter(({ about }) => about !== "Discussion");
+    };
+    expect(await news()).toEqual([]);
+    const lead = await server.agent({ projects: [id], level: "coordinate" });
+    good(await lead.writes("desktop", paint));
+    await desk.desk.look();
+    const item = [...workspace(desk.get(id)).items.values()].at(-1)?.id;
+    good(await lead.writes("claim", { id: item, note: "On it" }));
+    const to = { recipient: "Painter", kind: "Agent", note: "Yours now" };
+    good(await lead.writes("handoff", { id: item, ...to }));
+    await desk.desk.look();
+    const feed = JSON.stringify(await asks("feed", { projectId: id, mine: true }));
+    expect(feed).not.toContain(item);
+    expect(await news()).toEqual([]);
+    // Once the owner opened the project to it, it's news like any other.
+    desk.sync.allowCloud(id, { all: true });
+    expect((await news()).length).toBeGreaterThan(0);
   });
 
   test("an idea goes into it", async () => {

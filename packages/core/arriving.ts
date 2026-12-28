@@ -2,6 +2,7 @@ import { event, extended, type Project } from "../contracts";
 import { type DiscussionEntry, discussionEntry } from "../contracts/discussions";
 import { type Copied, message, type Newer, type Reached } from "../contracts/sync";
 import { type AsSent, isStrange, Known } from "./byKey";
+import { canBe } from "./discussions";
 import { withKey } from "./index";
 import { type Entry, same } from "./light";
 import { haveText, isAt, writtenText } from "./synced";
@@ -128,8 +129,9 @@ export class Doubtful extends Error {
   }
 }
 
-/** Whether a message is from no key, which always writes as an agent with that key. */
-const isStrangeSaid = ({ entry: { by } }: Said) => by.kind !== "Agent" || !withKey(by.grant);
+/** Whether a message is from no key, which always writes as an agent with that key, by the rules. */
+const isStrangeSaid = ({ entry }: Said, before: readonly DiscussionEntry[]) =>
+  entry.by.kind !== "Agent" || !withKey(entry.by.grant) || !canBe(before, entry);
 
 /** A project as it is after these entries. What belongs to this computer stays. */
 export function after(
@@ -161,6 +163,8 @@ export type Here = {
   had: Project | undefined;
   /** A part of it as it went to others, since that's what they changed. */
   asSent?: AsSent | undefined;
+  /** What was said in one of its topics so far. */
+  topic?: ((id: string) => readonly DiscussionEntry[]) | undefined;
   /** How far it is, and the chains at any point up to there. */
   from: Reached;
   chainsAt: ChainsAt;
@@ -273,9 +277,16 @@ export function arriving(here: Here, got: Got, judges: Judges): Arrived {
       known.add(entry);
       took ||= work?.type === "undo";
     }
-  for (const n of ofKeys.said) {
-    const one = messages[n - from.said - 1];
-    if (!one || isStrangeSaid(one)) throw new Doubtful("strange", { said: n });
+  if (ofKeys.said.size) {
+    const topics = new Map<string, DiscussionEntry[]>();
+    for (const [i, one] of messages.entries()) {
+      const said = from.said + i + 1;
+      const topic = topics.get(one.topic) ?? [...(here.topic?.(one.topic) ?? [])];
+      topics.set(one.topic, topic);
+      if (ofKeys.said.has(said) && isStrangeSaid(one, topic))
+        throw new Doubtful("strange", { said });
+      topic.push(one.entry);
+    }
   }
   return { entries, messages };
 }

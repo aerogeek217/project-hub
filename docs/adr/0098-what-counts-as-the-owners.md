@@ -40,15 +40,16 @@ Everything else stops that project here, and Hub says what is wrong: it can't be
 
 **4. What came with a key counts for less, and never for more.**
 
-`packages/core/fromCloud.ts` is the one place that says whether work was handed out in the cloud. All tools for agents and the runner ask it.
+`packages/core/fromCloud.ts` is the one place that says whether work was handed out in the cloud. All tools for agents, the runner and the context folder ask it.
 
 - *Only what an entry changed is its writer's.* An entry holds the whole item, so a note of the owner's on an issue says nothing about the words that are in it. Each field counts as from whoever changed it last. Only the owner makes words from the cloud their own that way. An agent here that edits them doesn't.
 - *These are the words of a task:* the title, the description and all other fields that say what to do, what it waits for, its retests, requirements and attachments, its objective, what somebody said with a return, an answer or a handoff, and that it was moved. So are its resources, except those that an agent names for its own work. The same goes for the work above it, its steps and what it depends on. A field that is new in Hub counts as well until somebody decides otherwise.
-- *These open nothing here:* a hold or a wait of somebody here that was ended in the cloud, a dependency that was finished there, a review that was passed there, and work that was put back to an earlier stage there, or that a key took up after it was delivered here.
+- *These open nothing here:* a hold or a wait of somebody here that was ended in the cloud, a dependency that was finished there, a review that was passed there, and work that was put back to an earlier stage there, or that a key took up after it was delivered here. That goes for work that was merged into other work there too, and for a retest once a hold of the owner's was lifted there.
+- *Messages follow the same rules as on the server.* A key settles nothing that was put to the owner, reopens nothing that they decided, and moves no topic to an issue after they did.
 - *To begin something or report on it* isn't handing it out, as long as an agent there does that for itself. Whom it's assigned to counts, whatever name is given for who did that, since an agent here can have the same name. What was handed in there counts as from the cloud for whoever checks it, because checking means running it. So the queue of an agent here has nothing of it, a review and an answer included. Only what somebody has to decide in triage is there for a coordinator, who reads it and runs nothing.
 - *An agent here that already has the work* finishes it when the words are changed in the cloud. It hears that they were changed and goes on reading the old ones. It can't claim that work again. A step that was added there to its work is new, and isn't part of what it has.
 - *An agent here that doesn't hand out work* reads none of the cloud's words. Every text counts as one that Hub doesn't know as a name, an ID, a time or one of a few fixed values. So a field that is new in Hub is left out until somebody decides otherwise. It sees that something is there, with its number and its title, so that nobody makes it twice. A coordinator and the owner read everything.
-- *The owner can open a project to work from the cloud,* or a single item with all that is in it, as it is now. A later change there closes that part again.
+- *The owner can open a project to work from the cloud,* or a single item with all that is in it, as it is now. A later change there closes that part again. So does another state that takes the place of the one they saw.
 - *Undo* takes back only what came before it, and only the owner has it. Nothing with a key can undo.
 
 **5. Whose signature counts is the owner's word, on each computer.**
@@ -61,13 +62,16 @@ Everything else stops that project here, and Hub says what is wrong: it can't be
 - *A key that was removed* doesn't come back. A computer of the owner's joins again with a new one.
 - *The order doesn't matter.* Each time a removal counts, who belongs is worked out anew from the start. Each computer begins with itself, so two can come to different results while they have removed each other, or while one hasn't heard yet of a removal.
 - *A computer that has heard of a removal* takes no newer list from that key.
+- *What the owner decides here counts at once.* Hub reads its file again after each answer of the server, so a decision that was made while it waited stays. A computer that lost its own list, as after a backup, takes back the one on the server and puts what was said since on top. Of each other computer the newest word counts.
+- *Only what is from a computer that counts here, or once did, is kept.* So nobody can fill the file with keys that they made up.
 
 **6. Each computer says now and then how far it is.**
 
 It signs a mark with the time, the point of each project, and the number and hash of its own list and of the settings it goes by. Another computer compares that with what the server gives it. So it notices when the server holds back a removal that another one has heard of, gives older settings, keeps the newest changes to itself, or shows two computers two different pasts.
 
-- *A new computer* waits until the one that let it in has signed a mark after that. An older state can't have that in it.
-- Hub shows since when it has heard nothing of another computer. It can't tell whether that one is off or the server is hiding something.
+- *A new computer* waits until the one that let it in has signed a mark after that. An older state can't have that in it. Only the first computer of all doesn't wait, and it has to know of no other one itself. How many the server says there are isn't enough.
+- *When a list or the settings that a mark names aren't there,* Hub asks once more, since something can have been said between two questions. If they're still missing, nothing from the server counts until they come: projects can be read and not changed, no other one is taken in, and Hub names the computer that said it. The owner can make the same change on this computer, or go on with a project here alone, which asks the server for nothing. A computer sends its list before the mark that names it, so an honest server is never suspected for that.
+- *Hub shows since when it has heard nothing* of a computer that counts, once that is two days ago. It can't tell whether that one is off or the server is hiding something.
 
 **7. The owner's lists, defaults and Pause all agents are one signed document.**
 

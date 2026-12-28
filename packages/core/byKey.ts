@@ -211,6 +211,8 @@ export function isStrange(entry: Entry, known: Known): boolean {
   if (holds && !same(item.lease, was.lease) && partOf(holds) !== key) return true;
   // What it asks for is its own, or for whoever delivered what it checked.
   const asked = [key, ...resolve.flatMap(({ id }) => known.asked(id)?.raise.grant ?? [])];
+  // Pictures lie in a folder on a computer, so nobody in the cloud can name or keep one.
+  if (raise?.images || resolve.some(({ artifacts }) => artifacts)) return true;
   if (raise && (known.asked(raise.id) || !asked.some((by) => partOf(by) === partOf(raise.grant))))
     return true;
   if (resolve.length && !may.ends) return true;

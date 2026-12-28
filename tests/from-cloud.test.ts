@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
+import { type Project, project } from "../packages/contracts";
 import type { WorkInput } from "../packages/contracts/work";
+import { strangeIn } from "../packages/core/byKey";
 import { cloudSays, cloudWaits, elsewhereWords, syncNote } from "../packages/core/cloudSays";
 import { fieldsOf, queueFor } from "../packages/core/control";
 import { agentSays } from "../packages/core/coordinators";
@@ -551,4 +553,87 @@ test("Hub says what else the owner has to know of their projects on other comput
     "Only on Desk for now, so here you could only read it",
   );
   expect(elsewhereWords({ id: "p", title: "Garden shed" })).toBeUndefined();
+});
+
+/** What an agent here with a grant is offered to start with. */
+const ready = (b: Bench, as = desk) =>
+  nextRows([b.state.p], () => 1, { agent: as.agent ?? "", client: as.client, now: +b.state.now })
+    .filter((row) => row.ready)
+    .map(({ id }) => id);
+/** Whether it's shut to the agents here, and whether one is offered it all the same. */
+const stands = (b: Bench, id: string) => [shut(b, id), ready(b).includes(id)];
+
+test("a hold of the owner's that ends in the cloud opens no work that was to test again", () => {
+  const b = bench();
+  const first = b.act(issue("Hinge"));
+  b.act(claims(first, desk), desk);
+  const hands = { type: "review", id: first, note: "x", release: true, candidate: "v1" };
+  b.act(hands as WorkInput, desk);
+  const retests = [{ dependency: first, candidate: "v1" }];
+  const next = b.act(issue("Try the hinge", { dependencies: [first], retests }));
+  b.act({ type: "hold", id: first, reason: "Nobody touches it, the glue is wet" } as WorkInput);
+  expect(ready(b)).not.toContain(next);
+  b.act({ type: "unhold", id: first } as WorkInput, lead);
+  expect(stands(b, next)).toEqual([true, false]);
+});
+
+test("work that the cloud merged into finished work opens nothing that waits for it", () => {
+  const b = bench();
+  b.state.standard = { level: "delegated" };
+  b.state.coordinator = true;
+  const roof = b.act(issue("Look at the roof"));
+  const report = (title: string) =>
+    b.act(
+      issue(
+        title,
+        {},
+        { suggest: true, origin: "report", creator: { kind: "Agent", name: "Builder" } },
+      ),
+      desk,
+    );
+  const triage = (id: string, more: object, as?: As) =>
+    b.act({ type: "triage", id, ...more } as WorkInput, as);
+  /** What waits for the one, or for another that the owner merged into it before. */
+  const waits = (isChain: boolean) => {
+    const [one, two] = [report("The gas leaks"), report("It smells of gas")];
+    b.act({ type: "accept", id: one } as WorkInput);
+    const next = b.act(issue("Light the stove", { dependencies: [isChain ? one : two] }));
+    if (isChain) {
+      triage(one, { outcome: "back" });
+      triage(one, { outcome: "merge", into: two });
+    }
+    triage(two, { outcome: "merge", into: roof, note: "x" }, lead);
+    return next;
+  };
+  const all = [waits(false), waits(true)];
+  b.move(roof, { stage: "Done" });
+  for (const next of all) expect(stands(b, next)).toEqual([true, false]);
+});
+
+test("work that waits for the owner stays theirs once a key puts it back to To do", () => {
+  const waits = { for: "the owner says that the shop is closed", wake: "owner" };
+  const made = () => {
+    const b = bench();
+    const id = b.act(issue("Release it"));
+    b.act(claims(id, desk), desk);
+    b.act({ type: "release", id, note: "x", wait: waits } as WorkInput, desk);
+    expect(ready(b)).not.toContain(id);
+    return { b, id };
+  };
+  const one = made();
+  one.b.move(one.id, { stage: "To do" }, lead);
+  expect(stands(one.b, one.id)).toEqual([true, false]);
+  // The same from a server that leaves the wait on it, which no rule does.
+  const { b, id } = made();
+  const is = b.state.p.history.at(-1)?.after;
+  const revision = b.state.p.revision + 1;
+  const entry = {
+    ...{ actor: "Agent", agent: lead.agent, session: "night", key: keyId(2) },
+    ...{ at: new Date(+b.state.now).toISOString(), revision, before: is, after: is },
+    work: { type: "edit", item: { ...b.item(id), revision, stage: "To do" } },
+  } as unknown as Project["history"][number];
+  const next = project.parse({ ...b.state.p, revision, history: [...b.state.p.history, entry] });
+  if (strangeIn(b.state.p, next.history.slice(-1))) return;
+  b.state.p = next;
+  expect(stands(b, id)).toEqual([true, false]);
 });

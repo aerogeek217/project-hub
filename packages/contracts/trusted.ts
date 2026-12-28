@@ -42,6 +42,8 @@ export const trustedComputer = z.strictObject({
   removedBy: keys,
   /** When it was removed, as the one that did says. */
   removedAt: moment.optional(),
+  /** When it last said how far it is, by its own clock. It says so at least once a day while it runs. */
+  heard: moment.optional(),
   /** Whether it has confirmed this one. While it hasn't, it takes nothing that was done here. */
   confirmedThis: z.boolean(),
   /**
