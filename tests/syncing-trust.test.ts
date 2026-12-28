@@ -1,6 +1,17 @@
+import { copyFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
 import type { SyncClosed } from "../packages/core/syncing";
-import { brokenConnection, computerOn, type On, pairs, two } from "./fixtures/syncDesk";
+import {
+  brokenConnection,
+  computerOn,
+  folder,
+  type On,
+  pairs,
+  refusedConnection,
+  two,
+} from "./fixtures/syncDesk";
 import { good } from "./server/fixtures/cloud";
 
 const comment = (id: string, note: string) => ({ type: "comment", id, note });
@@ -296,6 +307,90 @@ describe("what the owner's computers share besides projects", () => {
   });
 });
 
+describe("a computer goes back to an older backup and joins again", () => {
+  /** Everything of that computer as it is now, for a new start with another key. */
+  const backup = (at: On) => {
+    const dir = folder();
+    const db = new DatabaseSync(at.path);
+    db.exec(`VACUUM INTO '${join(dir, "hub.sqlite")}'`);
+    db.close();
+    copyFileSync(join(at.dir, "server.trust.json"), join(dir, "server.trust.json"));
+    return dir;
+  };
+  /** It can't open the key from back then any more, so it joins with a new one. */
+  async function returns({ server, desk }: Awaited<ReturnType<typeof two>>, dir: string) {
+    const again = await computerOn(server, "Laptop", { dir });
+    good(await server.joins(again.me, "Laptop"));
+    const next = { key: again.me.key, name: "Laptop" };
+    good(await server.signed("POST", "/v1/computers/approve", next, desk.me));
+    for (const at of [desk, again]) await at.knows();
+    await again.desk.trusts.joins();
+    await again.desk.look();
+    await desk.desk.trusts.lets(again.me.key, "Laptop");
+    for (const at of [desk, again, desk]) {
+      at.later(11 * 60_000);
+      await at.desk.look();
+    }
+    return again;
+  }
+
+  test("what it did after the backup goes on counting on every computer", async () => {
+    const all = await two();
+    const { desk, laptop, id, item } = all;
+    await laptop.does(id, comment(item, "Before"));
+    const dir = backup(laptop);
+    await laptop.does(id, comment(item, "After the backup"));
+    await desk.desk.look();
+    laptop.leaves();
+    const again = await returns(all, dir);
+    for (const at of [desk, again])
+      expect([at.mode(id), at.why(id), notes(at, id)]).toEqual([
+        "on",
+        undefined,
+        ["Before", "After the backup"],
+      ]);
+    expect(countsOf(again)).toEqual({ Laptop: "removed", Desk: "counts" });
+    await again.does(id, comment(item, "And on"));
+    await desk.desk.look();
+    expect(notes(desk, id)).toEqual(["Before", "After the backup", "And on"]);
+    expect([desk.failures, again.failures]).toEqual([[], []]);
+  });
+
+  test("it gets a project that it didn't have back then", async () => {
+    const all = await two();
+    const { desk, laptop } = all;
+    const dir = backup(laptop);
+    const kite = desk.project("Kite", "KI");
+    await desk.syncs(kite.id);
+    good(await laptop.desk.copying.brings(kite.id));
+    await laptop.does(kite.id, comment(kite.item, "Up"));
+    await desk.desk.look();
+    laptop.leaves();
+    const again = await returns(all, dir);
+    good(await again.desk.copying.brings(kite.id));
+    expect([again.mode(kite.id), notes(again, kite.id)]).toEqual(["on", ["Up"]]);
+    expect([desk.mode(kite.id), desk.failures, again.failures]).toEqual(["on", [], []]);
+  });
+
+  test("its old key goes on counting until the server has said how far it got", async () => {
+    const { desk, laptop, id, item } = await two();
+    await laptop.does(id, comment(item, "Before"));
+    const old = laptop.me.key;
+    laptop.net.before = (request) => {
+      if (new URL(request.url).pathname.endsWith("/news")) throw refusedConnection();
+    };
+    await laptop.rejoins(desk);
+    await laptop.desk.look();
+    expect(laptop.desk.trust.trusted().get(old)).toEqual({ name: "Laptop" });
+    expect(countsOf(laptop)).toMatchObject({ Laptop: "removed", Desk: "counts" });
+    laptop.restarts();
+    laptop.net.before = undefined;
+    await laptop.desk.look();
+    expect(laptop.desk.trust.trusted().get(old)?.until?.[id]).toEqual(laptop.at(id));
+    expect([laptop.mode(id), laptop.failures]).toEqual(["on", []]);
+  });
+});
+
 describe("a computer is removed on one that doesn't have a project", () => {
   /** The kite is only on Laptop and Kitchen, and the owner sits at Desk. */
   async function three() {
@@ -392,6 +487,39 @@ describe("a computer is removed on one that doesn't have a project", () => {
     await desk.desk.look();
     desk.net.down = true;
     expect(await only(desk, laptop)).toEqual({ ...none, moved: [title], unnamed: 1 });
+  });
+
+  test("the owner can go on with what a computer did after another one removed it", async () => {
+    const { desk, laptop, kitchen, id, item } = await three();
+    good(await kitchen.desk.copying.brings(id));
+    await laptop.does(id, comment(item, "Before"));
+    await kitchen.desk.look();
+    await laptop.does(id, comment(item, "Kitchen hasn't got this"));
+    await desk.desk.look();
+    // It hears nothing new of the project just then, so it says less than Desk has.
+    kitchen.net.before = (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/news") || pathname.includes(id)) throw brokenConnection();
+    };
+    const stays = [{ key: desk.me.key, name: "Desk" }];
+    await kitchen.desk.trusts.removes(laptop.me.key, "Laptop", stays);
+    kitchen.net.before = undefined;
+    await late([kitchen, desk]);
+    for (const at of [kitchen, desk])
+      expect(at.why(id)).toMatchObject({ doubt: "removed", key: laptop.me.key });
+    const was = desk.at(id);
+    good(await desk.asks({ type: "settle", projectId: id }, "Use this computer's version"));
+    await late([desk, kitchen]);
+    expect([desk.mode(id), desk.why(id)]).toEqual(["on", undefined]);
+    // Only who vouches for it is new.
+    expect(desk.at(id)).toEqual(was);
+    if (kitchen.mode(id) === "stopped")
+      good(await kitchen.asks({ type: "settle", projectId: id }, "Use the server's version"));
+    await desk.does(id, comment(item, "Goes on"));
+    await late([kitchen, desk]);
+    const said = ["Before", "Kitchen hasn't got this", "Goes on"];
+    for (const at of [kitchen, desk]) expect([at.mode(id), notes(at, id)]).toEqual(["on", said]);
+    expect([desk.failures, kitchen.failures]).toEqual([[], []]);
   });
 
   test("where the server says nothing just then, what the others have goes on counting", async () => {

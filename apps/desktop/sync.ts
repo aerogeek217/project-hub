@@ -111,6 +111,7 @@ export function syncDesk(o: SyncOptions) {
   const copying: CopyingDesk = copyingDesk({
     ...{ store: o.store, desk, trusted: trust.trusted, changed: o.changed, failed, now },
     ...{ canBegin: () => !barred() && trust.canBegin(count()), backup: o.backup, barred },
+    strange: (id) => trust.strange(id, true),
   });
 
   /** The projects on the server, as it last listed them, and the agents elsewhere. */
@@ -233,6 +234,7 @@ export function syncDesk(o: SyncOptions) {
     if (trouble?.why === "withheld") told(undefined);
     await goOn();
     others = await desk.follows(at, news.projects, news.left);
+    await trust.leavesFormer(at, news.projects);
     checks();
     if (!isFit) await fits();
     await compares(at);

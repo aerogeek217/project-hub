@@ -179,10 +179,13 @@ export async function computerOn(
       good(await server.signed("POST", "/v1/computers/remove", { key }, me));
       me = newComputerKey();
       desk = make();
+      switched = switches();
       good(await server.joins(me, name));
       const next = { key: me.key, name };
       good(await server.signed("POST", "/v1/computers/approve", next, by.me));
       await knows();
+      // As the app does it, before it has asked for anything else.
+      await desk.trusts.joins();
       return me.key;
     },
     /** It joins another server, which nobody else is in yet. */

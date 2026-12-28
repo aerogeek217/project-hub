@@ -2,7 +2,12 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { Project } from "../../packages/contracts";
-import { computerKey, type JoinedComputer, moment } from "../../packages/contracts/computers";
+import {
+  computerKey,
+  computerName,
+  type JoinedComputer,
+  moment,
+} from "../../packages/contracts/computers";
 import type { AgentHere, Asking, News } from "../../packages/contracts/desk";
 import { defaults, type Preferences } from "../../packages/contracts/preferences";
 import {
@@ -13,6 +18,7 @@ import {
   type Said,
   type Saying,
   type Shared,
+  type Statement,
   saying,
   settled,
 } from "../../packages/contracts/sync";
@@ -74,6 +80,15 @@ const trustFile = z.strictObject({
     .default({}),
   /** Those of which the owner has read that they were removed on another computer. */
   seen: computerKey.array().max(500).default([]),
+  /**
+   * The keys that this computer had before, until it has said up to where they count. It has to see
+   * first what the server got of them, since an answer can have been lost.
+   */
+  former: z
+    .strictObject({ key: computerKey, name: computerName, at: moment })
+    .array()
+    .max(500)
+    .default([]),
   /** Since when the server says that something doesn't add up. */
   marked: moment.optional(),
 });
@@ -123,7 +138,9 @@ export function trustingDesk(o: TrustingOptions) {
   const path = join(o.profile, "server.trust.json");
   let known: TrustFile | undefined;
   /** What was worked out of it, until something in it changes. */
-  let counts: { of: readonly Saying[]; all: ReadonlyMap<string, Trusted> } | undefined;
+  let counts:
+    | { of: readonly Saying[]; former: TrustFile["former"]; all: ReadonlyMap<string, Trusted> }
+    | undefined;
   /** When the lists and marks were last asked for, and what the server counted then. */
   let asked: { at: number; says: number } | undefined;
   /** What was last said of the agents here. */
@@ -155,23 +172,47 @@ export function trustingDesk(o: TrustingOptions) {
     const had = load();
     if (had?.address === address && had.key === me.key) return had;
     const known = [...trusted()];
+    const isSame = had?.address === address;
+    const former = isSame
+      ? [...had.former, { key: had.key, name: server.joined.name, at: now() }].slice(-500)
+      : [];
     [counts, asked, agentsSaid, missing, other] = [undefined, undefined, undefined, [], undefined];
     save({
-      ...{ version: 1, address, key: me.key, lists: [], marks: [] },
+      ...{ version: 1, address, key: me.key, lists: [], marks: [], former },
       ...{ mine: had?.mine ?? {}, seen: had?.seen ?? [] },
-      ...(had?.address === address && had.settled ? { settled: had.settled } : {}),
+      ...(isSame && had.settled ? { settled: had.settled } : {}),
     });
-    // What the owner said here of the others still holds, and what this computer did under its old
-    // key goes on counting, up to where each project is now.
-    const all = known.flatMap(([about, { name = "", until }]): Said[] => {
-      if (about === me.key) return [];
-      const own = about === had?.key;
-      const one = { about, name: name || (own ? server.joined.name : "Unknown"), at: now() };
-      const over = own ? reach() : until;
-      return [over ? { ...one, kind: "removes", counts: over } : { ...one, kind: "trusts" }];
+    // What the owner said here of the others still holds.
+    const all = known.flatMap(([about, { name, until }]): Said[] => {
+      if (about === me.key || about === had?.key || former.some(({ key }) => key === about))
+        return [];
+      const one = { about, name: name || "Unknown", at: now() };
+      return [until ? { ...one, kind: "removes", counts: until } : { ...one, kind: "trusts" }];
     });
     if (all.length) says(server, all);
     return known.length ? at(server) : (load() ?? fail());
+  }
+  /**
+   * What this computer did under its old keys goes on counting, up to where each project was once
+   * all of that had come. The others hear it as they hear that a computer was removed.
+   */
+  async function leavesFormer(server: Server, projects: News["projects"]) {
+    const { former, lists } = at(server);
+    if (!former.length) return;
+    const counts = reach();
+    for (const { id, at } of projects) {
+      const here = counts[id];
+      if (!here || here.revision < at.revision || here.said < at.said) counts[id] = at;
+    }
+    const mine = lists.find(({ by }) => by === server.joined.me.key)?.all ?? [];
+    const isOld = (key: string) => former.some((one) => one.key === key);
+    const over = former.map(({ key: about, name }): Said => {
+      return { kind: "removes", about, name, at: now(), counts, counted: true };
+    });
+    says(server, [...mine.filter(({ about }) => !isOld(about)), ...over]);
+    save({ ...at(server), former: [] });
+    await sendsList(server);
+    o.changed();
   }
   const fail = () => {
     throw Error("What this computer knows of the others can't be read");
@@ -194,10 +235,14 @@ export function trustingDesk(o: TrustingOptions) {
   function trusted(): ReadonlyMap<string, Trusted> {
     const had = load();
     if (!had) return new Map();
-    if (counts?.of !== had.lists)
-      counts = { of: had.lists, all: trustedBy(had.key, saidIn(had.lists)) };
+    if (counts?.of !== had.lists || counts.former !== had.former)
+      counts = { of: had.lists, former: had.former, all: trustedBy(had.key, saidHere(had)) };
     return counts.all;
   }
+  /** What all of them say, and that a key which this computer had before is its own. */
+  const saidHere = (had: TrustFile) => [...saidIn(had.lists), ...formerIn(had)];
+  const formerIn = ({ key: by, former }: Pick<TrustFile, "key" | "former">): Statement[] =>
+    former.map(({ key: about, name, at }) => ({ kind: "trusts", by, about, name, at }));
   const isIn = (key: string) => trusted().has(key) && !trusted().get(key)?.until;
 
   /** Signs all that this computer says of the others, in place of what it said before. */
@@ -509,8 +554,11 @@ export function trustingDesk(o: TrustingOptions) {
     if (!one || !had) return [];
     return unlike(id, one.of, had.marks, trusted(), sync.chainsAt(id));
   }
-  /** What of a project was signed by a computer that doesn't count for that, as after it was removed. */
-  function strange(id: string) {
+  /**
+   * What of a project was signed by a computer that doesn't count for that, as after it was removed.
+   * `anywhere`: also where only the others would say so.
+   */
+  function strange(id: string, anywhere = false) {
     const one = sync.syncedAt(id);
     if (!one || !load()) return undefined;
     const chainsAt = sync.chainsAt(id);
@@ -518,7 +566,7 @@ export function trustingDesk(o: TrustingOptions) {
       const until = trusted().get(key)?.until;
       // Where no removal names this project, what is here was taken while that computer still counted.
       // Nothing more of it is.
-      if (until && !until[id]) continue;
+      if (until && !until[id] && !anywhere) continue;
       const doubt = distrusted(
         trusted(),
         id,
@@ -553,8 +601,10 @@ export function trustingDesk(o: TrustingOptions) {
         .filter((one) => one.kind === kind && one.about === about && who(one.by))
         .map((one) => one.by)
         .sort((a) => (a === me ? -1 : 0));
+    const isFormer = (key: string) => had.former.some((one) => one.key === key);
     const countsOf = (key: string): Counting => {
       if (key === me) return "here";
+      if (isFormer(key)) return "removed";
       const one = all.get(key);
       if (!one) return "unknown";
       if (!one.until) return "counts";
@@ -565,7 +615,8 @@ export function trustingDesk(o: TrustingOptions) {
       const counts = countsOf(key);
       const removers = by("removes", key, (one) => isIn(one) || disputed(one));
       // One that counted here only because of the one it removed counts no more, and is named too.
-      const removedBy = removers.length ? removers : [...(all.get(key)?.by ?? [])];
+      const named = removers.length ? removers : [...(all.get(key)?.by ?? [])];
+      const removedBy = isFormer(key) ? [me] : named;
       const at = statements
         .filter((one) => one.kind === "removes" && one.about === key && removedBy.includes(one.by))
         .map((one) => one.at);
@@ -600,7 +651,11 @@ export function trustingDesk(o: TrustingOptions) {
     const all = trusted();
     const gone = { about: key, name: all.get(key)?.name || "Unknown", at: now(), counts: {} };
     const mine = { by: me, n: 1, at: 0, signature: "", all: removing(me, lists, gone) };
-    const left = trustedBy(me, saidIn([...lists.filter(({ by }) => by !== me), mine]));
+    const { former = [] } = load() ?? {};
+    const left = trustedBy(me, [
+      ...saidIn([...lists.filter(({ by }) => by !== me), mine]),
+      ...formerIn({ key: me, former }),
+    ]);
     const removers = (about: string) =>
       saidIn(lists).filter(
         (one) => one.kind === "removes" && one.about === about && all.has(one.by),
@@ -624,6 +679,7 @@ export function trustingDesk(o: TrustingOptions) {
       return hears(server, news);
     },
     settles,
+    leavesFormer,
     /** Hub starts, and the owner had paused all agents on all their computers and in the cloud. */
     starts() {
       const had = load();
@@ -665,7 +721,8 @@ export function trustingDesk(o: TrustingOptions) {
       // server alone says how many there are, so that counts for nothing where this one knows of
       // another that the owner didn't remove here.
       const isAlone = [...trusted()].every(
-        ([key, { by }]) => key === had.key || by?.includes(had.key),
+        ([key, { by }]) =>
+          key === had.key || by?.includes(had.key) || had.former.some((one) => one.key === key),
       );
       return (joined <= 1 && isAlone) || canBegin(had.key, had, trusted());
     },

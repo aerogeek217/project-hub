@@ -50,6 +50,8 @@ export type CopyingOptions = Pick<
   canBegin(): boolean;
   /** A backup, made and checked, before anything of the owner's is replaced. */
   backup(): Promise<void>;
+  /** From which entry and message on a computer signed something that doesn't count (trust.ts). */
+  strange(id: string): { revision: number; said: number } | undefined;
 };
 
 export function copyingDesk(o: CopyingOptions) {
@@ -667,6 +669,10 @@ export function copyingDesk(o: CopyingOptions) {
                 instead = { n: of.n, instead: { id: of.id, revision, said } };
             }
             drops(id);
+            // The owner chose what is here, with what a computer did after it was removed on another
+            // one. This computer signs that itself, or it would stop everywhere once more.
+            const no = o.strange(id);
+            if (no) sync.unlist(id, { revision: no.revision - 1, said: no.said - 1 });
             again(id, instead);
             begins(id);
             return done;

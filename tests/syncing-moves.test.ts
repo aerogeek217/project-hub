@@ -193,13 +193,13 @@ describe("Hub stops anywhere", () => {
 
   // Every request that this takes is the last one once. They're shared out, so that no test is long.
   const all = (["before", "after"] as const).flatMap((when) =>
-    [1, 2, 3, 4].map((from) => [when, from] as const),
+    [1, 2, 3, 4, 5, 6, 7, 8].map((from) => [when, from] as const),
   );
   test.each(all)(
-    "%s the server has a request: nothing is lost or doubled (%i of 4)",
+    "%s the server has a request: nothing is lost or doubled (%i of 8)",
     async (when, from) => {
       let ends = 0;
-      for (let last = from; ; last += 4) {
+      for (let last = from; ; last += 8) {
         const server = await newServer();
         const desk = await computerOn(server, "Desk", { me: server.desk });
         await desk.knows();
@@ -240,7 +240,7 @@ describe("Hub stops anywhere", () => {
         if (!stopped) break;
         ends++;
       }
-      expect(ends).toBeGreaterThan(5);
+      expect(ends).toBeGreaterThan(2);
     },
   );
 });
