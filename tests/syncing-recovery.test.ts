@@ -1,7 +1,17 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
 import { Doubtful } from "../packages/core/arriving";
 import { cancelPrompt } from "../packages/core/syncPrompts";
-import { brokenConnection, computerOn, type On, pairs, two } from "./fixtures/syncDesk";
+import {
+  brokenConnection,
+  computerOn,
+  folder,
+  newServer,
+  type On,
+  pairs,
+  two,
+} from "./fixtures/syncDesk";
 import { good } from "./server/fixtures/cloud";
 
 /* What the owner does once two versions of a project went apart, or the server was put back (B106). */
@@ -290,4 +300,58 @@ describe("the server is put back to an earlier state", () => {
       expect([desk.failures, laptop.failures]).toEqual([[], []]);
     },
   );
+});
+
+describe("two versions that went apart lead to the owner's choice, and that joins them", () => {
+  const start = (projectId: string) => ({
+    ...{ type: "start" as const, projectId, computers: [], cloudWork: false },
+  });
+  async function goes(...all: On[]) {
+    for (let n = 0; n < 3; n++) await looks(...all);
+  }
+  /** The one that stopped takes the server's version, and both go on from there. */
+  async function joins(late: On, other: On, id: string, item: string) {
+    expect([late.mode(id), other.mode(id)]).toEqual(["stopped", "on"]);
+    const [was, there] = [late.backups(), notes(other, id)];
+    good(await settles(late, id, theirs));
+    expect([late.at(id), late.mode(id), late.backups()]).toEqual([other.at(id), "on", was + 1]);
+    expect(notes(late, id)).toEqual(there);
+    await late.does(id, comment(item, "Together again"));
+    await looks(other);
+    expect(notes(other, id)).toEqual([...there, "Together again"]);
+  }
+
+  test("after a project went on here by itself and is synced again", async () => {
+    const { desk, laptop, id, item } = await apart();
+    good(await settles(desk, id, "Don't sync here any more"));
+    await desk.does(id, comment(item, "Desk alone"));
+    await laptop.does(id, comment(item, "Laptop meanwhile"));
+    good(await desk.asks(start(id), "Start syncing"));
+    await goes(desk, laptop);
+    await joins(desk, laptop, id, item);
+  });
+
+  test("after two computers with the same backup began at the same moment", async () => {
+    const server = await newServer();
+    const desk = await computerOn(server, "Desk", { me: server.desk });
+    await desk.knows();
+    const { id, item } = desk.project("Garden shed", "GS");
+    const dir = folder();
+    const db = new DatabaseSync(desk.path);
+    db.exec(`VACUUM INTO '${join(dir, "hub.sqlite")}'`);
+    db.close();
+    const tablet = await computerOn(server, "Tablet", { dir });
+    await pairs(server, desk, tablet);
+    await desk.does(id, comment(item, "On the desk"));
+    await tablet.does(id, comment(item, "On the tablet"));
+    const both = [desk, tablet];
+    await Promise.all(both.map((at) => at.asks(start(id), "Start syncing").then(good)));
+    for (const at of both) await at.desk.copying.goesOn(id);
+    const [late, other] = desk.mode(id) === "on" ? [tablet, desk] : [desk, tablet];
+    expect([late.mode(id), other.mode(id)]).toEqual(["here", "on"]);
+    // What it says is to try again, and that shows what happened.
+    good(await late.asks(start(id), "Start syncing"));
+    await goes(...both);
+    await joins(late, other, id, item);
+  });
 });

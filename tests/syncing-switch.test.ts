@@ -9,6 +9,7 @@ import { closedSaid, closedWords, SyncClosed } from "../packages/core/syncing";
 import {
   allowPrompt,
   failedWords,
+  insteadPrompt,
   settleAnswers,
   settlePrompt,
   startPrompt,
@@ -47,6 +48,13 @@ async function pair() {
   await pairs(server, desk, laptop);
   return { server, desk, laptop };
 }
+const renames = (at: On, id: string, key: string) =>
+  at.desk.through(() =>
+    at.store.save({
+      ...{ version: 2, requestId: crypto.randomUUID(), id },
+      ...{ expectedRevision: at.get(id).revision, fields: { title: at.get(id).title, key } },
+    } as never),
+  );
 /** All that this computer sent since, but for its questions what is new. */
 const sent = ({ net }: On) => net.sent.filter((one) => !/^POST \/v1\/news|^GET /.test(one));
 const looks = async (...all: On[]) => {
@@ -200,13 +208,6 @@ describe("turning it on (S04)", () => {
 describe("two projects with the same issue prefix", () => {
   const notes = (at: On, id: string) =>
     at.get(id).history.flatMap(({ work }) => (work?.type === "comment" ? [work.note] : []));
-  const renames = (at: On, id: string, key: string) =>
-    at.desk.through(() =>
-      at.store.save({
-        ...{ version: 2, requestId: crypto.randomUUID(), id },
-        ...{ expectedRevision: at.get(id).revision, fields: { title: at.get(id).title, key } },
-      } as never),
-    );
   const taken = (prefix: string, title: string, removed = false) => ({
     is: "stopped",
     text: stoppedWords({ doubt: "named", at: "", prefix }, undefined, { title, removed }),
@@ -351,6 +352,56 @@ describe("a project that is on the server already", () => {
         .history.map(({ work }) => JSON.stringify(work ?? ""))
         .join(),
     ).toContain("hinge.png");
+  });
+});
+
+describe("a project that was changed here since a backup from before it synced", () => {
+  async function restored() {
+    const { server, desk } = await pair();
+    const { id, item } = desk.project("Garden shed", "GS");
+    const dir = folder();
+    const db = new DatabaseSync(desk.path);
+    db.exec(`VACUUM INTO '${join(dir, "hub.sqlite")}'`);
+    db.close();
+    await desk.syncs(id);
+    await desk.does(id, comment(item, "Later"));
+    const tablet = await computerOn(server, "Tablet", { dir });
+    await tablet.does(id, comment(item, "Only here"));
+    await pairs(server, desk, tablet);
+    await tablet.desk.look();
+    return { desk, tablet, id, item };
+  }
+  const notesOf = (at: On, id: string) =>
+    at.get(id).history.flatMap(({ work }) => (work?.type === "comment" ? [work.note] : []));
+
+  test("asks whether the server's version takes its place, and a no changes nothing", async () => {
+    const { desk, tablet, id, item } = await restored();
+    const was = tablet.get(id);
+    expect(await tablet.asks({ type: "bring", projectId: id })).toMatchObject({ ok: true });
+    expect(tablet.asked.map(({ message }) => message)).toEqual([
+      insteadPrompt("Garden shed").message,
+    ]);
+    expect([tablet.get(id), tablet.mode(id), tablet.backups()]).toEqual([was, undefined, 0]);
+    good(await tablet.asks({ type: "bring", projectId: id }, "Use the server's version"));
+    expect([tablet.at(id), tablet.mode(id), tablet.backups()]).toEqual([desk.at(id), "on", 1]);
+    expect(notesOf(tablet, id)).toEqual(["Later"]);
+    // Both go on with it.
+    await tablet.does(id, comment(item, "On top of it"));
+    await desk.desk.look();
+    expect(notesOf(desk, id)).toEqual(["Later", "On top of it"]);
+    expect([desk.at(id), desk.mode(id)]).toEqual([tablet.at(id), "on"]);
+  });
+
+  test("stays as it is where the rest can't come after all", async () => {
+    const { desk, tablet, id } = await restored();
+    // It got a prefix there that another project has here.
+    await renames(desk, id, "GL");
+    tablet.project("Glass sailing", "GL");
+    const was = tablet.get(id);
+    const answer = await tablet.asks({ type: "bring", projectId: id }, "Use the server's version");
+    const text = syncFailed.comes("GL", { title: "Glass sailing", removed: false });
+    expect(answer).toMatchObject({ ok: false, text });
+    expect([tablet.get(id), tablet.mode(id)]).toEqual([was, undefined]);
   });
 });
 

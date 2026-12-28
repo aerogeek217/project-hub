@@ -93,6 +93,13 @@ Don't sync here any more: the project goes on here by itself, and the server isn
     "Don't sync here any more",
   ],
 });
+/** Before the server's version takes the place of one here that went on by itself, as after a restore. */
+export const insteadPrompt = (title: string): Prompt => ({
+  message: `Use your server's version of ${quoted(title)}?`,
+  detail:
+    "This project was changed on this computer, and your server doesn't have those changes. If you get the copy, it replaces what is here. Hub makes a backup first, and what was changed only here is in that backup alone.",
+  answers: ["Use the server's version"],
+});
 /** With the key of an issue it can be for that one alone, which is the first answer then. */
 export const allowPrompt = (title: string, key: string | undefined): Prompt => ({
   message: key
