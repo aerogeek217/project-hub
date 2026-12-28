@@ -7,6 +7,7 @@ import { clockOff } from "../../packages/core/computers";
 import { PrefixTaken } from "../../packages/core/keys";
 import { haveText, isAt, nothing } from "../../packages/core/synced";
 import { Apart, type Closed, isApart, type Stopped } from "../../packages/core/syncing";
+import type { Trusted } from "../../packages/core/trust";
 import { chained, signedIt, signText } from "../../packages/platform/signing";
 import type { Instead, Synced } from "../../packages/sqlite/synced";
 import type { Refusing } from "./calls";
@@ -74,6 +75,8 @@ export type CopyingOptions = Pick<
   backup(): Promise<void>;
   /** From which entry and message on a computer signed something that doesn't count (trust.ts). */
   strange(id: string): { revision: number; said: number } | undefined;
+  /** The owner said that this version of a project is the one, with all that's in it (trust.ts). */
+  decides(server: Server, id: string): Promise<void>;
 };
 
 export function copyingDesk(o: CopyingOptions) {
@@ -410,11 +413,32 @@ export function copyingDesk(o: CopyingOptions) {
       return toldOf(without(error));
     }
   }
+  /**
+   * Who counts, once the owner wants what the server gives of a project. A server that was put back
+   * doesn't go as far as a removed computer counts. What that one wrote is all here as well, so it
+   * counts up to there, and nobody has made it up since.
+   */
+  function countingIn(id: string, { copy, at, entries, messages, written }: Got) {
+    const same = sync.alike(id, entries, messages);
+    const isHere = ([revision, said]: readonly [number, number]) =>
+      revision <= same.revision && said <= same.said;
+    const all = new Map(o.trusted());
+    for (const [key, one] of all) {
+      const until = one.until?.[id];
+      if (!until || (until.revision <= at.revision && until.said <= at.said)) continue;
+      const its = [
+        ...written.filter((part) => part.key === key).map(({ to }) => to),
+        ...(copy.key === key ? [[copy.to.revision, copy.to.said] as const] : []),
+      ];
+      if (its.every(isHere)) all.set(key, { ...one, until: { ...one.until, [id]: at } });
+    }
+    return all;
+  }
   /** Checks all that the server gave of a project, as on a computer that has nothing of it. */
-  function checks(server: Server, id: string, got: Got) {
+  function checks(server: Server, id: string, got: Got, trusted: ReadonlyMap<string, Trusted>) {
     const { address } = server.joined;
     const latest = now() + clockOff;
-    const judges = { chained, signed: signedIt, trusted: o.trusted(), format, latest };
+    const judges = { chained, signed: signedIt, trusted, format, latest };
     const chainsAt = () => ({ chain: "", saidChain: "" });
     arriving({ id, address, had: undefined, from: nothing, chainsAt }, got, judges);
   }
@@ -423,7 +447,13 @@ export function copyingDesk(o: CopyingOptions) {
    * it is in a backup. The project goes back to where the two are the same, and if anything can't be
    * taken after all, it stays as it is here.
    */
-  function replaces(server: Server, id: string, got: Coming, decided: number | undefined): Done {
+  function replaces(
+    server: Server,
+    id: string,
+    got: Coming,
+    decided: number | undefined,
+    trusted: ReadonlyMap<string, Trusted>,
+  ): Done {
     const { at } = read(id);
     const same = sync.alike(id, got.entries, got.messages);
     // Where all of it was signed as one, none of the list stays, and all of it comes anew.
@@ -439,12 +469,13 @@ export function copyingDesk(o: CopyingOptions) {
       const over = { why: undefined, was: undefined, copied: undefined, instead: undefined };
       sync.stands(id, { mode: "on", ...isBack, ...over, emptying: undefined, decided });
       const [revision, said] = to ? [to.revision, to.said] : [0, 0];
-      takes(server, id, {
+      const rest = {
         ...got,
         entries: got.entries.slice(revision),
         messages: got.messages.slice(said),
         written: got.written.filter((one) => one.to[0] > revision || one.to[1] > said),
-      });
+      };
+      takes(server, id, rest, trusted);
     });
     const isIn = got.written.some(({ signature }) => signature === waits);
     if (waits) ends(waits, isIn ? saved : { is: "again" });
@@ -691,7 +722,7 @@ export function copyingDesk(o: CopyingOptions) {
         try {
           const got = await everything(server, id, nothing);
           if ("ok" in got) return toldOf(refused(got) ?? closed("offline"));
-          if (had) checks(server, id, got);
+          if (had) checks(server, id, got, countingIn(id, got));
           if (instead && !(await backsUp(id))) return failed("changed");
           // The owner can have begun to send the one that is here meanwhile.
           if (!isAs(id, had)) return failed("busy");
@@ -700,9 +731,12 @@ export function copyingDesk(o: CopyingOptions) {
           if (had) {
             const same = sync.alike(id, got.entries, got.messages);
             if (!same.isAll && !instead) return failed(same.revision ? "apart" : "strange");
-            const at = replaces(server, id, got, instead ? now() : undefined);
-            if (at.ok) failures.delete(id);
-            return at;
+            const decided = instead ? now() : undefined;
+            const ended = replaces(server, id, got, decided, countingIn(id, got));
+            if (!ended.ok) return ended;
+            failures.delete(id);
+            await o.decides(server, id);
+            return ended;
           }
           try {
             takes(server, id, got);
@@ -757,11 +791,13 @@ export function copyingDesk(o: CopyingOptions) {
             }
             const got = await everything(server, id, nothing);
             if ("ok" in got) return toldOf(refused(got) ?? closed("stopped"));
-            checks(server, id, got);
+            checks(server, id, got, countingIn(id, got));
             if (!(await backsUp(id))) return failed("changed");
             const barred = o.barred?.();
             if (barred) return failed(barred);
-            return replaces(server, id, got, now());
+            const ended = replaces(server, id, got, now(), countingIn(id, got));
+            if (ended.ok) await o.decides(server, id);
+            return ended;
           } catch (error) {
             if (error instanceof Doubtful) {
               const why: Omit<Stopped, "at"> = { doubt: error.doubt, ...error.about };

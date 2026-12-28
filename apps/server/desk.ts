@@ -366,6 +366,7 @@ export class Desk {
         what ? [] : [{ id: String(id), home: home.parse(JSON.parse(String(at))) }],
       ),
       settings: this.settings()?.n ?? 0,
+      ...(this.settled() ? { settled: this.settled()?.settings.signature } : {}),
       says: Number(this.#kept("sayings") ?? 0),
       ...(from ? { rules: rulesFrom.parse(from) } : {}),
       agents: [

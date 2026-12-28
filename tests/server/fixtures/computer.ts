@@ -44,8 +44,12 @@ export const onTop = (
   ...{ revision: revision + entries.length, chain: entries.reduce(chained, chain) },
   ...{ said: said + messages.length, saidChain: messages.reduce(chained, saidChain) },
 });
-export const shared = (more: Partial<Shared> = {}): Shared => ({
-  ...{ n: 1, lists: defaults(), paused: false, ...more },
+export const shared = ({
+  paused,
+  ...more
+}: Partial<Shared> & { paused?: boolean } = {}): Shared => ({
+  ...{ n: 1, lists: defaults(), pause: { on: [], off: [] }, ...more },
+  ...(paused === undefined ? {} : { pause: { on: paused ? [crypto.randomUUID()] : [], off: [] } }),
 });
 /** Where most tests have their server, and the ID of the copies they send there. */
 export const hub = "https://hub.example";

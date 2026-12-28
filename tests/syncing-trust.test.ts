@@ -379,7 +379,8 @@ describe("the owner's lists and Pause all agents after a computer was removed", 
   const serverSays = async (at: On) => {
     const reply = await (await serverOf(at)).settings();
     if ("reason" in reply || !reply.settings) throw Error("It has none");
-    return reply.settings;
+    const { settings } = reply.settings;
+    return { ...reply.settings, settings: { ...settings, paused: settings.pause.on.length > 0 } };
   };
   const pause = (at: On, paused: boolean) => {
     at.own.paused = paused;

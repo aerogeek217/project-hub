@@ -292,7 +292,7 @@ const payer =
     const done = await host.keys.spend(agent.key, cost, Date.now());
     if (!done.ok) throw new Stopped(done);
     // The owner can have paused all agents while the rest of the call was on its way.
-    if (agent.shared) agent.shared = { ...agent.shared, paused: !!done.paused };
+    agent.paused = !!done.paused;
   };
 /**
  * Stops a call whose key stopped working while the rest of what came with it was on its way. Whoever

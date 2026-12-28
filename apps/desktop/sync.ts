@@ -123,6 +123,7 @@ export function syncDesk(o: SyncOptions) {
     ...{ store: o.store, desk, trusted: trust.trusted, changed: o.changed, failed, now },
     ...{ canBegin: () => !barred() && trust.canBegin(count()), backup: o.backup, barred },
     strange: (id) => trust.strange(id, true),
+    decides: (server, id) => trust.begins(server, id),
   });
 
   /** The projects on the server, as it last listed them, and the agents elsewhere. */
@@ -178,21 +179,30 @@ export function syncDesk(o: SyncOptions) {
       else desk.parts.stops(id, { doubt: "withheld", key: apart.by });
     }
   }
+  /** Up to where the computer that a project stopped for counted when it was last tried again. */
+  const tried = new Map<string, string>();
   /**
    * Goes on by itself with a project where the owner has done what it stopped for: they confirmed the
-   * computer that wrote in it, gave one of two projects with the same issue prefix another one, or
-   * settled it on the computer that had more of it than the server gives.
+   * computer that wrote in it, or its next key says that this one counts up to there. Or they gave
+   * one of two projects with the same issue prefix another one, or settled it on the computer that
+   * had more of it than the server gives.
    */
   async function goOn() {
     for (const { id } of sync.synced().filter(isWith)) {
       const { mode, why } = sync.syncedAt(id) ?? {};
       if (mode !== "stopped" || !why) continue;
       const counts = why.key !== undefined && trust.trusted().get(why.key);
+      const isByKey = why.doubt === "unknown" || why.doubt === "removed" || why.doubt === "behind";
+      const until = isByKey && counts && JSON.stringify([why.key, counts.until?.[id]]);
+      // Whether that is far enough shows only with what comes, so each is tried once.
+      const isNew = until && counts.until?.[id] && tried.get(id) !== until;
+      if (isNew) tried.set(id, until);
       const listed = last?.projects.find((one) => one.id === id)?.at.revision ?? 0;
       const isFree = why.prefix !== undefined && !sync.inTheWay(why.prefix, id);
       const isOver =
         (why.doubt === "unknown" && counts && !counts.until) ||
-        (why.doubt === "withheld" && !trust.apart(id).some(({ by }) => by === why.key)) ||
+        isNew ||
+        (why.doubt === "withheld" && why.key !== undefined && trust.agrees(id, why.key)) ||
         (why.doubt === "named" && (isFree || listed > (why.revision ?? 0)));
       if (isOver) await copying.settles.again(id);
     }
@@ -249,7 +259,7 @@ export function syncDesk(o: SyncOptions) {
     if (trouble?.why !== "withheld" && trouble?.why !== "fault") told(undefined);
     await trust.hears(at, news);
     const isUsed = trust.shared(at.joined.address).length > 0;
-    if (news.settings || isUsed) await trust.settles(at, news.settings, news);
+    if (news.settings || isUsed) await trust.settles(at, news);
     last = news;
     // Nothing of the server counts while it keeps back what the owner said on another computer.
     if (isUsed && (await trust.looks(at, news)).length) {
@@ -349,7 +359,7 @@ export function syncDesk(o: SyncOptions) {
   async function settlesNow(at: Server, news: News) {
     try {
       await trust.hearsNow(at, news);
-      await trust.settles(at, news.settings, news);
+      await trust.settles(at, news);
     } catch (error) {
       if (!(error instanceof NoAnswer) && !(error instanceof Strange)) failed(error);
     }

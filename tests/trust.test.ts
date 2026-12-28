@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { Reached, Saying, Statement } from "../packages/contracts/sync";
+import type { Reached, Saying, Shared, Statement } from "../packages/contracts/sync";
+import { isPaused, samePause, together } from "../packages/core/pauses";
 import {
   haveText,
   isAt,
@@ -11,9 +12,11 @@ import {
 } from "../packages/core/synced";
 import {
   canBegin,
+  chainOf,
   distrusted,
   type Given,
   heard,
+  onTop,
   removing,
   type SettingsChain,
   type Settled,
@@ -198,6 +201,7 @@ const settings = (...keys: string[]): Settled => {
 const chainTo = (...keys: string[]) => ({
   settings: { n: keys.length, hash: keys.map((key, i) => `${key}${i + 1}`).join(" ") },
 });
+const chainAt = (n: number, ...keys: string[]) => chainTo(...keys.slice(0, n)).settings.hash;
 const marked = (key: string, more: object) =>
   ({ key, at: 1, projects: {}, signature: "", ...more }) as Given["marks"][number];
 
@@ -353,16 +357,60 @@ describe("what the server says next", () => {
     expect(came(had, settings(...two))).toBe("same");
     // Two computers each wrote the second.
     expect(came(had, settings(desk, laptop))).toBe("apart");
-    expect(came(had, settings(laptop))).toBe("older");
+    // What isn't in those here isn't older, however low its number is.
+    expect([came(had, settings(desk)), came(had, settings(laptop))]).toEqual(["older", "apart"]);
     expect(came(had, settings(...two, laptop))).toBe("newer");
     // Also where this one missed some. But never without what it had, or a pause would be gone.
     expect(came(had, settings(...two, tower, laptop))).toBe("newer");
     expect(came(had, settings(desk, laptop, laptop))).toBe("apart");
     expect(came(had, settings(desk, laptop, tower, laptop))).toBe("apart");
     const { passed, ...one } = settings(...two, tower, laptop);
-    expect(came(had, { ...one, passed: passed.slice(1) })).toBe("apart");
-    expect(came(undefined, { ...one, passed: [] })).toBe("apart");
+    // Those that don't fit together themselves are nobody's.
+    expect(came(had, { ...one, passed: passed.slice(1) })).toBe("unknown");
+    expect(came(undefined, { ...one, passed: [] })).toBe("unknown");
     expect(came(had, settings(...two, stranger))).toBe("unknown");
+  });
+  test("of the settings counts once a computer that had both put them together, and not before", () => {
+    const trusted = trustedBy(desk, [says("trusts", desk, laptop), says("trusts", desk, tower)]);
+    const came = (mine: Settled, one: Settled) =>
+      settingsCame(mine, one, { trusted, marks: [] }, hashes.settings);
+    /** What this computer puts on top of what the server has, with its own in it. */
+    const puts = (there: Settled, ours: Settled | undefined, isWith: boolean, by = desk) => {
+      const { settings: last } = there;
+      const more = onTop(there, ours, isWith, hashes.settings);
+      const next = { key: by, before: chainOf(last, hashes.settings), at: 1, signature: "" };
+      const all = { n: last.settings.n + 1, ...more } as Shared;
+      return settledOn(there, { ...next, settings: all }, hashes.settings);
+    };
+    const [ours, theirs] = [settings(desk, desk, desk), settings(desk, laptop)];
+    const both = puts(theirs, ours, true);
+    expect(both.settings.settings).toEqual({
+      ...{ n: 3, joined: [2, 3].map((n) => ({ n, hash: chainAt(n, desk, desk, desk) })) },
+    });
+    expect([came(ours, both), came(theirs, both), came(both, ours), came(both, theirs)]).toEqual([
+      ...["newer", "newer", "older", "older"],
+    ]);
+    // What a stranger put there is passed over, so nobody takes it for part of the owner's.
+    const made = settings(desk, laptop, stranger);
+    const without = puts(made, theirs, false);
+    expect(without.settings.settings.skips).toEqual([[3, 3]]);
+    expect([came(theirs, without), came(made, without), came(without, made)]).toEqual([
+      ...["newer", "apart", "older"],
+    ]);
+    // It stays passed over, and what was joined stays in, with more on top of that.
+    const more = puts(without, without, true, tower);
+    expect([came(theirs, more), came(made, more)]).toEqual(["newer", "apart"]);
+    const third = puts(both, both, true, tower);
+    expect([came(ours, third), came(theirs, third)]).toEqual(["newer", "newer"]);
+  });
+  test("of a pause: letting agents go on ends only the pauses that this computer knew of", () => {
+    const all = together({ on: ["a"], off: [] }, { on: ["b"], off: ["a"] });
+    expect(all).toEqual({ on: ["b"], off: ["a"] });
+    expect([isPaused(all), isPaused(together(all, { on: [], off: ["b"] }))]).toEqual([true, false]);
+    // One that is over doesn't come back with an older version of the settings.
+    expect(isPaused(together({ on: [], off: ["a", "b"] }, { on: ["a"], off: [] }))).toBe(false);
+    expect(samePause(all, together(undefined, all))).toBe(true);
+    expect(samePause(all, { on: ["b"], off: ["c"] })).toBe(false);
   });
   test("of the settings is short however often they changed, and still says what they follow", () => {
     const trusted = trustedBy(desk, []);
@@ -382,12 +430,12 @@ describe("what the server says next", () => {
     expect([came(undefined, ten), came(upTo(9), ten), came(upTo(6), ten)]).toEqual([
       ...["newer", "newer", "newer"],
     ]);
-    // Nobody can tell what was before that, so the owner looks.
+    // Nobody can tell what was before that, so this computer puts the two together.
     expect(came(upTo(5), ten)).toBe("apart");
     expect(came(ten, upTo(12))).toBe("newer");
     const { since: _, ...without } = ten;
-    expect(came(undefined, without)).toBe("apart");
-    expect(came(undefined, { ...ten, since: { n: 6, hash: "other" } })).toBe("apart");
+    expect(came(undefined, without)).toBe("unknown");
+    expect(came(undefined, { ...ten, since: { n: 6, hash: "other" } })).toBe("unknown");
     // A mark from before that is nothing to compare with, and one from after it is.
     const missing = (...keys: string[]) =>
       withheld(

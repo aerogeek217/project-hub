@@ -5,8 +5,10 @@ import type {
   Reached,
   Said,
   Saying,
+  Shared,
   SignedShared,
   Statement,
+  UpTo,
 } from "../contracts/sync";
 import { mostPassed } from "../contracts/sync";
 
@@ -20,7 +22,7 @@ import { mostPassed } from "../contracts/sync";
 /** A computer that counts, and up to where for one that was removed. */
 export type Trusted = {
   name?: string;
-  until?: Readonly<Record<string, Reached>>;
+  until?: Readonly<Record<string, UpTo>>;
   /** Those whose word put it out. */
   by?: readonly string[];
 };
@@ -29,12 +31,17 @@ export const saidIn = (lists: readonly Saying[]): Statement[] =>
 
 /**
  * What two say of one that both removed: the least of each number, each with its chain. One that
- * doesn't name a project knew nothing of it, so it says nothing of that.
+ * doesn't name a project knew nothing of it, so it says nothing of that. What the owner decided last
+ * about a version of a project goes before both.
  */
-function least(all: readonly NonNullable<Statement["counts"]>[]): Record<string, Reached> {
+function least(all: readonly NonNullable<Statement["counts"]>[]): Record<string, UpTo> {
   return Object.fromEntries(
     [...new Set(all.flatMap((one) => Object.keys(one)))].flatMap((id) => {
       const each = all.flatMap((one) => one[id] ?? []);
+      const [decided] = each
+        .filter((one) => one.decided !== undefined)
+        .sort((a, b) => (b.decided ?? 0) - (a.decided ?? 0));
+      if (decided) return [[id, decided]];
       const [entries] = [...each].sort((a, b) => a.revision - b.revision);
       const [messages] = [...each].sort((a, b) => a.said - b.said);
       if (!entries || !messages) return [];
@@ -141,10 +148,15 @@ export function rejoined(theirs: readonly Said[], ours: readonly Said[]): Said[]
  * than it had, and hears nothing any more from one that somebody who counts here removed: with the
  * key of a stolen computer that could come weeks later. One that is out only because of a computer
  * that it had let in itself is still heard, since it can have removed that one as well. What this
- * computer says itself is only what it signed (`rejoined`).
+ * computer says itself is only what it signed (`rejoined`). `former`: that it had other keys before.
  */
-export function heard(me: string, known: readonly Saying[], came: readonly Saying[]): Saying[] {
-  const trusted = trustedBy(me, saidIn(known));
+export function heard(
+  me: string,
+  known: readonly Saying[],
+  came: readonly Saying[],
+  former: readonly Statement[] = [],
+): Saying[] {
+  const trusted = trustedBy(me, [...saidIn(known), ...former]);
   const isIn = (key: string) => trusted.has(key) && !trusted.get(key)?.until;
   const isOut = (key: string) => key === me || trusted.get(key)?.by?.some(isIn);
   const all = new Map(known.map((one) => [one.by, one]));
@@ -157,8 +169,13 @@ export function heard(me: string, known: readonly Saying[], came: readonly Sayin
  * The same without what anybody could fill them with: the lists of computers that count here for
  * something, and of those that did before.
  */
-export function counted(me: string, known: readonly Saying[], all: readonly Saying[]): Saying[] {
-  const trusted = trustedBy(me, saidIn(all));
+export function counted(
+  me: string,
+  known: readonly Saying[],
+  all: readonly Saying[],
+  former: readonly Statement[] = [],
+): Saying[] {
+  const trusted = trustedBy(me, [...saidIn(all), ...former]);
   return all.filter(({ by }) => trusted.has(by) || known.some((one) => one.by === by));
 }
 
@@ -215,10 +232,67 @@ export type SettingsChain = {
 export const chainOf = (one: SignedShared, { chained, digest }: SettingsChain) =>
   chained(one.before, digest(one));
 const first: Numbered = { n: 0, hash: "" };
-/** Nothing where that was longer ago than what is kept. */
-function chainAt({ settings, passed, since = first }: Settled, n: number, by: SettingsChain) {
-  if (n === settings.settings.n) return chainOf(settings, by);
-  return n < since.n ? undefined : passed.slice(0, n - since.n).reduce(by.chained, since.hash);
+/** What the chain was at each number, as far back as that is kept. */
+function pointsOf({ settings, passed, since }: Settled, by: SettingsChain): Map<number, string> {
+  const all = new Map(since ? [[since.n, since.hash]] : []);
+  let { n, hash } = since ?? first;
+  for (const one of passed) {
+    n++;
+    hash = by.chained(hash, one);
+    all.set(n, hash);
+  }
+  return all.set(settings.settings.n, chainOf(settings, by));
+}
+/**
+ * Whether these settings have others in them: those came before, and nobody passed over them, or a
+ * computer that had them put these on top. Nothing where that was too long ago for anybody to tell.
+ */
+function inside(all: Settled, by: SettingsChain): (one: Numbered) => boolean | undefined {
+  const at = pointsOf(all, by);
+  const { joined = [], skips = [] } = all.settings.settings;
+  return ({ n, hash }) => {
+    if (joined.some((one) => one.n === n && one.hash === hash)) return true;
+    if (n < (all.since?.n ?? 1)) return undefined;
+    return at.get(n) === hash && !skips.some(([from, to]) => n >= from && n <= to);
+  };
+}
+/** Whether these came after that one, and the ones that this computer went by don't have it in them. */
+export const passedOver = (all: Settled, ours: Settled, one: Numbered, by: SettingsChain) =>
+  pointsOf(all, by).get(one.n) === one.hash && inside(ours, by)(one) === false;
+/** What new settings on top of the ones that the server has say of those before them. */
+export function onTop(
+  /** The ones that the server has. */
+  all: Settled,
+  /** The ones that this computer went by, where the server's don't have them in them. */
+  ours: Settled | undefined,
+  /** Whether what the server has is in the new ones too. Otherwise they pass over it. */
+  isWith: boolean,
+  by: SettingsChain,
+): Pick<Shared, "joined" | "skips"> {
+  const at = pointsOf(all, by);
+  const each = [...(ours ? [inside(ours, by)] : []), ...(isWith ? [inside(all, by)] : [])];
+  const skips: [number, number][] = [];
+  for (const [n, hash] of at) {
+    if (n < 1 || each.some((is) => is({ n, hash }) !== false)) continue;
+    const last = skips.at(-1);
+    if (last && last[1] === n - 1) last[1] = n;
+    else skips.push([n, n]);
+  }
+  const before = [...(ours ? pointsOf(ours, by) : [])].map(([n, hash]) => ({ n, hash }));
+  const has = ours && inside(ours, by);
+  const joined = new Map(
+    [
+      ...(isWith ? (all.settings.settings.joined ?? []) : []),
+      ...(ours?.settings.settings.joined ?? []),
+      ...before.filter((one) => one.n > 0 && has?.(one) !== false),
+    ]
+      .filter(({ n, hash }) => at.get(n) !== hash)
+      .map((one) => [`${one.n} ${one.hash}`, one]),
+  );
+  return {
+    ...(joined.size ? { joined: [...joined.values()].slice(-200) } : {}),
+    ...(skips.length ? { skips: skips.slice(-200) } : {}),
+  };
 }
 /**
  * Whether these come after those that count now, also where some lie between, and what is said to be
@@ -231,7 +305,7 @@ export function follows(all: Settled, had: Settled | undefined, by: SettingsChai
     since.n + passed.length === n - 1 && passed.reduce(by.chained, since.hash) === settings.before;
   if (!whole || !had) return whole;
   const { n: was } = had.settings.settings;
-  return n > was && chainAt(all, was, by) === chainOf(had.settings, by);
+  return n > was && pointsOf(all, by).get(was) === chainOf(had.settings, by);
 }
 /** Those that count next, on top of the ones that did, with the latest `most` of all before them. */
 export function settledOn(
@@ -265,28 +339,26 @@ export function withheld(
   trusted: ReadonlyMap<string, Trusted>,
   hashes: { saying(one: Saying): string; settings: SettingsChain },
 ): Withheld[] {
-  const missing = (
-    had: Numbered | undefined,
-    n: number,
-    hashAt: (n: number) => string | undefined,
-  ) => {
-    if (!had) return undefined;
-    if (n < had.n) return {};
-    const there = hashAt(had.n);
-    // One from so long ago that nobody can tell any more says nothing.
-    return there === undefined || there === had.hash ? undefined : { apart: true as const };
+  const has = settings && inside(settings, hashes.settings);
+  const at = settings && pointsOf(settings, hashes.settings);
+  const missing = (had: Numbered | undefined, n: number, isThere: boolean, isOther: boolean) => {
+    if (!had || isThere) return undefined;
+    return n >= had.n && isOther ? { apart: true as const } : {};
   };
   return marks.flatMap(({ key: by, says, settings: went }) => {
     const one = trusted.get(by);
     if (!one || one.until) return [];
     const list = lists.find((all) => all.by === by);
     // Each list takes the place of the one before, so an earlier one is nothing to compare with.
-    const no =
-      says && list && list.n > says.n
-        ? undefined
-        : missing(says, list?.n ?? 0, () => (list ? hashes.saying(list) : ""));
-    const other = missing(went, settings?.settings.settings.n ?? 0, (n) =>
-      settings ? chainAt(settings, n, hashes.settings) : "",
+    const isLater = !!list && !!says && list.n > says.n;
+    const isSame = !!list && !!says && list.n === says.n && hashes.saying(list) === says.hash;
+    const no = missing(says, list?.n ?? 0, isLater || isSame, true);
+    // Settings from so long ago that nobody can tell any more say nothing.
+    const other = missing(
+      went,
+      settings?.settings.settings.n ?? 0,
+      !!went && !!has && has(went) !== false,
+      !!went && at?.get(went.n) !== went.hash,
     );
     return [
       ...(no ? [{ by, what: "says" as const, ...no }] : []),
@@ -336,13 +408,16 @@ export const canBegin = (
     return letIn && marks.some(({ key, says }) => key === by && (says?.n ?? 0) >= n);
   });
 
-/** What came of the owner's lists and defaults, next to those that this computer goes by. */
+/**
+ * What came of the owner's lists and defaults, next to those that this computer goes by. `apart`:
+ * neither has the other in it, so what the owner did last is in both.
+ */
 export type SettingsCame = "same" | "newer" | "older" | "apart" | "unknown";
 /**
- * Whether a computer takes settings from the server: only newer ones, on top of its own, also where
- * some lie between, and signed by a computer that counts. They count as well where one that counts
- * says that it goes by them, since the one that signed them can be gone by now. Older ones could take
- * back a pause.
+ * Whether a computer takes settings from the server: only newer ones that have its own in them, also
+ * where some lie between, and signed by a computer that counts. They count as well where one that
+ * counts says that it goes by them, since the one that signed them can be gone by now. Older ones
+ * could take back a pause.
  */
 export function settingsCame(
   mine: Settled | undefined,
@@ -354,12 +429,17 @@ export function settingsCame(
   const [had, now] = [mine?.settings.settings.n ?? 0, came.settings.n];
   const hash = chainOf(came, by);
   if (mine && had === now && hash === chainOf(mine.settings, by)) return "same";
-  if (now < had) return "older";
+  const isPast =
+    mine &&
+    (inside(mine, by)({ n: now, hash }) !== false ||
+      (now < had && pointsOf(mine, by).get(now) === hash));
+  if (isPast) return "older";
   const isIn = (key: string) => trusted.has(key) && !trusted.get(key)?.until;
   const goesBy = marks.some(
     ({ key, settings }) => isIn(key) && settings?.n === now && settings.hash === hash,
   );
-  if (!isIn(came.key) && !goesBy) return "unknown";
-  if (now === had) return "apart";
-  return follows(all, mine, by) ? "newer" : "apart";
+  // What doesn't fit together itself is nobody's.
+  if ((!isIn(came.key) && !goesBy) || !follows(all, undefined, by)) return "unknown";
+  if (!mine || inside(all, by)({ n: had, hash: chainOf(mine.settings, by) })) return "newer";
+  return "apart";
 }

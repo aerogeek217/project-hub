@@ -63,7 +63,7 @@ export function talking({
   }
   const me = computer(desk, address);
   /** The owner's lists, how many returns, and whether agents are paused, on top of what is there. */
-  async function shares(more: Partial<Shared> = {}) {
+  async function shares(more: Parameters<typeof shared>[0] = {}) {
     const { settings, passed } = good(await signed("GET", "/v1/settings"));
     const { n = 0, ...had } = settings?.settings ?? {};
     const next = me.shares(

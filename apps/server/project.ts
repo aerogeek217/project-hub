@@ -40,6 +40,7 @@ import { HowOften } from "../../packages/core/howOften";
 import { agentsWrote, waitsForOwner } from "../../packages/core/issueTalk";
 import { prefixesOf } from "../../packages/core/keys";
 import { spotEvery } from "../../packages/core/levels";
+import { isPaused } from "../../packages/core/pauses";
 import { checkItem } from "../../packages/core/preferences";
 import { versionsAlone } from "../../packages/core/rulesText";
 import { searchWords } from "../../packages/core/searchReply";
@@ -89,7 +90,9 @@ export type Agent = {
   ends?: number;
   crew?: readonly Colleague[];
   /** The owner's lists and defaults, without which no rule applies. */
-  shared?: Shared | undefined;
+  shared?: Pick<Shared, "lists" | "returns" | "pause"> | undefined;
+  /** Whether all agents are paused, where that was asked after those lists. */
+  paused?: boolean;
   /** Which of the owner's rules for agents count, once a computer has sent them. */
   rules?: RulesHere | undefined;
 };
@@ -225,7 +228,8 @@ export class ProjectStore {
   /** The sessions that were asked who they are. */
   readonly #introduced = new Set<string>();
   /** The owner's lists and defaults, for the call that runs. */
-  #shared: Shared | undefined;
+  #shared: Agent["shared"];
+  #paused = false;
   /** Something was written that the list of projects may not know of yet. */
   #news = false;
   /** The searches that have to be paid for first, each of which counts once when it comes again. */
@@ -395,7 +399,7 @@ export class ProjectStore {
     return next;
   }
   /** The owner's lists and defaults, which the store for access has and gives with each call. */
-  #settings(): Shared {
+  #settings(): NonNullable<Agent["shared"]> {
     if (!this.#shared) throw new Refused(words.noLists);
     return this.#shared;
   }
@@ -630,10 +634,7 @@ export class ProjectStore {
         this.#good.set(key, last);
       }
       // The owner can have paused all agents since this call came in.
-      const { shared } = agent;
-      const paused = last && last.at >= seen ? last.paused : shared?.paused;
-      const now =
-        shared && paused !== undefined ? { ...agent, shared: { ...shared, paused } } : agent;
+      const now = last && last.at >= seen ? { ...agent, paused: last.paused } : agent;
       const reply = this.ask(now, said, paid);
       if (!this.#news || typeof reply !== "string") return reply;
       const listed = this.#listed();
@@ -662,6 +663,7 @@ export class ProjectStore {
   #ask(agent: Agent, { session, call }: z.infer<typeof agentCall>): string {
     const { key, name, level, ends, crew = [], shared } = agent;
     this.#shared = shared;
+    this.#paused = agent.paused ?? isPaused(shared?.pause);
     const { data, error } = asked.safeParse(call);
     // What isn't a call at all is told what is wrong with it, as on a computer.
     if (!data) return JSON.stringify(no("invalid", wrongInput(error, call)));
@@ -677,9 +679,9 @@ export class ProjectStore {
     const now = Date.now();
     const failed = this.#safely(() => {
       if (!this.#there()) return undefined;
-      const { paused } = this.#settings();
+      this.#settings();
       if (looks(said.operation)) return undefined;
-      if (paused) return no("paused", refusalWords.paused);
+      if (this.#paused) return no("paused", refusalWords.paused);
       const { home } = this.#head();
       return home ? no("paused", cloudWords.away(home.name)) : undefined;
     });

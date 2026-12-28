@@ -483,7 +483,7 @@ export function syncingDesk(o: SyncingOptions) {
     }
   }
   /** What came of a project, checked and written. It throws `Doubtful` for what can't be taken. */
-  function takes(server: Server, id: string, got: News) {
+  function takes(server: Server, id: string, got: News, trusted = o.trusted()) {
     const { key } = server.joined.me;
     const { home, copy } = got;
     const one = sync.held(id)?.adding;
@@ -509,7 +509,7 @@ export function syncingDesk(o: SyncingOptions) {
       } else drops(id);
     }
     const latest = now() + clockOff;
-    const judges = { chained, signed: signedIt, trusted: o.trusted(), format, latest };
+    const judges = { chained, signed: signedIt, trusted, format, latest };
     const address = server.joined.address;
     const arrived = arriving({ ...sync.here(id), address }, rest, judges);
     const mode = !home ? "on" : home.key === key ? "here" : "away";

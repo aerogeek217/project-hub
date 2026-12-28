@@ -155,7 +155,8 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     expect((await asks()).settings).toBe(2);
     // Nobody makes them up or changes them on the way, and they have to be newer.
     const other = laptop.shares(server.address, shared({ n: 3, paused: false }), second);
-    const changed = { ...other.settings.settings, paused: true };
+    const { pause } = shared({ paused: true });
+    const changed = { ...other.settings.settings, pause };
     const forged = { ...other, settings: { ...other.settings, settings: changed } };
     expect(await put(forged)).toMatchObject({ ok: false, reason: "unsigned" });
     expect(await put(first)).toMatchObject({ ok: false, reason: "moved" });

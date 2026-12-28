@@ -5,7 +5,6 @@ import { type Agent, ProjectStore, words } from "../../apps/server/project";
 import type { tools } from "../../packages/contracts/clients";
 import { format } from "../../packages/contracts/format";
 import { type Level, looking, type Standing } from "../../packages/contracts/server";
-import type { Shared } from "../../packages/contracts/sync";
 import { nothing } from "../../packages/core/synced";
 import { allNewer, computer, hub, idOf, onTop, shared } from "./fixtures/computer";
 import { chainOf, type Original, original, packed } from "./fixtures/original";
@@ -18,7 +17,7 @@ beforeEach(async () => {
 });
 afterEach(() => from.close());
 const uuid = () => crypto.randomUUID();
-const who = (level: Level, name = "Builder", more: Partial<Shared> = {}): Agent => ({
+const who = (level: Level, name = "Builder", more: Parameters<typeof shared>[0] = {}): Agent => ({
   ...{ key: idOf(name), name, level, shared: shared(more) },
 });
 const desk = computer();
