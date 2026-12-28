@@ -26,6 +26,7 @@ import {
   stoppedWords,
   syncFailed,
   takeBackPrompt,
+  therePrompt,
   withheldPrompt,
   withheldWords,
 } from "../../packages/core/syncPrompts";
@@ -129,11 +130,16 @@ export function syncSwitch(o: SwitchOptions) {
     });
     return {
       projects,
-      others: (isIn ? desk.others() : []).map(({ id, title, prefix, home }) => ({
-        ...{ id, title },
-        ...(prefix ? { key: prefix } : {}),
-        ...(home ? { computer: home.name } : {}),
-      })),
+      others: (isIn ? desk.others() : []).map(({ id, title, prefix, home }) => {
+        const no = desk.unfit(id);
+        const isHere = sync.syncedAt(id) && { text: syncFailed.alone };
+        const text = (no && ended(no, id)) ?? isHere;
+        return {
+          ...{ id, title, ...text },
+          ...(prefix ? { key: prefix } : {}),
+          ...(home ? { computer: home.name } : {}),
+        };
+      }),
       differs: isIn && !!desk.trust.difference(),
       out: !isIn && projects.some(({ state }) => state.is !== "off"),
     };
@@ -145,15 +151,16 @@ export function syncSwitch(o: SwitchOptions) {
     if (!project) return no("gone");
     const at = await o.joined();
     if (!at) return no("out");
-    const { mode, back } = sync.syncedAt(id) ?? { mode: "here" };
-    if (mode !== "here" || back) return no("busy");
+    const one = sync.syncedAt(id);
+    if (one && (one.mode !== "here" || one.back))
+      return no(one.of.address === at.address ? "busy" : "elsewhere");
     const trouble = await desk.look();
     if (trouble) return no(trouble.why);
     if (desk.trust.difference()) return no("lists");
-    // As after a backup from before it synced was put back.
-    if (desk.others().some((one) => one.id === id)) return no("there");
     // It changes nothing on the other computers when a project here gives way.
-    const taken = desk.others().find(({ prefix }) => prefix && prefix === project.key);
+    const taken = desk
+      .others()
+      .find(({ id: other, prefix }) => prefix && prefix === project.key && other !== id);
     if (taken?.prefix) return { text: syncFailed.prefix(taken.prefix, taken.title) };
     let sent: ReturnType<typeof sync.would>;
     try {
@@ -173,6 +180,12 @@ export function syncSwitch(o: SwitchOptions) {
       computers: others(at.me.key),
     };
   }
+  /**
+   * Whether the server has a version of it that never had to do with the one here, as after a backup
+   * from before it synced was put back, or where both synced with another server before.
+   */
+  const isThere = (id: string, address: string) =>
+    desk.others().some((one) => one.id === id) && sync.syncedAt(id)?.of.address !== address;
   /** Lets agents here take what was handed out in the cloud, or asks first again. */
   function allows(id: string, what: { all: boolean } | { item: string; seen: number }) {
     sync.allowCloud(id, what);
@@ -181,11 +194,37 @@ export function syncSwitch(o: SwitchOptions) {
 
   const ended = (done: Done, id: string): { text: string } | undefined => {
     if (done.ok) return undefined;
+    if (done.about)
+      return {
+        text: `${stoppedWords(done.about, nameOf(done.about.key))} Hub took nothing of it.`,
+      };
     const other = done.why === "named" ? inTheWay(done.prefix, id) : undefined;
     return done.prefix && other
       ? { text: syncFailed.comes(done.prefix, other) }
       : no(done.why as Closed | SyncFailed);
   };
+  /**
+   * Gets a project from the server. Where what is here isn't the beginning of that, the owner says
+   * whether it can be replaced.
+   */
+  async function brings(id: string, isFine: (title: string) => Promise<boolean>) {
+    if (desk.trust.difference()) return no("lists");
+    const why = desk.trouble()?.why;
+    if (why === "withheld") return no(why);
+    let got = await desk.copying.brings(id);
+    const here = got.ok || got.why !== "apart" ? undefined : store.get(id);
+    if (here) {
+      if (!(await isFine(here.title))) return undefined;
+      got = await desk.copying.brings(id, true);
+    }
+    const done = ended(got, id);
+    const at = await o.joined();
+    const had = desk.trust.copiesOf(id) ?? [];
+    if (!done && at && !had.includes(at.me.key))
+      desk.wants({ copies: { [id]: [...had, at.me.key] } });
+    o.changed(id);
+    return done;
+  }
   async function does(
     input: Exclude<ReturnType<typeof syncRequest.parse>, { type: "status" | "offer" }>,
     asks: Asks,
@@ -203,24 +242,8 @@ export function syncSwitch(o: SwitchOptions) {
       return trouble && no(trouble.why);
     }
     const id = input.projectId;
-    if (input.type === "bring") {
-      if (desk.trust.difference()) return no("lists");
-      const why = desk.trouble()?.why;
-      if (why === "withheld") return no(why);
-      let got = await desk.copying.brings(id);
-      const here = got.ok || got.why !== "apart" ? undefined : store.get(id);
-      if (here) {
-        if ((await asks(insteadPrompt(here.title))) === undefined) return undefined;
-        got = await desk.copying.brings(id, true);
-      }
-      const done = ended(got, id);
-      const at = await o.joined();
-      const had = desk.trust.copiesOf(id) ?? [];
-      if (!done && at && !had.includes(at.me.key))
-        desk.wants({ copies: { [id]: [...had, at.me.key] } });
-      o.changed(id);
-      return done;
-    }
+    if (input.type === "bring")
+      return brings(id, async (title) => (await asks(insteadPrompt(title))) !== undefined);
     const project = store.get(id);
     if (!project) return no("gone");
     const { title } = project;
@@ -244,15 +267,26 @@ export function syncSwitch(o: SwitchOptions) {
         const names = chosen.map(({ name }) => name);
         const { address } = at;
         const { cloudWork } = input;
-        const prompt = startPrompt(title, { address, offer, others: names, cloudWork });
-        if ((await asks(prompt)) === undefined) return undefined;
+        const there = isThere(id, address);
+        const prompt = there
+          ? therePrompt(title, { address, offer, cloudWork })
+          : startPrompt(title, { address, offer, others: names, cloudWork });
+        const answer = await asks(prompt);
+        if (answer === undefined) return undefined;
+        if (there && answer === 0) {
+          const no = await brings(id, async () => true);
+          if (!no) allows(id, { all: cloudWork });
+          return no;
+        }
         // Who gets it goes to the server as well, so that each computer knows by itself.
         const returns = o.returns()[id] ?? null;
-        const copies = [at.me.key, ...chosen.map(({ key }) => key)];
+        // Those that have it already keep it.
+        const had = there ? (desk.trust.copiesOf(id) ?? []) : [];
+        const copies = [...new Set([at.me.key, ...chosen.map(({ key }) => key), ...had])];
         allows(id, { all: cloudWork });
         const server = await desk.server();
         if (server) await desk.trust.begins(server, id);
-        const done = await desk.copying.start(id, { address });
+        const done = await desk.copying.start(id, { address }, there);
         if (done.ok) desk.wants({ returns: { [id]: returns }, copies: { [id]: copies } });
         return ended(done, id);
       }

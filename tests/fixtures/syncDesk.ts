@@ -196,15 +196,15 @@ export async function computerOn(
       await knows();
       return me.key;
     },
-    /** It joins another server, which nobody else is in yet. */
-    async moves(to: Cloud) {
+    /** It joins another server, which nobody else is in yet, or as a later one where that says so. */
+    async moves(to: Cloud, key = to.desk) {
       desk.stop();
       server = to;
       isIn = true;
-      me = to.desk;
+      me = key;
       desk = make();
       switched = switches();
-      await knows();
+      if (key === to.desk) await knows();
     },
     /** Does something as Hub does it for the owner or an agent. */
     does: (id: string, action: object, agent?: string, requestId: string = uuid()) =>

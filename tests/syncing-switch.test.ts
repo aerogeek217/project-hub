@@ -19,6 +19,7 @@ import {
   syncFailed,
 } from "../packages/core/syncPrompts";
 import { workspace } from "../packages/core/work";
+import { newComputerKey } from "../packages/platform/signing";
 import {
   brokenConnection,
   computerOn,
@@ -41,6 +42,11 @@ const start = (projectId: string, more: Partial<Extract<SyncRequest, { type: "st
   ...more,
 });
 const yes = "Start syncing";
+const ours = "Use this computer's version";
+const theirs = "Use the server's version";
+/** The comments of a project, in order. */
+const notesOf = (at: On, id: string) =>
+  at.get(id).history.flatMap(({ work }) => (work?.type === "comment" ? [work.note] : []));
 /** Whoever of these joined counts for the other, and nothing syncs yet. */
 async function pair() {
   const server = await newServer();
@@ -212,7 +218,7 @@ describe("two projects with the same issue prefix", () => {
     at.get(id).history.flatMap(({ work }) => (work?.type === "comment" ? [work.note] : []));
   const taken = (prefix: string, title: string, removed = false) => ({
     is: "stopped",
-    text: stoppedWords({ doubt: "named", at: "", prefix }, undefined, { title, removed }),
+    text: stoppedWords({ doubt: "named", prefix }, undefined, { title, removed }),
   });
 
   test("one gets it on another computer, stops here alone, and goes on once it's free", async () => {
@@ -327,7 +333,7 @@ describe("a project on its way back to all computers", () => {
 });
 
 describe("a project that is on the server already", () => {
-  test("isn't sent there again, and Get a copy goes on with it", async () => {
+  test("isn't sent there again without a question, and Get a copy goes on with it", async () => {
     const { server, desk, laptop } = await pair();
     const { id, item } = desk.project("Garden shed", "GS");
     // The laptop has it as it was before it synced, as from a backup.
@@ -340,9 +346,15 @@ describe("a project that is on the server already", () => {
     const tablet = await computerOn(server, "Tablet", { dir });
     await pairs(server, desk, tablet);
     await tablet.desk.look();
-    expect(await tablet.asks(start(id), yes)).toMatchObject({ ok: false, text: syncFailed.there });
-    expect([tablet.asked, tablet.mode(id), laptop.mode(id)]).toEqual([[], undefined, undefined]);
+    const before = sent(tablet).length;
+    good(await tablet.asks(start(id)));
+    expect(tablet.asked.map(({ answers }) => answers)).toEqual([[theirs, ours]]);
+    expect([sent(tablet).length, tablet.mode(id), laptop.mode(id)]).toEqual([
+      ...[before, undefined, undefined],
+    ]);
     good(await tablet.asks({ type: "bring", projectId: id }));
+    // Nothing was changed here, so nothing is asked and no backup is needed.
+    expect([tablet.asked.length, tablet.backups()]).toEqual([1, 0]);
     expect([tablet.at(id), await tablet.shows(id)]).toEqual([desk.at(id), { is: "current" }]);
     // An agent worked in it, with a path on this computer, and both go on under what others know.
     await tablet.does(id, comment(item, "On top of it"));
@@ -373,9 +385,6 @@ describe("a project that was changed here since a backup from before it synced",
     await tablet.desk.look();
     return { desk, tablet, id, item, topic };
   }
-  const notesOf = (at: On, id: string) =>
-    at.get(id).history.flatMap(({ work }) => (work?.type === "comment" ? [work.note] : []));
-
   test("asks whether the server's version takes its place, and a no changes nothing", async () => {
     const { desk, tablet, id, item } = await restored();
     const was = tablet.get(id);
@@ -424,6 +433,90 @@ describe("a project that was changed here since a backup from before it synced",
     expect(notesOf(tablet, id)).toEqual(["Only here", "Again", "Again", "Again"]);
   });
 
+  test("replaces the server's version once the owner says so when they start to sync it", async () => {
+    const { desk, tablet, id, item } = await restored();
+    good(await tablet.asks(start(id), ours));
+    await goes(tablet, id);
+    expect([tablet.mode(id), tablet.backups()]).toEqual(["on", 0]);
+    await looks(desk);
+    // It's another version for the desk, whose owner decides there too.
+    good(await desk.asks({ type: "settle", projectId: id }, theirs));
+    await desk.does(id, comment(item, "Together again"));
+    await looks(tablet);
+    expect(notesOf(tablet, id)).toEqual(["Only here", "Together again"]);
+    expect([tablet.at(id), notesOf(desk, id)]).toEqual([desk.at(id), notesOf(tablet, id)]);
+  });
+
+  test("that this computer is to get isn't fetched again before something changed", async () => {
+    const { desk, tablet, id, item } = await restored();
+    const { key } = tablet.me;
+    const fetched = () => tablet.net.sent.filter((one) => one.includes("/newer")).length;
+    const others = async () => (await tablet.asks({ type: "status" })).status.others;
+    expect(await others()).toEqual([{ id, title: "Garden shed", key: "GS" }]);
+    desk.desk.wants({ copies: { [id]: [desk.me.key, key] } });
+    await looks(desk, tablet);
+    expect(tablet.desk.trust.copiesOf(id)).toContain(key);
+    const from = fetched();
+    expect(from).toBeGreaterThan(0);
+    for (let n = 0; n < 5; n++) await tablet.desk.look();
+    expect(fetched()).toBe(from);
+    // The owner sees why, and Get a copy lets them choose.
+    expect(await others()).toMatchObject([{ id, text: syncFailed.apart }]);
+    expect(tablet.asked).toEqual([]);
+    for (const at of [desk, tablet]) {
+      const was = fetched();
+      await at.does(id, comment(item, "Once more"));
+      for (let n = 0; n < 3; n++) await tablet.desk.look();
+      expect(fetched()).toBe(was + 1);
+    }
+    good(await tablet.asks(bring(id), theirs));
+    expect([await others(), tablet.at(id)]).toEqual([[], desk.at(id)]);
+    expect(tablet.failures).toEqual([]);
+  });
+
+  test("that doesn't fit together isn't fetched again either, and says what is wrong", async () => {
+    const { desk, laptop } = await pair();
+    const { id } = desk.project("Garden shed", "GS");
+    good(await desk.asks(start(id, { computers: [laptop.me.key] }), yes));
+    await goes(desk, id);
+    let fetched = 0;
+    laptop.net.after = async (request, reply) => {
+      if (!request.url.includes("/newer")) return undefined;
+      fetched++;
+      const { entries, ...rest } = (await reply.json()) as { entries: string[] };
+      const other = entries.map((text) => text.replace("Garden shed", "Garden sheds"));
+      return Response.json({ ...rest, entries: other });
+    };
+    for (let n = 0; n < 4; n++) await looks(desk, laptop);
+    expect([fetched, laptop.failures.length]).toEqual([1, 1]);
+    const text = `${stoppedWords({ doubt: "changed" }, undefined)} Hub took nothing of it.`;
+    const { status } = await laptop.asks({ type: "status" });
+    expect(status.others).toMatchObject([{ id, text }]);
+    expect(await laptop.asks(bring(id))).toMatchObject({ ok: false, text });
+    laptop.net.after = undefined;
+    good(await laptop.asks(bring(id)));
+    expect([laptop.mode(id), laptop.at(id)]).toEqual(["on", desk.at(id)]);
+  });
+
+  test("comes by itself once another project gave up the issue prefix", async () => {
+    const { desk, laptop } = await pair();
+    const { id } = desk.project("Garden shed", "GS");
+    const other = laptop.project("Glass sailing", "GS");
+    good(await desk.asks(start(id, { computers: [laptop.me.key] }), yes));
+    await goes(desk, id);
+    await looks(desk, laptop);
+    const fetched = () => laptop.net.sent.filter((one) => one.includes("/newer")).length;
+    const from = fetched();
+    await looks(laptop);
+    expect(fetched()).toBe(from);
+    const text = syncFailed.comes("GS", { title: "Glass sailing", removed: false });
+    const { status } = await laptop.asks({ type: "status" });
+    expect(status.others).toMatchObject([{ id, text }]);
+    await renames(laptop, other.id, "GL");
+    await looks(laptop);
+    expect([laptop.mode(id), laptop.at(id)]).toEqual(["on", desk.at(id)]);
+  });
+
   test("stays as it is where the rest can't come after all", async () => {
     const { desk, tablet, id } = await restored();
     // It got a prefix there that another project has here.
@@ -434,6 +527,124 @@ describe("a project that was changed here since a backup from before it synced",
     const text = syncFailed.comes("GL", { title: "Glass sailing", removed: false });
     expect(answer).toMatchObject({ ok: false, text });
     expect([tablet.get(id), tablet.mode(id)]).toEqual([was, undefined]);
+  });
+});
+
+describe("a project that two computers had by themselves, and one of them syncs again", () => {
+  /** Both have it, and are in another server now. What `late` says is done on the laptop alone. */
+  async function both(where: "the same server" | "another server", late?: string) {
+    const { server, desk, laptop, id, item } = await two();
+    let to = server;
+    if (where === "the same server") {
+      for (const at of [laptop, desk]) {
+        at.sync.stands(id, {
+          ...{ mode: "stopped", was: "on" },
+          why: { doubt: "refused", at: new Date().toISOString() },
+        });
+        good(await at.asks({ type: "settle", projectId: id }, "Don't sync here any more"));
+      }
+    } else {
+      to = await newServer("https://other.example");
+      for (const at of [laptop, desk]) {
+        at.leaves();
+        good(await at.asks({ type: "stop", projectId: id }, "Keep it here only"));
+      }
+      await desk.moves(to);
+      await laptop.moves(to, newComputerKey());
+      await pairs(to, desk, laptop);
+    }
+    await desk.does(id, comment(item, "On the desk"));
+    if (late) await laptop.does(id, comment(item, late));
+    good(await desk.asks(start(id), yes));
+    await goes(desk, id);
+    expect(desk.mode(id)).toBe("on");
+    await looks(laptop, desk);
+    return { server: to, desk, laptop, id, item };
+  }
+  const others = async (at: On) => (await at.asks({ type: "status" })).status.others;
+  const bring = (projectId: string) => ({ type: "bring" as const, projectId });
+  /** Both go on with it, and each gets what the other one writes. */
+  async function goOn(desk: On, laptop: On, id: string, item: string, had: string[]) {
+    await laptop.does(id, comment(item, "From the laptop"));
+    await desk.desk.look();
+    await desk.does(id, comment(item, "From the desk"));
+    await laptop.desk.look();
+    expect([laptop.at(id), await laptop.shows(id)]).toEqual([desk.at(id), { is: "current" }]);
+    expect(notesOf(laptop, id)).toEqual([...had, "From the laptop", "From the desk"]);
+    expect([await others(laptop), desk.failures, laptop.failures]).toEqual([[], [], []]);
+  }
+
+  test.each(["the same server", "another server"] as const)(
+    "the other one is offered it and gets it, in %s",
+    async (where) => {
+      const { desk, laptop, id, item } = await both(where);
+      expect([laptop.mode(id), await laptop.shows(id)]).toEqual(["here", { is: "off" }]);
+      expect(await others(laptop)).toMatchObject([{ id, text: syncFailed.alone }]);
+      good(await laptop.asks(bring(id)));
+      expect([laptop.asked.length, laptop.backups()]).toEqual([1, 0]);
+      await goOn(desk, laptop, id, item, ["On the desk"]);
+    },
+  );
+
+  test.each(["the same server", "another server"] as const)(
+    "Get a copy asks before it replaces what was changed there, in %s",
+    async (where) => {
+      const { desk, laptop, id, item } = await both(where, "Laptop alone");
+      const was = laptop.get(id);
+      good(await laptop.asks(bring(id)));
+      expect(laptop.asked.at(-1)).toEqual(insteadPrompt("Garden shed"));
+      expect([laptop.get(id), laptop.mode(id), laptop.backups()]).toEqual([was, "here", 0]);
+      laptop.own.saving = async () => {
+        if (laptop.backups() === 1) await laptop.does(id, comment(item, "While it saves"));
+      };
+      good(await laptop.asks(bring(id), theirs));
+      expect([laptop.backups(), laptop.saved(id)?.revision]).toEqual([2, was.revision + 1]);
+      await goOn(desk, laptop, id, item, ["On the desk"]);
+    },
+  );
+
+  test.each([ours, theirs])("Start syncing leads to a choice, here to %s", async (answer) => {
+    const { desk, laptop, id, item } = await both("another server", "Laptop alone");
+    good(await laptop.asks(start(id)));
+    expect(laptop.asked.at(-1)?.answers).toEqual([theirs, ours]);
+    expect(laptop.mode(id)).toBe("here");
+    good(await laptop.asks(start(id), answer));
+    await goes(laptop, id);
+    await looks(desk, laptop);
+    if (answer === ours) good(await desk.asks({ type: "settle", projectId: id }, theirs));
+    await goOn(desk, laptop, id, item, [answer === ours ? "Laptop alone" : "On the desk"]);
+  });
+
+  test("the one that the owner wants to have it gets it by itself, but not after they said no", async () => {
+    const { desk, laptop, id } = await both("another server");
+    const wants = () => desk.desk.wants({ copies: { [id]: [desk.me.key, laptop.me.key] } });
+    wants();
+    await looks(desk, laptop);
+    expect([laptop.mode(id), laptop.at(id)]).toEqual(["on", desk.at(id)]);
+    const same = await both("the same server");
+    same.desk.desk.wants({ copies: { [same.id]: [same.desk.me.key, same.laptop.me.key] } });
+    await looks(same.desk, same.laptop);
+    expect(same.laptop.mode(same.id)).toBe("here");
+  });
+
+  test("one that still syncs with the other server has to be switched off there first", async () => {
+    const { desk, laptop, id } = await two();
+    const to = await newServer("https://other.example");
+    desk.leaves();
+    good(await desk.asks({ type: "stop", projectId: id }, "Keep it here only"));
+    await desk.moves(to);
+    await laptop.moves(to, newComputerKey());
+    await pairs(to, desk, laptop);
+    good(await desk.asks(start(id), yes));
+    await goes(desk, id);
+    await looks(laptop);
+    // What the desk has seen in this server says nothing of the one before.
+    expect([await others(laptop), laptop.why(id)]).toEqual([[], undefined]);
+    for (const input of [bring(id), start(id)])
+      expect(await laptop.asks(input)).toMatchObject({ ok: false, text: syncFailed.elsewhere });
+    good(await laptop.asks({ type: "stop", projectId: id }, "Keep it here only"));
+    good(await laptop.asks(bring(id)));
+    expect([laptop.mode(id), laptop.at(id)]).toEqual(["on", desk.at(id)]);
   });
 });
 
@@ -468,7 +679,7 @@ describe("while it syncs (S06, S08)", () => {
     await desk.desk.look();
     expect(await desk.shows(id)).toMatchObject({
       ...{ is: "stopped" },
-      text: stoppedWords({ doubt: "taken", at: "" }, undefined),
+      text: stoppedWords({ doubt: "taken" }, undefined),
     });
     good(await desk.asks({ type: "settle", projectId: id }));
     expect(desk.mode(id)).toBe("stopped");

@@ -2,16 +2,23 @@ import { randomUUID } from "node:crypto";
 import { format } from "../../packages/contracts/format";
 import type { CopyOf, Reached, Written } from "../../packages/contracts/sync";
 import { Conflict } from "../../packages/core";
-import { arriving, Doubtful } from "../../packages/core/arriving";
+import { arriving, Doubtful, type Got } from "../../packages/core/arriving";
 import { clockOff } from "../../packages/core/computers";
 import { PrefixTaken } from "../../packages/core/keys";
 import { haveText, isAt, nothing } from "../../packages/core/synced";
-import { Apart, type Closed, type Stopped } from "../../packages/core/syncing";
+import { Apart, type Closed, isApart, type Stopped } from "../../packages/core/syncing";
 import { chained, signedIt, signText } from "../../packages/platform/signing";
 import type { Instead, Synced } from "../../packages/sqlite/synced";
 import type { Refusing } from "./calls";
 import type { Server } from "./server";
-import { type Ended, isRefusal, neverRead, type SyncingDesk, type SyncingOptions } from "./syncing";
+import {
+  type News as Coming,
+  type Ended,
+  isRefusal,
+  neverRead,
+  type SyncingDesk,
+  type SyncingOptions,
+} from "./syncing";
 
 /*
  * Whole projects on their way (B106, PH-23, ADR 0099): the first copy to the server, a copy from
@@ -25,11 +32,25 @@ import { type Ended, isRefusal, neverRead, type SyncingDesk, type SyncingOptions
 const part = { bytes: 3_000_000, texts: 4_000 } as const;
 /** What the owner is told when a step didn't work. */
 export type Failed =
-  Closed | "gone" | "moved" | "changed" | "busy" | "apart" | "named" | "new" | "kept";
+  | Closed
+  | ("gone" | "moved" | "changed" | "busy" | "named" | "new" | "kept")
+  /** What is here isn't the beginning of what the server has, so the owner says which one stays. */
+  | "apart"
+  /** Nothing of the two is the same. */
+  | "strange"
+  /** It syncs with another server than the one that this computer is in. */
+  | "elsewhere";
 export type Done =
   | { ok: true }
-  /** `prefix`: the issue prefix that another project here has, where that is why. */
-  | { ok: false; why: Failed; until?: number | undefined; prefix?: string | undefined };
+  | {
+      ok: false;
+      why: Failed;
+      until?: number | undefined;
+      /** The issue prefix that another project here has, where that is why. */
+      prefix?: string | undefined;
+      /** What didn't fit in what the server gave, where nothing of it was taken for that. */
+      about?: Omit<Stopped, "at"> | undefined;
+    };
 const done: Done = { ok: true };
 const failed = (why: Failed, until?: number): Done => ({
   ...{ ok: false, why },
@@ -98,6 +119,9 @@ export function copyingDesk(o: CopyingOptions) {
     if (!one) throw Error("This project doesn't sync");
     return one;
   };
+  /** Whether nothing happened to it since, such as while the server was asked. */
+  const isAs = (id: string, had: Synced | undefined) =>
+    JSON.stringify(sync.syncedAt(id)) === JSON.stringify(had);
   const isBack = { home: undefined, ending: undefined, back: undefined };
   const unlocks = (id: string) => sync.stands(id, { ending: undefined });
   /** With these the server doesn't say whether it did what was asked. */
@@ -330,11 +354,82 @@ export function copyingDesk(o: CopyingOptions) {
     return closed("stopped");
   }
   /** Another whole copy of what is here, with the next number. */
-  function again(id: string, { n = 0, instead }: { n?: number; instead?: Instead } = {}) {
-    const { of } = read(id);
-    const next = { address: of.address, id: randomUUID(), n: Math.max(n, of.n) + 1 };
-    sync.begin(id, next, instead);
+  function again(
+    id: string,
+    { n = 0, instead, address }: { n?: number; instead?: Instead; address?: string } = {},
+  ) {
+    const { of } = sync.syncedAt(id) ?? {};
+    const to = address ?? read(id).of.address;
+    sync.begin(id, { address: to, id: randomUUID(), n: Math.max(n, of?.n ?? 0) + 1 }, instead);
     o.changed(id);
+  }
+  /** What is here takes the place of what the server has, for all of the owner's computers. */
+  async function sendsInstead(server: Server, id: string): Promise<Done> {
+    try {
+      const there = await server.newer(id, nothing);
+      let instead: { n: number; instead: Instead } | undefined;
+      if (!isRefusal(there)) {
+        const { of } = there.copy;
+        const { revision, said } = there.at;
+        instead = { n: of.n, instead: { id: of.id, revision, said } };
+      } else {
+        const why = refused(there);
+        if (why) return toldOf(why);
+        // Any other answer says nothing of what is there, so nothing can take its place yet.
+        if (there.reason !== "gone" && there.reason !== "damaged") return failed("offline");
+        const { of, at } = sync.syncedAt(id) ?? { of: { id: randomUUID(), n: 0 }, at: nothing };
+        const { revision, said } = at;
+        // It can't be read any more, so nothing says how far it was.
+        if (there.reason === "damaged")
+          instead = { n: of.n, instead: { id: of.id, revision, said } };
+      }
+      drops(id);
+      again(id, { ...instead, address: server.joined.address });
+      begins(id);
+      return done;
+    } catch (error) {
+      return toldOf(without(error));
+    }
+  }
+  /** Checks all that the server gave of a project, as on a computer that has nothing of it. */
+  function checks(server: Server, id: string, got: Got) {
+    const { address } = server.joined;
+    const latest = now() + clockOff;
+    const judges = { chained, signed: signedIt, trusted: o.trusted(), format, latest };
+    const chainsAt = () => ({ chain: "", saidChain: "" });
+    arriving({ id, address, had: undefined, from: nothing, chainsAt }, got, judges);
+  }
+  /**
+   * What the server has takes the place of what is here. All of it was checked, and whatever isn't in
+   * it is in a backup. The project goes back to where the two are the same, and if anything can't be
+   * taken after all, it stays as it is here.
+   */
+  function replaces(server: Server, id: string, got: Coming, decided: number | undefined): Done {
+    const { at } = read(id);
+    const same = sync.alike(id, got.entries, got.messages);
+    // Where all of it was signed as one, none of the list stays, and all of it comes anew.
+    const to = lastWithin(got.written, {
+      revision: Math.min(same.revision, at.revision),
+      said: Math.min(same.said, at.said),
+    });
+    if (!same.revision) return failed("strange");
+    const waits = sync.held(id)?.adding.signature;
+    sync.together(() => {
+      if (!to) sync.unlist(id, nothing);
+      sync.cut(id, to ?? same);
+      const over = { why: undefined, was: undefined, copied: undefined, instead: undefined };
+      sync.stands(id, { mode: "on", ...isBack, ...over, emptying: undefined, decided });
+      const [revision, said] = to ? [to.revision, to.said] : [0, 0];
+      takes(server, id, {
+        ...got,
+        entries: got.entries.slice(revision),
+        messages: got.messages.slice(said),
+        written: got.written.filter((one) => one.to[0] > revision || one.to[1] > said),
+      });
+    });
+    const isIn = got.written.some(({ signature }) => signature === waits);
+    if (waits) ends(waits, isIn ? saved : { is: "again" });
+    return done;
   }
 
   /**
@@ -405,10 +500,17 @@ export function copyingDesk(o: CopyingOptions) {
      * The owner said that this project syncs from now on. It gives nothing but that this began: the
      * first copy goes by itself (`goesOn`).
      */
-    async start(id: string, of: Pick<CopyOf, "address">): Promise<Done> {
+    async start(id: string, of: Pick<CopyOf, "address">, instead = false): Promise<Done> {
       const had = sync.syncedAt(id);
       if (had && had.mode !== "here") return failed("busy");
       failures.delete(id);
+      // The owner knows that the server has it, and this one is to take its place.
+      if (instead)
+        return inTurn(id, async () => {
+          const server = await desk.parts.server();
+          if (server?.joined.address !== of.address) return failed("out");
+          return isAs(id, had) ? sendsInstead(server, id) : failed("busy");
+        });
       // What the server still has of it is compared first, so nobody's work is written over.
       if (!had || had.of.address !== of.address) {
         sync.begin(id, { address: of.address, id: randomUUID(), n: (had?.of.n ?? 0) + 1 });
@@ -541,21 +643,39 @@ export function copyingDesk(o: CopyingOptions) {
           return toldOf(without(error));
         }
       }),
-    /** Gets a project that isn't on this computer. */
+    /**
+     * Gets a project that isn't on this computer, or is on it by itself. What was changed only here is
+     * never replaced unless the owner said so (`instead`), and is in a backup then.
+     */
     brings: (id: string, instead = false): Promise<Done> =>
       inTurn(id, async () => {
         const server = await desk.parts.server();
         if (!server) return failed("out");
-        if (sync.syncedAt(id)) return done;
+        const { address } = server.joined;
+        const had = sync.syncedAt(id);
+        if (had && !isApart(had, address)) {
+          if (had.of.address !== address) return failed("elsewhere");
+          if (had.mode === "stopped") return failed("stopped");
+          // It's here, and goes on with what others write.
+          return had.mode === "on" || had.mode === "away" ? done : failed("busy");
+        }
         if (!o.canBegin()) return failed("new");
         try {
           const got = await everything(server, id, nothing);
           if ("ok" in got) return toldOf(refused(got) ?? closed("offline"));
+          if (had) checks(server, id, got);
           if (instead && !(await backsUp(id))) return failed("changed");
           // The owner can have begun to send the one that is here meanwhile.
-          if (sync.syncedAt(id)) return done;
+          if (!isAs(id, had)) return failed("busy");
           const barred = o.barred?.();
           if (barred) return failed(barred);
+          if (had) {
+            const same = sync.alike(id, got.entries, got.messages);
+            if (!same.isAll && !instead) return failed(same.revision ? "apart" : "strange");
+            const at = replaces(server, id, got, instead ? now() : undefined);
+            if (at.ok) failures.delete(id);
+            return at;
+          }
           try {
             takes(server, id, got);
           } catch (error) {
@@ -570,9 +690,10 @@ export function copyingDesk(o: CopyingOptions) {
         } catch (error) {
           if (error instanceof Doubtful) {
             o.failed(error);
-            return failed("stopped");
+            return { ...failed("stopped"), about: { doubt: error.doubt, ...error.about } };
           }
-          if (error instanceof Apart || error instanceof Conflict) return failed("apart");
+          if (error instanceof Apart) return failed(error.same.revision ? "apart" : "strange");
+          if (error instanceof Conflict) return failed("strange");
           if (error instanceof PrefixTaken)
             return { ok: false, why: "named", prefix: error.prefix };
           return toldOf(without(error));
@@ -593,8 +714,7 @@ export function copyingDesk(o: CopyingOptions) {
         }),
       /**
        * What the server has takes the place of what is here. All of it is checked first, as on a
-       * computer that has nothing, and a backup is made. Then the project goes back to where the two
-       * are the same.
+       * computer that has nothing, and a backup is made.
        */
       theirs: (id: string): Promise<Done> =>
         inTurn(id, async () => {
@@ -603,41 +723,11 @@ export function copyingDesk(o: CopyingOptions) {
           try {
             const got = await everything(server, id, nothing);
             if ("ok" in got) return toldOf(refused(got) ?? closed("stopped"));
-            const { address } = server.joined;
-            const latest = now() + clockOff;
-            const judges = { chained, signed: signedIt, trusted: o.trusted(), format, latest };
-            const blank = { id, address, had: undefined, from: nothing };
-            const chainsAt = () => ({ chain: "", saidChain: "" });
-            arriving({ ...blank, chainsAt }, got, judges);
+            checks(server, id, got);
             if (!(await backsUp(id))) return failed("changed");
             const barred = o.barred?.();
             if (barred) return failed(barred);
-            const { at } = read(id);
-            const same = sync.alike(id, got.entries, got.messages);
-            // Where all of it was signed as one, none of the list stays, and all of it comes anew.
-            const to = lastWithin(got.written, {
-              revision: Math.min(same.revision, at.revision),
-              said: Math.min(same.said, at.said),
-            });
-            if (!same.revision) return failed("apart");
-            const waits = sync.held(id)?.adding.signature;
-            // If anything of it can't be taken after all, the project stays as it is here.
-            sync.together(() => {
-              if (!to) sync.unlist(id, nothing);
-              sync.cut(id, to ?? same);
-              const over = { why: undefined, was: undefined, home: undefined, copied: undefined };
-              sync.stands(id, { mode: "on", ...over, decided: now() });
-              const [revision, said] = to ? [to.revision, to.said] : [0, 0];
-              takes(server, id, {
-                ...got,
-                entries: got.entries.slice(revision),
-                messages: got.messages.slice(said),
-                written: got.written.filter((one) => one.to[0] > revision || one.to[1] > said),
-              });
-            });
-            const isIn = got.written.some(({ signature }) => signature === waits);
-            if (waits) ends(waits, isIn ? saved : { is: "again" });
-            return done;
+            return replaces(server, id, got, now());
           } catch (error) {
             if (error instanceof Doubtful) {
               const why: Omit<Stopped, "at"> = { doubt: error.doubt, ...error.about };
@@ -663,32 +753,7 @@ export function copyingDesk(o: CopyingOptions) {
       anew: (id: string): Promise<Done> =>
         inTurn(id, async () => {
           const server = await serverFor(id);
-          if (!server) return failed("out");
-          try {
-            const there = await server.newer(id, nothing);
-            let instead: { n: number; instead: Instead } | undefined;
-            if (!isRefusal(there)) {
-              const { of } = there.copy;
-              const { revision, said } = there.at;
-              instead = { n: of.n, instead: { id: of.id, revision, said } };
-            } else {
-              const why = refused(there);
-              if (why) return toldOf(why);
-              // Any other answer says nothing of what is there, so nothing can take its place yet.
-              if (there.reason !== "gone" && there.reason !== "damaged") return failed("offline");
-              const { of, at } = read(id);
-              const { revision, said } = at;
-              // It can't be read any more, so nothing says how far it was.
-              if (there.reason === "damaged")
-                instead = { n: of.n, instead: { id: of.id, revision, said } };
-            }
-            drops(id);
-            again(id, instead);
-            begins(id);
-            return done;
-          } catch (error) {
-            return toldOf(without(error));
-          }
+          return server ? sendsInstead(server, id) : failed("out");
         }),
     },
 

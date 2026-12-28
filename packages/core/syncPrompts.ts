@@ -13,6 +13,10 @@ import { placesWords, sentWords, staysWords } from "./syncShown";
 export type Prompt = { message: string; detail: string; answers: readonly string[] };
 
 const agents = "agents on this computer";
+const workWords = (cloudWork: boolean) =>
+  cloudWork
+    ? `${upper(agents)} will also do what agents in the cloud hand out in this project.`
+    : `${upper(agents)} leave alone what agents in the cloud hand out, until you allow it.`;
 /** `others`: the names of the other computers that get a copy. */
 export const startPrompt = (
   title: string,
@@ -26,11 +30,28 @@ export const startPrompt = (
       ? `${listed(o.others.map(quoted))} ${o.others.length === 1 ? "gets" : "get"} a copy.`
       : "None of your other computers gets a copy.",
     "Whoever runs the server can read all of it.",
-    o.cloudWork
-      ? `${upper(agents)} will also do what agents in the cloud hand out in this project.`
-      : `${upper(agents)} leave alone what agents in the cloud hand out, until you allow it.`,
+    workWords(o.cloudWork),
   ].join("\n\n"),
   answers: ["Start syncing"],
+});
+/**
+ * The same where the server has the project already, from another computer. Whichever version the
+ * owner picks, the other one is replaced.
+ */
+export const therePrompt = (
+  title: string,
+  o: { address: string; offer: SyncOffer; cloudWork: boolean },
+): Prompt => ({
+  message: `Your server has ${quoted(title)} already. Which version should your computers use?`,
+  detail: [
+    "It got there from another of your computers, and that version can be different from the one here.",
+    "Use the server's version: Hub sends nothing. What was changed only here is replaced, after Hub has made a backup.",
+    `Use this computer's version: it replaces what the server has, for your other computers too. Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here.`,
+    ...(placesWords(o.offer) ? [placesWords(o.offer) ?? ""] : []),
+    "Whoever runs the server can read all of it.",
+    workWords(o.cloudWork),
+  ].join("\n\n"),
+  answers: ["Use the server's version", "Use this computer's version"],
 });
 const cancelled = {
   first:
@@ -190,7 +211,7 @@ const renames = ({ title, removed }: InTheWay, then: string) =>
  * `other` the project here that has its issue prefix.
  */
 export function stoppedWords(
-  { doubt, prefix = "" }: Stopped,
+  { doubt, prefix = "" }: Omit<Stopped, "at">,
   name: string | undefined,
   other?: InTheWay,
 ): string {
@@ -233,14 +254,19 @@ export const syncFailed = {
   /** The same where not all of it is there yet, so it can still be changed. */
   leftHalfway:
     "This computer isn't connected any more to the server that this project was being sent to. Connect it to that server again under Settings, Sync. Or turn off Sync here, and the project stays on this computer only.",
+  /** Before it can begin to sync with the server that this computer is in now. */
+  elsewhere:
+    "This project is still set to sync with another server. Turn off Sync at the top of its page first.",
   changed:
     "This project was changed while Hub made a backup of it, so nothing was replaced. Try again.",
   busy: "This project is syncing already, or is just being sent.",
   apart:
+    "It was changed on this computer too, so Hub doesn't replace what is here before you say so. Press Get a copy to choose.",
+  strange:
     "This computer has a project with the same ID that began in another way. Nothing was changed.",
+  /** It's on this computer by itself, and the server has it as well. */
+  alone: "It's on this computer too, where it doesn't sync now.",
   named: "Another project here has the same issue prefix. Change that one's first, and try again.",
-  there:
-    "This project is on your server already. To go on with it, choose Get a copy on the page Projects, under On your other computers.",
   new: "This computer doesn't know yet which computers are yours. Enter the code of one of them under Settings, Sync, and wait a minute.",
   unfit:
     "Something in this project's history doesn't fit, so Hub doesn't send it. Look under Settings, Data first.",

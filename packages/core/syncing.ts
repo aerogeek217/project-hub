@@ -32,6 +32,22 @@ export type Stopped = {
   prefix?: string | undefined;
 };
 
+/**
+ * Whether a project goes on by itself here, so that whatever the server at that address has of it is
+ * another version, which the owner can take. One that was moved here isn't: the server knows of that,
+ * and what it has is the beginning of the one here.
+ */
+export const isApart = (
+  one: { mode: Mode; of: { address: string } } & {
+    [flag in "home" | "back" | "ending" | "emptying"]?: unknown;
+  },
+  address: string,
+): boolean =>
+  one.mode === "here" &&
+  !one.back &&
+  !one.ending &&
+  (one.of.address !== address || (!one.home && !one.emptying));
+
 /** A change of this project waits for the server's answer, so nothing else changes in it until then. */
 export class Waiting extends Error {
   constructor(readonly projectId: string) {

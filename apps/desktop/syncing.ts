@@ -5,7 +5,13 @@ import { clockOff } from "../../packages/core/computers";
 import { PrefixTaken } from "../../packages/core/keys";
 import type { Entry } from "../../packages/core/light";
 import { isAt, writtenText } from "../../packages/core/synced";
-import { type Closed, type Stopped, SyncClosed, Waiting } from "../../packages/core/syncing";
+import {
+  type Closed,
+  isApart,
+  type Stopped,
+  SyncClosed,
+  Waiting,
+} from "../../packages/core/syncing";
 import type { Trusted } from "../../packages/core/trust";
 import { chained, signedIt, signText } from "../../packages/platform/signing";
 import type { openCatalog } from "../../packages/sqlite";
@@ -589,7 +595,7 @@ export function syncingDesk(o: SyncingOptions) {
   }
   /**
    * Goes by the list of projects that the server gave: takes in what is new in each that is here, and
-   * sees where one is now. Gives those that aren't here.
+   * sees where one is now. Gives those that aren't here, or are here by themselves.
    */
   async function follows(
     server: Server,
@@ -603,7 +609,11 @@ export function syncingDesk(o: SyncingOptions) {
       const ended = await alone(() => follow(server, id, there.get(id), gone.get(id)));
       if (ended?.is === "closed" && ended.all) break;
     }
-    for (const { id } of here) there.delete(id);
+    // One that goes on by itself here leaves what the server has of it to the owner.
+    for (const { id } of here) {
+      const one = sync.syncedAt(id);
+      if (one && !isApart(one, server.joined.address)) there.delete(id);
+    }
     return [...there.values()];
   }
   /**

@@ -55,9 +55,12 @@ export function syncNote({ out, differs }: SyncStatus): string | undefined {
     : undefined;
 }
 export type Elsewhere = SyncStatus["others"][number];
-/** Beside a project that is on the owner's other computers and not here. */
-export const elsewhereWords = ({ computer }: Elsewhere) =>
-  computer ? `Only on ${computer} for now, so here you could only read it` : undefined;
+/** Beside a project that is on the owner's other computers and doesn't go on with them here. */
+export const elsewhereWords = ({ computer, text }: Elsewhere) =>
+  [
+    ...(computer ? [`Only on ${computer} for now, so here you could only read it.`] : []),
+    ...(text ? [text] : []),
+  ].join(" ") || undefined;
 /** Before an idea is put in a project that syncs. Until then it's on this computer alone (H38). */
 export const leavesWords =
   "This project syncs, so it all goes to your server too, to your other computers that have the project, and to agents in the cloud.";
