@@ -108,6 +108,8 @@ const standing = z.strictObject({
   ending: z.literal(true).optional(),
   /** The owner said that it goes back to the server, and that isn't done yet. */
   back: z.literal(true).optional(),
+  /** The owner said that the server keeps nothing of it, and that isn't done yet. */
+  emptying: z.literal(true).optional(),
   /** What the first copy takes the place of, where the owner said so. */
   instead: z.strictObject({ id: z.uuid(), revision: z.int(), said: z.int() }).optional(),
   /** Why it stopped, and how it was before. */
@@ -722,7 +724,8 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         const at = list.add(id, now?.at ?? nothing, came.entries, came.messages);
         signs(id, came.written, came.copy.of);
         const { mode, copy, home } = came;
-        const more = { ...(home ? { home } : {}), seen: shelf.now() };
+        const { emptying } = now ?? {};
+        const more = { home, emptying, seen: shelf.now() };
         save({ id, mode, at, of: copy.of, copied: copy, ...more });
         return get(id) ?? next;
       }),

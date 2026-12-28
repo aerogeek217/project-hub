@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { SyncClosed } from "../packages/core/syncing";
+import { failedWords, syncFailed } from "../packages/core/syncPrompts";
 import {
   brokenConnection,
   computerOn,
@@ -197,4 +198,195 @@ describe("Hub stops anywhere", () => {
       expect(ends).toBeGreaterThan(5);
     },
   );
+});
+
+describe("a list of projects that is older than what this computer did meanwhile", () => {
+  /** One look, in the middle of which something else happens on that computer. */
+  async function during(at: On, meanwhile: () => Promise<unknown>) {
+    let isFirst = true;
+    at.net.after = async (request) => {
+      if (new URL(request.url).pathname !== "/v1/news" || !isFirst) return;
+      isFirst = false;
+      await meanwhile();
+    };
+    await at.desk.look();
+  }
+  const starts = async (at: On, id: string) => {
+    good(await at.desk.copying.start(id, { address: at.address }));
+    await at.desk.copying.goesOn(id);
+  };
+
+  test("the first copy ended", async () => {
+    const server = await newServer();
+    const desk = await computerOn(server, "Desk", { me: server.desk });
+    await desk.knows();
+    const { id } = desk.project("Garden shed", "GS");
+    await during(desk, () => starts(desk, id));
+    expect([desk.mode(id), desk.why(id)]).toEqual(["on", undefined]);
+  });
+
+  test("the project moved here", async () => {
+    const { desk, id } = await two();
+    await during(desk, async () => good(await desk.desk.copying.away(id, true)));
+    expect([desk.mode(id), desk.why(id)]).toEqual(["here", undefined]);
+  });
+
+  test("the project went back, and the server had nothing of it before", async () => {
+    const { desk, laptop, id, item } = await two();
+    good(await desk.desk.copying.away(id, false));
+    await desk.desk.look();
+    await during(desk, () => starts(desk, id));
+    expect(await desk.shows(id)).toEqual({ is: "current" });
+    // What the owner writes now goes to the others, as the switch says.
+    await desk.does(id, comment(item, "For all"));
+    await laptop.desk.look();
+    expect(notes(laptop, id)).toEqual(["For all"]);
+  });
+
+  test("one that really went elsewhere, or is gone, is still found", async () => {
+    for (const keep of [true, false]) {
+      const { desk, laptop, id } = await two();
+      good(await desk.desk.copying.away(id, keep));
+      await laptop.desk.look();
+      good(await laptop.desk.copying.takeBack(id));
+      await laptop.desk.copying.goesOn(id);
+      await desk.desk.look();
+      expect([keep, desk.why(id)?.doubt]).toEqual([keep, "taken"]);
+    }
+    const { server, desk, id } = await two();
+    server.storage(id).empties();
+    server.cold();
+    desk.later(31 * 60_000);
+    await desk.desk.look();
+    expect(desk.why(id)?.doubt).toBe("behind");
+  });
+});
+
+describe("the server is to keep nothing of a project", () => {
+  const stops = (at: On, id: string) =>
+    at.asks({ type: "stop", projectId: id }, "Delete it from the server");
+  const there = async ({ server }: Awaited<ReturnType<typeof two>>, id: string) =>
+    (await server.signed("GET", `/v1/projects/${id}`)).status;
+
+  test("the connection breaks in between, and Hub deletes it there later", async () => {
+    const all = await two();
+    const { desk, id } = all;
+    desk.net.before = (request) => {
+      if (request.method === "DELETE") throw brokenConnection();
+    };
+    expect(await stops(desk, id)).toMatchObject({ ok: false, text: syncFailed.kept });
+    expect([desk.mode(id), await desk.shows(id)]).toEqual(["here", { is: "off", kept: true }]);
+    await desk.desk.look();
+    expect(await there(all, id)).toBe(200);
+    desk.net.before = undefined;
+    await desk.desk.look();
+    expect([await there(all, id), await desk.shows(id)]).toEqual([404, { is: "off" }]);
+    expect(desk.failures).toEqual([]);
+  });
+
+  test("Hub closes in between, before or after the server moved it here", async () => {
+    for (const part of ["DELETE", "POST"]) {
+      const all = await two();
+      const { desk, laptop, id } = all;
+      const isPart = (request: Request) =>
+        request.method === part && !request.url.endsWith("/news");
+      // The answer to the move gets lost, or the rest of it never leaves.
+      if (part === "POST")
+        desk.net.after = (request) =>
+          request.url.endsWith("/moves") ? new Promise(() => {}) : undefined;
+      else desk.net.before = (request) => (isPart(request) ? new Promise(() => {}) : undefined);
+      void stops(desk, id);
+      const sent =
+        part === "DELETE" ? `DELETE /v1/projects/${id}` : `POST /v1/projects/${id}/moves`;
+      await expect.poll(() => desk.net.sent).toContain(sent);
+      await expect
+        .poll(async () => (await all.server.signed("GET", `/v1/projects/${id}`)).at.home)
+        .toBeDefined();
+      desk.restarts();
+      [desk.net.before, desk.net.after] = [undefined, undefined];
+      await desk.desk.look();
+      expect([part, desk.mode(id), await there(all, id)]).toEqual([part, "here", 404]);
+      await laptop.desk.look();
+      expect(laptop.mode(id)).toBe("away");
+    }
+  });
+
+  test("the move never got there, so the project syncs and stays on the server", async () => {
+    const all = await two();
+    const { desk, id, item } = all;
+    desk.net.before = (request) => {
+      if (request.url.endsWith("/moves")) throw brokenConnection();
+    };
+    expect(await stops(desk, id)).toMatchObject({ ok: false, text: failedWords("offline") });
+    desk.net.before = undefined;
+    await desk.desk.look();
+    expect([desk.mode(id), await there(all, id)]).toEqual(["on", 200]);
+    // And it isn't deleted when it's moved here some other day.
+    await desk.does(id, comment(item, "Goes on"));
+    good(await desk.desk.copying.away(id, true));
+    await desk.desk.look();
+    expect([desk.mode(id), await there(all, id)]).toEqual(["here", 200]);
+  });
+
+  test("it comes back later, though the list of projects couldn't be written once", async () => {
+    const { server, desk, laptop, id, item } = await two();
+    good(await desk.desk.copying.away(id, false));
+    await laptop.desk.look();
+    const about = server.about();
+    const { lists } = about;
+    about.lists = () => {
+      about.lists = lists;
+      throw Error("The host failed");
+    };
+    good(await desk.desk.copying.start(id, { address: desk.address }));
+    await desk.desk.copying.goesOn(id);
+    await desk.desk.look();
+    await laptop.desk.look();
+    expect([desk.mode(id), laptop.mode(id)]).toEqual(["on", "on"]);
+    await desk.does(id, comment(item, "Back"));
+    await laptop.desk.look();
+    expect(notes(laptop, id)).toEqual(["Back"]);
+    server.failures.length = 0;
+  });
+});
+
+describe.each(["today", "internal"])("the server did it, and its answer is %s", (reason) => {
+  const until = Date.UTC(2027, 0, 5);
+  const unsure = () =>
+    Response.json(
+      { ok: false, reason, ...(reason === "today" ? { until } : {}) },
+      { status: reason === "today" ? 503 : 500 },
+    );
+  const ends = (request: Request, end: string) => new URL(request.url).pathname.endsWith(end);
+
+  test("at the end of a first copy nothing changes here before Hub knows", async () => {
+    const server = await newServer();
+    const desk = await computerOn(server, "Desk", { me: server.desk });
+    await desk.knows();
+    const { id, item } = desk.project("Garden shed", "GS");
+    desk.net.after = (request) => (ends(request, "/copied") ? unsure() : undefined);
+    good(await desk.desk.copying.start(id, { address: desk.address }));
+    await desk.desk.copying.goesOn(id);
+    expect(["offline", "today"]).toContain(await why(desk.does(id, comment(item, "Wait"))));
+    desk.net.after = undefined;
+    await desk.desk.look();
+    expect([desk.mode(id), await desk.shows(id)]).toEqual(["on", { is: "current" }]);
+  });
+
+  test("on the way back nothing changes here before Hub knows", async () => {
+    const { desk, laptop, id, item } = await two();
+    good(await desk.desk.copying.away(id, true));
+    await laptop.desk.look();
+    await desk.does(id, comment(item, "Alone"));
+    desk.net.after = (request) => (ends(request, "/moves") ? unsure() : undefined);
+    good(await desk.desk.copying.start(id, { address: desk.address }));
+    await desk.desk.copying.goesOn(id);
+    expect(["offline", "today"]).toContain(await why(desk.does(id, comment(item, "Wait"))));
+    // The others have it by now.
+    await laptop.desk.look();
+    await laptop.does(id, comment(item, "On the laptop"));
+    desk.net.after = undefined;
+    for (let n = 0; n < 2; n++) await desk.desk.look();
+    expect([desk.mode(id), notes(desk, id)]).toEqual(["on", ["Alone", "On the laptop"]]);
+  });
 });

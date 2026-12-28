@@ -10,20 +10,23 @@ import type { Storage } from "./storage";
 export class Pack {
   readonly #at: Storage;
   readonly #name: "messages" | "readers";
+  /** Its table, which begins with something else while the copy it belongs to isn't complete. */
+  readonly #table: string;
   /** The hash of the last row, once this one has read or written it. */
   #last: string | undefined;
-  constructor(at: Storage, name: "messages" | "readers") {
+  constructor(at: Storage, name: "messages" | "readers", beside = "") {
     this.#at = at;
     this.#name = name;
+    this.#table = beside + name;
   }
   make() {
     this.#at.run(
-      `CREATE TABLE ${this.#name}(n INTEGER PRIMARY KEY,lines TEXT NOT NULL,seal TEXT NOT NULL) STRICT`,
+      `CREATE TABLE ${this.#table}(n INTEGER PRIMARY KEY,lines TEXT NOT NULL,seal TEXT NOT NULL) STRICT`,
     );
   }
   /** In how many rows it is, which is what reading all of it takes. */
   size(): number {
-    const [last] = this.#at.run(`SELECT MAX(n) AS n FROM ${this.#name}`);
+    const [last] = this.#at.run(`SELECT MAX(n) AS n FROM ${this.#table}`);
     return Number(last?.n ?? 0);
   }
   /** What was read may not be what is there, after a write that failed. */
@@ -32,7 +35,7 @@ export class Pack {
   }
   /** One row, as text, once it's what was written. */
   #text(n: number, last: boolean): string {
-    const [row] = this.#at.run(`SELECT lines,seal FROM ${this.#name} WHERE n=?`, n);
+    const [row] = this.#at.run(`SELECT lines,seal FROM ${this.#table} WHERE n=?`, n);
     const lines = String(row?.lines);
     if (!row || sealOf(`${this.#name} ${n}`, lines) !== row.seal)
       throw new Damaged("What was said isn't what was written");
@@ -64,7 +67,7 @@ export class Pack {
       const all = `${text}]`;
       this.#last = sealOf(`${this.#name} ${n}`, all);
       this.#at.run(
-        `INSERT INTO ${this.#name} VALUES(?,?,?) ON CONFLICT DO UPDATE SET lines=excluded.lines,seal=excluded.seal`,
+        `INSERT INTO ${this.#table} VALUES(?,?,?) ON CONFLICT DO UPDATE SET lines=excluded.lines,seal=excluded.seal`,
         ...[n, all, this.#last],
       );
     };
@@ -86,7 +89,7 @@ export class Pack {
   }
   /** Puts these in place of all that is there. */
   again(lines: readonly unknown[]) {
-    this.#at.run(`DELETE FROM ${this.#name}`);
+    this.#at.run(`DELETE FROM ${this.#table}`);
     this.#last = undefined;
     this.add(lines);
   }

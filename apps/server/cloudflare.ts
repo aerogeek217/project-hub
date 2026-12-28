@@ -99,6 +99,9 @@ export class HubProject extends DurableObject<Env> {
   moves(id: string, ...said: Parameters<ProjectStore["moves"]>) {
     return this.#door(id).moves(...said);
   }
+  stops(id: string, key: string) {
+    return this.#door(id).stops(key);
+  }
   leaves(id: string, key: string) {
     return this.#door(id).leaves(key);
   }
@@ -232,6 +235,7 @@ export function hostOf(env: Env): Host {
         copy: (...said) => object.copy(id, ...said),
         finish: (...said) => object.finish(id, ...said),
         moves: (...said) => object.moves(id, ...said),
+        stops: (key) => object.stops(id, key),
         leaves: (key) => object.leaves(id, key),
       };
     },

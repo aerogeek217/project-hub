@@ -17,6 +17,8 @@ export const syncState = z.discriminatedUnion("is", [
     is: z.literal("off"),
     /** Why the last try to begin came to nothing, until the owner tries again. */
     failed: text.optional(),
+    /** The owner wanted the server to keep nothing of it, and Hub couldn't delete it there yet. */
+    kept: z.literal(true).optional(),
   }),
   /** Something is on its way, such as the first copy. */
   z.strictObject({ is: z.literal("sending") }),

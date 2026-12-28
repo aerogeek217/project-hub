@@ -32,12 +32,20 @@ export const startPrompt = (
   ].join("\n\n"),
   answers: ["Start syncing"],
 });
-/** `isBack`: the server has it already, and what changed here since is on its way. */
-export const cancelPrompt = (title: string, isBack = false): Prompt => ({
+const cancelled = {
+  first:
+    "The first copy isn't complete yet. Hub deletes what your server has of it, and the project stays on this computer as it is.",
+  back: "What you changed on this computer isn't all on your server yet. The project stays on this computer only, and nothing is lost.",
+  instead:
+    "This computer's version isn't complete on your server yet. Your server and your other computers keep the version they have, and the project stays on this computer as it is, without syncing.",
+} as const;
+/**
+ * `back`: the server has it already, and what changed here since is on its way. `instead`: this
+ * computer's version was to replace what the server has.
+ */
+export const cancelPrompt = (title: string, what: keyof typeof cancelled = "first"): Prompt => ({
   message: `Stop sending ${quoted(title)}?`,
-  detail: isBack
-    ? "What you changed on this computer isn't all on your server yet. The project stays on this computer only, and nothing is lost."
-    : "The first copy isn't complete yet. Hub deletes what your server has of it, and the project stays on this computer as it is.",
+  detail: cancelled[what],
   answers: ["Stop sending"],
 });
 export const stopPrompt = (title: string): Prompt => ({
@@ -189,6 +197,7 @@ export const syncFailed = {
   new: "This computer doesn't know yet which computers are yours. Enter the code of one of them under Settings, Sync, and wait a minute.",
   unfit:
     "Something in this project's history doesn't fit, so Hub doesn't send it. Look under Settings, Data first.",
+  kept: "This project is on this computer only now. Your server still has it, and Hub deletes it from there as soon as it can.",
   lists: "Choose first which lists your computers should use. Nothing was sent.",
   prefix: (key: string, other: string) =>
     `${quoted(other)} on your server has the short name ${key} too. Change it for one of the two first, under Details. Links with the old one go on working.`,

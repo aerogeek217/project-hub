@@ -12,7 +12,7 @@ Accepted for B106 (PH-23), with S04 and S05. It says how a computer writes to a 
 
 - The computer converts the draft to what may leave it, signs it, and keeps it in `sync_pending` **before** it sends it. So no crash can lose it or send it as a second change.
 - *The server has it:* `settle` writes it, in one transaction with everything that was written along with it, and with the ID of the request that asked for it. It's the same to the last row as in a project that doesn't sync, and a test compares the two for each kind of write.
-- *The project went on in the meantime:* the draft is dropped, the news is taken in, and the same function runs again on top of that.
+- *The project went on in the meantime:* the draft is dropped, the news is taken in, and the same function runs again on top of that. Only whoever made the change does that, once they know that it was dropped, so none is made twice.
 - *No answer came:* the change stays, and exactly that one is sent again. Until there is an answer nothing else can be written to the project, and the same request sent again is told to wait.
 
 A function can change several projects, as when the owner replaces a status. Then the change of the first one goes alone, and the function runs again for the rest. What isn't about a project, such as the lists themselves, is saved with the last one.

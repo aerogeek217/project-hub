@@ -397,8 +397,8 @@ describe.each(parts)("two computers, over %s", (_, make) => {
         `${path()}/copied`,
         server.me.ends(from.id, had.entries, had.messages, [], as),
       );
-    // It has to be the next one, or a computer couldn't tell which of the two is newer.
-    for (const wrong of [n, n + 2])
+    // It has to come after that one, or a computer couldn't tell which of the two is newer.
+    for (const wrong of [n, n + 10_001])
       expect(await ends({ ...next, n: wrong })).toMatchObject({ ok: false, reason: "invalid" });
     good(await ends(next));
     expect((await server.reads(from.id)).copy.of).toMatchObject(next);

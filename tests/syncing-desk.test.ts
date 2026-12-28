@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { SyncClosed } from "../packages/core/syncing";
 import { brokenConnection, type On, two } from "./fixtures/syncDesk";
+import { good } from "./server/fixtures/cloud";
 
 const comment = (id: string, note: string) => ({ type: "comment", id, note });
 /** The comments of a project, in order. */
@@ -185,4 +186,69 @@ describe("a project that syncs", () => {
       expect(notes(at, id)).toEqual(["Later"]);
     }
   });
+});
+
+describe("a change that the server doesn't take, or says nothing of", () => {
+  /** Two computers with two projects that sync. */
+  async function both() {
+    const it = await two();
+    const attic = it.desk.project("Attic", "AT");
+    await it.desk.syncs(attic.id);
+    good(await it.laptop.desk.copying.brings(attic.id));
+    return { ...it, attic };
+  }
+
+  test("it holds up its project alone, and the others get their news", async () => {
+    const { desk, laptop, id, item, attic } = await both();
+    desk.net.before = (request) =>
+      request.url.endsWith(`${id}/changes`)
+        ? Response.json({ ok: false, reason: "internal" }, { status: 500 })
+        : undefined;
+    expect(await why(desk.does(id, comment(item, "Waits")))).toBe("unsure");
+    await laptop.does(attic.id, comment(attic.item, "In the attic"));
+    await desk.desk.look();
+    expect(notes(desk, attic.id)).toEqual(["In the attic"]);
+    expect(await desk.shows(attic.id)).toEqual({ is: "current" });
+    expect(await why(desk.does(id, comment(item, "And another")))).toBe("offline");
+    desk.net.before = undefined;
+    await desk.desk.look();
+    expect(notes(desk, id)).toEqual(["Waits"]);
+  });
+
+  test("another computer took the project to itself a moment before, so it's refused and never counts", async () => {
+    const { desk, laptop, id, item, attic } = await both();
+    let isFirst = true;
+    desk.net.before = async (request) => {
+      if (!isChange(request) || !isFirst) return;
+      isFirst = false;
+      good(await laptop.desk.copying.away(id, true));
+    };
+    expect(await why(desk.does(id, comment(item, "Too late")))).toBe("away");
+    expect([desk.sync.waiting(), desk.mode(id)]).toEqual([[], "away"]);
+    await laptop.does(attic.id, comment(attic.item, "In the attic"));
+    await desk.desk.look();
+    expect(notes(desk, attic.id)).toEqual(["In the attic"]);
+    good(await laptop.desk.copying.start(id, { address: laptop.address }));
+    await laptop.desk.copying.goesOn(id);
+    for (const at of [desk, laptop, desk]) await at.desk.look();
+    expect([desk, laptop].map((at) => notes(at, id))).toEqual([[], []]);
+    expect(desk.failures).toEqual([]);
+  });
+
+  test.each(["with a copy to read", "with nothing kept"])(
+    "it never got there, and another computer took the project to itself, %s",
+    async (how) => {
+      const { desk, laptop, id, item } = await two();
+      desk.net.before = (request) => {
+        if (isChange(request)) throw brokenConnection();
+      };
+      expect(await why(desk.does(id, comment(item, "Nobody knows")))).toBe("unsure");
+      desk.net.before = undefined;
+      good(await laptop.desk.copying.away(id, how === "with a copy to read"));
+      desk.restarts();
+      await desk.desk.look();
+      expect([desk.mode(id), desk.sync.waiting(), desk.failures]).toEqual(["away", [], []]);
+      expect(await why(desk.does(id, comment(item, "Again")))).toBe("away");
+    },
+  );
 });

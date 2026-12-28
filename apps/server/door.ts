@@ -41,6 +41,7 @@ export function doorOf(store: ProjectStore, access: Asks) {
       ifIn(key, () => store.finish(input, key, address)),
     moves: (input: unknown, by: Parameters<ProjectStore["moves"]>[1]) =>
       ifIn(by.key, () => store.moves(input, by)),
+    stops: (key: string) => ifIn(key, () => store.stops()),
     leaves: (key: string) => ifIn(key, () => store.leaves(key)),
   };
 }

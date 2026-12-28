@@ -18,7 +18,8 @@ import { computerAt, uuid } from "./syncing";
  * they send goes through `net`, where a test can cut it off at any point.
  */
 export const folder = () => mkdtempSync(join(tmpdir(), "hub-sync-"));
-export const newServer = (): Promise<Cloud> => cloud(() => storageOf(new DatabaseSync(":memory:")));
+export const newServer = (address?: string): Promise<Cloud> =>
+  cloud(() => storageOf(new DatabaseSync(":memory:")), address);
 
 /** An error as fetch gives it when nothing of a request has left. */
 export const refusedConnection = () =>
@@ -46,7 +47,11 @@ export type Net = {
 export async function computerOn(
   server: Cloud,
   name: string,
-  { me = newComputerKey(), dir = folder() }: { me?: ComputerKey; dir?: string } = {},
+  {
+    me = newComputerKey(),
+    dir = folder(),
+    waits = 5_000,
+  }: { me?: ComputerKey; dir?: string; waits?: number } = {},
 ) {
   const it = await computerAt(join(dir, "hub.sqlite"), me);
   let clock = 0;
@@ -85,7 +90,7 @@ export async function computerOn(
   const { store } = it;
   const make = () =>
     syncDesk({
-      ...{ profile: dir, store, request, patience: 2_000, waits: 5_000 },
+      ...{ profile: dir, store, request, patience: 2_000, waits },
       joined,
       computers: () => computers,
       own: {
@@ -130,7 +135,10 @@ export async function computerOn(
     get me() {
       return me;
     },
-    ...{ net, own, told, failures, name, dir, knows, address: server.address },
+    ...{ net, own, told, failures, name, dir, knows },
+    get address() {
+      return server.address;
+    },
     get desk() {
       return desk;
     },
@@ -178,6 +186,15 @@ export async function computerOn(
       await knows();
       return me.key;
     },
+    /** It joins another server, which nobody else is in yet. */
+    async moves(to: Cloud) {
+      desk.stop();
+      server = to;
+      me = to.desk;
+      desk = make();
+      switched = switches();
+      await knows();
+    },
     /** Does something as Hub does it for the owner or an agent. */
     does: (id: string, action: object, agent?: string, requestId: string = uuid()) =>
       desk.through(() => it.work(id, action, agent, requestId)),
@@ -216,9 +233,9 @@ export async function pairs(server: Cloud, first: On, second: On) {
   await second.desk.look();
 }
 /** A first computer with a project that syncs, and a second one that has a copy of it. */
-export async function two() {
+export async function two({ waits }: { waits?: number } = {}) {
   const server = await newServer();
-  const desk = await computerOn(server, "Desk", { me: server.desk });
+  const desk = await computerOn(server, "Desk", { me: server.desk, ...(waits ? { waits } : {}) });
   await desk.knows();
   const made = desk.project("Garden shed", "GS");
   await desk.syncs(made.id);

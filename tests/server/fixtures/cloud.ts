@@ -25,7 +25,7 @@ type Values = Record<string, unknown>;
 // Replies are looked at in the tests, which say what has to be in them.
 // biome-ignore lint/suspicious/noExplicitAny: A reply has whatever its tool gives.
 export type Reply = any;
-const address = "https://hub.example";
+const usual = "https://hub.example";
 
 /** What came back, when it has to have worked. */
 export function good(reply: Reply): Reply {
@@ -173,7 +173,7 @@ export function talking({
   };
 }
 /** The list of projects as a computer gets it. */
-const listedIn = (all: Desk): Listed[] => all.news({}, "", address, [], Date.now()).projects;
+const listedIn = (all: Desk): Listed[] => all.news({}, "", usual, [], Date.now()).projects;
 /** What a call took from the host. */
 export type Took = { requests: number; read: number; written: number };
 const less = (a: Took, b: Took): Took => ({
@@ -184,7 +184,7 @@ const less = (a: Took, b: Took): Took => ({
  * A server with one joined computer, in memory, and agents that speak with it as their programs do.
  * Each call by an agent has to have paid for what it took (ADR 0094), in every test that uses this.
  */
-export async function cloud(make: () => Storage) {
+export async function cloud(make: () => Storage, address = usual) {
   const desk = newComputerKey();
   const kept = new Map<string, Storage>();
   const storage = (name: string) => {

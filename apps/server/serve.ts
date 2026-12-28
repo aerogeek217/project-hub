@@ -661,6 +661,7 @@ const most: Record<string, number> = {
   "PUT copy": limits.part,
   "POST copied": limits.call,
   "POST moves": limits.call,
+  "DELETE copy": 0,
   "DELETE ": 0,
   "POST pictures": limits.call,
   "PUT pictures": pictureLimits.one,
@@ -726,6 +727,13 @@ async function fromComputer(
     if (!what || !success) return no(400, "invalid", serveWords.number);
     const by = { key: head.key, ...(instead ? { instead } : {}) };
     return answer(await project.copy(from, body, knows, what, by));
+  }
+  if (route === "DELETE copy") {
+    const done = await project.stops(head.key);
+    if (!done.ok) return answer(done);
+    // The pictures of a complete one are still needed.
+    if (done.all) await host.pictures(id).drop();
+    return answer({ ok: true });
   }
   if (route === "DELETE ") {
     const done = await project.leaves(head.key);
