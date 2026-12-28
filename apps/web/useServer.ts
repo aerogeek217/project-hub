@@ -8,7 +8,7 @@ export const InCloud = createContext(false);
 
 /**
  * The server that this computer has joined, as the desktop last heard of it (B103). Reading it asks
- * the server for nothing. Undefined in the demo, and until there is something to sync (B106).
+ * the server for nothing. Undefined in the demo.
  */
 export function useServer() {
   const [state, set] = useState<ServerState>();
@@ -18,10 +18,7 @@ export function useServer() {
     const one = new CatchUp({
       read: async () => {
         const next = await askServer({ type: "status" });
-        return () => {
-          set(next.shown ? next : undefined);
-          if (!next.shown) stop();
-        };
+        return () => set(next);
       },
       tell: () => {},
       rest: besideMs,

@@ -506,11 +506,10 @@ app
     pulls.tidy();
     win.once("closed", () => pulls.stop());
     win.webContents.on("render-process-gone", () => pulls.cancel());
-    // The server that this computer joins (B103, ADR 0095). Hidden until there is something to sync.
+    // The server that this computer joins (B103, ADR 0095).
     const joined = joinedDesk({
       profile,
       readOnly: smoke,
-      shown: process.env.HUB_SYNC === "1",
       name: calledHere(hostname()),
       vault: () => vault,
       request: fetch,

@@ -156,7 +156,7 @@ export function letInBy({ by }: JoinedComputer, all: readonly JoinedComputer[]) 
  * gone again counts too, since it could read everything while it was there.
  */
 export function newComputers(state: ServerState | undefined): JoinedComputer[] {
-  if (!state?.shown || state.at.state !== "joined") return [];
+  if (state?.at.state !== "joined") return [];
   const { computers, fresh } = state.at;
   return computers.filter(({ key }) => fresh.includes(key));
 }

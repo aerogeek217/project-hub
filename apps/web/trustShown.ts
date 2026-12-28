@@ -191,7 +191,7 @@ export function removalSays({ by, at, signed }: Removal, address: string): strin
 }
 /** The same as long as the owner hasn't put it away, for the line above every page. */
 export function removedNow(state: ServerState | undefined): string {
-  const removal = state?.shown && state.at.state === "removed" ? state.at.removal : undefined;
+  const removal = state?.at.state === "removed" ? state.at.removal : undefined;
   if (!removal || removal.read) return "";
   const who = removal.by && quoted(removal.by);
   return removal.signed

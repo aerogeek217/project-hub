@@ -40,7 +40,7 @@ function joined(
   });
   const alone = computers.length > 0 && !computers.some(({ counts }) => counts === "counts");
   return {
-    ...{ shown: true, secure: true },
+    ...{ secure: true },
     at: {
       ...{ state: "joined", address, name: "Desk", key: desk, asked: day, fresh: [] },
       ...{ agents: [], freshAgents: [], projects: [], computers: listed },
@@ -50,7 +50,7 @@ function joined(
   };
 }
 const out = (removal: Partial<Removal> = {}): ServerState => ({
-  ...{ shown: true, secure: true },
+  ...{ secure: true },
   at: {
     ...{ state: "removed", address, name: "Desk" },
     removal: { by: "Tower", at: day, signed: true, read: false, ...removal },

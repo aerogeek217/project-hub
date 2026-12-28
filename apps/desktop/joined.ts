@@ -84,8 +84,6 @@ export type JoinedOptions = {
   profile: string;
   /** What this computer is called until the owner says something else. */
   name: string;
-  /** Whether the window shows any of this. */
-  shown: boolean;
   /** Undefined where this computer can't seal, and then it can't join. */
   vault(): KeyVault | undefined;
   /** How it reaches the server. Only the address that was joined is ever asked. */
@@ -301,7 +299,7 @@ export function joinedDesk(o: JoinedOptions) {
       };
     };
     return serverState.parse({
-      ...{ shown: o.shown, secure: !o.readOnly && !!o.vault(), at: at() },
+      ...{ secure: !o.readOnly && !!o.vault(), at: at() },
       ...(stop ? { stop: stop.why } : {}),
       ...(stop?.minutes === undefined ? {} : { minutes: stop.minutes }),
       ...(made ? { made } : {}),
@@ -590,8 +588,6 @@ export function joinedDesk(o: JoinedOptions) {
     request(input: unknown, confirm: Confirm): Promise<ServerState> {
       const parsed = serverRequest.safeParse(input);
       if (!parsed.success) return Promise.reject(Error("Invalid request"));
-      // What the window doesn't show does nothing either, also on a computer that joined before.
-      if (!o.shown) return Promise.resolve(view(undefined));
       const { type } = parsed.data;
       if (type === "cancel" || type === "leave") {
         wentOn++;
@@ -601,11 +597,11 @@ export function joinedDesk(o: JoinedOptions) {
     },
     /** Asks who has joined, now and then. A computer that never joined asks for nothing. */
     async look() {
-      if (o.shown && load()?.state === "joined") await inTurn({ type: "check" }, never);
+      if (load()?.state === "joined") await inTurn({ type: "check" }, never);
     },
     /** The server and the key of this computer, while it's in there. */
     async here(): Promise<Joined | undefined> {
-      const file = o.shown ? load() : undefined;
+      const file = load();
       if (file?.state !== "joined") return undefined;
       const { address, name, key } = file;
       try {
@@ -627,7 +623,7 @@ export function joinedDesk(o: JoinedOptions) {
     },
     /** The names of the agents in the cloud, so that none on this computer gets the same. */
     names(): string[] {
-      const file = o.shown ? load() : undefined;
+      const file = load();
       return file ? file.agents.filter((one) => isGood(one, now())).map(({ name }) => name) : [];
     },
     /** The window has closed. */

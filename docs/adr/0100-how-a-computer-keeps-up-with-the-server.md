@@ -1,6 +1,6 @@
 # 0100 · How a computer keeps up with the server
 
-Accepted for B106 (PH-23), with S04 to S06 and S08. It says how Hub on a computer sends, receives, copies and moves projects that sync, and what the owner sees of it. [ADR 0098](0098-what-counts-as-the-owners.md) says whose word counts, and [ADR 0099](0099-a-change-goes-to-the-server-first.md) how a change is kept until the server has it. **Still hidden:** the section Sync in Settings, which only `HUB_SYNC` shows. Without it no computer can join a server, so no project can begin to sync.
+Accepted for B106 (PH-23), with S04 to S06 and S08. It says how Hub on a computer sends, receives, copies and moves projects that sync, and what the owner sees of it. [ADR 0098](0098-what-counts-as-the-owners.md) says whose word counts, and [ADR 0099](0099-a-change-goes-to-the-server-first.md) how a change is kept until the server has it. A computer joins a server in Settings, and before that no project can sync.
 
 **Problem.** The network can stop at any moment, the server can say anything, and Hub can be closed in the middle of a step. In all of these a change of the owner's has to count exactly once, and nothing that the server made up may count at all.
 

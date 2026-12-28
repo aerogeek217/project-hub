@@ -9,7 +9,7 @@ const address = "https://hub.example.com";
 const day = Date.parse("2027-01-04T09:00:00Z");
 type Joined = Extract<ServerState["at"], { state: "joined" }>;
 const joined = (more: Partial<Joined> = {}): ServerState => ({
-  ...{ shown: true, secure: true },
+  ...{ secure: true },
   at: {
     ...{ state: "joined", address, name: "Desk", key: mine, asked: day, fresh: [] },
     ...{ agents: [], freshAgents: [], projects: [] },
@@ -21,11 +21,11 @@ const joined = (more: Partial<Joined> = {}): ServerState => ({
   },
 });
 const none = (more: Partial<ServerState> = {}): ServerState => ({
-  ...{ shown: true, secure: true, at: { state: "none", name: "Desk" } },
+  ...{ secure: true, at: { state: "none", name: "Desk" } },
   ...more,
 });
 const waits: ServerState = {
-  ...{ shown: true, secure: true },
+  ...{ secure: true },
   at: { state: "waiting", address, name: "Desk", code: "7KQ2-MX4D-91TB" },
 };
 
@@ -60,14 +60,6 @@ async function toSection(page: Page) {
   await page.getByRole("button", { name: "Settings", exact: true }).first().click();
   await settings(page).getByRole("button", { name: "Sync", exact: true }).click();
 }
-
-test("nothing of it shows until there is something to sync", async ({ page }) => {
-  await open(page, { ...joined({ fresh: [laptop] }), shown: false });
-  await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-  await expect(settings(page).getByRole("button", { name: "Backup" })).toBeVisible();
-  await expect(settings(page).getByRole("button", { name: "Sync", exact: true })).toHaveCount(0);
-  await expect(line(page)).toBeEmpty();
-});
 
 test("a computer asks to join, shows its code, and is in by itself once it was let in", async ({
   page,
@@ -195,7 +187,7 @@ test("a computer that wasn't let in from here is said on every page until the ow
 
 test("a removed computer says so, and starts again with a new code", async ({ page }) => {
   const gone: ServerState = {
-    ...{ shown: true, secure: true, at: { state: "removed", address, name: "Desk" } },
+    ...{ secure: true, at: { state: "removed", address, name: "Desk" } },
   };
   const desk = await open(page, gone, { join: () => waits, cancel: () => none() });
   await toSection(page);
