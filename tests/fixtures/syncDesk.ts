@@ -98,7 +98,6 @@ export async function computerOn(
         async takes(theirs, numbered, all, before) {
           store.takeLists(theirs, numbered, all, before);
           own.taking?.();
-          await desk.through(() => store.refits());
         },
         returns: () => own.returns,
         setReturns: (returns) => {

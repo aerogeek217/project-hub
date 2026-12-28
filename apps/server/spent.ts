@@ -3,7 +3,7 @@
  * or running stops for the rest of a day, in UTC. What it says then isn't in its docs, so its words
  * are only one of two signs.
  */
-const says = /free tier|exceeded (?:its |the )?(?:allowed|daily|maximum)|daily .{0,40}limit/i;
+const says = /free tier|exceeded (?:its |the )?(?:allowed|daily)|daily .{0,40}limit/i;
 /** A store that is full can't be written to either, today or tomorrow. */
 const isFull = /SQLITE_FULL|disk is full|storage limit/i;
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error));

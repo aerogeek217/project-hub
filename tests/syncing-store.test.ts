@@ -431,7 +431,8 @@ test("a status that was replaced while a project was somewhere else is replaced 
     undefined,
   );
   expect([far, near].map(({ id }) => desk.get(id).status)).toEqual([old, to]);
-  desk.store.refits();
+  expect(desk.store.unfit()).toEqual([]);
+  desk.store.refits(far.id);
   expect(desk.get(far.id).status).toBe(old);
   // By the time it's back that one has been replaced as well.
   desk.store.configure(
@@ -439,15 +440,16 @@ test("a status that was replaced while a project was somewhere else is replaced 
     undefined,
   );
   desk.sync.stands(far.id, { mode: "on", home: undefined });
-  const { sent } = desk.through(() => desk.store.refits());
+  expect(desk.store.unfit()).toEqual([far.id]);
+  const { sent } = desk.through(() => desk.store.refits(far.id));
   expect(sent.map(({ id }) => id)).toEqual([far.id]);
   expect([far, near].map(({ id }) => desk.get(id).status)).toEqual([last, last]);
-  expect(desk.through(() => desk.store.refits()).sent).toEqual([]);
+  expect(desk.store.unfit()).toEqual([]);
 
   // On another computer the same comes with the lists.
   const kite = tower.project("Kite", "KI");
   tower.store.takeLists(desk.store.preferences(), numbered);
-  tower.store.refits();
+  for (const id of tower.store.unfit()) tower.store.refits(id);
   expect(tower.get(kite.id).status).toBe(last);
   expect(tower.sync.ownLists()).toEqual({ lists: numbered });
   for (const { id } of [far, near]) fits(desk, id);
