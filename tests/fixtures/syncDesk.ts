@@ -7,6 +7,7 @@ import { syncSwitch } from "../../apps/desktop/syncSwitch";
 import { storageOf } from "../../apps/server/node";
 import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { AgentHere, CloudRules } from "../../packages/contracts/desk";
+import type { Shared } from "../../packages/contracts/sync";
 import type { SyncRequest } from "../../packages/contracts/syncing";
 import type { Prompt } from "../../packages/core/syncPrompts";
 import { type ComputerKey, newComputerKey } from "../../packages/platform/signing";
@@ -257,3 +258,13 @@ export async function two({ waits }: { waits?: number } = {}) {
   good(await laptop.desk.copying.brings(made.id));
   return { server, desk, laptop, ...made };
 }
+
+/** What settings say of each project, by itself. A limit that was taken out isn't in it. */
+export const limitsOf = (settings: {
+  returns?: Shared["returns"] | undefined;
+  copies?: Shared["copies"] | undefined;
+}) => {
+  const plain = (all: Record<string, { to: unknown }> = {}) =>
+    Object.fromEntries(Object.entries(all).flatMap(([id, { to }]) => (to ? [[id, to]] : [])));
+  return { returns: plain(settings.returns), copies: plain(settings.copies) };
+};

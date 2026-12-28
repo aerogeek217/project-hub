@@ -9,8 +9,8 @@ import {
   cloudWaits,
   type Elsewhere,
   elsewhereWords,
-  pauseNote,
   syncNote,
+  unsentNote,
 } from "../../packages/core/cloudSays";
 import { firstClick } from "./press";
 import { Named } from "./Said";
@@ -38,7 +38,7 @@ export function SyncNote({ openSync }: { openSync: () => void }) {
   const status = useSync();
   const { busy, error, ask } = useAsk();
   const text = syncNote(status);
-  const pause = pauseNote(status);
+  const unsent = unsentNote(status);
   return (
     <>
       {text && (
@@ -59,7 +59,7 @@ export function SyncNote({ openSync }: { openSync: () => void }) {
           </div>
         </>
       )}
-      {pause && <p className="alone">{pause}</p>}
+      {unsent && <p className="alone">{unsent}</p>}
     </>
   );
 }

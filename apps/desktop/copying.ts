@@ -34,7 +34,9 @@ const part = { bytes: 3_000_000, texts: 4_000 } as const;
 /** What the owner is told when a step didn't work. */
 export type Failed =
   | Closed
-  | ("gone" | "moved" | "changed" | "busy" | "named" | "new" | "kept")
+  | ("gone" | "moved" | "changed" | "busy" | "named" | "new" | "kept" | "removed")
+  /** The server answered: it has nothing of it, or can't read it itself, or doesn't give it now. */
+  | ("missing" | "damaged" | "later")
   /** What is here isn't the beginning of what the server has, so the owner says which one stays. */
   | "apart"
   /** Nothing of the two is the same. */
@@ -53,7 +55,7 @@ export type Done =
       about?: Omit<Stopped, "at"> | undefined;
     };
 const done: Done = { ok: true };
-const failed = (why: Failed, until?: number): Done => ({
+export const failed = (why: Failed, until?: number): Done => ({
   ...{ ok: false, why },
   ...(until === undefined ? {} : { until }),
 });
@@ -62,7 +64,7 @@ class Cancelled extends Error {}
 const saved: Ended = { is: "saved" };
 const closed = (why: Closed, until?: number): Ended => ({ is: "closed", why, until });
 const toldOf = (ended: Ended): Done =>
-  ended.is === "closed" ? failed(ended.why, ended.until) : done;
+  ended.is === "closed" ? failed(ended.said ?? ended.why, ended.until) : done;
 
 export type CopyingOptions = Pick<
   SyncingOptions,
@@ -85,13 +87,13 @@ export function copyingDesk(o: CopyingOptions) {
   const now = o.now ?? Date.now;
   const { inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes } =
     desk.parts;
-  const { alone, drops, ends } = desk.parts;
+  const { alone, drops, settles, ends } = desk.parts;
   /** What a first copy failed with, for the owner to see until they try again. */
   const failures = new Map<string, Failed>();
   /** The projects that the owner doesn't want to send after all, while the copy still goes. */
   const cancelled = new Set<string>();
-  /** The projects of which the pictures were compared with the server's since Hub started. */
-  const pictured = new Set<string>();
+  /** The copy of each project of which the pictures were compared with the server's since Hub started. */
+  const pictured = new Map<string, string>();
 
   /**
    * Makes a backup that has all of a project as it is here. Hub's window and agents go on meanwhile,
@@ -226,12 +228,15 @@ export function copyingDesk(o: CopyingOptions) {
     if (sync.syncedAt(id)?.mode !== "first") return saved;
     const server = await serverFor(id);
     if (!server) return closed("out");
+    /** It may be there already, by what was sent before. */
+    let mayBeThere = !!read(id).ending;
     try {
-      if (read(id).ending) {
-        // It may be there already. The server says that again for the same signature.
+      if (mayBeThere) {
+        // The server says that again for the same signature.
         const ended = await finishesCopy(server, id);
         // As long as nobody knows, sending all of it again would only find that it's there.
         if (ended.is === "saved" || sync.syncedAt(id)?.ending) return ended;
+        mayBeThere = false;
       }
       if (sync.syncedAt(id)?.mode !== "first") return saved;
       const { me } = server.joined;
@@ -262,7 +267,7 @@ export function copyingDesk(o: CopyingOptions) {
       }
       const ended = without(error);
       // While the end of it may be there nobody changes anything, and it's asked for again.
-      if (neverRead(error) && sync.syncedAt(id)?.ending) unlocks(id);
+      if (!mayBeThere && neverRead(error) && sync.syncedAt(id)?.ending) unlocks(id);
       return ended;
     }
   }
@@ -272,18 +277,23 @@ export function copyingDesk(o: CopyingOptions) {
     const server = await serverFor(id);
     if (!server) return closed("out");
     const { me } = server.joined;
+    /** It may be back already, by what was sent before. */
+    let mayBeThere = !!read(id).ending;
     try {
       for (;;) {
         const { mode, ending } = read(id);
         if (mode !== "here") return saved;
         await lists(server, id);
         const reply = await server.stands(id);
-        if (isRefusal(reply)) {
-          if (reply.reason !== "gone") return refusedMove(id, reply);
-          // The server kept nothing of it, so all of it goes there again.
+        if (isRefusal(reply) && reply.reason !== "gone") return refusedMove(id, reply, mayBeThere);
+        if (isRefusal(reply) || !reply.at.whole) {
+          // The server kept nothing of it, so all of it goes there again. What another computer began
+          // to send and didn't finish is nothing either.
           again(id);
           return copies(id);
         }
+        // This computer still has it to itself there, so that didn't get there.
+        if (reply.at.home?.key === me.key) mayBeThere = false;
         const { at: there } = reply;
         const here = read(id).at;
         const chains = sync.chainsAt(id)(there);
@@ -339,7 +349,7 @@ export function copyingDesk(o: CopyingOptions) {
       }
     } catch (error) {
       const ended = without(error);
-      if (neverRead(error) && sync.syncedAt(id)?.ending) unlocks(id);
+      if (!mayBeThere && neverRead(error) && sync.syncedAt(id)?.ending) unlocks(id);
       return ended;
     }
 
@@ -368,6 +378,27 @@ export function copyingDesk(o: CopyingOptions) {
     if (no.reason === "away" || no.reason === "anew") stops(id, { doubt: "taken" });
     else stops(id, { doubt: "refused", why: no.why });
     return closed("stopped");
+  }
+  /**
+   * A change that has no answer from the server yet is written here, since this computer's version
+   * counts from now on, whatever the server has. Nobody would find it anywhere else.
+   */
+  function keepsHere(id: string) {
+    if (!sync.held(id)) return;
+    try {
+      settles(id);
+    } catch (error) {
+      o.failed(error);
+      drops(id);
+    }
+  }
+  /** Why the server doesn't give a project that this computer wants. */
+  function declined(no: Refusing): Done {
+    if (no.reason === "older") return { ok: false, why: "stopped", about: { doubt: "newer" } };
+    const why = refused(no);
+    if (why) return toldOf(why);
+    if (no.reason === "damaged") return failed("damaged");
+    return failed(no.reason === "gone" ? "missing" : "later");
   }
   /** Another whole copy of what is here, with the next number. */
   function again(
@@ -401,7 +432,7 @@ export function copyingDesk(o: CopyingOptions) {
         if (there.reason === "damaged")
           instead = { n: of.n, instead: { id: of.id, revision, said } };
       }
-      drops(id);
+      keepsHere(id);
       // The owner chose what is here, with what a computer did after it was removed on another one.
       // This computer signs that itself, or it would stop everywhere once more.
       const no = o.strange(id);
@@ -416,7 +447,7 @@ export function copyingDesk(o: CopyingOptions) {
   /**
    * Who counts, once the owner wants what the server gives of a project. A server that was put back
    * doesn't go as far as a removed computer counts. What that one wrote is all here as well, so it
-   * counts up to there, and nobody has made it up since.
+   * counts up to there, and nobody has made it up since. Never further, in entries or in messages.
    */
   function countingIn(id: string, { copy, at, entries, messages, written }: Got) {
     const same = sync.alike(id, entries, messages);
@@ -430,7 +461,13 @@ export function copyingDesk(o: CopyingOptions) {
         ...written.filter((part) => part.key === key).map(({ to }) => to),
         ...(copy.key === key ? [[copy.to.revision, copy.to.said] as const] : []),
       ];
-      if (its.every(isHere)) all.set(key, { ...one, until: { ...one.until, [id]: at } });
+      const entries = until.revision <= at.revision ? until : at;
+      const messages = until.said <= at.said ? until : at;
+      const least = {
+        ...{ revision: entries.revision, chain: entries.chain },
+        ...{ said: messages.said, saidChain: messages.saidChain },
+      };
+      if (its.every(isHere)) all.set(key, { ...one, until: { ...one.until, [id]: least } });
     }
     return all;
   }
@@ -544,7 +581,8 @@ export function copyingDesk(o: CopyingOptions) {
     }
     // Nobody looked at the pictures of what came meanwhile.
     const one = sync.syncedAt(id);
-    if (one?.mode === "on" && isAt(one.at, had.at)) pictured.add(id);
+    if (one?.mode === "on" && one.of.id === had.of.id && isAt(one.at, had.at))
+      pictured.set(id, one.of.id);
     if (some) o.changed(id);
   }
 
@@ -721,7 +759,7 @@ export function copyingDesk(o: CopyingOptions) {
         if (!o.canBegin()) return failed("new");
         try {
           const got = await everything(server, id, nothing);
-          if ("ok" in got) return toldOf(refused(got) ?? closed("offline"));
+          if ("ok" in got) return declined(got);
           if (had) checks(server, id, got, countingIn(id, got));
           if (instead && !(await backsUp(id))) return failed("changed");
           // The owner can have begun to send the one that is here meanwhile.
@@ -790,7 +828,7 @@ export function copyingDesk(o: CopyingOptions) {
               if (typeof mine === "object") return toldOf(mine);
             }
             const got = await everything(server, id, nothing);
-            if ("ok" in got) return toldOf(refused(got) ?? closed("stopped"));
+            if ("ok" in got) return declined(got);
             checks(server, id, got, countingIn(id, got));
             if (!(await backsUp(id))) return failed("changed");
             const barred = o.barred?.();
@@ -812,7 +850,7 @@ export function copyingDesk(o: CopyingOptions) {
       /** What is here goes on by itself, and the server isn't asked about it any more. */
       alone: (id: string): Promise<Done> =>
         inTurn(id, async () => {
-          drops(id);
+          keepsHere(id);
           const over = { why: undefined, was: undefined, emptying: undefined, instead: undefined };
           sync.stands(id, { mode: "here", ...isBack, ...over });
           failures.delete(id);
@@ -831,10 +869,10 @@ export function copyingDesk(o: CopyingOptions) {
     async looks() {
       for (const { id } of sync.synced())
         await alone(async () => {
-          const { mode, ending, back, emptying } = sync.syncedAt(id) ?? {};
+          const { mode, ending, back, emptying, of } = sync.syncedAt(id) ?? {};
           if (emptying && (mode === "here" || mode === "on")) await inTurn(id, () => empties(id));
           else if (mode === "first" || (mode === "here" && (ending || back))) await goesOn(id);
-          else if (mode === "on" && !pictured.has(id)) await pictures(id).catch(without);
+          else if (mode === "on" && pictured.get(id) !== of?.id) await pictures(id).catch(without);
         });
     },
     /** Something new came of a project, which can have pictures that aren't here. */

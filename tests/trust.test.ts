@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { Reached, Saying, Shared, Statement } from "../packages/contracts/sync";
+import type { Numbered, Reached, Saying, Shared, Statement } from "../packages/contracts/sync";
+import { latestCopies, latestReturns, withChanges } from "../packages/core/latest";
 import { isPaused, samePause, together } from "../packages/core/pauses";
 import {
   haveText,
@@ -22,6 +23,7 @@ import {
   type Settled,
   saidIn,
   settingsCame,
+  settingsCount,
   settledOn,
   type Trusted,
   trustedBy,
@@ -47,7 +49,7 @@ const at = (revision: number, said = 0): Reached => ({
   chain: revision ? chained("", `entry ${revision}`) : "",
   saidChain: said ? chained("", `message ${said}`) : "",
 });
-const [desk, laptop, tower, stranger] = ["desk", "laptop", "tower", "stranger"];
+const [desk, laptop, tower, chair, stranger] = ["desk", "laptop", "tower", "chair", "stranger"];
 let time = 1;
 const says = (kind: Statement["kind"], by: string, about: string, more: Partial<Statement> = {}) =>
   ({ kind, by, about, name: about, at: time++, ...more }) as Statement;
@@ -349,8 +351,8 @@ describe("what the server says next", () => {
   });
   test("of the settings counts only on top of those that are here", () => {
     const trusted = trustedBy(desk, [says("trusts", desk, laptop), says("trusts", desk, tower)]);
-    const came = (mine: Settled | undefined, one: Settled, marks: Given["marks"] = []) =>
-      settingsCame(mine, one, { trusted, marks }, hashes.settings);
+    const came = (mine: Settled | undefined, one: Settled) =>
+      settingsCame(mine, one, trusted, hashes.settings);
     const two = [desk, desk];
     const had = settings(...two);
     expect(came(undefined, settings(...two, laptop))).toBe("newer");
@@ -372,8 +374,7 @@ describe("what the server says next", () => {
   });
   test("of the settings counts once a computer that had both put them together, and not before", () => {
     const trusted = trustedBy(desk, [says("trusts", desk, laptop), says("trusts", desk, tower)]);
-    const came = (mine: Settled, one: Settled) =>
-      settingsCame(mine, one, { trusted, marks: [] }, hashes.settings);
+    const came = (mine: Settled, one: Settled) => settingsCame(mine, one, trusted, hashes.settings);
     /** What this computer puts on top of what the server has, with its own in it. */
     const puts = (there: Settled, ours: Settled | undefined, isWith: boolean, by = desk) => {
       const { settings: last } = there;
@@ -415,7 +416,7 @@ describe("what the server says next", () => {
   test("of the settings is short however often they changed, and still says what they follow", () => {
     const trusted = trustedBy(desk, []);
     const came = (mine: Settled | undefined, one: Settled) =>
-      settingsCame(mine, one, { trusted, marks: [] }, hashes.settings);
+      settingsCame(mine, one, trusted, hashes.settings, 3);
     /** After so many changes on this computer, with the latest three before the last. */
     const upTo = (n: number) => {
       let all = settings(desk);
@@ -436,6 +437,13 @@ describe("what the server says next", () => {
     const { since: _, ...without } = ten;
     expect(came(undefined, without)).toBe("unknown");
     expect(came(undefined, { ...ten, since: { n: 6, hash: "other" } })).toBe("unknown");
+    // Nobody signed where they begin. With fewer than are kept, somebody left some out.
+    const cut = {
+      ...ten,
+      passed: ten.passed.slice(1),
+      since: { n: 7, hash: chainAt(7, ...Array<string>(7).fill(desk)) },
+    };
+    expect(came(undefined, cut)).toBe("unknown");
     // A mark from before that is nothing to compare with, and one from after it is.
     const missing = (...keys: string[]) =>
       withheld(
@@ -447,23 +455,40 @@ describe("what the server says next", () => {
     expect([missing(...some), missing(...more), missing(...some, laptop)]).toEqual([[], [], []]);
     expect(missing(...more, laptop)).toEqual([{ by: desk, what: "settings", apart: true }]);
   });
-  test("of the settings counts too where only the one that signed them was removed since", () => {
-    const trusted = trustedBy(desk, [
-      ...[says("trusts", desk, tower), says("trusts", desk, laptop)],
-      says("removes", tower, laptop),
-    ]);
-    const came = (...marks: Given["marks"]) =>
-      settingsCame(settings(desk), settings(desk, laptop), { trusted, marks }, hashes.settings);
-    expect(came()).toBe("unknown");
-    // The tower goes by them, and says so.
-    expect(came(marked(tower, chainTo(desk, laptop)))).toBe("newer");
+  test("of the settings counts too where the one that signed them was removed after that", () => {
+    const signed = settings(desk, laptop);
+    const removedAt = (...last: (Numbered | undefined)[]) =>
+      trustedBy(desk, [
+        ...[says("trusts", desk, tower), says("trusts", desk, laptop), says("trusts", desk, chair)],
+        ...last.map((one, i) => ({
+          ...says("removes", i ? chair : tower, laptop),
+          ...(one ? { settings: one } : {}),
+        })),
+      ]);
+    const came = (...last: (Numbered | undefined)[]) =>
+      settingsCame(settings(desk), signed, removedAt(...last), hashes.settings);
+    // The removal names the last settings that counted. It's nothing that the server could say.
+    expect(came(chainTo(desk, laptop).settings)).toBe("newer");
     for (const other of [
-      marked(tower, chainTo(desk, tower)),
-      marked(tower, chainTo(desk)),
-      marked(laptop, chainTo(desk, laptop)),
-      marked(stranger, chainTo(desk, laptop)),
+      undefined,
+      chainTo(desk).settings,
+      chainTo(desk, tower).settings,
+      chainTo(desk, laptop, desk).settings,
     ])
       expect(came(other)).toBe("unknown");
+    // Of two removals the one that names less.
+    expect(came(chainTo(desk, laptop).settings, chainTo(desk).settings)).toBe("unknown");
+    expect(came(chainTo(desk, laptop).settings, chainTo(desk, laptop, desk).settings)).toBe(
+      "newer",
+    );
+    // A computer that went by them already goes on with them, unless they came after that.
+    const goesOn = (...last: (Numbered | undefined)[]) =>
+      settingsCount(signed, removedAt(...last), hashes.settings, true);
+    expect([goesOn(undefined), goesOn(chainTo(desk, laptop, desk).settings)]).toEqual([true, true]);
+    expect([goesOn(chainTo(desk).settings), goesOn(chainTo(desk, tower).settings)]).toEqual([
+      false,
+      false,
+    ]);
   });
   test("of a project is compared with what the others saw of the same copy", () => {
     const who = trustedBy(desk, [says("trusts", desk, laptop)]);
@@ -481,6 +506,37 @@ describe("what the server says next", () => {
     expect(saw("copy 1", 1, { ...at(5), chain: "another" })).toEqual([]);
     expect(saw("copy 3", 3)).toEqual(["behind"]);
     expect(saw("copy 9", 2)).toEqual(["changed"]);
+  });
+});
+
+describe("what the owner set for each project", () => {
+  const boat = "11111111-1111-4111-8111-111111111111";
+  const shed = "22222222-2222-4222-8222-222222222222";
+  test("counts where it was changed more often, whichever way it goes", () => {
+    const [three, none] = [{ [boat]: { v: 1, to: 3 } }, { [boat]: { v: 2, to: null } }];
+    expect(latestReturns(three, none)).toEqual(none);
+    expect(latestReturns(none, three)).toEqual(none);
+    const more = { [boat]: { v: 3, to: 5 }, [shed]: { v: 1, to: 1 } };
+    expect(latestReturns(none, more)).toEqual(more);
+    expect(latestReturns(more, none)).toEqual(more);
+  });
+  test("is the stricter limit, and the copies of both, where each side changed it as often", () => {
+    const limit = (to: number | null) => ({ [boat]: { v: 2, to } });
+    expect(latestReturns(limit(3), limit(2))).toEqual(limit(2));
+    expect(latestReturns(limit(null), limit(2))).toEqual(limit(2));
+    const copies = (...to: string[]) => ({ [boat]: { v: 2, to } });
+    expect(latestCopies(copies(desk, tower), copies(laptop, desk))).toEqual(
+      copies(...[desk, laptop, tower].sort()),
+    );
+  });
+  test("is newer with each change, also after all that was said of a project was taken out", () => {
+    const had = { [boat]: { v: 4, to: 3 } };
+    expect(withChanges(had, { [boat]: 3 }, 9)).toEqual(had);
+    expect(withChanges(had, { [boat]: 2 }, 9)).toEqual({ [boat]: { v: 5, to: 2 } });
+    // The ninth settings say nothing of it any more, and an older version still has the fourth change.
+    expect(latestReturns(had, withChanges({}, { [boat]: 2 }, 9))).toEqual({
+      [boat]: { v: 9, to: 2 },
+    });
   });
 });
 
@@ -524,6 +580,11 @@ describe("what a computer signs", () => {
       sayingText(a, { ...list(), all: [] }),
       sayingText(a, list({ kind: "removes" })),
       sayingText(a, list({ kind: "removes", counts: {} })),
+      ...[{}, { decided: 1 }, { decided: 2 }].map((more) =>
+        sayingText(a, list({ kind: "removes", counts: { shed: { ...at(1), ...more } } })),
+      ),
+      sayingText(a, list({ kind: "removes", counts: {}, counted: true })),
+      sayingText(a, list({ kind: "removes", counts: {}, settings: had })),
       ...[markText(a, mark), markText(b, mark), markText(a, { ...mark, says: had })],
       markText(a, { ...mark, settings: had }),
       markText(a, { ...mark, projects: { shed: seen(1, 2) } }),

@@ -428,7 +428,7 @@ describe.each(parts)("over %s", (_, make) => {
       copied(store);
       const ask = calls(
         store,
-        who("work", "Builder", returns ? { returns: { [from.id]: returns } } : {}),
+        who("work", "Builder", returns ? { returns: { [from.id]: { v: 1, to: returns } } } : {}),
       );
       expect(ask("claim", { id })).toMatchObject({ ok: true });
       const done = {

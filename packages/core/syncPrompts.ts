@@ -208,12 +208,14 @@ const renames = ({ title, removed }: InTheWay, then: string) =>
   `${removed ? "You removed that one from Hub, so restore it on the page Projects first. Then change" : "Change"} the prefix of ${quoted(title)} under Edit project, and ${then}.`;
 /**
  * Why a project stopped, in words for the owner. `name` is that of the computer it is about, and
- * `other` the project here that has its issue prefix.
+ * `other` the project here that has its issue prefix. Without `isHere` this computer has nothing of it
+ * and couldn't get it for that reason.
  */
 export function stoppedWords(
   { doubt, prefix = "" }: Omit<Stopped, "at">,
   name: string | undefined,
   other?: InTheWay,
+  isHere = true,
 ): string {
   const by = name ? quoted(name) : "a computer";
   switch (doubt) {
@@ -226,6 +228,8 @@ export function stoppedWords(
     case "removed":
       return `Something in it was written on ${by} after you removed that computer.`;
     case "behind":
+      if (!isHere)
+        return `Your server has less of it than when you removed ${name ? by : "a computer that worked on it"}. It may have been put back to an earlier state. Your other computers that have this project ask you which version to use.`;
       return "Your server has less of it than this computer. It may have been put back to an earlier state, or the project was deleted there.";
     case "newer":
       return "A newer version of Hub wrote something in it. Update Hub on this computer, and then check again.";
@@ -249,11 +253,26 @@ export const syncFailed = {
   out: "This computer isn't connected to a server. Connect it first, under Settings, Sync.",
   gone: "This project isn't in Hub any more.",
   moved: "This project was changed on another computer just now. Try again.",
+  removed:
+    "You removed this project from Hub on this computer. Restore it on the page Projects first.",
+  /** The server answered, and that's not the same as when it can't be reached. */
+  missing:
+    "Your server doesn't have this project. It may have been put back to an earlier state, or the project was deleted there.",
+  damaged:
+    "What your server has of this project is damaged, so Hub can't get it from there. Use the version of a computer that still has it.",
+  later: "Your server answered, but didn't give Hub this project. Try again in a few minutes.",
+  late: "Your server has something new in this project and hasn't given it to Hub yet. Hub keeps asking.",
   /** What a project says that is set to sync with a server which this computer isn't in. */
   left: "This computer isn't connected any more to the server that this project syncs with. You can read it, but not change it. Connect this computer to that server again under Settings, Sync. Or turn off Sync here, and the project goes on here by itself.",
   /** The same where not all of it is there yet, so it can still be changed. */
   leftHalfway:
     "This computer isn't connected any more to the server that this project was being sent to. Connect it to that server again under Settings, Sync. Or turn off Sync here, and the project stays on this computer only.",
+  /** The same for one that another computer had to itself then. */
+  leftAway: (computer: string) =>
+    `This project was only on ${quoted(computer)} when this computer left your server, so you can read it here, but not change it. Connect this computer to that server again under Settings, Sync. Or turn off Sync here, and the project goes on here by itself.`,
+  /** And where the server that this computer is in now has it. */
+  comesFrom:
+    "Your other computers sync this project with your new server. Get a copy on the page Projects, and it goes on here too.",
   /** Before it can begin to sync with the server that this computer is in now. */
   elsewhere:
     "This project is still set to sync with another server. Turn off Sync at the top of its page first.",
@@ -278,7 +297,22 @@ export const syncFailed = {
   comes: (prefix: string, other: InTheWay) =>
     `It has the issue prefix ${prefix}, and so does ${quoted(other.title)} here. ${renames(other, "try again")}`,
 } as const;
-export type SyncFailed = Exclude<keyof typeof syncFailed, "prefix" | "comes">;
+/** Why something that is on its way there doesn't go on. Until all of it is there it can be changed. */
+export const waitsWords = (why: Closed): string | undefined => {
+  switch (why) {
+    case "offline":
+      return "Hub can't reach your server. Syncing goes on by itself once the connection is back.";
+    case "clock":
+      return "This computer's clock is wrong, so your server doesn't take anything from it. Syncing goes on once the clock is right.";
+    case "older":
+      return "Your server is older than Hub on this computer. Syncing goes on once the server is updated.";
+    case "withheld":
+      return "Your server keeps back something that one of your computers told it, so Hub sends nothing for now.";
+    default:
+      return undefined;
+  }
+};
+export type SyncFailed = Exclude<keyof typeof syncFailed, "prefix" | "comes" | "leftAway">;
 export const failedWords = (why: Closed | SyncFailed): string =>
   Object.hasOwn(syncFailed, why)
     ? syncFailed[why as SyncFailed]

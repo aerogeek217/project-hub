@@ -3,7 +3,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
 import { newComputerKey } from "../packages/platform/signing";
-import { computerOn, folder, type On, pairs, refusedConnection, two } from "./fixtures/syncDesk";
+import {
+  computerOn,
+  folder,
+  limitsOf,
+  type On,
+  pairs,
+  refusedConnection,
+  two,
+} from "./fixtures/syncDesk";
 import { type Cloud, good } from "./server/fixtures/cloud";
 import { computer, shared } from "./server/fixtures/computer";
 
@@ -20,7 +28,7 @@ const serverSays = async (at: On) => {
   const reply = await (await at.desk.server())?.settings();
   if (!reply || "reason" in reply || !reply.settings) throw Error("It has none");
   const { settings, key } = reply.settings;
-  return { ...settings, paused: settings.pause.on.length > 0, key };
+  return { ...settings, ...limitsOf(settings), paused: settings.pause.on.length > 0, key };
 };
 const pause = (at: On, paused: boolean) => {
   at.own.paused = paused;

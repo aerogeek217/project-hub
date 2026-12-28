@@ -27,6 +27,7 @@ import {
   settled,
 } from "../../packages/contracts/sync";
 import type { Counting, TrustedComputer, TrustView } from "../../packages/contracts/trusted";
+import { latestCopies, latestReturns, withChanges } from "../../packages/core/latest";
 import { isPaused, samePause, together } from "../../packages/core/pauses";
 import { sameLists } from "../../packages/core/preferences";
 import { markText, sayingText, settingsText, sharedText } from "../../packages/core/synced";
@@ -39,12 +40,14 @@ import {
   heard,
   onTop,
   passedOver,
+  passesOver,
   rejoined,
   removing,
   type SettingsChain,
   type Settled,
   saidIn,
   settingsCame,
+  settingsCount,
   settledOn,
   type Trusted,
   trustedBy,
@@ -119,6 +122,8 @@ type Change = {
   returns?: Record<string, number | null>;
   copies?: Record<string, string[]>;
 };
+/** The last time that a statement can have (contracts/computers.ts). */
+const latestMoment = 253_402_214_400_000;
 /** Nobody can be made to go on from a number that none comes after. */
 const highest = Number.MAX_SAFE_INTEGER - 1_000_000;
 /** What the settings are made of, how a chain of them is made. */
@@ -180,6 +185,14 @@ export function trustingDesk(o: TrustingOptions) {
   let other: Settled | undefined;
   /** What the server has of Pause all agents, once it said so. */
   let given: Pause | undefined;
+  /** The settings that it took last, until it gave them again. */
+  let put: string | undefined;
+  /** Whether it said that it has them, and didn't. */
+  let isDoubtful = false;
+  /** Why the server doesn't have what the owner changed here last, where it answered. */
+  let unsaid: "lists" | "large" | undefined;
+  /** What it found too large, so that it isn't sent again with every look. */
+  let large: string | undefined;
 
   function load(): TrustFile | undefined {
     if (known || o.readOnly) return known;
@@ -201,37 +214,49 @@ export function trustingDesk(o: TrustingOptions) {
     const { address, me } = server.joined;
     const had = load();
     if (had?.address === address && had.key === me.key) return had;
-    const known = [...trusted()];
     const isSame = had?.address === address;
-    const former = isSame
-      ? [...had.former, { key: had.key, name: server.joined.name, at: now() }].slice(-500)
+    // Also on another server, where the project has in it what this computer signed before.
+    const former = had
+      ? [...had.former, { key: had.key, name: server.joined.name, at: now() }]
+          .filter(({ key }) => key !== me.key)
+          .slice(-500)
       : [];
     [counts, asked, agentsSaid, missing, other] = [undefined, undefined, undefined, [], undefined];
-    given = undefined;
-    // On another server nobody knows of a pause here yet, so it's a new one there.
-    const paused = o.own.paused() ? { pause: { on: [randomUUID()], off: [] } } : {};
+    [given, put, unsaid, large] = [undefined, undefined, undefined, undefined];
+    isDoubtful = false;
+    // On another server nobody knows of a pause here yet. It keeps its ID, or letting the agents go on
+    // there would end it only until the next computer comes from the same server.
+    const last = pauseHere(had);
+    const isNew = o.own.paused() && !isPaused(last);
+    const paused = isNew ? { on: [randomUUID()], off: last.off } : last;
+    const isAny = paused.on.length || paused.off.length;
     const { pause: _, ...mine } = had?.mine ?? {};
+    const others = {
+      ...{ lists: [], marks: [], out: [] },
+      mine: { ...mine, ...(isAny ? { pause: paused } : {}) },
+    };
     save({
-      ...{ version: 1, address, key: me.key, lists: [], marks: [], former },
-      ...{ mine: isSame ? had.mine : { ...mine, ...paused }, seen: had?.seen ?? [] },
-      ...(isSame ? { settled: had.settled, waits: had.waits, out: had.out } : { out: [] }),
+      ...{ version: 1, address, key: me.key, seen: had?.seen ?? [], former },
+      // What the others signed of each other holds, whichever key this one has.
+      ...(isSame
+        ? {
+            ...{ lists: had.lists, marks: had.marks, mine: had.mine, out: had.out },
+            ...basedOn(had),
+          }
+        : others),
     });
-    // What the owner said here of the others still holds, from when they said it. The key from before
-    // can have said something else since, which this computer lost.
-    const words = had ? saidHere(had) : [];
-    const all = known.flatMap(([about, { name, until }]): Said[] => {
-      if (about === me.key || about === had?.key || former.some(({ key }) => key === about))
-        return [];
-      const kind = until ? "removes" : "trusts";
-      const each = words.filter((one) => one.about === about && one.kind === kind);
-      const own = each.filter(({ by }) => by === had?.key);
-      const last = Math.max(0, ...(own.length ? own : each).map(({ at }) => at));
-      const one = { about, name: name || "Unknown", at: last || now() };
-      return [until ? { ...one, kind: "removes", counts: until } : { ...one, kind: "trusts" }];
-    });
+    // What the owner said here themselves still holds, from when they said it. Of what this computer
+    // only heard it says nothing, or it would let in whoever another one did.
+    const own = had?.lists.find(({ by }) => by === had.key)?.all ?? [];
+    const isOwn = (key: string) => key === me.key || former.some((one) => one.key === key);
+    const all = own.filter(({ about }) => !isOwn(about));
     if (all.length) says(server, all);
-    return known.length ? at(server) : (load() ?? fail());
+    return load() ?? fail();
   }
+  const basedOn = ({ settled, waits }: TrustFile) => ({
+    ...(settled ? { settled } : {}),
+    ...(waits ? { waits } : {}),
+  });
   /**
    * What this computer did under its old keys goes on counting, up to where each project was once
    * all of that had come. The others hear it as they hear that a computer was removed. Whom the
@@ -249,13 +274,21 @@ export function trustingDesk(o: TrustingOptions) {
     }
     const mine = lists.find(({ by }) => by === server.joined.me.key)?.all ?? [];
     const isOld = (key: string) => former.some((one) => one.key === key);
+    const settings = lastSettings(at(server));
     const over = former.map(({ key: about, name }): Said => {
-      return { kind: "removes", about, name, at: now(), counts, counted: true };
+      return { kind: "removes", about, name, at: now(), counts, ...settings, counted: true };
     });
     const words = saidIn(lists);
     const last = (about: string, all: readonly { about: string; at: number }[]) =>
       Math.max(0, ...all.filter((one) => one.about === about).map(({ at }) => at));
-    for (const [about, { name = "", until, by }] of trusted()) {
+    // Those that the owner confirmed under an old key, also where these files are from before that.
+    // Not where somebody who counts removed that key, since then it can have been in other hands.
+    for (const { by, ...one } of words) {
+      if (one.kind !== "trusts" || !isOld(by) || isOld(one.about) || !isIn(by)) continue;
+      if (one.about === server.joined.me.key || last(one.about, mine) >= one.at) continue;
+      over.push(one);
+    }
+    for (const [about, { name = "", until, settings, by }] of trusted()) {
       if (!until || isOld(about) || !by?.some(isOld)) continue;
       const removed = last(
         about,
@@ -263,13 +296,28 @@ export function trustingDesk(o: TrustingOptions) {
       );
       // The owner can have confirmed it here once more since.
       if (last(about, mine) > removed) continue;
-      over.push({ kind: "removes", about, name, at: removed, counts: until, counted: true });
+      const one = { about, name, at: removed, counts: until, ...(settings ? { settings } : {}) };
+      over.push({ kind: "removes", ...one, counted: true });
     }
     const named = new Set(over.map(({ about }) => about));
     says(server, [...mine.filter(({ about }) => !isOld(about) && !named.has(about)), ...over]);
     save({ ...at(server), former: [] });
     await sendsList(server);
     o.changed();
+  }
+  /** The last settings that count here, for whoever is told that a computer was removed. */
+  const lastSettings = (had: Pick<TrustFile, "waits" | "settled">) => {
+    const last = basis(had);
+    return last ? { settings: numberOf(last) } : {};
+  };
+  /**
+   * When the owner says something of a computer. That's after what they said of it here before, also
+   * where the clock was ahead then: the newest word counts once files are put back from a backup.
+   */
+  function saidAt(server: Server, about: string): number {
+    const mine = at(server).lists.find(({ by }) => by === server.joined.me.key)?.all ?? [];
+    const last = mine.find((one) => one.about === about)?.at ?? 0;
+    return Math.min(Math.max(now(), last + 1), latestMoment);
   }
   const fail = () => {
     throw Error("What this computer knows of the others can't be read");
@@ -449,30 +497,45 @@ export function trustingDesk(o: TrustingOptions) {
    * here. What the owner changed on both sides comes together, and what they did here counts.
    */
   async function settles(server: Server, news: Listing, isAnew = false) {
+    const no = await settling(server, news, isAnew);
+    const isLate = !!Object.keys(at(server).mine).length || !!sync.ownLists()?.changed;
+    const isRefused = no === "unheard" || (isLate && !!no && !["closed", "moved"].includes(no));
+    unsaid = no === "large" ? "large" : isRefused || isDoubtful ? "lists" : undefined;
+  }
+  /** Says why the server doesn't have the settings of this computer, where it answered. */
+  async function settling(
+    server: Server,
+    news: Listing,
+    isAnew: boolean,
+  ): Promise<string | undefined> {
     const { address } = server.joined;
     const last = at(server).settled;
     // The catalog was put back from a backup, so the lists in it are older than those that count.
     if (last && !at(server).waits && (sync.ownLists()?.lists?.n ?? 0) < last.settings.settings.n)
-      await takes(server, last, news);
+      await takes(server, last);
     let isHeard = false;
     let there: Pick<Listing, "settings" | "settled"> = news;
     for (let tries = 0; tries < 5; tries++) {
-      if (!isAt(there, basis(at(server)))) {
+      const now = basis(at(server));
+      const isThere = isAt(there, now);
+      if (isThere && there.settled) isGiven(now?.settings.settings.pause);
+      if (!isThere || (now && !isAnew && !sound(now))) {
         const reply = await server.settings();
-        if (isRefusal(reply)) return;
+        if (isRefusal(reply)) return undefined;
         const { settings, passed, since } = reply;
-        const base = basis(at(server));
+        const base = sound(basis(at(server)));
         if (!settings || !passed) {
           // The server lost them. The ones that count here go there again.
           given = none;
-          if (base && (await puts(server, base))) return;
+          const no = base && (await puts(server, base));
+          if (no) return no;
         } else {
           const all: Settled = { settings, passed, ...(since ? { since } : {}) };
           const { signature, ...said } = settings;
-          if (!signedIt(settings.key, sharedText(address, said), signature)) return;
+          if (!signedIt(settings.key, sharedText(address, said), signature)) return "strange";
           given = settings.settings.pause;
-          const by = { trusted: trusted(), marks: at(server).marks };
-          const came = settingsCame(base, all, by, settingsChain);
+          const came = settingsCame(base, all, trusted(), settingsChain);
+          if (came === "same") isGiven(given);
           if (came === "unknown" && !isHeard) {
             // Another of the owner's computers can have let it in since this one last asked.
             isHeard = true;
@@ -481,7 +544,7 @@ export function trustingDesk(o: TrustingOptions) {
             there = { settings: -1 };
             continue;
           }
-          if (came === "newer") await takes(server, all, news);
+          if (came === "newer") await takes(server, all);
           const no =
             came === "older" && base
               ? await putsBack(server, base, all)
@@ -494,22 +557,23 @@ export function trustingDesk(o: TrustingOptions) {
             there = { settings: -1 };
             continue;
           }
-          if (no) return;
+          if (no) return no;
         }
-      } else given = basis(at(server))?.settings.settings.pause ?? given;
+      }
       other = undefined;
       const had = at(server);
       const base = basis(had);
       // What another computer has just begun to sync is in newer settings and not in this list.
       const stay = isAt(news, base) && news.projects ? staysHere(server, news.projects) : [];
-      const next = wanted(leavesOut(had, stay), stay, isAnew);
+      const synced = (news.projects ?? []).filter(({ home }) => !home).map(({ id }) => id);
+      const next = wanted(leavesOut(had, stay), { stays: stay, synced, isAnew });
       if (!next) {
         if (news.projects) keepsOut(stay);
-        return;
+        return undefined;
       }
       const all = signs(server, next, base);
       const no = await puts(server, all);
-      if (no && no !== "moved") return;
+      if (no && no !== "moved") return no;
       // Another computer was first, so this goes on top of what it says.
       there = { settings: no ? -1 : all.settings.settings.n };
       if (no) continue;
@@ -517,8 +581,19 @@ export function trustingDesk(o: TrustingOptions) {
       if (news.projects) keepsOut(stay);
       isAnew = false;
     }
+    return undefined;
+  }
+  /** The server gave the settings that count here, so it has them. */
+  function isGiven(pause: Pause | undefined) {
+    [given, put, isDoubtful] = [pause ?? given, undefined, false];
   }
   const none: Pause = { on: [], off: [] };
+  /**
+   * The settings that this computer went by, unless it heard since that whoever signed them had been
+   * removed before. Then nothing of them counts, and it takes those of the others.
+   */
+  const sound = (one: Settled | undefined) =>
+    one && settingsCount(one, trusted(), settingsChain, true) ? one : undefined;
   /** The settings on the server that this computer goes by, but for the lists where those wait. */
   const basis = ({ waits, settled }: Pick<TrustFile, "waits" | "settled">) =>
     waits?.settled ?? settled;
@@ -534,9 +609,18 @@ export function trustingDesk(o: TrustingOptions) {
   }
   /** Gives the server these settings. Says why, where it doesn't take them. */
   async function puts(server: Server, all: Settled) {
+    const text = JSON.stringify(contentOf(all));
+    if (text === large) return "large";
     const reply = await server.sets(all);
-    if (isRefusal(reply)) return reply.reason;
-    given = all.settings.settings.pause;
+    if (isRefusal(reply)) {
+      if (reply.reason === "large") large = text;
+      return whyClosed(reply) ? "closed" : reply.reason;
+    }
+    const { signature, settings } = all.settings;
+    // It took the very same before, and gave others after that.
+    isDoubtful = put === signature;
+    if (!isDoubtful) given = settings.pause;
+    put = signature;
     return undefined;
   }
   /**
@@ -581,7 +665,7 @@ export function trustingDesk(o: TrustingOptions) {
    */
   async function goesOver(server: Server, all: Settled): Promise<string | undefined> {
     const had = at(server);
-    const ours = basis(had);
+    const ours = sound(basis(had));
     const { settings: theirs, key } = all.settings;
     const by = trusted().get(key);
     // Whoever counts has to be able to check these, so they have to fit together themselves.
@@ -619,14 +703,23 @@ export function trustingDesk(o: TrustingOptions) {
     const had = at(server);
     const { waits } = had;
     const [mine, theirs] = [ours.settings.settings, all.settings.settings];
-    const limits = { ...mine.returns };
-    for (const [id, n] of Object.entries(theirs.returns ?? {}))
-      limits[id] = Math.min(n, limits[id] ?? n);
+    // Whoever made these knew those of this computer and passed over them, as the owner hasn't
+    // confirmed it there. Until they have, that one would do the same again with every look.
+    if (passesOver(all, ours, settingsChain) && !isKnownTo(all.settings.key, had))
+      return sameLists(mine.lists, theirs.lists) &&
+        sameFields(mine.returns, theirs.returns) &&
+        sameFields(mine.copies, theirs.copies)
+        ? "strange"
+        : "unheard";
     const next = {
       lists: theirs.lists,
-      returns: returnsOf(limits, had.mine),
+      returns: withChanges(
+        latestReturns(theirs.returns, mine.returns),
+        had.mine.returns,
+        theirs.n + 1,
+      ),
       pause: together(theirs.pause, mine.pause, had.mine.pause),
-      copies: { ...theirs.copies, ...mine.copies, ...had.mine.copies },
+      copies: copiesNow(latestCopies(theirs.copies, mine.copies), had.mine, theirs.n + 1),
     };
     // Of lists that already wait, this computer has only its own.
     const on = signs(server, next, all, waits ? had.settled : ours);
@@ -638,9 +731,18 @@ export function trustingDesk(o: TrustingOptions) {
       save({ ...at(server), waits: { settled: kept(on), why } });
     }
     sent(server, on);
-    takesLimits(server, on, had.mine);
+    // What was taken out of them before can be in them again.
+    const { out, ...rest } = at(server);
+    const isIn = (id: string) => !!next.returns[id] || !!next.copies[id];
+    if (out.some(isIn)) save({ ...rest, out: out.filter((id) => !isIn(id)) });
+    takesLimits(on, had.mine);
     o.changed();
     return undefined;
+  }
+  /** Whether this computer counts on that one, by what they say of each other. */
+  function isKnownTo(key: string, { key: me, lists }: TrustFile): boolean {
+    const one = trustedBy(key, saidIn(lists)).get(me);
+    return !!one && !one.until;
   }
   const numberOf = ({ settings }: Settled): Numbered => ({
     n: settings.settings.n,
@@ -686,20 +788,31 @@ export function trustingDesk(o: TrustingOptions) {
    * owner set for a project isn't in them any more once it `stays` on this computer. The one that has
    * it takes that out, and only once: what is there later is of another one, where it goes to the
    * server anew. While the owner still has to say which lists count, only those of the server do.
+   *
+   * These can say nothing of a project that is `synced` by what the server lists, as after it was put
+   * back. Then the limit that this computer kept goes along.
    */
   function wanted(
     had: TrustFile,
-    stays: readonly string[] = [],
-    isAnew = false,
+    {
+      stays = [],
+      synced = [],
+      isAnew = false,
+    }: { stays?: readonly string[]; synced?: readonly string[]; isAnew?: boolean } = {},
   ): Content | undefined {
     const was = basis(had)?.settings.settings;
     const { mine, waits } = had;
     const over = stays.filter((id) => !had.out.includes(id));
+    const n = (was?.n ?? 0) + 1;
+    const returns = withChanges(was?.returns, mine.returns, n);
+    const own = o.own.returns();
+    for (const id of synced)
+      if (isShared(id) && !returns[id] && own[id]) returns[id] = { v: 1, to: own[id] };
     const next = {
       lists: waits ? waits.settled.settings.settings.lists : o.own.lists(),
-      returns: without(returnsOf(was?.returns ?? limits(true), mine), over),
+      returns: without(returns, over),
       pause: together(was?.pause, mine.pause),
-      copies: without({ ...was?.copies, ...mine.copies }, over),
+      copies: without(copiesNow(was?.copies, mine, n), over),
     };
     if (!was || isAnew || (!waits && sync.ownLists()?.changed)) return next;
     const isSame =
@@ -713,37 +826,26 @@ export function trustingDesk(o: TrustingOptions) {
     const text = (one: object) => JSON.stringify(Object.entries(one).sort());
     return text(a) === text(b);
   };
-  /** The limits on returns that these are once what the owner changed here is on top. */
-  function returnsOf(all: Shared["returns"], { returns: mine }: TrustFile["mine"]) {
-    const next = { ...all };
-    for (const [id, one] of Object.entries(mine ?? {}))
-      if (one === null) delete next[id];
-      else next[id] = one;
-    return next;
-  }
-  /** The limits on returns of the projects that sync, or of the others here, which stay here. */
-  const limits = (synced: boolean) =>
-    Object.fromEntries(
-      Object.entries(o.own.returns()).filter(([id]) =>
-        synced ? isShared(id) : !isShared(id) && !!o.get(id),
-      ),
-    );
+  const copiesNow = (all: Shared["copies"], { copies }: TrustFile["mine"], n: number) =>
+    withChanges(all, copies, n, (a, b) => JSON.stringify(a) === JSON.stringify(b));
   const kept = ({ passed, ...all }: Settled) => ({ ...all, passed: [...passed] });
   /** What of the owner's changes here isn't in these settings. */
   function left({ pause = none, returns, copies }: TrustFile["mine"], settings: Content) {
     const { on, off } = settings.pause;
     const isThere = (id: string) => on.includes(id) || off.includes(id);
-    const hasAll = (all: object = {}, there: Record<string, unknown> = {}) =>
-      Object.entries(all).every(
-        ([id, one]) => JSON.stringify(there[id] ?? null) === JSON.stringify(one),
+    const rest = <T>(all: Record<string, T> = {}, there: Record<string, { to: T }> = {}) =>
+      Object.fromEntries(
+        Object.entries(all).filter(
+          ([id, one]) => !there[id] || JSON.stringify(there[id].to) !== JSON.stringify(one),
+        ),
       );
     return {
       pause: {
         on: pause.on.filter((id) => !isThere(id)),
         off: pause.off.filter((id) => !off.includes(id)),
       },
-      returns: hasAll(returns, settings.returns) ? {} : returns,
-      copies: hasAll(copies, settings.copies) ? {} : copies,
+      returns: rest(returns, settings.returns),
+      copies: rest(copies, settings.copies),
     };
   }
   /** The server has them. What the owner changed while they were on their way goes next. */
@@ -762,7 +864,7 @@ export function trustingDesk(o: TrustingOptions) {
     sync.listsAre({ lists: numberOf(all), ...(same ? {} : { changed: true }) });
   }
   /** Takes over settings of another computer. Its lists wait where the owner has to choose first. */
-  async function takes(server: Server, all: Settled, news?: Partial<Listing>) {
+  async function takes(server: Server, all: Settled) {
     const { settings } = all.settings;
     const { settled: last, waits } = at(server);
     const own = sync.ownLists();
@@ -774,7 +876,7 @@ export function trustingDesk(o: TrustingOptions) {
       const { mine } = at(server);
       saves(at(server), left(mine, settings));
       appliesPause();
-      takesLimits(server, all, mine, news);
+      takesLimits(all, mine);
       if (!waits) o.changed();
       return;
     }
@@ -783,36 +885,31 @@ export function trustingDesk(o: TrustingOptions) {
     const isSame = !!last && own?.lists?.hash === numberOf(last).hash;
     const before = isSame ? last.settings.settings.lists : undefined;
     await o.own.takes(settings.lists, numberOf(all), !before && !!own?.changed, before);
-    goesBy(server, all, news);
+    goesBy(server, all);
   }
-  function goesBy(server: Server, all: Settled, news?: Partial<Listing>) {
+  function goesBy(server: Server, all: Settled) {
     // What the owner did here while the lists were taken over counts, such as to pause all agents.
     const { waits: _, ...had } = at(server);
     save({ ...had, settled: kept(all) });
     saves(at(server), left(had.mine, all.settings.settings));
     appliesPause();
-    takesLimits(server, all, had.mine, news);
+    takesLimits(all, had.mine);
     other = undefined;
     o.changed();
   }
-  function takesLimits(
-    server: Server,
-    { settings: { settings } }: Settled,
-    mine: TrustFile["mine"],
-    news?: Partial<Listing>,
-  ) {
-    // One that another computer has to itself can come back from here, with the limit it had. The
-    // list says so before this computer has followed it.
-    const { key } = server.joined.me;
-    const homes = new Map((news?.projects ?? []).map(({ id, home }) => [id, home?.key ?? key]));
-    const isAway = (id: string) =>
-      sync.syncedAt(id)?.mode === "away" || (homes.get(id) ?? key) !== key;
-    const away = Object.entries(o.own.returns()).filter(([id]) => isAway(id));
-    o.own.setReturns({
-      ...Object.fromEntries(away),
-      ...returnsOf(settings.returns, mine),
-      ...limits(false),
-    });
+  /**
+   * The limits on returns, as these have them. Where they say nothing of a project, it keeps the one
+   * it has here: it can come back from the computer that has it to itself. And one that is here alone
+   * has nothing to do with them.
+   */
+  function takesLimits({ settings: { settings } }: Settled, mine: TrustFile["mine"]) {
+    const next = { ...o.own.returns() };
+    for (const [id, { to }] of Object.entries(withChanges(settings.returns, mine.returns))) {
+      if (!isShared(id) && o.get(id)) continue;
+      if (to === null) delete next[id];
+      else next[id] = to;
+    }
+    o.own.setReturns(next);
   }
   /** Something the owner changed here, which counts here at once and goes to the server when it can. */
   function wants(change: Change) {
@@ -1015,6 +1112,11 @@ export function trustingDesk(o: TrustingOptions) {
     },
     withheld: () => missing,
     /**
+     * Whether the server doesn't have the lists or limits that the owner changed here last, though it
+     * answered. `large`: they're more than it takes.
+     */
+    unsaid: () => unsaid,
+    /**
      * What the owner did last with Pause all agents, as long as the server doesn't have it. Then it
      * counts on this computer alone. Before anything syncs there, nobody else goes by it.
      */
@@ -1045,7 +1147,7 @@ export function trustingDesk(o: TrustingOptions) {
     /** The owner compared the code of that computer here, so what is done on it counts. */
     async lets(server: Server, about: string, name: string) {
       const mine = at(server).lists.find(({ by }) => by === server.joined.me.key)?.all ?? [];
-      const one: Said = { kind: "trusts", about, name, at: now() };
+      const one: Said = { kind: "trusts", about, name, at: saidAt(server, about) };
       if (!isIn(about) || !mine.some((had) => had.about === about))
         says(server, [...mine.filter((had) => had.about !== about), one]);
       await sendsList(server);
@@ -1064,8 +1166,9 @@ export function trustingDesk(o: TrustingOptions) {
     ) {
       const had = at(server);
       const counted = trusted().has(about) ? { counted: true as const } : {};
-      const gone = { about, name, at: now(), counts: { ...reach(), ...heads }, ...counted };
-      const keep = stays.map((one) => ({ about: one.key, name: one.name, at: now() }));
+      const said = { counts: { ...reach(), ...heads }, ...lastSettings(had), ...counted };
+      const gone = { about, name, at: saidAt(server, about), ...said };
+      const keep = stays.map(({ key, name }) => ({ about: key, name, at: saidAt(server, key) }));
       says(server, removing(server.joined.me.key, had.lists, gone, keep));
       await sendsList(server);
       o.changed();
@@ -1073,7 +1176,9 @@ export function trustingDesk(o: TrustingOptions) {
     /**
      * The owner said which version of a project they want: they let this one begin to sync, or took
      * the server's. All that a removed computer did in it counts, and the others have to know up to
-     * where. This one says so, also where another one that counts removed that computer.
+     * where. This one says so, also where another one that counts removed that computer. The same for
+     * one that isn't on this server at all, as where the project was on another one before: what is
+     * here was checked when it came.
      */
     async begins(server: Server, id: string) {
       const one = sync.syncedAt(id);
@@ -1081,11 +1186,18 @@ export function trustingDesk(o: TrustingOptions) {
       if (!one) return;
       const all = new Map(mine.map((said) => [said.about, said]));
       const [ranges, chainsAt] = [sync.ranges(id, one.of), sync.chainsAt(id)];
+      const hadIt = { counted: true as const };
       for (const about of new Set(ranges.map(({ key }) => key))) {
-        const { name = "", until, by = [] } = trusted().get(about) ?? {};
+        const known = trusted().get(about);
+        const its = o.computers().find(({ key }) => key === about);
+        // Whoever is on this server is for the owner to confirm.
+        const isGone = !known && (!its || its.removed !== undefined);
+        const until = isGone ? {} : known?.until;
+        const { name = its?.name ?? "Unknown", settings, by = [] } = known ?? {};
+        const rest = settings ? { settings } : {};
         const said = all.get(about);
         // Of two that removed each other, only the owner says which one it is.
-        if (!until || (said?.kind !== "removes" && !by.some(isIn))) continue;
+        if (!until || (!isGone && said?.kind !== "removes" && !by.some(isIn))) continue;
         const counts = ranges.every(({ key, to: [revision, said] }) => {
           const its = { key, to: { revision, said } };
           return key !== about || !distrusted(trusted(), id, its, chainsAt);
@@ -1094,10 +1206,12 @@ export function trustingDesk(o: TrustingOptions) {
         const gone: Said =
           said?.kind === "removes"
             ? said
-            : { kind: "removes", about, name, at: now(), counted: true };
+            : { kind: "removes", about, name, at: now(), ...rest, ...(isGone ? {} : hadIt) };
         // Also where the clock was ahead when they said it last, since the latest counts.
         const here = { ...one.at, decided: Math.max(now(), (until[id]?.decided ?? 0) + 1) };
-        all.set(about, { ...gone, counts: { ...(gone.counts ?? until), [id]: here } });
+        // Later than the word it takes the place of, or a backup could bring that one back.
+        const at = Math.min(gone.at + 1, latestMoment);
+        all.set(about, { ...gone, at, counts: { ...(gone.counts ?? until), [id]: here } });
       }
       const next = [...all.values()];
       if (next.length === mine.length && next.every((said, i) => said === mine[i])) return;
@@ -1119,7 +1233,7 @@ export function trustingDesk(o: TrustingOptions) {
     /** Which computers get a copy of a project, as the owner said on one of them. */
     copiesOf(id: string): readonly string[] | undefined {
       const had = load();
-      return had?.mine.copies?.[id] ?? (had && basis(had))?.settings.settings.copies?.[id];
+      return had?.mine.copies?.[id] ?? (had && basis(had))?.settings.settings.copies?.[id]?.to;
     },
     /** The owner's lists on the server, where they have to say which ones count. */
     difference() {

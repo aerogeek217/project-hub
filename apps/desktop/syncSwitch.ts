@@ -27,6 +27,7 @@ import {
   syncFailed,
   takeBackPrompt,
   therePrompt,
+  waitsWords,
   withheldPrompt,
   withheldWords,
 } from "../../packages/core/syncPrompts";
@@ -46,7 +47,7 @@ import type { SyncDesk } from "./sync";
 export type Asks = (prompt: Prompt) => Promise<number | undefined>;
 
 export type SwitchOptions = {
-  store: Pick<Awaited<ReturnType<typeof openCatalog>>, "sync" | "get" | "all">;
+  store: Pick<Awaited<ReturnType<typeof openCatalog>>, "sync" | "get" | "all" | "isRemoved">;
   desk: SyncDesk;
   /** The server this computer is in, or nothing. */
   joined(): Promise<Joined | undefined>;
@@ -85,18 +86,29 @@ export function syncSwitch(o: SwitchOptions) {
       if (mode === "on") return { is: "closed", text: syncFailed.left };
       if (mode === "first" || back || ending) return { is: "closed", text: syncFailed.leftHalfway };
       if (mode === "here") return { is: "off", ...failed };
+      if (mode === "away") {
+        const isThere = address !== undefined && desk.others().some((other) => other.id === id);
+        const computer = one.home?.name ?? "another computer";
+        return {
+          is: "closed",
+          text: isThere ? syncFailed.comesFrom : syncFailed.leftAway(computer),
+        };
+      }
     }
     const trouble = desk.trouble();
     const limit =
       trouble?.why === "today" && trouble.until !== undefined
         ? ({ is: "limit", until: new Date(trouble.until).toISOString() } as const)
         : undefined;
+    /** Why something doesn't go on that is on its way. */
+    const waits = trouble && waitsWords(trouble.why);
+    const sending: SyncState = limit ?? (waits ? { is: "closed", text: waits } : { is: "sending" });
     switch (mode) {
       case "here":
-        if (back || ending) return limit ?? { is: "sending" };
+        if (back || ending) return sending;
         return one.emptying ? { is: "off", kept: true } : { is: "off", ...failed };
       case "first":
-        return limit ?? { is: "sending" };
+        return sending;
       case "away":
         return { is: "away", computer: one.home?.name ?? "another computer" };
       case "stopped":
@@ -115,6 +127,7 @@ export function syncSwitch(o: SwitchOptions) {
             return { is: "closed", text: withheldWords(one.what, nameOf(one.by) ?? "Unknown") };
         }
         if (trouble) return { is: "closed", text: failedWords(trouble.why) };
+        if (desk.isLate(id)) return { is: "closed", text: syncFailed.late };
         // Nobody knows before the first look at the server whether something is new there.
         return desk.last() ? { is: "current" } : { is: "sending" };
     }
@@ -143,7 +156,7 @@ export function syncSwitch(o: SwitchOptions) {
       }),
       differs: isIn && !!desk.trust.difference(),
       out: !isIn && projects.some(({ state }) => state.is !== "off"),
-      ...(unsent === undefined ? {} : { unsent: unsent ? "paused" : "resumed" }),
+      ...(unsent ? { unsent } : {}),
     };
   }
 
@@ -198,7 +211,7 @@ export function syncSwitch(o: SwitchOptions) {
     if (done.ok) return undefined;
     if (done.about)
       return {
-        text: `${stoppedWords(done.about, nameOf(done.about.key))} Hub took nothing of it.`,
+        text: `${stoppedWords(done.about, nameOf(done.about.key), undefined, !!sync.syncedAt(id))} Hub took nothing of it.`,
       };
     const other = done.why === "named" ? inTheWay(done.prefix, id) : undefined;
     return done.prefix && other
@@ -213,6 +226,7 @@ export function syncSwitch(o: SwitchOptions) {
     if (desk.trust.difference()) return no("lists");
     const why = desk.trouble()?.why;
     if (why === "withheld") return no(why);
+    if (store.isRemoved(id)) return no("removed");
     let got = await desk.copying.brings(id);
     const here = got.ok || got.why !== "apart" ? undefined : store.get(id);
     if (here) {
@@ -266,7 +280,11 @@ export function syncSwitch(o: SwitchOptions) {
         if ("text" in offer) return offer;
         if (!at) return no("out");
         const chosen = offer.computers.filter(({ key }) => input.computers.includes(key));
-        const names = chosen.map(({ name }) => name);
+        // One that had it before has a copy that goes on with this.
+        const have = desk.trust.haveIt(id);
+        const names = offer.computers
+          .filter(({ key }) => input.computers.includes(key) || have.includes(key))
+          .map(({ name }) => name);
         const { address } = at;
         const { cloudWork } = input;
         const there = isThere(id, address);
@@ -295,6 +313,8 @@ export function syncSwitch(o: SwitchOptions) {
       case "stop": {
         if (!one) return undefined;
         const isHalfway = one.mode === "first" || one.back || one.ending;
+        if (hasLeft && one.mode === "away")
+          return goesAlone(goOnPrompt(title, one.home?.name ?? "another computer", "left"));
         if (hasLeft && (isHalfway || one.mode === "on")) return goesAlone(leftPrompt(title));
         if (isHalfway) {
           const what = one.back ? "back" : one.instead ? "instead" : "first";

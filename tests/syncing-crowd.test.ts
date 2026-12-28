@@ -156,11 +156,11 @@ describe("a change that waits for a server that this computer left", () => {
     await desk.desk.look();
     expect(all(desk, attic.id)).toContain("In the attic");
     await expect(desk.does(id, comment(item, "Later"))).rejects.toMatchObject({ closed: "out" });
-    // It goes on once the owner says that it's here alone, without what nobody knows of.
+    // It goes on once the owner says that it's here alone. What had no answer is in it, since nobody
+    // would find that anywhere else.
     good(await desk.desk.copying.settles.alone(id));
     await desk.does(id, comment(item, "Here alone"));
-    expect(all(desk, id)).toContain("Here alone");
-    expect(all(desk, id)).not.toContain("Nobody knows");
+    expect(all(desk, id)).toEqual(expect.arrayContaining(["Nobody knows", "Here alone"]));
     expect(desk.failures).toEqual([]);
   });
 });

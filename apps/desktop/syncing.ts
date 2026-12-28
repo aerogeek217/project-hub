@@ -61,8 +61,17 @@ export type SyncingOptions = {
 export type Ended =
   | { is: "saved" }
   | { is: "again" }
-  /** `all`: the server does nothing for any project now, so nobody needs to ask for another one. */
-  | { is: "closed"; why: Closed; until?: number | undefined; all?: true };
+  /**
+   * `all`: the server does nothing for any project now, so nobody needs to ask for another one.
+   * `said`: it answered, and either has nothing of the project or doesn't give it now.
+   */
+  | {
+      is: "closed";
+      why: Closed;
+      until?: number | undefined;
+      all?: true;
+      said?: "missing" | "later";
+    };
 const saved: Ended = { is: "saved" };
 const again: Ended = { is: "again" };
 const closed = (why: Closed, until?: number): Ended => ({ is: "closed", why, until });
@@ -615,9 +624,9 @@ export function syncingDesk(o: SyncingOptions) {
     if (no.reason === "older") stops(id, { doubt: "newer" });
     else if (no.reason === "behind") stops(id, { doubt: "behind" });
     // The list of projects says where it is now, or that nobody knows of it (`listed`).
-    else if (no.reason === "gone") return closed("offline");
+    else if (no.reason === "gone") return { is: "closed", why: "offline", said: "missing" };
     else if (no.reason === "damaged") stops(id, { doubt: "refused", why: no.why });
-    else return closed("offline");
+    else return { is: "closed", why: "offline", said: "later" };
     return closed("stopped");
   }
 
@@ -743,7 +752,7 @@ export function syncingDesk(o: SyncingOptions) {
     /** What copying and moving a project needs of this (copying.ts). */
     parts: {
       ...{ inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes },
-      ...{ named, server: o.server, deliver, drops, ends, alone, renews },
+      ...{ named, server: o.server, deliver, drops, settles, ends, alone, renews },
       /** Who ends a copy or a move that was asked for and has no answer. */
       ending(run: (id: string) => Promise<Ended>) {
         moves = run;

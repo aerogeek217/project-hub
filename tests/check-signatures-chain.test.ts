@@ -384,8 +384,7 @@ test("C8 of two settings with one number only one goes on, since each says what 
     desk.shares(hub, shared({ n: 2, paused: true }), first, 5),
     tower.shares(hub, shared({ n: 2, paused: false }), first, 6),
   ];
-  const who = { trusted: onTower, marks: [] };
-  const came = (mine: typeof a, one: typeof a) => settingsCame(mine, one, who, settingsChain);
+  const came = (mine: typeof a, one: typeof a) => settingsCame(mine, one, onTower, settingsChain);
   expect([came(first, a), came(first, b), came(a, b), came(b, a)]).toEqual([
     ...["newer", "newer", "apart", "apart"],
   ]);

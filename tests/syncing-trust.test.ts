@@ -485,7 +485,7 @@ describe("the owner's lists and Pause all agents after a computer was removed", 
       if (request.method === "PUT") throw refusedConnection();
     };
     await desk.desk.look();
-    expect(desk.desk.unsent()).toBe(true);
+    expect(desk.desk.unsent()).toBe("paused");
     desk.net.before = undefined;
     desk.net.after = undefined;
     await desk.desk.look();

@@ -110,9 +110,10 @@ export const syncStatus = z.strictObject({
   out: z.boolean(),
   /**
    * The owner paused all agents here, or let them go on, and the server doesn't have that after the
-   * last look at it.
+   * last look at it. Or it answered and doesn't have the lists or limits that they changed here,
+   * where `large` means that they're more than it takes.
    */
-  unsent: z.enum(["paused", "resumed"]).optional(),
+  unsent: z.enum(["paused", "resumed", "lists", "large"]).optional(),
 });
 export type SyncStatus = z.infer<typeof syncStatus>;
 export const syncReply = z.discriminatedUnion("ok", [

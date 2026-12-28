@@ -1,13 +1,14 @@
 import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { AgentHere, CloudRules, News } from "../../packages/contracts/desk";
 import type { Listed, Reached } from "../../packages/contracts/sync";
+import type { SyncStatus } from "../../packages/contracts/syncing";
 import type { Colleague } from "../../packages/core/elsewhere";
 import type { OnlyThere } from "../../packages/core/joined";
 import { type Closed, isApart, SyncClosed } from "../../packages/core/syncing";
 import type { openCatalog } from "../../packages/sqlite";
 import type { Synced } from "../../packages/sqlite/synced";
 import { type Joined, type Line, NoAnswer, Strange } from "./calls";
-import { type CopyingDesk, copyingDesk, type Done } from "./copying";
+import { type CopyingDesk, copyingDesk, type Done, failed as didNot } from "./copying";
 import type { TrustHere } from "./joined";
 import { type Server, serverOf } from "./server";
 import { type Ended, isRefusal, type Store, syncingDesk, whyClosed } from "./syncing";
@@ -21,7 +22,10 @@ import { type Lists, trustingDesk } from "./trusting";
 export type SyncOptions = {
   profile: string;
   store: Store &
-    Pick<Awaited<ReturnType<typeof openCatalog>>, "sync" | "get" | "titleOf" | "refits" | "unfit">;
+    Pick<
+      Awaited<ReturnType<typeof openCatalog>>,
+      "sync" | "get" | "isRemoved" | "titleOf" | "refits" | "unfit"
+    >;
   /** The server that this computer joined, and its key, or nothing while it isn't in. */
   joined(): Promise<Joined | undefined>;
   /** What the server last said of who has joined. */
@@ -220,10 +224,25 @@ export function syncDesk(o: SyncOptions) {
     if (!(from?.key === me.key && from.digest === all.digest)) await rules(all);
   }
   /** What this computer is to get and couldn't take, with why, and how everything stood then. */
-  const unfit = new Map<string, { was: string; why: Done }>();
+  const unfit = new Map<string, { was: string; why: Done; until?: number }>();
+  /** The projects in which the server lists more than it gave this computer with the last look. */
+  let late: ReadonlySet<string> = new Set();
+  /** Whether the server has more of a project than is here, by its list. */
+  function hasMore(id: string): boolean {
+    const [one, there] = [sync.syncedAt(id), last?.projects.find((all) => all.id === id)];
+    const isSame = one?.mode === "on" && there?.copy === one.of.id;
+    return isSame && (there.at.revision > one.at.revision || there.at.said > one.at.said);
+  }
+  function compared() {
+    const all = new Set(kept().flatMap(({ id }) => (hasMore(id) ? [id] : [])));
+    const isSame = all.size === late.size && [...all].every((id) => late.has(id));
+    late = all;
+    if (!isSame) o.changed();
+  }
   /**
    * Gets the projects that the owner wants to have on this computer. One that can't come is as large
-   * as any other, so it isn't asked for again before something changed that it can depend on.
+   * as any other, so it isn't asked for again before something changed that it can depend on. Where
+   * Hub broke on it, as with a full disk, that's in an hour. It keeps nothing from the others.
    */
   async function gets({ joined: { me, address } }: Server) {
     for (const id of unfit.keys()) if (!others.some((one) => one.id === id)) unfit.delete(id);
@@ -232,10 +251,19 @@ export function syncDesk(o: SyncOptions) {
       // The owner said on this computer that it doesn't go on with that server.
       if (sync.syncedAt(id)?.of.address === address) continue;
       const taken = prefix && sync.inTheWay(prefix, id);
-      const was = JSON.stringify([copy, n, sync.sizeOf(id), taken, [...trust.trusted()]]);
-      if (unfit.get(id)?.was === was) continue;
-      const got = await copying.brings(id);
-      const waits = !got.ok && ["apart", "strange", "named", "stopped"].includes(got.why);
+      const isOut = o.store.isRemoved(id);
+      const size = sync.sizeOf(id);
+      const was = JSON.stringify([copy, n, size, taken, isOut, [...trust.trusted()]]);
+      const had = unfit.get(id);
+      if (had?.was === was && !(had.until !== undefined && had.until <= now())) continue;
+      const got = isOut ? didNot("removed") : await desk.parts.alone(() => copying.brings(id));
+      if (!got) {
+        unfit.set(id, { was, why: didNot("fault"), until: now() + 60 * 60_000 });
+        o.changed();
+        continue;
+      }
+      const waits =
+        !got.ok && ["apart", "strange", "named", "stopped", "removed", "damaged"].includes(got.why);
       if (waits) unfit.set(id, { was, why: got });
       if (waits || unfit.delete(id)) o.changed();
     }
@@ -273,6 +301,7 @@ export function syncDesk(o: SyncOptions) {
     checks();
     if (!isFit) await fits();
     await compares();
+    compared();
     if (isUsed) await sendsRules(at, news.rules);
     await gets(at);
     await copying.looks();
@@ -284,10 +313,11 @@ export function syncDesk(o: SyncOptions) {
   const troubleOf = (ended: Ended | undefined): Trouble | undefined =>
     ended?.is === "closed" ? ended : undefined;
 
-  /** What the owner did last with Pause all agents, where the server didn't get it with a look. */
-  let unsent: boolean | undefined;
+  /** What the owner changed here of what all computers share, where the server didn't get it. */
+  let unsent: SyncStatus["unsent"];
   function sees() {
-    const now = trust.paused();
+    const paused = trust.paused();
+    const now = paused === undefined ? trust.unsaid() : paused ? "paused" : "resumed";
     if (now === unsent) return;
     unsent = now;
     o.changed();
@@ -475,7 +505,9 @@ export function syncDesk(o: SyncOptions) {
       void look();
     },
     trouble: () => trouble,
-    /** Whether the owner paused all agents here or let them go on, and it isn't on the server yet. */
+    /** Whether the server says that there's something new in a project, and didn't give it. */
+    isLate: (id: string) => late.has(id) && hasMore(id),
+    /** What of the owner's changes here isn't on the server yet: a pause first, or its end. */
     unsent: () => unsent,
     /** The projects that this computer could get a copy of: they aren't here, or here by themselves. */
     others: () =>

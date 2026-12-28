@@ -439,7 +439,7 @@ export class ProjectStore {
     const now = new Date();
     const next = writeWork(p, cmd, {
       ...{ client, agent, full, now, lists, there, wrote: this.#wrote },
-      returns: returns?.[this.#id],
+      returns: returns?.[this.#id]?.to ?? undefined,
       pick: agent !== undefined && randomInt(spotEvery) === 0,
       coordinator: there.some((one) => !("limited" in one)),
     });

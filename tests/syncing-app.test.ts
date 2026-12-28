@@ -12,6 +12,7 @@ import { agentsHere, rulesFor } from "../apps/desktop/sharing";
 import { workflowStore } from "../apps/desktop/workflow";
 import { mayStart } from "../apps/runner/choose";
 import { realHub, talk } from "../apps/runner/hub";
+import type { Shared } from "../packages/contracts/sync";
 import { workCommand } from "../packages/contracts/work";
 import { picturesOn } from "../packages/core/images";
 import { closedToAgents, SyncClosed } from "../packages/core/syncing";
@@ -22,6 +23,7 @@ import {
   brokenConnection,
   computerOn,
   folder,
+  limitsOf,
   newServer,
   type On,
   refusedConnection,
@@ -580,9 +582,9 @@ describe("what goes up beside the projects", () => {
     desk.desk.wants({ returns: { [one.id]: 2 } });
     await desk.desk.look();
     const { settings } = good(await server.signed("GET", "/v1/settings", undefined, desk.me)) as {
-      settings: { settings: { returns: object } };
+      settings: { settings: Shared };
     };
-    expect(settings.settings.returns).toEqual({ [one.id]: 2 });
+    expect(limitsOf(settings.settings).returns).toEqual({ [one.id]: 2 });
     expect(JSON.stringify(desk.net.bodies)).not.toContain(other.id);
   });
 
@@ -595,8 +597,8 @@ describe("what goes up beside the projects", () => {
       desk.asks({ type: "start", projectId, computers: [], cloudWork: false }, "Start syncing");
     const settings = async () => {
       const reply = await server.signed("GET", "/v1/settings", undefined, desk.me);
-      const { settings } = good(reply) as { settings: { settings: { n: number } } };
-      return settings.settings;
+      const { settings } = good(reply) as { settings: { settings: Shared } };
+      return { ...settings.settings, ...limitsOf(settings.settings) };
     };
     for (const project of [id, other]) {
       good(await starts(project));
@@ -637,8 +639,8 @@ describe("what goes up beside the projects", () => {
     for (const at of [desk, laptop]) await at.desk.look();
     const settings = async () => {
       const reply = await server.signed("GET", "/v1/settings", undefined, laptop.me);
-      const { settings } = good(reply) as { settings: { settings: { returns: object } } };
-      return settings.settings.returns;
+      const { settings } = good(reply) as { settings: { settings: Shared } };
+      return limitsOf(settings.settings).returns;
     };
     expect([await settings(), laptop.own.returns]).toEqual([{}, { [id]: 2 }]);
     good(await laptop.asks({ type: "takeBack", projectId: id }, "Take it back"));

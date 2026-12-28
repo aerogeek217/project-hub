@@ -751,7 +751,6 @@ describe("while it syncs (S06, S08)", () => {
 describe("a project that syncs with a server which this computer isn't in any more", () => {
   const settle = (projectId: string) => ({ type: "settle" as const, projectId });
   const stop = (projectId: string) => ({ type: "stop" as const, projectId });
-  const takeBack = (projectId: string) => ({ type: "takeBack" as const, projectId });
   /** It leaves the server, and then it's in none or in another one. */
   const goes = async (at: On, where: string) => {
     at.leaves();
@@ -791,10 +790,11 @@ describe("a project that syncs with a server which this computer isn't in any mo
       good(await laptop.desk.copying.away(id, true));
       await desk.desk.look();
       await goes(desk, where);
-      expect(await desk.shows(id)).toEqual({ is: "away", computer: "Laptop" });
-      good(await desk.asks(takeBack(id)));
+      // To say that the laptop has to give it back would lead nowhere.
+      expect(await desk.shows(id)).toEqual({ is: "closed", text: syncFailed.leftAway("Laptop") });
+      good(await desk.asks(stop(id)));
       expect(desk.mode(id)).toBe("away");
-      good(await desk.asks(takeBack(id), "Go on here only"));
+      good(await desk.asks(stop(id), "Go on here only"));
       expect(desk.asked.at(-1)).toEqual(goOnPrompt("Garden shed", "Laptop", "left"));
       await isAlone(desk, id, item);
     },

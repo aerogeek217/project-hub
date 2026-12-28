@@ -154,6 +154,10 @@ export const newer = z.strictObject({
 });
 export type Newer = z.infer<typeof newer>;
 
+/** Which number something signed has, and its hash, so that nobody can give an older one for it. */
+export const numbered = z.strictObject({ n: z.int().positive(), hash });
+export type Numbered = z.infer<typeof numbered>;
+
 /**
  * Up to where a project has in it what a removed computer signed. `decided`: when the owner said
  * that this version of the project is the one, with all that's in it.
@@ -171,6 +175,8 @@ const said = z.strictObject({
   at: moment,
   /** For one that was removed: how far each project was, up to where what it signed counts. */
   counts: z.record(projectId, upTo).optional(),
+  /** For one that was removed: the settings that counted then. Later ones that it signed don't. */
+  settings: numbered.optional(),
   /** For one that was removed: it counted there until then. */
   counted: z.literal(true).optional(),
 });
@@ -193,12 +199,9 @@ export const saying = z.strictObject({
 });
 export type Saying = z.infer<typeof saying>;
 
-/** Which number something signed has, and its hash, so that nobody can give an older one for it. */
-export const numbered = z.strictObject({ n: z.int().positive(), hash });
 /** How far a computer is with a project, in which copy of it. */
 const seen = z.strictObject({ copy: z.uuid(), n: times, at: reached });
 export type Seen = z.infer<typeof seen>;
-export type Numbered = z.infer<typeof numbered>;
 /**
  * How far a computer was with each project at a time, what it said last of the others, and which
  * settings it went by, so that nobody is given an older state of any of these.
@@ -227,7 +230,8 @@ export type Pause = z.infer<typeof pause>;
  * What the rules go by that isn't in a project: the owner's lists and defaults, after how many
  * returns by agents the work of a project goes to the owner, and whether all agents are paused. And
  * which computers the owner said to get a copy of a project. One computer after the other can change
- * it, and `n` goes up by one each time.
+ * it, and `n` goes up by one each time. `v` says how many times something was changed for a project,
+ * and a limit that was taken out is `null` (latest.ts).
  *
  * Each has all of the ones before in it, but not always: a server that was put back can have others
  * than a computer went by, and one that was taken over takes them from anybody.
@@ -235,9 +239,11 @@ export type Pause = z.infer<typeof pause>;
 export const shared = z.strictObject({
   n: z.int().positive(),
   lists: preferences,
-  returns: z.record(projectId, returns).optional(),
+  returns: z.record(projectId, z.strictObject({ v: times, to: returns.nullable() })).optional(),
   pause,
-  copies: z.record(projectId, computerKey.array().max(500)).optional(),
+  copies: z
+    .record(projectId, z.strictObject({ v: times, to: computerKey.array().max(500) }))
+    .optional(),
   /** Those that are in these as well, though the server doesn't have them before these. */
   joined: numbered.array().max(200).optional(),
   /** Those before that aren't in these, from one number to another. */

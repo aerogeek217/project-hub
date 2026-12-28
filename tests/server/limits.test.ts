@@ -585,7 +585,9 @@ describe.each(parts)("how much a project can have, over %s", (_, make) => {
     });
     const path = `/v1/projects/${from.id}`;
     expect(await server.signed("GET", path)).toMatchObject({ ok: true });
-    expect(await server.shares({ returns: { [from.id]: 2 } })).toMatchObject({ ok: true });
+    expect(await server.shares({ returns: { [from.id]: { v: 1, to: 2 } } })).toMatchObject({
+      ok: true,
+    });
     // With room again the same agent goes on.
     more = 0;
     good(await builder.writes("release", { id }));
