@@ -1,6 +1,9 @@
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { rulesHere } from "../apps/desktop/rules";
 import { agentsHere, rulesFor } from "../apps/desktop/sharing";
+import { sameLists } from "../packages/core/preferences";
 import { markText } from "../packages/core/synced";
 import { rejoined } from "../packages/core/trust";
 import { newComputerKey, signText } from "../packages/platform/signing";
@@ -107,6 +110,56 @@ describe("what the owner does while the server is asked", () => {
     await looks(desk);
     expect([laptop.own.paused, desk.own.paused]).toEqual([true, true]);
     expect(laptop.store.preferences().statuses.at(-1)?.name).toBe("In oil");
+  });
+
+  test("limits on returns that each of two computers changed all count on both", async () => {
+    const { desk, laptop, id } = await two();
+    const boat = desk.project("Boat", "BO");
+    await desk.syncs(boat.id);
+    good(await laptop.desk.copying.brings(boat.id));
+    // The owner sets one on Laptop while it asks for those that came from Desk.
+    desk.own.returns = { [boat.id]: 4 };
+    desk.desk.trust.wants({ returns: { [boat.id]: 4 } });
+    await looks(desk);
+    meanwhile(laptop, "/settings", () => {
+      laptop.own.returns = { ...laptop.own.returns, [id]: 2 };
+      laptop.desk.trust.wants({ returns: { [id]: 2 } });
+    });
+    for (const at of [laptop, desk]) await looks(at);
+    for (const at of [laptop, desk]) expect(at.own.returns).toEqual({ [id]: 2, [boat.id]: 4 });
+  });
+  test("agents that they pause while the lists they chose are taken over stay paused", async () => {
+    const { server, desk, laptop } = await two();
+    const tablet = await tabletAt(desk, server);
+    await desk.desk.trust.lets(await serverOf(desk), tablet.me.key, "Tablet");
+    tablet.store.configure({ ...tablet.store.preferences(), defaultPriority: "High" }, undefined);
+    for (const at of [desk, tablet]) await looks(at);
+    expect(tablet.desk.trust.difference()?.why).toBe("first");
+    tablet.own.taking = () => {
+      tablet.own.paused = true;
+      tablet.desk.trust.wants({ paused: true });
+    };
+    await tablet.desk.trust.chooses(await serverOf(tablet), "theirs");
+    expect(tablet.own.paused).toBe(true);
+    for (const at of [tablet, desk, laptop, tablet]) await looks(at);
+    expect([tablet, desk, laptop].map(({ own }) => own.paused)).toEqual([true, true, true]);
+  });
+  test("a computer that lost what it knew of the others still tells them whom it removes", async () => {
+    const { server, desk, laptop } = await two();
+    const tablet = await tabletAt(desk, server);
+    await desk.desk.trust.lets(await serverOf(desk), tablet.me.key, "Tablet");
+    for (const at of [desk, laptop, tablet, laptop]) await looks(at);
+    expect(countsOf(laptop)).toMatchObject({ Desk: "counts", Tablet: "counts" });
+    rmSync(join(desk.dir, "server.trust.json"));
+    desk.restarts();
+    const at = await serverOf(desk);
+    // The owner enters the codes again before Hub has heard anything.
+    for (const one of [laptop, tablet]) await desk.desk.trust.lets(at, one.me.key, one.name);
+    await desk.desk.trust.removes(at, tablet.me.key, "Tablet", []);
+    for (const at of [desk, laptop]) await looks(at);
+    for (const at of [desk, laptop])
+      expect([at.name, countsOf(at).Tablet]).toEqual([at.name, "removed"]);
+    expect([desk.failures, laptop.failures]).toEqual([[], []]);
   });
 
   test("of what a computer said twice, as after a backup, the newest word counts", () => {
@@ -370,5 +423,121 @@ describe("a project that no longer syncs", () => {
       ...["on", undefined, { is: "current" }],
     ]);
     expect(notes(desk, id)).toEqual(["Oiled the hinge"]);
+  });
+});
+
+describe("the owner's lists, changed on two computers before either heard of the other", () => {
+  const color = "#336699";
+  const lists = (at: On) => at.store.preferences();
+  const configures = (at: On, change: (now: ReturnType<typeof lists>) => object) => {
+    const now = lists(at);
+    return at.store.configure({ ...now, ...change(now) }, undefined);
+  };
+  const names = (at: On, group: "categories" | "statuses" | "kinds") =>
+    lists(at)[group].map(({ name }) => name);
+  /** Each of the two changed something, and then they look one after the other. */
+  async function both(
+    first: (at: On, now: ReturnType<typeof lists>) => unknown,
+    second: (at: On, now: ReturnType<typeof lists>) => unknown,
+  ) {
+    const all = await two();
+    const { desk, laptop } = all;
+    for (const at of [desk, laptop]) await looks(at);
+    await desk.desk.through(() => first(desk, lists(desk)));
+    await laptop.desk.through(() => second(laptop, lists(laptop)));
+    for (const at of [desk, laptop, desk]) await looks(at);
+    expect(sameLists(lists(desk), lists(laptop))).toBe(true);
+    expect([desk.failures, laptop.failures]).toEqual([[], []]);
+    return all;
+  }
+
+  test("a new name, one that went, a new one and the default all count", async () => {
+    const { desk } = await both(
+      (at) =>
+        configures(at, ({ categories, kinds }) => ({
+          categories: categories
+            .filter(({ name }) => name !== "Photography")
+            .map((row) => (row.name === "Design" ? { ...row, name: "Drawing" } : row)),
+          kinds: [...kinds, { id: uuid(), name: "Chore", color, semantic: "Issue" }],
+        })),
+      (at) =>
+        configures(at, ({ categories }) => ({
+          defaultPriority: "Low",
+          categories: categories
+            .filter(({ name }) => name !== "Electronics")
+            .map((row) => (row.name === "Design" ? { ...row, color } : row)),
+        })),
+    );
+    expect(names(desk, "categories")).toEqual(["Software", "Drawing", "General"]);
+    expect(lists(desk).categories[1]?.color).toBe(color);
+    expect(names(desk, "kinds").at(-1)).toBe("Chore");
+    expect(lists(desk).defaultPriority).toBe("Low");
+  });
+
+  test("the stricter approval level counts where both changed it", async () => {
+    const level = (level: string) => (at: On) => configures(at, () => ({ review: { level } }));
+    for (const [first, second] of [
+      ["hands-on", "delegated"],
+      ["delegated", "hands-on"],
+    ] as const) {
+      const { desk } = await both(level(first), level(second));
+      expect(lists(desk).review).toEqual({ level: "hands-on" });
+    }
+    // Where only one of them did, that's what the owner wants.
+    const { desk } = await both(level("delegated"), (at) =>
+      configures(at, () => ({ defaultPriority: "High" })),
+    );
+    expect(lists(desk)).toMatchObject({
+      review: { level: "delegated" },
+      defaultPriority: "High",
+    });
+  });
+
+  test("statuses that were replaced on both lead to one that is there", async () => {
+    const replaces = (from: string, to: string) => (at: On) =>
+      configures(at, ({ statuses, retired, defaultStatus }) => ({
+        defaultStatus: defaultStatus === from ? to : defaultStatus,
+        statuses: statuses.filter(({ id }) => id !== from),
+        retired: [...retired, { group: "statuses", id: from, name: from, replacement: to }],
+      }));
+    const chain = await both(replaces("Paused", "Planned"), replaces("Planned", "Active"));
+    expect(names(chain.desk, "statuses")).toEqual(["Active", "Completed"]);
+    // Each in place of the other would leave neither, so the first one that said it counts.
+    const cross = await both(replaces("Paused", "Planned"), replaces("Planned", "Paused"));
+    expect(names(cross.desk, "statuses")).toEqual(["Active", "Planned", "Completed"]);
+  });
+
+  test("the same new name on both becomes two names, and the order of either counts", async () => {
+    const adds = (at: On) =>
+      configures(at, ({ kinds }) => ({
+        kinds: [...kinds, { id: uuid(), name: "Chore", color, semantic: "Issue" }],
+      }));
+    const { laptop } = await both(adds, (at) => {
+      adds(at);
+      return configures(at, ({ categories }) => ({ categories: [...categories].reverse() }));
+    });
+    expect(names(laptop, "kinds").filter((name) => name.startsWith("Chore"))).toEqual(
+      expect.arrayContaining(["Chore", "Chore 2"]),
+    );
+    expect(names(laptop, "categories")[0]).toBe("General");
+  });
+
+  test("lists from a backup are older, and take nothing away", async () => {
+    const { desk, laptop } = await two();
+    for (const at of [desk, laptop]) await looks(at);
+    const [was, old] = [lists(laptop), laptop.sync.ownLists()];
+    await desk.desk.through(() =>
+      configures(desk, ({ categories }) => ({
+        categories: [...categories, { id: "Garden", name: "Garden", color }],
+      })),
+    );
+    for (const at of [desk, laptop]) await looks(at);
+    expect(names(laptop, "categories")).toContain("Garden");
+    if (!old?.lists) throw Error("It has none of the server's");
+    laptop.store.takeLists(was, old.lists);
+    laptop.sync.listsAre({ ...old, changed: true });
+    expect(names(laptop, "categories")).not.toContain("Garden");
+    for (const at of [laptop, desk, laptop]) await looks(at);
+    for (const at of [desk, laptop]) expect(names(at, "categories")).toContain("Garden");
   });
 });

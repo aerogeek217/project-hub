@@ -73,6 +73,8 @@ export async function computerOn(
     /** Those of these projects, where a test needs them as main.ts gives them. */
     agentsOf: undefined as ((ids: readonly string[]) => AgentHere[]) | undefined,
     rulesOf: undefined as ((ids: readonly string[]) => typeof noRules) | undefined,
+    /** What the owner does while lists of another computer are taken over. */
+    taking: undefined as (() => unknown) | undefined,
   };
   const told: string[] = [];
   const failures: unknown[] = [];
@@ -88,8 +90,9 @@ export async function computerOn(
       computers: () => computers,
       own: {
         lists: () => store.preferences(),
-        async takes(theirs, numbered, all) {
-          store.takeLists(theirs, numbered, all);
+        async takes(theirs, numbered, all, before) {
+          store.takeLists(theirs, numbered, all, before);
+          own.taking?.();
           await desk.through(() => store.refits());
         },
         returns: () => own.returns,

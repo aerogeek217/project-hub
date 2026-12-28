@@ -28,15 +28,13 @@ export const saidIn = (lists: readonly Saying[]): Statement[] =>
   lists.flatMap(({ by, all }) => all.map((one) => ({ ...one, by })));
 
 /**
- * What two say of one that both removed: the least of each number, each with its chain. Of a project
- * that one of them doesn't name nothing counts.
+ * What two say of one that both removed: the least of each number, each with its chain. One that
+ * doesn't name a project knew nothing of it, so it says nothing of that.
  */
 function least(all: readonly NonNullable<Statement["counts"]>[]): Record<string, Reached> {
-  const [first = {}, ...rest] = all;
   return Object.fromEntries(
-    Object.keys(first).flatMap((id) => {
+    [...new Set(all.flatMap((one) => Object.keys(one)))].flatMap((id) => {
       const each = all.flatMap((one) => one[id] ?? []);
-      if (each.length <= rest.length) return [];
       const [entries] = [...each].sort((a, b) => a.revision - b.revision);
       const [messages] = [...each].sort((a, b) => a.said - b.said);
       if (!entries || !messages) return [];

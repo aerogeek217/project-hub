@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { SyncClosed } from "../packages/core/syncing";
-import { brokenConnection, computerOn, type On, two } from "./fixtures/syncDesk";
+import { brokenConnection, computerOn, type On, pairs, two } from "./fixtures/syncDesk";
 import { good } from "./server/fixtures/cloud";
 
 const comment = (id: string, note: string) => ({ type: "comment", id, note });
@@ -243,5 +243,119 @@ describe("what the owner's computers share besides projects", () => {
     expect(laptop.desk.others().map(({ id }) => id)).toEqual([other.id]);
     good(await laptop.desk.copying.brings(other.id));
     expect(laptop.at(other.id)).toEqual(desk.at(other.id));
+  });
+});
+
+describe("a computer is removed on one that doesn't have a project", () => {
+  /** The kite is only on Laptop and Kitchen, and the owner sits at Desk. */
+  async function three() {
+    const all = await two();
+    const { server, desk, laptop } = all;
+    const kitchen = await computerOn(server, "Kitchen");
+    await pairs(server, laptop, kitchen);
+    await desk.desk.trust.lets(await serverOf(desk), kitchen.me.key, "Kitchen");
+    await kitchen.desk.trust.lets(await serverOf(kitchen), desk.me.key, "Desk");
+    const kite = laptop.project("Kite", "KI");
+    await laptop.syncs(kite.id);
+    for (const at of [desk, laptop, kitchen]) {
+      at.later(11 * 60_000);
+      await at.desk.look();
+    }
+    return { ...all, kitchen, kite };
+  }
+  const late = async (all: On[]) => {
+    for (const at of all) at.later(11 * 60_000);
+    for (const at of all) await at.desk.look();
+  };
+
+  test("what that one did there before goes on counting on the others, and nothing after it", async () => {
+    const { desk, laptop, kitchen, kite } = await three();
+    good(await kitchen.desk.copying.brings(kite.id));
+    await laptop.does(kite.id, comment(kite.item, "Kitchen has this"));
+    await kitchen.desk.look();
+    await laptop.does(kite.id, comment(kite.item, "Kitchen hasn't got this yet"));
+    expect(desk.mode(kite.id)).toBeUndefined();
+    await desk.desk.trusts.removes(laptop.me.key, "Laptop", [
+      { key: kitchen.me.key, name: "Kitchen" },
+    ]);
+    await late([desk, kitchen]);
+    const before = ["Kitchen has this", "Kitchen hasn't got this yet"];
+    expect([kitchen.mode(kite.id), notes(kitchen, kite.id)]).toEqual(["on", before]);
+    await kitchen.does(kite.id, comment(kite.item, "Goes on"));
+    expect(notes(kitchen, kite.id)).toEqual([...before, "Goes on"]);
+    // The one that removed it can have the project now as well.
+    good(await desk.desk.copying.brings(kite.id));
+    expect(notes(desk, kite.id)).toEqual([...before, "Goes on"]);
+    // A server that was taken over goes on taking what the removed one sends.
+    await laptop.does(kite.id, comment(kite.item, "Too late"));
+    await late([kitchen, desk]);
+    for (const at of [kitchen, desk]) {
+      expect(at.why(kite.id)).toMatchObject({ doubt: "removed", key: laptop.me.key });
+      expect(notes(at, kite.id)).toEqual([...before, "Goes on"]);
+    }
+  });
+
+  test("a project that only the removed one had can still be got", async () => {
+    const { desk, laptop, kitchen, kite } = await three();
+    await laptop.does(kite.id, comment(kite.item, "Only there"));
+    const stays = [{ key: kitchen.me.key, name: "Kitchen" }];
+    await desk.desk.trusts.removes(laptop.me.key, "Laptop", stays);
+    await late([kitchen, desk]);
+    good(await desk.desk.copying.brings(kite.id));
+    expect(notes(desk, kite.id)).toEqual(["Only there"]);
+    good(await kitchen.desk.copying.brings(kite.id));
+    expect(notes(kitchen, kite.id)).toEqual(["Only there"]);
+  });
+
+  test("the only computer that is left gets what the removed one had", async () => {
+    const { server, desk, laptop } = await two();
+    const kite = laptop.project("Kite", "KI");
+    await laptop.syncs(kite.id);
+    await laptop.does(kite.id, comment(kite.item, "Only there"));
+    good(await server.signed("POST", "/v1/computers/remove", { key: laptop.me.key }, desk.me));
+    await desk.knows();
+    await desk.desk.trusts.removes(laptop.me.key, "Laptop", []);
+    good(await desk.desk.copying.brings(kite.id));
+    expect([desk.mode(kite.id), notes(desk, kite.id)]).toEqual(["on", ["Only there"]]);
+  });
+
+  test("where the server says nothing just then, what the others have goes on counting", async () => {
+    const { desk, laptop, kitchen, kite } = await three();
+    good(await kitchen.desk.copying.brings(kite.id));
+    await laptop.does(kite.id, comment(kite.item, "Before"));
+    await kitchen.desk.look();
+    desk.restarts();
+    desk.net.before = (request) => {
+      if (new URL(request.url).pathname.endsWith("/news")) throw brokenConnection();
+    };
+    const stays = [{ key: kitchen.me.key, name: "Kitchen" }];
+    await desk.desk.trusts.removes(laptop.me.key, "Laptop", stays);
+    desk.net.before = undefined;
+    await late([desk, kitchen]);
+    expect([countsOf(kitchen).Laptop, kitchen.mode(kite.id)]).toEqual(["removed", "on"]);
+    await kitchen.does(kite.id, comment(kite.item, "Goes on"));
+    expect(notes(kitchen, kite.id)).toEqual(["Before", "Goes on"]);
+    await laptop.does(kite.id, comment(kite.item, "Too late"));
+    await late([kitchen]);
+    expect(kitchen.why(kite.id)?.doubt).toBe("removed");
+  });
+
+  test("a project that wasn't on the server then can sync again later", async () => {
+    const { desk, laptop, kitchen, kite } = await three();
+    good(await kitchen.desk.copying.brings(kite.id));
+    await laptop.does(kite.id, comment(kite.item, "Before"));
+    await kitchen.desk.look();
+    good(await kitchen.desk.copying.away(kite.id, false));
+    await kitchen.desk.look();
+    await laptop.desk.look();
+    const stays = [{ key: kitchen.me.key, name: "Kitchen" }];
+    await desk.desk.trusts.removes(laptop.me.key, "Laptop", stays);
+    await late([desk, kitchen]);
+    await kitchen.desk.trust.begins(await serverOf(kitchen), kite.id);
+    await kitchen.syncs(kite.id);
+    await late([kitchen, desk]);
+    expect(kitchen.mode(kite.id)).toBe("on");
+    good(await desk.desk.copying.brings(kite.id));
+    expect(notes(desk, kite.id)).toEqual(["Before"]);
   });
 });

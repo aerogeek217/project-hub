@@ -154,17 +154,21 @@ describe("the computers that count", () => {
       ...["removed", "counts", "counts"],
     ]);
   });
-  test("count up to the least that two say of one, each number with its chain", () => {
+  test("count up to the least that two say of one, where both name the project, each number with its chain", () => {
     const who = trustedBy(desk, [
       ...[says("trusts", desk, laptop), says("trusts", desk, tower)],
       says("removes", desk, laptop, { counts: { shed: at(9, 1), barn: at(3) } }),
       says("removes", tower, laptop, { counts: { shed: at(7, 4) } }),
     ]);
-    expect(who.get(laptop)?.until).toEqual({ shed: at(7, 1) });
+    expect(who.get(laptop)?.until).toEqual({ shed: at(7, 1), barn: at(3) });
     expect([counts(who, "shed", laptop, 7, 1), counts(who, "shed", laptop, 8)]).toEqual([
       ...["counts", "removed"],
     ]);
-    expect(counts(who, "barn", laptop, 1)).toBe("removed");
+    // The tower doesn't have the barn, so it says nothing of it.
+    expect([counts(who, "barn", laptop, 3), counts(who, "barn", laptop, 4)]).toEqual([
+      ...["counts", "removed"],
+    ]);
+    expect(counts(who, "house", laptop, 1)).toBe("removed");
   });
   test("leave this one in, whatever the others say of it", () => {
     const who = trustedBy(desk, [says("trusts", desk, laptop), says("removes", laptop, desk)]);

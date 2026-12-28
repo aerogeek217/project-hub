@@ -85,7 +85,13 @@ const hashOfSaying = (address: string) => (one: Saying) => hashOf(sayingText(add
 /** The owner's own lists and limits on this computer. */
 export type Lists = {
   lists(): Preferences;
-  takes(theirs: Preferences, numbered: Numbered, all?: boolean): Promise<void>;
+  /** `before` is what both had last, where that's known. */
+  takes(
+    theirs: Preferences,
+    numbered: Numbered,
+    all?: boolean,
+    before?: Preferences,
+  ): Promise<void>;
   returns(): Record<string, number>;
   setReturns(returns: Record<string, number>): void;
   paused(): boolean;
@@ -340,6 +346,10 @@ export function trustingDesk(o: TrustingOptions) {
    */
   async function settles(server: Server, n: number) {
     const { address, me } = server.joined;
+    const last = at(server).settled;
+    // The catalog was put back from a backup, so the lists in it are older than those that count.
+    if (last && (sync.ownLists()?.lists?.n ?? 0) < last.settings.settings.n)
+      if (!(await takes(server, last))) return;
     for (let tries = 0; tries < 5; tries++) {
       let had = at(server);
       if (n !== (had.settled?.settings.settings.n ?? 0)) {
@@ -401,12 +411,17 @@ export function trustingDesk(o: TrustingOptions) {
     const changed = !was || !!own?.changed || Object.keys(mine).length > 0;
     if (!changed) return undefined;
     const paused = mine.paused ?? was?.paused ?? o.own.paused();
-    const returns = { ...(was?.returns ?? limits(true)) };
-    for (const [id, one] of Object.entries(mine.returns ?? {}))
-      if (one === null) delete returns[id];
-      else returns[id] = one;
+    const returns = returnsOf(was?.returns ?? limits(true), mine);
     const copies = { ...was?.copies, ...mine.copies };
     return { n: (was?.n ?? 0) + 1, lists, returns, paused, copies };
+  }
+  /** The limits on returns that these are once what the owner changed here is on top. */
+  function returnsOf(all: Shared["returns"], { returns: mine }: TrustFile["mine"]) {
+    const next = { ...all };
+    for (const [id, one] of Object.entries(mine ?? {}))
+      if (one === null) delete next[id];
+      else next[id] = one;
+    return next;
   }
   /** The limits on returns of the projects that sync, or of the others here, which stay here. */
   const limits = (synced: boolean) =>
@@ -447,7 +462,12 @@ export function trustingDesk(o: TrustingOptions) {
       other = { settled: all, why: "first" };
       return false;
     }
-    await o.own.takes(settings.lists, numberOf(all), !!own?.changed);
+    // The ones that both had last say what each of the two changed since. After a backup was put
+    // back the lists here come from others than those.
+    const last = at(server).settled;
+    const isSame = !!last && own?.lists?.hash === numberOf(last).hash;
+    const before = isSame ? last.settings.settings.lists : undefined;
+    await o.own.takes(settings.lists, numberOf(all), !before && !!own?.changed, before);
     goesBy(server, all);
     return true;
   }
@@ -458,7 +478,7 @@ export function trustingDesk(o: TrustingOptions) {
     const { settings } = all.settings;
     if (had.mine.paused === undefined && settings.paused !== o.own.paused())
       o.own.setPaused(settings.paused);
-    if (!had.mine.returns) o.own.setReturns({ ...settings.returns, ...limits(false) });
+    o.own.setReturns({ ...returnsOf(settings.returns, had.mine), ...limits(false) });
     other = undefined;
     o.changed();
   }
@@ -495,6 +515,10 @@ export function trustingDesk(o: TrustingOptions) {
     if (!one || !load()) return undefined;
     const chainsAt = sync.chainsAt(id);
     for (const { key, from, to } of sync.ranges(id, one.of)) {
+      const until = trusted().get(key)?.until;
+      // Where no removal names this project, what is here was taken while that computer still counted.
+      // Nothing more of it is.
+      if (until && !until[id]) continue;
       const doubt = distrusted(
         trusted(),
         id,
@@ -631,10 +655,14 @@ export function trustingDesk(o: TrustingOptions) {
     /** Whether this one may take a copy: it was let in, and knows how far everything is since then. */
     canBegin(joined: number): boolean {
       const had = load();
-      // The first computer of all has nobody who could let it in. The server alone says how many
-      // there are, so that counts for nothing where this one knows of another.
-      const isFirst = joined <= 1 && trusted().size <= 1;
-      return !!had && (isFirst || canBegin(had.key, had, trusted()));
+      if (!had) return false;
+      // The first computer of all has nobody who could let it in, and nor has the last one left. The
+      // server alone says how many there are, so that counts for nothing where this one knows of
+      // another that the owner didn't remove here.
+      const isAlone = [...trusted()].every(
+        ([key, { by }]) => key === had.key || by?.includes(had.key),
+      );
+      return (joined <= 1 && isAlone) || canBegin(had.key, had, trusted());
     },
     /** This computer was let in, and so far trusts nobody but itself. */
     joins: (server: Server) => void at(server),
@@ -647,15 +675,19 @@ export function trustingDesk(o: TrustingOptions) {
       await sendsList(server);
       o.changed();
     },
-    /** The owner removed that one here. What it did up to where this computer is goes on counting. */
+    /**
+     * The owner removed that one here. What it did up to where this computer is goes on counting. For
+     * the projects that this one doesn't have, `heads` says how far they were on the server just then.
+     */
     async removes(
       server: Server,
       about: string,
       name: string,
       stays: readonly { key: string; name: string }[],
+      heads: Readonly<Record<string, Reached>> = {},
     ) {
       const had = at(server);
-      const gone = { about, name, at: now(), counts: reach() };
+      const gone = { about, name, at: now(), counts: { ...reach(), ...heads } };
       const keep = stays.map((one) => ({ about: one.key, name: one.name, at: now() }));
       says(server, removing(server.joined.me.key, had.lists, gone, keep));
       await sendsList(server);
@@ -663,20 +695,26 @@ export function trustingDesk(o: TrustingOptions) {
     },
     /**
      * A project begins to sync. What a computer that was removed did in it before counts, since it's
-     * here, and the others have to know up to where. Nothing said so while the project didn't sync.
+     * here, and the others have to know up to where. Nothing said so while the project didn't sync, so
+     * this one says it, also where another one that counts removed that computer.
      */
     async begins(server: Server, id: string) {
       const one = sync.syncedAt(id);
       const mine = at(server).lists.find(({ by }) => by === server.joined.me.key)?.all ?? [];
       if (!one) return;
-      const keys = new Set(sync.ranges(id, one.of).map(({ key }) => key));
-      const all = mine.map((said) =>
-        said.kind === "removes" && keys.has(said.about) && !said.counts?.[id]
-          ? { ...said, counts: { ...said.counts, [id]: one.at } }
-          : said,
-      );
-      if (all.every((said, i) => said === mine[i])) return;
-      says(server, all);
+      const all = new Map(mine.map((said) => [said.about, said]));
+      for (const about of new Set(sync.ranges(id, one.of).map(({ key }) => key))) {
+        const { name = "", until, by = [] } = trusted().get(about) ?? {};
+        const said = all.get(about);
+        // Of two that removed each other, only the owner says which one it is.
+        if (!until || until[id] || (said?.kind !== "removes" && !by.some(isIn))) continue;
+        const gone: Said =
+          said?.kind === "removes" ? said : { kind: "removes", about, name, at: now() };
+        all.set(about, { ...gone, counts: { ...(gone.counts ?? until), [id]: one.at } });
+      }
+      const next = [...all.values()];
+      if (next.length === mine.length && next.every((said, i) => said === mine[i])) return;
+      says(server, next);
       await sendsList(server);
     },
     /** The owner has read that these were removed on another computer. */

@@ -525,8 +525,8 @@ app
       readOnly: smoke,
       own: {
         lists: store.preferences,
-        async takes(theirs, numbered, all) {
-          store.takeLists(theirs, numbered, all);
+        async takes(...lists) {
+          store.takeLists(...lists);
           await through(() => store.refits());
         },
         returns: () => workflow.settings().returns,

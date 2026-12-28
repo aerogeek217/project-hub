@@ -614,8 +614,12 @@ export function joinedDesk(o: JoinedOptions) {
     computers: (): readonly JoinedComputer[] => load()?.computers ?? [],
     /** Something else than a step of the owner's heard that this computer was removed. */
     removed() {
-      const file = load();
-      if (file?.state === "joined") isRemoved(file);
+      const key = load()?.key;
+      // In its turn, or a step that is under way would put back what it read before.
+      void serial(async () => {
+        const file = load();
+        if (file?.state === "joined" && file.key === key) isRemoved(file);
+      }).catch(() => {});
     },
     /** The names of the agents in the cloud, so that none on this computer gets the same. */
     names(): string[] {

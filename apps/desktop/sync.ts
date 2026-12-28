@@ -1,6 +1,6 @@
 import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { AgentHere, CloudRules, News } from "../../packages/contracts/desk";
-import type { Listed } from "../../packages/contracts/sync";
+import type { Listed, Reached } from "../../packages/contracts/sync";
 import type { Colleague } from "../../packages/core/elsewhere";
 import type { Closed } from "../../packages/core/syncing";
 import type { openCatalog } from "../../packages/sqlite";
@@ -220,6 +220,17 @@ export function syncDesk(o: SyncOptions) {
     timer.unref?.();
   }
 
+  /**
+   * How far the other projects are on the server. This computer can't tell whether that's true, but
+   * it names a past that was there before the removal, and nobody can add to that one later. It's
+   * never asked for afterwards, or a server could wait until the removed one has written more.
+   */
+  async function heads(at: Server, not: ReadonlySet<string>): Promise<Record<string, Reached>> {
+    const news = await at.news({}).catch((error) => void desk.parts.without(error));
+    const all = news && !isRefusal(news) ? news.projects : last?.projects;
+    return Object.fromEntries((all ?? []).flatMap(({ id, at }) => (not.has(id) ? [] : [[id, at]])));
+  }
+
   /** What the desk for joining a server asks of whom this computer trusts (joined.ts). */
   const trusts: TrustHere = {
     view: trust.view,
@@ -237,9 +248,10 @@ export function syncDesk(o: SyncOptions) {
       const at = await server();
       if (!at) return;
       // What was done on it before now counts, so all of that comes first.
+      const pulled = new Set<string>();
       for (const { id, mode } of sync.synced())
-        if (mode === "on" || mode === "away") await desk.pull(id);
-      await trust.removes(at, key, name, stays);
+        if ((mode === "on" || mode === "away") && !(await desk.pull(id))) pulled.add(id);
+      await trust.removes(at, key, name, stays, await heads(at, pulled));
       checks();
       void look();
     },

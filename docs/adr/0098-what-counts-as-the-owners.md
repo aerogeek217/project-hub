@@ -56,7 +56,7 @@ Everything else stops that project here, and Hub says what is wrong: it can't be
 
 - *It begins with itself,* and with the computers whose code the owner typed on it. When one joins, the owner types the other's code on each of the two, since a question "is it the same?" is answered with yes too easily. Each of those says the same of others, signed. So a computer follows who let whom in, and a computer that only the server vouches for counts as none.
 - *Each computer has one list* of what it says about the others. It's signed as a whole, has a number, and each new one takes the place of the last. So the server can't leave out a line, and no computer can fill the store: the server takes one list from each joined computer, with at most 1,000 lines.
-- *To remove a computer* names, for each project, the last point up to which it counts, with the hash there. What it signed after that doesn't count, and nor does another past with the same numbers. Where the project isn't as far as that point yet, nothing of that computer counts.
+- *To remove a computer* names, for each project, the last point up to which it counts, with the hash there. What it signed after that doesn't count, and nor does another past with the same numbers. Where the project isn't as far as that point yet, nothing of that computer counts. For a project that the computer in front of the owner doesn't have, the point is how far the server has it right after the removal. The server can't add to a past later that it named then. So Hub never asks for that point afterwards, when the removed computer could have written more. Where nobody named a project, as when it wasn't on the server then, a computer keeps what it has of it, and takes nothing more that the removed one signed. When it begins to sync again, the computer that begins names the point.
 - *What it said goes with it.* Whom it had let in is out, unless another computer that counts says otherwise. Whom it had removed would count again, so that a stolen computer can't put out the others for good. So when the owner removes one, Hub lists both kinds and asks. The computer in front of the owner then says for itself who stays, and removes the rest itself.
 - *Two that removed each other* are both out on a third one, and so is anyone whom only one of them removed, since nobody can tell which of the two was stolen. What the owner says on the computer in front of them goes before that, so removing the right one there settles it.
 - *A key that was removed* doesn't come back. A computer of the owner's joins again with a new one.
@@ -99,7 +99,7 @@ The server keeps the digests of the latest 2,000 and one hash for all before tho
 | 12 | A write whose answer was lost could count twice | The server knows it by its signature. The computer saves the signed change before it sends it, and sends exactly that one again (ADR 0099) |
 | 13 | Nobody compared a change with Hub's rules | "Before" has to be the last "after", and the kind of entry is signed (1) |
 
-Of the smaller ones: the least of each number counts when two removed the same computer. *Vouched* is gone. Whom a removed computer had let in stays only when the owner says so for each.
+Of the smaller ones: the least of each number counts when two removed the same computer and both name the project. *Vouched* is gone. Whom a removed computer had let in stays only when the owner says so for each.
 
 ## What remains
 

@@ -38,6 +38,7 @@ import { applyLocation, locationKeys } from "../core/locations";
 import { isWhole, noteOn, uncut } from "../core/notes";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
 import {
+  bothLists,
   checkFields,
   checkItem,
   configure,
@@ -1044,13 +1045,15 @@ export async function openCatalog(
        * needs stays, and then they aren't the same as there, which `ownLists` says. `numbered` is
        * which of the lists on the server these are. With `all`, everything of this computer stays.
        */
-      takeLists(theirs: Preferences, numbered: Numbered, all = false) {
+      takeLists(theirs: Preferences, numbered: Numbered, all = false, before?: Preferences) {
         return transaction(db, () => {
           sync.writer.uses("definitions");
           const ours = readPreferences();
           const used = references(every(everything.all()));
           const needs = (group: Group, id: string) => all || !!used.get(group)?.has(id);
-          const next = { ...joinLists(theirs, ours, needs), revision: ours.revision + 1 };
+          // Where both come from the same lists, what was changed on either of the two counts.
+          const both = before ? bothLists(before, theirs, ours) : theirs;
+          const next = { ...joinLists(both, ours, needs), revision: ours.revision + 1 };
           if (!sameLists(next, ours))
             db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(next));
           const changed = !sameLists(next, theirs);

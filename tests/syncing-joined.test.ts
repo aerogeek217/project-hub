@@ -53,7 +53,7 @@ async function hub(name: string) {
     ...{ profile, store, request: fetch, joined: joined.here, computers: joined.computers },
     own: {
       lists: () => store.preferences(),
-      takes: async (theirs, numbered, all) => void store.takeLists(theirs, numbered, all),
+      takes: async (...lists) => void store.takeLists(...lists),
       returns: () => ({}),
       setReturns: () => {},
       paused: () => false,
