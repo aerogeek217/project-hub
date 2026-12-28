@@ -632,7 +632,7 @@ If you no longer have one of them, press **Remove…** beside its name. Its copi
 
 - **What gets sent:** the issues, their history, notes, messages, attachments and pictures. Whoever runs the server can read all of it, so keep passwords and keys out of your projects.
 - **What stays here:** folders, shortcuts, ideas without a project, and every other project. Where a synced text had the whole path of a folder, the other computers read that it's on this one.
-- **The lists in Settings,** such as statuses and types, are the same on all your computers. If two of them differ, Hub shows how, and you choose.
+- **The lists in Settings,** such as statuses and types, are the same on all your computers. If two of them differ, Hub shows how, and you choose. When a change hasn't reached your server yet, a line on every page says so.
 - **To get it on another computer,** you don't have to do anything if you selected that one. Otherwise it's on the page Projects there, under **On your other computers**, with **Get a copy**. If that computer has it by itself already and it was changed there, Hub asks first, and makes a backup before it replaces anything.
 
 **When you have no connection,** you can read a synced project but not change it. The words beside the switch say how it stands. If Cloudflare's free limit for a day is used up, a line says when syncing goes on. Nothing is lost.
@@ -641,7 +641,7 @@ If you no longer have one of them, press **Remove…** beside its name. Its copi
 
 **To take a project off the server,** turn the switch off. Hub asks what the server keeps: a copy that your other computers and agents in the cloud can read but not change, or nothing. Turn it on again to go on syncing. If the project is on a computer that you no longer have, press **I no longer have it…** on another one. What that computer never sent is missing then.
 
-**If this computer leaves your server,** or you connect it to another one, you can only read the projects that synced with it. Turn off Sync on the page of each, and it goes on here by itself.
+**If this computer leaves your server,** or you connect it to another one, you can only read the projects that synced with it. Turn off Sync on the page of each, and it goes on here by itself. To sync it with the new server, turn Sync on again after that. On your other computers that are connected to the new server too, use **Get a copy** on the page Projects.
 
 **If Hub stops syncing a project,** something on the server doesn't fit what this computer knows. Press **Decide what to do…**. You can check again, use the server's version, use this computer's version, or go on here without syncing. Hub makes a backup before it replaces anything here. This computer's version counts on your other computers too. If one of them has something else, it stops there and asks you.
 
