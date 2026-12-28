@@ -65,7 +65,9 @@ describe("a tag", () => {
     await run(["server-1", "--domain", "hub.example.com", "--deploy"]);
     // At an address of the owner's own, Cloudflare's address leads nowhere.
     expect(sent()).toMatchObject({ name: "project-hub", workers_dev: false });
-    expect(started[1]?.slice(-2)).toEqual(["--domain", "hub.example.com"]);
+    // The route wins over another Worker's one for all names of the domain.
+    const place = ["--domain", "hub.example.com", "--route", "hub.example.com/*"];
+    expect(started[1]?.slice(-4)).toEqual(place);
   });
   test("no other program deploys, and nobody without wrangler", async () => {
     await expect(run(["server-1", "--trial", "--deploy"])).rejects.toThrow("Wrangler isn't");

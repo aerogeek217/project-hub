@@ -78,10 +78,13 @@ export function mayGo({ root, person }: Pick<Around, "root" | "person">) {
     );
   return wrangler;
 }
-/** What wrangler is told. */
+/**
+ * What wrangler is told. An address of the owner's own is asked for as a route too: another Worker
+ * with a route for all names of that domain, such as a website, would otherwise get its requests.
+ */
 export const orders = ({ config }: Stage, { tag, commit }: Tagged, { domain }: Where) => [
   ...["deploy", "--config", config, "--tag", tag, "--message", `${tag} ${commit}`],
-  ...(domain === undefined ? [] : ["--domain", domain]),
+  ...(domain === undefined ? [] : ["--domain", domain, "--route", `${domain}/*`]),
 ];
 const kb = (bytes: number) => `${Math.round(bytes / 1000).toLocaleString("en-US")} kB`;
 export function shown({ of, to }: { of: Tagged; to: Stage }, where: Where): string[] {
