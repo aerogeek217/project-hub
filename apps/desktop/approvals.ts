@@ -11,6 +11,7 @@ import {
 import type { HarnessSession } from "../../packages/contracts/harness";
 import { describeTool, pluginCommands, pluginFiles } from "../../packages/core/approvals";
 import type { Gate } from "../../packages/core/inbox";
+import { appName, claudeSourceId } from "../../packages/core/localSessions";
 import { openApprovalChannel } from "../../packages/platform/approvals";
 
 const settings = z.strictObject({ enabled: z.boolean() });
@@ -163,6 +164,7 @@ export function approvalDesk(o: DeskOptions) {
     },
     state(): AnsweringState {
       return {
+        app: appName(claudeSourceId),
         enabled,
         listening: !!channel,
         install: commands.install,

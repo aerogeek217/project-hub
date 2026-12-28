@@ -45,8 +45,10 @@ export type LocalReaderOptions = {
 };
 export type LocalRead = { sources: HarnessSource[]; sessions: HarnessSession[] };
 export type LocalReader = {
-  folders: { claude: string; codex: string };
-  read(): Promise<LocalRead>;
+  /** The apps it can read, each by the ID of its source, with the folder of its session files. */
+  apps: readonly { id: string; folder: string }[];
+  /** Reads those the owner turned on, and opens no file of another one. */
+  read(ids: readonly string[]): Promise<LocalRead>;
 };
 
 export function localFolders(o: Pick<LocalReaderOptions, "home" | "env"> = {}) {
@@ -367,16 +369,20 @@ export function localReader(o: LocalReaderOptions = {}): LocalReader {
     return { state: "ok", sessions };
   }
 
+  const apps = [
+    { id: claudeSourceId, folder: folders.claude, read: readClaude },
+    { id: codexSourceId, folder: folders.codex, read: readCodex },
+  ];
   return {
-    folders,
-    async read() {
-      const [claude, codex] = await Promise.all([readClaude(), readCodex()]);
+    apps: apps.map(({ id, folder }) => ({ id, folder })),
+    async read(ids) {
+      const wanted = apps.filter((app) => ids.includes(app.id));
+      const found = await Promise.all(wanted.map((app) => app.read()));
       return {
-        sources: [
-          localSource(claudeSourceId, claude.state, folders.claude),
-          localSource(codexSourceId, codex.state, folders.codex),
-        ],
-        sessions: await withBranches([...claude.sessions, ...codex.sessions]),
+        sources: wanted.map((app, i) =>
+          localSource(app.id, found[i]?.state ?? "unreadable", app.folder),
+        ),
+        sessions: await withBranches(found.flatMap((one) => one.sessions)),
       };
     },
   };

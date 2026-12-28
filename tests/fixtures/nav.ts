@@ -292,11 +292,17 @@ export async function command(page: Page, name: string) {
   await palette.getByRole("combobox").fill(name);
   await palette.getByRole("option", { name: new RegExp(`^${name}`) }).click();
 }
-/** Opens one of the pages about agents from Settings. */
-export async function agentsPage(
-  page: Page,
-  name: "Agent access" | "Agent sessions" | "Session sources",
-) {
+/** Opens Settings at one of its sections, and for the lists at one of those. */
+export async function openSettings(page: Page, section: string, list?: string) {
   await settingsButton(page).click();
-  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name }).click();
+  const box = page.getByRole("dialog", { name: "Settings" });
+  await box.getByRole("button", { name: section, exact: true }).click();
+  if (list) await box.getByRole("tab", { name: list }).click();
+  return box;
+}
+/** Opens one of the pages about agents from Settings. */
+export async function agentsPage(page: Page, name: "Agent access" | "Agent sessions") {
+  const box = await openSettings(page, "Agents");
+  const button = name === "Agent access" ? "Manage access" : "View sessions";
+  await box.getByRole("button", { name: button }).click();
 }

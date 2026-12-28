@@ -171,7 +171,6 @@ export function Overview({
           ? ([
               ["access", "Agent access"],
               ["sessions", "Agent sessions"],
-              ["sources", "Session sources"],
             ] as const)
           : []
         ).map(([view, words]) => (

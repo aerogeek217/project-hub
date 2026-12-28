@@ -18,7 +18,7 @@ import { lately } from "../../packages/core/dates";
 import type { SessionLink } from "../../packages/core/harness";
 import { type There, thereIn } from "../../packages/core/trail";
 import { CloudKeys } from "./CloudKeys";
-import { SessionsView, SourcesView } from "./Harness";
+import { SessionsView } from "./Harness";
 import { Help } from "./Help";
 import { onNews } from "./keepUp";
 import type { Server } from "./useServer";
@@ -136,7 +136,6 @@ const asksFirst =
 export const agentViews = {
   access: "Agent access",
   sessions: "Agent sessions",
-  sources: "Session sources",
 } as const;
 export type AgentView = keyof typeof agentViews;
 export function ClientAccess({
@@ -145,24 +144,21 @@ export function ClientAccess({
   activity,
   crumbs,
   view,
-  go,
   openLinked,
   createProject,
   server,
-  openSync,
+  openSettings,
 }: {
   projects: Project[];
   project?: Project;
   activity: ActivityState;
   crumbs: ReactNode;
   view: AgentView;
-  /** Another of these pages, which one of them can lead to. */
-  go: (view: AgentView) => void;
   openLinked: (link: SessionLink) => void;
   createProject: (session: HarnessSession) => void;
   /** The server that this computer joined, for the keys of agents in the cloud (B105). */
   server: Server;
-  openSync: () => void;
+  openSettings: (section: "agents" | "sync") => void;
 }) {
   const { grants, events, script, runtime } = activity.state;
   const [name, rename] = useState("");
@@ -216,14 +212,10 @@ export function ClientAccess({
         <section>
           <SessionsView
             projects={projects}
-            openSources={() => go("sources")}
+            openSettings={() => openSettings("agents")}
             openLinked={openLinked}
             createProject={createProject}
           />
-        </section>
-      ) : view === "sources" ? (
-        <section>
-          <SourcesView projects={projects} />
         </section>
       ) : (
         <section>
@@ -347,9 +339,9 @@ export function ClientAccess({
           )}
           {mode === "remember" && (
             <small>
-              For Claude, Codex, Antigravity and other desktop apps. Hub keeps the access key in a
-              private file and lets the app back in each time Hub starts, until you revoke the
-              access. You don't need to install Node or paste a key. {asksFirst}
+              For agents in a desktop app. Hub keeps the access key in a private file and lets the
+              app back in each time Hub starts, until you revoke the access. You don't need to
+              install Node or paste a key. {asksFirst}
             </small>
           )}
           {script && (
@@ -372,7 +364,8 @@ export function ClientAccess({
                 : message}
           </div>
           <CloudKeys
-            {...{ server, projects, runtime, openSync }}
+            {...{ server, projects, runtime }}
+            openSync={() => openSettings("sync")}
             names={grants.map((g) => g.name)}
           />
           <h3>

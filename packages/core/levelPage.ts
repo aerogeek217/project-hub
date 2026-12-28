@@ -110,7 +110,7 @@ export function leadWords(
 }
 /** Said where there is nobody to choose. */
 export const noLeads =
-  "There's no agent to choose yet. Give one full access in Settings, under Agent access.";
+  "There's no agent to choose yet. Give one full access in Settings, under Agents.";
 
 /**
  * The levels a project and its areas have of their own, as the owner chose or is choosing them,

@@ -8,8 +8,8 @@ import {
   issue,
   openPart,
   openProject,
+  openSettings,
   projectLink,
-  settingsButton,
   topBar,
   view,
 } from "./fixtures/nav";
@@ -121,9 +121,7 @@ test("work isn't free to start before its plan is approved, on the panel and the
   await open(page, (await fixture()).running(), 44.5);
   const waits = panelOf(page).getByRole("region", { name: "Not started" });
   await expect(waits).toContainText("Ready to start since 9:40 AM");
-  await settingsButton(page).click();
-  const box = page.getByRole("dialog", { name: "Settings" });
-  await box.getByRole("button", { name: "Who approves work", exact: true }).click();
+  const box = await openSettings(page, "Approvals");
   await box.getByRole("radio", { name: "You, always", exact: true }).check();
   await box.getByRole("button", { name: "Save settings", exact: true }).click();
   await expect(box).toHaveCount(0);

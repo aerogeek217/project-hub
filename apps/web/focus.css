@@ -27,8 +27,6 @@ button.item-row:hover{background:#f1f5f3}
 .focus-sessions b,.focus-sessions small{overflow-wrap:anywhere}
 .focus-sessions .waiting-text{color:#5b6965}
 .focus-sessions .text-link{font-size:12px;padding:0}
-.harness-settings label.check{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding-bottom:10px}
-.harness-settings label.check input{width:auto;margin:0}
 .harness-state{margin:4px 0 10px;color:#3e5149}
 .harness-state.absent,.harness-state.slow,.harness-state.oversized,.harness-state.invalid{color:#8a4b14}
 /* Sessions on work (ADR 0030, B29). */
@@ -40,10 +38,10 @@ button.item-row:hover{background:#f1f5f3}
 .session-details dd{margin:0;overflow-wrap:anywhere}
 .session-details pre.waiting-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f4f6f5;padding:6px;border-radius:6px;margin:0}
 .rows-choice{display:flex;align-items:center;gap:6px;font-size:13px}
-/* Agents page: Sessions and Sources (ADR 0030) */
-.agent-panel.page.sessions,.agent-panel.page.sources{max-width:none}
+/* Agents page: Sessions (ADR 0030) */
+.agent-panel.page.sessions{max-width:none}
 .agent-head{flex-wrap:wrap}
-.agent-panel .sessions-view,.agent-panel .sources-view,.sessions-view section{padding:0}
+.agent-panel .sessions-view,.sessions-view section{padding:0}
 .sessions-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,330px);gap:22px;align-items:start}
 .sessions-view>p,.sessions-view>button{grid-column:1/-1}
 .sessions-main{min-width:0;display:flex;flex-direction:column;gap:10px}
@@ -64,27 +62,14 @@ button.item-row:hover{background:#f1f5f3}
 .sessions-table tr.stale td{color:#8a9893}
 .sessions-table tr.selected td{background:#eef6f2}
 .sessions-table .text-link{text-align:left;padding:0}
-.sources-view{display:flex;flex-direction:column;gap:8px;max-width:900px}
-.sources-view h3{margin:14px 0 2px}
 .machine-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
 .machine-cards article{border:1px solid #e3e9e6;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px}
 .machine-cards p{margin:0;font-size:13px;line-height:1.45}
 .machine-cards .advice{color:#7a4600}
 .local-notice,.sessions-view .local-notice{border:1px solid #cfe0d8;background:#f4faf7;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;max-width:720px}
 .local-notice p{margin:0;font-size:13px;line-height:1.5}
+.local-notice ul{margin:0;padding-left:20px;font-size:13px;line-height:1.6}
 .local-notice code{font-size:12px;overflow-wrap:anywhere}
-.local-sources{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-.local-sources li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px}
-.local-sources small{color:#5b6b64;overflow-wrap:anywhere}
-.agent-panel section.answering{display:flex;flex-direction:column;gap:6px;padding:0}
-.agent-panel .answering label.check{flex:none;display:flex;flex-direction:row;align-items:center;gap:8px;width:auto;border:0;padding:4px 0;background:none;color:inherit;font-size:13px}
-.answering label.check input{width:auto;margin:0;flex:none}
-.agent-panel .answering .source-line{margin:0;font-size:13px}
-.agent-panel .source-line small{display:inline}
-.agent-panel .answering details{margin:4px 0}
-.answering h3{margin:14px 0 2px}
-.answering .commands pre{margin:0;white-space:pre-wrap}
-.answering .commands{margin:0;padding:8px 10px;background:#f4f6f5;border:1px solid #e3e9e6;border-radius:6px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .capabilities td small,.capabilities th small{display:block;color:#5b6965;font-weight:400}
 .capabilities [data-level=yes]{color:#14513f;font-weight:600}
 .capabilities [data-level=no],.capabilities [data-level=partly]{color:#8a4b14}
@@ -98,7 +83,6 @@ button.item-row:hover{background:#f1f5f3}
 @media(max-width:600px){.sessions-table :is(th,td):nth-child(3){display:none}.sessions-table td:first-child{min-width:80px}.sessions-table :is(th,td){padding:6px 5px}}
 .agent-panel label.rows-choice{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;width:auto;border:0;padding:0;background:none}
 .agent-panel label.rows-choice select{width:auto;min-width:0}
-.agent-panel .harness-settings label:not(.check){flex:0 0 140px}
 /* Sync between computers (B103) */
 .server-settings{display:flex;flex-direction:column;align-items:flex-start;gap:10px;text-align:left}
 .server-settings :is(p,h4){margin:0}
@@ -156,8 +140,6 @@ button.item-row:hover{background:#f1f5f3}
 .cloud-setup ol{padding-left:20px}
 .cloud-setup figure{margin:6px 0}
 .cloud-setup code{white-space:pre-wrap;overflow-wrap:anywhere}
-.link-settings label.check{display:flex;flex-direction:row;align-items:center;gap:8px;text-align:left;width:auto}
-.link-settings label.check input{width:auto;margin:0}
 
 /* Remembered app setup (ADR 0038) */
 .app-setup {

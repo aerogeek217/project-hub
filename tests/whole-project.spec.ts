@@ -11,10 +11,10 @@ import {
   issue,
   issueRow,
   openProject,
+  openSettings,
   projectCard,
   projects,
   ready,
-  settingsButton,
   topBar,
   view,
   writeBox,
@@ -596,11 +596,11 @@ for (const size of sizes)
     await page.goto("/");
     const box = page.getByRole("dialog", { name: "Settings" });
     const labels = async () => {
-      await settingsButton(page).click();
-      await box.getByRole("button", { name: "Categories", exact: true }).click();
+      await openSettings(page, "Statuses and labels", "Categories");
     };
     const save = box.getByRole("button", { name: "Save settings" });
     await labels();
+    await box.getByRole("button", { name: "Add category" }).click();
     await box.getByRole("textbox", { name: "New name" }).fill("Lighting");
     await box.getByRole("button", { name: "Add", exact: true }).click();
     await save.click();
@@ -643,9 +643,7 @@ test("a priority that a removed project holds says why it can't be replaced yet"
     hub.agent("Scout", "claim", { id, expectedRevision: hub.store.get(hub.id)?.revision });
     hub.store.remove(hub.id);
   });
-  await settingsButton(page).click();
-  const box = page.getByRole("dialog", { name: "Settings" });
-  await box.getByRole("button", { name: "Priorities", exact: true }).click();
+  const box = await openSettings(page, "Statuses and labels", "Priorities");
   await box.getByRole("button", { name: "Remove High" }).click();
   await box.getByRole("combobox", { name: "Replace High with" }).selectOption("Normal");
   await box.getByRole("button", { name: "Save settings" }).click();

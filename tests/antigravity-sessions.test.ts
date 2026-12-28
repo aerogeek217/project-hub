@@ -371,19 +371,25 @@ test("Hub hears of Antigravity only while the owner wants it, and forgets it aft
       ...more,
     });
   const source = make();
-  expect(source.state().antigravity).toEqual({
-    enabled: false,
-    file: "~/.gemini/config/hooks.json",
-    hooks: antigravityHooks({ runtime, script: "/opt/Project Hub/hook.cjs", dir: own }),
-  });
+  expect(source.state().apps).toMatchObject([
+    {
+      ...{ id: "antigravity", name: "Antigravity", on: false },
+      setup: {
+        file: "~/.gemini/config/hooks.json",
+        lines: antigravityHooks({ runtime, script: "/opt/Project Hub/hook.cjs", dir: own }),
+      },
+    },
+  ]);
   expect(existsSync(own)).toBe(false);
-  await expect(source.request({ type: "antigravity", enabled: "yes" })).rejects.toThrow();
+  await expect(
+    source.request({ type: "app", id: "antigravity", enabled: "yes" }),
+  ).rejects.toThrow();
 
-  const on = await source.request({ type: "antigravity", enabled: true });
+  const on = await source.request({ type: "app", id: "antigravity", enabled: true });
   expect(harnessState.parse(on)).toEqual(on);
   expect(on.sources).toMatchObject([{ id: "antigravity", state: "not heard", local: true }]);
   // The other files on this computer stay the owner's own question.
-  expect(on.local).toMatchObject({ enabled: false, decided: false });
+  expect(on.asked).toBe(false);
   if (posix) expect(statSync(own).mode & 0o777).toBe(0o700);
   await noteEvent(JSON.stringify(input("PreInvocation")), own);
   const heard = await source.request({ type: "refresh" });
@@ -404,8 +410,8 @@ test("Hub hears of Antigravity only while the owner wants it, and forgets it aft
   expect(again.state().sessions).toHaveLength(1);
   expect(Object.keys(again.state().links)).toHaveLength(1);
 
-  const off = await again.request({ type: "antigravity", enabled: false });
-  expect(off).toMatchObject({ sessions: [], sources: [], antigravity: { enabled: false } });
+  const off = await again.request({ type: "app", id: "antigravity", enabled: false });
+  expect(off).toMatchObject({ sessions: [], sources: [], apps: [{ on: false }] });
   expect(existsSync(own)).toBe(false);
   // Nothing of the conversation stays on the disk, also not in the link.
   expect(off.links).toEqual({});
@@ -414,8 +420,8 @@ test("Hub hears of Antigravity only while the owner wants it, and forgets it aft
   // The hook that is still in Antigravity's settings writes nothing now.
   expect(await hook(["antigravity", own], JSON.stringify(input("Stop")))).toEqual(nothing);
   expect(existsSync(own)).toBe(false);
-  expect(make({ readOnly: true }).state().antigravity?.enabled).toBe(false);
-  expect(make({ antigravity: undefined }).state().antigravity).toBeUndefined();
+  expect(make({ readOnly: true }).state().apps).toMatchObject([{ on: false }]);
+  expect(make({ antigravity: undefined }).state().apps).toEqual([]);
 }, 30_000);
 
 test("the lines for hooks.json run Hub's own program for three hooks (B147, H29)", async () => {

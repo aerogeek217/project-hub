@@ -14,8 +14,8 @@ import {
   find as openByKey,
   openPart,
   openProject,
+  openSettings,
   says,
-  settingsButton,
   view,
 } from "./fixtures/nav";
 import { awayZone } from "./fixtures/zones";
@@ -92,9 +92,7 @@ test("the owner names who may finish work, for a project and for all of them (B1
   await expect(dialog(page)).toContainText(gone);
   await page.keyboard.press("Escape");
 
-  await settingsButton(page).click();
-  const box = page.getByRole("dialog", { name: "Settings" });
-  await box.getByRole("button", { name: "Who approves work", exact: true }).click();
+  const box = await openSettings(page, "Approvals");
   await expect(box).toContainText(/finished work, the agent is .?Planner/);
   const every = box.getByRole("combobox", { name: "Which agent?" });
   await expect(every.locator("option")).toHaveText(["Any agent", "Scout"]);
@@ -236,8 +234,7 @@ test("a start with no agent to choose, or one that isn't there, says so on a nar
   await open(page, d, { width: 390, height: 844 });
   await begin(page);
   const start = starting(page);
-  const none =
-    "There's no agent to choose yet. Give one full access in Settings, under Agent access.";
+  const none = "There's no agent to choose yet. Give one full access in Settings, under Agents.";
   await expect(start).toContainText(none);
   await find(page).fill("sy-1");
   await find(page).press("Enter");

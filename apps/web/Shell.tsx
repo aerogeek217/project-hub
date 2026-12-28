@@ -93,7 +93,7 @@ export type Page =
        * work (B156): the owner's rules and documents, how to run work with them and the workflows
        * that were saved, where `id` is what is open.
        */
-      view?: "access" | "sessions" | "sources" | "rules";
+      view?: "access" | "sessions" | "rules";
       /** The project whose access it is. */
       projectId?: string;
     }

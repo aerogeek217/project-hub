@@ -150,7 +150,7 @@ const apart = (title: string) => `\u2068${title}\u2069`;
 /** Opens Settings on how much the owner checks. */
 async function openSettings(page: Page) {
   await settingsButton(page).click();
-  await button(settings(page), "Who approves work").click();
+  await button(settings(page), "Approvals").click();
   return settings(page);
 }
 const unsaved =
@@ -433,9 +433,7 @@ test("the default reaches projects without their own (B63)", async ({ page }) =>
   const d = await desk();
   d.levels();
   await open(page, d);
-  await settingsButton(page).click();
-  const box = settings(page);
-  await button(box, "Who approves work").click();
+  const box = await openSettings(page);
   await expect(radio(box, "Checkpoints")).toBeChecked();
   await expect(box.getByRole("listitem").filter({ hasText: "Radio" })).toHaveText(
     "Radio You approve everything",
@@ -443,8 +441,8 @@ test("the default reaches projects without their own (B63)", async ({ page }) =>
   await expect(box.getByRole("listitem").filter({ hasText: "Synth" })).toHaveCount(0);
   await radio(box, "Delegated").check();
   await shot(page, "settings");
-  // Closing asks first, from any page of Settings.
-  await button(box, "Priorities").click();
+  // Closing asks first, from any section.
+  await button(box, "Statuses and labels").click();
   await page.keyboard.press("Escape");
   await expect(box.getByRole("alert")).toHaveText(unsaved);
   await expect(radio(box, "Delegated")).toBeChecked();
@@ -616,28 +614,18 @@ test("no way out of Settings drops a default the owner hasn't saved (B63)", asyn
   const d = await desk();
   d.levels();
   await open(page, d);
-  // One watched folder, which its page in Settings can open for review.
-  await page.evaluate(() => {
-    const id = "7d3cbb3e-6a2e-4c8e-9f63-0a3f4f1f2a11";
-    const at = { rootDevice: "1", device: "1", fileId: "1" };
-    const location = { id, kind: "folder", path: "/synthetic", platform: "linux", ...at };
-    const root = { location, enabled: true, minutes: 60, exclusions: [] };
-    const hub = window as unknown as { portfolio: object };
-    Object.assign(hub.portfolio, { discover: async () => ({ kind: "watches", roots: [root] }) });
-  });
   const box = await openSettings(page);
   await radio(box, "Delegated").check();
-  const mine = button(box, "Who approves work, not saved");
+  const mine = button(box, "Approvals, not saved");
   const outs = [
     () => button(box, "Close settings").click(),
     () => page.keyboard.press("Escape"),
-    () => button(box, "Agent access").click(),
-    () => button(box, "Import projects…").click(),
-    () => button(box, "Scan now").click(),
+    () => button(box, "Manage access").click(),
+    () => button(box, "View sessions").click(),
   ];
   for (const out of outs) {
-    await button(box, "Watched folders").click();
-    await expect(button(box, "Scan now")).toBeVisible();
+    await button(box, "Agents").click();
+    await expect(button(box, "Manage access")).toBeVisible();
     await out();
     await expect(box.getByRole("alert")).toHaveText(unsaved);
     await expect(radio(box, "Delegated")).toBeChecked();
@@ -650,10 +638,10 @@ test("no way out of Settings drops a default the owner hasn't saved (B63)", asyn
   await expect(box).toHaveCount(0);
   expect(d.prefs.review).toBeUndefined();
   await openSettings(page);
-  await button(box, "Watched folders").click();
-  await button(box, "Scan now").click();
+  await button(box, "Agents").click();
+  await button(box, "Manage access").click();
   await expect(box).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(view(page)).toHaveAccessibleName("Agent access");
 });
 
 test("Settings saves the default with the other definitions, and says how it went (B63)", async ({
@@ -668,7 +656,8 @@ test("Settings saves the default with the other definitions, and says how it wen
   async function both(level: string, title: string) {
     await openSettings(page);
     await radio(box, level).check();
-    await button(box, "Priorities").click();
+    await button(box, "Statuses and labels").click();
+    await box.getByRole("tab", { name: "Priorities" }).click();
     await name.fill(title);
   }
   const save = () => button(box, "Save settings").click();
@@ -676,7 +665,7 @@ test("Settings saves the default with the other definitions, and says how it wen
   // Nothing is chosen or typed any more until the save is answered: it would be dropped then.
   const answer = slowly(d);
   await save();
-  await expect(box.locator(".plan-split")).toHaveAttribute("inert", "");
+  await expect(box.locator("[data-section=lists]")).toHaveAttribute("inert", "");
   await page.keyboard.press("Escape");
   await expect(box).toBeVisible();
   answer();
@@ -840,8 +829,7 @@ test("the demo sets who approves finished work, for a project and by default (B6
   await expect(box.locator(".levels-foot [role=status]")).toContainText("waiting for you");
   await button(box, "Save").click();
   await expect(checks(page)).toHaveText("You, always");
-  await settingsButton(page).click();
-  await button(settings(page), "Who approves work").click();
+  await openSettings(page);
   await expect(settings(page).getByRole("listitem")).toHaveText("Macro Pad You approve everything");
   await radio(settings(page), "Delegated").check();
   await button(settings(page), "Save settings").click();

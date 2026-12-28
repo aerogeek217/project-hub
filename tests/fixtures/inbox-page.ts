@@ -83,7 +83,7 @@ export async function openInbox(
             sources: [source],
             sessions: (window as unknown as { quiet?: boolean }).quiet ? [] : [session],
             links: {},
-            local: { enabled: false, decided: false, folders: { claude: "/c", codex: "/x" } },
+            ...{ apps: [], asked: false },
           }),
         },
       });

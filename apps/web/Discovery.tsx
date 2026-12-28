@@ -39,13 +39,7 @@ const resultWords = {
   "Out of sync": "Not the same as on GitHub",
   Unavailable: "GitHub didn't show this branch",
 } as const;
-export function DiscoveryView({
-  close,
-  add,
-}: {
-  close: () => void;
-  add: (p: Project) => void;
-}) {
+export function DiscoveryView({ close, add }: { close: () => void; add: (p: Project) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -71,9 +65,7 @@ export function DiscoveryView({
       setReport(result.report);
       setSelected(undefined);
       setMessage(
-        cmd.action === "arrange"
-          ? ""
-          : "The list is updated. Nothing is added until you say so.",
+        cmd.action === "arrange" ? "" : "The list is updated. Nothing is added until you say so.",
       );
       return result.report;
     } finally {

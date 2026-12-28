@@ -1,0 +1,110 @@
+/* Settings (PH-97): a menu of all sections on the left, and the one that is open beside it. */
+/* Only what is between a section's name and its buttons scrolls. */
+dialog.settings[open]{display:grid;grid-template-columns:212px minmax(0,1fr);width:min(920px,96vw);height:min(600px,92dvh);padding:0;overflow:hidden;line-height:1.45}
+.settings-side{min-height:0;overflow:auto;padding:20px 12px;background:#f3f7f4;border-right:1px solid #dce5e0}
+.settings .settings-side h2{margin:0;padding:0 10px 14px;font-size:19px;line-height:28px;letter-spacing:-.4px}
+.settings-side nav{display:grid;gap:2px}
+.settings-side nav button{display:flex;align-items:center;gap:10px;min-height:36px;padding:4px 10px;border-radius:8px;text-align:left;color:#324942}
+.settings-side nav button:hover{background:#e7f0eb}
+.settings-side nav button[aria-current]{background:#dcece4;color:#14513f}
+.settings-side nav svg{flex:none}
+.settings-side nav b{flex:1;min-width:0;font-weight:550}
+.settings-side nav [aria-current] b{font-weight:650}
+/* Something chosen there isn't saved. */
+.settings-side nav i{flex:none;width:8px;height:8px;border-radius:50%;background:#a8621a}
+.settings-pane{display:flex;flex-direction:column;min-width:0;min-height:0}
+.settings-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px 12px 28px}
+.settings .settings-head button{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:8px;background:none;color:#324942}
+.settings .settings-head button:hover{background:#eef4f1}
+.settings .settings-head h3{margin:0;font-size:19px;line-height:28px;letter-spacing:-.4px}
+.settings-body{flex:1;min-height:0;overflow:auto;padding:2px 28px 20px;scroll-padding:12px 0}
+.settings-body[hidden]{display:none}
+.settings-body section{padding:0}
+/* Its own Save settings stands at the bottom, with nothing in sight under it. */
+.settings-body[data-section=ai]{padding-bottom:0}
+.settings-body .providers>p:first-of-type{margin-bottom:12px}
+.settings-body :is(p,h4){margin:0;white-space:normal;line-height:1.5}
+.settings .settings-body :is(h3,h4){margin:18px 0 6px;font-size:14px}
+.settings-body>:first-child>:is(h3,h4):first-child{margin-top:4px}
+/* The name of the section says it already. The focus still goes to this one after a step. */
+.settings-body .server-settings>h3{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.settings .settings-pane>footer{position:static;flex:none;margin:0;padding:12px 28px;border-top:1px solid #e1e8e3}
+.settings .settings-pane>footer [role=alert]{position:static;flex:1;min-width:0;max-height:96px;overflow:auto}
+.settings-backup .actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:10px 0}
+
+/* What is set in one line each: its name, and the switch or the button for it. */
+.setting{min-width:0;margin:0;padding:0;border:0}
+.setting+.setting{border-top:1px solid #e6ece8}
+.setting-line{display:flex;align-items:center;gap:14px;min-height:54px;padding:8px 0}
+.setting-name{flex:1;min-width:0;color:#17221f}
+.settings .setting-name :is(b,label){font-size:14px;font-weight:600;color:#17221f}
+.settings .setting-name label{display:inline;width:auto}
+.setting-name p{color:#5c6d67;font-size:13px}
+.settings .setting-line>input{flex:none;width:17px;height:17px;margin:0 4px 0 0;accent-color:#1b6b55}
+/* One thing with a switch for each app that can do it. */
+.per-app>.setting-name{padding:12px 0 2px}
+.per-app .setting{padding-left:14px}
+.per-app .setting+.setting{border:0}
+.per-app .setting-line{min-height:44px;padding:4px 0}
+.settings .per-app .setting label{font-weight:550}
+.per-app>.setting:last-child{padding-bottom:8px}
+.setting-more{display:grid;gap:8px;justify-items:start;font-size:13px;color:#3e5149}
+.setting-more:has(>:not(:empty)){padding:0 0 14px}
+.setting-more p:empty{display:none}
+.setting-more details{width:100%;margin:0}
+.setting-more details>:not(summary){margin:8px 0 0}
+.setting-more .commands{padding:8px 10px;background:#f4f6f5;border:1px solid #e3e9e6;border-radius:6px;font-size:12px;user-select:text}
+.setting-more .commands pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.setting-more code{font-size:12px;overflow-wrap:anywhere}
+.settings .setting-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:0;padding:0}
+.settings .setting-form label{width:110px}
+
+/* The lists, each under its tab. */
+.setting-tabs{display:flex;flex-wrap:wrap;gap:0 16px;margin-bottom:10px;border-bottom:1px solid #dce5e0}
+.setting-tabs button{margin-bottom:-1px;padding:7px 0 9px;border-bottom:2px solid transparent;font-size:13px;font-weight:550;color:#53635e;white-space:nowrap}
+.setting-tabs button:hover{color:#14513f}
+.setting-tabs button[aria-selected=true]{border-color:#1b6b55;color:#14513f;font-weight:650}
+.settings .list-hint{margin-bottom:10px;color:#4d655c;font-size:13px}
+.list-row{display:grid;grid-template-columns:28px minmax(0,1fr) 92px;gap:2px 12px;align-items:center;padding:4px 0}
+.statuses .list-row{grid-template-columns:28px minmax(0,1fr) 92px 112px 92px}
+.list-head{font-size:12px;font-weight:600;line-height:1.25;color:#5c6d67;text-align:center}
+.list-head .list-name{grid-column:2;text-align:left}
+.settings .list-row input[type=color]{width:26px;height:26px;padding:0;border:0;border-radius:7px;background:none;cursor:pointer}
+.list-row input::-webkit-color-swatch-wrapper{padding:0}
+.list-row input::-webkit-color-swatch{border:0;border-radius:7px}
+.settings .list-row input.list-name{width:100%;min-width:0;height:34px;padding:0 10px}
+.settings .list-tick{display:grid;place-items:center;width:auto}
+.settings .list-tick input{width:16px;height:16px;margin:0;accent-color:#1b6b55}
+.list-tick span{display:none}
+.list-acts{display:flex;justify-content:flex-end;gap:2px;color:#28675c}
+.list-acts>*{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:6px}
+.list-acts button:not(:disabled):hover{background:#e5efeb}
+.list-acts .needed{color:#5d766c}
+.list-row .list-says{grid-column:2/-1;color:#4d655c;font-size:13px}
+.list-row .remap{grid-column:1/-1;margin:6px 0}
+.settings .remap .soft{justify-self:start}
+.list-add{display:inline-flex;align-items:center;gap:6px;min-height:32px;margin-top:6px}
+.settings .list-new{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;max-width:none;margin:8px 0 0;padding:0}
+.list-new label{flex:1 1 180px}
+.list-new>button:last-child{display:grid;place-items:center;width:38px;height:38px;border-radius:8px;color:#40534e}
+.settings .list-start{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;width:auto;margin-top:14px;padding-top:14px;border-top:1px solid #e6ece8;border-radius:0;font-size:14px;font-weight:400;color:#22332f}
+.list-start select{width:auto;min-width:160px;max-width:100%}
+
+/* In a small window all of it scrolls, with the menu in two columns above the section. */
+@media(max-width:700px),(max-height:380px){
+ dialog.settings[open]{display:block;height:fit-content;max-height:92dvh;overflow:auto}
+ .settings-side{border-right:0;border-bottom:1px solid #dce5e0;padding:14px 10px}
+ .settings .settings-side h2{padding-bottom:8px}
+ .settings-side nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .settings-head{padding:12px 14px 8px 18px}
+ .settings-body{overflow:visible;padding:2px 18px 16px}
+ .settings .settings-pane>footer{position:sticky;bottom:0;flex-wrap:wrap;padding:10px 18px;background:white}
+ .settings .settings-pane>footer [role=alert]{flex:1 0 100%}
+}
+@media(max-width:560px){
+ .statuses .list-row{grid-template-columns:28px minmax(0,1fr) 92px}
+ .statuses .list-head{display:none}
+ .statuses .list-acts{grid-row:1;grid-column:3}
+ .settings .list-tick{grid-column:2/-1;grid-template-columns:auto minmax(0,1fr);place-items:center start;gap:8px;font-size:13px;font-weight:400}
+ .list-tick span{display:inline}
+}

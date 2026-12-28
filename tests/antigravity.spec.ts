@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import { agent, at, openAgent, openAgents, pane, title } from "./fixtures/agents";
-import { agentsPage, goTo, view } from "./fixtures/nav";
+import { agentsPage, goTo, openSettings, view } from "./fixtures/nav";
 
 /*
  * Antigravity beside Claude Code and Codex (B147, H29, H32, ADR 0073), on the desk that Hub has for
@@ -17,7 +17,9 @@ const sizes = [
 const app = "/Applications/Project Hub.app/Contents";
 const minute = 60_000;
 const profiles: string[] = [];
+const sources: { windowOpen(open: boolean): void }[] = [];
 test.afterEach(() => {
+  for (const source of sources.splice(0)) source.windowOpen(false);
   for (const profile of profiles.splice(0)) rmSync(profile, { recursive: true, force: true });
 });
 
@@ -37,11 +39,17 @@ async function desk() {
   const source = harnessSource({
     ...{ profile, platform: "linux", valid: () => true, now: () => at.getTime() },
     local: {
-      folders: { claude: "/home/owner/.claude", codex: "/home/owner/.codex" },
+      apps: [
+        { id: "claude-code", folder: "/home/owner/.claude" },
+        { id: "codex", folder: "/home/owner/.codex" },
+      ],
       read: async () => ({ sources: [], sessions: [] }),
     },
     antigravity: { runtime: `${app}/MacOS/Project Hub`, script: `${app}/Resources/hook.cjs` },
   });
+  // As Hub does while its window shows, so that the page hears of new sessions by itself.
+  source.windowOpen(true);
+  sources.push(source);
   /** What Antigravity would call the hook with, `ago` minutes before now. */
   const tell = (hookEventName: string, folder: string, ago: number) =>
     noteEvent(
@@ -78,11 +86,14 @@ for (const size of sizes) {
       },
     });
     await agentsPage(page, "Agent sessions");
-    await expect(view(page)).toContainText("To see sessions in Antigravity too");
+    await expect(view(page)).toContainText("You choose the apps to see here in Settings");
     await shot(page, "off");
-    await view(page).getByRole("button", { name: "Session sources" }).click();
-    const part = view(page).getByRole("region", { name: "Antigravity" });
-    const box = part.getByRole("checkbox", { name: "Show sessions from Antigravity" });
+    await view(page).getByRole("button", { name: "Open Settings" }).click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    const part = settings
+      .getByRole("group", { name: "Show sessions from" })
+      .getByRole("group", { name: "Antigravity" });
+    const box = part.getByRole("checkbox", { name: "Antigravity" });
     await expect(box).not.toBeChecked();
     await expect(part.locator("pre")).toHaveCount(0);
     await box.focus();
@@ -96,7 +107,7 @@ for (const size of sizes) {
     await expect(part).toContainText("These steps follow Google's documentation.");
     await expect(part).not.toContainText("Nobody has tried");
     await expect(part).toContainText(
-      "Hub can't see a session's title in Antigravity, or when it waits for you.",
+      "Hub can't see a session's title there, or when it waits for you.",
     );
     const lines = part.getByRole("figure", { name: "Lines for Antigravity's settings" });
     await expect(lines).toContainText('"PreInvocation"');
@@ -113,8 +124,12 @@ for (const size of sizes) {
     await tell("Stop", "tide-table", 25);
     await tell("SessionStart", "star-map", 20);
     await tell("PreInvocation", "star-map", 14);
-    await view(page).getByRole("button", { name: "Refresh" }).click();
-    await expect(part).toContainText("Antigravity tells Hub about its sessions.");
+    await expect(part).toContainText("Antigravity tells Hub about its sessions.", {
+      timeout: 15_000,
+    });
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+    await view(page).getByText("What each program reports", { exact: true }).click();
     const seen = view(page).getByRole("table", { name: "What each program reports" });
     await expect(seen.getByRole("row", { name: /^Antigravity/ })).toContainText(
       "Antigravity doesn't tell Hub when it waits for you",
@@ -122,7 +137,6 @@ for (const size of sizes) {
     expect(await wide(page)).toEqual([]);
 
     // Its sessions, by folder, with the model and without a guess at what they wait for.
-    await view(page).getByRole("button", { name: "Back", exact: true }).click();
     const quiet = view(page).getByRole("region", { name: "Inactive for 10+ minutes" });
     await expect(quiet).toContainText("star-map");
     await expect(quiet).toContainText("Working, no activity for 14 min");
@@ -152,7 +166,7 @@ for (const size of sizes) {
     expect(await wide(page)).toEqual([]);
     await shot(page, "agent");
 
-    await agentsPage(page, "Session sources");
+    await openSettings(page, "Agents");
     await shot(page, "heard");
     // The tick follows what Hub did, not the click.
     await box.click();
@@ -161,6 +175,7 @@ for (const size of sizes) {
       "Hub has deleted what it knew about sessions in Antigravity. It won't show new ones.",
     );
     await expect(part.locator("pre")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await goTo(page, "Agents");
     await expect(agent(page, "star-map")).toHaveCount(0);
   });

@@ -56,7 +56,6 @@ export function Providers() {
       disabled={busy}
       data-unsaved={dirty || undefined}
     >
-      <h3>AI providers</h3>
       <p>
         An AI model can help you categorize projects, fill in their details, choose covers and find
         titles for issues. Hub shows you what it sends and asks first. Only for a title, pressing{" "}

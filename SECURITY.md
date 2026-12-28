@@ -179,7 +179,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - An agent's request that needs a native confirmation waits in the owner's inbox, in memory, for up to ten minutes. The confirmation opens only when the owner approves it there. Denying it or letting it expire tells the agent. Revoking the grant or closing Hub ends it without acting (ADR 0032). While 12 calls of one access are open, Hub refuses another that can take minutes, so that waiting requests can't use up the 16 connections it takes from an access (ADR 0073).
 - **Pause all agents** answers reads only and ends waiting requests until the owner resumes. It lives in memory, and leases run on (ADR 0033).
 - Dispatching only records who should do the work. It never starts, stops or messages a session. Agents fetch work with `queue`, which only reads.
-- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. **Settings → Agent access** lists every call under **Recent activity**, but for the command that waits (see Waiting for news).
+- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. **Agent access** lists every call under **Recent activity**, but for the command that waits (see Waiting for news).
 - Issue keys are names and not secrets. A grant for one project finds only that project's keys, and another project's key fails like an unknown one ([ADR 0029](docs/adr/0029-issue-keys.md)).
 
 **Remembered apps** (ADR 0038, H32). The owner can let a named desktop app keep full access across restarts until they revoke it.
@@ -857,7 +857,7 @@ Hub puts a project's finished files on the owner's own website, where anyone wit
 
 **Claude Code and Codex on this computer** (ADR 0035)
 
-- Reading starts only after the owner answers a one-time notice that names the folders. While it is on and a window is open, main reads every five seconds: the entries in `<claude home>/sessions`, and in the Codex home the names of locks, the index of names and the first and last lines of recent session files. For the branch it reads up to 4 KiB of `HEAD` in the session's folder or its worktree.
+- Reading starts only after the owner turns an app on in Settings, which names its folder, or answers the one-time notice that names them all. Each app has its own switch, and Hub opens no file of one that is off. An app that a later Hub supports stays off until the owner turns it on. While one is on and a window is open, main reads every five seconds: the entries in `<claude home>/sessions`, and in the Codex home the names of locks, the index of names and the first and last lines of recent session files. For the branch it reads up to 4 KiB of `HEAD` in the session's folder or its worktree.
 - It opens only regular files, limits every read and the number of files, runs no program, and never opens Claude Code's `.key` files or Codex's locks. It takes only metadata and turn lines, and doesn't parse or keep prompts, replies or tool output. Sessions stay in memory. Any program of the user that can write those folders can show misleading ones.
 
 **Antigravity's hooks** (ADR 0073) are off by default. Hub reads no file of Antigravity's and writes none.

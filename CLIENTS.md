@@ -12,7 +12,7 @@ How an agent gets access to Hub, and every tool it can use. Hub sends its own gu
 
 ## Access
 
-In the desktop app open **Settings**, then **Agent access**. Enter a unique agent name and choose one of these. **Add agent…** and the native prompt copy a private grant, which the app calls an access key. Use one for each agent, so that **Recent activity** tells them apart.
+In the desktop app open **Settings → Agents** and choose **Manage access**. Enter a unique agent name and choose one of these. **Add agent…** and the native prompt copy a private grant, which the app calls an access key. Use one for each agent, so that **Recent activity** tells them apart.
 
 | Access | What it allows |
 |---|---|
@@ -76,7 +76,7 @@ None of these setups was tested in its host, only the protocol. For hosts that u
 
 The desktop apps of Claude, Codex and Antigravity start MCP servers from their own config and can't take a grant from a terminal. Remembered access (ADR 0038) needs no Node and no pasted token.
 
-1. In Hub open **Settings → Agent access**, name the app, for example `Claude`, choose **Permanent full access (desktop apps)** and **Add agent…**, then confirm.
+1. In Hub open **Settings → Agents → Manage access**, name the app, for example `Claude`, choose **Permanent full access (desktop apps)** and **Add agent…**, then confirm.
 2. Open **Set up Claude** under the app, choose the app and **Copy setup**. The setup holds paths only, never the grant.
    - **Claude desktop app:** Settings → Developer → Edit Config, and merge the entry into `mcpServers` in `claude_desktop_config.json`.
    - **Codex app and CLI:** add the entry to `~/.codex/config.toml`.
@@ -93,7 +93,7 @@ The app then connects whenever Hub is open, until you revoke the access. It runs
 - The reply to a call that was sent again has `earlier`: this is what came of the request you made at that time, and Hub did nothing anew. Each result is handed out once, for up to ten minutes. After that the same call is a new request, and the owner is asked again.
 - Calls are answered in the order they were sent. Four requests can wait for the owner on one connection. The next is refused as `busy`, and wasn't made. Everything else goes on.
 - It names the conversation with each call, and the client takes that for the session. So several conversations on one connection hold their own claims.
-- Its sessions show in Hub through its hooks, which are apart from this setup. The [guide](GUIDE.md#agent-sessions) has the steps.
+- Its sessions show in Hub through its hooks, which are apart from this setup. The [guide](GUIDE.md#sessions-in-antigravity) has the steps.
 - It reads a project's `AGENTS.md`, and skills in `.agents/skills/<name>/SKILL.md` or `~/.gemini/config/skills/`.
 
 ### A name for one folder or one run

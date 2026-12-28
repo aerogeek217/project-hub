@@ -358,7 +358,7 @@ for (const { what, where, asks, open, before, happens, shows, goes } of kinds) {
         harness: () => ({
           ...{ enabled: true, port: 4100, platform: "linux", state: "ok", sources: [], links: {} },
           ...{ sessions: beside.sessions, version: "0.2.32", checkedAt: time, generatedAt: time },
-          local: { enabled: false, decided: false, folders: { claude: "/c", codex: "/x" } },
+          ...{ apps: [], asked: false },
         }),
         checkLocations: () => beside.folders,
         pulls: () => ({ access: "on", repo: "demo/radio", rows: beside.pulls, more: 0, at: time }),

@@ -40,7 +40,8 @@ import { formPlace, useSendAny } from "./Requirements";
 import { pageName, RulesPage, runningRow } from "./RulesPage";
 import { hasRules, useRules } from "./rulesData";
 import { Changes } from "./SessionBoard";
-import { Config, Settings, settings } from "./Settings";
+import { Config, settings } from "./Settings";
+import { type Section, SettingsDialog } from "./SettingsDialog";
 import {
   type Beside,
   type Crumb,
@@ -252,7 +253,7 @@ function App() {
     [],
   );
   // Open, and perhaps with a section to begin with.
-  const [preferences, showSettings] = useState<boolean | "sync">(false);
+  const [preferences, showSettings] = useState<Section>();
   const server = useServer();
   const [entries, setEntries] = useState<PlanningEntry[]>();
   /** Shows what a read or a write of the journal gave, and never one that is older (B65). */
@@ -752,7 +753,7 @@ function App() {
     choice.size > 0 && <LeftOutLine words={leftOutWords(left) || nothingMore} all={showAll} />;
   /** Settings opens a page in its place; Back returns to the Settings button. */
   function fromSettings(next: Page) {
-    showSettings(false);
+    showSettings(undefined);
     nav.go(next, settingsButton.current);
   }
   const waits = amount(nowData.needs);
@@ -848,7 +849,7 @@ function App() {
               },
             ]
           : []),
-        { label: "Settings", run: () => showSettings(true) },
+        { label: "Settings", run: () => showSettings("approvals") },
         // Near the end, so that what people already type still finds the same command first.
         { label: pageName, also: "rules for agents documents", run: () => openRules() },
         ...(bridge
@@ -883,7 +884,7 @@ function App() {
         nav={nav}
         open={openMenu}
         notes={notes}
-        settings={() => showSettings(true)}
+        settings={() => showSettings("approvals")}
         settingsRef={settingsButton}
         demo={demo}
       />
@@ -1085,7 +1086,6 @@ function App() {
             inbox={inbox}
             choice={shows}
             showAll={showEvery}
-            refresh={adopt}
             update={put}
             open={(p, item, edit) =>
               edit && item
@@ -1200,9 +1200,8 @@ function App() {
                   />
                 }
                 view={page.view}
-                go={(view) => nav.go({ ...page, view })}
                 server={server}
-                openSync={() => showSettings("sync")}
+                openSettings={showSettings}
                 openLinked={(link) => {
                   const p = projects.find((item) => item.id === link.projectId);
                   if (p && link.itemId) openItem(p, link.itemId);
@@ -1320,8 +1319,8 @@ function App() {
         />
       )}
       {preferences && projects && (
-        <Settings
-          first={preferences === true ? undefined : preferences}
+        <SettingsDialog
+          first={preferences}
           server={server}
           projects={projects}
           saved={(p, updated) => {
@@ -1329,13 +1328,9 @@ function App() {
             cards.reset();
             setConfig(p);
           }}
-          close={() => showSettings(false)}
-          agents={bridge}
-          open={(target) => {
-            if (target !== "discover") return fromSettings({ kind: "agents", view: target });
-            showSettings(false);
-            showDiscovery(true);
-          }}
+          close={() => showSettings(undefined)}
+          access={bridge ? activity.state.grants.length : undefined}
+          open={(view) => fromSettings({ kind: "agents", view })}
         />
       )}
       {discovering && (

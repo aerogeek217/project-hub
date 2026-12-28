@@ -56,7 +56,6 @@ import {
   triageId,
 } from "../../packages/core/triagePage";
 import { givenBy } from "../../packages/core/undoDesk";
-import { undoUnsure } from "../../packages/core/undoNews";
 import { cameWhy, ownersWhy, reviewerNote, whatItIs } from "../../packages/core/whatNext";
 import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
 import { localDay, workspace } from "../../packages/core/work";
@@ -65,7 +64,6 @@ import { aboutOf, manyId, useAnswerDesk } from "./Answers";
 import { askedWords, useAsked } from "./AskFirst";
 import { focusPlace, lastPressed } from "./answerFocus";
 import { NewLine, openedAsNew, type Stop, StopLine } from "./asRead";
-import { load } from "./catalog";
 import { forget, noteOf, typedText, useKept } from "./DiscussionForm";
 import { Divider } from "./Divider";
 import { HoldsUp } from "./HoldsUp";
@@ -134,7 +132,6 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open" | "rules"> & {
   /** The projects of the bar above, which filter this page as any other. */
   choice: Choice;
   showAll: () => void;
-  refresh: (projects: Project[]) => void;
   /** One project as a write left it. */
   update: (p: Project) => void;
   open: (p: Project, item?: string, edit?: boolean) => void;
@@ -230,7 +227,6 @@ export function InboxPage({
   inbox,
   choice,
   showAll,
-  refresh,
   update,
   open,
   openRequirement,

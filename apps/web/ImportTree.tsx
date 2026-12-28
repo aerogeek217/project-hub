@@ -253,9 +253,7 @@ export const ImportTree = memo(function ImportTree({
               {query && <small>{row.location.path}</small>}
             </span>
           </button>
-          <small>
-            {detail}
-          </small>
+          <small>{detail}</small>
           <button
             type="button"
             className="scan-more"

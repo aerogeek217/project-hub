@@ -180,7 +180,8 @@ const baseState = {
   port: 4777,
   platform: "linux",
   links: {},
-  local: { enabled: false, decided: true, folders: { claude: "", codex: "" } },
+  apps: [],
+  asked: true,
 };
 
 async function catalog() {
@@ -544,6 +545,13 @@ test("the desktop source is opt-in, keeps the snapshot in memory and prunes manu
         valid: (l) => l.projectId === projectId && !l.itemId,
         now: () => now,
         get: (port, path) => getJson(port, path, { timeoutMs: 300 }),
+        // An app that Hub could read itself and that is off. Agent Lookout answers for it (PH-97).
+        local: {
+          apps: [{ id: "claude-code", folder: "/h/.claude" }],
+          read: async () => {
+            throw Error("It is off");
+          },
+        },
       });
     const source = make();
     expect(source.state()).toMatchObject({
