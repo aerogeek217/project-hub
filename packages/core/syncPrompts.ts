@@ -46,7 +46,7 @@ export const therePrompt = (
   detail: [
     "It got there from another of your computers, and that version can be different from the one here.",
     "Use the server's version: Hub sends nothing. What was changed only here is replaced, after Hub has made a backup.",
-    `Use this computer's version: it replaces what the server has, for your other computers too. Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here.`,
+    `Use this computer's version: it replaces what the server has, for your other computers too, even if one of them has the project to itself now. Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here.`,
     ...(placesWords(o.offer) ? [placesWords(o.offer) ?? ""] : []),
     "Whoever runs the server can read all of it.",
     workWords(o.cloudWork),
@@ -120,7 +120,7 @@ Check again: if whatever was wrong is over, syncing goes on.
 
 Use the server's version: what is on this computer is replaced, after Hub has made a backup.
 
-Use this computer's version: it replaces what the server has, for your other computers too.
+Use this computer's version: it replaces what the server has, for your other computers too, even if one of them has the project to itself now.
 
 Don't sync here any more: the project goes on here by itself, and the server isn't changed.`,
   answers: [
@@ -234,7 +234,7 @@ export function stoppedWords(
     case "withheld":
       return `${upper(by)} has seen changes in it that your server doesn't show here. The server may be keeping them back.`;
     case "taken":
-      return "Another of your computers went on with it while it was on this one.";
+      return "Another of your computers may have gone on with it while it was on this one.";
     case "refused":
       return "Your server doesn't take it like this any more, so Hub can't send anything.";
     case "named":

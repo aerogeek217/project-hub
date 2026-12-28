@@ -292,9 +292,20 @@ export function copyingDesk(o: CopyingOptions) {
           stops(id, { doubt: "changed" });
           return closed("stopped");
         }
+        if (reply.at.home && reply.at.home.key !== me.key) {
+          const mine = await desk.parts.renews(server, id);
+          if (typeof mine === "object") return mine;
+        }
         const later = ({ to: [revision, said] }: Written) =>
           revision > there.revision || said > there.said;
         const left = sync.ranges(id, read(id).of).filter(later);
+        if (!isWhole(left, there, here)) {
+          // Something that an agent in the cloud wrote isn't there any more, as after the server was
+          // put back. It goes there only as a part of a whole copy, which is for the owner to say.
+          unlocks(id);
+          stops(id, { doubt: "behind" });
+          return closed("stopped");
+        }
         if (left.some(({ key }) => key !== me.key)) {
           // This computer left the server and came back since, with another key.
           sync.unlist(id, there);
@@ -371,7 +382,9 @@ export function copyingDesk(o: CopyingOptions) {
       if (!isRefusal(there)) {
         const { of } = there.copy;
         const { revision, said } = there.at;
-        instead = { n: of.n, instead: { id: of.id, revision, said } };
+        // Whoever has it to itself hears that this one took its place.
+        const by = there.home ? { home: there.home.key } : {};
+        instead = { n: of.n, instead: { id: of.id, revision, said, ...by } };
       } else {
         const why = refused(there);
         if (why) return toldOf(why);
@@ -442,9 +455,14 @@ export function copyingDesk(o: CopyingOptions) {
     // Whether it was moved here at all, only the server knows.
     const no = sync.syncedAt(id)?.mode === "on" ? await desk.pull(id) : undefined;
     if (no) return no;
+    const { key } = server.joined.me;
+    if (read(id).home && read(id).home?.key !== key) {
+      const mine = await desk.parts.renews(server, id);
+      if (typeof mine === "object") return mine;
+    }
     const { mode, home, emptying } = read(id);
     if (!emptying) return saved;
-    if (mode === "here" && home?.key === server.joined.me.key) {
+    if (mode === "here" && home?.key === key) {
       try {
         const reply = await server.leaves(id);
         const why = isRefusal(reply) ? refused(reply) : undefined;
@@ -630,6 +648,10 @@ export function copyingDesk(o: CopyingOptions) {
           if (isRefusal(reply)) {
             const why = refused(reply);
             if (why) return toldOf(why);
+            if (reply.reason === "damaged") {
+              stops(id, { doubt: "refused", why: reply.why });
+              return failed("stopped");
+            }
             if (reply.reason !== "gone") return failed("refused");
             // The server kept nothing of it, so what is here goes there anew.
             if (sync.syncedAt(id)?.mode !== "away") return failed("moved");
@@ -721,6 +743,12 @@ export function copyingDesk(o: CopyingOptions) {
           const server = await serverFor(id);
           if (!server) return failed("out");
           try {
+            // One that is on this computer alone stays that, also after it joined again.
+            const { home } = read(id);
+            if (home && home.key !== server.joined.me.key) {
+              const mine = await desk.parts.renews(server, id);
+              if (typeof mine === "object") return toldOf(mine);
+            }
             const got = await everything(server, id, nothing);
             if ("ok" in got) return toldOf(refused(got) ?? closed("stopped"));
             checks(server, id, got);
@@ -786,6 +814,18 @@ export function copyingDesk(o: CopyingOptions) {
   }
 }
 export type CopyingDesk = ReturnType<typeof copyingDesk>;
+/**
+ * Whether these ranges go from what is there up to all that is here. Where they don't, something in
+ * between was signed by nobody, so none of the owner's computers can add it there.
+ */
+function isWhole(left: readonly Written[], there: Reached, here: Reached): boolean {
+  let [revision, said] = [there.revision, there.said];
+  for (const { from, to } of left) {
+    if (from[0] > revision || from[1] > said) return false;
+    [revision, said] = to;
+  }
+  return revision >= here.revision && said >= here.said;
+}
 /**
  * The last point where a change of a computer ends and up to which two copies are the same. What was
  * signed as one is never taken apart.

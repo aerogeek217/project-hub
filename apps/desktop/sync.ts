@@ -100,9 +100,15 @@ export function syncDesk(o: SyncOptions) {
     ...{ agents: o.agents, changed: () => o.changed(), failed, now },
     readOnly: o.readOnly ?? false,
   });
+  /** Whether a computer isn't in any more, once the server has said who is, this one with them. */
+  const isGone = (key: string) => {
+    const isIn = (one: string | undefined) =>
+      o.computers().some((other) => other.key === one && other.removed === undefined);
+    return isIn(had?.joined.me.key) ? !isIn(key) : undefined;
+  };
   const barred = () => (trouble?.why === "withheld" ? trouble.why : undefined);
   const desk = syncingDesk({
-    ...{ store: o.store, server, trusted: trust.trusted, told, now, failed },
+    ...{ store: o.store, server, trusted: trust.trusted, told, now, failed, isGone },
     changed(id) {
       copying.came(id);
       o.changed(id);
@@ -345,7 +351,11 @@ export function syncDesk(o: SyncOptions) {
     for (const { id, home } of projects) if (home) homes.set(id, home.key);
     for (const { id, mode, home } of sync.synced())
       if (mode === "away" && home && !homes.has(id)) homes.set(id, home.key);
-    const moved = [...homes].filter(([, by]) => by === key).map(([id]) => id);
+    // It can have had them to itself before it left the server and joined again.
+    const { name } = o.computers().find((one) => one.key === key) ?? {};
+    const before = o.computers().filter((one) => one.removed && one.name === name);
+    const keys = new Set([key, ...before.map((one) => one.key)]);
+    const moved = [...homes].filter(([, by]) => keys.has(by)).map(([id]) => id);
     const named = moved.flatMap((id) => titles.get(id) ?? o.store.titleOf(id) ?? []);
     const lone = projects.filter(
       ({ id, home }) => !home && !sync.syncedAt(id) && !trust.haveIt(id).some((by) => by !== key),

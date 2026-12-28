@@ -44,6 +44,11 @@ export type SyncingOptions = {
   told(why: Closed | undefined, until?: number): void;
   /** Something changed that the window or an agent that waits should see. */
   changed(id: string): void;
+  /**
+   * Whether the computer with that key isn't in the server any more, or nothing while this one
+   * hasn't heard who is.
+   */
+  isGone(key: string): boolean | undefined;
   /** Something that nobody expects, for the log. */
   failed(error: unknown): void;
   now?: () => number;
@@ -565,6 +570,43 @@ export function syncingDesk(o: SyncingOptions) {
     }
     return closed("offline");
   }
+  /**
+   * Whether that was this computer, which had the project to itself, left the server and joined again
+   * with another key. While the other key is still in there, it can as well be the computer that this
+   * one's catalog was copied from. Nothing as long as that isn't known.
+   */
+  function wasThis(server: Server, id: string, home: Pick<Home, "key">): boolean | undefined {
+    const before = sync.syncedAt(id)?.home?.key;
+    return home.key === before && home.key !== server.joined.me.key ? o.isGone(before) : false;
+  }
+  /**
+   * Tells the server that this computer still has a project to itself, where it knows that by the key
+   * from before. It gives why that can't be said now, or whether this computer has it.
+   */
+  async function renews(server: Server, id: string): Promise<Ended | boolean> {
+    // Any other answer says nothing of who has it.
+    const isAnswer = ({ reason }: Refusing) => ["gone", "away", "moved"].includes(reason);
+    const no = (reply: Refusing) => refused(reply) ?? (isAnswer(reply) ? false : closed("offline"));
+    try {
+      const now = await server.stands(id);
+      if (isRefusal(now)) return no(now);
+      let { home } = now.at;
+      const was = home && wasThis(server, id, home);
+      if (home && was === undefined) return closed("offline");
+      if (home && was) {
+        const { revision, chain, said, saidChain } = now.at;
+        const at = { revision, chain, said, saidChain };
+        const reply = await server.moves(id, "away", at, home.key);
+        if (isRefusal(reply)) return no(reply);
+        home = reply.at.home;
+      }
+      if (home?.key !== server.joined.me.key) return false;
+      if (sync.syncedAt(id)?.home) sync.stands(id, { home });
+      return true;
+    } catch (error) {
+      return without(error);
+    }
+  }
   /** Why the server doesn't give what is new in a project. */
   function declined(id: string, no: Refusing): Ended {
     const why = refused(no);
@@ -635,7 +677,17 @@ export function syncingDesk(o: SyncingOptions) {
     const isHere = had.mode === "here";
     // One that was moved here without telling the server has nothing to do with what is there.
     if (isHere && !had.home) return undefined;
-    if (isHere ? (one?.home ?? left)?.key === key : one && isSame(had, one)) return undefined;
+    if (
+      isHere ? had.home?.key === key && (one?.home ?? left)?.key === key : one && isSame(had, one)
+    )
+      return undefined;
+    // The server knows this computer by the key that it had before it joined again.
+    if (isHere && had.home?.key !== key) {
+      if (!one && left && wasThis(server, id, left) !== false) return undefined;
+      const mine = one?.home && (await renews(server, id));
+      if (mine) return typeof mine === "object" ? mine : undefined;
+      if (!isStill(had)) return undefined;
+    }
     if (one && !isHere) return pull(id);
     const mode = left?.key === key ? "here" : "away";
     if (left && had.mode === mode && had.home?.key === left.key) return undefined;
@@ -691,7 +743,7 @@ export function syncingDesk(o: SyncingOptions) {
     /** What copying and moving a project needs of this (copying.ts). */
     parts: {
       ...{ inTurn, signs, serverFor, without, refused, stops, sendsPictures, everything, takes },
-      ...{ named, server: o.server, deliver, drops, ends, alone },
+      ...{ named, server: o.server, deliver, drops, ends, alone, renews },
       /** Who ends a copy or a move that was asked for and has no answer. */
       ending(run: (id: string) => Promise<Ended>) {
         moves = run;

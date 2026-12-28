@@ -112,7 +112,13 @@ const standing = z.strictObject({
   /** The owner said that the server keeps nothing of it, and that isn't done yet. */
   emptying: z.literal(true).optional(),
   /** What the first copy takes the place of, where the owner said so. */
-  instead: z.strictObject({ id: z.uuid(), revision: z.int(), said: z.int() }).optional(),
+  instead: z
+    .strictObject({
+      ...{ id: z.uuid(), revision: z.int(), said: z.int() },
+      /** The computer that had it to itself then, by its key. */
+      home: z.string().optional(),
+    })
+    .optional(),
   /** Why it stopped, and how it was before. */
   why: stopped.optional(),
   was: z.enum(modes).optional(),

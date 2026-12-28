@@ -52,6 +52,8 @@ const headIn = z.strictObject({
     .strictObject({
       ...{ id: z.string(), n: z.int().positive().optional() },
       ...{ revision: z.int(), said: z.int() },
+      /** The computer that had that one to itself, as the owner saw it. */
+      home: z.string().optional(),
     })
     .optional(),
   /** How many bytes it has, and when its last part came, until it's complete. */

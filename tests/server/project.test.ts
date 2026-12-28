@@ -357,6 +357,32 @@ describe.each(parts)("over %s", (_, make) => {
     expect(store.look()?.home).toBeUndefined();
   });
 
+  test("a computer that joined again keeps what it has to itself, and says by which key it had it", () => {
+    from.issue("Door");
+    const store = new ProjectStore(make(), from.id);
+    copied(store);
+    const again = { key: computer().key, name: "Laptop" };
+    const other = { key: computer().key, name: "Desk" };
+    const at = desk.ends(from.id, from.texts()).to;
+    store.moves({ type: "away", at }, { key: desk.key, name: "Laptop" });
+    const before = store.look()?.home;
+    const move = { type: "away", at, was: desk.key };
+    // Only for the one that has it now, at the very state that is there, and for nothing else.
+    for (const [input, by, reason] of [
+      [{ type: "away", at }, again, "away"],
+      [{ ...move, was: other.key }, again, "away"],
+      [{ ...move, type: "back" }, again, "away"],
+      [{ ...move, at: { ...at, said: at.said + 1 } }, again, "moved"],
+    ] as const)
+      expect(store.moves(input, by)).toMatchObject({ ok: false, reason });
+    expect(store.look()?.home).toEqual(before);
+    expect(store.moves(move, again)).toMatchObject({ ok: true });
+    expect(store.look()?.home).toEqual({ ...before, key: again.key });
+    // The answer was lost.
+    expect(store.moves(move, again)).toMatchObject({ ok: true });
+    expect(store.moves(move, { key: desk.key, name: "Laptop" })).toMatchObject({ reason: "away" });
+  });
+
   test("nothing of a project stays when it goes to one computer whole", () => {
     from.issue("Door");
     const db = new DatabaseSync(":memory:");
