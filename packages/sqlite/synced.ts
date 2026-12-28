@@ -24,7 +24,7 @@ import { apart } from "../core/computer";
 import { readDiscussion } from "../core/discussions";
 import { openedWith } from "../core/fromCloud";
 import type { Entry } from "../core/light";
-import { inside, type Keeps, type Known, talkInside } from "../core/outside";
+import { inside, type Keeps, type Known, partOutside, talkInside } from "../core/outside";
 import { nothing } from "../core/synced";
 import { Apart, type Mode, modes, others, SyncClosed, Waiting } from "../core/syncing";
 import { workspace } from "../core/work";
@@ -339,6 +339,8 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       alias(access) {
         const known = aliasOf.get(access)?.alias ?? made.aliases.get(access);
         if (known) return String(known);
+        // One that stands for an access already, here or on another computer, goes as it came.
+        if (accessOf.get(access)) return access;
         const alias = randomUUID();
         made.aliases.set(access, alias);
         return alias;
@@ -357,8 +359,17 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
     for (const one of paths) path.run(...one);
   }
   const known: Known = {
-    access: (alias) => accessOf.get(alias)?.access as string | undefined,
+    // Whatever isn't known came from another computer, and has to go back to it like that.
+    access(alias) {
+      const access = accessOf.get(alias)?.access as string | undefined;
+      if (access === undefined && !aliasOf.get(alias))
+        remember({ aliases: new Map([[alias, alias]]), paths: new Map() });
+      return access;
+    },
     text: (token) => pathOf.get(token)?.text as string | undefined,
+    get keeps() {
+      return keeps(newMade());
+    },
   };
 
   /** Each keeps the copy it was signed for, since the project can be sent anew as another one. */
@@ -668,6 +679,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       return {
         ...{ id, had: now && get(id), from: now?.at ?? nothing, copied: now?.copied },
         chainsAt: list.chainsAt(id),
+        asSent: <T extends object>(part: T) => partOutside(part, keeps(newMade())),
       };
     },
     /**

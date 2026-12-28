@@ -77,17 +77,21 @@ const gone = (value: unknown) => value === undefined || value === null;
 
 /** A question or a check that was asked for, and the item that it's on. */
 type Asked = { raise: Raise; on: string };
+/** A part of what is here as it went to others, where a computer has it in other words (outside.ts). */
+export type AsSent = <T extends object>(part: T) => T;
 /** What the entries so far say, as far as it takes to judge the next one. */
 export class Known {
   readonly #p: Project | undefined;
+  readonly #asSent: AsSent;
   readonly #items = new Map<string, Item>();
   readonly #asked = new Map<string, Asked>();
   readonly #settled = new Set<string>();
   readonly #made = new Set<string>();
   readonly #requirements = new Map<string, Requirement>();
   last: Entry | undefined;
-  constructor(p: Project | undefined) {
+  constructor(p: Project | undefined, asSent: AsSent = (part) => part) {
     this.#p = p;
+    this.#asSent = asSent;
     this.last = p?.history.at(-1);
   }
   add(entry: Entry) {
@@ -103,8 +107,10 @@ export class Known {
       this.#made.add(item.id);
   }
   /** An item by its ID. */
-  get = (id: string): Item | undefined =>
-    this.#items.get(id) ?? (this.#p && workspace(this.#p).items.get(id));
+  get = (id: string): Item | undefined => {
+    const [came, had] = [this.#items.get(id), this.#p && workspace(this.#p).items.get(id)];
+    return came ?? (had && this.#asSent(had));
+  };
   /** Whether it's an agent's own step, which it finishes itself. */
   isStep = (item: Item): boolean => {
     const has = (id: string) => this.#made.has(id) || (!!this.#p && agentMade(this.#p).has(id));
@@ -112,7 +118,7 @@ export class Known {
   };
   asked(id: string): (Asked & { open: boolean }) | undefined {
     const had = this.#p && requests(this.#p).get(id);
-    const one = this.#asked.get(id) ?? had;
+    const one = this.#asked.get(id) ?? (had && { ...had, raise: this.#asSent(had.raise) });
     return one && { ...one, open: !this.#settled.has(id) && !had?.resolution };
   }
   requirement(id: string): Requirement | undefined {

@@ -114,6 +114,7 @@ describe("X5 what stands for a path", () => {
   const known: Known = {
     access: () => undefined,
     text: (t) => (t === "aaaaaaaaaaaaaaaa" ? path : undefined),
+    keeps,
   };
   const stands = leftOut("aaaaaaaaaaaaaaaa");
   /** A review from the cloud whose build is that. */
@@ -137,7 +138,9 @@ describe("X5 what stands for a path", () => {
     expect(event.safeParse(short).success).toBe(true);
   });
   test("X5b isn't always the same once it goes out again, so each text is kept as it came", () => {
-    const came = review(`see /etc ${stands}`);
+    // The server keeps what an agent in the cloud wrote as it is, also with a path of its own in it.
+    const sent = JSON.stringify(review(`see here ${stands}`)).replace("see here", "see /etc");
+    const came = event.parse(JSON.parse(sent));
     const again = outside(inside(came, known), keeps);
     expect(JSON.stringify(again)).not.toBe(JSON.stringify(came));
   });

@@ -162,6 +162,7 @@ app
       (projectId) => coordinator(projectId),
       (projectId) => workflow.returnLimit(projectId),
       (projectId) => there(projectId),
+      () => [ownHome],
     );
     if (!smoke) {
       const schedule = () =>

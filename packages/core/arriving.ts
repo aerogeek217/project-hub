@@ -1,7 +1,7 @@
 import { event, extended, type Project } from "../contracts";
 import { type DiscussionEntry, discussionEntry } from "../contracts/discussions";
 import { type Copied, message, type Newer, type Reached } from "../contracts/sync";
-import { isStrange, Known } from "./byKey";
+import { type AsSent, isStrange, Known } from "./byKey";
 import { withKey } from "./index";
 import { type Entry, same } from "./light";
 import { haveText, isAt, writtenText } from "./synced";
@@ -159,6 +159,8 @@ export type Here = {
   /** The server that it's joined to. */
   address: string;
   had: Project | undefined;
+  /** A part of it as it went to others, since that's what they changed. */
+  asSent?: AsSent | undefined;
   /** How far it is, and the chains at any point up to there. */
   from: Reached;
   chainsAt: ChainsAt;
@@ -258,13 +260,13 @@ export function arriving(here: Here, got: Got, judges: Judges): Arrived {
     for (let n = start.said + 1; n <= stop.said; n++) ofKeys.said.delete(n);
   }
   // What a computer took back counts as never written, so what comes after is judged by the rest.
-  let known = new Known(had);
+  let known = new Known(had, here.asSent);
   let took = false;
   if (ofKeys.entries.size)
     for (const [i, entry] of entries.entries()) {
       const { revision, work } = entry;
       if (ofKeys.entries.has(revision)) {
-        if (took) known = new Known(after(id, had, entries.slice(0, i)));
+        if (took) known = new Known(after(id, had, entries.slice(0, i)), here.asSent);
         took = false;
         if (isStrange(entry, known)) throw new Doubtful("strange", { revision });
       }
