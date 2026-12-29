@@ -164,7 +164,7 @@ export type Numbered = z.infer<typeof numbered>;
  */
 const upTo = reached.extend({ decided: moment.optional() });
 export type UpTo = z.infer<typeof upTo>;
-export const mostWith = 50;
+export const mostWith = 200;
 /**
  * What one computer says of another (ADR 0098): the owner compared its code there, so it's one of
  * theirs, or they removed it.
@@ -177,8 +177,9 @@ const said = z.strictObject({
   /** For one that was removed: how far each project was, up to where what it signed counts. */
   counts: z.record(projectId, upTo).optional(),
   /**
-   * For one that was removed: the settings that counted then. Later ones that it signed don't. Those
-   * in `with` it signed as well, and they came into these from other ones, so they count too.
+   * For one that was removed: the settings that counted then. Later ones that it signed don't.
+   * `with`: the ones that whoever removed it had gone by until then, the latest ones last. Where a
+   * server was put back, others can be put on top of any of those.
    */
   settings: numbered.extend({ with: numbered.array().max(mostWith).optional() }).optional(),
   /** For one that was removed: it counted there until then. */
@@ -275,7 +276,8 @@ export const shared = z.strictObject({
   skips: z.tuple([z.int().positive(), z.int().positive()]).array().max(200).optional(),
   /**
    * The last ones of other computers that these came after, by who signed them. One of those can have
-   * been removed by then, and whoever made these may not know that.
+   * been removed by then, and whoever made these may not know that. The ones that came in last are at
+   * the end, so whatever somebody makes up doesn't put those out.
    */
   after: numbered.extend({ by: computerKey }).array().max(mostAfter).optional(),
   /** Whose those are, where they don't count for the computer that made these. */

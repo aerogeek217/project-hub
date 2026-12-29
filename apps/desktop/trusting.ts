@@ -66,6 +66,7 @@ import {
   onTop,
   passedBy,
   passesOver,
+  pointsIn,
   rejoined,
   removing,
   type SettingsChain,
@@ -117,6 +118,8 @@ const earlier = z.strictObject({
   mine,
 });
 const mostLeft = 50;
+/** So many settings that this computer went by are kept, and so many of them from one server. */
+const [mostWent, mostOnce] = [300, 100];
 const trustFile = z.strictObject({
   version: z.literal(1),
   address: z.string().max(300),
@@ -144,6 +147,11 @@ const trustFile = z.strictObject({
    * computer put on top of such before it knew better, and those never count again.
    */
   left: numbered.extend({ by: computerKey.optional() }).array().max(mostLeft).default([]),
+  /**
+   * The settings that this computer went by, the latest ones last. A removal names them, since they
+   * counted until then (`lastSettings`).
+   */
+  went: numbered.array().max(mostWent).default([]),
   /** The next settings of this computer say that some of its own before them don't count. */
   takesBack: z.literal(true).optional(),
   /** What was changed on this computer and isn't on the server yet. */
@@ -195,6 +203,12 @@ const latestMoment = 253_402_214_400_000;
 const highest = Number.MAX_SAFE_INTEGER - 1_000_000;
 /** What the settings are made of, how a chain of them is made. */
 export const settingsChain: SettingsChain = { chained, digest: (one) => hashOf(settingsText(one)) };
+const nameOf = ({ n, hash }: Numbered) => `${n} ${hash}`;
+/** Each of these once, where it comes last. */
+const onceEach = <T extends Numbered>(all: readonly T[]): T[] => {
+  const last = new Map(all.map((one, i) => [nameOf(one), i]));
+  return all.filter((one, i) => last.get(nameOf(one)) === i);
+};
 /** A UUID that follows from a text, in the form for those that somebody makes by a rule (RFC 9562). */
 function uuidFrom(hash: string): string {
   const hex = Buffer.from(hash, "base64url").toString("hex");
@@ -295,8 +309,17 @@ export function trustingDesk(o: TrustingOptions) {
     return known;
   }
   function save(next: TrustFile) {
-    writePrivate(path, JSON.stringify(trustFile.parse(next)));
-    known = next;
+    const all = { ...next, went: wentBy(next) };
+    writePrivate(path, JSON.stringify(trustFile.parse(all)));
+    known = all;
+  }
+  /** Which settings this computer went by, with the ones that it goes by from now on. */
+  function wentBy(next: TrustFile): Numbered[] {
+    // Whoever saves can have what was here a moment ago, so what is stored is what goes on.
+    const last = known?.address === next.address ? known : next;
+    const now = basis(next);
+    if (!now || last.went.at(-1)?.hash === numberOf(now).hash) return last.went;
+    return onceEach([...last.went, ...pointsIn(now, settingsChain, mostOnce)]).slice(-mostWent);
   }
   /** What is kept for the server that is joined now, with this key. */
   function at(server: Server): TrustFile {
@@ -323,7 +346,7 @@ export function trustingDesk(o: TrustingOptions) {
     const isAny = paused.on.length || paused.off.length;
     // Of what the owner set for projects it hears once those sync there, and not before.
     const others = {
-      ...{ lists: [], marks: [], out: [], before: [], left: [], gone: {} },
+      ...{ lists: [], marks: [], out: [], before: [], left: [], gone: {}, went: [] },
       mine: isAny ? { pause: paused } : {},
     };
     save({
@@ -332,7 +355,7 @@ export function trustingDesk(o: TrustingOptions) {
       ...(isSame
         ? {
             ...{ lists: had.lists, marks: had.marks, mine: had.mine, out: had.out },
-            ...{ before: had.before, left: had.left, gone: had.gone },
+            ...{ before: had.before, left: had.left, gone: had.gone, went: had.went },
             ...basedOn(had),
           }
         : others),
@@ -380,7 +403,7 @@ export function trustingDesk(o: TrustingOptions) {
       isIn(key) && lists.some((one) => one.by === key && one.n > n);
     const over = former.map(({ key: about, name, at, n }): Said => {
       if (saidMore({ key: about, n })) return { kind: "trusts", about, name, at };
-      const settings = lastSettings(had, about);
+      const settings = lastSettings(had);
       return { kind: "removes", about, name, at: now(), counts, ...settings, counted: true };
     });
     says(server, [...mine.filter(({ about }) => !isOld(about)), ...over]);
@@ -420,22 +443,15 @@ export function trustingDesk(o: TrustingOptions) {
   }
   const named = new Set<string>();
   /**
-   * The last settings that count here, for whoever is told that a computer was removed. Those that
-   * stopped counting would count again for all who hear of them here.
+   * The last settings that count here, for whoever is told that a computer was removed, and the ones
+   * that this computer went by until then. It names none that it only heard of from others: whoever
+   * is removed could have named some that nobody has seen yet.
    */
-  /** The ones that count here as the owner removes that computer. */
-  function lastSettings(had: Pick<TrustFile, "waits" | "settled">, about: string) {
+  function lastSettings(had: TrustFile) {
     const last = sound(basis(had));
     if (!last) return {};
-    const its = latestOf(last, last.settings.settings.after ?? [], settingsChain).filter(
-      (one) => one.by === about && !isAmong(last, one, settingsChain),
-    );
-    // Which of the ones that came in are from that computer can't be told from their hashes, but
-    // whoever goes by this has them, and only looks for those that it signed.
-    const cameIn = [...(last.settings.settings.joined ?? []), ...its];
-    const others = [...new Map(cameIn.map(({ n, hash }) => [`${n} ${hash}`, { n, hash }])).values()]
-      .filter((one) => !isAmong(last, one, settingsChain))
-      .slice(-mostWith);
+    const no = [numberOf(last), ...had.left, ...lateIn(last, (one) => isOff(one))].map(nameOf);
+    const others = had.went.filter((one) => !no.includes(nameOf(one))).slice(-mostWith);
     return { settings: { ...numberOf(last), ...(others.length ? { with: others } : {}) } };
   }
   /**
@@ -869,6 +885,15 @@ export function trustingDesk(o: TrustingOptions) {
     const late = [...each, ...left];
     return late.length ? latestOf(all, late, settingsChain).slice(-mostPauses) : [];
   }
+  /**
+   * The same for what the owner says now, and why the agents wait. While the server doesn't answer
+   * nobody can tell whether some came too late, but the pause itself says that they did.
+   */
+  function heldFor(had: TrustFile): Signed[] {
+    const { on, off } = pauseHere(had);
+    const isHeld = ({ hash }: Signed) => on.includes(pauseOf(hash)) || off.includes(pauseOf(hash));
+    return lateIn(basis(had), (one) => isHeld(one) || isOff(one));
+  }
   /** The same for new ones that this computer is about to take. */
   function holdsNew(server: Server, all: Settled) {
     const had = at(server);
@@ -1146,21 +1171,27 @@ export function trustingDesk(o: TrustingOptions) {
   }
   /** The last ones that others signed among these and the ones before them. */
   function afterThose(me: string, last?: Settled, ours?: Settled): Signed[] {
-    const each = [last, ours].flatMap((one) => {
+    const [there, here] = [last, ours].map((one) => {
       if (!one) return [];
       const { key, settings } = one.settings;
-      const all = [
-        ...(settings.after ?? []),
-        ...(key === me ? [] : [{ ...numberOf(one), by: key }]),
-      ];
-      return latestOf(one, all, settingsChain);
+      const own = key === me ? [] : [{ ...numberOf(one), by: key }];
+      const all = [...(settings.after ?? []), ...own];
+      const parts = latestOf(one, all, settingsChain).map(nameOf);
+      return all.filter((it) => parts.includes(nameOf(it)));
     });
-    const once = [...new Map(each.map((one) => [`${one.n} ${one.hash}`, one])).values()];
-    const all = last ? latestOf(last, once, settingsChain) : [];
-    // Those that came in from other ones can be made up, so they don't take the room of the rest. Of
-    // these are also the ones that the last ones pass over, and that this computer goes by.
-    const rest = once.filter((one) => !(last && isPartOf(last, one)));
-    return [...rest, ...all].slice(-mostAfter);
+    // Both have the same room, and what came in last goes last. What's further ahead can be made up.
+    const [a, b] = [[...(there ?? [])].reverse(), [...(here ?? [])].reverse()];
+    const each = Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]);
+    const once = onceEach(
+      each
+        .flat()
+        .filter((one) => one !== undefined)
+        .reverse(),
+    );
+    // Of these are also the ones that the last ones pass over, and that this computer goes by.
+    const parts = (last ? latestOf(last, once, settingsChain) : []).map(nameOf);
+    const isOut = (one: Signed) => last && isPartOf(last, one) && !parts.includes(nameOf(one));
+    return once.filter((one) => !isOut(one)).slice(-mostAfter);
   }
   const contentOf = ({ settings: { settings } }: Settled): Content => {
     const { lists, returns, pause, copies } = settings;
@@ -1577,7 +1608,7 @@ export function trustingDesk(o: TrustingOptions) {
     const returns = eachOf(had.gone.returns, all.returns);
     const copies = eachOf(had.gone.copies, all.copies);
     // It takes the place of what another computer can still hold to be safe (`holds`).
-    const late = lateIn(basis(had), (one) => isOff(one)).map(({ hash }) => hash);
+    const late = heldFor(had).map(({ hash }) => hash);
     const withLate = <T>(id: string, { on, off }: Change<T> = { on: [], off: [] }) => ({
       ...{ on, off: [...new Set([...off, ...late.map((hash) => limitOf(hash, id))])] },
     });
@@ -1609,7 +1640,7 @@ export function trustingDesk(o: TrustingOptions) {
     const { on, off } = had.mine.pause ?? none;
     if (paused) return isPaused(now) ? { on, off } : { on: [...on, randomUUID()], off };
     // Also those that another computer still comes to because of settings that don't count.
-    const late = lateIn(basis(had), (one) => isOff(one)).map(({ hash }) => pauseOf(hash));
+    const late = heldFor(had).map(({ hash }) => pauseOf(hash));
     return together({ off: [...off, ...now.on, ...late] });
   }
   /**
@@ -1864,7 +1895,7 @@ export function trustingDesk(o: TrustingOptions) {
     heldBy(): string | undefined {
       const had = load();
       const { on } = pauseHere(had);
-      const all = had && on.length ? lateIn(basis(had), (one) => isOff(one)) : [];
+      const all = had && on.length ? heldFor(had) : [];
       const one = all.reverse().find(({ hash }) => on.includes(pauseOf(hash)));
       return one && (trusted().get(one.by)?.name || "Unknown");
     },
@@ -1894,7 +1925,7 @@ export function trustingDesk(o: TrustingOptions) {
     ) {
       const had = at(server);
       const counted = trusted().has(about) ? { counted: true as const } : {};
-      const said = { counts: { ...reach(), ...heads }, ...lastSettings(had, about), ...counted };
+      const said = { counts: { ...reach(), ...heads }, ...lastSettings(had), ...counted };
       const gone = { about, name, at: saidAt(server, about), ...said };
       const keep = stays.map(({ key, name }) => ({ about: key, name, at: saidAt(server, key) }));
       const all = removing(server.joined.me.key, had.lists, gone, keep);

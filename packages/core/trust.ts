@@ -79,10 +79,12 @@ function least(
  * counts on which of the two settings are the last ones, or on what the owner decided. And none can
  * say of itself up to where it counts. It's the same in whatever order the server gives what they said.
  */
-export function trustedBy(
+export const trustedBy = (
   me: string,
   statements: readonly Statement[],
-): ReadonlyMap<string, Trusted> {
+): ReadonlyMap<string, Trusted> => whoCounts(me, statements).all;
+/** Those, and `may`: whoever would count if it weren't for a removal that's in dispute. */
+function whoCounts(me: string, statements: readonly Statement[]) {
   const inOrder = [...statements].sort((a, b) =>
     a.by === b.by ? (a.about < b.about ? -1 : 1) : a.by < b.by ? -1 : 1,
   );
@@ -129,7 +131,7 @@ export function trustedBy(
       const [settings] = best.flatMap((one) => one.settings ?? []).sort((a, b) => a.n - b.n);
       all.set(about, { name: said[0]?.name ?? "", until, settings, by: said.map(({ by }) => by) });
     }
-    return all;
+    return { all, may: new Set(may.keys()) };
   }
 }
 /**
@@ -250,7 +252,8 @@ export function heard(
 
 /**
  * The same without what anybody could fill them with: the lists of computers that count here for
- * something, and of those that did before.
+ * something, and of those that did before. Also of the ones that don't as long as a removal is in
+ * dispute. Without them it would look as if nobody had removed anybody, until they come again.
  */
 export function counted(
   me: string,
@@ -258,8 +261,9 @@ export function counted(
   all: readonly Saying[],
   former: readonly Statement[] = [],
 ): Saying[] {
-  const trusted = trustedBy(me, [...saidIn(all), ...former]);
-  return all.filter(({ by }) => trusted.has(by) || known.some((one) => one.by === by));
+  const { all: trusted, may } = whoCounts(me, [...saidIn(all), ...former]);
+  const isKept = (key: string) => trusted.has(key) || may.has(key);
+  return all.filter(({ by }) => isKept(by) || known.some((one) => one.by === by));
 }
 
 /** Why what a computer wrote doesn't count as the owner's. */
@@ -371,6 +375,12 @@ export function latestOf<T extends Numbered & { by: string }>(
   const once = new Map(parts.map((one) => [`${one.n} ${one.hash}`, one]));
   const [others, here] = [[...once.values()].filter((one) => !isHere(one)), [...last.values()]];
   return [...others, ...here.sort((a, b) => a.n - b.n)];
+}
+/** The latest of these settings and the ones before them, but for those that they pass over. */
+export function pointsIn(all: Settled, by: SettingsChain, most: number): Numbered[] {
+  const has = inside(all, by);
+  const each = [...pointsOf(all, by)].map(([n, hash]) => ({ n, hash }));
+  return each.filter((one) => one.n > 0 && has(one) !== false).slice(-most);
 }
 /** What new settings on top of the ones that the server has say of those before them. */
 export function onTop(
@@ -561,11 +571,14 @@ export function signedCounts(
   const signer = trusted.get(by);
   if (signer && !signer.until) return true;
   const last = signer?.settings;
+  // Whoever let that one in is gone too, so nothing says of it itself up to where it counts. All that
+  // came before the settings that the owner went by at a removal had counted until then.
   const named = last ? [last] : [...trusted.values()].flatMap(({ settings }) => settings ?? []);
   const isIt = (it: Numbered) => it.n === n && it.hash === hash;
   if (named.some((it) => isIt(it) || it.with?.some(isIt))) return true;
   if (!isHad) return false;
-  return last ? last.n > n && isHad({ n, hash }, last) : !!signer || !named.length;
+  const isBefore = named.some((it) => it.n > n && isHad({ n, hash }, it));
+  return isBefore || (!last && (!!signer || !named.length));
 }
 /** Whether whoever made these had that one before them, and said that they pass over it. */
 export const passesOver = (all: Settled, one: Numbered, by: SettingsChain) =>
