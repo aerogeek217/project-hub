@@ -86,7 +86,7 @@ None of this has been tried with a real agent yet.
 ## Start with a dry run
 
 ```sh
-hub-runner --settings /Users/me/hub-runner/settings.json --dry-run
+hub-runner --settings C:/Users/me/hub-runner/settings.json --dry-run
 ```
 
 It says what would start now, and for each other item why it wouldn't. It changes nothing and starts nothing.
@@ -94,7 +94,7 @@ It says what would start now, and for each other item why it wouldn't. It change
 ## Start and stop
 
 ```sh
-hub-runner --settings /Users/me/hub-runner/settings.json --for 3h
+hub-runner --settings C:/Users/me/hub-runner/settings.json --for 3h
 ```
 
 Every start has exactly one of the first three. Without one, or with something it can't read, the runner starts nothing and shows an example of each. There is no default and no setting for it. A dry run needs none.
@@ -181,7 +181,7 @@ The runner removes a worktree when it made it, nothing in it is uncommitted, and
 A worktree stays if you merged with a squash, because its commits aren't in the main branch then. To remove one yourself, run this in the project's folder:
 
 ```sh
-git worktree remove /Users/me/hub-runner/worktrees/PS-12
+git worktree remove C:/Users/me/hub-runner/worktrees/PS-12
 ```
 
 If the runner says that a worktree is only half made, Git is still making it or was ended in the middle of that. If it stays like that, use the same command with `-f -f` after `remove`. Do that also when you have deleted its folder yourself.

@@ -56,6 +56,11 @@ test("Release packages and smoke tests the installer and publishes only from a t
   // What it publishes is what was uploaded, from the folder that the download unpacks into.
   const [packaging = "", publishing = ""] = release.split("\n  publish:");
   expect(packaging).toMatch(/upload-artifact@.*\n +with:\n +name: project-hub-windows-x64\n/);
+  expect(packaging.match(/^ +release\/\S+$/gm)?.map((line) => line.trim())).toEqual([
+    "release/Project-Hub-Setup-*.exe",
+    "release/Project-Hub-*-win-x64-no-setup.zip",
+    "release/SHA256SUMS.txt",
+  ]);
   expect(publishing).toMatch(
     /download-artifact@.*\n +with:\n(?: +#.*\n)? +name: project-hub-windows-x64\n +path: assets\n/,
   );

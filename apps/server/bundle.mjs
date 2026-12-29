@@ -40,7 +40,9 @@ const hostModules = {
     onResolve({ filter: /^(?:https?:|data:|\/\/)/ }, ({ path }) => ({
       errors: [{ text: `Nothing may come from ${path}` }],
     }));
-    onResolve({ filter: /^\./ }, ({ path, importer }) => {
+    // Also by its full path, as from a folder on another drive of Windows.
+    onResolve({ filter: /^(?:\.|\/|[a-z]:)/i }, ({ path, importer, kind }) => {
+      if (kind === "entry-point") return undefined;
       const name = relative(root, resolve(dirname(importer), path)).replaceAll("\\", "/");
       // A test may begin with more than the host's file has.
       if (relative(root, importer).replaceAll("\\", "/").startsWith("tests/")) return undefined;
