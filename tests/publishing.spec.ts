@@ -56,6 +56,7 @@ test("from no key to published, one step after the other", async ({ page }) => {
   const name = box.getByLabel("Address", { exact: true });
   await expect(name).toBeFocused();
   await expect(name).toHaveValue("radio");
+  await expect(box).toContainText(`${domain}/projects/`);
   await name.fill("My Radio");
   await box.getByRole("button", { name: "Choose folder…" }).click();
   await expect(box.getByRole("alert")).toContainText("lowercase letters");
@@ -68,7 +69,7 @@ test("from no key to published, one step after the other", async ({ page }) => {
     kind: "folder",
     name: "radio",
   });
-  await expect(box).toContainText(`radio.${domain}`);
+  await expect(box).toContainText(`${domain}/projects/radio`);
   await expect(box).toContainText("Not published yet.");
   await expect(box).toContainText(path);
 
@@ -101,7 +102,7 @@ test("it asks the site when it opens, and says what changed and what went wrong"
   await expect(page.getByRole("tooltip").filter({ visible: true })).toContainText("keeps the link");
   await box.getByRole("button", { name: "Change what is published…" }).click();
   await box.getByRole("button", { name: "Cancel" }).click();
-  await expect(box).toContainText(`radio.${domain}`);
+  await expect(box).toContainText(`${domain}/projects/radio`);
 });
 
 test("the key in Settings is replaced and removed, on a narrow window too", async ({ page }) => {

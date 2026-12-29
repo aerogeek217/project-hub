@@ -1,19 +1,21 @@
 # 0201 · Publish a project to your own website
 
-Accepted for B201, PH-113 and H44, and for installers with B202 and PH-140. The website itself is another repository.
+Accepted for B201, PH-113 and H44, for installers with B202 and PH-140, and for one address with B209 and AG-9. The website itself is another repository.
 
 **Problem.** The owner wants to show a project to friends with one link. Each one needed files built, a tool on the command line, a key and settings at the host.
 
-**What the owner decided on 26 December 2026.**
+**What the owner decided on 26 December 2026,** and the last point on 29 December.
 
 - Friends open a secret link. They don't sign in and type no PIN.
 - Hub has a key that can only publish. It is made on the website's own admin page, once for each computer.
 - A coordinator may publish too, but only where it may also approve all finished work. Where it approves only small things, only the owner does.
 - Nothing has to be set up at the host for each project.
+- All projects share one address, such as `example.com/projects/radio`, though that means less protection between them.
 
 **Decision.**
 
-- **One website holds all projects,** each at a name of its own, such as `radio.example.com`. It has three parts Hub knows of: the projects, `admin.` for the owner, and `publish.` for Hub. The key names its website, so Hub has no address built in, and the same build works for anyone who runs such a site.
+- **One website holds all projects,** each in a folder of its own, such as `example.com/projects/radio`. It has three parts Hub knows of: `/projects/`, `admin.` for the owner, and `publish.` for Hub. The key names its website, so Hub has no address built in, and the same build works for anyone who runs such a site.
+- **A project has to work inside a folder.** One that asks for `/app.js` would show friends an empty page. So Hub looks in pages, styles and scripts for addresses that start at the top of the website and mean a file of the project. In a page's tags, in styles and in import maps a browser is sure to look in the wrong place, so Hub names the file and uploads nothing. A script may still put the folder in front, so for that the prompt says that something may be missing, once, when the owner picks the folder. Hub goes by the text and runs nothing, so it doesn't find an address that is put together from parts. It searches the first 16 MB of a file, since more would hold up everything else.
 - **The key can list projects and replace the files of one.** It can't make, read or stop a link, delete a project or reach anything else at the host. The website keeps only its fingerprint. Hub seals it as it does the GitHub keys (ADR 0044).
 - **The owner picks once what is published:** a folder of finished pages, a folder of installers or one HTML file, in the system's own window, and a native prompt shows it with its address and what is there now. After that **Publish** asks nothing more. Hub builds nothing and runs no command.
 - **Hub refuses what looks like a mistake:** source code (`package.json` or `node_modules` in the folder), private keys and password files, a folder that has neither an `index.html` nor only installers, links that lead elsewhere, more than 2,000 files, 200 MB in one file or 500 MB in all. Hidden files stay out.
@@ -25,8 +27,8 @@ Accepted for B201, PH-113 and H44, and for installers with B202 and PH-140. The 
 - **What Hub remembers** is in two sealed files of the profile, because folders and keys belong to one computer. What the owner picked is sealed as well, or an agent that can write there could point Hub at another folder. The catalog, its schema and backups don't change.
 - **The window about review levels asks one question,** "Who approves finished work?", with short answers in everyday words. A first version kept the long texts in tooltips, and the owner turned that down: too much text, and a title that says nothing. What was cut is in the guide.
 
-**Rejected.** A key of the host in Hub: it could change the website itself and whatever else the owner has there, and each project would need settings. Links in Hub: the key could then open every project, and each computer would hold them. A public repository that publishes itself: friends only, the owner said. Building in Hub: it would run commands from a project's folder. Building the download page in Hub: every computer would then make its own, and the website has the look. Asking before each upload: the owner has said what goes where, and an agent that may close their work can already change what they see.
+**Rejected.** A name of its own for each project, such as `radio.example.com`: B201 had that, and browsers keep such projects apart. The owner prefers one address. No link had been sent, so the old addresses don't lead to the new ones. Changing a project's files so that they work in a folder: Hub would put something online that nobody has tried. A key of the host in Hub: it could change the website itself and whatever else the owner has there, and each project would need settings. Links in Hub: the key could then open every project, and each computer would hold them. A public repository that publishes itself: friends only, the owner said. Building in Hub: it would run commands from a project's folder. Building the download page in Hub: every computer would then make its own, and the website has the look. Asking before each upload: the owner has said what goes where, and an agent that may close their work can already change what they see.
 
-**What stays possible.** Whoever has the link can pass it on, until the owner stops it. A program that runs as the owner can use the sealed key to replace what is online, and Hub then says that other files are there. A coordinator can publish work that turns out wrong, and with installers friends run it on their own computers. Hub doesn't check an installer or its signature. Publishing the earlier files again puts it right, since the website keeps no history.
+**What stays possible.** Whoever has the link can pass it on, until the owner stops it. To a browser all projects are one website, so a page of one can read what another saved in a friend's browser, open the others that this friend may open, and pass itself off as one of them. A program that runs as the owner can use the sealed key to replace what is online, and Hub then says that other files are there. A coordinator can publish work that turns out wrong, and with installers friends run it on their own computers. Hub doesn't check an installer or its signature. Publishing the earlier files again puts it right, since the website keeps no history.
 
-**Roll back** with the build before. A build without publishing ignores the two files. One with B201 alone can't read what was picked once a folder of installers is among it, so the owner picks again there for each project. What is online stays, and the key works until it is revoked on the admin page.
+**Roll back** with the build before. One from before B209 publishes to the same place and shows the old address. A build without publishing ignores the two files. One with B201 alone can't read what was picked once a folder of installers is among it, so the owner picks again there for each project. What is online stays, and the key works until it is revoked on the admin page.

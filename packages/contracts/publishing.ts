@@ -11,6 +11,8 @@ export const publishLimits = {
   file: 200 * 1024 * 1024,
   project: 500 * 1024 * 1024,
   path: 500,
+  /** As much of a file is searched for addresses. More would hold up everything else. */
+  text: 16 * 1024 * 1024,
   /** In a folder that has nothing else. */
   installers: 10,
   piece: 1024 * 1024,
@@ -21,7 +23,7 @@ export const publishLimits = {
 const projectId = z.string().min(1).max(200);
 const time = z.number().int().nonnegative().max(8.64e15);
 const sha = z.string().regex(/^[0-9a-f]{64}$/);
-/** The first part of the project's address: `boat` for boat.example.org. */
+/** The last part of the project's address: `boat` for example.org/projects/boat. */
 export const siteName = z
   .string()
   .max(42)
@@ -103,6 +105,8 @@ export const publishStop = z.enum([
   "mixed",
   "switched",
   "source",
+  /** A file is asked for at the top of the site, and the project isn't there. */
+  "rooted",
   "unsafe",
   "private",
   "many",
@@ -160,7 +164,7 @@ export const publishingState = z.strictObject({
   /** An upload of this project that is going on, in bytes. */
   sending: z.strictObject({ sent: time, total: time }).optional(),
   stopped: publishStop.optional(),
-  /** The file the last stop is about, as a path inside what was picked. */
+  /** The file the last stop is about, as a path inside what was picked, and what it asks for. */
   about: z.string().max(publishLimits.path).optional(),
 });
 export type PublishingState = z.infer<typeof publishingState>;

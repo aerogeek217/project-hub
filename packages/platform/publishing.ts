@@ -14,7 +14,15 @@ import {
   siteProjects,
 } from "../contracts/publishing";
 import { plainLine } from "../core/plainLine";
-import { filesText, goodPath, isInstaller, privateName, privateStart } from "../core/publishing";
+import {
+  askedFromTop,
+  asksForFiles,
+  filesText,
+  goodPath,
+  isInstaller,
+  privateName,
+  privateStart,
+} from "../core/publishing";
 import { metadata } from "./github";
 import { inspectLocation } from "./locations";
 
@@ -43,7 +51,12 @@ const same = (a: Id, b: Id) => a.dev === b.dev && a.ino === b.ino;
 /** Where a file was found, with the folders that lead to it from the one that was picked. */
 type Found = { path: string; at: string; folders: readonly (Id & { at: string })[] };
 /** A file as it was read: a fingerprint for each piece, so that a later change is noticed. */
-export type ReadFile = Found & { size: number; pieces: readonly string[] };
+export type ReadFile = Found & {
+  size: number;
+  pieces: readonly string[];
+  /** Another file that this one may look for at the top of the site. */
+  unsure?: string;
+};
 export type ReadFiles = { files: ReadFile[]; bytes: number; digest: string; installers: boolean };
 const sha = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 /** What computers put beside files by themselves. Everything with a dot in front stays out as well. */
@@ -88,19 +101,28 @@ async function opened({ at, path, folders }: Found) {
     throw error;
   }
 }
-async function readFile(found: Found, signal?: AbortSignal): Promise<ReadFile> {
+/** `has` knows the other files of the project, which this one may ask for. */
+async function readFile(
+  found: Found,
+  has: (path: string) => boolean,
+  signal?: AbortSignal,
+): Promise<ReadFile> {
   const { path } = found;
   const { file, size } = await opened(found);
   try {
     if (size > publishLimits.file) return stop("large", path);
     const pieces: string[] = [];
+    const text: Buffer[] = [];
     for (let n = 0; n * publishLimits.piece < size; n++) {
       if (signal?.aborted) return stop("stopped");
       const piece = (await pieceOf(file, n, size)) ?? stop("moved", path);
       if (!n && privateStart(piece.toString("latin1", 0, 200))) return stop("private", path);
       pieces.push(sha(piece));
+      if (asksForFiles(path) && n * publishLimits.piece < publishLimits.text) text.push(piece);
     }
-    return { ...found, size, pieces };
+    const top = askedFromTop(path, Buffer.concat(text).toString("utf8"), has);
+    if (top?.sure) return stop("rooted", `${path} asks for ${top.file}`);
+    return { ...found, size, pieces, ...(top ? { unsure: top.file } : {}) };
   } finally {
     await file.close();
   }
@@ -154,12 +176,17 @@ export async function readPlace(
     if (found.some((one) => one.path === "package.json" || one.path.startsWith("node_modules/")))
       stop("source");
     const files: ReadFile[] = [];
+    const paths = new Set(found.map((one) => one.path));
+    const has = (path: string) => paths.has(path);
     let bytes = 0;
     for (const one of found) {
-      const file = await readFile(one, signal).catch((error: unknown) => {
+      const file = await readFile(one, has, signal).catch((error: unknown) => {
         // The path in the site is index.html, and the owner knows the file by its own name.
         if (error instanceof PublishError && kind === "file" && error.about)
-          return stop(error.reason, basename(path));
+          return stop(
+            error.reason,
+            error.about.replace("index.html", () => basename(path)),
+          );
         throw error;
       });
       files.push(file);
