@@ -623,7 +623,7 @@ If you no longer have one of them, press **Remove…** beside its name. Its copi
 - **The lists in Settings,** such as statuses and types, are the same on all your computers. If two of them differ, Hub shows how, and you choose. When a change hasn't reached your server yet, a line on every page says so.
 - **To get it on another computer,** you don't have to do anything if you selected that one. Otherwise it's on the page Projects there, under **On your other computers**, with **Get a copy**. If that computer has it by itself already and it was changed there, Hub asks first, and makes a backup before it replaces anything.
 
-**When you have no connection,** you can read a synced project but not change it. The words beside the switch say how it stands. If Cloudflare's free limit for a day is used up, a line says when syncing goes on. Nothing is lost.
+**When you have no connection,** you can read a synced project but not change it. The words beside the switch say how it stands, and if it lasts, a line on every page says so too. If Cloudflare's free limit for a day is used up, that line says when syncing goes on. Nothing is lost.
 
 **If the connection breaks while something is being saved,** Hub says that it can't tell yet whether that was saved, and finds out by itself later. If it wasn't saved and another computer has changed the project since, Hub doesn't do it again by itself. A line at the top of the project then shows what it was, with its text. Copy the text to enter it again, or remove it.
 

@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { SyncStatus } from "../contracts/syncing";
 import type { Item } from "../contracts/work";
+import { atTime } from "./dates";
 import { handedAt, shutAt } from "./fromCloud";
 import { listed, quoted } from "./requests";
 import { nameList } from "./runningWork";
@@ -55,6 +56,16 @@ export function syncNote({ out, differs }: SyncStatus): string | undefined {
   return differs
     ? "This computer has other lists than your server, such as statuses or stages. Until you've chosen which ones to use, no other project can start syncing here."
     : undefined;
+}
+/** That no project that syncs can be changed now, and until when, where Hub knows it. */
+export function unansweredNote({ projects }: SyncStatus, now = Date.now()): string | undefined {
+  const can = "You can read synced projects, but not change them.";
+  for (const { state } of projects) {
+    if (state.is === "offline") return `Hub can't reach your server. ${can}`;
+    if (state.is === "limit")
+      return `Today's free limit on Cloudflare is used up. ${can} Syncing goes on ${atTime(state.until, { now })}.`;
+  }
+  return undefined;
 }
 /** What the owner changes for all computers counts here at once, and elsewhere through the server. */
 export function unsentNote({ unsent, held }: SyncStatus): string | undefined {

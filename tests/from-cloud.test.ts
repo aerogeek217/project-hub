@@ -1,8 +1,15 @@
 import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
+import type { SyncState } from "../packages/contracts/syncing";
 import type { WorkInput } from "../packages/contracts/work";
 import { strangeIn } from "../packages/core/byKey";
-import { cloudSays, cloudWaits, elsewhereWords, syncNote } from "../packages/core/cloudSays";
+import {
+  cloudSays,
+  cloudWaits,
+  elsewhereWords,
+  syncNote,
+  unansweredNote,
+} from "../packages/core/cloudSays";
 import { fieldsOf, queueFor } from "../packages/core/control";
 import { agentSays } from "../packages/core/coordinators";
 import {
@@ -541,6 +548,35 @@ test("the owner reads which work waits for them, and it is quiet once they allow
   );
   opens(b, { all: true });
   expect([says(made)?.shut, cloudWaits(b.state.p)]).toEqual([false, undefined]);
+});
+
+test("Hub says once that projects that sync can't be changed now, and until when it knows", () => {
+  const says = (...states: SyncState[]) =>
+    unansweredNote(
+      {
+        ...{ others: [], differs: false, out: false },
+        projects: states.map((state) => ({
+          ...{ id: crypto.randomUUID(), state, cloudWork: false, mark: 0 },
+        })),
+      },
+      Date.parse("2027-01-04T18:00:00Z"),
+    );
+  const gone = "Hub can't reach your server. You can read synced projects, but not change them.";
+  expect(says({ is: "off" }, { is: "offline" }, { is: "offline" })).toBe(gone);
+  const limit = says({ is: "limit", until: "2027-01-05T00:00:00.000Z" });
+  expect(limit).toMatch(
+    /^Today's free limit on Cloudflare is used up\. .+ Syncing goes on (at|on) .+\.$/,
+  );
+  // What only concerns one project stands on its own page.
+  const fine: SyncState[] = [
+    ...[{ is: "off" as const }, { is: "sending" as const }, { is: "current" as const }],
+    ...[
+      { is: "closed" as const, text: "Late" },
+      { is: "stopped" as const, text: "Damaged" },
+    ],
+    { is: "away", computer: "Desk" },
+  ];
+  expect([says(), says(...fine)]).toEqual([undefined, undefined]);
 });
 
 test("Hub says what else the owner has to know of their projects on other computers", () => {
