@@ -344,8 +344,13 @@ function settle(dir: string, destination: string, most = 3000) {
   }
 }
 /** Takes such a folder away again, if it's still there. Windows can need a moment for that too. */
-const clear = (dir: string) =>
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+function clear(dir: string) {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  } catch {
+    // It only takes space, and why the rest failed is what the owner has to hear.
+  }
+}
 export function stage(destination: string, fill: (dir: string) => void) {
   if (existsSync(destination)) throw Error("Choose a new restore directory");
   const dir = mkdtempSync(join(dirname(destination), ".restore-"));

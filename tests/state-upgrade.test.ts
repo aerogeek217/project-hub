@@ -239,7 +239,7 @@ for (const format of [40, 42, 43, 44])
       expect(all(path)).toEqual(before);
       if (!error) break;
       failed++;
-      expect([error.includes("disk is full"), version(path)]).toEqual([true, format]);
+      expect([error, version(path)]).toEqual([expect.stringContaining("disk is full"), format]);
       const again = await openCatalog(path);
       expect(again.differs()).toEqual([]);
       again.close();
