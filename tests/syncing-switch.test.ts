@@ -903,7 +903,7 @@ test("the questions say who gets it and what agents here may do then", () => {
   expect(asks(["Laptop", "Tower"], false)).toContain("“Laptop” and “Tower” get a copy.");
   expect(asks([], false)).toContain("until you allow it");
   // What nobody would think of is said before the first copy, in the window and in the question.
-  const along = "Earlier versions of your texts go too, and so do all your lists in Settings";
+  const along = "What your texts said before goes too, and so do all your lists in Settings";
   const older = " and anything hidden in older pictures, such as where a photo was taken";
   expect(asks([], false)).toContain(`\n\n${along}.\n\n`);
   const at = { address: "https://hub.example", cloudWork: false };

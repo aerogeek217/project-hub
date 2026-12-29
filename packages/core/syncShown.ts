@@ -161,7 +161,7 @@ export const sentWords = ({ issues, messages, pictures }: SyncOffer) =>
   ]);
 /** What goes along that nobody would think of when they read that. */
 export const alongWords = ({ pictures }: Pick<SyncOffer, "pictures">) =>
-  `Earlier versions of your texts go too, and so do all your lists in Settings${
+  `What your texts said before goes too, and so do all your lists in Settings${
     pictures ? " and anything hidden in older pictures, such as where a photo was taken" : ""
   }.`;
 export const staysWords = "your files, your code and where your folders are";

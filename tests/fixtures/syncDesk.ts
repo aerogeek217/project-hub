@@ -14,7 +14,7 @@ import { copiesIn, limitIn } from "../../packages/core/latest";
 import type { Prompt } from "../../packages/core/syncPrompts";
 import { type ComputerKey, newComputerKey } from "../../packages/platform/signing";
 import { type Cloud, cloud, good } from "../server/fixtures/cloud";
-import { computerAt, uuid } from "./syncing";
+import { computerAt, openStores, uuid } from "./syncing";
 
 /*
  * Computers with Hub on them and a server between them (B106), all in this process and made up. What
@@ -26,13 +26,22 @@ export function folder(): string {
   folders.push(dir);
   return dir;
 }
-/** Each test makes several, and all of them together would fill a disk after a while. */
+/**
+ * Each test makes several, and all of them together would fill a disk after a while. Windows deletes
+ * no folder whose catalog is still open, so those close first.
+ */
 afterAll(() => {
+  for (const store of openStores.splice(0))
+    try {
+      store.close();
+    } catch {
+      // A test closed it itself.
+    }
   for (const dir of folders.splice(0))
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch {
-      // Windows keeps one whose catalog is still open.
+      // A test opened something else in it.
     }
 });
 export const newServer = (address?: string): Promise<Cloud> =>
