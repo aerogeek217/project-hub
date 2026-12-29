@@ -203,7 +203,7 @@ After you save, **Link an issue** finds work that's already there or adds someth
 
 **The last word on a user requirement** is always yours. No agent can close the last issue for it, also when a bug turns up after you've reviewed it. You then review only that fix. If the work was finished without your review, the requirement says **Built, needs your review** and waits quietly. Choose **Mark as met…** when you're ready.
 
-**To write release notes,** open a project's **Details**, choose **Release notes** and pick the day of your last release under **Reviewed since**. Hub lists the user requirements you've reviewed since then and that still hold, by epic. Select **Also the technical requirements** to add those. Change the text as you like, then choose **Copy**. Hub doesn't save or publish it, so copy it before you close Hub.
+**To write release notes,** open a project's **Details**, choose **Release notes** and pick the day of your last release under **Reviewed since**. Hub lists the user requirements you've reviewed since then and that still hold, by epic. Select **Include technical requirements** to add those. Change the text as you like, then choose **Copy**. Hub doesn't save or publish it, so copy it before you close Hub.
 
 - What you typed stays when you pick another day, until you choose **Replace draft**.
 - Hub doesn't know when you released, so it starts 30 days back. For the day of a Git tag, use `git log -1 --format=%cs v0.19.0`. The day you pick counts too, so take the day after if you reviewed things that day that were already released.
