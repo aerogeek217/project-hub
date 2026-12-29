@@ -256,7 +256,7 @@ test("Docs lists linked-folder docs by folder with their states, reads one and r
   await repo.getByRole("button", { name: /^Big log/ }).click();
   await expect(reader).toContainText("Too large to show here (600 KiB). Open it in your editor.");
   await repo.getByRole("button", { name: /^Moved away/ }).click();
-  await expect(reader.getByRole("alert")).toHaveText(/no longer there/);
+  await expect(reader.getByRole("alert")).toHaveText(/no longer available/);
   // Back shows the previous doc again and returns focus to the doc that was opened.
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(reader).toContainText("Too large to show here");

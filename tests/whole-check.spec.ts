@@ -508,7 +508,7 @@ test("a new round while the owner is on the last one is said, and only their not
   await unmet(page, "A week switched off").check();
   await pane(page).getByLabel(what).fill("Dead in three days");
   await meanwhile(page, () => d.send(sleep, "Builder", 1, { changed: "It sleeps deeper." }));
-  await expect(pane(page)).toContainText("Builder finished SY-2 again. Hub kept your note.");
+  await expect(pane(page)).toContainText("Builder finished SY-2 again. Your note is kept.");
   // What they were writing stays under their hands, and answers nothing now (B141).
   await expect(pane(page).getByLabel(what)).toBeFocused();
   await expect(button(pane(page), "Send back")).toHaveAttribute("aria-disabled", "true");

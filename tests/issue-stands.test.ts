@@ -205,7 +205,7 @@ describe("what agents have", () => {
     const other = make(l);
     send(l, other);
     back(l, other, planner);
-    expect(stands(l, other).says).toMatch(/^Planner sent this back, /);
+    expect(stands(l, other).says).toMatch(/^Planner sent this back for Builder to fix, /);
   });
 });
 

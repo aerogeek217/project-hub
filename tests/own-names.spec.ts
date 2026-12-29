@@ -88,7 +88,9 @@ test("every page has the owner's own names for the columns and the statuses (B15
   await page.keyboard.press("Escape");
   await openPicture(page);
   await button(view(page), "Print the case").first().click();
-  await expect(view(page)).toContainText("while the epic is under Someday");
+  await expect(view(page)).toContainText(
+    "While the epic is under Someday, agents won't work on these issues.",
+  );
   await clean(page, "an epic under Later");
   for (const name of ["List", "Board", "Backlog"] as const) {
     await openPicture(page);

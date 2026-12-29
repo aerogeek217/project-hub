@@ -129,7 +129,7 @@ test("an issue in review says in one line what Git has of it, with more behind a
 
   // It stands as it was read, and says so once that was a while ago.
   await page.clock.runFor(10 * minute);
-  await expect(line(page)).toContainText(/Hub looked 1[12] min ago\. Refresh$/);
+  await expect(line(page)).toContainText(/Last checked 1[12] min ago\. Refresh$/);
   expect(await asked(page)).toHaveLength(1);
   // When it can't look it says so, keeps what it knew, and the focus stays.
   await say(page, "fails");
@@ -193,7 +193,7 @@ test("an issue says that Hub can't tell, and when it couldn't look at all (B164)
   await expect(top).toHaveText(`Commit ${commit}Hub can't tell if it's merged`);
   // A name that runs the other way leaves the words around it where they are.
   await expect(line(page).locator("bdi")).toHaveText(`“${name}”`);
-  await expect(line(page)).toContainText("has the files of commit");
+  await expect(line(page)).toContainText("has different versions of the files in commit");
   // The longest that it says fits.
   await say(page, list([row(id, { main: "part", files: "new" })]));
   await press(line(page), "Refresh");
@@ -327,7 +327,7 @@ test("a project lists its finished issues with something missing (B164)", async 
   await expect(unsure.getByRole("listitem")).toHaveCount(0);
   await page.screenshot({ path: "test-results/commits-list.png", fullPage: true });
   await unsure.locator("summary").click();
-  await expect(unsure.getByText("in another form")).toHaveCount(1);
+  await expect(unsure.getByText("has different versions of the files")).toHaveCount(1);
   // The likeliest to be missing come first, under a line of their own.
   await expect(unsure.locator("section > p").first()).toContainText(
     "Hub didn't find anything from these commits in “main” on GitHub the way it was delivered.",

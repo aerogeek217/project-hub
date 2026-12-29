@@ -170,7 +170,7 @@ test("the status is set right in Details, and Undo puts it back (B134)", async (
   reports(d, id, "Measured it");
   await status.selectOption("Paused");
   const bar = page.getByRole("complementary", { name: "Your answers" });
-  await expect(bar).toContainText("“Synth” is Paused now.");
+  await expect(bar).toContainText("“Synth” is now Paused.");
   await expect(status).toHaveValue("Paused");
   expect(d.p.status).toBe("Paused");
   expect(d.p.history.some(({ work }) => work?.type === "progress")).toBe(true);
@@ -181,7 +181,7 @@ test("the status is set right in Details, and Undo puts it back (B134)", async (
 
   // Undo leaves alone what was set to something else since.
   await status.selectOption("Completed");
-  await expect(bar).toContainText("“Synth” is Completed now.");
+  await expect(bar).toContainText("“Synth” is now Completed.");
   changes(d, { status: "Paused" });
   await button(bar, "Undo").click();
   await expect(bar).toContainText(

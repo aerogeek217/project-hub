@@ -277,7 +277,7 @@ test("a message that isn't sent marks its idea, and is never cut (B91)", async (
   await expect(message).toHaveValue("x".repeat(4012));
   const over = panel.getByText("That's 12 characters too long. Shorten it to send it.");
   await expect(over).toBeVisible();
-  await expect(message).toHaveAccessibleDescription(/12 characters more/);
+  await expect(message).toHaveAccessibleDescription(/12 characters too long/);
   await shot(page, "too-long");
   await send.click();
   await expect(message).toBeFocused();

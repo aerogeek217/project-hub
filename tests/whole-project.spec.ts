@@ -188,7 +188,7 @@ for (const size of sizes)
     await newProject(page);
     await nth(3);
     await expect(folder(page).getByRole("alert")).toHaveText(
-      "“Desk already Lamp” has this folder, so you can't start a new project from it.",
+      "“Desk Lamp” already has this folder, so you can't start a new project from it.",
     );
     await expect(press(page, "Open “Desk Lamp”")).toBeFocused();
     await expect(field(page, "Title")).toHaveValue("");
@@ -204,7 +204,7 @@ for (const size of sizes)
     await newProject(page);
     await nth(3);
     await expect(folder(page).getByRole("alert")).toHaveText(
-      "You removed “Desk Lamp” from Hub, but it has this folder.",
+      "You removed “Desk Lamp” from Hub, but it's still linked to this folder.",
     );
     expect(await folder(page).getByRole("button").allInnerTexts()).toEqual([
       "Restore “Desk Lamp”",
@@ -232,7 +232,7 @@ for (const size of sizes)
     await field(page, "Next action").fill("Sand it");
     await nth(3);
     await expect(folder(page).getByRole("alert")).toHaveText(
-      "You removed “Desk Lamp two” and “Desk Lamp” from Hub, but they have this folder.",
+      "You removed “Desk Lamp two” and “Desk Lamp” from Hub, but they're still linked to this folder.",
     );
     await press(page, "Restore “Desk Lamp”").click();
     await expect(sure(page)).toContainText("Discard unsaved changes?");

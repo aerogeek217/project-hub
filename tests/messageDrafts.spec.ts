@@ -133,7 +133,7 @@ test("who the owner chose stays chosen when that agent no longer has access (PH-
   await form.getByLabel("Title").fill("For Systems alone");
   await form.getByLabel("Message").fill("Can you do it?");
   hub.grants = [];
-  await expect(form).toContainText("Systems doesn't have access to Radio now.", soon);
+  await expect(form).toContainText("Systems doesn't have access to Radio right now.", soon);
   expect(await chosen(page, "Who is it for?")).toBe("Systems");
   await form.getByRole("button", { name: "Start topic" }).click();
   await expect(topic(page).locator("header")).toContainText("Waiting for Systems to answer");
@@ -436,7 +436,7 @@ test("a button that was refused says so when the owner has gone on (PH-15)", asy
   hub.down = false;
   await topicRow(page, /Which bus/).click();
   await expect(note(page).getByRole("alert")).toContainText(
-    "Hub can't tell whether this was saved",
+    "Hub couldn't confirm that this was saved",
   );
   await expect(after(page)).toHaveCount(0);
   hub.close();

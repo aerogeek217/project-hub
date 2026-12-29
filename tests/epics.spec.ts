@@ -201,7 +201,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await close.click();
   await expect(cards(page, done)).toHaveText(["Play a tune", "Etch the board"]);
   await expect(bar(page)).toContainText(
-    "You closed “Play a tune”. The 2 open issues are in “Print the case” now.",
+    "You closed “Play a tune”. The 2 open issues are now in “Print the case”.",
   );
   expect(d.item(play).stage).toBe("Done");
   expect([filter, knob].map((id) => d.item(id).parent)).toEqual([box, box]);
@@ -233,7 +233,7 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await button(view(page), "More for Follow a clock").click();
   await button(card(page, "Follow a clock"), "Reopen under Later").click();
   await expect(cards(page, "Later")).toHaveText(["Follow a clock", "Print the case"]);
-  await expect(bar(page)).toContainText("You reopened SY-2, under Later.");
+  await expect(bar(page)).toContainText("You reopened SY-2 under Later.");
   expect(d.item(clock)).toMatchObject({ stage: "To do", lane: "Later" });
   await button(bar(page), "Undo").last().click();
   await expect(cards(page, done)).toHaveText(["Follow a clock", "Etch the board"]);
@@ -305,7 +305,7 @@ for (const width of [1280, 390])
     expect(await ask.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
     await button(ask, "Close epic").click();
     await expect(bar(page)).toContainText(
-      "You closed “Play a tune”. The 4 open issues and epics are in “Follow a clock” now.",
+      "You closed “Play a tune”. The 4 open issues and epics are now in “Follow a clock”.",
     );
     expect(d.item(play).stage).toBe("Done");
     expect(d.item(loop)).toMatchObject({ parent: clock, stage: "To do" });

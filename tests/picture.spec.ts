@@ -846,5 +846,5 @@ test("a project with nothing in it says so, and takes its first idea (B132)", as
   await button(what(page), "Convert to epic under Now").click();
   await button(issue(page), "Back to epics").click();
   await expect(cards(page, "Now")).toHaveText(["Tape echo"]);
-  await expect(ideas(page)).toContainText("Nothing here.");
+  await expect(ideas(page)).toContainText("Have an idea? Write it down, however rough.");
 });

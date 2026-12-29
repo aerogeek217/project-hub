@@ -805,7 +805,7 @@ for (const width of [1280, 390])
     await page.screenshot({ path: `test-results/epic-page-close-${width}.png` });
     await button(ask, "Close epic").click();
     await expect(bar(page)).toContainText(
-      "You closed “Play a tune”. The 4 open issues are in “Print the case” now.",
+      "You closed “Play a tune”. The 4 open issues are now in “Print the case”.",
     );
     const again = button(view(page), "Reopen");
     await expect(again).toBeFocused();
@@ -819,7 +819,7 @@ for (const width of [1280, 390])
 
     // Opened again it is where it was, and Undo brings back what went elsewhere.
     await again.click();
-    await expect(bar(page)).toContainText("You reopened SY-1, under Now.");
+    await expect(bar(page)).toContainText("You reopened SY-1 under Now.");
     await expect(button(view(page), "Close epic")).toBeFocused();
     expect(d.item(tune)).toMatchObject({ stage: "To do", lane: "Now" });
     await button(bar(page), "Undo").last().click();
@@ -849,5 +849,5 @@ test("an epic with everything done closes with one click, and Undo opens it agai
   await choice(page, "Roadmap").selectOption("Done");
   await expect(button(view(page), "Reopen")).toBeVisible();
   await choice(page, "Roadmap").selectOption("Next");
-  await expect(bar(page)).toContainText("You reopened SY-1, under Next.");
+  await expect(bar(page)).toContainText("You reopened SY-1 under Next.");
 });

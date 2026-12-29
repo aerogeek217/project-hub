@@ -336,7 +336,7 @@ test("the search finds a removed project's folder, and asks before it makes a se
         { ...had, title: "B" },
       ]),
     ).toBe(
-      "You removed “A” and “B” from Hub, but they have this folder. This adds a new project. To get one of them back instead, open Projects, press the three dots and choose Removed projects.",
+      "You removed “A” and “B” from Hub, but they're still linked to this folder. This adds a new project. To get one of them back instead, open Projects, press the three dots and choose Removed projects.",
     );
   } finally {
     b.end();
@@ -610,5 +610,7 @@ test("the question before a removal says what goes, what stays and whom it stops
   expect(heldWords({ holders: [here, { ...here, title: "C" }] })).toBe(
     "“A” and “C” already have this folder, so you can't start a new project from it.",
   );
-  expect(heldWords({ holders: [away] })).toBe("You removed “B” from Hub, but it has this folder.");
+  expect(heldWords({ holders: [away] })).toBe(
+    "You removed “B” from Hub, but it's still linked to this folder.",
+  );
 });

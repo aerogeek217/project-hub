@@ -898,7 +898,7 @@ test("a key near its end says so, and one past it is not sent by itself", async 
   expect(calls()).toEqual([]);
   // The last result stays, with its own date.
   expect(ended).toMatchObject({ key: { state: "ended" }, at: noon, rows: [{ number: 41 }] });
-  expect(keyWords(ended.key as never)).toMatch(/^Your GitHub key for demo has ended\./);
+  expect(keyWords(ended.key as never)).toMatch(/^Your GitHub key for demo has expired\./);
   // This computer's clock may be wrong, so Refresh still tries.
   await check(true);
   expect(calls()).toEqual(every);

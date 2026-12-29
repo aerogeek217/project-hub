@@ -741,7 +741,7 @@ test("the board counts what it has no card for, and leads to the list of it (B13
   await open(page, d);
   await openIssues(page, "Board");
   await expect(cards(page, "Done")).toHaveText(["Order the knobs"]);
-  await expect(column(page, "Done")).toContainText("1 more was done over 7 days ago.");
+  await expect(column(page, "Done")).toContainText("1 more was finished over 7 days ago.");
   await button(column(page, "Done"), "Show all done").click();
   await expect(button(view(page), "List")).toHaveAttribute("aria-pressed", "true");
   await expect(titles(page)).toHaveText(["Order the knobs", "Buy the wood"]);
@@ -785,7 +785,7 @@ test("words say when a filter hides an issue that has them, and show it (B133)",
   await button(view(page), "Clear filters").click();
   await words(page).fill("the");
   await expect(asked(page)).toContainText(
-    /^\d+ more have this word, but the filters leave them out\. Show them$/,
+    /^\d+ more have this word, but the filters hide them\. Show them$/,
   );
   await words(page).fill("");
   await issuesView(page, "Board");

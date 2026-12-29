@@ -934,7 +934,9 @@ test("when words were added to a bug that was saved after all, another Enter ope
   await what(page).fill("The lamp hums at night");
   await button(form(page), "Report bug").focus();
   await page.keyboard.press("Enter");
-  await expect(form(page).getByRole("alert")).toContainText("Hub saved this before, as SY-1.");
+  await expect(form(page).getByRole("alert")).toContainText(
+    "This was already saved as SY-1, without your latest changes.",
+  );
   await expect(button(form(page), "Open SY-1")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(form(page)).toHaveCount(0);

@@ -127,7 +127,7 @@ test("one change goes to several issues, with one Undo for all of it (B152)", as
   expect(high.text).toBe("Set the priority of 2 issues to High.");
   expect(await taken(high)).toMatchObject({
     ok: true,
-    text: "Undone. Both are back to how they were.",
+    text: "Undone. Both are as they were before.",
   });
   expect(d.item(knob).priority).toBeUndefined();
 

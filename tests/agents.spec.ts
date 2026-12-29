@@ -220,7 +220,7 @@ for (const size of sizes)
     await expect(line).toHaveCount(1);
     await expect(line).toContainText("Sounds of its own");
     await expect(line.locator("p")).toHaveText(
-      "Pocket Synth: PS-10 is waiting for your answer. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12 waits for PS-10. 1 more is open.",
+      "Pocket Synth: PS-10 waits for your answer. PS-11 waits for a hold to end: “The knobs come on Friday”. PS-12 waits for PS-10. 1 more is open.",
     );
     await expect(line.locator(".agents-by")).toHaveText("for 2 hours");
     // It is quiet, since the question is in the Inbox: no amber here, and no count in the menu.

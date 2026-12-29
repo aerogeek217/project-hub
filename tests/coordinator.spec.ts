@@ -141,7 +141,7 @@ test("some work is left to one agent, all on one screen (B138)", async ({ page }
   await expect(says).toContainText(
     "Until the session ends, only you and Planner can approve this work. Nothing changes for the rest of the project.",
   );
-  await expect(says).toContainText("That's 8 h from now.");
+  await expect(says).toContainText(", 8 h from now.");
   // Nothing of it has to be scrolled, also with the longest words there can be.
   await level.selectOption("You, except small things");
   await level.selectOption("Planner");

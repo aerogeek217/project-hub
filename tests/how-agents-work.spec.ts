@@ -104,8 +104,10 @@ test("the messages are Hub's own until the owner writes one, and then follow it 
   await from(page).last().getByRole("button", { name: "What I tell a reviewer" }).click();
   await expect(title(page)).toHaveText("What I tell a reviewer");
   await press(page, "Archive");
-  await expect(said(page)).toContainText("Your message for a reviewer is Hub's default text until");
-  await expect(pane(page)).toContainText("This is still set as your message for a reviewer.");
+  await expect(said(page)).toContainText(
+    "Until you restore it, your message for a reviewer is Hub's default text.",
+  );
+  await expect(pane(page)).toContainText("This is still set as your message for a reviewer, but");
   await row(page, running).click();
   await expect(message(page, "a reviewer")).toContainText("Review what other agents finished");
   await expect(from(page).last()).toHaveText(

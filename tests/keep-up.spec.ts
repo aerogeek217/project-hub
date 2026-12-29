@@ -1046,7 +1046,7 @@ test("when Hub can't read for ten seconds, a line says that this may be old, wit
     },
   });
   await ready(page);
-  const line = page.getByText(/may be old/);
+  const line = page.getByText(/may be out of date/);
   down = true;
   hub.report("Softer attack");
   await until(6000);

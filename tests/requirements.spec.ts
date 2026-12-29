@@ -164,7 +164,7 @@ test("the map shows what is left of each area and folds the finished ones (B62)"
   ]);
   await chip(page, "SY-R2").click();
   await expect(heading(panel(page, "SY-R2"))).toBeFocused();
-  await expect(panel(page, "SY-R2")).toContainText(/You marked this .* as met\./);
+  await expect(panel(page, "SY-R2")).toContainText(/You marked this as met at /);
   await press(panel(page, "SY-R2"), "Close");
   await expect(chip(page, "SY-R2")).toBeFocused();
 
@@ -268,7 +268,7 @@ test("the owner says they have checked a requirement themselves, and that it is 
   await expect(bar(page)).toContainText("Saving in 5 seconds.");
   await page.clock.runFor(5000);
   await expect(asked.locator(".work-stage")).toHaveText("Met. User requirement in Power.");
-  await expect(asked).toContainText(/You marked this .* as met\./);
+  await expect(asked).toContainText(/You marked this as met at /);
   await expect(button(asked, "Mark as met…")).toHaveCount(0);
   expect(d.sent).toEqual([
     {
@@ -785,7 +785,7 @@ test("two failed saves about one requirement have a line each in the bar (B62)",
   await expect(lines).toHaveCount(1);
   await press(await proposal(page, "Stay in tune for an hour"), "Edit…");
   await fail(change, "My change", "It holds.", "Approve the change");
-  const said = /^SY-R1 Nothing was saved\. What you typed is kept\./;
+  const said = /^SY-R1 Nothing was saved\. What you typed is still there\./;
   await expect(lines).toHaveText([said, said]);
   await press(lines.nth(1), "Open");
   await expect(box(change, "Title")).toHaveValue("My change");

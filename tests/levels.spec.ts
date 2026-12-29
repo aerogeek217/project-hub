@@ -1003,7 +1003,7 @@ test("a spot check is failed with a bug, and none is lost when an agent is faste
     d.act({ type: "review", id: filter.id, note: "Ready", release: true }, 3, "Third");
     d.act({ type: "close", id: filter.id, note: "No clicks" }, 4, "Coordinator");
   });
-  await expect(pane(page)).toContainText("Coordinator closed SY-2 again. Hub kept your note.");
+  await expect(pane(page)).toContainText("Coordinator closed SY-2 again. Your note is kept.");
   await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText("Coordinator's noteNo clicks");
   await expect(wrong).toHaveValue("It clicks");
@@ -1234,7 +1234,7 @@ test("spot checks work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(title(page)).toBeFocused();
   await expect(pane(page)).toContainText(says);
-  await expect(pane(page)).toContainText("What Builder says of SY-R1");
+  await expect(pane(page)).toContainText("What Builder says about SY-R1");
   await expect(pane(page)).toContainText("Builder says it's met");
   await expect(pane(page)).toContainText("Part of SY-R1, 1 of 2 issues built.");
   await fits(page, 360, pane(page));
@@ -1530,7 +1530,7 @@ test("a go-ahead never counts for work that was changed after the plan was sent 
   await expect(note(page)).toHaveValue("Keep the 741.");
   await expect(button(pane(page), "Send back")).toBeDisabled();
   await meanwhile(page, () => d.plan(trim, "Trim both by hand.", how, 2));
-  await expect(pane(page)).toContainText("Builder sent a newer plan. Hub kept your note.");
+  await expect(pane(page)).toContainText("Builder sent a newer plan. Your note is kept.");
   await expect(pane(page)).not.toContainText("Trim both by hand.");
   await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText("New from Builder, just now");

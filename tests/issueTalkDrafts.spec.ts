@@ -105,7 +105,7 @@ test("a topic that goes elsewhere while the owner writes in it leaves a line, an
   await thread(page, "Which hinge?").getByRole("button", { name: "Reply" }).click();
   await thread(page, "Which hinge?").getByRole("textbox").fill("The brass one, since");
   hub.agent("Nav", "discuss", move(id, null));
-  const left = thread(page, "Your unsent message is there too.");
+  const left = thread(page, "Your unsent reply is there too.");
   await expect(left).toHaveText(
     "“Hinges” is among the topics about the whole project now. Your unsent reply is there too.",
     soon,
@@ -471,7 +471,7 @@ test("the line about a topic that moved is there when the owner comes back to th
   await issue(page).getByRole("button", { name: "Close", exact: true }).click();
   hub.agent("Nav", "discuss", move(id, "RA-2"));
   await open(page, "Rear cover");
-  const left = thread(page, "Your unsent message is there too.");
+  const left = thread(page, "Your unsent reply is there too.");
   await expect(left).toHaveText(
     "“Hinges” is on RA-2 Front cover now. Your unsent reply is there too.",
     soon,

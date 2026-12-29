@@ -467,7 +467,7 @@ test("rules that are missing after a restore are named (B156)", async ({ page })
   await expect(title(page)).toHaveText("Some of your rules are missing");
   await expect(toConfirm(page)).toHaveText([
     /^Rules for every project ?This was on this computer, but it's no longer in Hub\.$/,
-    /^Rules for Synth ?You had this/,
+    /^Rules for Synth ?This was on this computer, but it's no longer in Hub\.$/,
   ]);
   await shot(page, "missing");
   // With those of one project alone, agents miss only these.

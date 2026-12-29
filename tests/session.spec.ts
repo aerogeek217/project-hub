@@ -239,7 +239,7 @@ test("the owner starts, pauses, extends and finishes a session by keyboard (PH-5
   await page.screenshot({ path: "test-results/session-extend.png", fullPage: true });
   await more.getByRole("button", { name: "Extend" }).press("Enter");
   await expect(extend).toBeFocused();
-  await expect(fact(page, "Ends")).toContainText(/It was \d+:\d\d [AP]M at first\./);
+  await expect(fact(page, "Ends")).toContainText(/Originally \d+:\d\d [AP]M\./);
   await expect(fact(page, "Time left")).toHaveText(/^2 h 1\d min$/);
 
   const finish = panel.getByRole("button", { name: "Finish the work session" });
@@ -267,7 +267,7 @@ test("finishing names who still has work, on a narrow window (PH-5)", async ({ p
   await expect(form).toContainText("This ends the session now, 1 h 15 min before 11:00 AM.");
   await expect(form.getByRole("listitem")).toHaveCount(3);
   await expect(form).toContainText("A report has been due since 9:22 AM");
-  await expect(form).toContainText("Hub can't stop an agent.");
+  await expect(form).toContainText("Hub can't stop an agent directly.");
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(wide).toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/session-narrow.png", fullPage: true });

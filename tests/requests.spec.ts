@@ -357,7 +357,7 @@ test("a title is suggested for the bug when work goes back (B146)", async ({ pag
   await expect.poll(() => ai.asked.length).toBe(2);
   ai.answer();
   await expect(details(page).locator(".suggest [role=status]")).toHaveText(
-    "Claude gave a usable title. Try again, or write one yourself.",
+    "Claude didn't suggest a usable title. Try again, or write one yourself.",
   );
   await expect(bug).toHaveValue("It clicks. On the left side.");
   // One that was cut off says so, and what can be done about it (B200).

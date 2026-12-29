@@ -94,7 +94,7 @@ test("the topics of all projects are listed, the last written first, and one is 
   await choose(page, "Radio");
   await expect(topics(page)).toHaveText([/Which bus\?/]);
   await expect(view(page).locator(".left-out")).toContainText(
-    "1 more in another project, waiting for you",
+    "1 more in another project, which is waiting for you.",
   );
   await view(page).getByRole("button", { name: "Show all projects" }).click();
   await expect(topics(page)).toHaveCount(2);

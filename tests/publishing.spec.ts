@@ -58,7 +58,7 @@ test("from no key to published, one step after the other", async ({ page }) => {
   await expect(name).toHaveValue("radio");
   await name.fill("My Radio");
   await box.getByRole("button", { name: "Choose folder…" }).click();
-  await expect(box.getByRole("alert")).toContainText("small letters");
+  await expect(box.getByRole("alert")).toContainText("lowercase letters");
   await expect(name).toBeFocused();
   expect(d.asked.some(({ type }) => type === "choose")).toBe(false);
   await name.fill("radio");

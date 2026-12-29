@@ -12,7 +12,7 @@ const grants = [{ name: "Builder" }, { name: "Nav" }];
 const start = (more: object) => ({ action: { type: "start", kind: "question", ...more } });
 const thread = (page: Page, words: string) =>
   issue(page).locator(".sheet-talk .here-list > li").filter({ hasText: words });
-const line = (page: Page) => view(page).getByText("is no longer waiting for you");
+const line = (page: Page) => view(page).getByText("” is no longer waiting for you");
 /** Whoever asked closes the topic themselves. */
 function closes(hub: Hub, id: string) {
   const { length: seen } = hub.store.discussions(hub.id).find(([one]) => one?.id === id) ?? [];
