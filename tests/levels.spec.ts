@@ -378,6 +378,8 @@ test("a choice at the top that isn't saved says so, and one from elsewhere stays
     "Hub couldn't confirm who approves finished work in “Synth”.",
   );
   await expect(checks(page)).toHaveText("An agent");
+  // What can be tried again doesn't go by itself (B215).
+  await page.clock.runFor(60_000);
   // While it is saved the new choice shows, and no second one can be made.
   const answer = slowly(d);
   await button(bar(page), "Try again").click();

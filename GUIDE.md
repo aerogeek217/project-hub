@@ -84,7 +84,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 ### Undo
 
-**To undo a decision,** choose **Undo** in the bar at the bottom of every page, until your next decision or until you close the line. It works for as long as no agent has acted on it: for an approval, a plan, an answer, a requirement, a report, an idea, Done, Won't do or a closed epic. It is also on the issue itself, for your earlier decisions too and even after you've closed Hub: "You approved this at 11:20 AM." with **Undo** beside it.
+**To undo a decision,** choose **Undo** in the message at the bottom right of the window. The message goes away by itself after about 10 seconds, but not while your mouse is on it. Undo works for as long as no agent has acted on it: for an approval, a plan, an answer, a requirement, a report, an idea, Done, Won't do or a closed epic. After that it's on the issue itself, for your earlier decisions too and even after you've closed Hub: "You approved this at 11:20 AM." with **Undo** beside it.
 
 - **Everything goes back,** also what the answer made, such as a bug or follow-ups. The request waits in the Inbox again, with what you had typed.
 - **An agent that could have read your answer** is told that you undid it, and what holds now.
@@ -138,7 +138,7 @@ A choice counts at once, and **Undo** takes it back. **Same as my other projects
 **To remove a project,** open its **Details**, choose **Remove from Hub…** at the very end, and confirm. Neither you nor agents see the project any longer. An agent that had access to this project alone loses it.
 
 - **Your files stay where they are,** and Hub erases nothing. The project stays in Hub's file and in your backups, so removing one isn't a way to get rid of something private.
-- **To restore it,** press **Undo** in the bar right after, or later open **Projects**, press **…** and choose **Removed projects**. Everything is as you left it. Agents that only had access to that project need access again. If another project has its folder by now, Hub says which.
+- **To restore it,** press **Undo** in the message right after, or later open **Projects**, press **…** and choose **Removed projects**. Everything is as you left it. Agents that only had access to that project need access again. If another project has its folder by now, Hub says which.
 - **If an answer you gave there can't be saved,** Hub says so and doesn't remove the project, so that nothing is lost.
 - **If a removed project still uses a label,** you can't remove that label in Settings. Hub tells you which project it is.
 - **If you choose its folder for a new project,** Hub asks whether you'd rather restore the old one.
