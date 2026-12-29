@@ -684,14 +684,19 @@ test("the keys for a row, and Next pressed to move on, are the owner's doing (B6
   await expect(title(page)).toContainText("Second");
   await page.clock.runFor(1000);
   await expect.poll(read).toEqual([first, second]);
-  // With nothing left to go to, what an agent sends later waits in the list until they pick it.
+  // With nothing left to go to, the page goes too (B211). What an agent sends later comes up by
+  // itself, which reads nothing until they pick it.
   await next();
-  await expect(onward).toBeDisabled();
+  await expect(onward).toHaveCount(0);
+  await expect(inbox(page)).toContainText("You've answered everything");
   await next();
   await expect(rows(page)).toHaveText([/Third/]);
-  await expect(title(page)).toContainText("Second");
+  await expect(title(page)).toContainText("Third");
   await page.clock.runFor(1000);
   expect(await read()).toEqual([first, second]);
+  await rows(page).first().click();
+  await page.clock.runFor(1000);
+  await expect.poll(read).toEqual([first, second, third]);
 });
 
 test("what the owner is looking at stays, though they picked nothing (B67)", async ({ page }) => {

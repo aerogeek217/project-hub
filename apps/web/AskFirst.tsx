@@ -16,6 +16,8 @@ import { agoFrom } from "./time";
  * answers it.
  */
 
+/** Where the text of such a question is kept until it's sent. */
+export const askIn = (request: string) => `ask:${request}`;
 /** Only the desktop has agents that could read it, and only a named one can be asked. */
 export const canAsk = (r: Request) => !!window.portfolio?.discuss && !!r.by.agent;
 
@@ -105,7 +107,7 @@ export function AskFirst({
   close: () => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
-  const draft = `ask:${r.id}`;
+  const draft = askIn(r.id);
   useEffect(() => field.current?.focus({ preventScroll: true }), []);
   const { agent } = r.by;
   if (!agent) return null;

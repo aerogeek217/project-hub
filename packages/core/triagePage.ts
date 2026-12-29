@@ -8,6 +8,7 @@ import { addWords, wontDo } from "./answerNames";
 import { landed } from "./blockers";
 import { forNextUp } from "./focus";
 import { picturesOn, pictureWords } from "./images";
+import type { InboxRow } from "./inboxPage";
 import { itemKeys } from "./keys";
 import { heldByEpic } from "./later";
 import type { Standard } from "./levels";
@@ -766,6 +767,8 @@ export class TriageDrafts<Line = unknown> {
   readonly notes = new Map<string, Note>();
   /** The rows the owner answered, and hasn't put back, since they last left the page. */
   readonly settled = new Set<string>();
+  /** What was open in the Inbox, as the owner had it, for when it has ended as they return (B211). */
+  last?: { id: string; row: InboxRow };
   private now: { ticks: Ticks; under: ReadonlySet<string>; running?: Running; line?: Line } = {
     ticks: new Map(),
     under: new Set(),

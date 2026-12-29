@@ -1714,6 +1714,8 @@ test("a plan the owner no longer has to answer says so, and can still be (B63)",
   const trim = d.issue("Trim the oscillator");
   const cut = d.issue("Cut the trimmer's hole", { kind: "Subtask", parent: trim });
   d.plan(trim, brief, how);
+  // Something else waits all along, or the page would go with the last one (B211).
+  d.plan(d.issue("Label the knob"), "Print it on tape.", how, -10);
   await open(page, d);
   // The panel of the work it covers leads to it.
   await onItem(page, "SY-2");
@@ -1725,7 +1727,7 @@ test("a plan the owner no longer has to answer says so, and can still be (B63)",
   await expect(issue(page).getByRole("heading").first()).toHaveText("Trim the oscillator");
   await expect(issue(page)).toContainText(next("SY-1"));
   await goTo(page, "Inbox");
-  await openRow(page, "Plan:");
+  await openRow(page, /Plan: Trim the oscillator/);
   await expect(title(page)).toHaveText("Trim the oscillator");
   await expect(pane(page)).toContainText(next("SY-1"));
   await meanwhile(page, () => d.act({ type: "level", level: "checkpoints" }, 1));
@@ -2104,6 +2106,13 @@ test("a check that goes to a coordinator while its answer waits leads there with
   for (const [i, id] of [trim, knob].entries()) d.send(id, "Builder", -60 + i, sent);
   // Nobody could check them, so they are the owner's. Now someone could.
   d.connect();
+  // Something else waits all along, or the page would go with the last one (B211).
+  const decide = {
+    question: "Which color?",
+    options: [{ title: "Red" }, { title: "Blue" }],
+    fallback: "Red",
+  };
+  d.act({ type: "ask", id: d.issue("Paint the case"), kind: "decide", decide }, -10, "Builder");
   /** The owner takes it back in another window, and Builder sends it once more. */
   const again = (id: string) => () => {
     d.move(id, "Doing", 1);

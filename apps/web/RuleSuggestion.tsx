@@ -48,8 +48,8 @@ function useAnswered(send: Rules["send"]) {
       const reply = await send({ type: "undo", requestId, answer });
       const { text, again } = undoneAnswer(reply, approve, one);
       if (reply.ok && note) {
-        keep(`rule-note:${one.id}`, note);
-        keep(`rule-note:${one.id}:open`, true);
+        keep(noteFor(one.id), note);
+        keep(`${noteFor(one.id)}:open`, true);
       }
       if (reply.ok) answers.reopen(rows);
       return { ok: reply.ok, text, ...(again ? { again: true } : {}) };
@@ -57,6 +57,8 @@ function useAnswered(send: Rules["send"]) {
     answers.say({ ...line, text, undo: () => answers.goBack(line, back, rows) });
   };
 }
+/** Where the owner's note on a suggestion is kept until they answer it. */
+export const noteFor = (suggestion: string) => `rule-note:${suggestion}`;
 /**
  * What an agent suggests for the owner's rules (B156): why, and what counts now beside what it would
  * be, as plain text. The same in the Inbox and on the page of the rules. Nothing is saved before
@@ -97,7 +99,7 @@ export function SuggestionOpen({
   const nothing = !fields.length;
   /** A yes would count for other words too, which the owner has yet to read. A no wouldn't. */
   const waits = !nothing && yesWaits(state, one.about);
-  const draft = `rule-note:${one.id}`;
+  const draft = noteFor(one.id);
   const [note, setNote] = useKept(draft, "");
   const [noting, showNote] = useKept(`${draft}:open`, false);
   const [error, setError] = useState("");

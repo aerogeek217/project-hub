@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { Project } from "../../packages/contracts";
 import { type DiscussionInput, discussionLimits } from "../../packages/contracts/discussions";
@@ -52,6 +53,8 @@ import { nameOf } from "../../packages/core/triagePage";
 import { useAnswerDesk } from "./Answers";
 import { demo, discuss } from "./catalog";
 import {
+  forget,
+  hear,
   isUnsure,
   keep,
   keptAs,
@@ -60,6 +63,7 @@ import {
   refusalWords,
   takeAlong,
   text,
+  textIn,
   typedIn,
   useKept,
   useTyped,
@@ -69,7 +73,7 @@ import {
 import { Fold, talkFold, useOpens } from "./Fold";
 import { everyone, onIssue, readNow, replyIn, useOwnReply, useTypedAt, writerOf } from "./ownReply";
 import { firstClick } from "./press";
-import { DecisionHold, PlainText } from "./Requests";
+import { DecisionHold, OwnNote, PlainText } from "./Requests";
 import { Named, Said } from "./Said";
 import { outcomeName } from "./TopicForms";
 import { audienceWords, ToMessage } from "./TopicPane";
@@ -107,8 +111,10 @@ export type Wrote =
   | { is: "reply"; about: string; whom: string; answers: boolean };
 /** Whether the form for a reply to a topic is open on its issue. */
 const openIn = (topic: string) => `${topic}:here`;
+/** Where the owner's reason to close a topic is kept. */
+export const shutIn = (topic: string) => `${topic}:shut`;
 /** Where the text in the box of an issue is kept. */
-const sayIn = (project: string, item: string) => `issue:${project}:${item}:say`;
+export const sayIn = (project: string, item: string) => `issue:${project}:${item}:say`;
 /**
  * The issues whose box has something the owner wrote in the Inbox and never sent. The row of one can
  * go with their answer, and what they wrote stays with the issue (B181).
@@ -212,6 +218,10 @@ export function IssueTalk({
     [...rows, ...left].map((row) => replyIn(row.id)).concat(sayIn(project.id, elsewhere?.id ?? id)),
   );
   const unsent = new Set(rows.flatMap((row) => (typed.has(replyIn(row.id)) ? [row.id] : [])));
+  /** Those they had begun to close with a reason. */
+  const shut = useSyncExternalStore(hear, () =>
+    rows.flatMap((row) => (textIn(shutIn(row.id)) ? [row.id] : [])).join(),
+  );
   // What was typed in the box of an issue that was merged is in the box of the one it is in now.
   useLayoutEffect(() => {
     for (const form of typedIn((one) => /^issue:[^:]+:[^:]+:say$/.test(one))) {
@@ -226,7 +236,12 @@ export function IssueTalk({
   useLayoutEffect(() => {
     if (talk || !available) had.current = places;
   });
-  const { shown, older, olderNew } = talkList([...rows, ...left], places, all, unsent);
+  const { shown, older, olderNew } = talkList(
+    [...rows, ...left],
+    places,
+    all,
+    new Set([...unsent, ...shut.split(",")]),
+  );
   /** What was done meanwhile, for the messages beside the work. */
   const steps = useMemo(
     () => (sheet?.side ? entriesOn(project, id).slice(-stepsShown) : []),
@@ -901,6 +916,7 @@ function Topic({
         </p>
       )}
       {!form && readers && <p className="here-stands">{readers}</p>}
+      {!at.open && <OwnNote text={textIn(shutIn(id))} drop={() => forget(shutIn(id))} />}
       {form === "reply" ? (
         <Reply
           {...{ at, project, topics, readers, tell, inbox, wrote }}
@@ -1077,7 +1093,7 @@ function Shut({
     <WriteForm
       label={forTopic("Close without an answer", at)}
       button="Close topic"
-      draft={`${id}:shut`}
+      draft={shutIn(id)}
       cancel={close}
       missed={missed}
       save={async (data, requestId) => {

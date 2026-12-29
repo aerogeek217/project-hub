@@ -6,45 +6,43 @@ import { keptWords } from "../../packages/core/drafts";
 import type { InboxRow } from "../../packages/core/inboxPage";
 import { waitsInTriage } from "../../packages/core/tiers";
 import { triageId } from "../../packages/core/triagePage";
-import { useAnswerDesk } from "./Answers";
-import { dropNote, hear, noteIn } from "./DiscussionForm";
-import { CopyText, Section } from "./Requests";
+import { type AnswersApi, useAnswerDesk } from "./Answers";
+import { dropNote, forget, hear, noteIn, resultIn, textIn, textUnder } from "./DiscussionForm";
+import { OwnNote } from "./Requests";
 import { requestOf, workNotes, workRow } from "./RowOpen";
 
-/**
- * On the page of an issue: all that the owner typed for something that has ended, once that is off
- * the page and nothing that came after it took the text (B181). `row` is what the page shows, and
- * `checks` whether it offers the check of work that no row is about. Each has its text itself.
- */
-export function LeftNote({
-  project,
-  item,
-  row,
-  checks,
-}: {
+type Place = {
   project: Project;
   item: Item;
+  /** What the page shows. */
   row: InboxRow | undefined;
+  /** Whether it offers the check of work that no row is about. */
   checks: boolean;
-}) {
-  const answers = useAnswerDesk();
+  /**
+   * Whether it stands beside an empty Inbox (B211). What they typed there keeps it, so all of that
+   * is there to discard, also what a form of it has or a field in Details.
+   */
+  idle: boolean;
+};
+type Left = { id: string; title?: string; text: string; drop: () => void };
+/** What the owner typed for something of an issue that has ended, where no form on the page has it. */
+export function leftOn(answers: AnswersApi, { project, item, row, checks, idle }: Place): Left[] {
   const { triage } = answers;
-  const [, drawn] = useState(0);
   const typed = (id: string) => keptWords(answers.peek(id) ?? {});
   const free = (id: string) => {
     const state = answers.of(id)?.state;
     return state !== "waiting" && state !== "sending" && !answers.savedHere(id);
   };
   const [hand = "", own = ""] = workNotes(project, item);
-  const forms = [row && workRow(row) && hand, checks && own];
-  const work = useSyncExternalStore(hear, () => JSON.stringify([hand, own].map(noteIn)));
-  const byHand: string[] = JSON.parse(work);
+  const forms = idle ? [] : [row && workRow(row) && hand, checks && own];
   const entry = triageId(project, item.id);
   const decided =
     !waitsInTriage(item) && !triage.state().under.has(entry) && row?.opens.pane !== "entry";
-  const notes = [
-    ...[hand, own].map((id, i) => ({
-      ...{ id, text: forms.includes(id) ? "" : (byHand[i] ?? "") },
+  const results = textUnder(resultIn(item.id, ""));
+  const details = idle ? textUnder(`${item.id}:`).filter((name) => !results.includes(name)) : [];
+  const notes: Left[] = [
+    ...[hand, own].map((id) => ({
+      ...{ id, text: forms.includes(id) ? "" : noteIn(id) },
       drop: () => dropNote(id),
     })),
     ...leftBehind(project, item.id, (id) => !!typed(id) && free(id))
@@ -54,23 +52,34 @@ export function LeftNote({
       ...{ id: entry, text: (decided && triage.notes.get(entry)?.text) || "" },
       drop: () => triage.note(entry, undefined),
     },
+    // How something came out that it no longer waits for, which its own field is gone for.
+    ...results
+      .filter((name) => name !== (item.wait && resultIn(item.id, item.wait.at)))
+      .map((name) => ({ id: name, text: textIn(name), drop: () => forget(name) })),
+    ...details.map((name) => ({
+      ...{ id: name, title: "What you wrote in Details", text: textIn(name) },
+      drop: () => forget(name),
+    })),
   ];
-  return notes.map(
-    ({ id, text, drop }) =>
-      text.trim() && (
-        <Section title="Your note" key={id}>
-          <CopyText text={text} label="your note" />
-          <button
-            type="button"
-            className="text-link"
-            onClick={() => {
-              drop();
-              drawn((n) => n + 1);
-            }}
-          >
-            Discard
-          </button>
-        </Section>
-      ),
-  );
+  return notes.filter(({ text }) => text.trim());
+}
+/**
+ * On the page of an issue: all that the owner typed for something that has ended, once that is off
+ * the page and nothing that came after it took the text (B181). Each has its text itself.
+ */
+export function LeftNote(place: Place) {
+  const answers = useAnswerDesk();
+  const [, drawn] = useState(0);
+  // What the forms keep tells of itself when it changes.
+  useSyncExternalStore(hear, () => JSON.stringify(leftOn(answers, place)));
+  return leftOn(answers, place).map(({ id, drop, ...note }) => (
+    <OwnNote
+      key={id}
+      {...note}
+      drop={() => {
+        drop();
+        drawn((n) => n + 1);
+      }}
+    />
+  ));
 }

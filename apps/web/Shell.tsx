@@ -104,6 +104,11 @@ export type Page =
       of?: string;
       /** The row to open, by its ID. */
       id?: string;
+      /**
+       * It was in the list as the owner left it open, so it can be gone when they return (B211):
+       * something that waited for them, or that was only there to look at.
+       */
+      listed?: "waits" | "look" | undefined;
       /** Set anew to open a row on the page that is open already, as the answer bar does (B60). */
       again?: number;
       /** Hub opened on it by itself. */

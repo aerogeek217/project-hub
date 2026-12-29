@@ -8,10 +8,12 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { Project } from "../../packages/contracts";
 import type { InboxRequest, InboxResult } from "../../packages/contracts/inbox";
 import type { Item, WorkInput } from "../../packages/contracts/work";
+import { workerName } from "../../packages/core/agentsPage";
 import { type Check, requestRowId, spotChecks } from "../../packages/core/checks";
 import { type Choice, chosenOnly, leftOutWords } from "../../packages/core/choice";
 import { changesRequested } from "../../packages/core/control";
@@ -35,7 +37,7 @@ import { nearIn, stopWords } from "../../packages/core/inboxPane";
 import { heldRow, rowsOf } from "../../packages/core/issueStands";
 import { itemKeys } from "../../packages/core/keys";
 import { waitLine } from "../../packages/core/levelPage";
-import { stoppedBy, stoppedWork } from "../../packages/core/newer";
+import { aloneWords, stoppedBy, stoppedWork } from "../../packages/core/newer";
 import { amount, type NeedRow } from "../../packages/core/now";
 import type { OldIdea } from "../../packages/core/oldIdeas";
 import { forCoordinator, quoted, type Request, requests } from "../../packages/core/requests";
@@ -61,10 +63,10 @@ import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCh
 import { localDay, workspace } from "../../packages/core/work";
 import { Slots } from "./AnswerForm";
 import { aboutOf, manyId, useAnswerDesk } from "./Answers";
-import { askedWords, useAsked } from "./AskFirst";
+import { askedWords, askIn, useAsked } from "./AskFirst";
 import { focusPlace, lastPressed } from "./answerFocus";
 import { NewLine, openedAsNew, type Stop, StopLine } from "./asRead";
-import { forget, noteOf, typedText, useKept } from "./DiscussionForm";
+import { forget, hear, noteOf, textIn, typedText, useKept } from "./DiscussionForm";
 import { Divider } from "./Divider";
 import { HoldsUp } from "./HoldsUp";
 import { InboxList } from "./InboxList";
@@ -83,13 +85,14 @@ import {
 } from "./InboxPanes";
 import { InboxSheet, wideInbox } from "./InboxSheet";
 import { KindMark, keyOf } from "./IssueSheet";
+import { isYou } from "./IssueView";
 import { MessageOpen } from "./MessageOpen";
 import { OldIdeas } from "./OldIdeas";
 import { replyIn } from "./ownReply";
 import { OwnerOpened } from "./Pulls";
-import { alone, CopyText, EndedPane, KeptNote, keptOf, Section } from "./Requests";
+import { alone, EndedPane, KeptNote, keptOf, OwnNote } from "./Requests";
 import { useSendAny } from "./Requirements";
-import { onItsWay, workRow } from "./RowOpen";
+import { onItsWay, requestOf, workRow } from "./RowOpen";
 import { ConfirmInInbox, confirmRow } from "./RuleConfirm";
 import { editSuggestion, suggestionRow } from "./RuleEditor";
 import { SuggestionOpen } from "./RuleSuggestion";
@@ -100,6 +103,7 @@ import { TalkLines } from "./TalkLines";
 import { LeftOutLine } from "./TopBar";
 import { AfterLine, EntryPane, ManyBar, putBack, SettledPane, settle, unsaved } from "./Triage";
 import { age, ago } from "./time";
+import { hasUnsent, noteNames } from "./unsent";
 import { barFollows, useFoot } from "./useFoot";
 import { useHeldBack } from "./useHeldBack";
 import { useInSight } from "./useInSight";
@@ -117,7 +121,8 @@ import { WholeCheck } from "./WholeCheck";
 /**
  * The Inbox (B126, W22, ADR 0066): one list of everything that waits for the owner, and beside it
  * what is open, with its answer in a bar that stays. An answer opens the next one. An agent's
- * write never puts another in the place of the open one, and loses nothing the owner typed.
+ * write never puts another in the place of the open one, and loses nothing the owner typed. Once
+ * nothing waits any more, what an agent took back goes from the page as well (B211).
  */
 
 /** What the desktop holds for the owner: calls of agents. */
@@ -154,11 +159,13 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open" | "rules"> & {
   /** The projects that are out of Hub, when there are any (B145). */
   removed: (() => void) | undefined;
   /** The row that shows now, which Back opens again after the owner has been elsewhere. */
-  keep: (id: string | undefined) => void;
+  keep: (id: string | undefined, listed: Listed) => void;
   /** Hub opened on this page by itself, so for the row that shows then it asks GitHub nothing (B67). */
   start: boolean;
   /** The row to open with. */
   id?: string | undefined;
+  /** How that row was in the list when the owner left the page with it open (B211). */
+  wasListed: Listed;
   /** Changes when something opens a row on the page that is open already. */
   again?: number | undefined;
 };
@@ -206,6 +213,9 @@ const inGroup = (view: InboxView, id: string) =>
   groupsIn(view).find((g) => g.entries.some((entry) => entry.id === id));
 const typing = "input:not([type=checkbox],[type=radio]),textarea,select";
 
+const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+type Listed = "waits" | "look" | undefined;
 type Held = { id: string; turn: number; check: Check; read: Read; was?: Read };
 
 export function InboxPage({
@@ -240,6 +250,7 @@ export function InboxPage({
   keep,
   start,
   id,
+  wasListed,
   again,
 }: InboxPageProps) {
   const answers = useAnswerDesk();
@@ -363,9 +374,15 @@ export function InboxPage({
   // without touching anything, and an agent's write must not put another under their hands.
   const here = openId ?? (narrow ? undefined : first);
   const found = here ? find(here) : undefined;
-  /** The row as it was last, for when it goes while the owner has it open. */
-  const last = useRef<{ id: string; row: InboxRow }>(undefined);
-  if (here && found) last.current = { id: here, row: found };
+  /** The row as it was last, for when it goes while the owner has it open or looks elsewhere. */
+  const last = useRef(wasListed && desk.last?.id === id ? desk.last : undefined);
+  if (here && found) desk.last = last.current = { id: here, row: found };
+  /** What is open has waited for the owner while it was, or has ended since they left the page (B211). */
+  const waited = useRef(wasListed === "waits" || (wasListed && !found) ? id : undefined);
+  if (here && found && !found.look && !found.unsorted) waited.current = here;
+  /** What they opened though it had ended, such as from the bar, to see what became of it. */
+  const wanted = useRef<string>(undefined);
+  if (found) wanted.current = undefined;
   /** It went on hold while they have it open, so it waits no more, and they can still answer it. */
   const rests =
     here && !found && !(held.current?.id === here && held.current.check.requirements.length)
@@ -373,6 +390,8 @@ export function InboxPage({
       : undefined;
   const stays = found ?? rests;
   const row = stays ?? (last.current?.id === here ? last.current?.row : undefined);
+  /** What it asked as the owner last had it, also where it ended while they were elsewhere. */
+  const checked = kept ?? (row && !stays ? checkOf(row) : undefined);
   const live = stays && checkOf(stays);
   const at = stays && projects.find((p) => p.id === stays.projectId);
   if (here && live && at) {
@@ -417,6 +436,7 @@ export function InboxPage({
   const mayReopen = () => (cameUp.current || !here) && lastPressed() === "page";
   const show = (next: string | undefined, by: "owner" | "agent" = "owner") => {
     late.current = undefined;
+    wanted.current = next && !find(next) ? next : undefined;
     setOpenId(next);
     if (by === "owner") setMine(next);
   };
@@ -470,7 +490,6 @@ export function InboxPage({
   const lapsed =
     row?.opens.pane === "spot" &&
     !spotChecks([row.opens.row.project], now).some((one) => one.id === here);
-  useEffect(() => keep((narrow && !up) || lapsed ? undefined : here));
   // Answered and out of the list by now, so one of the same ID is a new one.
   useEffect(() => {
     if (![...gone].some((one) => !every.some((r) => r.id === one))) return;
@@ -572,8 +591,8 @@ export function InboxPage({
     const opened = mounted.current;
     mounted.current = true;
     if (!id) return;
-    // Back where the owner was, and gone since without a word to say about it.
-    if (!opened && !found && !recordOf(projects, id)) {
+    // Back where the owner was, and gone since without a word to say about it, or one of theirs.
+    if (!opened && !found && !unsent && !recordOf(projects, id)) {
       show(undefined);
       setUp(false);
       return;
@@ -586,6 +605,7 @@ export function InboxPage({
     if (opened) openRow(to);
     else {
       show(to);
+      if (wasListed) wanted.current = undefined;
       // One that ended has no row to take the focus.
       if (narrow || !found) read();
     }
@@ -596,7 +616,9 @@ export function InboxPage({
     if (!turning) return;
     const frame = requestAnimationFrame(() => {
       const on = document.activeElement;
-      if (!on || on === document.body || (turning.taken && on.matches(".inbox-row"))) focusPlace();
+      // A row in a fold that has closed over it loses the focus next.
+      const lost = !on?.checkVisibility() || on === document.body;
+      if (lost || (turning.taken && on?.matches(".inbox-row"))) focusPlace();
     });
     return () => cancelAnimationFrame(frame);
   }, [turning]);
@@ -1039,6 +1061,7 @@ export function InboxPage({
         const request = next?.slice(project.id.length + 1);
         return {
           text: <Named text={text} name={by} />,
+          ...(by && { said: text }),
           ...(next &&
             request && {
               next,
@@ -1062,16 +1085,21 @@ export function InboxPage({
     if (record.item) {
       const said = decidedWords(record.project, record.item.id);
       return said?.by
-        ? { text: <Named text={said.words} name={said.by} />, show: () => lookAt(here) }
+        ? {
+            text: <Named text={said.words} name={said.by} />,
+            said: said.words,
+            show: () => lookAt(here),
+          }
         : undefined;
     }
     const { project: p, request: r } = record;
     if (!byAgents(r) || answered(row)) return undefined;
-    const whole = kept?.requirements.length ? kept : undefined;
+    const whole = checked?.requirements.length ? checked : undefined;
     const { text, next } = stoppedBy(p, r, whole, now);
     const note = keptOf(answers, p, r, whole, next);
     return {
       text: <Said text={`${text}${note.kept && note.along ? " Your note is kept." : ""}`} />,
+      said: text,
       ...(next && {
         next: requestRowId(p, next),
         show: () => {
@@ -1083,6 +1111,77 @@ export function InboxPage({
   }
   const stop = stopped();
   const over = ended && !stop;
+  /** What became of it, for whoever no longer has its page to read that on (B211). */
+  function became(): string | undefined {
+    if (!row || !project) return undefined;
+    const name = row.key ?? quoted(row.title);
+    const item = row.itemId && workspace(project).items.get(row.itemId);
+    if (taken && item && item.stage === "Doing" && !isYou(item.worker) && item.worker)
+      return `${workerName(item.worker)} is working on ${name} now.`;
+    if (found?.unsorted) return `A coordinator will look at ${name} first.`;
+    const said = stop?.said && aloneWords(stop.said, name);
+    // An agent has it to review now, the same work or what was sent in its place.
+    const next = found ?? every.find(({ id }) => id === stop?.next);
+    if (!next?.look || next.opens.pane !== "agents") return said;
+    const { waits, row: review } = next.opens;
+    const goes = waits
+      ? ownersWhy({ ...review, waits }, stands.standard).says.text
+      : `${review.reviewer || "an agent"} will review it.`;
+    if (!said) return capital(goes.replace(/\bit\b/i, name));
+    return said.includes("will review") ? said : `${said} ${capital(goes)}`;
+  }
+  /** The issue that what is open is about, which then has the sheet it has everywhere (B181). */
+  const sheetIs =
+    // The row can be a whole requirement by now, while they are on one piece of it (B62).
+    (checked?.requirements.length === 0 ? checked.requests[0]?.on : undefined) ?? about?.itemId;
+  const sheetOf = project && sheetIs ? issueOf(project, row, sheetIs, checked) : undefined;
+  /**
+   * Nothing waits, so nothing stands beside the empty list (B211): not what ended while it was
+   * open or while the owner was on another page, nor what an agent decides on or reviews now. It
+   * stays while something of theirs shows in it that isn't sent or the cursor is in one of its
+   * fields, and so does what they opened themselves when it didn't wait. What they answer goes by
+   * itself.
+   */
+  const idle = !all;
+  const ofRecord = here ? recordOf(projects, here) : undefined;
+  const asks = ofRecord?.request ?? (row && requestOf(row));
+  const unsent =
+    !!here &&
+    hasUnsent({
+      ...{ answers, topics, here, row, project, sheet: sheetOf },
+      check: checked ?? (asks && alone(asks)),
+      drawn: !over && !taken,
+    });
+  const types =
+    !!right.current?.contains(document.activeElement) && !!document.activeElement?.matches(typing);
+  const goes =
+    idle &&
+    !!here &&
+    waited.current === here &&
+    (ended || !!found?.look || !!found?.unsorted) &&
+    ![wanted.current, lookedAt].includes(here) &&
+    !(away || busy || running || gone.has(here)) &&
+    !(unsent || types);
+  useLayoutEffect(() => {
+    if (!goes) return;
+    const words = became();
+    if (words) say(words);
+    // Its title is no place for the focus any more. What had it goes with the page.
+    reading.current = false;
+    waited.current = undefined;
+    show(undefined, "agent");
+    setUp(false);
+    turn({ taken: false });
+  }, [goes]);
+  useEffect(() => {
+    const listed = waited.current === here ? "waits" : "look";
+    // What they opened to see what became of it is seen by the time they come back.
+    const seen = idle && ended && [wanted.current, lookedAt].includes(here) && !unsent;
+    keep(
+      (narrow && !up) || lapsed || seen ? undefined : here,
+      row && ![wanted.current, lookedAt].includes(here) ? listed : undefined,
+    );
+  });
   const showsPane = here && (row || ended) && (!narrow || up);
   const key = `${here}:${pane?.turn ?? 0}:${over}`;
   /** The same number as at the top of the list, since each entry of a group counts. */
@@ -1105,17 +1204,13 @@ export function InboxPage({
       },
     };
   }
-  /** The issue that what is open is about, which then has the sheet it has everywhere (B181). */
-  const sheetIs =
-    // The row can be a whole requirement by now, while they are on one piece of it (B62).
-    (kept?.requirements.length === 0 ? kept.requests[0]?.on : undefined) ?? about?.itemId;
-  const sheetFor =
-    showsPane && project && sheetIs ? issueOf(project, row, sheetIs, kept) : undefined;
+  const sheetFor = showsPane ? sheetOf : undefined;
   const [wide] = useKept(wideInbox, false);
 
   function body(): ReactNode {
     if (!here) return null;
-    if (over || !row) return <Gone {...{ here, row, projects, topics, now }} check={kept} />;
+    if (over || !row)
+      return <Gone {...{ here, row, projects, topics, now, idle }} check={checked} />;
     const { opens } = row;
     const ask = { asked: asked(row), now, openDiscussion };
     switch (opens.pane) {
@@ -1291,7 +1386,6 @@ export function InboxPage({
   const stops = row && !ended ? stopWords(row) : undefined;
   const holds = project && stops?.text ? row?.holds : undefined;
   const is = row && !over ? whatItIs(row.opens, stands, pane?.check) : undefined;
-  const ofRecord = here ? recordOf(projects, here) : undefined;
   const ofRequest = over ? undefined : ofRecord;
   const steps = {
     place: nth > 0 ? `${nth} of ${among.length}` : "",
@@ -1312,15 +1406,10 @@ export function InboxPage({
           <NewLine project={ofRequest.project} id={ofRequest.request.id} now={now} />
         )}
         {body()}
-        {stop && ofRequest?.request && (
-          <KeptNote project={ofRequest.project} request={ofRequest.request} check={kept} />
+        {(stop || idle) && ofRequest?.request && (
+          <KeptNote {...ofRequest} request={ofRequest.request} check={checked} idle={idle} />
         )}
-        {stop && ofRequest?.request && (
-          <YourNote
-            title="What you wanted to ask"
-            text={typedText(`ask:${ofRequest.request.id}`)}
-          />
-        )}
+        {stop && ofRequest?.request && <Unasked request={ofRequest.request} />}
       </>
     );
   }
@@ -1347,6 +1436,10 @@ export function InboxPage({
         within.current = false;
       }}
       onKeyDown={paneKeys}
+      // What stayed only for the cursor, or for what they just took out, can go now (B211).
+      onClick={() => {
+        if (idle) setTurn((n) => n + 1);
+      }}
     >
       {list || <h1 className="sr-only">Inbox</h1>}
       {list && !narrow && <Divider side="list" label="Width of the list" />}
@@ -1372,6 +1465,7 @@ export function InboxPage({
                   item={sheetFor}
                   row={over || taken ? undefined : row && rowsOf([row], sheetFor.id)[0]}
                   ended={ended}
+                  idle={idle}
                   every={every}
                   here={here}
                   put={update}
@@ -1446,13 +1540,15 @@ export function InboxPage({
                       <KeptNote
                         project={ofRequest.project}
                         request={ofRequest.request}
-                        check={kept}
+                        check={checked}
+                        idle={idle}
                       />
-                      <YourNote
-                        title="What you wanted to ask"
-                        text={typedText(`ask:${ofRequest.request.id}`)}
-                      />
+                      <Unasked request={ofRequest.request} />
                     </>
+                  )}
+                  {/* A message has its text in it. */}
+                  {stop && !ofRecord && row?.opens.pane !== "discuss" && (
+                    <Noted names={noteNames(here, row)} />
                   )}
                 </Pane>
               )}
@@ -1757,6 +1853,7 @@ function Gone({
   projects,
   topics,
   now,
+  idle,
 }: {
   here: string;
   row: InboxRow | undefined;
@@ -1764,9 +1861,15 @@ function Gone({
   projects: Project[];
   topics: Topics;
   now: number;
+  /** Nothing waits in the Inbox. */
+  idle: boolean;
 }) {
   const answers = useAnswerDesk();
-  const [note] = useKept(noteOf(here), "");
+  // Their reply to a message is kept with its topic, and is there and on the issue as well (B150).
+  const [, from = "", event = ""] = here.split(":");
+  const topic = topicWith(topics.talks, from, event.split("@")[1]);
+  const names = [...noteNames(here, row), ...(topic ? [replyIn(topic)] : [])];
+  const [, drawn] = useState(0);
   const sends = useSendAny(projects, answers.show);
   const record = recordOf(projects, here);
   if (record?.item) {
@@ -1787,7 +1890,15 @@ function Gone({
             });
           }}
         />
-        {!under && <YourNote text={desk.notes.get(here)?.text} />}
+        {!under && (
+          <OwnNote
+            text={desk.notes.get(here)?.text ?? ""}
+            drop={() => {
+              desk.note(here, undefined);
+              drawn((n) => n + 1);
+            }}
+          />
+        )}
       </>
     );
   }
@@ -1795,28 +1906,26 @@ function Gone({
     const { project, request } = record;
     return (
       <>
-        <EndedPane project={project} request={request} check={check} now={now} />
-        <YourNote title="What you wanted to ask" text={typedText(`ask:${request.id}`)} />
+        <EndedPane {...{ project, request, check, now, idle }} />
+        <Unasked request={request} />
       </>
     );
   }
-  // Their reply to a message is kept with its topic, and is there and on the issue as well (B150).
-  const [, project = "", event = ""] = here.split(":");
-  const topic = topicWith(topics.talks, project, event.split("@")[1]);
   return (
     <>
       <h2 tabIndex={-1}>{row ? <Said text={row.title} /> : "No longer available"}</h2>
       <p>{goneWords(row)}</p>
-      <YourNote text={note || (topic && typedText(replyIn(topic)))} />
+      <Noted names={names} />
     </>
   );
 }
-/** What the owner had written when what it was for ended, to read and copy. */
-function YourNote({ title = "Your note", text }: { title?: string; text: string | undefined }) {
-  if (!text?.trim()) return null;
-  return (
-    <Section title={title}>
-      <CopyText text={text} label={title === "Your note" ? "your note" : "what you wrote"} />
-    </Section>
-  );
+/** What the owner had typed under one of these names for something that has ended. */
+function Noted({ names }: { names: readonly string[] }) {
+  const name = useSyncExternalStore(hear, () => names.find(textIn));
+  return name && <OwnNote text={textIn(name)} drop={() => forget(name)} />;
+}
+/** What the owner had begun to ask about a request when that ended. */
+function Unasked({ request: { id } }: { request: Request }) {
+  const text = useSyncExternalStore(hear, () => textIn(askIn(id)));
+  return <OwnNote title="What you wanted to ask" text={text} drop={() => forget(askIn(id))} />;
 }

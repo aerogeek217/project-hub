@@ -48,7 +48,7 @@ Hub opens on the **Inbox**, which lists what needs you.
 
 ## When something needs you
 
-The **Inbox** lists everything that waits for you. What stops an agent comes first, then the oldest. Choose a row to open it beside the list. The line above the title says what you're looking at and who it is from, such as "A plan from Builder to approve. Nothing is built yet." A sentence by the buttons says what happens after your answer. Once you answer, the next one opens. Two filters above the list choose the kind and the order. **More about this** has what you don't need for the answer.
+The **Inbox** lists everything that waits for you. What stops an agent comes first, then the oldest. Choose a row to open it beside the list. The line above the title says what you're looking at and who it is from, such as "A plan from Builder to approve. Nothing is built yet." A sentence by the buttons says what happens after your answer. Once you answer, the next one opens. If an agent takes something back while you have it open, it stays there. If it was the last thing in your Inbox, it goes, unless you've typed or chosen something in it that you haven't sent. Two filters above the list choose the kind and the order. **More about this** has what you don't need for the answer.
 
 | It says | What it is | What you can do |
 |---|---|---|
