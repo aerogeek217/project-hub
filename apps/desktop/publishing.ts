@@ -277,7 +277,10 @@ export function publishingDesk(o: PublishingOptions) {
     asks.authorize();
     const before = placeOf(projectId);
     const names = files.map((file) => file.path);
-    if (!(await asks.confirm(choosePrompt(project.title, place, online, before, names))))
+    const [unsure] = files.flatMap(({ path: at, unsure: file }) =>
+      file ? [{ path: at, file }] : [],
+    );
+    if (!(await asks.confirm(choosePrompt(project.title, place, online, before, names, unsure))))
       throw new PublishError("cancelled");
     asks.authorize();
     await keepPlace(projectId, place);

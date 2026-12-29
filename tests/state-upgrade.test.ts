@@ -205,7 +205,8 @@ test("a write that finds damage as the disk fills up is saved whole or not at al
   }
   expect(bad).toEqual([]);
   expect(failed).toBeGreaterThan(0);
-}, 60_000);
+  // A slow disk at GitHub took just over a minute for its 30 catalogs.
+}, 180_000);
 
 /** The histories. From 45 on each entry has what the computer keeps of it in its place again (B104). */
 const historyOf = (db: DatabaseSync, format: number) =>

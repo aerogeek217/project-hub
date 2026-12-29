@@ -785,7 +785,10 @@ test("a write that fails halfway leaves no picture, whole or cut off (B64)", asy
         // The first look at the first file once both are there: Hub reads them back.
         if (!changed && String(args[0]).endsWith(named(id, 1)) && existsSync(path)) {
           changed = true;
-          writeFileSync(path, png(9));
+          // Hub knows its own file by its times, and on Windows those move in steps of up to 16 ms.
+          const { mtimeNs } = lstatSync(path, { bigint: true });
+          do writeFileSync(path, png(9));
+          while (lstatSync(path, { bigint: true }).mtimeNs === mtimeNs);
         }
         return lstat(...args);
       }) as typeof lstat,

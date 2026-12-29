@@ -38,6 +38,7 @@ import type { ReviewLevel, ReviewSetting } from "../packages/contracts/work";
 import type { Prompt } from "../packages/core/githubKey";
 import {
   adminOf,
+  askedFromTop,
   filesText,
   goodName,
   goodPath,
@@ -306,7 +307,7 @@ test("a project goes online with what the owner picked, and an update sends only
   });
   // Picking uploads nothing, and says the place and the address.
   expect(h.site.asked.map(({ method }) => method)).toEqual(["GET"]);
-  expect(h.prompts[1]?.message).toBe(`Publish “My Boat” at boat.${domain}?`);
+  expect(h.prompts[1]?.message).toBe(`Publish “My Boat” at ${domain}/projects/boat?`);
   expect(h.prompts[1]?.detail).toContain(at);
 
   const state = await h.publish();
@@ -516,6 +517,118 @@ test("hidden files stay out, and what isn't finished pages is refused before any
   }
 });
 
+test("files that would only be found at the top of a website stop it, and the first is named", async () => {
+  const h = hub();
+  await h.ready();
+  const files = {
+    ...{ "assets/app.js": "x", "assets/a b.css": "x", "about/index.html": "x", "bird.glb": "x" },
+  };
+  let n = 0;
+  const said = async (more: Record<string, string>) => {
+    const at = join(dir, `top-${n++}`);
+    mkdirSync(at);
+    write(at, { ...files, "index.html": "x", ...more });
+    h.picks = at;
+    h.site.asked.length = 0;
+    const state = await h.ask({ type: "choose", projectId: "boat", kind: "folder", name: "boat" });
+    if (state.stopped) expect(h.site.asked).toEqual([]);
+    return [state.stopped, state.about];
+  };
+  const warned = () =>
+    /“([^”]+)” mentions “([^”]+)”/.exec(h.prompts.at(-1)?.detail ?? "")?.slice(1);
+
+  const app = "asks for /assets/app.js";
+  for (const [text, asks] of [
+    ['<script type="module" crossorigin src="/assets/app.js"></script>', app],
+    ["<script src=/assets/app.js></script>", app],
+    ["<link rel='stylesheet' href = '/assets/a%20b.css?v=2'>", "asks for /assets/a b.css"],
+    ['<a href="/about/">About</a>', "asks for /about"],
+    ['<a href="/about#us">About</a>', "asks for /about"],
+    ["<style>body{background:url(/bird.glb)}</style>", "asks for /bird.glb"],
+    ['<script type="importmap">{"imports":{"app":"/assets/app.js"}}</script>', app],
+    ['<base href="/"><script src="assets/app.js"></script>', "asks for /"],
+    ["<base target=_blank href=/ >", "asks for /"],
+    ['<base href="/app/">', "asks for /"],
+    ['<!-- one --><style>/* a */ i{background:url("/bird.glb")}</style>', "asks for /bird.glb"],
+    ["<i style=\"background:url('/bird.glb')\">", "asks for /bird.glb"],
+  ] as const)
+    expect(await said({ "index.html": text }), text).toEqual(["rooted", `index.html ${asks}`]);
+  expect(await said({ "b.css": '@import "/assets/app.js";' })).toEqual(["rooted", `b.css ${app}`]);
+
+  // A script can put the folder in front of an address, so the owner is told and decides.
+  for (const text of [
+    'import{x}from"/bird.glb"',
+    "await import('/bird.glb')",
+    "fetch(`/bird.glb`)",
+    'new Worker(new URL("/bird.glb",import.meta.url))',
+    'new GLTFLoader().load("/bird.glb",f)',
+    'j("img",{src:"/bird.glb"})',
+    'e.src="/bird.glb"',
+    "style(`a{background:url(/bird.glb)}`)",
+  ]) {
+    expect(await said({ "b.js": text }), text).toEqual([undefined, undefined]);
+    expect(warned(), text).toEqual(["b.js", "/bird.glb"]);
+    const page = `<script>${text}</script>`;
+    expect(await said({ "index.html": page }), page).toEqual([undefined, undefined]);
+    expect(warned(), page).toEqual(["index.html", "/bird.glb"]);
+  }
+  // What leads elsewhere, isn't there, or has something before it is left alone.
+  for (const text of [
+    '<script src="./assets/app.js"></script><script src="assets/app.js"></script>',
+    '<script src="//cdn.example/assets/app.js"></script><a href="https://x.example/bird.glb">',
+    '<a href="/">Home</a><a href="/other.html">Other</a><img src="/">',
+    '<base href="/projects/boat/"><script src="/projects/boat/assets/app.js"></script>',
+    '<!-- <base href="/"><script src="/assets/app.js"></script> --><p>Hello</p>',
+    "<style>/* url(/bird.glb) */ a{color:red}</style>",
+    '<pre>&lt;img src="/bird.glb"&gt; and url(/bird.glb)</pre>',
+    '<script>x=base+"/assets/app.js";y=base + "/bird.glb"</script>',
+    `<script>z=${["`$", "{b}/bird.glb`"].join("")}</script>`,
+  ]) {
+    expect(await said({ "index.html": text }), text).toEqual([undefined, undefined]);
+    expect(warned(), text).toBeUndefined();
+  }
+  // A file alone has no other to miss, and is named as the owner knows it.
+  h.picks = join(dir, "alone.html");
+  const alone = { type: "choose", projectId: "boat", kind: "file", name: "boat" } as const;
+  writeFileSync(h.picks, '<img src="/bird.glb">');
+  expect((await h.ask(alone)).stopped).toBeUndefined();
+  writeFileSync(h.picks, '<base href="/">');
+  expect(await h.ask(alone)).toMatchObject({ stopped: "rooted", about: "alone.html asks for /" });
+});
+
+test("no file holds Hub up while it is searched for addresses", () => {
+  const long = [
+    ...[`"/${"\u0315\u0300".repeat(100_000)}"`, `"/${"%CC%95%CC%80".repeat(80_000)}"`],
+    `"/${"\u0315\u0300".repeat(450)}",`.repeat(5000),
+  ];
+  const bits = [
+    ...["<script ", "<script>", "</script>", "<style>", "<!--", "-->", "/*", "*/", "<base ", "<"],
+    ...[" src=", 'src = "', "url(", '"/', '"/a"', "      ", "/a", "+   ", ':"/', "`/a`,"],
+  ];
+  for (const text of [...long, ...bits.map((bit) => bit.repeat(1_000_000 / bit.length))])
+    for (const path of ["a.html", "a.js", "a.css"])
+      for (const all of [text, `<img src=${text}`, `<script>${text}`]) {
+        const start = performance.now();
+        expect(askedFromTop(path, all, () => false)).toBeUndefined();
+        expect(performance.now() - start, `${path} ${all.slice(0, 20)}`).toBeLessThan(1500);
+      }
+});
+
+test("a project that is online says so when its files stop working under its address", async () => {
+  const h = hub();
+  const at = await h.ready({ "index.html": '<script src="app.js"></script>', "app.js": "x" });
+  await h.publish();
+  write(at, { "index.html": '<script src="/app.js"></script>' });
+  const wrong = {
+    stopped: "rooted",
+    about: "index.html asks for /app.js",
+    online: { name: "boat" },
+  };
+  expect(await h.publish()).toMatchObject(wrong);
+  expect(h.site.online.get("boat")?.files["index.html"]).toContain('"app.js"');
+  expect(await h.ask({ type: "look", projectId: "boat" })).toMatchObject(wrong);
+});
+
 test("a file that changes while it is sent is never put online", async () => {
   const h = hub();
   const at = await h.ready({ "index.html": "One" });
@@ -622,7 +735,7 @@ test("a coordinator publishes what the owner picked, and nothing before that", a
   const state = await h.agent("Scout");
   expect(state).toMatchObject({ online: { by: "Scout", shared: "none" }, changed: false });
   expect(publishedSays(state as PublishingState)).toMatchObject({
-    address: `boat.${domain}`,
+    address: `${domain}/projects/boat`,
     online: { by: "Scout", link: "none" },
     filesChangedSince: false,
   });
@@ -679,7 +792,7 @@ test("an agent's call reaches it only with full access, and not in a pause", asy
     });
     expect(await scout({ projectId })).toMatchObject({
       ok: true,
-      result: { address: `synth.${domain}`, online: { by: "Scout", link: "none" } },
+      result: { address: `${domain}/projects/synth`, online: { by: "Scout", link: "none" } },
     });
     expect(h.site.online.get("synth")?.title).toBe("Pocket Synth");
 
