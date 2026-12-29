@@ -922,7 +922,7 @@ test("an agent's own task has no mark, and a branch name copies without the clip
       value: { writeText: () => Promise.reject(new Error("denied")) },
     });
     document.addEventListener("copy", (e) => {
-      (window as unknown as { copied: string }).copied = (e.target as HTMLTextAreaElement).value;
+      (window as unknown as { copied?: string }).copied = e.clipboardData?.getData("text/plain");
     });
   });
   await openDesktop(page, [d.p]);

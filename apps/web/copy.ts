@@ -1,22 +1,24 @@
 /**
  * Copies text from a click. The desktop denies every page the clipboard
  * permission `navigator.clipboard` asks for, so this uses the older command,
- * which needs only the click. False when nothing was copied.
+ * which needs only the click. It hands the text over itself instead of selecting
+ * it in a field, because nothing outside a window such as Settings can be
+ * selected while that is open. False when nothing was copied.
  */
 export function copyText(text: string) {
-  const back = document.activeElement;
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.className = "copying";
-  document.body.append(area);
-  area.select();
-  let ok = false;
+  let handed = false;
+  const hand = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return;
+    event.clipboardData.setData("text/plain", text);
+    event.preventDefault();
+    handed = true;
+  };
+  window.addEventListener("copy", hand, true);
   try {
-    ok = document.execCommand("copy");
+    return document.execCommand("copy") && handed;
   } catch {
-    // The caller says it did not work.
+    return false;
+  } finally {
+    window.removeEventListener("copy", hand, true);
   }
-  area.remove();
-  if (back instanceof HTMLElement) back.focus({ preventScroll: true });
-  return ok;
 }
