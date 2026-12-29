@@ -1,6 +1,6 @@
 # 0095 · How a computer joins the light server
 
-Accepted for B103 (PH-20), with S07 and the part of S08 that a joined computer needs. Builds on [ADR 0094](0094-the-light-server.md) and keeps to [ADR 0090](0090-sync-through-a-light-server.md). There is no server to join before B107.
+Accepted for B103 (PH-20), with S07 and the part of S08 that a joined computer needs. Builds on [ADR 0094](0094-the-light-server.md) and keeps to [ADR 0090](0090-sync-through-a-light-server.md). The server is online with a made-up project since 29 December 2026 (B107).
 
 **Problem.** A joined computer writes as the owner, in every synced project. The server has to know such a computer for sure, without a password, an account or a web page to sign in to, because each of these is something a stranger could try. The owner has to be able to take a computer out again, and to notice one they didn't let in.
 

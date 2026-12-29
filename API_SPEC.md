@@ -112,7 +112,7 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 
 ## The server for synced projects
 
-It runs nowhere yet (ADR 0094). Everything is JSON over HTTPS. Outside of MCP, every answer has `ok`, and a refusal has a `reason` and a sentence in `why`. The contracts are in packages/contracts: server.ts, sync.ts, desk.ts, computers.ts and keys.ts.
+It is online with a made-up project since 29 December 2026 (ADR 0094). Everything is JSON over HTTPS. Outside of MCP, every answer has `ok`, and a refusal has a `reason` and a sentence in `why`. The contracts are in packages/contracts: server.ts, sync.ts, desk.ts, computers.ts and keys.ts.
 
 | Address | Who | What it does |
 |---|---|---|
