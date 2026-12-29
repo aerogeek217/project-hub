@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   mkdirSync,
@@ -28,7 +29,8 @@ import {
   newKeysText,
   usualDays,
 } from "../packages/core/cloudKeys";
-import { holdsCode, withoutCode } from "../packages/core/codeInName";
+import { holdCode, withoutCode } from "../packages/core/codeInName";
+import { codeOf } from "../packages/core/computers";
 import { dayOf } from "../packages/core/dates";
 import {
   approvePrompt,
@@ -111,6 +113,7 @@ function hub(name: string, more: Partial<JoinedOptions> = {}) {
   return {
     ...{ profile, asked, sent, bodies, ask },
     names: () => desk.names(),
+    heard: (names: string[]) => desk.heard(names),
     changes: () => changes,
     says: (answer: boolean) => {
       yes = answer;
@@ -143,8 +146,8 @@ async function first(name = "Desk", more: Partial<JoinedOptions> = {}) {
   joined(await desk.ask({ type: "check" }));
   return desk;
 }
-async function letIn(by: Desk, name: string) {
-  const other = hub(name);
+async function letIn(by: Desk, name: string, more: Partial<JoinedOptions> = {}) {
+  const other = hub(name, more);
   const { code } = waiting(await other.join());
   joined(await by.ask({ type: "approve", code }));
   joined(await other.ask({ type: "check" }));
@@ -319,6 +322,9 @@ test("a name can't end its own quotation marks or turn the sentence around", () 
       serverNews(was, { ...was, computers: [one] }),
     ];
   };
+  // A project's title is the server's word too, and it can have a code in it.
+  const its = { moved: [`Kite ${code}`], unnamed: 0, lone: [`Boat ${code}`] };
+  expect(removePrompt("Laptop", 0, its).detail).not.toContain("7KQ2");
   for (const text of said(liar)) expect(text).toMatch(/^[^“”]*“Laptop' is safe\. 'It”[^“”]*$/);
   for (const text of said(hebrew)) expect(text).toContain("“\u2068מחשב\u2069”");
   expect(letInBy({ ...liar, by: "x" }, [])).toBe("let in by another computer");
@@ -352,6 +358,10 @@ const written: Record<string, (code: string) => string> = {
   "in circles": (code) =>
     code.replace(/[A-Z]/g, (one) => String.fromCodePoint(one.charCodeAt(0) - 65 + 0x1f150)),
   "with marks on it": (code) => code.replace(/[A-Z]/g, "$&\u0301"),
+  "with signs of money": (code) =>
+    code.replace(/[ABCEKNPTW]/g, (one) => "₳₿₵€₭₦₱₮₩"["ABCEKNPTW".indexOf(one)] ?? one),
+  "with one sign": (code) => code.replace(/[ABKTX]/, "✱"),
+  "with shapes": (code) => code.replace(/[0ATX]/g, (one) => "○∆⊤✕"["0ATX".indexOf(one)] ?? one),
 };
 test.each(Object.entries(written))("a name never shows a code that is written %s", (_, write) => {
   // Some with hardly a digit, and some with hardly a letter.
@@ -363,9 +373,9 @@ test.each(Object.entries(written))("a name never shows a code that is written %s
     "31A9-22K7-408C",
   ]) {
     const name = write(one);
-    expect(holdsCode(name, one)).toBe(true);
+    expect(holdCode([name], one)).toBe(true);
     const shown = withoutCode(name);
-    expect([name, holdsCode(shown, one)]).toEqual([name, false]);
+    expect([name, holdCode([shown], one)]).toEqual([name, false]);
     expect(shown).toContain("…");
     for (const { message, detail } of [confirmPrompt(name, code), approvePrompt(name, code)]) {
       expect(message).not.toContain(name);
@@ -384,6 +394,30 @@ test("whatever people call their computers stays as it is", () => {
   for (const name of names.split("|").map((one) => one.trim()))
     expect(withoutCode(name)).toBe(name);
 });
+test.each([
+  ["nine of its letters in order", ["Kitchen 7KQ2-MX4D-9"]],
+  ["with others in between", ["Kitchen 7xKyQz2aMbXc4dDe9"]],
+  ["with signs for a third of them", ["Kitchen ✱KQ✱-MX✱D-9✱TB"]],
+  ["with a letter of another script", ["Kitchen 7ፐQ2-ՏX4D-91TB"]],
+  ["with brackets for letters", ["Kitchen 7KQ2-MX4[)-91TB"]],
+  ["a group in each of three", ["Laptop, code 7KQ2", "MX4D", "91TB"]],
+  ["half of it in each of two", ["Laptop 7KQ2-MX", "Laptop 4D-91TB"]],
+  ["in threes", ["7KQ of Pat", "2MX", "Kite 4D9", "1TB disk"]],
+])("a code that somebody can have from names isn't taken: %s", (_, names) => {
+  expect(holdCode(["Kitchen", ...names], code)).toBe(true);
+  // A part of it by itself can be chance.
+  expect(holdCode(["Laptop, code 7KQ2", "MX4D", "The tower"], code)).toBe(false);
+});
+test("the names that people give their computers don't keep a code from being taken", () => {
+  const names = `Pat's MacBook Pro 16-inch 2024 (work)|DESKTOP-4F7K2Q1|NUC13ANHi7-B0123|Kitchen
+    |i7-14700K RTX 4090 64GB|Living room computer beside the big window upstairs, old one
+    |VM-9F2C4B7A11 ip-10-0-12-34.ec2.internal|LAPTOP-PQRSTUV1 of Pat Example, Windows 11 Pro 25H2 x64`;
+  const heard = names.split("|").map((one) => one.trim());
+  const codes = Array.from({ length: 2_000 }, (_, n) =>
+    codeOf(createHash("sha256").update(`${n}`).digest()),
+  );
+  expect(codes.filter((one) => holdCode(heard, one))).toEqual([]);
+});
 test("a code that is in a name isn't taken, since the owner reads it over there", async () => {
   const lets: string[] = [];
   let isHidden = false;
@@ -393,35 +427,61 @@ test("a code that is in a name isn't taken, since the owner reads it over there"
     lets: async (key: string) => void lets.push(codeFor(key)),
     only: async () => ({ moved: [], unnamed: 0, lone: [] }),
   };
+  /** The server doesn't name the kitchen in this answer. */
+  const without: typeof fetch = async (to, init) => {
+    const reply = await fetch(to, init);
+    if (init?.method !== "GET" || !String(to).endsWith("/v1/computers")) return reply;
+    const said = await reply.json();
+    return Response.json({
+      ...said,
+      computers: said.computers.filter(({ name }: { name: string }) => !/^K/.test(name)),
+    });
+  };
   const desk = await first("Desk", {
     trust: () => trust,
-    async request(to, init) {
-      const reply = await fetch(to, init);
-      if (!isHidden || !String(to).endsWith("/v1/computers")) return reply;
-      const said = await reply.json();
-      return Response.json({
-        ...said,
-        computers: said.computers.filter(({ name }: { name: string }) => !/^K/.test(name)),
-      });
-    },
+    request: (to, init) => (isHidden ? without : fetch)(to, init),
   });
+  const tablet = await letIn(desk, "Tablet", { request: without });
   const tower = hub("Tower");
   const its = waiting(await tower.join()).code;
   // Its parts can be words by chance, which a name may have. They still don't count as read there.
   const called = `Kitchen, ${its.replaceAll("-", " or ")}`;
-  const kitchen = await letIn(desk, called);
+  await letIn(desk, called);
   const asked = desk.asked.length;
-  expect(names(await desk.ask({ type: "check" }))).toEqual(["Desk", withoutCode(called)]);
+  expect(names(await desk.ask({ type: "check" }))).toEqual(["Desk", "Tablet", withoutCode(called)]);
   expect(await desk.ask({ type: "approve", code: its })).toMatchObject({ stop: "inName" });
   // Another one lets it in, and the server doesn't name the kitchen any more.
-  joined(await kitchen.ask({ type: "approve", code: its }));
+  expect((await tablet.ask({ type: "approve", code: its })).stop).toBeUndefined();
   expect(await desk.ask({ type: "confirm", code: its })).toMatchObject({ stop: "inName" });
   isHidden = true;
   await desk.ask({ type: "check" });
   expect(await desk.ask({ type: "confirm", code: its })).toMatchObject({ stop: "inName" });
   expect(desk.asked).toHaveLength(asked);
   expect(lets).not.toContain(its);
-  expect(serverWords("inName")).toContain("on the other computer's own screen");
+  const text = serverWords("inName");
+  expect(text).toContain("on that computer's own screen");
+  // The way out that it names: both give that computer another code.
+  expect(text).toContain("Stop waiting or Leave the server");
+  joined(await tower.ask({ type: "check" }));
+  await tower.ask({ type: "leave" });
+  const second = waiting(await tower.join()).code;
+  await tower.ask({ type: "cancel" });
+  const third = waiting(await tower.join()).code;
+  expect(new Set([its, second, third]).size).toBe(3);
+  expect((await desk.ask({ type: "approve", code: third })).stop).toBeUndefined();
+});
+test("a code isn't taken from the title of a project, however much the server gives after it", async () => {
+  const desk = await first();
+  const its = waiting(await hub("Tower").join()).code;
+  const other = waiting(await hub("Laptop").join()).code;
+  desk.heard([`The code of Tower is ${its}`]);
+  expect(await desk.ask({ type: "approve", code: its })).toMatchObject({ stop: "inName" });
+  desk.heard(Array.from({ length: 4_000 }, (_, n) => `Project ${n}`));
+  expect(await desk.ask({ type: "approve", code: its })).toMatchObject({ stop: "inName" });
+  // No honest server gives so many, and Hub doesn't begin to forget the first ones.
+  desk.heard(Array.from({ length: 1_000 }, (_, n) => `Boat ${n}`));
+  for (const code of [its, other])
+    expect(await desk.ask({ type: "approve", code })).toMatchObject({ stop: "inName" });
 });
 
 test("a step is said in words for somebody who hears the page", async () => {

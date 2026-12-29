@@ -138,6 +138,22 @@ describe("turning it on (S04)", () => {
     expect(there).toEqual([shed.id]);
   });
 
+  test("a code in the title of a project on the server isn't shown, and Hub knows of it", async () => {
+    const { desk, laptop } = await pair();
+    const title = "The code of Kitchen is 7KQ2-MX4D-91TB";
+    const kite = desk.project(title, "KW");
+    good(await desk.asks(start(kite.id), yes));
+    await goes(desk, kite.id);
+    await laptop.desk.look();
+    const { status } = await laptop.asks({ type: "status" });
+    expect(status.others).toMatchObject([{ id: kite.id, title: "The code of Kitchen is …" }]);
+    expect(laptop.heard).toContain(title);
+    // The owner reads it as well where its prefix is in the way of another one.
+    const boat = laptop.project("Boat", "KW");
+    expect(JSON.stringify(await laptop.asks({ type: "offer", projectId: boat.id }))).toMatch(
+      /^((?!7KQ2).)*“The code of Kitchen is …” on your server((?!7KQ2).)*$/,
+    );
+  });
   test("the computers that were ticked get a copy, and another can still get it", async () => {
     const { desk, laptop } = await pair();
     const [shed, kite] = [desk.project("Garden shed", "GS"), desk.project("Kite workshop", "KW")];

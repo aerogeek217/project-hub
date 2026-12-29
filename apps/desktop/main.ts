@@ -472,6 +472,7 @@ app
       rules: (ids) => rulesFor(rules.read(), (id) => ids.includes(id)),
       backup: async () => void (await saveBackup(path, "manual", store.doubt)),
       removed: joined.removed,
+      heard: joined.heard,
       changed: () => news(),
       failed: (error) => console.error(error),
       isActive: () => win.isFocused() || agents.isUsed(),

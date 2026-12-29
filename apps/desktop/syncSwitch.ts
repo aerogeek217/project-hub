@@ -164,7 +164,7 @@ export function syncSwitch(o: SwitchOptions) {
         const isHere = sync.syncedAt(id) && { text: syncFailed.alone };
         const text = (no && ended(no, id)) ?? isHere;
         return {
-          ...{ id, title, ...text },
+          ...{ id, title: withoutCode(title), ...text },
           ...(prefix ? { key: prefix } : {}),
           ...(home ? { computer: withoutCode(home.name) } : {}),
         };

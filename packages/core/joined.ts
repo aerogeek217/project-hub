@@ -37,7 +37,7 @@ export function quoted(name: string): string {
   const plain = quotable(name, 160);
   return `“${fromRight.test(plain) ? `\u2068${plain}\u2069` : plain}”`;
 }
-/** The name of a computer or an agent. Whatever it's called, nobody takes a part of it for a code. */
+/** A name or a title that came from the server, where nobody should take a part of it for a code. */
 export const named = (name: string): string => quoted(withoutCode(name));
 
 export const joinPrompt = (address: string, name: string) => ({
@@ -65,7 +65,7 @@ function onlyThereWords({ moved, unnamed, lone }: OnlyThere): string[] {
   const [away, alone] = [moved.length + unnamed, lone.length];
   const more =
     unnamed === 1 ? "one project that isn't here" : `${unnamed} projects that aren't here`;
-  const names = nameList([...moved.map(quoted), ...(unnamed ? [more] : [])], 8);
+  const names = nameList([...moved.map(named), ...(unnamed ? [more] : [])], 8);
   const [it, was, there] = away === 1 ? ["it", "was", "this project"] : ["them", "were", "these"];
   return [
     ...(away
@@ -75,7 +75,7 @@ function onlyThereWords({ moved, unnamed, lone }: OnlyThere): string[] {
       : []),
     ...(alone
       ? [
-          `As far as Hub knows, none of your other computers has a copy of ${nameList(lone.map(quoted), 8)}. ${alone === 1 ? "It stays" : "They stay"} on the server, and you can still get a copy of ${alone === 1 ? "it" : "them"} here.`,
+          `As far as Hub knows, none of your other computers has a copy of ${nameList(lone.map(named), 8)}. ${alone === 1 ? "It stays" : "They stay"} on the server, and you can still get a copy of ${alone === 1 ? "it" : "them"} here.`,
         ]
       : []),
   ];
@@ -124,7 +124,7 @@ export function serverWords(stop: ServerStop, minutes = 0): string {
     noneHas:
       "None of the computers that joined has that code. Look at the code on the other computer again. If it's the same there, don't go on, because something between the two isn't as it should be.",
     inName:
-      "That code is in a computer's name, and whoever gets into your server can write anything there. Read the code on the other computer's own screen. If it's the same there, remove that computer and add it again under another name.",
+      "That code, or most of it, is in a name or title that came from your server, so Hub doesn't take it. That can be chance, or somebody got into your server. Read the code on that computer's own screen. If it's the same there, choose Stop waiting or Leave the server on it, then join again. It gets a new code.",
     before:
       "That computer was removed before. Choose Start again on it, and enter the new code that it shows.",
     many: "Twenty computers have joined, which is the most. Remove one first.",

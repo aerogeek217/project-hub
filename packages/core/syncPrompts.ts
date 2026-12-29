@@ -310,7 +310,7 @@ export const syncFailed = {
   kept: "This project is on this computer only now. Your server still has it, and Hub deletes it from there as soon as it can.",
   lists: "Choose first which lists your computers should use. Nothing was sent.",
   prefix: (prefix: string, other: string) =>
-    `${quoted(other)} on your server has the issue prefix ${plainLine(prefix, 10)} too. Change the prefix of one of the two first, under Edit project.`,
+    `${named(other)} on your server has the issue prefix ${plainLine(prefix, 10)} too. Change the prefix of one of the two first, under Edit project.`,
   /** The same for one that would come here. */
   comes: (prefix: string, other: InTheWay) =>
     `It has the issue prefix ${plainLine(prefix, 10)}, and so does ${quoted(other.title)} here. ${renames(other, "try again")}`,
