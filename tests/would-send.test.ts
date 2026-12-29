@@ -60,11 +60,22 @@ function* keysIn(value: unknown): Generator<string> {
 }
 /** However it is written: with slashes turned or doubled, once or twice, and in any case. */
 const plain = (text: string) => text.toLowerCase().replace(/[\\/]+/g, "/");
-/** Which of these a value has, as it is and in what it holds. */
+/**
+ * Which of these a value has, as it is and in what it holds. The number of a disk can have two
+ * digits, and any ID or time can have those as well, so a short number counts as a whole value.
+ */
 function foundIn(value: unknown, wanted: Iterable<string>) {
-  const texts = [...new Set([JSON.stringify(value), ...wordsIn(value)])].map(plain);
-  return [...wanted].filter((one) => texts.some((text) => text.includes(plain(one))));
+  const words = new Set([JSON.stringify(value), ...wordsIn(value)].map(plain));
+  const texts = [...words];
+  return [...wanted].filter((one) =>
+    /^\d{1,5}$/.test(one) ? words.has(one) : texts.some((text) => text.includes(plain(one))),
+  );
 }
+test("the short number of a disk is found as a value, and not in an ID", () => {
+  expect(foundIn({ entry: JSON.stringify({ disk: "28" }) }, ["28"])).toEqual(["28"]);
+  expect(foundIn({ id: "1a28f0c4", at: "2026-12-28", disk: "6502428" }, ["28"])).toEqual([]);
+  expect(foundIn({ note: "on disk 6502428" }, ["6502428"])).toEqual(["6502428"]);
+});
 /** Said in a project as well, so it says nothing of a folder or a launch. */
 const common = new Set(["users", "c:", "d:", "e:", ".", "tmp", "parts", "guide", "plan"]);
 /**
