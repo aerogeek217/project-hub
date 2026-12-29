@@ -16,7 +16,7 @@ import { workspace } from "./work";
  */
 
 /** Whether a draft holds nothing the owner would miss. */
-const blank = (d: Draft) =>
+export const blank = (d: Draft) =>
   d.choice === undefined &&
   !d.other &&
   !d.noReply &&

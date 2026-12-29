@@ -3,6 +3,7 @@ import type { WorkInput } from "../../packages/contracts/work";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { applyDiscussion } from "../../packages/core/discussions";
 import { asksOwner } from "../../packages/core/toOwner";
+import { thereIn } from "../../packages/core/trail";
 import { fillKinds } from "./issue-kinds";
 import { TriageDesk } from "./triage-desk";
 
@@ -29,6 +30,10 @@ export function inboxHub({ every = true, questions = 0, kinds = false } = {}) {
   const desks = { synth, shelf, pad, orbit };
   const all = Object.values(desks);
   let changes = 0;
+  /** The agents with full access where a test says who they are, and whether they're quiet. */
+  let agents:
+    | { id: string; name: string; started: number; heard?: []; last?: number }[]
+    | undefined;
   let pending: (Pending & Record<string, unknown>)[] = [];
   const ids = every ? fill() : { filter: "", question: "", waits: "" };
   for (let i = 0; i < questions; i++) {
@@ -169,6 +174,20 @@ export function inboxHub({ every = true, questions = 0, kinds = false } = {}) {
     store.discuss(cmd, `${grant}/one`, { kind: "Agent", name, grant });
     changes++;
   }
+  /** An agent closes what was last said on an issue. */
+  function shut(d: TriageDesk, item: string, name: string) {
+    const on = (t: (typeof threads)[number]) =>
+      (t.entries[0] as { item?: string } | undefined)?.item === item;
+    const topic = threads.filter((t) => t.projectId === d.p.id && on(t)).at(-1);
+    const text = "This needs no answer.";
+    const seen = topic?.entries.length;
+    const action = { type: "resolve", seen, text, rationale: "Found it." };
+    const discussion = topic?.entries[0]?.id ?? null;
+    const cmd = { requestId: uuid(), projectId: d.p.id, discussion, action };
+    const grant = name.toLowerCase();
+    store.discuss(cmd, `${grant}/one`, { kind: "Agent", name, grant });
+    changes++;
+  }
   /** Builder starts a discussion with the owner. */
   function talk(d: TriageDesk, subject: string, body: string) {
     const to = { kind: "Owner" };
@@ -187,6 +206,18 @@ export function inboxHub({ every = true, questions = 0, kinds = false } = {}) {
     ...desks,
     talk,
     say,
+    shut,
+    /** Which agents have full access, and whether Hub has heard from them in the last hours. */
+    heard(names: Record<string, boolean>) {
+      const last = Date.now() - 300 * minute;
+      agents = Object.entries(names).map(([name, there]) => ({
+        ...{ id: name.toLowerCase(), name, started: 0 },
+        ...(there ? { heard: [] } : { last }),
+      }));
+      const there = thereIn(agents);
+      for (const d of all) d.judged = { ...d.judged, coordinator: there.length > 0, there };
+      changes++;
+    },
     /** Has the page read what was written since. */
     changed: () => void changes++,
     /** What the page asks the desktop for. */
@@ -197,7 +228,7 @@ export function inboxHub({ every = true, questions = 0, kinds = false } = {}) {
       discussionsWaiting: () =>
         waitingForOwner(store as never, [...new Set(threads.map((t) => t.projectId))]),
       access: () => ({
-        grants: every || synth.connected ? synth.grants() : [],
+        grants: agents ?? (every || synth.connected ? synth.grants() : []),
         events: [],
         changes,
       }),
