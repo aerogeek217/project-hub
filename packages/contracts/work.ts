@@ -102,7 +102,8 @@ const tidy = (resource: string) => {
     .split("/")
     .filter((segment) => segment && segment !== ".")
     .join("/");
-  const top = path && fromTop.exec(resource);
+  // With a space behind its slash it isn't one that Hub would find again.
+  const top = /^\S/.test(path) && fromTop.exec(resource);
   return top ? `${top[1] ? "//" : "/"}${path}` : path;
 };
 /**

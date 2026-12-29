@@ -3,7 +3,7 @@ import { event, type Project } from "../packages/contracts";
 import { discussionEntry } from "../packages/contracts/discussions";
 import { defaults } from "../packages/contracts/preferences";
 import { textLimits } from "../packages/contracts/requests";
-import { workCommand } from "../packages/contracts/work";
+import { resource, workCommand } from "../packages/contracts/work";
 import {
   inside,
   type Keeps,
@@ -205,6 +205,52 @@ test("the owner and keys are nobody's access, and what has none of it stays as i
   const p = project(`key-${uuid()}/s1`, "1.2", ["src/door"]);
   const { keeps } = keeper();
   for (const entry of p.history) expect(outside(entry, keeps)).toBe(entry);
+});
+
+test("what work writes only leaves with a slash in front as a sign, since older servers take that away", () => {
+  const starts = [
+    "/",
+    "//",
+    "\\",
+    "\\\\",
+    "///",
+    "\\/",
+    "/ ",
+    "\\ ",
+    "// ",
+    "/./",
+    "\\.\\",
+    "/e/",
+    "/e/ ",
+  ];
+  const names = [
+    "a",
+    "e",
+    "etc",
+    "Users",
+    "foo bar",
+    "\u00a0x",
+    "é",
+    "-x",
+    ".x",
+    "(a)",
+    "%x%",
+    "$x",
+    "a:b",
+    "~",
+  ];
+  const kept = starts.flatMap((start) =>
+    names.flatMap((name) =>
+      ["", "/x", "\\x y", "/ z"].flatMap((end) => {
+        const it = resource.safeParse(`${start}${name}${end}`);
+        return it.success && it.data.startsWith("/") ? [it.data] : [];
+      }),
+    ),
+  );
+  expect(kept.length).toBeGreaterThan(100);
+  expect(kept.filter((one) => pathIn(one) !== 0)).toEqual([]);
+  // Read once more it's the same, on a computer and on a server.
+  expect(kept.filter((one) => resource.parse(one) !== one)).toEqual([]);
 });
 
 test("what stands for a path fits where the path was", () => {
