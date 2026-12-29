@@ -37,6 +37,7 @@ const on: {
   open?: (path: string) => void;
   read?: () => void;
   write?: (bytes: Uint8Array) => void;
+  rename?: () => void;
 } = {};
 vi.mock("node:fs", async (original) => {
   const real = await original<typeof import("node:fs")>();
@@ -55,13 +56,17 @@ vi.mock("node:fs", async (original) => {
       if (typeof of[0] === "number") on.write?.(of[1] as Uint8Array);
       return real.writeFileSync(...of);
     },
+    renameSync: (...of: Parameters<typeof real.renameSync>) => {
+      on.rename?.();
+      return real.renameSync(...of);
+    },
   };
 });
 
 const dirs: string[] = [];
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const what of ["open", "read", "write"] as const) delete on[what];
+  for (const what of ["open", "read", "write", "rename"] as const) delete on[what];
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const digestOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -206,6 +211,56 @@ test("a disk that is full after the first part leaves nothing behind (B185)", as
   await expect(saveBackup(path)).rejects.toThrow("no space left");
   expect(partial(path)).toEqual([]);
   expect(open()).toEqual([]);
+});
+
+/** The next so many tries to rename something end in this error. Gives how many tries there were. */
+function refuses(times: number, code: string) {
+  let tries = 0;
+  on.rename = () => {
+    tries++;
+    if (tries <= times) throw Object.assign(Error(code), { code });
+  };
+  return () => tries;
+}
+/** Runs it as on that system. */
+async function onSystem(name: NodeJS.Platform, run: () => Promise<void>) {
+  const { platform } = process;
+  Object.defineProperty(process, "platform", { value: name });
+  try {
+    await run();
+  } finally {
+    Object.defineProperty(process, "platform", { value: platform });
+  }
+}
+test("a backup and a restore get done while Windows holds a new file for a moment (PH-167)", async () => {
+  const { dir, path } = await profile(1);
+  await onSystem("win32", async () => {
+    let tries = refuses(3, "EPERM");
+    const backup = await saveBackup(path);
+    expect(tries()).toBe(4);
+    tries = refuses(2, "EBUSY");
+    restoreBackup(backup, join(dir, "restored"));
+    expect(tries()).toBe(3);
+    expect(existsSync(join(dir, "restored", "catalog.sqlite"))).toBe(true);
+    // One that stays held ends in the error, and nothing is left of it.
+    const real = Date.now;
+    vi.spyOn(Date, "now").mockImplementation(() => real() + (tries() > 2 ? 60_000 : 0));
+    tries = refuses(Number.POSITIVE_INFINITY, "EPERM");
+    await expect(saveBackup(path)).rejects.toThrow("EPERM");
+    expect(tries()).toBe(3);
+    // Waiting doesn't help against a full disk.
+    vi.restoreAllMocks();
+    tries = refuses(1, "ENOSPC");
+    await expect(saveBackup(path)).rejects.toThrow("ENOSPC");
+    expect(tries()).toBe(1);
+  });
+  await onSystem("linux", async () => {
+    const tries = refuses(1, "EPERM");
+    await expect(saveBackup(path)).rejects.toThrow("EPERM");
+    expect(tries()).toBe(1);
+  });
+  expect(partial(path)).toEqual([]);
+  expect(readdirSync(`${path}.backups`)).toHaveLength(1);
 });
 
 test("two backups at once, with writes between their parts, both restore whole (B185)", async () => {

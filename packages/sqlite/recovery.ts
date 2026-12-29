@@ -325,14 +325,35 @@ function inspect(file: string, keys: string[]) {
     db.close();
   }
 }
+/**
+ * Gives a folder that is done its name. On Windows another program, such as a virus scanner, can have
+ * a new file in it open for a moment, and until it's closed the folder can't be renamed. So this tries
+ * again for up to `most` milliseconds (PH-167). Anywhere else, and with any other error, waiting
+ * wouldn't help.
+ */
+function settle(dir: string, destination: string, most = 3000) {
+  const until = Date.now() + most;
+  for (;;) {
+    try {
+      return renameSync(dir, destination);
+    } catch (e) {
+      const isHeld = ["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "");
+      if (process.platform !== "win32" || !isHeld || Date.now() >= until) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+/** Takes such a folder away again, if it's still there. Windows can need a moment for that too. */
+const clear = (dir: string) =>
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 export function stage(destination: string, fill: (dir: string) => void) {
   if (existsSync(destination)) throw Error("Choose a new restore directory");
   const dir = mkdtempSync(join(dirname(destination), ".restore-"));
   try {
     fill(dir);
-    renameSync(dir, destination);
+    settle(dir, destination);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    clear(dir);
   }
 }
 function copyBlob(source: string, target: string, key: string) {
@@ -383,10 +404,10 @@ export async function saveBackup(
     });
     writeFileSync(join(dir, "manifest.json"), JSON.stringify(record));
     const final = join(root, `${new Date().toISOString().slice(0, 10)}-${kind}-${randomUUID()}`);
-    renameSync(dir, final);
+    settle(dir, final);
     return final;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    clear(dir);
     making.delete(dir);
   }
 }
