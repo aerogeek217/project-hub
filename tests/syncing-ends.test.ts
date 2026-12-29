@@ -14,6 +14,7 @@ import {
   refusedConnection,
   two,
 } from "./fixtures/syncDesk";
+import { countsOn, removes } from "./fixtures/syncShared";
 import { good } from "./server/fixtures/cloud";
 
 /*
@@ -148,6 +149,39 @@ test("the same where a third one that isn't there worked on the project", async 
     expect([at.mode(id), at.why(id)?.doubt]).toEqual(["on", undefined]);
     expect(notes(at, id)).toEqual(all);
   }
+});
+
+test("another server hears of no project that doesn't sync there, also where a computer was removed before", async () => {
+  const { server, desk, laptop, kitchen, id, item } = await three();
+  const { id: stays } = desk.project("Hen house and run", "HH");
+  await desk.syncs(stays);
+  await laptop.does(id, comment(item, "From the laptop"));
+  await rounds(1, laptop, desk, kitchen);
+  await removes(server, desk, laptop, kitchen);
+  await rounds(1, desk, kitchen);
+  for (const at of [desk, kitchen]) {
+    at.leaves();
+    good(await at.asks(stop(id), hereOnly));
+  }
+  const other = await elsewhere();
+  const sent = desk.net.bodies.length;
+  await desk.moves(other);
+  await kitchen.moves(other, newComputerKey());
+  await pairs(other, desk, kitchen);
+  await rounds(1, desk, kitchen);
+  const said = () => desk.net.bodies.slice(sent).join("");
+  // The owner's removal goes along, without the projects.
+  expect(said()).toContain(laptop.me.key);
+  expect([id, stays].filter((one) => said().includes(one))).toEqual([]);
+  // What the laptop did before it was removed still counts once a project syncs there.
+  good(await desk.asks(start(id, [kitchen.me.key]), "Start syncing"));
+  await rounds(2, desk, kitchen);
+  for (const at of [desk, kitchen]) {
+    expect([at.mode(id), at.why(id)?.doubt]).toEqual(["on", undefined]);
+    expect([notes(at, id), countsOn(at, laptop.me.key)]).toEqual([["From the laptop"], "removed"]);
+    expect([at.desk.trouble(), at.failures]).toEqual([undefined, []]);
+  }
+  expect(said()).not.toContain(stays);
 });
 
 test("but nobody who is on that server counts by that", async () => {

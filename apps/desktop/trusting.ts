@@ -366,8 +366,18 @@ export function trustingDesk(o: TrustingOptions) {
     const own = last?.all ?? [];
     const isOwn = (key: string) => key === me.key || former.some((one) => one.key === key);
     const all = own.filter(({ about }) => !isOwn(about) && !had?.came?.about.includes(about));
-    if (all.length) says(server, all);
+    if (all.length) says(server, isSame ? all : all.map((said) => saidThere(address, said)));
     return load() ?? fail();
+  }
+  /**
+   * What the owner said of a computer, for another server: without the projects that don't sync
+   * there. For one that syncs there later it's said again up to where it counts (`names`).
+   */
+  function saidThere(address: string, said: Said): Said {
+    if (said.kind !== "removes" || !said.counts) return said;
+    const isThere = (id: string) => sync.syncedAt(id)?.of.address === address;
+    const counts = Object.fromEntries(Object.entries(said.counts).filter(([id]) => isThere(id)));
+    return { ...said, counts };
   }
   const basedOn = ({ settled, waits, joining, takesBack }: TrustFile) => ({
     ...(settled ? { settled } : {}),

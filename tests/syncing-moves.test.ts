@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
@@ -11,6 +10,7 @@ import { png } from "./fixtures/pictures";
 import {
   brokenConnection,
   computerOn,
+  folder,
   type Net,
   newServer,
   type On,
@@ -62,37 +62,33 @@ describe("moving a project to a computer and back", () => {
     good(await desk.desk.copying.away(id, true));
     await desk.does(id, comment(item, "In the garden"));
     await desk.tells(id, topic, { type: "reply", body: "It rains" });
-    const dir = mkdtempSync(join(tmpdir(), "hub-restored-"));
-    try {
-      const files = new DatabaseSync(join(desk.dir, "hub.sqlite"));
-      files.prepare("VACUUM INTO ?").run(join(dir, "hub.sqlite"));
-      files.close();
-      copyFileSync(join(desk.dir, "server.trust.json"), join(dir, "server.trust.json"));
-      // All that it did alone goes there signed as one, from before the backup to after it.
-      await desk.does(id, comment(item, "Still there"));
-      await desk.tells(id, topic, { type: "reply", body: "Less now" });
-      good(await desk.desk.copying.start(id, { address: desk.address }));
-      await desk.desk.look();
-      desk.leaves();
-      await laptop.desk.look();
-      await laptop.does(id, comment(item, "Me too"));
-      const again = await computerOn(server, "Desk", { me: desk.me, dir });
-      await again.knows();
-      // It only knows that it had the project alone, and that is how it gets there again.
-      good(await again.desk.copying.start(id, { address: again.address }));
-      await again.desk.look();
-      expect([again.mode(id), again.why(id)]).toEqual(["on", undefined]);
-      expect(notes(again, id)).toEqual(["In the garden", "Still there", "Me too"]);
-      expect(again.at(id)).toEqual(laptop.at(id));
-      // What it has is signed all the way, so it can bring a server that lost it all of that.
-      const of = again.sync.syncedAt(id)?.of;
-      if (!of) throw Error();
-      expect(again.sync.ranges(id, of)).toEqual(laptop.sync.ranges(id, of));
-      expect([again.failures, laptop.failures]).toEqual([[], []]);
-      again.leaves();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = folder();
+    const files = new DatabaseSync(join(desk.dir, "hub.sqlite"));
+    files.prepare("VACUUM INTO ?").run(join(dir, "hub.sqlite"));
+    files.close();
+    copyFileSync(join(desk.dir, "server.trust.json"), join(dir, "server.trust.json"));
+    // All that it did alone goes there signed as one, from before the backup to after it.
+    await desk.does(id, comment(item, "Still there"));
+    await desk.tells(id, topic, { type: "reply", body: "Less now" });
+    good(await desk.desk.copying.start(id, { address: desk.address }));
+    await desk.desk.look();
+    desk.leaves();
+    await laptop.desk.look();
+    await laptop.does(id, comment(item, "Me too"));
+    const again = await computerOn(server, "Desk", { me: desk.me, dir });
+    await again.knows();
+    // It only knows that it had the project alone, and that is how it gets there again.
+    good(await again.desk.copying.start(id, { address: again.address }));
+    await again.desk.look();
+    expect([again.mode(id), again.why(id)]).toEqual(["on", undefined]);
+    expect(notes(again, id)).toEqual(["In the garden", "Still there", "Me too"]);
+    expect(again.at(id)).toEqual(laptop.at(id));
+    // What it has is signed all the way, so it can bring a server that lost it all of that.
+    const of = again.sync.syncedAt(id)?.of;
+    if (!of) throw Error();
+    expect(again.sync.ranges(id, of)).toEqual(laptop.sync.ranges(id, of));
+    expect([again.failures, laptop.failures]).toEqual([[], []]);
+    again.leaves();
   });
 
   test("with nothing kept, the server has nothing of it, and it can go there again", async () => {
@@ -288,7 +284,7 @@ describe("a computer that has a project to itself leaves the server and joins ag
   test("another computer with a copy of its catalog doesn't take it over", async () => {
     const { server, desk, laptop, id, item } = await two();
     good(await laptop.desk.copying.away(id, true));
-    const dir = mkdtempSync(join(tmpdir(), "hub-copied-"));
+    const dir = folder();
     const db = new DatabaseSync(laptop.path);
     db.exec(`VACUUM INTO '${join(dir, "hub.sqlite")}'`);
     db.close();

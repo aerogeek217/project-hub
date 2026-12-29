@@ -55,7 +55,8 @@ function overServer() {
     name: "over-server",
     enforce: "pre",
     resolveId(name, importer) {
-      const here = importer && name.startsWith(".") && importer !== stand;
+      // Windows has either slash in a path, and the stand-in would import itself for ever.
+      const here = importer && name.startsWith(".") && resolve(importer) !== stand;
       return here && fileOf(importer, name) === catalog ? stand : undefined;
     },
   };
