@@ -60,7 +60,10 @@ export function hasUnsent({
   if (!p || !item) return false;
   return (
     (drawn && here === entry && hasChosen(p.id, item.id)) ||
-    leftOn(answers, { project: p, item, row: undefined, checks: false, idle: true }).length > 0 ||
+    leftOn(answers, {
+      ...{ project: p, item, row: undefined },
+      ...{ checks: false, idle: true, result: false },
+    }).length > 0 ||
     !!textIn(sayIn(p.id, item.id)) ||
     topics.rows.some(
       ({ id, on }) => on?.spot.item.id === item.id && (textIn(replyIn(id)) || textIn(shutIn(id))),

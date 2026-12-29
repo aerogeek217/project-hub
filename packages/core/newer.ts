@@ -39,7 +39,7 @@ export function aloneWords(text: string, name: string) {
   const said = text
     .replace(/^This question\b/, `The question about ${name}`)
     .replace(/\bthis plan\b/, `the plan for ${name}`)
-    .replace(/\bthis\b/, name);
+    .replace(/^This(?= is\b)|\bthis\b/, name);
   return said === text ? `${name}: ${text}` : said;
 }
 

@@ -1539,6 +1539,10 @@ test("a line about what ended names it once, also a plan or a question (B211)", 
     // Another issue's number only begins with the same.
     ["You closed PS-12 with this.", "You closed PS-12 with PS-1."],
     ["Builder sent a newer version.", "PS-1: Builder sent a newer version."],
+    [
+      "This is on hold until a question about it is answered.",
+      "PS-1 is on hold until a question about it is answered.",
+    ],
   ] as const)
     expect(aloneWords(text, "PS-1")).toBe(says);
 });

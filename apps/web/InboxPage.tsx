@@ -13,7 +13,6 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { InboxRequest, InboxResult } from "../../packages/contracts/inbox";
 import type { Item, WorkInput } from "../../packages/contracts/work";
-import { workerName } from "../../packages/core/agentsPage";
 import { type Check, requestRowId, spotChecks } from "../../packages/core/checks";
 import { type Choice, chosenOnly, leftOutWords } from "../../packages/core/choice";
 import { changesRequested } from "../../packages/core/control";
@@ -34,7 +33,7 @@ import {
   partOf,
 } from "../../packages/core/inboxPage";
 import { nearIn, stopWords } from "../../packages/core/inboxPane";
-import { heldRow, rowsOf } from "../../packages/core/issueStands";
+import { heldRow, issueStands, rowsOf } from "../../packages/core/issueStands";
 import { itemKeys } from "../../packages/core/keys";
 import { waitLine } from "../../packages/core/levelPage";
 import { aloneWords, stoppedBy, stoppedWork } from "../../packages/core/newer";
@@ -85,7 +84,6 @@ import {
 } from "./InboxPanes";
 import { InboxSheet, wideInbox } from "./InboxSheet";
 import { KindMark, keyOf } from "./IssueSheet";
-import { isYou } from "./IssueView";
 import { MessageOpen } from "./MessageOpen";
 import { OldIdeas } from "./OldIdeas";
 import { replyIn } from "./ownReply";
@@ -1123,10 +1121,14 @@ export function InboxPage({
   /** What became of it, for whoever no longer has its page to read that on (B211). */
   function became(): string | undefined {
     if (!row || !project) return undefined;
-    const name = row.key ?? quoted(row.title);
+    const key = row.key ?? itemKeys(project).get(row.itemId ?? "");
+    const name = key ?? quoted(row.title);
     const item = row.itemId && workspace(project).items.get(row.itemId);
-    if (taken && item && item.stage === "Doing" && !isYou(item.worker) && item.worker)
-      return `${workerName(item.worker)} is working on ${name} now.`;
+    if (item && (taken || rests)) {
+      const { says, tone } = issueStands(project, item, stands);
+      const nothing = /, so there's nothing for you to do\.$/;
+      return tone === "you" ? undefined : aloneWords(says.text.replace(nothing, "."), name);
+    }
     if (found?.unsorted) return `A coordinator will look at ${name} first.`;
     const said = stop?.said && aloneWords(stop.said, name);
     // An agent has it to review now, the same work or what was sent in its place.
@@ -1167,7 +1169,7 @@ export function InboxPage({
     idle &&
     !!here &&
     waited.current === here &&
-    (ended || !!found?.look || !!found?.unsorted) &&
+    (ended || !!rests || !!found?.look || !!found?.unsorted) &&
     ![wanted.current, lookedAt].includes(here) &&
     !(away || busy || running || gone.has(here)) &&
     !(unsent || types);

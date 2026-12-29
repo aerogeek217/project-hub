@@ -23,10 +23,15 @@ type Place = {
    * is there to discard, also what a form of it has or a field in Details.
    */
   idle: boolean;
+  /** Whether it has the field for how the wait came out, which then shows what is typed there. */
+  result: boolean;
 };
 type Left = { id: string; title?: string; text: string; drop: () => void };
 /** What the owner typed for something of an issue that has ended, where no form on the page has it. */
-export function leftOn(answers: AnswersApi, { project, item, row, checks, idle }: Place): Left[] {
+export function leftOn(
+  answers: AnswersApi,
+  { project, item, row, checks, idle, result }: Place,
+): Left[] {
   const { triage } = answers;
   const typed = (id: string) => keptWords(answers.peek(id) ?? {});
   const free = (id: string) => {
@@ -52,9 +57,9 @@ export function leftOn(answers: AnswersApi, { project, item, row, checks, idle }
       ...{ id: entry, text: (decided && triage.notes.get(entry)?.text) || "" },
       drop: () => triage.note(entry, undefined),
     },
-    // How something came out that it no longer waits for, which its own field is gone for.
+    // How something came out that it waits for, where the field for that is gone.
     ...results
-      .filter((name) => name !== (item.wait && resultIn(item.id, item.wait.at)))
+      .filter((name) => !result || name !== (item.wait && resultIn(item.id, item.wait.at)))
       .map((name) => ({ id: name, text: textIn(name), drop: () => forget(name) })),
     ...details.map((name) => ({
       ...{ id: name, title: "What you wrote in Details", text: textIn(name) },

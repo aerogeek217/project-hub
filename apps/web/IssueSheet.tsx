@@ -624,7 +624,9 @@ function Sheet({
                 <Slots.Provider value={slots}>
                   <AnswersHere.Provider value={here}>{children}</AnswersHere.Provider>
                   {checks && <OwnCheck {...{ project, item, send, busy }} />}
-                  <LeftNote {...{ project, item, row, checks, idle }} />
+                  <LeftNote
+                    {...{ project, item, row, checks, idle, result: stands.act === "ready" }}
+                  />
                 </Slots.Provider>
               )}
               {!own && item.description && (

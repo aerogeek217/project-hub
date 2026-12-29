@@ -130,8 +130,10 @@ const written = new Set(["body", "why", "note", "Their", "Recipient"]);
 export function textIn(name: string) {
   const has = kept.get(name);
   if (typeof has === "string") return has.trim();
-  const fields = Array.isArray(has) ? (has as Fields) : ((has as Partial<Draft>)?.fields ?? []);
-  return fields
+  const fields = Array.isArray(has) ? has : (has as { fields?: unknown } | undefined)?.fields;
+  // The form that edits an issue keeps its fields by name, and has them there when it opens again.
+  if (!Array.isArray(fields)) return "";
+  return (fields as Fields)
     .flatMap(([field, value]) => (written.has(field) ? value.trim() || [] : []))
     .join("\n\n");
 }

@@ -1086,7 +1086,7 @@ test("a line says what became of the last one, whatever it was (B211)", async ({
   shelf.claim(legs, 1);
   hub.changed();
   await expect(empty(page)).toBeVisible(soon);
-  await expect(did(page)).toContainText("Builder is working on MS-1 now.");
+  await expect(did(page)).toContainText("Builder is working on MS-1.");
 });
 
 test("a new bug that a coordinator decides on now isn't beside an empty Inbox (B211)", async ({
@@ -1550,6 +1550,54 @@ test("what they wrote in Details stays to read beside an empty Inbox (B211)", as
   await pane(page).getByRole("button", { name: "Back to issue" }).click();
   ready.takes(ready.id, 1);
   await theirs(page, "Until the oak is here");
+});
+
+test("an issue can be edited while it is open in the Inbox (B211)", async ({ page }) => {
+  const ready = await finished(page);
+  await pane(page)
+    .getByRole("button", { name: /^Details/ })
+    .click();
+  await pane(page).getByRole("button", { name: "Edit", exact: true }).click();
+  const named = page.getByRole("textbox", { name: "Title" });
+  await named.fill("Cut the long shelf");
+  // The page is drawn again with what an agent wrote meanwhile.
+  ready.send("Cut the legs");
+  await expect(rows(page).filter({ hasText: "Cut the legs" })).toBeVisible(soon);
+  await expect(named).toHaveValue("Cut the long shelf");
+  await goTo(page, "Issues");
+  await goTo(page, "Inbox");
+  await expect(title(page)).toHaveText("Cut the shelf");
+});
+
+test("work that goes on hold leaves nothing beside an empty Inbox (B211)", async ({ page }) => {
+  const ready = await finished(page);
+  const hold = () => {
+    ready.synth.act({ type: "hold", id: ready.id, reason: "The oak isn't here" }, 0, "Builder");
+    ready.hub.changed();
+  };
+  hold();
+  await ready.nothing();
+  await expect(did(page)).toContainText(
+    "Builder finished PS-1, but it's on hold, so nobody will review it until you take it off hold.",
+  );
+});
+
+test("how a wait came out stays to read once its field is gone (B211)", async ({ page }) => {
+  const hub = await open(page, { every: false });
+  const { synth } = hub;
+  const id = synth.issue("Run the pump");
+  synth.claim(id, -5);
+  const wait = { for: "The endurance run", wake: "owner" };
+  synth.act({ type: "release", id, note: "It runs", wait }, -4, "Builder");
+  hub.changed();
+  await openRow(page, "Run the pump");
+  const result = pane(page).getByRole("textbox", { name: "Result" });
+  await result.fill("It ran for six hours");
+  await title(page).click();
+  synth.act({ type: "hold", id, reason: "The oak isn't here" }, 0, "Builder");
+  hub.changed();
+  await expect(result).toHaveCount(0, soon);
+  await theirs(page, "It ran for six hours");
 });
 
 test("why they were closing a topic stays to read once an agent closed it (B211)", async ({
