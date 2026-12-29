@@ -14,7 +14,6 @@ import {
 } from "../packages/core/answers";
 import { ownerRows } from "../packages/core/attention";
 import { type Check, checksOf } from "../packages/core/checks";
-import { contextPages } from "../packages/core/context";
 import { Drafts, goneWords, keptWords, splitWords } from "../packages/core/drafts";
 import { itemKeys } from "../packages/core/keys";
 import { needsYou } from "../packages/core/now";
@@ -2033,39 +2032,6 @@ test("a proposed requirement, or a change to one, waits with triage (B62)", () =
   b.settle(drift, "drop");
   b.settle(tune, "keep");
   expect(needsYou({ projects: [b.state.p], now: now.getTime() })).toEqual([]);
-});
-
-test("the folder lists requirements and how far each is (B62)", () => {
-  const { b, checks, work } = three();
-  b.verify([b.need("Quiet when idle", { ref: "H33" })]);
-  b.set(b.need("Later"), "deferred");
-  b.set(b.need("Never"), "dropped");
-  b.propose({ title: "Maybe ## Not a heading", criteria: texts("Yes") });
-  const pages = contextPages([b.state.p], { now });
-  const page = [...pages].find(([path]) => path.endsWith("context.md"))?.[1] ?? "";
-  const listed = page.split("## Requirements\n\n")[1]?.split("\n\n## ")[0];
-  expect(listed).toBe(
-    [
-      "1 of 2 verified.",
-      "",
-      "- **PS-R1** Stay in tune · Delivered, 3 of 3 pieces done",
-      "- **PS-R5** Maybe ## Not a heading · Proposed",
-      "- **PS-R3** Later · Deferred",
-      "- **H33** Quiet when idle · Verified",
-      "",
-    ]
-      .join("\n")
-      .trimEnd(),
-  );
-  const nowPage = pages.get("NOW.md") ?? "";
-  expect(nowPage).toContain("· 1 of 2 requirements verified");
-  expect(nowPage).toContain(
-    "- Review: **PS-R1** Stay in tune · Pocket Synth · from Builder and Third — 3 pieces: ",
-  );
-  expect(work).toHaveLength(checks.length);
-  // A project without any reads as it did.
-  const plain = contextPages([bench().state.p], { now });
-  expect([...plain.values()].join("\n")).not.toMatch(/## Requirements|requirements verified/);
 });
 
 test("the palette finds a requirement by key, own ID or title (B62)", () => {

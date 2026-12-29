@@ -36,7 +36,7 @@ export async function openShop(
         planning: async () => [],
         preferences: (input?: unknown) => hub.hubSettings?.(input),
         checkLocations: async () => ({}),
-        discover: async () => ({ kind: "watches", roots: [] }),
+        discover: async () => ({ kind: "discard" }),
         inbox: async () => ({ state: { pending: [] } }),
         access: async () => ({ grants: await hub.hubGrants?.(), events: [], changes }),
         images: async () => ({ type: "read", problem: "gone" }),

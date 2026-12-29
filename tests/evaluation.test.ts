@@ -22,7 +22,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { afterEach, expect, test, vi } from "vitest";
-import { contextFolder } from "../apps/desktop/context";
 import { evaluationRoot } from "../apps/desktop/evaluation";
 import { profileTitle } from "../apps/desktop/profile";
 import { type Project, project } from "../packages/contracts";
@@ -219,7 +218,7 @@ test("image names: png, jpg, jpeg or webp in any case, plain, not hidden, at mos
     expect(imageNameRule(name), JSON.stringify(name)).toBe(false);
 });
 
-test("project folders in _hub are named as the context folder names them", () => {
+test("project folders in _hub are named for their projects", () => {
   const keyed = folderKey({ id: "f1", key: "PS" });
   const unkeyed = folderKey({ id: "AB12cd34-0000-4000-8000-000000000000" });
   const unnamed = folderKey({ id: "---" });
@@ -560,23 +559,9 @@ function hub() {
 const refused = { problem: "refused" };
 const gone = { problem: "gone" };
 
-test("a named profile has its own _hub, beside the context folder it suggests", () => {
+test("a named profile has its own _hub", () => {
   const home = temp();
-  const folders = [undefined, "preview"].map((name, i) => {
-    const context = contextFolder({
-      profile: join(home, `profile-${i}`),
-      home,
-      ...(name ? { name: profileTitle(name) } : {}),
-      readOnly: true,
-      projects: () => [],
-      fingerprint: () => "",
-    });
-    const folder = context.state().folder;
-    context.stop();
-    return { folder, root: evaluationRoot(home, profileTitle(name)) };
-  });
-  for (const { folder, root } of folders) expect(root).toBe(join(folder, "_hub"));
-  expect(folders.map((f) => f.root)).toEqual([
+  expect([undefined, "preview"].map((name) => evaluationRoot(home, profileTitle(name)))).toEqual([
     join(home, "Project Hub", "_hub"),
     join(home, "Project Hub (preview)", "_hub"),
   ]);

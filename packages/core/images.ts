@@ -23,7 +23,7 @@ import { agentTasks, ownerOf, perProject, takenIn } from "./tiers";
  * up, which files a catalog's requests still need, and which the owner kept.
  * Beside them the pictures the owner adds to a bug (ADR 0063, B64), which Hub names.
  * Pure, and free of work.ts, which applies these rules inside its writes. The
- * window uses it too, so nothing here may reach Node or the context folder.
+ * window uses it too, so nothing here may reach Node or a folder.
  */
 
 /** What an agent says of an image: its file name, and its side and label if it has them. */

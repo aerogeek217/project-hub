@@ -8,12 +8,11 @@ A local-first Windows and macOS workspace for projects spread across folders, dr
 
 ## Bring in an existing collection
 
-1. Open **Settings → Import projects…** and choose a trusted folder. Hub recognizes Git repositories, software, CAD, electronics, photos and README files.
+1. Open **Projects**, choose **Import projects…** under **…** and pick a trusted folder. Hub recognizes Git repositories, software, CAD, electronics, photos and README files.
 2. Right-click a folder to correct detection. Choose **Each folder in it is a project** to do that for a whole collection at once. Exclude folders, make an exception or undo a correction in the same tree.
 3. Select projects or whole folders to import. **Show already imported** reveals projects you imported before. Apply status, priority, categories and tags. **Review import** shows only selected projects, even if search hides them.
-4. Use **Settings → Watched folders** to manage multiple local roots, scan intervals and exclusions. You decide what gets added.
 
-Import never moves your files. Each project can link to multiple folders. If a drive goes missing, the project stays in the catalog and you can relink it later.
+Import never moves your files. Each project can link to multiple folders. If a drive goes missing or you move a folder, the project stays in the catalog and you can link it again.
 
 <details>
 <summary>See the folder tree and import review</summary>
@@ -24,24 +23,9 @@ Import never moves your files. Each project can link to multiple folders. If a d
 
 </details>
 
-## Move a project between disks
-
-In the desktop app, open **Settings → Project locations** to name locations and choose the statuses that suggest them. For example, choose Active for two working drives and Completed for an archive. A status change offers a move you can decline. For manual balancing, choose **Move** under the project's **Folders and repositories**, compare free space and review both paths. Each folder move requires separate confirmation.
-
-<details>
-<summary>See project locations and a manual move</summary>
-
-![Two working drives and an archive with status suggestions](docs/screenshots/places.png)
-
-![Choosing a different drive for a linked project folder](docs/screenshots/move.png)
-
-These examples use a simulated desktop connection. Read the [move and recovery guide](GUIDE.md#move-a-project-folder) before transferring files.
-
-</details>
-
 ## Keep work connected to the project
 
-Open **Settings** to customize project and issue statuses, priorities, categories, tags, issue types and roadmap columns. Replace starter statuses and priorities, choose which statuses count as completed and rank priorities with the arrow buttons. **Issues** brings work from every project together: the epics each is heading for, a list, a board and a backlog. You choose the projects at the top of the window, and filter by type, status, assignee and words.
+Open **Settings → Statuses and labels** to customize project and issue statuses, priorities, categories, tags, issue types and roadmap columns. Replace starter statuses and priorities, choose which statuses count as completed and rank priorities with the arrow buttons. **Issues** brings work from every project together: the epics each is heading for, a list, a board and a backlog. You choose the projects at the top of the window, and filter by type, status, assignee and words.
 
 ![The epics of four projects in Now, Next, Later and Done, with ideas in front, with how far each is and what waits for you](docs/screenshots/issues.png)
 
@@ -69,7 +53,7 @@ Track issues, dependencies, and who works on and reviews each one. Keep decision
 
 ## Work with the tools you use
 
-- **Coding agents** can use [CLI or MCP](CLIENTS.md). Open **Settings → Agent access** to add one with permanent full access, full access until you quit Hub, or access to one project for an hour. See its recent activity and revoke the access at any time. Folder moves, launches and paid requests still require your approval.
+- **Coding agents** can use [CLI or MCP](CLIENTS.md). Open **Settings → Agents → Manage access** to add one with permanent full access, full access until you quit Hub, or access to one project for an hour. See its recent activity and revoke the access at any time. Linking folders, starting programs and paid requests still require your approval.
 - **Your rules for agents.** Write once [how agents work with you](GUIDE.md#how-agents-work): what they may do, what they ask first and what they never do. Every agent you connect gets that, in every project. Only you can change it, and agents can suggest a change.
 - **Agents one after another.** [Running work with agents](GUIDE.md#running-work-with-agents) says how a coordinator keeps your list in order, how a separate reviewer looks at finished work first, and how an optional runner takes the next issue. It's all off until you choose it.
 - **Git** shows the configured remote and local changes. Compare the tracked branch with GitHub on demand, including private repositories with an optional read-only token.

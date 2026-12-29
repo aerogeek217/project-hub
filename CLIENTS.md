@@ -12,7 +12,7 @@ How an agent gets access to Hub, and every tool it can use. Hub sends its own gu
 
 ## Access
 
-In the desktop app open **Settings**, then **Agent access**. Enter a unique agent name and choose one of these. **Add agent…** and the native prompt copy a private grant, which the app calls an access key. Use one for each agent, so that **Recent activity** tells them apart.
+In the desktop app open **Settings → Agents** and choose **Manage access**. Enter a unique agent name and choose one of these. **Add agent…** and the native prompt copy a private grant, which the app calls an access key. Use one for each agent, so that **Recent activity** tells them apart.
 
 | Access | What it allows |
 |---|---|
@@ -76,7 +76,7 @@ None of these setups was tested in its host, only the protocol. For hosts that u
 
 The desktop apps of Claude, Codex and Antigravity start MCP servers from their own config and can't take a grant from a terminal. Remembered access (ADR 0038) needs no Node and no pasted token.
 
-1. In Hub open **Settings → Agent access**, name the app, for example `Claude`, choose **Permanent full access (desktop apps)** and **Add agent…**, then confirm.
+1. In Hub open **Settings → Agents → Manage access**, name the app, for example `Claude`, choose **Permanent full access (desktop apps)** and **Add agent…**, then confirm.
 2. Open **Set up Claude** under the app, choose the app and **Copy setup**. The setup holds paths only, never the grant.
    - **Claude desktop app:** Settings → Developer → Edit Config, and merge the entry into `mcpServers` in `claude_desktop_config.json`.
    - **Codex app and CLI:** add the entry to `~/.codex/config.toml`.
@@ -93,7 +93,7 @@ The app then connects whenever Hub is open, until you revoke the access. It runs
 - The reply to a call that was sent again has `earlier`: this is what came of the request you made at that time, and Hub did nothing anew. Each result is handed out once, for up to ten minutes. After that the same call is a new request, and the owner is asked again.
 - Calls are answered in the order they were sent. Four requests can wait for the owner on one connection. The next is refused as `busy`, and wasn't made. Everything else goes on.
 - It names the conversation with each call, and the client takes that for the session. So several conversations on one connection hold their own claims.
-- Its sessions show in Hub through its hooks, which are apart from this setup. The [guide](GUIDE.md#agent-sessions) has the steps.
+- Its sessions show in Hub through its hooks, which are apart from this setup. The [guide](GUIDE.md#sessions-in-antigravity) has the steps.
 - It reads a project's `AGENTS.md`, and skills in `.agents/skills/<name>/SKILL.md` or `~/.gemini/config/skills/`.
 
 ### A name for one folder or one run
@@ -221,11 +221,11 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `schema` | method | The JSON schema of the method's input, or null for none |
 | `desktop` | method, input, jpeg for `save` | The result of a desktop command. One that changed a project gives only its ID, title, key and revision, and a `work` result the item as well |
 
-- **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `work`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `shortcut`, `backup` and `publish`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
+- **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `work`, `discover`, `manageLocation`, `checkLocations`, `shortcut`, `backup` and `publish`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
 - **IDs of writes.** Give the latest revision and a new UUID inside `input` where the command asks for them. The outer `requestId` only names the call, and doesn't make it safe to repeat.
 - **`preferences`** has the owner's lists from Settings. An agent can add categories and tags to the end of theirs. Any other change is the owner's, and is `forbidden` with a `why`.
 - **`save` replaces all fields,** so read the project first and send them all.
-- **A native confirmation,** such as for a folder move, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes, or with `--answer-within` send it again when it says `waiting`. `busy` means that too many already wait, and that this one wasn't made. Otherwise it returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled`, or `expired` when the owner never confirmed it. If the grant is revoked or Hub closes, the client says `unavailable`.
+- **A native confirmation,** such as for linking a folder, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes, or with `--answer-within` send it again when it says `waiting`. `busy` means that too many already wait, and that this one wasn't made. Otherwise it returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled`, or `expired` when the owner never confirmed it. If the grant is revoked or Hub closes, the client says `unavailable`.
 - **`publish`** puts a project on the owner's website, for friends (ADR 0201). It takes a `projectId`, and with `check: true` it only says how the project stands there. It is for the coordinator that the owner chose for the project by name, while it may approve all finished work there: `delegated` for the project, and no epic or open work session that says otherwise. Any other agent gets `forbidden`. An upload ends if you lose that right meanwhile. It sends what the owner picked, so build that first, and publish only work that is Done. After 20 seconds it answers even if Hub is still uploading: then ask again with `check`, which `paused` refuses as well. It never gives a link, since those are the owner's.
 - **An agent can't** grant access, confirm a prompt, read a saved key or run commands on the disk. Each grant has its own scan selection. History shows writes under the agent's name (ADR 0041).
 

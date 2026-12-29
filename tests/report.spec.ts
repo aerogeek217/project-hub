@@ -369,7 +369,7 @@ async function open(page: Page, d: FormDesk) {
         planning: async () => [],
         preferences: (input?: unknown) => hub.hubSettings(input),
         checkLocations: async () => ({}),
-        discover: async () => ({ kind: "watches", roots: [] }),
+        discover: async () => ({ kind: "discard" }),
         inbox: async () => ({ state: { pending: [] } }),
         access: async () => ({ grants: await hub.hubGrants(), events: [], changes }),
         images: async (input: { type: string; image: number; pictures: Uint8Array[] }) =>

@@ -2,7 +2,6 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { Portfolio } from "../../packages/contracts";
 
 const api: Portfolio = {
-  destinations: (input) => ipcRenderer.invoke("portfolio:destinations", input),
   preferences: (input) => ipcRenderer.invoke("portfolio:preferences", input),
   shortcut: (input) => ipcRenderer.invoke("portfolio:shortcut", input),
   discover: (input) => ipcRenderer.invoke("portfolio:discover", input),
@@ -20,7 +19,6 @@ const api: Portfolio = {
   notes: (input) => ipcRenderer.invoke("portfolio:notes", input),
   harness: (input) => ipcRenderer.invoke("portfolio:harness", input),
   inbox: (input) => ipcRenderer.invoke("portfolio:inbox", input),
-  context: (input) => ipcRenderer.invoke("portfolio:context", input),
   docs: (input) => ipcRenderer.invoke("portfolio:docs", input),
   discuss: (input) => ipcRenderer.invoke("portfolio:discuss", input),
   discussionsWaiting: (sure) => ipcRenderer.invoke("portfolio:discussions-waiting", sure),

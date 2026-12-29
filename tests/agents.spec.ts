@@ -18,13 +18,13 @@ import {
 } from "./fixtures/agents";
 import { pane as inboxPane, title as inboxTitle } from "./fixtures/inbox";
 import {
+  agentsPage,
   entry,
   goTo,
   howAgentsWork,
   issue,
   menu,
   says,
-  settingsButton,
   topBar,
   view,
 } from "./fixtures/nav";
@@ -1317,7 +1317,7 @@ test("what is set up for agents opens from here and from Settings, with Back (H2
 }) => {
   await openAgents(page);
   const settings = pane(page).getByRole("navigation", { name: "Settings for agents" });
-  for (const name of ["Agent access", "Agent sessions", "Session sources"]) {
+  for (const name of ["Agent access", "Agent sessions"]) {
     await settings.getByRole("button", { name }).click();
     await expect(view(page)).toHaveAccessibleName(name);
     await expect(entry(page, "Agents")).toHaveAttribute("aria-current", /page|true/);
@@ -1326,11 +1326,7 @@ test("what is set up for agents opens from here and from Settings, with Back (H2
     await expect(settings.getByRole("button", { name })).toBeFocused();
   }
   await goTo(page, "Issues");
-  await settingsButton(page).click();
-  await page
-    .getByRole("dialog", { name: "Settings" })
-    .getByRole("button", { name: "Agent access" })
-    .click();
+  await agentsPage(page, "Agent access");
   await expect(view(page)).toHaveAccessibleName("Agent access");
   await howAgentsWork(page, /^Running work with agents/);
   await expect(pane(page).getByRole("region", { name: "Running work with agents" })).toBeVisible();

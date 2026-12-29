@@ -190,8 +190,8 @@ export const groups: Record<string, { words?: Words; alone?: Words }> = {
       ["Comes next", "Up next"],
       ["What it did last", "Latest reports"],
       ["Work that has stopped", "Stalled work"],
-      ["Where sessions come from", "Session sources"],
-      ["where sessions come from", "session sources"],
+      ["Where sessions come from", "Show sessions from …"],
+      ["where sessions come from", "which sessions Hub shows"],
     ],
     alone: [
       ["Give", "Assign"],
@@ -360,7 +360,7 @@ export const groups: Record<string, { words?: Words; alone?: Words }> = {
   },
   "P. Settings and backup": {
     words: [
-      ["Links from chats", "Chat links"],
+      ["Links from chats", "Open issues from links in a chat"],
       ["Provider to start with", "Default provider"],
       ["Requests a day", "Daily request limit"],
       ["US cents a day", "Daily budget (US cents)"],

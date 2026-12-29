@@ -1,24 +1,13 @@
 import { spawn } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { expect, test } from "vitest";
 import { inputs, planningReply } from "../apps/desktop/agents";
-import { contextFolder } from "../apps/desktop/context";
 import { docsSource } from "../apps/desktop/docs";
 import { pictureDesk } from "../apps/desktop/evaluation";
-import type { Project } from "../packages/contracts";
 import { tools } from "../packages/contracts/clients";
-import { list } from "../packages/core";
 import { conversation, stillTo } from "../packages/core/planning";
 import { inspectLocation } from "../packages/platform/locations";
 import { asker, calls, plain, type Reply, windowOf } from "./fixtures/agentCalls";
@@ -242,51 +231,8 @@ test("an idea that went into a removed project reads as one that was dropped (B6
   });
 });
 
-test("context pages, docs and pictures of a removed project are out of reach, and what agents left stays (B145)", async () => {
+test("docs and pictures of a removed project are out of reach (B145)", async () => {
   await hub(async (h) => {
-    const pages = join(h.dir, "context");
-    const context = contextFolder({
-      ...{ profile: h.dir, home: h.dir, name: "Project Hub" },
-      projects: () => list(h.store).projects,
-      fingerprint: () => JSON.stringify((h.store.all() as Project[]).map((p) => p.id)),
-    });
-    await context.request({ type: "configure", enabled: true, folder: pages });
-    const text = () =>
-      readdirSync(pages, { recursive: true, withFileTypes: true })
-        .filter((f) => f.isFile())
-        .map((f) => `${f.name}\n${readFileSync(join(f.parentPath, f.name), "utf8")}`)
-        .join("\n");
-    expect(text()).toContain(word);
-    const notes = join(pages, "projects", "SYN", "handoffs");
-    mkdirSync(notes, { recursive: true });
-    writeFileSync(join(notes, "left.md"), "What an agent left");
-    h.store.remove(h.synth);
-    await context.sync();
-    expect(text()).not.toContain(word);
-    expect(readFileSync(join(notes, "left.md"), "utf8")).toBe("What an agent left");
-    h.store.putBack(h.synth);
-    await context.sync();
-    expect(text()).toContain(word);
-    // A note that waits for the owner is out of the Inbox with its project, at once and without a
-    // look at the disk. Nothing they press can move its file then, and it waits again afterwards.
-    writeFileSync(join(notes, "left.exe"), "Not a note");
-    await context.scan();
-    const [note] = context.state().drops;
-    expect(note).toMatchObject({ project: `${word} synth`, file: "left.md" });
-    expect(context.state().skipped).toEqual(["projects/SYN/handoffs/left.exe"]);
-    h.store.remove(h.synth);
-    expect(context.state()).toMatchObject({ drops: [], skipped: [] });
-    for (const type of ["dismiss", "accept"] as const)
-      expect(await context.request({ type, id: note?.id ?? "" })).toMatchObject({
-        outcome: "gone",
-      });
-    expect(readFileSync(join(notes, "left.md"), "utf8")).toBe("What an agent left");
-    expect(readdirSync(notes).sort()).toEqual(["left.exe", "left.md"]);
-    h.store.putBack(h.synth);
-    await context.scan();
-    expect(context.state()).toMatchObject({ drops: [{ file: "left.md" }] });
-    rmSync(join(notes, "left.exe"));
-    context.stop();
     // Docs of its folder aren't read, and its pictures aren't cleaned up while it is away.
     h.store.remove(h.synth);
     let built = 0;

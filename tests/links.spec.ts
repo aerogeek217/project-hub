@@ -2,7 +2,16 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import { openHub } from "./fixtures/hub-page";
-import { edit, goTo, issue, newTask, ready, settingsButton, view } from "./fixtures/nav";
+import {
+  edit,
+  goTo,
+  issue,
+  newTask,
+  openSettings,
+  ready,
+  settingsButton,
+  view,
+} from "./fixtures/nav";
 
 /* Links from a chat (B128, W24): what the page does with a key, the switch, and what Chromium sends. */
 
@@ -88,8 +97,8 @@ test("a link waits for a dialog, says so there, and opens when it closes (W24)",
 }) => {
   await openHub(page, { before: issues });
   await ready(page);
-  await settingsButton(page).click();
-  const settings = page.getByRole("dialog", { name: "Settings" });
+  const settings = await openSettings(page, "Statuses and labels");
+  await settings.getByRole("button", { name: "Add status" }).click();
   await settings.getByLabel("New name").fill("Someday");
   await link(page, "RA-1");
   await link(page, "RA-2");
@@ -179,13 +188,10 @@ test("Settings has one switch for links, and says when another program has the a
   });
   await page.reload();
   await ready(page);
-  await settingsButton(page).click();
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  const panel = settings.getByRole("region", { name: "Chat links" });
-  const open = () => settings.getByRole("button", { name: "Chat links" }).click();
+  const settings = await openSettings(page, "Agents");
+  const panel = settings.getByRole("group", { name: "Open issues from links in a chat" });
   const box = panel.getByRole("checkbox", { name: "Open issues from links in a chat" });
-  const taken = "Another program uses the address for links, so chat links don't open here.";
-  await open();
+  const taken = "Another program uses the address for links, so they don't open here.";
   await expect(box).toBeChecked();
   await expect(panel).toContainText("It works while Hub is open.");
   await expect(panel.getByRole("status")).toBeEmpty();
@@ -199,7 +205,7 @@ test("Settings has one switch for links, and says when another program has the a
     Object.assign((window as never as { links: object }).links, { fails: true }),
   );
   await box.click();
-  await expect(panel.getByRole("alert")).toHaveText("That didn't work. Try again.");
+  await expect(settings.getByRole("alert")).toHaveText("That didn't work. Try again.");
   await expect(box).toBeChecked();
   await page.evaluate(() =>
     Object.assign((window as never as { links: object }).links, {
@@ -207,8 +213,8 @@ test("Settings has one switch for links, and says when another program has the a
       state: "elsewhere",
     }),
   );
-  await settings.getByRole("button", { name: "Backup" }).click();
-  await open();
+  await page.keyboard.press("Escape");
+  await openSettings(page, "Agents");
   await expect(box).toBeDisabled();
   await expect(panel.getByRole("status")).toHaveText(
     "Links open in the Hub you use every day, and this is another copy.",
@@ -224,9 +230,10 @@ test("the browser demo has no chat links (W24)", async ({ page }) => {
   await expect(line(page)).toHaveCount(0);
   await ready(page);
   await settingsButton(page).click();
+  // Without a desktop there is nothing to set for agents at all.
   await expect(
-    page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Chat links" }),
-  ).toHaveCount(0);
+    page.getByRole("navigation", { name: "Sections of Settings" }).getByRole("button"),
+  ).toHaveText(["Approvals", "Statuses and labels"]);
 });
 
 test("a real browser opens a link that comes from outside, and none from a web page (W24)", async ({

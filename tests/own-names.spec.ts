@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, hears, open, openPicture } from "./fixtures/idea-page";
-import { choose, everyIssue, goTo, issue, issuesView, settingsButton, view } from "./fixtures/nav";
+import { choose, everyIssue, goTo, issue, issuesView, openSettings, view } from "./fixtures/nav";
 
 /* The owner names the columns and the statuses, and every page says those names (B154, ADR 0078). A
    stubbed desktop answers by the store's rules. Everything in it is made up. */
@@ -122,10 +122,9 @@ test("every page has the owner's own names for the columns and the statuses (B15
   await clean(page, "Agents");
   await goTo(page, "Projects");
   await clean(page, "Projects");
-  await settingsButton(page).click();
-  const box = page.getByRole("dialog", { name: "Settings" });
+  const box = await openSettings(page, "Statuses and labels");
   for (const name of ["Issue statuses", "Roadmap columns"]) {
-    await button(box, name).click();
+    await box.getByRole("tab", { name }).click();
     if (name === "Issue statuses") {
       // Help opens on focus too, and Escape closes only that.
       const [about, tip] = [button(box, "About this list"), box.getByRole("tooltip")];

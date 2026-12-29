@@ -323,11 +323,31 @@ export function antigravitySource(heard: boolean): HarnessSource {
 
 /** The state words a built-in source shows. */
 export type LocalSourceState = "ok" | "not found" | "unreadable";
+/** What the owner reads about each app before they turn it on. Another app begins here. */
+export const appWords: Record<string, { name: string; about: string; note?: string }> = {
+  [claudeSourceId]: {
+    name: "Claude Code",
+    about:
+      "While a window is open, Hub reads the session files every five seconds. It never starts, stops or answers a session, and saves nothing it reads. Claude Code also says when a session waits for you.",
+  },
+  [codexSourceId]: {
+    name: "Codex",
+    about:
+      "While a window is open, Hub reads the session files every five seconds. It never starts, stops or answers a session, and saves nothing it reads. Codex doesn't say when a session waits for you, so Hub shows how long it's been quiet.",
+  },
+  [antigravitySourceId]: {
+    name: "Antigravity",
+    about:
+      "Antigravity tells Hub when a session starts, goes on and stops, once you've added a few lines to its settings. For a day Hub keeps the conversation's ID, the folder, the model and the times, and nothing that you or Antigravity write. Hub can't see a session's title there, or when it waits for you.",
+    note: "These steps follow Google's documentation.",
+  },
+};
+export const appName = (id: string) => appWords[id]?.name ?? id;
 export function localSource(id: string, state: LocalSourceState, folder: string): HarnessSource {
   const claude = id === claudeSourceId;
   return {
     id,
-    label: claude ? "Claude Code" : "Codex",
+    label: appName(id),
     state,
     local: true,
     detail:

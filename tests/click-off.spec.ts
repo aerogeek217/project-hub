@@ -4,6 +4,7 @@ import {
   findProjects,
   goTo,
   openProject,
+  openSettings,
   projects,
   settingsButton,
   topBar,
@@ -19,11 +20,10 @@ test("a click outside closes Settings, and asks first when something there isn't
   page,
 }) => {
   await page.goto("/");
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  await settingsButton(page).click();
+  const settings = await openSettings(page, "Statuses and labels");
   // Inside it, also beside its fields, nothing closes, nor when a selection ends outside.
   await settings.getByRole("heading", { name: "Settings" }).click();
-  const field = settings.getByLabel("Name 1", { exact: true });
+  const field = settings.getByRole("textbox", { name: "Name 1", exact: true });
   const box = await field.boundingBox();
   if (!box) throw Error("No field");
   await page.mouse.move(box.x + 20, box.y + 10);
@@ -35,7 +35,7 @@ test("a click outside closes Settings, and asks first when something there isn't
   await expect(settings).toHaveCount(0);
   await expect(settingsButton(page)).toBeFocused();
 
-  await settingsButton(page).click();
+  await openSettings(page, "Statuses and labels");
   // Typed back as it was, nothing would be lost.
   const was = await field.inputValue();
   await field.fill("Running");
@@ -43,7 +43,7 @@ test("a click outside closes Settings, and asks first when something there isn't
   await outside(page);
   await expect(settings).toHaveCount(0);
 
-  await settingsButton(page).click();
+  await openSettings(page, "Statuses and labels");
   await field.fill("Running");
   // The second press of a double-click isn't an answer to a question the owner hasn't read.
   await page.mouse.dblclick(6, 450);
@@ -64,7 +64,7 @@ test("a click outside closes Settings, and asks first when something there isn't
   await outside(page);
   await button(page, "Discard changes").click();
   await expect(settings).toHaveCount(0);
-  await settingsButton(page).click();
+  await openSettings(page, "Statuses and labels");
   await expect(field).not.toHaveValue("Running");
 });
 
@@ -81,9 +81,8 @@ test("Settings asks again at once after a click outside its question (B168)", as
     addEventListener("close", later, true);
   });
   await page.goto("/");
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  await settingsButton(page).click();
-  await settings.getByLabel("Name 1", { exact: true }).fill("Running");
+  const settings = await openSettings(page, "Statuses and labels");
+  await settings.getByRole("textbox", { name: "Name 1", exact: true }).fill("Running");
   for (const close of [
     () => page.keyboard.press("Escape"),
     () => settings.getByRole("button", { name: "Close settings" }).click(),

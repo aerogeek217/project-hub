@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -233,137 +234,19 @@ test("GitHub requires consent, keeps dated metadata through failures, migration 
   }
 });
 
-function gate() {
-  let open!: () => void;
-  const wait = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return { wait, open };
-}
-test.each(["poll", "review"])(
-  "first watched review survives startup when %s finishes first",
-  async (first) => {
-    const root = temp(),
-      profile = temp(),
-      db = await openCatalog(":memory:");
-    const p = { authorize() {}, choose: async () => root, confirm: async () => true };
-    function project(name: string) {
-      mkdirSync(join(root, name));
-      writeFileSync(join(root, name, "package.json"), "{}");
-    }
-    try {
-      const setup = discoverySession(db, async () => scan(root), fetch, { profile });
-      await setup({ action: "watch" }, p);
-      const watches = await setup({ action: "watches" }, p);
-      if (watches.kind !== "watches" || !watches.roots[0]) throw Error("Missing watch");
-      const id = watches.roots[0].location.id;
-      const pollReady = gate(),
-        reviewReady = gate(),
-        finishPoll = gate(),
-        finishReview = gate();
-      let inspectingPoll = true;
-      const call = discoverySession(
-        db,
-        async () => {
-          const report = await scan(root);
-          if (inspectingPoll) {
-            inspectingPoll = false;
-            pollReady.open();
-            await finishPoll.wait;
-          } else {
-            reviewReady.open();
-            await finishReview.wait;
-          }
-          return report;
-        },
-        fetch,
-        { profile },
-      );
-      project("Radio");
-      const poll = call({ action: "poll", id }, p);
-      await pollReady.wait;
-      project("Clock");
-      const review = call({ action: "watched", id }, p);
-      await reviewReady.wait;
-      if (first === "poll") {
-        finishPoll.open();
-        await poll;
-        finishReview.open();
-      } else {
-        finishReview.open();
-        await review;
-        finishPoll.open();
-      }
-      const [background, result] = await Promise.all([poll, review]);
-      expect(result).toMatchObject({ kind: "scan" });
-      expect(background).toMatchObject({ kind: "watch" });
-      expect(await call({ action: "watches" }, p)).toMatchObject({
-        roots: [{ last: { count: 2 } }],
-      });
-      if (result.kind !== "scan") throw Error("Missing review");
-      const ids = result.report.items.map((i) => i.location.id);
-      expect(ids).toHaveLength(2);
-      expect(await call({ action: "arrange", operation: "Exclude", ids }, p)).toMatchObject({
-        kind: "scan",
-        report: { items: [] },
-      });
-    } finally {
-      db.close();
-    }
-  },
-);
-test("a changed watch configuration still invalidates an in-flight review", async () => {
+test("a batch from a scan is added all at once or not at all", async () => {
   const root = temp(),
-    profile = temp(),
-    db = await openCatalog(":memory:");
-  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
-  try {
-    const setup = discoverySession(db, async () => scan(root), fetch, { profile });
-    await setup({ action: "watch" }, p);
-    const watches = await setup({ action: "watches" }, p);
-    if (watches.kind !== "watches" || !watches.roots[0]) throw Error("Missing watch");
-    const id = watches.roots[0].location.id;
-    const review = discoverySession(
-      db,
-      async () => {
-        const report = await scan(root);
-        await setup(
-          { action: "configureWatch", id, enabled: true, minutes: 5, exclusions: ["Archive"] },
-          p,
-        );
-        return report;
-      },
-      fetch,
-      { profile },
-    );
-    expect(await review({ action: "watched", id }, p)).toMatchObject({
-      kind: "error",
-      reason: "changed",
-    });
-    expect(await setup({ action: "watches" }, p)).toMatchObject({
-      roots: [{ exclusions: ["Archive"] }],
-    });
-  } finally {
-    db.close();
-  }
-});
-test("watch survives restart, polls preserve review and batch approval is atomic", async () => {
-  const root = temp(),
-    profile = temp(),
     db = await openCatalog(":memory:");
   for (const name of ["Lamp", "Orbit"]) {
     mkdirSync(join(root, name));
     writeFileSync(join(root, name, "package.json"), "{}");
   }
-  const create = () => discoverySession(db, async () => scan(root), fetch, { profile });
   const p = { authorize() {}, choose: async () => root, confirm: async () => true };
   try {
-    expect(await create()({ action: "watch" }, p)).toMatchObject({ kind: "scan" });
-    const call = create();
-    const result = await call({ action: "watched" }, p);
+    const call = discoverySession(db, async () => scan(root), fetch, { profile: temp() });
+    const result = await call({ action: "scan" }, p);
     if (result.kind !== "scan") throw Error();
     const rows = result.report.items.map((i) => ({ id: i.location.id, category: "Software" }));
-    expect(await call({ action: "poll" }, p)).toMatchObject({ count: 2, path: root });
     const cmd = { action: "batch", rows };
     expect(await call(cmd, { ...p, confirm: async () => false })).toMatchObject({
       reason: "cancelled",
@@ -376,10 +259,28 @@ test("watch survives restart, polls preserve review and batch approval is atomic
     expect(db.all()).toHaveLength(0);
     expect(await call(cmd, p)).toMatchObject({ kind: "batch" });
     expect(db.all()).toHaveLength(2);
-    expect(await call({ action: "poll" }, p)).toMatchObject({ count: 0 });
-    rmSync(root, { recursive: true, force: true });
-    expect(await call({ action: "poll" }, p)).toMatchObject({ available: false });
-    expect(await call({ action: "unwatch" }, p)).toMatchObject({ path: null });
+  } finally {
+    db.close();
+  }
+});
+test("Hub watches no folder: what did is refused, and a scan leaves nothing in the profile (B204)", async () => {
+  const root = temp(),
+    profile = temp(),
+    db = await openCatalog(":memory:");
+  mkdirSync(join(root, "Lamp"));
+  writeFileSync(join(root, "Lamp", "package.json"), "{}");
+  // What an older version left, which nothing reads or deletes.
+  for (const name of ["watch-v1.json", "folder-roles-v1.json"])
+    writeFileSync(join(profile, name), "not JSON");
+  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
+  try {
+    const call = discoverySession(db, async () => scan(root), fetch, { profile });
+    expect(await call({ action: "scan" }, p)).toMatchObject({
+      report: { items: [{ title: "Lamp" }] },
+    });
+    for (const action of ["watch", "watches", "watched", "poll", "unwatch"])
+      expect(await call({ action }, p)).toEqual({ kind: "error", reason: "invalid" });
+    expect(readdirSync(profile).sort()).toEqual(["folder-roles-v1.json", "watch-v1.json"]);
   } finally {
     db.close();
   }
@@ -487,67 +388,34 @@ test("private branch comparison discloses only the approved target and a one-use
   }
 });
 
-test("two watches retain independent exclusions, availability and reviewed metadata", async () => {
+test("a batch keeps what the owner chose for each project", async () => {
   const root = temp(),
-    other = temp(),
-    profile = temp(),
     db = await openCatalog(":memory:");
   const path = join(root, "Completed", "Electronics", "Lamp");
   mkdirSync(path, { recursive: true });
   writeFileSync(join(path, "lamp.ino"), "demo");
-  mkdirSync(join(root, "Ignore"));
-  writeFileSync(join(root, "Ignore", "README.md"), "sample");
   const p = { authorize() {}, choose: async () => root, confirm: async () => true };
-  const create = () =>
-    discoverySession(
-      db,
-      async (task) => (task.kind === "scan" ? scan(task.root, task.exclusions, task.linked) : null),
-      fetch,
-      { profile },
-    );
+  const inspect = async (task: { kind: string; linked?: Set<string> }) =>
+    task.kind === "scan" ? scan(root, task.linked) : null;
   try {
-    const call = create();
-    await call({ action: "watch" }, p);
-    await call({ action: "watch" }, { ...p, choose: async () => other });
-    const list = await call({ action: "watches" }, p);
-    if (list.kind !== "watches" || !list.roots[0] || !list.roots[1]) throw Error("Missing roots");
-    const id = list.roots[0].location.id;
-    expect(
-      await call(
-        { action: "configureWatch", id, enabled: false, minutes: 12, exclusions: ["Ignore"] },
-        p,
-      ),
-    ).toMatchObject({ kind: "watches" });
-    const again = create();
-    expect(await again({ action: "poll", id }, p)).toMatchObject({ path: null });
-    const result = await again({ action: "watched", id }, p);
+    const call = discoverySession(db, inspect, fetch, { profile: temp() });
+    const result = await call({ action: "scan" }, p);
     if (result.kind !== "scan" || !result.report.items[0]) throw Error();
     expect(result.report.items).toHaveLength(1);
     expect(result.report.items[0].folders?.slice(-2)).toEqual(["Completed", "Electronics"]);
-    const row = {
-      id: result.report.items[0].location.id,
+    const chosen = {
       categories: ["Electronics", "Hobby"],
       tags: ["LED"],
       priority: "High",
       status: "Completed",
     };
-    expect(await again({ action: "batch", rows: [row] }, p)).toMatchObject({
+    const row = { id: result.report.items[0].location.id, ...chosen };
+    expect(await call({ action: "batch", rows: [row] }, p)).toMatchObject({
       kind: "batch",
-      projects: [
-        {
-          tags: ["LED"],
-          categories: ["Electronics", "Hobby"],
-          status: "Completed",
-          priority: "High",
-        },
-      ],
+      projects: [chosen],
     });
-    expect(await again({ action: "watched", id }, p)).toMatchObject({ report: { items: [] } });
+    expect(await call({ action: "scan" }, p)).toMatchObject({ report: { items: [] } });
     expect(readFileSync(join(path, "lamp.ino"), "utf8")).toBe("demo");
-    await again({ action: "unwatch", id }, p);
-    expect(await again({ action: "watches" }, p)).toMatchObject({
-      roots: [{ location: { path: other } }],
-    });
   } finally {
     db.close();
   }
@@ -1125,7 +993,7 @@ test("linked projects do not consume the candidate budget or hide nested matches
   const db = await openCatalog(":memory:");
   try {
     db.importCandidate(await inspectLocation(root, "folder"), { title: "Linked" });
-    const found = await scan(root, [], db.linkedKeys());
+    const found = await scan(root, db.linkedKeys());
     expect(found.items).toHaveLength(0);
     expect(found.directories?.find((d) => d.title === "Nested")?.state).toBe("Contents");
     expect(found.skipped).toBe(1);
@@ -1134,9 +1002,8 @@ test("linked projects do not consume the candidate budget or hide nested matches
   }
 });
 
-test("project contents stay out of bulk import until promoted and remembered by identity", async () => {
-  const profile = temp(),
-    root = temp();
+test("project contents stay out of bulk import until promoted", async () => {
+  const root = temp();
   const project = join(root, "Radio"),
     code = join(project, "Firmware"),
     docs = join(project, "Docs"),
@@ -1147,96 +1014,25 @@ test("project contents stay out of bulk import until promoted and remembered by 
   writeFileSync(join(docs, "README.md"), "");
   const db = await openCatalog(":memory:");
   const p = { authorize() {}, choose: async () => root, confirm: async () => true };
-  const create = () =>
-    discoverySession(
-      db,
-      async (t) => (t.kind === "scan" ? scan(t.root, t.exclusions, t.linked, t.ignored) : null),
-      fetch,
-      { profile },
-    );
   try {
-    let call = create();
-    const first = await call({ action: "watch" }, p);
+    const call = discoverySession(db, async () => scan(root), fetch, { profile: temp() });
+    const first = await call({ action: "scan" }, p);
     if (first.kind !== "scan") throw Error();
     expect(first.report.items.map((c) => c.title)).toEqual(["Radio"]);
     const id = (title: string) =>
       first.report.directories?.find((c) => c.title === title)?.location.id;
-    const change = (title: string, role: string, remember = true) =>
-      call({ action: "boundary", id: id(title), role, remember }, p);
     expect(await call({ action: "batch", rows: [{ id: id("Firmware") }] }, p)).toMatchObject({
       kind: "error",
     });
-    expect(await change("Firmware", "Project")).toMatchObject({ kind: "scan" });
-    expect(await change("Workbench", "Project")).toMatchObject({ kind: "scan" });
-    expect(await change("Radio", "Ignore", false)).toMatchObject({
-      report: { items: [{ title: "Workbench" }] },
-    });
-    expect(await call({ action: "poll" }, p)).toMatchObject({ count: 3 });
-    call = create();
-    expect(
-      await call({ action: "boundary", id: id("Firmware"), role: "Project", remember: true }, p),
-    ).toMatchObject({ kind: "error" });
-    const reopened = await call({ action: "watched" }, p);
-    if (reopened.kind !== "scan") throw Error();
-    expect(reopened.report.items.map((c) => c.title).sort()).toEqual([
-      "Firmware",
-      "Radio",
-      "Workbench",
-    ]);
-    const rootId = reopened.report.directories?.find((c) => c.location.path === root)?.location.id;
-    expect(await call({ action: "resetBoundaries", id: rootId }, p)).toMatchObject({
+    const change = async (title: string) => {
+      const said = await call({ action: "arrange", operation: "Project", ids: [id(title)] }, p);
+      return said.kind === "scan" ? said.report.items.map((c) => c.title).sort() : said;
+    };
+    expect(await change("Firmware")).toEqual(["Firmware", "Radio"]);
+    expect(await change("Workbench")).toEqual(["Firmware", "Radio", "Workbench"]);
+    // The next scan works it out afresh.
+    expect(await call({ action: "scan" }, p)).toMatchObject({
       report: { items: [{ title: "Radio" }] },
-    });
-    expect(await create()({ action: "poll" }, p)).toMatchObject({ count: 1 });
-  } finally {
-    db.close();
-  }
-});
-
-test("remembered ignores prune the branch, survive restarts and never follow replacements", async () => {
-  const { renameSync } = await import("node:fs");
-  const root = temp(),
-    profile = temp(),
-    branch = join(root, "Archive"),
-    child = join(branch, "Child");
-  mkdirSync(child, { recursive: true });
-  writeFileSync(join(child, "package.json"), "{}");
-  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
-  const db = await openCatalog(":memory:");
-  const create = () =>
-    discoverySession(
-      db,
-      async (t) => (t.kind === "scan" ? scan(t.root, t.exclusions, t.linked, t.ignored) : null),
-      fetch,
-      { profile },
-    );
-  try {
-    const call = create();
-    const first = await call({ action: "watch" }, p);
-    if (first.kind !== "scan") throw Error();
-    const id = first.report.directories?.find((d) => d.title === "Archive")?.location.id;
-    const command = { action: "boundary", id, role: "Ignore", remember: true };
-    expect(await call(command, { ...p, confirm: async () => false })).toEqual({
-      kind: "error",
-      reason: "cancelled",
-    });
-    expect(await call({ ...command, path: root }, p)).toMatchObject({ reason: "invalid" });
-    expect(await call(command, p)).toMatchObject({ report: { items: [] } });
-    expect(await create()({ action: "scan" }, p)).toMatchObject({
-      report: { items: [{ title: "Child" }] },
-    });
-    const second = await create()({ action: "watched" }, p);
-    if (second.kind !== "scan") throw Error();
-    expect(second.report.directories?.find((d) => d.title === "Archive")).toMatchObject({
-      pruned: true,
-      remembered: true,
-    });
-    expect(JSON.stringify(second)).not.toContain("Child");
-    renameSync(branch, join(profile, "Elsewhere"));
-    mkdirSync(branch);
-    writeFileSync(join(branch, "main.ino"), "");
-    expect(await create()({ action: "watched" }, p)).toMatchObject({
-      report: { items: [{ title: "Archive" }] },
     });
   } finally {
     db.close();
@@ -1255,7 +1051,7 @@ test("one-time bulk folder corrections, exclusion and undo stay inside the scan"
   }
   const call = discoverySession(
     db,
-    async (t) => (t.kind === "scan" ? scan(t.root, t.exclusions, t.linked, t.ignored) : null),
+    async (t) => (t.kind === "scan" ? scan(t.root, t.linked) : null),
     fetch,
     { profile },
   );
@@ -1295,9 +1091,6 @@ test("one-time bulk folder corrections, exclusion and undo stay inside the scan"
       "Lamp",
     ]);
     expect(await titles("Contents", id("Electronics"))).toEqual(["Electronics"]);
-    expect(
-      await call({ action: "boundary", id: id("Clock"), role: "Project", remember: true }, p),
-    ).toMatchObject({ kind: "error" });
     const fresh = await call({ action: "scan" }, p);
     if (fresh.kind !== "scan") throw Error();
     expect(fresh.report.items.map((c) => c.title)).toEqual(["Firmware", "Firmware", "Firmware"]);

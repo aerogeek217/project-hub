@@ -24,7 +24,7 @@ const why: Record<Outcome["result"], string> = {
 
 /**
  * One change to several projects (B33). Each is saved on its own, and those that weren't are named
- * with the reason. It never offers to move a folder.
+ * with the reason.
  */
 export function ChangeSeveral({
   projects,

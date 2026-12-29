@@ -81,7 +81,6 @@ export function Attributes({
 const blank = { status: "", priority: "", categories: "", tags: "" };
 export function Collection({
   rows,
-  watched,
   update,
   items,
   focus,
@@ -93,7 +92,6 @@ export function Collection({
   ai,
 }: {
   rows: Directory[];
-  watched: boolean;
   update: (cmd: Discovery) => Promise<Report | undefined>;
   items: Candidate[];
   focus?: Candidate;
@@ -194,7 +192,6 @@ export function Collection({
         <div hidden={reviewing}>
           <ImportTree
             rows={rows}
-            watched={watched}
             picked={checked}
             pick={pick}
             preview={preview}

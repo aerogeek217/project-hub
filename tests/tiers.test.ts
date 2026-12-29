@@ -8,7 +8,6 @@ import {
 } from "../packages/contracts/work";
 import { closedUnchecked, reportsOn } from "../packages/core/agentsPage";
 import { ownerRows } from "../packages/core/attention";
-import { contextPages } from "../packages/core/context";
 import { fieldsOf, readyToDispatch } from "../packages/core/control";
 import { focus } from "../packages/core/focus";
 import { partsOf } from "../packages/core/issuePanel";
@@ -455,23 +454,6 @@ test("palette title search finds agent tasks only when shown, and a key always (
   expect(titles(paletteSearch([b.p], "measure", 8, { agentWork: true }))).toEqual(["Measure"]);
   expect(titles(paletteSearch([b.p], "sy-3"))).toEqual(["Measure"]);
   expect(titles(paletteSearch([b.p], "readings"))).toEqual(["Log readings"]);
-});
-
-test("context pages list the owner's work with agent tasks as a count (B59)", () => {
-  const { b } = synth();
-  const pages = contextPages([b.p], { now: at(0) });
-  const now = pages.get("NOW.md") ?? "";
-  expect(now).toMatch(
-    /## In work\n\n- \*\*SY-2\*\* Tune resonance · Synth · held by agent Builder · 1 of 5 agent subtasks done\n\n/,
-  );
-  expect(now).toContain("Handoff: **SY-6** Solder");
-  const page = pages.get("projects/SY/context.md") ?? "";
-  for (const task of ["Measure", "Sketch", "Check", "Probe"]) expect(page).not.toContain(task);
-  expect(page).toContain("## Review\n\n_Nothing here._");
-  expect(page).toMatch(
-    /## To do\n\n- \*\*SY-1\*\* Sound\n- \*\*SY-8\*\* Log readings\n- \*\*SY-9\*\* Pick knobs\n/,
-  );
-  expect(page).toMatch(/## Recent handoffs\n\n- .* \*\*SY-6\*\* Solder → Sam: Needs an iron/);
 });
 
 test("views mark agent tasks, word roll-ups and list the owner's own subtasks (B59)", () => {

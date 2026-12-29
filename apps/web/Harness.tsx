@@ -1,11 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import {
-  type AntigravityState,
-  defaultHarnessPort,
   type HarnessRequest,
   type HarnessSession,
-  type HarnessSource,
   type HarnessState,
   harnessCapabilities,
   harnessOn,
@@ -31,11 +28,9 @@ import {
   sessionViews,
 } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
-import { antigravitySourceId } from "../../packages/core/localSessions";
 import { takenIn } from "../../packages/core/tiers";
 import { workspace } from "../../packages/core/work";
-import { copyText } from "./copy";
-import { Help } from "./Help";
+import { Fold, FoldsOf } from "./Fold";
 import { onReturn } from "./keepUp";
 
 /**
@@ -154,7 +149,8 @@ export function useSessionViews(projectId: string): SessionView[] {
   );
 }
 
-const describe: Record<HarnessState["state"], (port: number) => string> = {
+/** How it stands with Agent Lookout, unless it answers. */
+export const lookoutSays: Record<HarnessState["state"], (port: number) => string> = {
   off: () => "This is off. Hub reads nothing until you switch it on.",
   starting: (port) => `Hub is trying port ${port}…`,
   ok: (port) => `Port ${port}`,
@@ -164,9 +160,9 @@ const describe: Record<HarnessState["state"], (port: number) => string> = {
   invalid: (port) =>
     `Something other than Agent Lookout answers on port ${port}, so nothing is shown.`,
 };
-const clock = (t: number) => lately(t);
+export const clock = (t: number) => lately(t);
 /** Whether a source can be read. Those of another program come in its own words. */
-const sourceWords: Record<string, string> = {
+export const sourceWords: Record<string, string> = {
   ok: "Works",
   "not found": "Not found",
   unreadable: "Can't be read",
@@ -237,7 +233,8 @@ function LinkPicker({
   );
 }
 
-function useSend() {
+/** Sends one change to the desktop and says what came of it. */
+export function useSend() {
   const view = useContext(Harness);
   const [message, tell] = useState("");
   const [busy, wait] = useState(false);
@@ -258,12 +255,13 @@ function useSend() {
  */
 export function SessionsView({
   projects,
-  openSources,
+  openSettings,
   openLinked,
   createProject,
 }: {
   projects: Project[];
-  openSources: () => void;
+  /** Settings, where the owner chooses which sessions Hub shows. */
+  openSettings: () => void;
   openLinked: (link: SessionLink) => void;
   createProject: (session: HarnessSession) => void;
 }) {
@@ -282,24 +280,16 @@ export function SessionsView({
   const groups = useMemo(() => groupRows(rows, by, titles), [rows, by, titles]);
   if (!state)
     return <p role="status">{error ? "Hub can't read the sessions at the moment." : "Loading…"}</p>;
-  if (
-    !state.local.enabled &&
-    !state.antigravity?.enabled &&
-    (!state.enabled || state.state !== "ok")
-  )
+  if (!state.apps.some((app) => app.on) && (!state.enabled || state.state !== "ok"))
     return (
       <section className="sessions-view" aria-label="Sessions">
-        {!state.local.decided && <LocalNotice />}
-        {(state.local.decided || state.enabled) && (
-          <p className={`harness-state ${state.state}`}>{describe[state.state](state.port)}</p>
+        {!state.asked && <LocalNotice />}
+        {state.enabled && (
+          <p className={`harness-state ${state.state}`}>{lookoutSays[state.state](state.port)}</p>
         )}
-        {state.antigravity && (
-          <p className="note">
-            To see sessions in Antigravity too, turn them on under Session sources.
-          </p>
-        )}
-        <button type="button" className="soft" onClick={openSources}>
-          Session sources
+        <p className="note">You choose the apps to see here in Settings, under Agents.</p>
+        <button type="button" className="soft" onClick={openSettings}>
+          Open Settings
         </button>
       </section>
     );
@@ -417,6 +407,7 @@ export function SessionsView({
           This is how things stood at {clock(state.generatedAt ?? now)}. Hub only shows sessions
           here. It never starts, stops or answers one.
         </small>
+        <SessionFacts projects={projects} />
       </div>
       <aside className="sessions-detail" aria-label="Session details">
         {current ? (
@@ -474,167 +465,28 @@ export function SessionsView({
 }
 
 /**
- * Answering Claude Code permission requests (ADR 0036). Hub shows the plugin
- * commands to copy; it never runs them.
- */
-function Answering({ answering }: { answering: NonNullable<HarnessState["answering"]> }) {
-  const { message, busy, send } = useSend();
-  return (
-    <section className="answering" aria-label="Permission requests">
-      <h3>
-        Permission requests{" "}
-        <Help label="About permission requests">
-          Once you've installed Hub's plugin, what Claude Code asks you to allow also comes to your
-          Inbox. You can answer here or in Claude Code, and the first answer counts. Before Hub
-          allows a command, it shows you the command in a separate window. A request waits for nine
-          minutes at most. This doesn't work for Codex or Antigravity.
-        </Help>
-      </h3>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={answering.enabled}
-          disabled={busy}
-          onChange={(e) =>
-            void send(
-              { type: "answering", enabled: e.target.checked },
-              e.target.checked
-                ? "Claude Code's permission requests now come to your Inbox."
-                : "They no longer come to your Inbox. Claude Code asks you as usual.",
-            )
-          }
-        />
-        Answer Claude Code's permission requests in the Inbox
-      </label>
-      {answering.problem && <p className="harness-state invalid">{answering.problem}</p>}
-      {answering.enabled && (
-        <>
-          <p className="note">
-            {answering.listening ? "This works while Hub is open. " : ""}Install the plugin once.
-            Copy these commands and run them in a terminal, since Hub never does that for you.
-          </p>
-          <figure className="commands" aria-label="Commands that install the plugin">
-            <pre>{answering.install.join("\n")}</pre>
-          </figure>
-          <details>
-            <summary>Remove the plugin</summary>
-            <figure className="commands" aria-label="Commands that remove the plugin">
-              <pre>{answering.uninstall.join("\n")}</pre>
-            </figure>
-          </details>
-        </>
-      )}
-      <div role="status">{message}</div>
-    </section>
-  );
-}
-
-/**
- * Antigravity's sessions (ADR 0073). It keeps no list that Hub may read, so the owner adds a hook of
- * Hub's to its settings. Hub shows the text and never writes it there.
- */
-function Antigravity({
-  antigravity: { enabled, file, hooks },
-  source,
-}: {
-  antigravity: AntigravityState;
-  source: HarnessSource | undefined;
-}) {
-  const { message, busy, send } = useSend();
-  const [copied, setCopied] = useState("");
-  return (
-    <section className="answering" aria-label="Antigravity">
-      <h3>
-        Antigravity{" "}
-        <Help label="About Antigravity's sessions">
-          Antigravity tells Hub when a session starts, goes on and stops, once you've added a few
-          lines to its settings. For a day Hub keeps the conversation's ID, the folder, the model
-          and the times, and nothing that you or Antigravity write.
-        </Help>
-      </h3>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={enabled}
-          disabled={busy}
-          onChange={(e) => {
-            setCopied("");
-            void send(
-              { type: "antigravity", enabled: e.target.checked },
-              e.target.checked
-                ? "Now add the lines below to Antigravity's settings."
-                : "Hub has deleted what it knew about sessions in Antigravity. It won't show new ones.",
-            );
-          }}
-        />
-        Show sessions from Antigravity
-      </label>
-      {enabled && (
-        <>
-          {source && (
-            <p className="source-line">
-              <span className={`tile-status${source.state === "ok" ? "" : " wait"}`}>
-                {sourceWords[source.state] ?? source.state}
-              </span>{" "}
-              <small>{source.detail}</small>
-            </p>
-          )}
-          <p className="note">
-            Do this once. Add these lines to <code>{file}</code>, then restart Antigravity. If there
-            is no such file, make one. If it has other hooks, keep them and add only the project-hub
-            part. Hub never changes that file itself.
-          </p>
-          <figure className="commands" aria-label="Lines for Antigravity's settings">
-            <pre>{hooks}</pre>
-          </figure>
-          <div className="row">
-            <button
-              type="button"
-              className="soft"
-              onClick={() =>
-                setCopied(
-                  copyText(hooks)
-                    ? "The setup is copied. There's nothing secret in it."
-                    : "Hub couldn't copy the setup. Select the lines and copy them yourself.",
-                )
-              }
-            >
-              Copy setup
-            </button>
-          </div>
-          <p className="note">
-            Hub can't see a session's title in Antigravity, or when it waits for you.
-          </p>
-          <p className="note">These steps follow Google's documentation.</p>
-          <details>
-            <summary>Remove from Antigravity</summary>
-            <p className="note">
-              Clear the checkbox above, and take the project-hub part out of that file again.
-            </p>
-          </details>
-        </>
-      )}
-      <div role="status">{copied || message}</div>
-    </section>
-  );
-}
-
-/**
- * The one-time notice for the built-in reader (ADR 0035): names the folders
- * before Hub reads them. Either answer is saved on this computer.
+ * The one-time notice for the apps that need no setup (ADR 0035): names the folders before Hub reads
+ * them. Either answer is saved on this computer.
  */
 function LocalNotice() {
   const { state } = useContext(Harness);
   const { message, busy, send } = useSend();
-  if (!state) return null;
-  const { claude, codex } = state.local.folders;
+  const apps = state?.apps.filter((app) => app.folder) ?? [];
+  if (!apps.length) return null;
   return (
     <section className="local-notice" aria-label="Read sessions on this computer">
       <p>
-        <b>See your Claude Code and Codex sessions here.</b> Hub can read the session files they
-        keep in <code>{claude}</code> and <code>{codex}</code> every five seconds while a window is
-        open. It never starts, stops or answers a session, and saves nothing it reads.
+        <b>See your agents' sessions here.</b> Hub can read the session files of these apps every
+        five seconds while a window is open. It never starts, stops or answers a session, and saves
+        nothing it reads.
       </p>
+      <ul>
+        {apps.map(({ id, name, folder }) => (
+          <li key={id}>
+            {name}, in <code>{folder}</code>
+          </li>
+        ))}
+      </ul>
       <div className="row">
         <button
           type="button"
@@ -663,148 +515,20 @@ function LocalNotice() {
   );
 }
 
-/** Where sessions come from and what each source can report (ADR 0030). */
-export function SourcesView({ projects }: { projects: Project[] }) {
-  const view = useContext(Harness);
-  const { state, links, now } = view;
+/** What each program can report and how sessions came to their projects (ADR 0030). */
+function SessionFacts({ projects }: { projects: Project[] }) {
+  const { state, links } = useContext(Harness);
   const { message, busy, send } = useSend();
-  const [port, setPort] = useState(String(state?.port ?? defaultHarnessPort));
   const titles = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
-  if (!state)
-    return (
-      <p role="status">{view.error ? "Hub can't read the sessions at the moment." : "Loading…"}</p>
-    );
-  const number = Number(port);
-  const validPort = Number.isInteger(number) && number >= 1024 && number <= 65535;
+  if (!state) return null;
   const machines = state.sources.filter((s) => s.machine);
   const counts = linkCounts(links);
   const names = new Map(state.sessions.map((s) => [s.id, s.name]));
   const manual = Object.entries(state.links);
   return (
-    <section className="sources-view" aria-label="Session sources">
-      <h3>
-        This computer{" "}
-        <Help label="About this computer">
-          Hub reads the files that Claude Code and Codex keep about their sessions. It saves nothing
-          it reads.
-        </Help>
-      </h3>
-      {!state.local.decided ? (
-        <LocalNotice />
-      ) : (
-        <div className="harness-settings">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={state.local.enabled}
-              disabled={busy}
-              onChange={(e) =>
-                void send(
-                  { type: "local", enabled: e.target.checked },
-                  e.target.checked
-                    ? "Hub reads the sessions on this computer now."
-                    : "Hub has stopped reading them.",
-                )
-              }
-            />
-            Show Claude Code and Codex sessions from this computer
-          </label>
-          {state.local.enabled && state.local.checkedAt !== undefined && (
-            <small>Last read at {clock(state.local.checkedAt)}</small>
-          )}
-        </div>
-      )}
-      {state.local.enabled && (
-        <ul className="local-sources" aria-label="This computer">
-          {state.sources
-            .filter((s) => s.local && s.id !== antigravitySourceId)
-            .map((s) => (
-              <li key={s.id}>
-                <b>{s.label}</b>
-                <span className={`tile-status${s.state === "ok" ? "" : " wait"}`}>
-                  {sourceWords[s.state] ?? s.state}
-                </span>
-                {s.detail && <small>{s.detail}</small>}
-              </li>
-            ))}
-        </ul>
-      )}
-      {state.answering && <Answering answering={state.answering} />}
-      {state.antigravity && (
-        <Antigravity
-          antigravity={state.antigravity}
-          source={state.sources.find((s) => s.local && s.id === antigravitySourceId)}
-        />
-      )}
-      <h3>
-        Agent Lookout{" "}
-        <Help label="About Agent Lookout">
-          Agent Lookout is another program. It can tell Hub about sessions in other programs and on
-          other computers. Hub saves nothing it reads from it.
-        </Help>
-      </h3>
-      <form
-        className="harness-settings"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!validPort || busy) return;
-          void send(
-            { type: "configure", enabled: state.enabled, port: number },
-            "The port is saved.",
-          );
-        }}
-      >
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={state.enabled}
-            disabled={busy || !validPort}
-            onChange={(e) =>
-              void send(
-                { type: "configure", enabled: e.target.checked, port: number },
-                e.target.checked
-                  ? "Hub reads from Agent Lookout now."
-                  : "Hub has stopped reading from it.",
-              )
-            }
-          />
-          Show sessions from Agent Lookout
-        </label>
-        <label>
-          Port
-          <input
-            inputMode="numeric"
-            value={port}
-            aria-invalid={!validPort}
-            onChange={(e) => setPort(e.target.value.trim())}
-          />
-        </label>
-        <button
-          type="submit"
-          className="soft"
-          disabled={busy || !validPort || number === state.port}
-        >
-          Save port
-        </button>
-        <button
-          type="button"
-          className="soft"
-          disabled={busy || !harnessOn(state)}
-          onClick={() => void send({ type: "refresh" }, "This is up to date.")}
-        >
-          Refresh
-        </button>
-      </form>
-      <p className={`harness-state ${state.state}`}>
-        {state.state === "ok"
-          ? `Agent Lookout${state.version ? ` ${state.version}` : ""} answers on port ${state.port}. Hub last read from it at ${clock(state.checkedAt ?? now)}.`
-          : describe[state.state](state.port)}
-        {!validPort && " A port is a number from 1024 to 65535."}
-      </p>
-      <div role="status">{message}</div>
+    <FoldsOf.Provider value="sessions">
       {machines.length > 0 && (
-        <>
-          <h3>Other computers</h3>
+        <Fold name="Other computers">
           <div className="machine-cards">
             {machines.map((s) => (
               <article key={s.id} aria-label={`${s.machine}, ${s.label}`}>
@@ -820,11 +544,10 @@ export function SourcesView({ projects }: { projects: Project[] }) {
               </article>
             ))}
           </div>
-        </>
+        </Fold>
       )}
       {state.sources.length > 0 && (
-        <>
-          <h3>What each program reports</h3>
+        <Fold name="What each program reports">
           <table className="capabilities" aria-label="What each program reports">
             <thead>
               <tr>
@@ -854,59 +577,56 @@ export function SourcesView({ projects }: { projects: Project[] }) {
               ))}
             </tbody>
           </table>
-        </>
+        </Fold>
       )}
-      <h3>How sessions are linked</h3>
-      <dl className="link-rules">
-        {(Object.keys(ruleWords) as SessionLink["by"][]).map((by) => (
-          <div key={by}>
-            <dt>{ruleWords[by]}</dt>
-            <dd>{counts[by]}</dd>
-          </div>
-        ))}
-      </dl>
-      <h3>Linked sessions</h3>
-      {!manual.length ? (
-        <p className="note">
-          You haven't linked any yourself. Choose a session on the page with all of them, and you
-          can link it there.
-        </p>
-      ) : (
-        <ul className="manual-links" aria-label="Linked sessions">
-          {manual.map(([id, l]) => {
-            const project = titles.get(l.projectId);
-            const key = l.itemId && project ? itemKeys(project).get(l.itemId) : undefined;
-            const name = names.get(id) ?? "A session that's no longer available";
-            return (
-              <li key={id}>
-                <span>
-                  <b>{name}</b> is linked to {key ? `${key}, ` : ""}
-                  {project?.title ?? "a project that is no longer in Hub"}
-                </span>
-                <button
-                  type="button"
-                  className="text-link"
-                  disabled={busy || !names.has(id)}
-                  aria-label={`Unlink ${name}`}
-                  onClick={() =>
-                    void send(
-                      { type: "link", sessionId: id, link: null },
-                      "The session is no longer linked.",
-                    )
-                  }
-                >
-                  Unlink
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <p className="note">
-        Other agents can show up here too, because Agent Lookout also reads what other programs
-        write into its folder.
-      </p>
-    </section>
+      <Fold name="How sessions are linked">
+        <dl className="link-rules">
+          {(Object.keys(ruleWords) as SessionLink["by"][]).map((by) => (
+            <div key={by}>
+              <dt>{ruleWords[by]}</dt>
+              <dd>{counts[by]}</dd>
+            </div>
+          ))}
+        </dl>
+        <h3>Linked sessions</h3>
+        {!manual.length ? (
+          <p className="note">
+            You haven't linked any yourself. Choose a session above, and you can link it there.
+          </p>
+        ) : (
+          <ul className="manual-links" aria-label="Linked sessions">
+            {manual.map(([id, l]) => {
+              const project = titles.get(l.projectId);
+              const key = l.itemId && project ? itemKeys(project).get(l.itemId) : undefined;
+              const name = names.get(id) ?? "A session that's no longer available";
+              return (
+                <li key={id}>
+                  <span>
+                    <b>{name}</b> is linked to {key ? `${key}, ` : ""}
+                    {project?.title ?? "a project that is no longer in Hub"}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-link"
+                    disabled={busy || !names.has(id)}
+                    aria-label={`Unlink ${name}`}
+                    onClick={() =>
+                      void send(
+                        { type: "link", sessionId: id, link: null },
+                        "The session is no longer linked.",
+                      )
+                    }
+                  >
+                    Unlink
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div role="status">{message}</div>
+      </Fold>
+    </FoldsOf.Provider>
   );
 }
 

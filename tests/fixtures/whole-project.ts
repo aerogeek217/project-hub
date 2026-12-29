@@ -14,7 +14,7 @@ export function wholeDesk({ store }: Awaited<ReturnType<typeof hub>>) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "hub-window-")));
   let next: string | undefined;
   const inspect = async (task: { root?: string; depth?: number }) =>
-    scan(task.root ?? "", [], undefined, undefined, task.depth);
+    scan(task.root ?? "", undefined, task.depth);
   const desk = projectsDesk({ store, inspect: inspect as never });
   let last: string | undefined;
   return {

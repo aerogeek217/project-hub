@@ -23,7 +23,6 @@ import {
 import type { CommitsResult } from "../../packages/contracts/commits";
 import { discovery } from "../../packages/contracts/discovery";
 import { locationAction } from "../../packages/contracts/locations";
-import { moveCommand } from "../../packages/contracts/moves";
 import type { WaitReply } from "../../packages/contracts/news";
 import {
   type PlanningEntry,
@@ -229,7 +228,6 @@ export const inputs = {
   plan: planningCommand,
   work: workCommand,
   discover: discovery,
-  destinations: moveCommand,
   manageLocation: locationAction,
   checkLocations: z.string().min(1),
   shortcut,

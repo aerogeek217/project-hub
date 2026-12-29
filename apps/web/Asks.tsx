@@ -25,14 +25,8 @@ import type { Topics } from "./useTopics";
 import { Checked, Connected, InMessages } from "./Waiting";
 import { WhatItIs } from "./WhatNext";
 
-/** What waits is a session of a program or a note, which no project has. */
-const asksElse = ({ kind }: NeedRow): Told => ({
-  text:
-    kind === "note"
-      ? "A note someone left for you."
-      : "A session that works on this is waiting for you.",
-  names: [],
-});
+/** What waits is a session of a program, which no project has. */
+const asksElse: Told = { text: "A session that works on this is waiting for you.", names: [] };
 const none: InboxRow[] = [];
 /**
  * What was written to the owner on an issue, with the way to it there. A question gets a form to
@@ -136,7 +130,7 @@ export function useAsks({
     need && {
       id: need.id,
       ...{ holds, plan: need.kind === "plan" },
-      is: asked ?? asksElse(need),
+      is: asked ?? asksElse,
       // What stops until they answer, or else the question itself.
       more:
         need.kind === "plan"

@@ -171,29 +171,14 @@ test("an agent that was a moment faster is named, and nothing is half done (B166
   await expect(answers(page)).toContainText("You stopped Builder's work on MP-1.");
 });
 
-test("a requirement, a note and several at once go back the same way (B166)", async ({ page }) => {
-  const hub = await openInbox(page);
+test("a requirement goes back the same way (B166)", async ({ page }) => {
+  await openInbox(page);
   await openRow(page, "Shelves open");
   await press(page, "Approve the requirement");
   await expect(answers(page)).toContainText("approved");
   await undo(page).click();
   await expect(title(page)).toHaveText("Shelves open from chat");
   await expect(answers(page)).toContainText("Undone.");
-
-  await openRow(page, "from-the-train.txt");
-  await press(page, "Create issue");
-  await expect(answers(page)).toContainText("You added the note as an issue.");
-  await undo(page).click();
-  await expect(title(page)).toHaveText("from-the-train.txt");
-  await expect(answers(page)).toContainText("Undone. The note is waiting for you again.");
-  const made = hub.orbit.p.history.filter(
-    ({ work }) => work && "item" in work && work.item.title.startsWith("Handoff:"),
-  );
-  expect(made.at(-1)?.work).toMatchObject({ item: { suggestion: "dismissed" } });
-  await press(page, "Dismiss");
-  await expect(row(page, "from-the-train.txt")).toHaveCount(0);
-  await undo(page).click();
-  await expect(title(page)).toHaveText("from-the-train.txt");
 });
 
 test("Hub says before Allow and Deny that they can't be undone, and neither has an Undo (B166)", async ({

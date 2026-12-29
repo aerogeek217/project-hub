@@ -31,10 +31,9 @@ export function imageNameRule(
 const projectFolder = /^project-[a-z0-9]{1,8}$/;
 
 /**
- * A project's folder in `_hub`, named as the context folder names it
- * (`folderKey` in core/keys.ts): the project's key, which the catalog keeps
- * in capitals, or `project-` and up to 8 lower-case letters and digits from
- * its ID for a project without a key.
+ * A project's folder in `_hub`, named by `folderKey` in core/keys.ts: the project's key, which the
+ * catalog keeps in capitals, or `project-` and up to 8 lower-case letters and digits from its ID for
+ * a project without a key.
  */
 export function hubFolderRule(name: string) {
   return prefixPattern.test(name) || projectFolder.test(name);

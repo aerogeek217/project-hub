@@ -106,7 +106,6 @@ test("a new computer asks for the code of another one first, and says that it ne
   await toSection(page);
   const first = section(page).getByRole("heading", { level: 4 }).first();
   await expect(first).toHaveText("Which other computer is yours?");
-  // The list of settings was scrolled down to Sync, and the question is in sight all the same.
   await expect(first).toBeInViewport();
   await expect(row(page, "Laptop")).toContainText(
     "Not confirmed, so nothing done on one counts on the other.",

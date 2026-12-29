@@ -1,5 +1,7 @@
 # ADR 0012 · Reviewed discovery
 
+The part about watched folders was withdrawn on 27 December 2026 (B204, [ADR 0203](0203-hub-leaves-folders-alone.md)). The rest holds.
+
 Accepted for B10, D01–D03. Source directories can contain code, malicious names and untrusted instructions. Project Hub owns only the catalog and managed covers.
 
 ## Local review

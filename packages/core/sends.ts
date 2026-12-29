@@ -26,16 +26,9 @@ export type Writing = (p: Project) => Write | undefined;
 export type Sent =
   /**
    * `requestId` is what the write went by, which is the ID of a record it made. `part` is what the
-   * answer goes by that it is part of. Neither is there when there was nothing left to write. `note`
-   * is what became of the file of a note, once the answer to it was taken back.
+   * answer goes by that it is part of. Neither is there when there was nothing left to write.
    */
-  | {
-      ok: true;
-      project: Project;
-      requestId: string;
-      part?: string;
-      note?: "back" | "left" | undefined;
-    }
+  | { ok: true; project: Project; requestId: string; part?: string }
   /**
    * With the project as far as the page knows it. `unsure` is there when nobody knows whether
    * it was saved: the ID it went by. `reason` is why the store refused it.
@@ -195,11 +188,11 @@ export class Sends {
     }
     if (result.ok) {
       this.unsure.clear();
-      const { project, note } = result;
+      const { project } = result;
       // One that was made before is answered with the project as it was then, so read it again.
       const newest = known || again ? await this.read() : project;
       this.take(newest ?? (project.revision > this.latest.revision ? project : this.latest));
-      return { ok: true, project: this.latest, requestId, part: part ?? requestId, note };
+      return { ok: true, project: this.latest, requestId, part: part ?? requestId };
     }
     // With a reason it is known that nothing was saved.
     if (result.reason !== "storage" || result.why) return refused(result);

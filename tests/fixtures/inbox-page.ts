@@ -71,7 +71,7 @@ export async function openInbox(
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
-          discover: async () => ({ kind: "watches", roots: [] }),
+          discover: async () => ({ kind: "discard" }),
           harness: async () => ({
             enabled: true,
             port: 4100,
@@ -83,7 +83,7 @@ export async function openInbox(
             sources: [source],
             sessions: (window as unknown as { quiet?: boolean }).quiet ? [] : [session],
             links: {},
-            local: { enabled: false, decided: false, folders: { claude: "/c", codex: "/x" } },
+            ...{ apps: [], asked: false },
           }),
         },
       });

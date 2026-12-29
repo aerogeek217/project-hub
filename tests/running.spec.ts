@@ -64,7 +64,7 @@ async function open(page: Page, d: LevelsDesk, more: Partial<Hub> = {}, width = 
           planning: async () => [],
           preferences: (input?: unknown) => hub.hubSettings(input),
           checkLocations: async () => ({}),
-          discover: async () => ({ kind: "watches", roots: [] }),
+          discover: async () => ({ kind: "discard" }),
           inbox: async () => ({ state: { pending: [] } }),
           images: async () => ({ type: "read", problem: "gone" }),
           access: async (cmd: {

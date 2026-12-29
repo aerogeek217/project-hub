@@ -1206,7 +1206,7 @@ test("a provider's rate limit is not explained as too many open requests (B60)",
     const agent = await sessions.open({ type: "session", name: "Builder" });
     const reply = await call(agent.secret, "desktop", {
       method: "discover",
-      input: { action: "poll" },
+      input: { action: "sync", projectId: c.p.id, revision: 1, repo: "demo/sample" },
     });
     expect(reply).toMatchObject({ ok: false, reason: "limited" });
     expect(reply).not.toHaveProperty("why");

@@ -99,6 +99,12 @@ function SaveKey({ hub, first }: { hub: Publish; first: boolean }) {
   );
 }
 
+const aboutKey = (
+  <Help label="About the publishing key">
+    The key can only put projects on your website. It can't open or change your links. Each computer
+    has its own, and you can revoke one on the admin page.
+  </Help>
+);
 /** The key on this computer, in Settings. */
 export function PublishingSettings() {
   const hub = usePublishing();
@@ -106,18 +112,11 @@ export function PublishingSettings() {
   const [replaces, setReplaces] = useState(false);
   return (
     <section className="reading publishing" aria-label="Publishing">
-      <h3>
-        Publishing
-        <Help label="About the publishing key">
-          The key can only put projects on your website. It can't open or change your links. Each
-          computer has its own, and you can revoke one on the admin page.
-        </Help>
-      </h3>
       {state?.domain ? (
         <>
           <p>
             Hub can publish to <b>{state.domain}</b> from this computer. You publish in a project's
-            Details.
+            Details. {aboutKey}
           </p>
           <CopyText text={adminOf(state.domain)} label="the address of the admin page" />
           <div className="actions">
@@ -143,7 +142,10 @@ export function PublishingSettings() {
       ) : (
         state && (
           <>
-            <p>With a key, Hub can put your projects on your own website for friends to see.</p>
+            <p>
+              With a key, Hub can put your projects on your own website for friends to see.{" "}
+              {aboutKey}
+            </p>
             <SaveKey hub={hub} first />
           </>
         )

@@ -39,6 +39,8 @@ export type HookAnswer = z.infer<typeof hookAnswer>;
 
 /** What Sources shows about answering (ADR 0036). */
 export const answeringState = z.strictObject({
+  /** The app whose requests these are. */
+  app: z.string(),
   enabled: z.boolean(),
   /** The channel is open and the plugin files are written. */
   listening: z.boolean(),

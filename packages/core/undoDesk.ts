@@ -303,11 +303,6 @@ export type TakenBack = {
   /** How what it gave back stands, to say of several at once. */
   many?: HowMany;
 };
-/** The answer to a note goes back with the file it came in, or without that. */
-const noteWords = {
-  back: "Undone. The note is waiting for you again.",
-  left: "Undone. Hub couldn't restore the note's file, so the note doesn't come up in the Inbox again.",
-};
 /**
  * Takes an answer back, on the newest state of its project. An agent that wrote something else
  * meanwhile is no reason to refuse it. One that acted on the answer is, and the text says what it did.
@@ -330,12 +325,7 @@ export async function takeBack(
   );
   if (entry) {
     // Nothing was left to write when another window did it, and much can have happened since.
-    const text =
-      sent.ok && !sent.part
-        ? undoWords.already
-        : sent.ok && sent.note
-          ? noteWords[sent.note]
-          : undoneText(now, entry, view);
+    const text = sent.ok && !sent.part ? undoWords.already : undoneText(now, entry, view);
     return { ok: true, project: now, text, many: undoneMany(now, entry, view) };
   }
   if (sent.ok) return { ok: false, project: now, text: undoWords.none };

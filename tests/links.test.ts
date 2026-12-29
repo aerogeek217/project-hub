@@ -15,14 +15,7 @@ import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
 import { linkDesk, linksToPage } from "../apps/desktop/links";
-import {
-  agentGuide,
-  guideWithoutLinks,
-  organization,
-  ownerSees,
-  rules,
-  tools,
-} from "../packages/core/guide";
+import { agentGuide, guideWithoutLinks } from "../packages/core/guide";
 import { askedFor, issueLink, linkPort } from "../packages/core/issueLink";
 import { type LinkServer, listenForLinks } from "../packages/platform/links";
 import { openCatalog } from "../packages/sqlite";
@@ -109,8 +102,6 @@ test("a link has one address, and agents write that one (W24)", () => {
   expect(linkPort).toBe(47800);
   expect(issueLink("PH-48")).toBe("http://localhost:47800/PH-48");
   expect(agentGuide).toContain("`[PH-48](http://localhost:47800/PH-48)`");
-  // An agent that only reads the context folder writes to files, where a link has no place.
-  expect([organization, tools, rules, ownerSees].join()).not.toContain("47800");
 });
 
 test("a request is one key and nothing else (W24)", () => {

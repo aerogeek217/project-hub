@@ -32,9 +32,7 @@ type Hub = Awaited<ReturnType<typeof openHub>>;
 /** The desktop's own side: what is there apart from the catalog. */
 type Beside = {
   pending: object[];
-  notes: object[];
   sessions: object[];
-  watched: object[];
   pulls: object[];
   folders: Record<string, string>;
   prefs: Preferences;
@@ -171,15 +169,6 @@ const kinds: Kind[] = [
     shows: inList("install the test tools"),
   },
   {
-    ...{ what: "a dropped note", where: "Inbox", asks: 4, open: inbox },
-    happens: (_hub, { radio }, beside) =>
-      beside.notes.push({
-        ...{ id: "a".repeat(32), projectId: radio, project: "Radio", file: "scout.md" },
-        ...{ text: "The knob is loose", size: 17, receivedAt: time },
-      }),
-    shows: inList("scout.md"),
-  },
-  {
     ...{ what: "a Claude Code session", where: "Agents", asks: 5, open: agents },
     happens: (_hub, _at, beside) =>
       beside.sessions.push({
@@ -254,15 +243,6 @@ const kinds: Kind[] = [
       hub.report("Elsewhere");
     },
     shows: (page) => issue(page).locator("option", { hasText: "Normal!" }).first(),
-  },
-  {
-    ...{ what: "a watched folder", where: "Projects", asks: 30, open: allProjects },
-    happens: (_hub, _at, beside) =>
-      beside.watched.push({
-        ...{ location: folder("/work/music", linked), enabled: true, minutes: 60, exclusions: [] },
-        last: { at: new Date().toISOString(), available: true, count: 3, limited: false },
-      }),
-    shows: (page) => page.getByText("3 new folders"),
   },
   {
     ...{ what: "whether a folder is there", where: "Details", asks: 30 },
@@ -358,7 +338,7 @@ for (const { what, where, asks, open, before, happens, shows, goes } of kinds) {
   test(`${what} shows in ${where}${how}`, async ({ page }) => {
     const at: At = { id: "", radio: "", topic: "" };
     const beside: Beside = {
-      ...{ pending: [], notes: [], sessions: [], watched: [], folders: {}, pulls: [] },
+      ...{ pending: [], sessions: [], folders: {}, pulls: [] },
       prefs: defaults(),
     };
     if (every > 5) await page.clock.install();
@@ -375,20 +355,13 @@ for (const { what, where, asks, open, before, happens, shows, goes } of kinds) {
       also: {
         inbox: () => ({ state: { pending: beside.pending } }),
         preferences: () => beside.prefs,
-        context: () => ({
-          state: {
-            ...{ enabled: true, folder: "/hub", excluded: [], edited: [], skipped: [] },
-            drops: beside.notes,
-          },
-        }),
         harness: () => ({
           ...{ enabled: true, port: 4100, platform: "linux", state: "ok", sources: [], links: {} },
           ...{ sessions: beside.sessions, version: "0.2.32", checkedAt: time, generatedAt: time },
-          local: { enabled: false, decided: false, folders: { claude: "/c", codex: "/x" } },
+          ...{ apps: [], asked: false },
         }),
         checkLocations: () => beside.folders,
         pulls: () => ({ access: "on", repo: "demo/radio", rows: beside.pulls, more: 0, at: time }),
-        discover: () => ({ kind: "watches", roots: beside.watched }),
       },
     });
     await ready(page);

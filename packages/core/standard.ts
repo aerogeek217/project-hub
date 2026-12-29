@@ -1,8 +1,8 @@
 import type { Project } from "../contracts";
 
 /*
- * How to work with Hub, in the parts that the guide, the context folder's README and the text the
- * owner copies in Details share (B161, ADR 0083). Each rule stands here once, or in the
+ * How to work with Hub, in the parts that the guide and the text the owner copies in Details share
+ * (B161, ADR 0083). Each rule stands here once, or in the
  * description of the one tool that it is about, or in Hub's own refusal.
  */
 

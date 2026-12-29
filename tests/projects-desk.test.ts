@@ -49,7 +49,7 @@ const inspect = async (task: {
   linked?: Set<string>;
   ignored?: Set<string>;
   depth?: number;
-}) => scan(task.root ?? "", [], task.linked, task.ignored, task.depth);
+}) => scan(task.root ?? "", task.linked, task.depth);
 async function bench() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "hub-projects-")));
   const store = await openCatalog(":memory:");
@@ -343,51 +343,23 @@ test("the search finds a removed project's folder, and asks before it makes a se
   }
 });
 
-test("a watched folder leaves out the folder of a project the owner removed (B145)", async () => {
+test("a search still finds the folder of a project the owner removed (B145)", async () => {
   const b = await bench();
-  const profile = join(b.dir, "profile");
-  mkdirSync(profile);
   try {
     const root = join(b.dir, "Projects");
     const path = b.folder("Projects/Synth", "main.ino", "board/package.json");
     const p = await b.made((await b.chosen(path)).id, "Synth");
-    const search = discoverySession(b.store, inspect as never, fetch, { profile } as never);
-    const prompts = { authorize() {}, choose: async () => root, confirm: async () => true };
-    const count = async () => {
-      const polled = await search({ action: "poll" }, prompts);
-      const { roots } = (await search({ action: "watches" }, prompts)) as {
-        roots: { last?: { count: number } }[];
-      };
-      const seen = await search({ action: "watched" }, prompts);
-      if (polled.kind !== "watch" || seen.kind !== "scan") throw Error(JSON.stringify(seen));
-      // What Hub counts is what it then shows, so nobody learns anything from a difference.
-      expect(roots[0]?.last?.count).toBe(polled.count);
-      expect(seen.report.items).toHaveLength(polled.count);
-      return { count: polled.count, rows: seen.report.directories ?? [] };
-    };
-    await search({ action: "watch" }, prompts);
-    expect((await count()).count).toBe(0);
-    await b.ask({ type: "remove", projectId: p.id });
-    const { count: after, rows } = await count();
-    expect(after).toBe(0);
-    // It stands among what is left out, as if the owner had said so, and nothing in it is new either.
-    const row = rows.find(({ title }) => title === "Synth");
-    expect(row).toMatchObject({ state: "Ignored", linked: false, remembered: true, pruned: true });
-    expect(JSON.stringify(rows)).not.toMatch(/removed/i);
-    // They can still make a project of it there, as with any that is left out.
-    const ids = [row?.location.id ?? ""];
-    await search({ action: "arrange", operation: "Restore", ids }, prompts);
-    const back = await search({ action: "arrange", operation: "Project", ids }, prompts);
-    if (back.kind !== "scan") throw Error(JSON.stringify(back));
-    expect(back.report.items.map(({ title }) => title)).toEqual(["Synth"]);
     b.folder("Projects/Radio", "package.json");
-    expect((await count()).count).toBe(1);
-    // The search of any other folder goes on showing it.
-    const all = await search({ action: "scan" }, prompts);
-    if (all.kind !== "scan") throw Error(JSON.stringify(all));
-    expect(all.report.items.map(({ title }) => title).sort()).toEqual(["Radio", "Synth"]);
-    await b.ask({ type: "putBack", projectId: p.id });
-    expect((await count()).count).toBe(1);
+    const search = discoverySession(b.store, inspect as never);
+    const prompts = { authorize() {}, choose: async () => root, confirm: async () => true };
+    const titles = async () => {
+      const all = await search({ action: "scan" }, prompts);
+      if (all.kind !== "scan") throw Error(JSON.stringify(all));
+      return all.report.items.map(({ title }) => title).sort();
+    };
+    expect(await titles()).toEqual(["Radio"]);
+    await b.ask({ type: "remove", projectId: p.id });
+    expect(await titles()).toEqual(["Radio", "Synth"]);
   } finally {
     b.end();
   }

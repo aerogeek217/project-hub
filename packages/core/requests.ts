@@ -1146,17 +1146,6 @@ function plain(text: string) {
 }
 
 /**
- * What a Decision document an answer wrote says the owner decided, on one line:
- * the option chosen or the start of their own answer. Read from the document,
- * which the owner may have edited since, by the headings `decisionBody` writes;
- * agent text is quoted, so it can't pass for one (B60).
- */
-export function decidedIn(body: string) {
-  const lines = body.split(/\r?\n/);
-  const at = lines.findIndex((l) => l === "Decision" || l === "The owner's answer");
-  return at < 0 ? undefined : lines[at + 1]?.replace(/^> ?/, "").trim() || undefined;
-}
-/**
  * The body of the Decision document an answer writes: the question, what the
  * owner chose with its case for and against, the owner's reason, what the
  * agent recommended, what would have happened by default, who asked and on

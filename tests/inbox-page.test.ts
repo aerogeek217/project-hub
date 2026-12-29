@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
-import type { DroppedNote } from "../packages/contracts/context";
 import type { DiscussionsWaiting } from "../packages/contracts/discussions";
 import type { PendingRequest } from "../packages/contracts/inbox";
 import type { Item, WorkInput } from "../packages/contracts/work";
@@ -66,15 +65,6 @@ function session(name: string, needsYou: boolean, minutes: number, link?: Sessio
     quietMs: null,
   } satisfies SessionRow;
 }
-const dropped = (projectId: string, minutes: number): DroppedNote => ({
-  id: "a".repeat(32),
-  projectId,
-  project: "Synth",
-  file: "solder.md",
-  text: "The joint is cold",
-  size: 17,
-  receivedAt: ms(minutes),
-});
 const talk = (projectId: string, minutes: number): DiscussionsWaiting[number] => ({
   projectId,
   event: "e1",
@@ -165,7 +155,6 @@ function everything() {
       session("busy", false, -9),
       session("asking", true, -8, { projectId: d.p.id, itemId: hiss, by: "key" }),
     ],
-    drops: [dropped(d.p.id, -20)],
     discussions: [talk(d.p.id, -10)],
   });
   return { d, input, rows: inboxRows(input), spot, plan };
@@ -196,21 +185,16 @@ test("every kind has a row with its word, what it opens, where it is and who ask
     ["entry", "New", "Idea: Tape echo", "RA-5", "Radio", "Builder", false],
     ["handoff", "Handoff", "Order the glass", "RA-3", "Radio", "Builder", false],
     ["wake", "Wake-up", "Leave it on overnight", "RA-6", "Radio", "Builder", false],
-    ["note", "New", "Note: solder.md", undefined, "Synth", "unknown sender", false],
     ["revisit", "Decision", "Revisit Radio", undefined, "Radio", null, false],
     ["agents", "Review", "Warm up in the box", "SY-4", "Synth", "Builder", true],
     ["spot", "Review", "Label the jack", "SY-1", "Synth", "Coordinator", true],
     ["entry", "New", "Loud hum", "RA-4", "Radio", "Builder", true],
     ["entry", "New", "Idea: Second voice", "SY-5", "Synth", "Builder", true],
   ]);
-  // A note has none once its project is out of Hub, also before Hub is asked for the notes again (B145).
-  const [note] = input.drops ?? [];
-  const gone = [{ ...note, projectId: crypto.randomUUID() } as DroppedNote];
-  expect(inboxRows({ ...input, drops: gone }).map((r) => r.opens.pane)).not.toContain("note");
   // Two kinds are missing here: a project with many entries has a row for them all, and the owner's
   // rules for agents have tests of their own (rulesInbox.test.ts).
   const kinds = new Set<InboxKind>(rows.map((r) => r.opens.pane));
-  expect(kinds.size).toBe(15);
+  expect(kinds.size).toBe(14);
   expect(new Set(rows.map((r) => r.word))).toEqual(new Set(inboxWords));
   // Each is there once, in no more projects than there are, and with a time that can be told.
   expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
@@ -240,13 +224,13 @@ test("what counts is what Needs you counts today, under the same IDs", () => {
     expect(inboxCount(inboxRows(some))).toBe(ids.length);
   };
   same(input);
-  expect(inboxCount(rows)).toBe(15);
+  expect(inboxCount(rows)).toBe(14);
   // With no coordinator, or before Hub knows of one, what agents report is the owner's to answer.
   // What they suggest is not (B129).
   for (const there of [[], undefined]) {
     const triage = triageRows(d.projects(), { standard: goesBy(), there });
     same({ ...input, triage });
-    expect(inboxCount(inboxRows({ ...input, triage }))).toBe(16);
+    expect(inboxCount(inboxRows({ ...input, triage }))).toBe(15);
   }
   // Nothing is worked out twice where the screen has it, and all of it where it hasn't.
   same({ projects: d.projects(), now: ms(0) });

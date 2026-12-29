@@ -1,5 +1,7 @@
 # 0019 · Folder review and watch scope
 
+The part about watches was withdrawn on 27 December 2026 (B204, [ADR 0203](0203-hub-leaves-folders-alone.md)). The rest holds.
+
 B16, H08–H09 supersede the scan and watch limits in ADRs 0012 and 0017. Build the tree from path components supplied by the worker. Render projects separately from container checkboxes even when the containing directory is itself a project. Keep overrides by ephemeral candidate ID, independent of selection. Review in pages of 20. Only IDs and typed metadata return to the owner. New selections never trigger an import or a paid request. Prefer explicit repeated bulk actions to automatic folder rules because the same name can mean different things across roots.
 
 Limit review to 30 minutes. Stop after ten levels, 3,000 queued directories, 30,000 entries, 500 candidates or a 20 second worker deadline. Choose smaller subtrees when limited. The native prompt summarizes the count and up to twelve paths after editable preview. Pass a local snapshot of linked path and filesystem identity keys to the scan worker. Skip matches before counting candidates so repeated scans can progress. Continue visiting children of linked folders. Filter against the current catalog again on return and revalidate every location before importing. Build identity and path sets once under the writer lock and reserve each row in those sets before inserting. A late conflict rolls back the batch. No source writes.

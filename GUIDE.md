@@ -18,7 +18,7 @@ Project Hub keeps all your projects together on your computer, on Windows or a M
 | Connect an agent, or see what agents are doing | [Connecting an agent](#connecting-an-agent), [What your agents are doing](#what-your-agents-are-doing), [Agent sessions](#agent-sessions) |
 | Tell every agent what it may do and how you want it to work | [How agents work](#how-agents-work) |
 | Let agents take one issue after another | [Running work with agents](#running-work-with-agents) |
-| Link, move or find folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Move a folder](#move-a-project-folder), [Import projects](#import-projects), [GitHub](#git-and-github) |
+| Link or find folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Import projects](#import-projects), [GitHub](#git-and-github) |
 | Have a project on several computers, or let agents in the cloud work on it | [Sync projects](#sync-projects) |
 | Change statuses, priorities and types | [Settings](#settings) |
 | Use AI | [Optional AI](#optional-ai-for-housekeeping) |
@@ -54,7 +54,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 |---|---|---|
 | **Decision** | A question from an agent, a suggested requirement, or a project you wanted to come back to | For a question, **Answer** with an option or in your words, **Ask a question…**, or **Dismiss**. For a requirement, **Approve the requirement**, **Edit…** or **Drop**, see [Requirements](#requirements). For a project, **Snooze 7 days** or open it |
 | **Review** | Finished work to review, or a plan before an agent starts | **Approve and close**, **Approve with follow-ups…** or **Send back to fix…**. For a plan, **Approve and start** or **Send back…** |
-| **Permission** | Something an agent may only do with your yes, such as moving a folder | **Allow…**, then confirm, or **Deny…** with a comment |
+| **Permission** | Something an agent may only do with your yes, such as linking a folder | **Allow…**, then confirm, or **Deny…** with a comment |
 | **New** | A report, an idea, or a note someone left | See [New bugs and ideas](#new-bugs-and-ideas) |
 | **Message** | A question or an answer to you in [Messages](#messages), a question to you on an issue, a message there with `@Owner` in it, or how an agent closed a topic of yours | **Answer** or **Reply**, or **Mark as read** if you don't have to answer |
 | **Session** | A session that waits for you | Answer it where it runs |
@@ -101,11 +101,11 @@ At the top of a project, open the list beside **Approval** and choose:
 - **You, except small things.** An agent approves what is small and that nobody sees. Every project starts like this.
 - **An agent.** It approves finished work or sends it back. Hub picks about one in five for you to look at. If you leave one of those, it stays closed.
 
-A choice counts at once, and **Undo** takes it back. **Same as my other projects** follows what **Settings → Who approves work** says for all projects. Under **More options…** you can choose differently for an epic. For one piece of work you can when you start a [work session](#work-sessions). Agents call the three Hands-on, Checkpoints and Delegated.
+A choice counts at once, and **Undo** takes it back. **Same as my other projects** follows what **Settings → Approvals** says for all projects. Under **More options…** you can choose differently for an epic. For one piece of work you can when you start a [work session](#work-sessions). Agents call the three Hands-on, Checkpoints and Delegated.
 
 **These always come to you:** agents' questions, work with a reported problem, the last issue of a user requirement, changes to your requirements, actions that need your approval, and what you marked **Require my review**.
 
-**Which agent?** An agent never approves its own work. Any other agent with full access can, unless you choose one. Give it separate access under **Settings → Agent access**, and its name is in the list.
+**Which agent?** An agent never approves its own work. Any other agent with full access can, unless you choose one. Give it separate access under **Settings → Agents → Manage access**, and its name is in the list.
 
 - Then only that agent or you can approve what others did. The others can still send work back. The work reads **Waiting for Planner**, if that's its name.
 - Where it approves all finished work, it can also [publish](#publish-a-project-for-friends) what you've set up.
@@ -141,7 +141,7 @@ A choice counts at once, and **Undo** takes it back. **Same as my other projects
 - **To restore it,** press **Undo** in the bar right after, or later open **Projects**, press **…** and choose **Removed projects**. Everything is as you left it. Agents that only had access to that project need access again. If another project has its folder by now, Hub says which.
 - **If an answer you gave there can't be saved,** Hub says so and doesn't remove the project, so that nothing is lost.
 - **If a removed project still uses a label,** you can't remove that label in Settings. Hub tells you which project it is.
-- **If you choose its folder for a new project,** Hub asks whether you'd rather restore the old one. A [watched folder](#import-projects) leaves it out, as if you had chosen **Exclude** there.
+- **If you choose its folder for a new project,** Hub asks whether you'd rather restore the old one.
 
 **To be reminded of a project,** choose **Edit project** in its **Details** and set a **Reminder date**. From that day on it's in your [Inbox](#when-something-needs-you), where **Snooze 7 days** moves the date on.
 
@@ -395,7 +395,7 @@ Choose **Docs** in a project's **Details**.
 
 ## Connecting an agent
 
-1. Open **Settings → Agent access** and enter a name. Use one for each agent.
+1. Open **Settings → Agents → Manage access** and enter a name. Use one for each agent.
 2. Choose what it may do. **Full access until you quit Hub** covers every project, so give it only to an agent you trust. **Read one project for 1 hour** and **Edit one project for 1 hour** cover one project, with its issues and messages.
 3. Choose **Add agent…** and confirm in the window that opens. Hub copies a private access key. Give it to the agent as described in [Client setup](CLIENTS.md).
 
@@ -403,7 +403,7 @@ Choose **Docs** in a project's **Details**.
 
 **To connect Google's Antigravity,** follow these steps. They come from Google's documentation.
 
-1. In Hub, open **Settings → Agent access**, enter a name such as `Antigravity`, choose **Permanent full access (desktop apps)**, then **Add agent…**, and confirm.
+1. In Hub, open **Settings → Agents → Manage access**, enter a name such as `Antigravity`, choose **Permanent full access (desktop apps)**, then **Add agent…**, and confirm.
 2. Under the new name open **Set up**, choose **Antigravity** and then **Copy setup**.
 3. In Antigravity, open **Plugins → Installed → MCP Servers** and choose **Copy Config File Path**. If you don't see MCP Servers there, Antigravity is in its **Knowledge Work** layout, which hides them. Choose **Software Engineering** under **Settings → General → Interface Layout** in Antigravity. You can change it back afterwards. The path you copied is the file to open, in any text editor. It's `.gemini/config/mcp_config.json` in your home folder, on a Mac and on Windows. If it isn't there, make it.
 4. If the file is empty, paste and save. If it already lists other servers, add only the `project-hub` part, inside `mcpServers`.
@@ -473,7 +473,7 @@ You can let agents work through your list one issue after another, with one revi
 - **What to tell each of them.** There is a message to copy for a coordinator, a worker and a reviewer. It is Hub's default text until you choose **Customize**, or open one of your documents and choose whom to use it for. From then on the message is that document, as it is now.
 
 - **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move issues in the backlog, and set their priority, due date and parent and what blocks them, and when an epic comes. Each change has a reason. One line at the end of the project's [backlog](#finding-an-issue), such as "Coordinator changed 4 issues in the last 7 days", opens the list. **Undo** takes a change back. Where that's no longer possible, the list says why, as in **Changed since**. Of several moves, undo the last one first. The list goes back seven days.
-- **Names.** Give a worker, a reviewer and a coordinator a name each under **Settings → Agent access**. Under **Set up**, choose whether the name is for **This app**, **One folder** or **One run**.
+- **Names.** Give a worker, a reviewer and a coordinator a name each under **Settings → Agents → Manage access**. Under **Set up**, choose whether the name is for **This app**, **One folder** or **One run**.
 - **Agent runs** in the Overview of **Agents** shows each run of a program that starts agents and reports to Hub: what it works on, since when, and how it ended. One that has said nothing for 15 minutes reads **Stopped reporting**. It counts only while someone still waits for it.
 - **Escalate to me after** limits how often agents send the same work back and forth in a project. Then it comes to you, and the review says how often it was sent back, and why. It's off until you choose a number on that page.
 - **Keep running in the background** is on that page too. Agents lose their connection when Hub closes. With this on, Hub stays in the menu bar, or in the notification area on Windows, when you close its window. Choose **Open Project Hub** there to get the window back, and **Quit Project Hub** to end it. It's off until you choose it.
@@ -484,27 +484,30 @@ The two settings and the list of runs belong to this computer. They aren't in ba
 
 ## Agent sessions
 
-**To see what runs in Claude Code and Codex,** open **Settings → Agent sessions** and choose **Turn on**. Hub then reads Claude Code's and Codex's files on this computer, in `~/.claude` and `~/.codex` unless you moved them. Nothing needs installing. Claude Code says when a session needs you. Codex doesn't, so Hub shows how long it has been inactive. Hub can't start, stop or answer a session.
+**To see what your agents are doing,** open **Settings → Agents**. Under **Show sessions from** is every app that Hub supports on this computer, each with a checkbox. Hub can't start, stop or answer a session.
+
+- **Claude Code and Codex** need nothing else. Hub reads their session files, in `~/.claude` and `~/.codex` unless you moved them. Claude Code says when a session needs you. Codex doesn't, so Hub shows how long it has been inactive.
+- **Antigravity** has to tell Hub itself, so there is [one step more](#sessions-in-antigravity).
+- **Agent Lookout** is another program that you can run for other apps and other computers. Hub asks it on port 4777 unless you enter another one there.
+
+**Agent sessions** lists them all.
 
 - A session belongs to the issue whose number is in its branch name, which **Copy branch name** gives you, and otherwise to the project whose linked folder it runs in. Choose a session to link it yourself, **Unlink** it, or **Create project…** from it.
-- A session that needs you is in the Inbox, and the list and the board say so on its issue. Others show on the issue. **Agent sessions** lists them all.
-- For other programs and other computers, run Agent Lookout too. Under **Settings → Session sources** select **Show sessions from Agent Lookout** and keep port 4777 or enter its port.
+- A session that needs you is in the Inbox, and the list and the board say so on its issue. Others show on the issue.
 
-**To see what runs in Antigravity,** Antigravity has to tell Hub itself, so there is one step more.
+### Sessions in Antigravity
 
-1. Under **Settings → Session sources** select **Show sessions from Antigravity**, then choose **Copy setup**.
+1. Under **Settings → Agents** select **Antigravity**, then choose **Copy setup** under it.
 2. Open the file that Hub names there, `.gemini/config/hooks.json` in your home folder. If it isn't there, make it. Paste the lines and save. If it has other hooks, keep them and add only the `project-hub` part.
 3. Restart Antigravity. Once an agent works there, Hub says **Antigravity tells Hub about its sessions**.
 
 Hub then shows each session with its folder and its model, and how long it has been inactive. It can't see a session's title in Antigravity, or when it waits for you, so look there yourself. A session counts as working for as long as something it started runs in the background. After an hour without a sign, Hub says that it doesn't know. To stop, clear the checkbox and delete the `project-hub` part from that file. Hub then deletes what it kept about those sessions, and any links you made to them. If you move Hub to another folder, copy the setup again.
 
-**To answer Claude Code's permission requests from Hub,** select **Answer Claude Code's permission requests in the Inbox** under **Settings → Session sources** and run the two commands it shows once in a terminal. While Hub is open, each request then also waits in the Inbox, where you can **Allow** or **Deny** it. The first answer counts, here or in Claude Code, and after nine minutes Hub lets it go. To stop, clear the checkbox and run the commands under **Remove the plugin**. Install it again if you move Hub to another folder.
+### Permission requests in the Inbox
 
-**To open an issue from a chat,** click its number. When an agent names an issue in a chat on this computer, it writes the number as a link: your browser shows a short page, and Hub comes to the front with the issue. You can close the page. It works while Hub is open. It opens beside what you're doing. If you're writing in the issue that is already open, the new one waits until you've saved or closed that, and while you're typing it waits for a pause. Turn it off under **Settings → Chat links**.
+Hub can do this for Claude Code. Under **Settings → Agents**, below **Answer permission requests in the Inbox**, select **Claude Code** and run the two commands it shows once in a terminal. While Hub is open, each request then also waits in the Inbox, where you can **Allow** or **Deny** it. The first answer counts, here or in Claude Code, and after nine minutes Hub lets it go. To stop, clear the checkbox and run the commands under **Remove the plugin**. Install it again if you move Hub to another folder.
 
-**To keep a folder that others can read,** open **Settings → Context folder**, choose a folder and select **Keep a context folder**. Hub writes a README, `NOW.md` and a page for each project there as plain text. Use it for agents that can't connect. Clear a project's checkbox to leave it out. If you edit a page, Hub stops updating it until you delete it. Turning the folder off leaves its files.
-
-**To get notes back from agents,** let them leave a Markdown note in that folder, under `projects/<KEY>/handoffs/`. It waits in the Inbox. **Add to PS-12** makes it a comment on the issue it names, and **Create issue** a new one. **Dismiss** adds it nowhere. **Rejected notes** in Settings lists those Hub can't take, such as those over 64 KiB.
+**To open an issue from a chat,** click its number. When an agent names an issue in a chat on this computer, it writes the number as a link: your browser shows a short page, and Hub comes to the front with the issue. You can close the page. It works while Hub is open. It opens beside what you're doing. If you're writing in the issue that is already open, the new one waits until you've saved or closed that, and while you're typing it waits for a pause. Turn it off under **Settings → Agents**.
 
 **To open an app for a project,** add it under **Program shortcuts** in the project's Details: a program you trust, an .exe on Windows or an .app on a Mac. Hub asks before each start. After the app is updated, add it again.
 
@@ -512,27 +515,11 @@ Hub then shows each session with its folder and its model, and how long it has b
 
 Open a project's **Details**, expand **Folders and repositories**, then choose **Add folder** or **Add repository**. You can link up to 64. Use **Add repository** for a folder with a .git folder in it, and **Add folder** for worktrees and submodules. Network paths and symbolic links don't work.
 
-If a drive is away, go on in Hub, and refresh once it's back. If you moved a folder, choose **Change link** and compare both paths. **Unlink** takes only the link away. Neither changes your files. Hub doesn't back up what is in the folders, so do that yourself.
-
-## Move a project folder
-
-First add the locations you move projects to: **Settings → Project locations → Add location**. Name one, choose its folder, and select the statuses it is for, if any.
-
-- **After a status change,** Hub offers to move the folder to a location for that status. **Keep here** leaves it.
-- **At any time,** open the project's **Details** and choose **Move** beside the folder. Pick a location and check the full path.
-- **Before you confirm,** back up the files, close programs that use them and stop any sync. Keep the drives connected.
-
-What Hub does and doesn't do:
-
-- On the same drive it renames the folder. Between drives it copies the files, checks them, and only then removes the originals. Permissions and dates can differ. If those matter, move the folder with another tool and choose **Change link**.
-- It doesn't merge folders, so the name has to be free in the new location. It doesn't fix paths inside other programs.
-- It refuses a whole drive, system folders, a folder that holds your home folder or Hub's data, folders with links or drives inside, and more than 500,000 files and folders or 256 levels.
-
-**If a move was interrupted,** open Settings → Project locations and compare both folders with your backup. One may be half a copy. Keep both until you know which is complete, and use **Change link** if Hub points at the wrong one. **Dismiss** only closes the notice. Restoring a backup of Hub doesn't move a folder back.
+If a drive is away, go on in Hub, and refresh once it's back. Hub moves no folders. If you moved one, choose **Change link** and compare both paths. **Unlink** takes only the link away. Neither changes your files. Hub doesn't back up what is in the folders, so do that yourself.
 
 ## Import projects
 
-Choose **Import projects…** in the search, in Settings or under **…** on Projects, and pick a folder. Hub looks for signs of projects, such as Git, code, electronics, CAD, readmes and photos, and shows what it finds as a tree. **Only what you select is imported,** and your files are never changed.
+Choose **Import projects…** in the search or under **…** on Projects, and pick a folder. Hub looks for signs of projects, such as Git, code, electronics, CAD, readmes and photos, and shows what it finds as a tree. **Only what you select is imported,** and your files are never changed.
 
 1. Select the projects you want. If you select a folder, you select the projects in it. **Select matches** selects what your search shows.
 2. Correct what Hub got wrong with a right-click or the **•••** button on a row, or for several under **Change selected**.
@@ -550,8 +537,6 @@ Choose **Import projects…** in the search, in Settings or under **…** on Pro
 - You can review up to 500 new projects at once. Then scan again for more. A result is good for thirty minutes. If a scan stops at a limit, choose a smaller folder.
 - **Show already imported** also shows projects you already have. The folder of a project you've removed counts as new, and Hub tells you before it adds one again.
 - To import one with a cover, choose its title, select **Select this project**, show one of its pictures and choose **Add this project**.
-
-**Watched folders**, under Settings, are scanned by themselves while Hub is open. Set how often (1 to 1,440 minutes), which names to exclude, whether to **Scan automatically**, or choose **Stop watching**. **Show projects** on Projects opens what was found, and **Scan now** scans at once. A correction there can be kept with **••• → Remember correction**, and **Clear corrections** makes Hub forget those.
 
 ## Git and GitHub
 
@@ -653,14 +638,15 @@ If you no longer have one of them, press **Remove…** beside its name. Its copi
 
 ## Settings
 
-**Settings** has the names, colors and order of your project statuses, priorities, categories, tags, issue types and issue statuses, and of the **Roadmap columns** that epics are in. **Save settings** changes them everywhere, also in history. Only you can change them. Agents can add categories and tags, and nothing else.
+**Settings → Statuses and labels** has the names, colors and order of your project statuses, priorities, categories, tags, issue types and issue statuses, and of the **Roadmap columns** that epics are in. **Save settings** changes them everywhere, also in history. Only you can change them. Agents can add categories and tags, and nothing else.
 
 - Select **Counts as completed** on any status. Agents then leave projects with it alone. Completing a project closes none of its work.
-- Select **Agents leave these projects alone** on a status such as On hold, and Hub offers agents no work from those projects, and **Assign work…** leaves them out. What you assign to an agent by name is still ready for that one. Paused has it selected already, and a completed status always has it.
+- Select **Agents leave these alone** on a project status such as On hold, and Hub offers agents no work from those projects, and **Assign work…** leaves them out. What you assign to an agent by name is still ready for that one. Paused has it selected already, and a completed status always has it.
 - Hub needs the ones with a lock, so they can't be removed. The line under each says what it does. You can rename them. Every page then has your name for it, and they go on working the same. You just can't use a name that Hub uses for something else, such as Bug for a type you add.
 - The highest priority comes first, for agents too.
+- Under the list you choose what new projects or issues start as.
 - To remove a status or priority, choose what takes its place.
-- For a status you add, choose what it **Works like**. Inspection could work like Review, for example.
+- For an issue status you add, choose what it **Works like**. Inspection could work like Review, for example.
 - When you type a category or tag, use the arrows and Enter to pick one or make a new one. The × removes it.
 
 An issue has its project's priority unless you give it another.
@@ -724,7 +710,7 @@ Builds are for testing. They aren't signed for distribution, so Windows and macO
 - **Check the download.** On Windows, run `Get-FileHash .\Project-Hub-Setup-0.19.0.exe` and compare it with SHA256SUMS.txt. On a Mac, run `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` in the download folder. This only finds a damaged file.
 - **On a Mac,** open the app once, then choose **Open Anyway** in System Settings, Privacy & Security. After an update macOS may ask once about its Keychain entry. Allow it, or enter your keys again.
 - **On Windows without setup,** close Hub, extract all of `Project-Hub-<version>-win-x64-no-setup.zip` into a new folder and start `Project Hub.exe` there. It uses the same catalog and settings.
-- **If setup hangs,** look for a hidden window, then cancel it. Let folder moves finish. If the disk is quiet and it still doesn't answer, restart Windows. Don't run two installers, and don't delete the old installation or your data.
+- **If setup hangs,** look for a hidden window, then cancel it. If the disk is quiet and it still doesn't answer, restart Windows. Don't run two installers, and don't delete the old installation or your data.
 - **Before an update,** copy the whole `Project Hub` data folder while Hub is closed if you want to be able to go back.
 
 ### Make a build

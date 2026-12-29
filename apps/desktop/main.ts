@@ -43,9 +43,7 @@ import { report } from "../../packages/contracts/discovery";
 import { docsIndex } from "../../packages/contracts/docs";
 import { inboxRequest } from "../../packages/contracts/inbox";
 import { plainName } from "../../packages/contracts/keys";
-import { moveCommand } from "../../packages/contracts/moves";
 import type { PlanningResult } from "../../packages/contracts/planning";
-import { workCommand } from "../../packages/contracts/work";
 import { list } from "../../packages/core";
 import { connectSetup } from "../../packages/core/connect";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
@@ -57,7 +55,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
 import { listSince, newOnly } from "../../packages/core/since";
-import { atOnce, closedToAgents, SyncClosed, type Through } from "../../packages/core/syncing";
+import { atOnce, closedToAgents, type Through } from "../../packages/core/syncing";
 import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { callOwner } from "../../packages/platform/channel";
@@ -82,16 +80,15 @@ import {
 import { approvalDesk } from "./approvals";
 import { background, trayPixels } from "./background";
 import { commitsSource } from "./commits";
-import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
 import { evaluationRoot, hubHome, pictureDesk } from "./evaluation";
 import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
 import { joinedDesk } from "./joined";
+import { leftMove } from "./leftMove";
 import { linkDesk, linksToPage } from "./links";
 import { manageLocation } from "./locations";
-import { moveSession } from "./moves";
 import { newsTo } from "./news";
 import { placeDesk } from "./places";
 import { chooseProfile, profileTitle } from "./profile";
@@ -225,25 +222,6 @@ app
     // needs the computer's key and the agents, so it's made further down.
     let syncing: SyncDesk | undefined;
     const through: Through = (run) => (syncing ? syncing.through(run) : atOnce(run));
-    const destinations = moveSession(store, profile, through, async (id) => {
-      const closed = await syncing?.reaches(id);
-      if (closed) throw new SyncClosed(id, closed);
-    });
-    let moving = false;
-    win.on("close", (event) => {
-      if (!moving) return;
-      event.preventDefault();
-      // A move held in the inbox ends as expired so the window can close once it unwinds.
-      if (!agents.gate.list().length) return;
-      agents.gate.close();
-      const retry = (left: number) =>
-        setTimeout(() => {
-          if (win.isDestroyed()) return;
-          if (!moving) win.close();
-          else if (left) retry(left - 1);
-        }, 50);
-      retry(40);
-    });
     // What the page has yet to save holds the window (B60), and closing it may leave Hub open, if
     // the owner chose that (B118). It hears of a close after the one above.
     let windowSeen = (_seen: boolean) => {};
@@ -373,48 +351,6 @@ app
     harness.windowOpen(true);
     windowSeen = (visible) => harness.windowOpen(visible);
     win.on("closed", () => harness.stop());
-    // The shared context folder (ADR 0037): generated pages only, off by default.
-    const lists = () => {
-      const { stages, priorities, statuses } = store.preferences();
-      return { stages, priorities, statuses };
-    };
-    const context = contextFolder({
-      profile,
-      home,
-      name: title,
-      readOnly: smoke,
-      projects: () => list(store).projects,
-      lists,
-      // An accepted handoff note is recorded as the owner, with a revision check (ADR 0037).
-      record: async (projectId, action, requestId) => {
-        const saved = await through(() => {
-          const p = store.get(projectId);
-          if (!p) throw Error("Unknown project");
-          const expectedRevision = p.revision;
-          return store.work(
-            workCommand.parse({ projectId, requestId, expectedRevision, action }),
-            "desktop-owner",
-          );
-        });
-        return { event: saved.revision, at: saved.history.at(-1)?.at ?? "" };
-      },
-      // A page can come from a saved state that was found to differ since, and then it is wrong.
-      fingerprint: () => JSON.stringify([store.revisions(), store.differs(), lists()]),
-      pick: async () => {
-        const chosen = await dialog.showOpenDialog(win, {
-          title: "Choose a folder for the context pages",
-          properties: ["openDirectory", "createDirectory"],
-        });
-        return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
-      },
-    });
-    context.start();
-    win.once("closed", () => context.stop());
-    ipcMain.handle("portfolio:context", (event, ...args) => {
-      authorize(event);
-      if (args.length !== 1) throw Error("Invalid request");
-      return context.request(args[0]);
-    });
     ipcMain.handle("portfolio:harness", (event, ...args) => {
       authorize(event);
       if (args.length !== 1) throw Error("Invalid request");
@@ -677,43 +613,6 @@ app
         throw Error("Invalid request");
       return waitingForOwner(store, store.discussedProjects(), sure);
     });
-    register("destinations", async (event, ...args) => {
-      event.authorize();
-      const parsed = moveCommand.safeParse(args[0]);
-      if (smoke || args.length !== 1 || !parsed.success)
-        return { kind: "error", reason: "invalid" };
-      if (moving) return { kind: "error", reason: "busy" };
-      moving = parsed.data.action === "move";
-      try {
-        return await destinations(parsed.data, {
-          authorize: event.authorize,
-          async choose() {
-            const picked = await dialog.showOpenDialog(win, {
-              title: prompt(event, "Choose the folder to keep projects in"),
-              properties: ["openDirectory", "dontAddToRecent"],
-            });
-            event.authorize();
-            return picked.canceled ? undefined : picked.filePaths[0];
-          },
-          async confirm(message, detail) {
-            return ask(agents.gate, event, message, detail, async () => {
-              const answer = await dialog.showMessageBox(win, {
-                type: "warning",
-                message: prompt(event, message),
-                detail,
-                buttons: ["Cancel", "Move folder"],
-                defaultId: 0,
-                cancelId: 0,
-              });
-              event.authorize();
-              return answer.response === 1;
-            });
-          },
-        });
-      } finally {
-        if (parsed.data.action === "move") moving = false;
-      }
-    });
     const shortcuts = shortcutSession(app.getPath("userData"), store.get);
     register("shortcut", async (event, ...args) => {
       event.authorize();
@@ -850,12 +749,7 @@ app
     });
     register("work", async (event, ...args): Promise<WorkResult> => {
       event.authorize();
-      const reply = await through(() => workReply(store, event, ...args));
-      const { data } = workCommand.safeParse(args[0]);
-      // A note that was made an issue waits in the Inbox again once that is taken back (B166).
-      if (!reply.ok || data?.action.type !== "undo") return reply;
-      const note = await context.undone(data.projectId, data.action.event);
-      return note ? { ...reply, note } : reply;
+      return through(() => workReply(store, event, ...args));
     });
     register("save", async (event, ...args): Promise<Result> => {
       event.authorize();
@@ -963,13 +857,11 @@ app
     );
     // Projects as a whole (B145, ADR 0072): one that starts from a folder, and one that goes out of
     // Hub or comes back. Renderer only, not a client method, so no agent can do or read any of it.
-    // Access to a removed project ends, and its context pages go at once and not at the next look.
-    // The notes that wait in the Inbox are read again, so those of a project that is back are there.
+    // Access to a removed project ends.
     const projects = projectsDesk({
       store,
       changed: (id, away) => {
         if (away) agents.leave(id);
-        void context.sync().then(context.scan);
       },
     });
     ipcMain.handle("portfolio:projects", async (event, ...args) => {
@@ -1111,7 +1003,7 @@ app
                 ]
               : [
                   `${action.name} can read everything in Hub, in the projects you add later too: private notes, plans, where your folders are, history, discussions and settings. It can change nearly all of that, create projects, close issues and share a discussion with another project.`,
-                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change who approves work. Hub also still asks you before a folder is moved, a program is started or a paid request is sent.",
+                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change who approves work. Hub also still asks you before a folder is linked, a program is started or a paid request is sent.",
                   action.type === "session"
                     ? "The access ends when you revoke it or quit Hub."
                     : "The access lasts until you revoke it. Hub keeps it in a file in its own folder that only your user account can read, and uses that file each time Hub starts. While Hub is open, any program that runs under your account can read the file and use the access. Revoking the access deletes the file.",
@@ -1156,14 +1048,10 @@ app
     // One that comes while the page loads waits for it.
     await links.start();
     await win.loadFile(page);
-    if (!smoke && existsSync(join(profile, "pending-move-v1.json"))) {
-      await dialog.showMessageBox(win, {
-        type: "warning",
-        message: "A project folder wasn't moved completely",
-        detail:
-          "Open Settings, then Project locations, and compare the old folder with the new one before you move anything else. Hub deletes nothing by itself.",
-      });
-    }
+    if (!smoke)
+      await leftMove(profile, store.wasMade, (message, detail) =>
+        dialog.showMessageBox(win, { type: "warning", message, detail }),
+      );
     if (smoke) {
       const ok = await win.webContents.executeJavaScript(
         `(async()=>{for(let i=0;i<100;i++){if(document.querySelector('[data-empty="local"]')){
@@ -1178,7 +1066,6 @@ app
         const work=await window.portfolio.work({requestId:crypto.randomUUID(),expectedRevision:2,projectId:project.id,action:{type:"create",fields:{kind:"Issue",title:"Smoke issue"}}})
         const idea=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:0,action:{type:"idea",title:"Idea",category:"General",prompt:"",text:"Plan"}})
         const skill=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:1,action:{type:"publish",kind:"Skill",content:{title:"Test",purpose:"Inspect",steps:[{gate:true,instruction:"Check",evidence:"Notes"}]}}})
-        if((await window.portfolio.destinations({action:"move",path:"."})).reason!=="invalid")return false
         if((await window.portfolio.discover({action:"scan",root:"."})).reason!=="invalid")return false
         return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
@@ -1301,8 +1188,8 @@ app
         {
           client: synthetic.id,
           agent: "Smoke",
-          action: "destinations · move",
-          message: "Move folder?",
+          action: "manageLocation · relink",
+          message: "Link folder?",
           detail: "Synthetic",
         },
         async () => false,

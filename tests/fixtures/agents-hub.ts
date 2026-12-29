@@ -197,7 +197,7 @@ export function agentsHub(
           ...one,
         })),
         links,
-        local: { enabled: false, decided: false, folders: { claude: "/c", codex: "/x" } },
+        ...{ apps: [], asked: false },
       }),
     },
   };

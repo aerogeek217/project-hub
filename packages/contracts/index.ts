@@ -62,7 +62,6 @@ import {
   status,
   suggestedDetails,
   suggestedTitle,
-  watches,
 } from "./discovery";
 /** The agent a history entry is attributed to; owner and migration entries name none (B47). */
 export const agentName = z
@@ -243,8 +242,6 @@ export const workResult = z.discriminatedUnion("ok", [
   z.strictObject({
     ok: z.literal(true),
     project,
-    /** Whether the file of a note went back to its place, once the answer to it was taken back (B166). */
-    note: z.enum(["back", "left"]).optional(),
   }),
   z.strictObject({
     ok: z.literal(false),
@@ -281,14 +278,6 @@ export type WorkResult = z.infer<typeof workResult>;
 export const discoveryResult = z.discriminatedUnion("kind", [
   aiState,
   z.strictObject({ kind: z.literal("scan"), report }),
-  z.strictObject({
-    kind: z.literal("watch"),
-    path: z.string().nullable(),
-    count: z.int(),
-    limited: z.boolean(),
-    available: z.boolean(),
-  }),
-  z.strictObject({ kind: z.literal("watches"), roots: watches }),
   z.strictObject({ kind: z.literal("batch"), projects: project.array().max(500) }),
   z.strictObject({ kind: z.literal("tags"), tags: category.array().max(25) }),
   z.strictObject({ kind: z.literal("group"), categories: category.array().max(25) }),
@@ -320,13 +309,11 @@ export const discoveryResult = z.discriminatedUnion("kind", [
 ]);
 export type DiscoveryResult = z.infer<typeof discoveryResult>;
 
-import type { ContextRequest, ContextResult } from "./context";
 import type { DocsRequest, DocsResult } from "./docs";
 import type { HarnessRequest, HarnessState } from "./harness";
 import type { InboxRequest, InboxResult } from "./inbox";
 import type { ServerRequest, ServerState } from "./joined";
 import type { LinksRequest, LinksState } from "./links";
-import { listing, type MoveCommand, moveError } from "./moves";
 import type { PictureRequest, PictureResult } from "./pictures";
 import type { ProjectsRequest, ProjectsResult } from "./projects";
 import type { PublishingRequest, PublishingState } from "./publishing";
@@ -334,16 +321,6 @@ import type { GithubKeysRequest, GithubKeysResult, PullsRequest, PullsResult } f
 import type { RulesRequest, RulesResult } from "./rules";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
 import type { SyncReply, SyncRequest } from "./syncing";
-export const moveResult = z.discriminatedUnion("kind", [
-  listing,
-  z.strictObject({ kind: z.literal("moved"), project, cleanupPending: z.boolean() }),
-  z.strictObject({
-    kind: z.literal("error"),
-    reason: moveError,
-    why: z.string().optional(),
-  }),
-]);
-export type MoveResult = z.infer<typeof moveResult>;
 /**
  * The event main fires on the page when the owner closes a window that something holds (B60). Its
  * `detail` says whether Hub ends with that, or only hides the window.
@@ -365,7 +342,6 @@ export interface Portfolio {
    * stays open.
    */
   holding?(what: Held, close?: boolean): Promise<void>;
-  destinations(input: MoveCommand): Promise<MoveResult>;
   preferences(input?: Preferences): Promise<Preferences>;
   shortcut(input: Shortcut): Promise<ShortcutResult>;
   discover(input: Discovery): Promise<DiscoveryResult>;
@@ -389,8 +365,6 @@ export interface Portfolio {
   harness?(input: HarnessRequest): Promise<HarnessState>;
   /** Owner inbox of held agent requests (ADR 0032); desktop only, not a client method. */
   inbox?(input: InboxRequest): Promise<InboxResult>;
-  /** The shared context folder (ADR 0037); desktop only, not a client method. */
-  context?(input: ContextRequest): Promise<ContextResult>;
   /**
    * Docs from linked folders (ADR 0044, B66); desktop only, not a client method.
    * Takes a project ID, an opaque document ID or a query, never a path.

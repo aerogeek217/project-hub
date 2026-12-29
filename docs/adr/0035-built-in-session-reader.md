@@ -13,13 +13,13 @@ These formats are undocumented, so every field is optional and a file that does 
 
 **Same contract.** The reader produces the same validated projection as the Agent Lookout source in ADR 0028: id, harness, name, folder, status, waiting reason, start, status time and last write. Linking by key, ID prefix, folder and manual link, the Sessions view, the Control room, item cards, lanes and the waiting count work unchanged. Sessions stay in memory and are never written to the catalog, backups, exports or logs.
 
-**Sources.** Agents › Sources lists **This computer** first, with a row per harness, what it can report and when it was last read. It is on by default for new profiles once the owner confirms a one-time notice naming the folders Hub will read; existing profiles see the same notice. Agent Lookout moves below it, off by default as before. When both are on, a session both report is shown once, from the built-in reader, by matching the harness and session id.
+**Sources.** Settings has a switch for each harness, beside Agent Lookout's ([ADR 0204](0204-one-page-for-settings.md)), and Agent sessions says what each can report. A one-time notice there names the folders and turns on all that need no setup. Everything is off before that. When a harness and Agent Lookout are both on, a session both report is shown once, from the built-in reader, by matching the harness and session id.
 
 **Rejected.** Running `claude agents --json` would give richer job state but starts a program Hub found on the system, which S02 forbids without consent. Reading Claude Code transcripts for the waiting question is left to a later item: the registry's `waitingFor` is enough to say a session waits. Watching files with `fs.watch` was rejected for polling, because the folders live on volumes where change events are unreliable, and five seconds matches ADR 0028.
 
 **Cost.** Hub now tracks two undocumented formats that change between harness releases. A format change degrades to fewer or unknown sessions, never to a wrong "needs you". Tests run the reader against synthetic folders for each recorded format version, including missing, partial, oversized, linked and unreadable files.
 
-No catalog migration. Roll back by turning off This computer, or with the previous build, which reads only Agent Lookout.
+No catalog migration. Roll back by turning off each harness, or with the previous build, which reads only Agent Lookout.
 
 ## Implementation notes (B40)
 
@@ -28,5 +28,5 @@ No catalog migration. Roll back by turning off This computer, or with the previo
 - Every file is checked with `lstat` and opened with `O_NOFOLLOW` and `O_NONBLOCK` where the platform has them, so a link or a FIFO swapped in is never followed or waited on. The two home folders themselves may be links, as dotfile managers make them; nothing under them is followed.
 - A Claude Code entry whose process is gone shows as finished for a day after its last status, then is hidden. Daemons and their workers are not sessions.
 - The branch for linking by key comes from `<folder>/.git/HEAD`, or the `HEAD` a worktree's `.git` file points to, read up to 4 KiB and checked as a branch name. No Git program runs.
-- The notice is answered once per profile in `harness-local-v1.json`. Read-only and smoke profiles never read or answer it. Manual links are pruned only when every source that is on answered in full.
+- The answer is kept per profile in `harness-local-v1.json`, with the list of harnesses once it isn't just the first two. Read-only and smoke profiles never read or answer it. Manual links are pruned only when every source that is on answered in full, and not for a harness that is off, unless Agent Lookout reports it.
 - Checked against Claude Code 2.1.353's registry in a Linux container and against Agent Lookout's MIT notes for Codex 0.155 and later. Codex was not run.

@@ -1,60 +1,35 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { Worker } from "node:worker_threads";
 import type { DiscoveryResult } from "../../packages/contracts";
 import type { CommitsTask } from "../../packages/contracts/commits";
 import {
   type Candidate,
-  type Decisions,
-  decisions,
   discovery,
   type Report,
-  type Role,
   report,
   status,
-  type WatchRoot,
-  watches,
-  watchRoot,
 } from "../../packages/contracts/discovery";
 import type { Location } from "../../packages/contracts/locations";
-import { location as folder } from "../../packages/contracts/locations";
 import { display } from "../../packages/contracts/preferences";
 import { Conflict } from "../../packages/core";
-import {
-  decisionKey,
-  FolderEdits,
-  remember,
-  resolveFolders,
-  within,
-} from "../../packages/core/boundaries";
+import { FolderEdits, resolveFolders } from "../../packages/core/boundaries";
 import { masked } from "../../packages/core/closing";
-import { duplicate, locationKeys } from "../../packages/core/locations";
 import { hadFolder } from "../../packages/core/projectFolder";
 import { titled } from "../../packages/core/pulls";
 import { atOnce, SyncClosed, type Through } from "../../packages/core/syncing";
 import { untouched } from "../../packages/core/untouched";
 import { readPreview } from "../../packages/platform/discovery";
 import { compareTip, github } from "../../packages/platform/github";
-import { checkLocation, inspectLocation } from "../../packages/platform/locations";
+import { checkLocation } from "../../packages/platform/locations";
 import { readme } from "../../packages/platform/readme";
 import type { openCatalog } from "../../packages/sqlite";
-import {
-  ask,
-  askDetails,
-  askTitle,
-  controlAI,
-  type ProviderOptions,
-  saveSetting,
-} from "./housekeeping";
+import { ask, askDetails, askTitle, controlAI, type ProviderOptions } from "./housekeeping";
 
 type Task =
   | {
       kind: "scan";
       root: string;
-      exclusions?: string[];
       linked?: Set<string>;
-      ignored?: Set<string>;
       /** How many levels below it. Ten without this. */
       depth?: number;
     }
@@ -89,26 +64,11 @@ export function inspectTask(workerData: Task) {
     });
   });
 }
-/** What Hub does with a folder it was told about, after "From the next scan on, Hub" */
-const roleWords: Record<Role, string> = {
-  Auto: "works out by itself what this folder is",
-  Container: "treats this as a folder with projects in it",
-  Project: "treats this folder as a project",
-  Ignore: "excludes this folder",
-};
 interface Prompts {
   choose(): Promise<string | undefined>;
   /** `yes` is what the button says that agrees. */
   confirm(message: string, detail: string, yes?: string): Promise<boolean>;
   authorize(): void;
-}
-export function readWatches(watchFile?: string): WatchRoot[] {
-  if (!watchFile || !existsSync(watchFile)) return [];
-  const data = JSON.parse(readFileSync(watchFile, "utf8"));
-  if (Array.isArray(data)) return watches.parse(data);
-  return [
-    watchRoot.parse({ location: folder.parse(data), enabled: true, minutes: 5, exclusions: [] }),
-  ];
 }
 export function discoverySession(
   store: Awaited<ReturnType<typeof openCatalog>>,
@@ -120,13 +80,6 @@ export function discoverySession(
   /** Sends what changes a project that syncs to the server first (B106). */
   through: Through = atOnce,
 ) {
-  const watchFile = options && join(options.profile, "watch-v1.json");
-  const getWatches = () => readWatches(watchFile);
-  function save(roots: WatchRoot[]) {
-    if (!watchFile) throw Error();
-    if (!roots.length) rmSync(watchFile, { force: true });
-    else saveSetting(watchFile, watches.parse(roots));
-  }
   function describe(
     row: {
       status?: string;
@@ -146,44 +99,17 @@ export function discoverySession(
       ...(row.tags ?? []).map((id) => `#${display(prefs.tags, id)}`),
     ].join(", ");
   }
-  const rulesFile = options && join(options.profile, "folder-roles-v1.json");
-  function readRules(): Decisions {
-    return rulesFile && existsSync(rulesFile)
-      ? decisions.parse(JSON.parse(readFileSync(rulesFile, "utf8")))
-      : [];
-  }
-  /**
-   * The folders of projects the owner removed, which a watched folder leaves out as if they had said
-   * so there (B145). What they did say about one goes first, and so does another project that has it.
-   */
-  function leftOut(saved: Decisions) {
-    const keys = store.linkedKeys(true);
-    for (const k of store.linkedKeys()) keys.delete(k);
-    for (const r of saved) for (const k of locationKeys(r.location)) keys.delete(k);
-    return keys;
-  }
-  /** What holds for the folders that were found while Hub watches them, and is not all saved. */
-  function watchRules(found: Report, saved: Decisions): Decisions {
-    const left = leftOut(saved);
-    const out = (found.directories ?? []).filter(({ location }) =>
-      locationKeys(location).some((k) => left.has(k)),
-    );
-    return [...saved, ...out.map(({ location }) => ({ location, role: "Ignore" as const }))];
-  }
   let source: Report | undefined;
   let edits = new FolderEdits();
-  let watchReview = false;
   let items: Candidate[] = [];
   function clear() {
     source = undefined;
     items = [];
     edits = new FolderEdits();
-    watchReview = false;
     expires = 0;
   }
   let expires = 0;
   let busy = false;
-  let polling = false;
   let suggesting = false;
   return async (input: unknown, p: Prompts): Promise<DiscoveryResult> => {
     const parsed = discovery.safeParse(input);
@@ -213,10 +139,8 @@ export function discoverySession(
         suggesting = false;
       }
     }
-    const poll = cmd.action === "poll";
-    if (busy || (poll && polling)) return { kind: "error", reason: "changed" };
-    if (poll) polling = true;
-    else busy = true;
+    if (busy) return { kind: "error", reason: "changed" };
+    busy = true;
     const cancel = { kind: "error", reason: "cancelled" } as const;
     const changed = { kind: "error", reason: "changed" } as const;
     try {
@@ -230,197 +154,30 @@ export function discoverySession(
         if (!options) return { kind: "error", reason: "unsafe" };
         return await controlAI(cmd, options, p, request);
       }
-      const empty = {
-        kind: "watch",
-        path: null,
-        count: 0,
-        available: true,
-        limited: false,
-      } as const;
-      if (cmd.action === "watches") return { kind: "watches", roots: getWatches() };
       if (cmd.action === "discard") {
         clear();
         return { kind: "discard" };
       }
       if (cmd.action === "arrange") {
         if (!source?.directories || expires < Date.now()) return changed;
-        const saved = watchReview ? watchRules(source, readRules()) : [];
         const linked = store.linkedLocations();
         p.authorize();
-        const visible = resolveFolders(source, saved, edits.overrides, linked).directories;
+        const visible = resolveFolders(source, edits.overrides, linked).directories;
         if (!visible || !edits.correct(visible, cmd.operation, cmd.ids)) return changed;
-        const resolved = resolveFolders(source, saved, edits.overrides, linked);
+        const resolved = resolveFolders(source, edits.overrides, linked);
         items = resolved.items;
         return { kind: "scan", report: resolved };
       }
-      if (cmd.action === "boundary" || cmd.action === "resetBoundaries") {
-        if (!watchReview) return changed;
-        const node = source?.directories?.find((c) => c.location.id === cmd.id);
-        if (!source || !node || expires < Date.now()) return changed;
-        const location = node.location;
-        const reset = cmd.action === "resetBoundaries";
-        let saved = readRules();
-        const next = edits.overrides;
-        if (reset || cmd.remember) {
-          if (!rulesFile) return changed;
-          if (
-            !(await p.confirm(
-              reset
-                ? "Clear the corrections for this folder?"
-                : cmd.role === "Auto"
-                  ? "Clear the correction for this folder?"
-                  : "Remember this correction?",
-              [
-                location.path,
-                "",
-                reset
-                  ? "This also clears the corrections for the folders in it."
-                  : `From the next scan on, Hub ${roleWords[cmd.role]}.`,
-                "This changes nothing in your folders.",
-              ].join("\n"),
-              reset || cmd.role === "Auto" ? "Clear" : "Remember",
-            ))
-          )
-            return cancel;
-          if ((await checkLocation(location)) !== "available" || expires < Date.now())
-            return changed;
-          p.authorize();
-          saved = decisions.parse(remember(saved, location, reset ? undefined : cmd.role));
-          if (reset) {
-            for (const c of source.directories ?? [])
-              if (within(location, c.location)) next.delete(c.location.id);
-          } else next.delete(cmd.id);
-        } else next.set(cmd.id, cmd.role);
-        const rules = watchRules(source, saved);
-        const resolved = resolveFolders(source, rules, next, store.linkedLocations());
+      if (cmd.action === "scan") {
+        clear();
+        const root = await p.choose();
+        if (!root) return cancel;
         p.authorize();
-        if (rulesFile && (reset || cmd.remember)) saveSetting(rulesFile, saved);
-        edits.resetOverrides(next);
-        items = resolved.items;
-        return { kind: "scan", report: resolved };
-      }
-      if (
-        cmd.action === "scan" ||
-        cmd.action === "watch" ||
-        cmd.action === "poll" ||
-        cmd.action === "watched" ||
-        cmd.action === "unwatch" ||
-        cmd.action === "configureWatch"
-      ) {
-        const roots = cmd.action === "scan" ? [] : getWatches();
-        let watch: WatchRoot | undefined;
-        let root: string;
-        if (cmd.action === "scan" || cmd.action === "watch") {
-          clear();
-          const picked = await p.choose();
-          if (!picked) return cancel;
-          p.authorize();
-          root = picked;
-          if (cmd.action === "watch") {
-            if (
-              !watchFile ||
-              !(await p.confirm(
-                "Watch this folder while Hub is open?",
-                `${root}\n\nHub scans it every five minutes, up to ten levels deep. It adds no project by itself and sends nothing over the network.`,
-                "Watch",
-              ))
-            )
-              return cancel;
-            const location = await inspectLocation(root, "folder");
-            p.authorize();
-            if (roots.some((r) => duplicate(r.location, location)) || roots.length >= 32)
-              return { kind: "error", reason: "invalid" };
-            watch = watchRoot.parse({ location, minutes: 5, enabled: true, exclusions: [] });
-            roots.push(watch);
-            save(roots);
-          }
-        } else {
-          const id = "id" in cmd ? cmd.id : undefined;
-          watch = id ? roots.find((r) => r.location.id === id) : roots[0];
-          if (!watch) return empty;
-          root = watch.location.path;
-          if (cmd.action === "unwatch") {
-            save(roots.filter((r) => r !== watch));
-            return empty;
-          }
-          if (cmd.action === "configureWatch") {
-            const { minutes, enabled, exclusions } = cmd;
-            if (
-              enabled &&
-              !(await p.confirm(
-                "Scan this folder automatically?",
-                [
-                  root,
-                  "",
-                  `Hub scans it ${minutes === 1 ? "every minute" : `every ${minutes} minutes`} while Hub is open.`,
-                  exclusions.length
-                    ? `It excludes every folder with one of these names: ${exclusions.join(", ")}.`
-                    : "It excludes no folder.",
-                ].join("\n"),
-                "Allow",
-              ))
-            )
-              return cancel;
-            p.authorize();
-            Object.assign(watch, { minutes, enabled, exclusions });
-            save(roots);
-            return { kind: "watches", roots };
-          }
-          if (poll && !watch.enabled) return empty;
-          if (!poll) clear();
-        }
-        function record(available: boolean, count: number, limited: boolean) {
-          const result = { kind: "watch" as const, path: root, count, available, limited };
-          if (watch) {
-            p.authorize();
-            const latest = getWatches();
-            const target = latest.find((r) => r.location.id === watch?.location.id);
-            if (!target) throw new Conflict();
-            // The startup poll may finish while a manual review is scanning.
-            // Compare the entire watch configuration, independent of scan summaries.
-            const { last: previous, ...original } = watch;
-            const { last: current, ...settings } = target;
-            if (!isDeepStrictEqual(settings, original)) throw new Conflict();
-            // A late poll must not overwrite the newer review's summary.
-            if (poll && !isDeepStrictEqual(current, previous)) return result;
-            target.last = { available, count, limited, at: new Date().toISOString() };
-            save(latest);
-          }
-          return result;
-        }
-        let found: import("../../packages/contracts/discovery").Report;
-        const saved = watch ? readRules() : [];
-        const ignored = saved
-          .filter((r) => r.role === "Ignore")
-          .map((r) => decisionKey(r.location));
-        try {
-          if (watch && (await checkLocation(watch.location)) !== "available")
-            return record(false, 0, false);
-          found = report.parse(
-            await inspect({
-              kind: "scan",
-              root,
-              exclusions: watch?.exclusions,
-              linked: store.linkedKeys(),
-              ignored: new Set([...ignored, ...(watch ? leftOut(saved) : [])]),
-            }),
-          );
-          if (watch && (await checkLocation(watch.location)) !== "available")
-            return record(false, 0, false);
-        } catch (error) {
-          if (watch) return record(false, 0, false);
-          throw error;
-        }
-        p.authorize();
-        const resolved = resolveFolders(
-          found,
-          watch ? watchRules(found, readRules()) : [],
-          poll ? undefined : edits.overrides,
-          store.linkedLocations(),
+        const found = report.parse(
+          await inspect({ kind: "scan", root, linked: store.linkedKeys() }),
         );
-        const result = record(true, resolved.items.length, resolved.limited);
-        if (poll) return result;
-        watchReview = !!watch;
+        p.authorize();
+        const resolved = resolveFolders(found, edits.overrides, store.linkedLocations());
         source = found;
         items = resolved.items;
         expires = Date.now() + 1800000;
@@ -606,8 +363,7 @@ export function discoverySession(
         return { kind: "error", reason: "offline", why: error.message };
       return error instanceof Conflict ? changed : { kind: "error", reason: "unsafe" };
     } finally {
-      if (poll) polling = false;
-      else busy = false;
+      busy = false;
     }
   };
 }

@@ -28,7 +28,6 @@ import { LooseIdea } from "./LooseIdea";
 import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote } from "./Menu";
 import { Messages } from "./Messages";
-import { MoveDialog } from "./Moves";
 import { NewComputers } from "./NewComputers";
 import { PictureHost } from "./Pictures";
 import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
@@ -41,7 +40,8 @@ import { formPlace, useSendAny } from "./Requirements";
 import { pageName, RulesPage, runningRow } from "./RulesPage";
 import { hasRules, useRules } from "./rulesData";
 import { Changes } from "./SessionBoard";
-import { Config, Settings, settings } from "./Settings";
+import { Config, settings } from "./Settings";
+import { type Section, SettingsDialog } from "./SettingsDialog";
 import {
   type Beside,
   type Crumb,
@@ -68,7 +68,6 @@ import { lineOf } from "./useSaving";
 import { InCloud, useServer } from "./useServer";
 import { useTopics } from "./useTopics";
 import { Checked, Connected, InMessages, Leads } from "./Waiting";
-import { Watch } from "./Watches";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import "./work.css";
@@ -254,7 +253,7 @@ function App() {
     [],
   );
   // Open, and perhaps with a section to begin with.
-  const [preferences, showSettings] = useState<boolean | "sync">(false);
+  const [preferences, showSettings] = useState<Section>();
   const server = useServer();
   const [entries, setEntries] = useState<PlanningEntry[]>();
   /** Shows what a read or a write of the journal gave, and never one that is older (B65). */
@@ -263,7 +262,7 @@ function App() {
     [],
   );
   /** The window with workflows, and the one to open first. */
-  const [discovering, showDiscovery] = useState<boolean | string>(false);
+  const [discovering, showDiscovery] = useState(false);
   /** The projects the owner took out of Hub, and whether their list is open (B145). */
   const removed = useRemoved(projects);
   const [removing, showRemoved] = useState(false);
@@ -277,7 +276,6 @@ function App() {
     showAll();
     if (about) nav.replace({ kind: page.kind } as Page);
   };
-  const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
   /** The form for a bug or an idea, and the project it is for (B64). */
   const [reporting, report] = useState<{ project?: string | undefined; kind: ReportKind }>();
@@ -755,7 +753,7 @@ function App() {
     choice.size > 0 && <LeftOutLine words={leftOutWords(left) || nothingMore} all={showAll} />;
   /** Settings opens a page in its place; Back returns to the Settings button. */
   function fromSettings(next: Page) {
-    showSettings(false);
+    showSettings(undefined);
     nav.go(next, settingsButton.current);
   }
   const waits = amount(nowData.needs);
@@ -851,7 +849,7 @@ function App() {
               },
             ]
           : []),
-        { label: "Settings", run: () => showSettings(true) },
+        { label: "Settings", run: () => showSettings("approvals") },
         // Near the end, so that what people already type still finds the same command first.
         { label: pageName, also: "rules for agents documents", run: () => openRules() },
         ...(bridge
@@ -886,7 +884,7 @@ function App() {
         nav={nav}
         open={openMenu}
         notes={notes}
-        settings={() => showSettings(true)}
+        settings={() => showSettings("approvals")}
         settingsRef={settingsButton}
         demo={demo}
       />
@@ -912,12 +910,6 @@ function App() {
         <SyncNote openSync={() => showSettings("sync")} />
       </MayBeOld>
       <Main keys={keysOf} covered={nav.beside.length > 0}>
-        {/* Watched folders poll on every page, and show on Projects. */}
-        {!demo && !discovering && !preferences && (
-          <div hidden={page.kind !== "portfolio"}>
-            <Watch open={showDiscovery} />
-          </div>
-        )}
         {!projects && keep.failed && (
           <p role="alert">
             Hub couldn't open your projects. Quit Hub and start it again. If that doesn't help,
@@ -1081,7 +1073,6 @@ function App() {
             owner={ownerRows}
             triage={nowData.triage}
             pending={inbox.available ? inbox.pending : undefined}
-            drops={inbox.drops}
             sessions={nowData.sessions}
             discussions={discussions}
             topics={topics}
@@ -1095,7 +1086,6 @@ function App() {
             inbox={inbox}
             choice={shows}
             showAll={showEvery}
-            refresh={adopt}
             update={put}
             open={(p, item, edit) =>
               edit && item
@@ -1210,9 +1200,8 @@ function App() {
                   />
                 }
                 view={page.view}
-                go={(view) => nav.go({ ...page, view })}
                 server={server}
-                openSync={() => showSettings("sync")}
+                openSettings={showSettings}
                 openLinked={(link) => {
                   const p = projects.find((item) => item.id === link.projectId);
                   if (p && link.itemId) openItem(p, link.itemId);
@@ -1330,31 +1319,22 @@ function App() {
         />
       )}
       {preferences && projects && (
-        <Settings
-          first={preferences === true ? undefined : preferences}
+        <SettingsDialog
+          first={preferences}
           server={server}
-          review={(id) => {
-            showSettings(false);
-            showDiscovery(id);
-          }}
           projects={projects}
           saved={(p, updated) => {
             adopt(updated);
             cards.reset();
             setConfig(p);
           }}
-          close={() => showSettings(false)}
-          agents={bridge}
-          open={(target) => {
-            if (target !== "discover") return fromSettings({ kind: "agents", view: target });
-            showSettings(false);
-            showDiscovery(true);
-          }}
+          close={() => showSettings(undefined)}
+          access={bridge ? activity.state.grants.length : undefined}
+          open={(view) => fromSettings({ kind: "agents", view })}
         />
       )}
       {discovering && (
         <DiscoveryView
-          watched={typeof discovering === "string" ? discovering : undefined}
           close={() => showDiscovery(false)}
           add={(project) => {
             cards.made(project, choice);
@@ -1392,9 +1372,6 @@ function App() {
           close={() => showRemoved(false)}
         />
       )}
-      {suggestMove && (
-        <MoveDialog project={suggestMove} close={() => suggest(undefined)} update={put} />
-      )}
       {editing && (
         <Editor
           project={editing === "current" ? current : undefined}
@@ -1411,8 +1388,6 @@ function App() {
                 link: { projectId: p.id },
               });
             setFromSession(undefined);
-            const before = editing === "current" ? current : undefined;
-            if (!demo && before && before.status !== p.status && p.locations.length) suggest(p);
             setProjects((old) =>
               freshest([p, ...(old ?? []).filter((item) => item.id !== p.id)], old),
             );

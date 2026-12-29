@@ -1,6 +1,5 @@
 import type { Project } from "../contracts";
 import type { Activity } from "../contracts/clients";
-import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
 import type { RulesState } from "../contracts/rules";
@@ -33,7 +32,7 @@ import { claimWait } from "./wakeUps";
 /**
  * What needs the owner, for the Inbox and every count of it, and what is moving, for the other
  * pages (B58, ADR 0044), across projects. Pure read projections over the catalog and, on the
- * desktop, the held requests, dropped notes and harness sessions the bridge
+ * desktop, the held requests and harness sessions the bridge
  * already supplies. Nothing here writes.
  */
 
@@ -48,7 +47,6 @@ export type NeedKind =
   | "triage"
   | "handoff"
   | "wake"
-  | "note"
   | "rules"
   | "revisit";
 export const needWords: Record<NeedKind, string> = {
@@ -62,7 +60,6 @@ export const needWords: Record<NeedKind, string> = {
   triage: "Triage",
   handoff: "Handoff",
   wake: "Wake-up",
-  note: "Dropped note",
   rules: "Rules for agents",
   revisit: "Revisit",
 };
@@ -100,9 +97,8 @@ export type NeedsInput = {
    */
   triage?: TriageRow[];
   now?: number;
-  /** Held agent requests and dropped notes: the desktop only. */
+  /** Held agent requests: the desktop only. */
   pending?: PendingRequest[];
-  drops?: DroppedNote[];
   /** Harness sessions as `sessionRows` gives them: the desktop only. */
   sessions?: SessionRow[];
   /** What waits on the owner in discussions: the desktop only. */
@@ -174,8 +170,8 @@ const oldest = (a: NeedRow, b: NeedRow) =>
 /**
  * Everything waiting on the owner: approvals, sessions that need you, agents'
  * questions, discussions, work to check, older reviews, reports, ideas and proposed
- * requirements to triage (B62, B64) with dropped notes, handoffs, work to wake an agent for (B182),
- * then due revisits.
+ * requirements to triage (B62, B64) with handoffs, work to wake an agent for (B182), then due
+ * revisits.
  * Oldest first within each kind, except that questions that stop work come before the
  * rest (B60). What a coordinator decides on is in none of it, and a project with many
  * reports and ideas has one row for them (B64).
@@ -248,15 +244,6 @@ export function needsYou(input: NeedsInput): NeedRow[] {
       ? { ...common, ...key, requirement: row.view.record.id }
       : { ...common, ...key, itemId: row.item.id };
   });
-  const notes: NeedRow[] = (input.drops ?? []).map((n) => ({
-    kind: "note",
-    id: `drop:${n.id}`,
-    title: n.file,
-    ...(n.key ? { key: n.key } : {}),
-    projectId: n.projectId,
-    ...(n.itemId ? { itemId: n.itemId } : {}),
-    since: n.receivedAt,
-  }));
   const asked: NeedRow[] = (input.discussions ?? []).map((w) => ({
     kind: "discuss",
     id: waitingId(w),
@@ -300,7 +287,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     ...asked.sort(oldest),
     ...of("verify").sort(oldest),
     ...[...of("review"), ...theirs].sort(oldest),
-    ...[...triage, ...notes].sort(oldest),
+    ...triage.sort(oldest),
     ...rules,
     ...of("handoff").sort(oldest),
     ...wakes.sort(oldest),

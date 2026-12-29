@@ -15,7 +15,6 @@ import {
 import { Conflict, details } from "../packages/core";
 import { foundBugs } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
-import { contextPages } from "../packages/core/context";
 import { feedNow } from "../packages/core/feed";
 import { groomWords } from "../packages/core/groom";
 import { agentGuide } from "../packages/core/guide";
@@ -1481,14 +1480,13 @@ test("a parked bug isn't closed with a check, and an agent isn't asked to fix it
 test("agents are told whom Later keeps waiting, and that an idea isn't planned", async () => {
   const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
   const told = await descriptions();
-  const readme = contextPages([], { now }).get("README.md") ?? "";
-  for (const text of [agentGuide, readme]) {
+  for (const text of [agentGuide]) {
     expect(text).toContain("Leave the issues of an epic under Later alone");
     expect(text).toContain("Only what is accepted is planned: a parked idea isn't.");
     expect(text).toContain("`idea` suggests what the product could do.");
   }
   // Nothing they read calls an idea work for later, or Later the place for ideas.
-  for (const text of [agentGuide, readme, issueStandard, skill, ...Object.values(told)])
+  for (const text of [agentGuide, issueStandard, skill, ...Object.values(told)])
     expect(text).not.toMatch(/Later holds|for later/);
   for (const words of Object.values(triageSays))
     if (typeof words === "string") expect(words).not.toMatch(/for later/);

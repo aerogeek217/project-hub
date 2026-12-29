@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { harnessSource } from "../apps/desktop/harness";
-import { harnessState } from "../packages/contracts/harness";
+import { type HarnessState, harnessState } from "../packages/contracts/harness";
 import {
   claudeSession,
   codexMeta,
@@ -295,7 +295,13 @@ test("the reader reads only what ADR 0035 names, bounded, and never follows link
   const env = { CLAUDE_CONFIG_DIR: claude };
   expect(localFolders({ home, env })).toEqual({ claude, codex });
   const reader = localReader({ home, env, alive: (pid) => alive.has(pid), now: () => now });
-  const read = await reader.read();
+  const both = reader.apps.map((app) => app.id);
+  expect(both).toEqual(["claude-code", "codex"]);
+  const read = await reader.read(both);
+  // Of an app that is off, not even its folder is looked for (PH-97).
+  const one = await reader.read(["codex"]);
+  expect(one.sources.map((s) => s.id)).toEqual(["codex"]);
+  expect(one.sessions.every((s) => s.source === "codex")).toBe(true);
   const byId = new Map(read.sessions.map((s) => [s.id, s]));
   expect([...byId.keys()].sort()).toEqual(
     [
@@ -331,12 +337,12 @@ test("the reader reads only what ADR 0035 names, bounded, and never follows link
 
   // A second read reuses what it learned and sees a turn end.
   rollout(today, a, [meta(a, "/work/api"), turn("task_complete", now - 10_000)]);
-  const again = new Map((await reader.read()).sessions.map((s) => [s.id, s]));
+  const again = new Map((await reader.read(both)).sessions.map((s) => [s.id, s]));
   expect(again.get(`codex:${a}`)?.status).toBe("idle");
 
   // Missing folders read as not found, never as an error.
   const empty = localReader({ home: temp(), env: {}, alive: () => true, now: () => now });
-  expect(await empty.read()).toEqual({
+  expect(await empty.read(both)).toEqual({
     sources: [
       expect.objectContaining({ id: "claude-code", state: "not found" }),
       expect.objectContaining({ id: "codex", state: "not found" }),
@@ -389,24 +395,32 @@ test("built-in sessions win over Agent Lookout's copy (B40)", () => {
 test("This computer asks once, saves the answer device-locally and polls the reader (B40)", async () => {
   const profile = temp();
   let reads = 0;
+  let asked: readonly string[] = [];
   const local = {
-    folders: { claude: "/h/.claude", codex: "/h/.codex" },
-    async read() {
+    apps: [
+      { id: "claude-code", folder: "/h/.claude" },
+      { id: "codex", folder: "/h/.codex" },
+      { id: "later", folder: "/h/.later" },
+    ],
+    async read(ids: readonly string[]) {
       reads++;
+      asked = ids;
       return {
         sources: [],
-        sessions: [
-          {
-            id: "claude-code:x",
-            source: "claude-code",
-            name: "x",
-            cwd: null,
-            status: "working" as const,
-            startedAt: now,
-            statusSince: now,
-            stale: false,
-          },
-        ],
+        sessions: ids.includes("claude-code")
+          ? [
+              {
+                id: "claude-code:x",
+                source: "claude-code",
+                name: "x",
+                cwd: null,
+                status: "working" as const,
+                startedAt: now,
+                statusSince: now,
+                stale: false,
+              },
+            ]
+          : [],
       };
     },
   };
@@ -420,16 +434,28 @@ test("This computer asks once, saves the answer device-locally and polls the rea
       readOnly,
     });
   const source = make();
-  expect(source.state().local).toEqual({
-    enabled: false,
-    decided: false,
-    folders: { claude: "/h/.claude", codex: "/h/.codex" },
+  const shown = (state: HarnessState) => state.apps.filter((app) => app.on).map((app) => app.id);
+  expect(source.state()).toMatchObject({
+    asked: false,
+    apps: [
+      { id: "claude-code", name: "Claude Code", on: false, folder: "/h/.claude" },
+      { id: "codex", name: "Codex", on: false, folder: "/h/.codex" },
+      { id: "later", name: "later", on: false },
+    ],
   });
   await source.poll();
   expect(reads).toBe(0);
   await expect(source.request({ type: "local", enabled: "yes" })).rejects.toThrow();
-  const on = await source.request({ type: "local", enabled: true });
-  expect(on.local).toMatchObject({ enabled: true, decided: true, checkedAt: now });
+  await expect(source.request({ type: "app", id: "other", enabled: true })).rejects.toThrow();
+  // Each app has a switch of its own (PH-97), and Hub opens no file of one that is off.
+  const one = await source.request({ type: "app", id: "codex", enabled: true });
+  expect(shown(one)).toEqual(["codex"]);
+  expect(asked).toEqual(["codex"]);
+  expect(shown(make().state())).toEqual(["codex"]);
+  await source.request({ type: "app", id: "claude-code", enabled: true });
+  const on = await source.request({ type: "refresh" });
+  expect(on).toMatchObject({ asked: true, readAt: now });
+  expect(shown(on)).toEqual(["claude-code", "codex"]);
   expect(on.sessions.map((s) => s.id)).toEqual(["claude-code:x"]);
   expect(harnessState.parse(on)).toEqual(on);
   expect(JSON.parse(readFileSync(join(profile, "harness-local-v1.json"), "utf8"))).toEqual({
@@ -437,12 +463,23 @@ test("This computer asks once, saves the answer device-locally and polls the rea
   });
   // Agent Lookout stays off and its state says so.
   expect(on).toMatchObject({ enabled: false, state: "off" });
-  expect(make().state().local).toMatchObject({ enabled: true, decided: true });
+  // That is what an older Hub wrote too. It never named the third one, so that stays off.
+  expect(make().state()).toMatchObject({ asked: true });
+  expect(shown(make().state())).toEqual(["claude-code", "codex"]);
+  // A link to a session of an app that is off now is kept for when it is on again.
+  const link = { projectId: "p" };
+  await source.request({ type: "link", sessionId: "claude-code:x", link });
+  await source.request({ type: "app", id: "claude-code", enabled: false });
+  await source.poll();
+  expect(source.state()).toMatchObject({ sessions: [], links: { "claude-code:x": link } });
+  const all = await source.request({ type: "local", enabled: true });
+  expect(shown(all)).toEqual(["claude-code", "codex", "later"]);
   const off = await source.request({ type: "local", enabled: false });
-  expect(off.local).toMatchObject({ enabled: false, decided: true });
+  expect(off.asked).toBe(true);
+  expect(shown(off)).toEqual([]);
   expect(off.sessions).toEqual([]);
   // Smoke and other read-only profiles never read or decide.
   const smoke = make(true);
-  expect(smoke.state().local.enabled).toBe(false);
+  expect(shown(smoke.state())).toEqual([]);
   await expect(smoke.request({ type: "local", enabled: true })).rejects.toThrow();
 });

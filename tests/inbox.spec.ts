@@ -65,7 +65,6 @@ const each: [string, string, string, string][] = [
   ["Plan:", "Review", "Add a second key layer", "The knob turns blue."],
   ["Which filter", "Decision", "Choose the filter", "Which filter should the synth start with?"],
   ["Sweep agent", "Session", "Sweep agent", "Run: npm test"],
-  ["from-the-train.txt", "New", "from-the-train.txt", "<b>Check</b> the numbers."],
   ["Volume jumps", "New", "Volume jumps", "Turning the knob quickly skips from 20 to 80."],
   ["Shelves open", "Decision", "Shelves open from chat", "One click opens the shelf."],
   ["Speed control", "Review", "Speed control", "You can now slow time down and stop it."],
@@ -93,8 +92,9 @@ test("every kind has a row with its word, and opens beside the list with its ans
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     expect(await fits(page), name).toEqual([]);
   }
-  // Text of an agent or from a file is only ever text.
-  await openRow(page, "from-the-train.txt");
+  // Text of an agent is only ever text.
+  await openRow(page, "Volume jumps");
+  await expect(pane(page)).toContainText("<b>Check</b> the encoder.");
   await expect(pane(page).locator(".ip-scroll b", { hasText: "Check" })).toHaveCount(0);
   await shot(page, "every");
 });
@@ -168,12 +168,6 @@ const told: [string, string, string, string | RegExp][] = [
     "Session",
     "A session in Claude Code is waiting for you.",
     "Answer in Claude Code, in VS Code. Once it continues, you will no longer see it here.",
-  ],
-  [
-    "from-the-train.txt",
-    "New",
-    "A note someone left for you. Hub doesn't know who wrote it.",
-    "If you create an issue, its title comes from the first line of the note.",
   ],
   [
     "Volume jumps",
@@ -567,8 +561,8 @@ test("the owner filters by kind and project, and sees what that leaves out (W22)
   await open(page);
   await kinds(page).selectOption("Decision");
   await expect(rows(page)).toHaveText([/Which filter/, /Revisit Modular Shelving/, /Shelves open/]);
-  await expect(waits(page)).toHaveText("3 of 15 waiting for you");
-  await expect(view(page)).toContainText("12 more of another kind");
+  await expect(waits(page)).toHaveText("3 of 14 waiting for you");
+  await expect(view(page)).toContainText("11 more of another kind");
   // What was open isn't among them, so the first of these is.
   await expect(title(page)).toHaveText("Choose the filter");
   await topBar(page).getByRole("button", { name: "All projects" }).click();
@@ -577,15 +571,15 @@ test("the owner filters by kind and project, and sees what that leaves out (W22)
   await page.keyboard.press("Escape");
   await expect(empty(page).getByRole("heading")).toHaveText("Nothing here with these filters");
   await expect(rows(page)).toHaveCount(0);
-  await expectNeedYou(page, 15);
+  await expectNeedYou(page, 14);
   await shot(page, "filtered-empty");
   await empty(page).getByRole("button", { name: "Show all" }).click();
-  await expect(waits(page)).toHaveText("15 waiting for you");
+  await expect(waits(page)).toHaveText("14 waiting for you");
   await expect(kinds(page)).toHaveValue("");
   // The other order has the newest first, and both stay when the owner has been elsewhere.
   await view(page).getByRole("combobox", { name: "Order" }).selectOption("newest");
   // The last is folded, since a coordinator sorts it first.
-  const fresh = [/Volume jumps/, /from-the-train/, /4 bugs to look at/, /A second filter/];
+  const fresh = [/Volume jumps/, /4 bugs to look at/, /A second filter/];
   await kinds(page).selectOption("New");
   await expect(rows(page)).toHaveText(fresh);
   await goTo(page, "Issues");
@@ -604,21 +598,21 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await expect(title(page)).toHaveText("Sweep agent");
   await expect(pane(page)).toContainText(/Waiting for\s*your permission/);
   await expect(row(page, "Which filter")).toHaveCount(0);
-  await expect(waits(page)).toHaveText("14 waiting for you");
+  await expect(waits(page)).toHaveText("13 waiting for you");
   await answers(page).getByRole("button", { name: "Undo" }).click();
   await expect(title(page)).toHaveText("Choose the filter");
   await expect(pane(page).getByRole("radio", { name: /Low-pass/ })).toBeChecked();
-  await expect(waits(page)).toHaveText("15 waiting for you");
+  await expect(waits(page)).toHaveText("14 waiting for you");
   expect(hub.synth.sent).toEqual([]);
   await press(page, "Answer");
   await expect(title(page)).toHaveText("Sweep agent");
   // The menu counts it until it is saved.
-  await expectNeedYou(page, 15);
-  await expect.poll(() => hub.synth.sent.length, soon).toBe(1);
   await expectNeedYou(page, 14);
+  await expect.poll(() => hub.synth.sent.length, soon).toBe(1);
+  await expectNeedYou(page, 13);
   await expect(title(page)).toHaveText("Sweep agent");
 
-  // The same for what is saved at once: a denial, a note, a requirement and a message.
+  // The same for what is saved at once: a denial, a requirement and a message.
   await openRow(page, "Fixer wants");
   await press(page, "Deny…");
   await page.keyboard.type("Not now");
@@ -635,9 +629,6 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await press(page, "Answer");
   await expect(did(page)).toContainText("You replied to Builder.");
   await expect(row(page, "The case colour")).toHaveCount(0);
-  await openRow(page, "from-the-train.txt");
-  await press(page, "Create issue");
-  await expect(row(page, "from-the-train.txt")).toHaveCount(0);
   await expectNeedYou(page, 10);
 });
 
@@ -762,7 +753,7 @@ test("the keys move, reach the answer and the no, and never answer (W22)", async
   await page.keyboard.press("x");
   await expect(view(page).getByRole("checkbox", { name: "Select Labels overlap" })).toBeChecked();
   expect(Object.values([hub.synth, hub.pad, hub.orbit]).flatMap((d) => d.sent)).toEqual([]);
-  await expect(waits(page)).toHaveText("15 waiting for you");
+  await expect(waits(page)).toHaveText("14 waiting for you");
   // The page doesn't list them. The two that step through say theirs, and the guide has the rest.
   for (const [name, says] of [
     ["Next", "Next (J)"],
@@ -898,8 +889,8 @@ test("a reply that doesn't answer a question leaves it in the list (W22)", async
   await expect(title(page)).toHaveText("The case colour");
   await expect(title(page)).toBeFocused();
   await expect(pane(page)).toContainText("Which green do you mean?");
-  await expect(waits(page)).toHaveText("15 waiting for you");
-  await expectNeedYou(page, 15);
+  await expect(waits(page)).toHaveText("14 waiting for you");
+  await expectNeedYou(page, 14);
 });
 
 test("the pane and the issue's panel show the same words for one check (W21)", async ({ page }) => {
