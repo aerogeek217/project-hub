@@ -29,12 +29,13 @@ import {
 } from "../../packages/core/publishing";
 import {
   PublishError,
-  readPlace,
+  type ReadFiles,
   type SiteOptions,
   site,
 } from "../../packages/platform/publishing";
 import type { Handler } from "./agents";
 import { type KeyVault, writePrivate } from "./githubKeys";
+import type { PlaceToRead } from "./readApart";
 
 /**
  * Puts projects on the owner's own site (PH-113, ADR 0201). What is published is what the owner
@@ -56,6 +57,8 @@ export type PublishingOptions = {
   project(id: string): Project | undefined;
   review(): ReviewSetting | undefined;
   request: typeof fetch;
+  /** Reads what the owner picked, without holding up Hub's window. */
+  read(place: PlaceToRead, signal?: AbortSignal): Promise<ReadFiles>;
   /** Smoke runs find no key and nothing chosen, and save nothing. */
   readOnly?: boolean;
   now?: () => number;
@@ -192,7 +195,7 @@ export function publishingDesk(o: PublishingOptions) {
 
   /** Reads what the owner picked. Pages that became installers, or the other way around, are theirs to pick again. */
   async function picked(place: PublishedPlace, signal?: AbortSignal) {
-    const read = await readPlace(place, signal);
+    const read = await o.read(place, signal);
     if (read.installers !== !!place.installers) throw new PublishError("switched");
     return read;
   }
@@ -271,7 +274,7 @@ export function publishingDesk(o: PublishingOptions) {
     const path = await asks.choose(kind);
     asks.authorize();
     if (!path) throw new PublishError("cancelled");
-    const { digest, files, installers } = await readPlace({ kind, path });
+    const { digest, files, installers } = await o.read({ kind, path });
     const place = { domain, name, kind, path, ...(installers ? { installers } : {}) };
     const online = (await (await connect()).list()).find((one) => one.name === name) ?? null;
     asks.authorize();

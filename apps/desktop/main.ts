@@ -95,6 +95,7 @@ import { chooseProfile, profileTitle } from "./profile";
 import { projectsDesk, saveReply } from "./projects";
 import { publishAsked, publishingDesk } from "./publishing";
 import { pullsSource } from "./pulls";
+import { readPlaceApart } from "./readApart";
 import { rememberedApps } from "./remembered";
 import { rulesHere } from "./rules";
 import { agentsHere, rulesFor } from "./sharing";
@@ -506,6 +507,7 @@ app
       project: store.get,
       review: () => store.preferences().review,
       request: smoke ? askGithub : fetch,
+      read: readPlaceApart,
     });
     win.once("closed", () => publishing.close());
     ipcMain.handle("portfolio:publishing", async (event, ...args) => {
