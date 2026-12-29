@@ -85,13 +85,26 @@ const hold = z.string().trim().min(1).max(500);
 /** What an agent hears of one in another form (B161). */
 const resourceForm =
   "What work writes is a path in the repository or a name such as branch:ps-12, without *, ? or .. in it. For several files name their folder.";
-/** One separator, no empty or `.` segment, the spelling kept. */
-const tidy = (resource: string) =>
-  resource
+/**
+ * A path that begins outside of the repository: from the top of a disk or a network as Windows writes
+ * that, on a disk as its other shells do, or in a folder that a system has at its top.
+ */
+const fromTop =
+  /^(?:([\\/]{2}|\\)|\/(?:[a-z]|cygdrive|etc|home|media|mnt|opt|private|root|run|srv|tmp|usr|users|var|volumes)(?:[\\/]|$))/i;
+/**
+ * One separator, no empty or `.` segment, the spelling kept. A slash in front goes too, since agents
+ * write one for the top of the repository. What `fromTop` finds keeps it, so that Hub still knows
+ * later that it's a folder of this computer (B106, S03).
+ */
+const tidy = (resource: string) => {
+  const path = resource
     .replaceAll("\\", "/")
     .split("/")
     .filter((segment) => segment && segment !== ".")
     .join("/");
+  const top = path && fromTop.exec(resource);
+  return top ? `${top[1] ? "//" : "/"}${path}` : path;
+};
 /**
  * Something the work writes: a path, or a name such as `branch:codex/coordination`.
  * Hub never reads the disk. A project with several worktrees writes paths
@@ -104,9 +117,12 @@ export const resource = z
   .max(200)
   .regex(/^[^\p{Cc}\p{Cf}*?]+$/u, resourceForm)
   .overwrite(tidy)
-  .refine((r) => r !== "" && !r.split("/").includes(".."), resourceForm);
-/** How two resources are compared: without regard to case or Unicode form. */
-export const folded = (resource: string) => resource.normalize("NFC").toLowerCase();
+  .refine((r) => r !== "" && !r.split("/").includes(".."), resourceForm)
+  // It can be a slash longer now, and whoever reads it again asks the same of it.
+  .refine((r) => r.length <= 200);
+/** How two resources are compared: without regard to case, Unicode form or a slash in front. */
+export const folded = (resource: string) =>
+  resource.normalize("NFC").toLowerCase().replace(/^\/+/, "");
 /**
  * What an item writes. An empty list is read-only work. A missing list means
  * the scope is unknown.

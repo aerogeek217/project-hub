@@ -479,7 +479,10 @@ export async function openCatalog(
   returns: (projectId: string) => number | undefined = () => undefined,
   /** Who with full access Hub has heard from, for whom something in triage waits for (B129). */
   there: (projectId?: string) => There = () => [],
-  /** The folders of this computer that a whole path can begin with, which never leave it (B106). */
+  /**
+   * The folders of this computer that a whole path can begin with, which never leave it (B106). Those
+   * that a project links to are among them anyway.
+   */
   folders: () => readonly string[] = () => [],
 ) {
   const db = new DatabaseSync(path);
@@ -723,11 +726,13 @@ export async function openCatalog(
       const entries = p.history.slice(previous);
       sync.writer.wrote({ id: p.id, previous, requestId, command, entries });
     }
+    const linkedPaths = db.prepare("SELECT DISTINCT path FROM project_location ORDER BY path");
     /** What syncs, and what every write to that has to know (B106). */
     const sync = syncShelf(
       db,
       {
-        ...{ transaction, get, placeAt, folders, persist: record },
+        ...{ transaction, get, placeAt, persist: record },
+        folders: () => [...folders(), ...linkedPaths.all().map(({ path }) => String(path))],
         stand: (p) => stand(db, p),
         rebuild(id) {
           kept.delete(id);

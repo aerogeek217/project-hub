@@ -22,7 +22,7 @@ export type Keeps = {
   alias(access: string): string;
   /** A short name for a text that has a path in it. */
   token(text: string): string;
-  /** The folders of this computer that a path can begin with, such as the home folder. */
+  /** The folders of this computer that Hub knows: the home folder and those that projects link to. */
   folders: readonly string[];
 };
 /** The way back. What isn't known here stays as it came. */
@@ -37,11 +37,22 @@ export type Known = {
 export const leftOut = (token: string) => `a path on another computer, left out by Hub (${token})`;
 const placeholder = /a path on another computer, left out by Hub \(([0-9a-z]{8,32})\)$/;
 /**
- * Where a whole path begins in a line. It's one of a disk, a share, the home folder or a file
- * address, or a slash that nothing is in front of, which leaves the addresses of websites alone.
+ * Where a whole path begins in a line. It's one of a disk, with or without a slash behind it, a
+ * share, the home folder or a file address, one that starts with a name which the computer fills in
+ * with a folder, or a slash that nothing is in front of, which leaves the addresses of websites alone.
  */
-const begins =
-  /file:\/\/|~[\\/]|(?<![\p{L}\p{N}])[a-z]:(?:\\|\/(?!\/))|\\\\[^\\\s]|(?<![\p{L}\p{N}:/])\/\/(?=[^\s/])|(?<![\p{L}\p{N}/.~@_\-)\]])\/(?=[^\s/])/iu;
+const begins = new RegExp(
+  [
+    String.raw`file:[\\/]|~[\\/]|\\\\[^\\\s]|(?<![\p{L}\p{N}:/])//(?=[^\s/])`,
+    String.raw`(?<![\p{L}\p{N}])[a-z]:(?:[\\/]|(?=[^\s\\/:][^\\/:]*[\\/]))|^[a-z]:(?=\S)`,
+    // As a prompt of Windows, PowerShell and other shells write them. A folder of the project can be
+    // called `$id`, so without `env:` only the names count that a system gives its own folders.
+    String.raw`%[a-z_][\w()]*%(?=[\\/])|\$\{?env:[\w()]+\}?(?=["']?[\\/])`,
+    String.raw`(?<![\p{L}\p{N}\\/])\$\{?(?:HOME|USERPROFILE|(?:LOCAL)?APPDATA|TE?MP|TMPDIR|(?:OLD)?PWD|ONEDRIVE)\}?(?=["']?[\\/])`,
+    String.raw`(?<![\p{L}\p{N}\\/.~@_\-)\]%$])[\\/](?=[^\s\\/])`,
+  ].join("|"),
+  "iu",
+);
 /**
  * The same behind what may stand in front of a slash elsewhere: an address that opens a file on this
  * computer, as editors have, one of a local server that names a file, and a version with a folder.
@@ -52,11 +63,11 @@ const behind = [
   /(?<=[@_\-)\]])\/(?:(?:mnt\/|cygdrive\/)?[a-z]\/)?(?:Users|Volumes|private|var\/folders)\/\S/u,
 ];
 /**
- * The same without the slash in front, which Hub takes away from what work writes. A shell on
- * Windows writes a disk as a folder.
+ * The same without the slash in front, which older versions of Hub took away from what work writes. A
+ * shell on Windows writes a disk as a folder.
  */
 const tidied =
-  /^(?:(?:mnt|cygdrive)\/[a-z]|(?:[a-z]\/)?(?:Users|Volumes|private\/(?:var|tmp)|var\/folders))\/./i;
+  /^(?:(?:mnt|cygdrive)[\\/][a-z]|(?:[a-z][\\/])?(?:Users|Volumes|private[\\/](?:var|tmp)|var[\\/]folders))[\\/]./i;
 const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
 /** Where one of this computer's folders is in a text, however it's written there. */
 function searchFor(folder: string): RegExp | undefined {
@@ -73,15 +84,21 @@ function searchFor(folder: string): RegExp | undefined {
   const text = `(?<![\\p{L}\\p{N}])[\\\\/]*${front}${names.join("[\\\\/]+")}(?![\\p{L}\\p{N}_-])`;
   return new RegExp(text, "iu");
 }
-const searches = new Map<string, RegExp | undefined>();
-function folderIn(folder: string): RegExp | undefined {
-  if (!searches.has(folder)) searches.set(folder, searchFor(folder));
-  return searches.get(folder);
+const searches = new Map<string, readonly RegExp[]>();
+/** With the folders that it is in on its disk, since what else is in those is on this computer too. */
+function folderIn(folder: string): readonly RegExp[] {
+  const known = searches.get(folder);
+  if (known) return known;
+  const parts = /^[a-z]:[\\/]/i.test(folder) ? folder.split(/[\\/]+/).filter(Boolean) : [];
+  const above = parts.slice(2).map((_, i) => parts.slice(0, i + 2).join("/"));
+  const all = [folder, ...above].flatMap((one) => searchFor(one) ?? []);
+  searches.set(folder, all);
+  return all;
 }
 /** Where a whole path begins in one of those fields, or undefined where there is none. */
 export function pathIn(text: string, folders: readonly string[] = []): number | undefined {
   if (tidied.test(text)) return 0;
-  const all = [begins, ...behind, ...folders.flatMap((folder) => folderIn(folder) ?? [])];
+  const all = [begins, ...behind, ...folders.flatMap(folderIn)];
   const found = all.map((one) => text.search(one)).filter((at) => at >= 0);
   return found.length ? Math.min(...found) : undefined;
 }
