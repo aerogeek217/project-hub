@@ -3,7 +3,7 @@ import type { SyncOffer } from "../contracts/syncing";
 import { quoted } from "./joined";
 import { listed } from "./requests";
 import { type Closed, closedWords, type Stopped } from "./syncing";
-import { placesWords, sentWords, staysWords } from "./syncShown";
+import { goneForGood, placesWords, sentWords, staysWords } from "./syncShown";
 
 /*
  * What Hub asks the owner in the system's own window before a project syncs, moves or takes work
@@ -44,7 +44,7 @@ export const therePrompt = (
 ): Prompt => ({
   message: `Your server has ${quoted(title)} already. Which version should your computers use?`,
   detail: [
-    "It got there from another of your computers, and that version can be different from the one here.",
+    "It got there from another of your computers, or from this one before you put back a backup. That version can be different from the one here.",
     "Use the server's version: Hub sends nothing. What was changed only here is replaced, after Hub has made a backup.",
     `Use this computer's version: it replaces what the server has, for your other computers too, even if one of them has the project to itself now. Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here.`,
     ...(placesWords(o.offer) ? [placesWords(o.offer) ?? ""] : []),
@@ -146,6 +146,14 @@ export const allowPrompt = (title: string, key: string | undefined): Prompt => (
   answers: key ? [`Allow ${key}`, "Allow everything in this project"] : ["Allow it"],
 });
 
+/** Before Hub throws away what somebody wrote in a change that wasn't saved. */
+export const forgetPrompt: Prompt = {
+  message: "Remove this text?",
+  detail:
+    "It was never saved in the project, and Hub doesn't keep it anywhere else. Copy it first if you still need it.",
+  answers: ["Remove it"],
+};
+
 const groups = [
   ...([
     ["statuses", "Project statuses"],
@@ -239,6 +247,10 @@ export function stoppedWords(
       return `${upper(by)} has seen changes in it that your server doesn't show here. The server may be keeping them back.`;
     case "taken":
       return "Another of your computers may have gone on with it while it was on this one.";
+    case "former":
+      return `Your server has it on ${by} alone. That's what this computer was called there before you connected it again, or the computer that Hub's files here came from. If you don't use ${by} any more, remove it under Settings, Sync, and the project goes on here by itself.`;
+    case "here":
+      return "Your server says that this project was moved to this computer, and Hub here knows nothing of that. That's so after an older backup was put back here. If you didn't do that, someone may have changed your server.";
     case "refused":
       return "Your server doesn't take it like this any more, so Hub can't send anything.";
     case "named":
@@ -262,7 +274,7 @@ export const syncFailed = {
     "What your server has of this project is damaged, so Hub can't get it from there. Use the version of a computer that still has it.",
   later: "Your server answered, but didn't give Hub this project. Try again in a few minutes.",
   fails:
-    "Your server has a problem and doesn't take what's new in this project. Hub keeps trying. Nothing is lost.",
+    "Your server has a problem and doesn't take what's new in this project. Hub keeps trying. If a change can't be saved, you'll see its text here.",
   late: "Your server has something new in this project and hasn't given it to Hub yet. Hub keeps asking.",
   /** What a project says that is set to sync with a server which this computer isn't in. */
   left: "This computer isn't connected any more to the server that this project syncs with. You can read it, but not change it. Connect this computer to that server again under Settings, Sync. Or turn off Sync here, and the project goes on here by itself.",
@@ -280,6 +292,7 @@ export const syncFailed = {
     "This project is still set to sync with another server. Turn off Sync at the top of its page first.",
   changed:
     "This project was changed while Hub made a backup of it, so nothing was replaced. Try again.",
+  room: "Your server has no room for this project. Either it's too large, or the server has as many projects as it can take. Then turn off Sync in another project first, and let the server delete that one.",
   busy: "This project is syncing already, or is just being sent.",
   apart:
     "It was changed on this computer too, so Hub doesn't replace what is here before you say so. Press Get a copy to choose.",
@@ -310,6 +323,10 @@ export const waitsWords = (why: Closed): string | undefined => {
       return "Your server is older than Hub on this computer. Syncing goes on once the server is updated.";
     case "withheld":
       return "Your server keeps back something that one of your computers told it, so Hub sends nothing for now.";
+    case "server":
+      return "Your server answers with an error, so what was still to be sent can't go yet. Hub keeps trying.";
+    case "fault":
+      return "Something went wrong in Hub on this computer, so what was still to be sent can't go yet. Hub keeps trying. Look whether this computer's disk is full.";
     default:
       return undefined;
   }
@@ -319,5 +336,5 @@ export const failedWords = (why: Closed | SyncFailed): string =>
   Object.hasOwn(syncFailed, why)
     ? syncFailed[why as SyncFailed]
     : why === "offline"
-      ? "Hub can't reach your server. Try again once the connection is back."
+      ? `Hub can't reach your server. Try again once the connection is back. ${goneForGood}`
       : closedWords[why as Closed];

@@ -221,7 +221,13 @@ test("Hub says on every page while the server doesn't have Pause all agents", as
   await expect(note).toContainText("only running again on this computer so far");
   await expect(note.getByRole("button", { name: "Choose the lists…" })).toBeVisible();
   await shot(page, "pause-lists");
-  desk.status = { ...desk.status, unsent: undefined, differs: false };
+  // They were paused by Hub, since a computer that the owner had removed changed something.
+  desk.status = { ...desk.status, unsent: undefined, differs: false, held: "Laptop" };
+  await news(page);
+  await expect(note).toContainText("paused because “Laptop” changed something");
+  await expect(note).toContainText("press Resume agents on the Agents page");
+  await shot(page, "pause-held");
+  desk.status = { ...desk.status, held: undefined };
   await news(page);
   await expect(note).toBeHidden();
 });

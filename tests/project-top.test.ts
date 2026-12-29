@@ -3,6 +3,7 @@ import type { ReviewLevel, ReviewSetting } from "../packages/contracts/work";
 import { chosenIn, levelRefusal, pickLevel, unpickLevel } from "../packages/core/levelPage";
 import { Sends } from "../packages/core/sends";
 import {
+  goneForGood,
   placesWords,
   type SyncOffer,
   type SyncState,
@@ -173,7 +174,7 @@ test("where the switch can't be pressed, a line says why and what still works (P
     [false, false, "Only on Office PC", "calm"],
   ]);
   expect(states.map(words).map(({ line }) => `${line?.title} ${line?.text}`)).toEqual([
-    "Hub can't reach your server. You can read this project, but not change it until the connection is back.",
+    `Hub can't reach your server. You can read this project, but not change it until the connection is back. ${goneForGood}`,
     "Today's free limit on Cloudflare is used up. Syncing goes on at 7:00 PM. Nothing is lost.",
     "This project is on Office PC for now. Here you can only read it. To change it here too, start syncing on Office PC.",
   ]);

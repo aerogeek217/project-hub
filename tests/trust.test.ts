@@ -1,6 +1,14 @@
 import { describe, expect, test } from "vitest";
-import type { Numbered, Reached, Saying, Shared, Statement } from "../packages/contracts/sync";
-import { latestCopies, latestReturns, withChanges } from "../packages/core/latest";
+import type {
+  Change,
+  Numbered,
+  Reached,
+  Said,
+  Saying,
+  Shared,
+  Statement,
+} from "../packages/contracts/sync";
+import { copiesIn, eachOf, limitIn, notIn, setNow } from "../packages/core/latest";
 import { isPaused, samePause, together } from "../packages/core/pauses";
 import {
   haveText,
@@ -15,8 +23,10 @@ import {
   canBegin,
   chainOf,
   distrusted,
+  fitting,
   type Given,
   heard,
+  mostSaid,
   onTop,
   removing,
   type SettingsChain,
@@ -503,13 +513,17 @@ describe("what the server says next", () => {
       "newer",
     );
     // A computer that went by them already goes on with them, unless they came after that.
+    let isFirst = true;
     const goesOn = (...last: (Numbered | undefined)[]) =>
-      settingsCount(signed, removedAt(...last), hashes.settings, true);
+      settingsCount(signed, removedAt(...last), hashes.settings, () => isFirst);
     expect([goesOn(undefined), goesOn(chainTo(desk, laptop, desk).settings)]).toEqual([true, true]);
     expect([goesOn(chainTo(desk).settings), goesOn(chainTo(desk, tower).settings)]).toEqual([
       false,
       false,
     ]);
+    // A later number says nothing where those aren't among the ones before it.
+    isFirst = false;
+    expect(goesOn(chainTo(desk, laptop, desk).settings)).toBe(false);
   });
   test("of a project is compared with what the others saw of the same copy", () => {
     const who = trustedBy(desk, [says("trusts", desk, laptop)]);
@@ -533,31 +547,112 @@ describe("what the server says next", () => {
 describe("what the owner set for each project", () => {
   const boat = "11111111-1111-4111-8111-111111111111";
   const shed = "22222222-2222-4222-8222-222222222222";
-  test("counts where it was changed more often, whichever way it goes", () => {
-    const [three, none] = [{ [boat]: { v: 1, to: 3 } }, { [boat]: { v: 2, to: null } }];
-    expect(latestReturns(three, none)).toEqual(none);
-    expect(latestReturns(none, three)).toEqual(none);
-    const more = { [boat]: { v: 3, to: 5 }, [shed]: { v: 1, to: 1 } };
-    expect(latestReturns(none, more)).toEqual(more);
-    expect(latestReturns(more, none)).toEqual(more);
+  type One = Record<string, Change<number | null>>;
+  const limitsIn = (all: One) =>
+    Object.fromEntries(Object.entries(all).map(([id, one]) => [id, limitIn(one)]));
+  /** The owner sets it where that was known. */
+  const sets = (had: One, id: string, to: number | null, project = boat): One => ({
+    ...had,
+    [project]: setNow(id, to, had[project]),
   });
-  test("is the stricter limit, and the copies of both, where each side changed it as often", () => {
-    const limit = (to: number | null) => ({ [boat]: { v: 2, to } });
-    expect(latestReturns(limit(3), limit(2))).toEqual(limit(2));
-    expect(latestReturns(limit(null), limit(2))).toEqual(limit(2));
-    const copies = (...to: string[]) => ({ [boat]: { v: 2, to } });
-    expect(latestCopies(copies(desk, tower), copies(laptop, desk))).toEqual(
-      copies(...[desk, laptop, tower].sort()),
+  const old = sets({}, "old", 3);
+  test("counts where they knew of the other one, whichever comes first", () => {
+    for (const to of [8, 1, null]) {
+      const later = sets(old, "later", to);
+      expect(limitsIn(eachOf(old, later))).toEqual({ [boat]: to });
+      expect(limitsIn(eachOf(later, old))).toEqual({ [boat]: to });
+      // Also where one in between is missing, as when a server was put back.
+      const last = sets(sets(later, "more", 7), "last", 9);
+      expect(limitsIn(eachOf(old, last, later))).toEqual({ [boat]: 9 });
+    }
+    const more = sets(old, "shed", 1, shed);
+    expect(limitsIn(eachOf(old, more))).toEqual({ [boat]: 3, [shed]: 1 });
+    expect(eachOf(more, old)).toEqual(more);
+  });
+  test("is the stricter limit, and the copies of both, where neither knew of the other", () => {
+    for (const [a, b] of [
+      [8, 1],
+      [1, 8],
+      [null, 1],
+    ] as const) {
+      // How often one of them was changed says nothing.
+      const one = sets(sets(sets(old, "a1", 5), "a2", 6), "a3", a);
+      const other = sets(old, "b1", b);
+      expect(limitsIn(eachOf(one, other))).toEqual({ [boat]: 1 });
+      expect(limitsIn(eachOf(other, one))).toEqual({ [boat]: 1 });
+      // Until they set it again where both are known. That takes the place of either.
+      const both = eachOf(one, other);
+      const last = sets(both, "last", 7);
+      expect(limitsIn(eachOf(other, last, one, both))).toEqual({ [boat]: 7 });
+    }
+    const copies = (all: string[], id: string) => ({ [boat]: setNow(id, all, undefined) });
+    const all = eachOf(copies([desk, tower], "a"), copies([laptop, desk], "b"));
+    expect(copiesIn(all[boat])).toEqual([desk, laptop, tower].sort());
+  });
+  test("waits to be sent only where the settings don't have it in them", () => {
+    const mine = sets(old, "mine", 8);
+    expect(notIn(mine, old)).toEqual(mine);
+    expect(notIn(mine, {})).toEqual(mine);
+    // Where it got there, and where another one took its place since.
+    expect(notIn(mine, mine)).toEqual({});
+    expect(notIn(mine, sets(mine, "later", 2))).toEqual({});
+    const both = eachOf(sets(old, "other", 2), mine);
+    expect(notIn(mine, both)).toEqual({});
+    // Once more changes nothing.
+    expect(eachOf(both, mine)).toEqual(both);
+  });
+  test("isn't lost by what doesn't fit together, and doesn't grow for ever", () => {
+    const one = { on: [{ id: "a", to: 2 }], off: ["b"] };
+    const other = { on: [{ id: "b", to: 5 }], off: ["a"] };
+    const both = eachOf({ [boat]: one }, { [boat]: other });
+    expect(limitsIn(both)).toEqual({ [boat]: 2 });
+    expect(eachOf(both, { [boat]: one }, { [boat]: other })).toEqual(both);
+    let all = old;
+    for (let i = 0; i < 150; i++) all = sets(all, `n${i}`, i + 1);
+    expect(all[boat]?.off).toHaveLength(100);
+    const many = Array.from({ length: 50 }, (_, i) => sets({}, `n${i}`, 60 - i));
+    expect(eachOf(...many)[boat]?.on).toHaveLength(20);
+    expect(limitsIn(eachOf(...many))).toEqual({ [boat]: 11 });
+  });
+});
+
+describe("what this computer says of more than there's room for", () => {
+  const [me, stolen, friend, old] = ["me", "stolen", "friend", "old"];
+  const says = (about: string, kind: Said["kind"], more: Partial<Said> = {}): Said => ({
+    ...{ about, kind, name: about, at: 1 },
+    ...more,
+  });
+  const upTo = { revision: 1, chain: "a".repeat(64), said: 0, saidChain: "" };
+  const madeUp = Array.from({ length: 2_000 }, (_, n) =>
+    says(`made-up-${n}`, "removes", { taken: true }),
+  );
+  const fits = (all: Said[], known: Saying[] = [], named = [stolen]) =>
+    fitting(me, known, all, named, () => new Map([[old, new Set(["shed"])]]));
+
+  test("goes out whole while it has room", () => {
+    const all = [says(friend, "trusts"), says(stolen, "removes")];
+    expect(fits(all)).toEqual(all);
+  });
+  test("begins with the owner's word, whom they confirmed, and who would count again", () => {
+    const taken = { taken: true } as const;
+    const back = says("back", "removes", taken);
+    const lists = [{ by: friend, n: 1, at: 1, signature: "", all: [says("back", "trusts")] }];
+    const all = [...madeUp, says(old, "removes", taken), back, says("own", "removes")];
+    const said = fits(
+      [...all, says(friend, "trusts"), says(stolen, "removes")],
+      [...lists, { by: me, n: 1, at: 1, signature: "", all: [says("made-up-1999", "removes")] }],
+    ).map(({ about }) => about);
+    expect(said).toHaveLength(mostSaid.computers);
+    // What was taken over before goes in front of what comes new.
+    expect(said.slice(0, 6)).toEqual([stolen, friend, "own", "back", old, "made-up-1999"]);
+  });
+  test("leaves out how far projects were that the other one wrote nothing in", () => {
+    const counts = Object.fromEntries(
+      Array.from({ length: 9_000 }, () => [crypto.randomUUID(), upTo]),
     );
-  });
-  test("is newer with each change, also after all that was said of a project was taken out", () => {
-    const had = { [boat]: { v: 4, to: 3 } };
-    expect(withChanges(had, { [boat]: 3 }, 9)).toEqual(had);
-    expect(withChanges(had, { [boat]: 2 }, 9)).toEqual({ [boat]: { v: 5, to: 2 } });
-    // The ninth settings say nothing of it any more, and an older version still has the fourth change.
-    expect(latestReturns(had, withChanges({}, { [boat]: 2 }, 9))).toEqual({
-      [boat]: { v: 9, to: 2 },
-    });
+    const long = says(old, "removes", { counts: { ...counts, shed: upTo } });
+    const [first, second] = fits([says(stolen, "removes"), long]);
+    expect([first?.about, second?.counts]).toEqual([stolen, { shed: upTo }]);
   });
 });
 
@@ -605,6 +700,7 @@ describe("what a computer signs", () => {
         sayingText(a, list({ kind: "removes", counts: { shed: { ...at(1), ...more } } })),
       ),
       sayingText(a, list({ kind: "removes", counts: {}, counted: true })),
+      sayingText(a, list({ kind: "removes", counts: {}, taken: true })),
       sayingText(a, list({ kind: "removes", counts: {}, settings: had })),
       ...[markText(a, mark), markText(b, mark), markText(a, { ...mark, says: had })],
       markText(a, { ...mark, settings: had }),

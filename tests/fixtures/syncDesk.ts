@@ -1,7 +1,8 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { afterAll } from "vitest";
 import { syncDesk } from "../../apps/desktop/sync";
 import { syncSwitch } from "../../apps/desktop/syncSwitch";
 import { storageOf } from "../../apps/server/node";
@@ -9,6 +10,7 @@ import type { JoinedComputer } from "../../packages/contracts/computers";
 import type { AgentHere, CloudRules } from "../../packages/contracts/desk";
 import type { Shared } from "../../packages/contracts/sync";
 import type { SyncRequest } from "../../packages/contracts/syncing";
+import { copiesIn, limitIn } from "../../packages/core/latest";
 import type { Prompt } from "../../packages/core/syncPrompts";
 import { type ComputerKey, newComputerKey } from "../../packages/platform/signing";
 import { type Cloud, cloud, good } from "../server/fixtures/cloud";
@@ -18,7 +20,21 @@ import { computerAt, uuid } from "./syncing";
  * Computers with Hub on them and a server between them (B106), all in this process and made up. What
  * they send goes through `net`, where a test can cut it off at any point.
  */
-export const folder = () => mkdtempSync(join(tmpdir(), "hub-sync-"));
+const folders: string[] = [];
+export function folder(): string {
+  const dir = mkdtempSync(join(tmpdir(), "hub-sync-"));
+  folders.push(dir);
+  return dir;
+}
+/** Each test makes several, and all of them together would fill a disk after a while. */
+afterAll(() => {
+  for (const dir of folders.splice(0))
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Windows keeps one whose catalog is still open.
+    }
+});
 export const newServer = (address?: string): Promise<Cloud> =>
   cloud(() => storageOf(new DatabaseSync(":memory:")), address);
 
@@ -179,15 +195,21 @@ export async function computerOn(
       const { status } = await switched.request({ type: "status" }, async () => undefined);
       return status.projects.find((one) => one.id === id)?.state;
     },
+    /** What the owner sees of changes that weren't saved, latest first. */
+    async unsaved() {
+      const { status } = await switched.request({ type: "status" }, async () => undefined);
+      return status.unsaved ?? [];
+    },
     /** It isn't in the server any more, as after it left. */
     leaves() {
       isIn = false;
     },
     /** It leaves the server and joins again, for which it has another key. */
-    async rejoins(by: { me: ComputerKey }) {
+    async rejoins(by: { me: ComputerKey }, isListed = false) {
       desk.stop();
       const { key } = me;
-      good(await server.signed("POST", "/v1/computers/remove", { key }, me));
+      // One that lost its key can't take its old entry out.
+      if (!isListed) good(await server.signed("POST", "/v1/computers/remove", { key }, me));
       me = newComputerKey();
       desk = make();
       switched = switches();
@@ -264,7 +286,9 @@ export const limitsOf = (settings: {
   returns?: Shared["returns"] | undefined;
   copies?: Shared["copies"] | undefined;
 }) => {
-  const plain = (all: Record<string, { to: unknown }> = {}) =>
-    Object.fromEntries(Object.entries(all).flatMap(([id, { to }]) => (to ? [[id, to]] : [])));
-  return { returns: plain(settings.returns), copies: plain(settings.copies) };
+  const plain = <T, U>(all: Record<string, T> = {}, is: (one: T) => U) =>
+    Object.fromEntries(
+      Object.entries(all).flatMap(([id, one]) => (is(one) ? [[id, is(one)]] : [])),
+    );
+  return { returns: plain(settings.returns, limitIn), copies: plain(settings.copies, copiesIn) };
 };

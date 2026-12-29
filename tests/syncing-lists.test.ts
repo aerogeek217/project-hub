@@ -1,100 +1,39 @@
-import { copyFileSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import { settingsChain } from "../apps/desktop/trusting";
-import type { Saying } from "../packages/contracts/sync";
-import { sayingText, sharedText } from "../packages/core/synced";
+import { sharedText } from "../packages/core/synced";
 import { chainOf } from "../packages/core/trust";
 import { newComputerKey, signText } from "../packages/platform/signing";
+import { brokenConnection, computerOn, newServer, pairs, two } from "./fixtures/syncDesk";
 import {
-  brokenConnection,
-  computerOn,
-  folder,
-  limitsOf,
-  newServer,
-  type On,
-  pairs,
-  two,
-} from "./fixtures/syncDesk";
-import { type Cloud, good } from "./server/fixtures/cloud";
+  adds,
+  backup,
+  comment,
+  confirms,
+  countsOn,
+  failsInside,
+  forges,
+  is,
+  joins,
+  limit,
+  looks,
+  notes,
+  pause,
+  removes,
+  rounds,
+  type Said,
+  serverSays,
+  shows,
+  tells,
+  three,
+  unsent,
+} from "./fixtures/syncShared";
+import { good } from "./server/fixtures/cloud";
 import { shared } from "./server/fixtures/computer";
 
 /*
  * What all of the owner's computers share, with a server or a computer that can't be trusted, or one
  * that was put back to an earlier state: whom they trust, the pause, the limits and the copies (B106).
  */
-const comment = (id: string, note: string) => ({ type: "comment", id, note });
-const notes = (at: On, id: string) =>
-  at.get(id).history.flatMap(({ work }) => (work?.type === "comment" ? [work.note] : []));
-const serverSays = async (at: On) => {
-  const reply = await (await at.desk.server())?.settings();
-  if (!reply || "reason" in reply || !reply.settings) throw Error("It has none");
-  const { settings, key } = reply.settings;
-  return { ...settings, ...limitsOf(settings), paused: settings.pause.on.length > 0, key };
-};
-const pause = (at: On, paused: boolean) => {
-  at.own.paused = paused;
-  at.desk.trust.wants({ paused });
-};
-const limit = (at: On, id: string, n: number | null) => {
-  const { [id]: _, ...rest } = at.own.returns;
-  at.own.returns = n === null ? rest : { ...rest, [id]: n };
-  at.desk.trust.wants({ returns: { [id]: n } });
-};
-const adds = (at: On, name: string) =>
-  at.desk.through(() => {
-    const now = at.store.preferences();
-    const statuses = [...now.statuses, { id: crypto.randomUUID(), name, color: "#336699" }];
-    return at.store.configure({ ...now, statuses }, undefined);
-  });
-const looks = async (...all: On[]) => {
-  for (const at of all) await at.desk.look();
-};
-const rounds = async (n: number, ...all: On[]) => {
-  for (let i = 0; i < n; i++)
-    for (const at of all) {
-      at.later(11 * 60_000);
-      await at.desk.look();
-    }
-};
-async function joins(server: Cloud, at: On, by: On) {
-  good(await server.joins(at.me, at.name));
-  const next = { key: at.me.key, name: at.name };
-  good(await server.signed("POST", "/v1/computers/approve", next, by.me));
-  for (const one of [by, at]) await one.knows();
-  await at.desk.trusts.joins();
-  await looks(at);
-}
-const confirms = (at: On, other: On) => at.desk.trusts.lets(other.me.key, other.name);
-const backup = (at: On) => {
-  const dir = folder();
-  const db = new DatabaseSync(at.path);
-  db.exec(`VACUUM INTO '${join(dir, "hub.sqlite")}'`);
-  db.close();
-  copyFileSync(join(at.dir, "server.trust.json"), join(dir, "server.trust.json"));
-  return dir;
-};
-const countsOn = (at: On, key: string) =>
-  at.desk.trust.view(at.name, at.me.key)?.computers.find((one) => one.key === key)?.counts;
-/** What Hub shows of a project and of the pause: nothing wrong is "current" and undefined. */
-const shows = async (at: On, id: string) => [
-  (await at.shows(id))?.is,
-  (await at.asks({ type: "status" })).status.unsent,
-];
-/** An answer of the server's, with only what these tests change in it. */
-type Said = {
-  lists: { by: string; all: { counts?: Record<string, { decided?: number }> }[] }[];
-  settings?: { settings: { n: number }; before: string };
-};
-/** What a server that was taken over makes of its answers to this computer. */
-const tells = (at: On, path: string, method: string, make: (said: Said) => unknown) => {
-  at.net.after = async (request, reply) => {
-    if (new URL(request.url).pathname !== path || request.method !== method) return undefined;
-    return Response.json(make(await reply.json()), { status: reply.status });
-  };
-};
-
 test("when the owner picked a version is signed, so a server can't say it of a removed computer", async () => {
   const { server, desk, laptop, id, item } = await two();
   // A third one that doesn't have the project. It names what the server says of it.
@@ -311,7 +250,7 @@ test("the newer list of copies counts after the server was put back", async () =
   await looks(desk);
   puts();
   server.restart();
-  const both = [desk.me.key, laptop.me.key];
+  const both = [desk.me.key, laptop.me.key].sort();
   laptop.desk.trust.wants({ copies: { [id]: both } });
   await looks(laptop);
   await rounds(4, desk, laptop);
@@ -339,14 +278,14 @@ test("a server that leaves out what came before can't undo what the owner change
   await adds(desk, "In paint");
   await looks(desk);
   const { n } = await serverSays(desk);
-  // The laptop can't tell this from a server that was put back, so it keeps the limit that it has,
-  // which is the stricter one. It changes nothing for the others by that.
+  // The laptop sees that something is missing, takes nothing from that server, and says so. It
+  // changes nothing for the others by that.
   await rounds(10, laptop, desk);
   const now = await serverSays(desk);
   expect([now.returns, now.copies, desk.own.returns, now.n - n]).toEqual([
     ...[{}, { [id]: [desk.me.key] }, {}, 0],
   ]);
-  expect(laptop.own.returns).toEqual({ [id]: 2 });
+  expect([laptop.own.returns, laptop.desk.trouble()?.why]).toEqual([{ [id]: 2 }, "withheld"]);
 });
 
 test("a limit leaves the shared settings with its project, also after the server was put back", async () => {
@@ -453,38 +392,6 @@ test("whom only this computer had confirmed still counts once it joined again fr
     ...["on", undefined, "counts"],
   ]);
 });
-
-const is = (request: Request, method: string, end: string) =>
-  request.method === method && new URL(request.url).pathname.endsWith(end);
-const failsInside = () =>
-  Response.json({ ok: false, reason: "internal", why: "It failed" }, { status: 500 });
-
-const unsent = async (at: On) => (await at.asks({ type: "status" })).status.unsent;
-/** A server, a desk, a laptop and a kitchen, all with the same project. */
-async function three() {
-  const all = await two();
-  const kitchen = await computerOn(all.server, "Kitchen");
-  await pairs(all.server, all.desk, kitchen);
-  good(await kitchen.desk.copying.brings(all.id));
-  await rounds(2, all.desk, all.laptop, kitchen);
-  return { ...all, kitchen };
-}
-/** The owner removes one on another computer, as Settings does: from the server first. */
-async function removes(server: Cloud, on: On, gone: On, stays: On) {
-  good(await server.signed("POST", "/v1/computers/remove", { key: gone.me.key }, on.me));
-  const left = [{ key: stays.me.key, name: stays.name }];
-  await on.desk.trusts.removes(gone.me.key, gone.name, left);
-}
-/** What whoever has a computer's key signs of the others, on top of what it said last. */
-async function forges(server: Cloud, at: On, all: Saying["all"]) {
-  const it = await at.desk.server();
-  const said = await it?.said();
-  if (!it || !said || "reason" in said) throw Error("No list");
-  const n = (said.lists.find(({ by }) => by === at.me.key)?.n ?? 0) + 1;
-  const one = { by: at.me.key, n, at: Date.now(), all };
-  const next: Saying = { ...one, signature: signText(at.me, sayingText(server.address, one)) };
-  good(await it.says(next));
-}
 
 test("a pause from a computer that is then removed reaches the one that removed it", async () => {
   const { server, desk, laptop, kitchen } = await three();

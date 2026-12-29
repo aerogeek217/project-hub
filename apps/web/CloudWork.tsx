@@ -10,6 +10,7 @@ import {
   type Elsewhere,
   elsewhereWords,
   syncNote,
+  unsavedNote,
   unsentNote,
 } from "../../packages/core/cloudSays";
 import { firstClick } from "./press";
@@ -39,6 +40,7 @@ export function SyncNote({ openSync }: { openSync: () => void }) {
   const { busy, error, ask } = useAsk();
   const text = syncNote(status);
   const unsent = unsentNote(status);
+  const unsaved = unsavedNote(status);
   return (
     <>
       {text && (
@@ -60,6 +62,7 @@ export function SyncNote({ openSync }: { openSync: () => void }) {
         </>
       )}
       {unsent && <p className="alone">{unsent}</p>}
+      {unsaved && <p className="alone">{unsaved}</p>}
     </>
   );
 }

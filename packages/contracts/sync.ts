@@ -164,6 +164,7 @@ export type Numbered = z.infer<typeof numbered>;
  */
 const upTo = reached.extend({ decided: moment.optional() });
 export type UpTo = z.infer<typeof upTo>;
+export const mostWith = 200;
 /**
  * What one computer says of another (ADR 0098): the owner compared its code there, so it's one of
  * theirs, or they removed it.
@@ -175,10 +176,16 @@ const said = z.strictObject({
   at: moment,
   /** For one that was removed: how far each project was, up to where what it signed counts. */
   counts: z.record(projectId, upTo).optional(),
-  /** For one that was removed: the settings that counted then. Later ones that it signed don't. */
-  settings: numbered.optional(),
+  /**
+   * For one that was removed: the settings that counted then. Later ones that it signed don't.
+   * `with`: the ones that whoever removed it had gone by until then, the latest ones last. Where a
+   * server was put back, others can be put on top of any of those.
+   */
+  settings: numbered.extend({ with: numbered.array().max(mostWith).optional() }).optional(),
   /** For one that was removed: it counted there until then. */
   counted: z.literal(true).optional(),
+  /** For one that was removed: another one that is out by now said so, and not the owner here. */
+  taken: z.literal(true).optional(),
 });
 export type Said = z.infer<typeof said>;
 export type Statement = Said & { by: string };
@@ -221,33 +228,65 @@ export type Mark = z.infer<typeof mark>;
  * those that this computer knew of to `off`. So one that it didn't know of still counts, whichever
  * of the two came first, and none comes back once it's over.
  */
+export const mostPauses = 20;
+/** Of the ones that are over, `off` has more than pauses: see `holds` in apps/desktop/trusting.ts. */
 export const pause = z.strictObject({
-  on: z.uuid().array().max(20),
+  on: z.uuid().array().max(mostPauses),
   off: z.uuid().array().max(200),
 });
 export type Pause = z.infer<typeof pause>;
 /**
- * What the rules go by that isn't in a project: the owner's lists and defaults, after how many
- * returns by agents the work of a project goes to the owner, and whether all agents are paused. And
- * which computers the owner said to get a copy of a project. One computer after the other can change
- * it, and `n` goes up by one each time. `v` says how many times something was changed for a project,
- * and a limit that was taken out is `null` (latest.ts).
+ * What the owner set for a project (latest.ts). Each time they set it has an ID. `on`: those that
+ * count, more than one only where they set it on two computers and neither knew of the other. `off`:
+ * those that one of these came after.
+ */
+export const mostTimes = 20;
+/** So many that others came after are kept. Where two versions differ by more, both count as new. */
+export const mostOver = 100;
+const changeId = z.string().regex(/^[\w-]{8}$/);
+const change = <T extends z.ZodType>(to: T) =>
+  z.strictObject({
+    on: z.strictObject({ id: changeId, to }).array().min(1).max(mostTimes),
+    off: changeId.array().max(mostOver),
+  });
+export type Change<T> = { on: { id: string; to: T }[]; off: string[] };
+/** After how many returns by agents the work of each project goes to the owner. `null` is never. */
+export const allLimits = z.record(projectId, change(returns.nullable()));
+/** Which computers the owner said to get a copy of each project. */
+export const mostCopies = 500;
+export const allCopies = z.record(projectId, change(computerKey.array().max(mostCopies)));
+/**
+ * What the rules go by that isn't in a project: the owner's lists and defaults, the limits on
+ * returns, and whether all agents are paused. And which computers get a copy of which project. One
+ * computer after the other can change it, and `n` goes up by one each time.
  *
  * Each has all of the ones before in it, but not always: a server that was put back can have others
  * than a computer went by, and one that was taken over takes them from anybody.
  */
+export const mostAfter = 40;
 export const shared = z.strictObject({
   n: z.int().positive(),
   lists: preferences,
-  returns: z.record(projectId, z.strictObject({ v: times, to: returns.nullable() })).optional(),
+  returns: allLimits.optional(),
   pause,
-  copies: z
-    .record(projectId, z.strictObject({ v: times, to: computerKey.array().max(500) }))
-    .optional(),
+  copies: allCopies.optional(),
   /** Those that are in these as well, though the server doesn't have them before these. */
   joined: numbered.array().max(200).optional(),
   /** Those before that aren't in these, from one number to another. */
   skips: z.tuple([z.int().positive(), z.int().positive()]).array().max(200).optional(),
+  /**
+   * The last ones of other computers that these came after, by who signed them. One of those can have
+   * been removed by then, and whoever made these may not know that. The ones that came in last are at
+   * the end, so whatever somebody makes up doesn't put those out.
+   */
+  after: numbered.extend({ by: computerKey }).array().max(mostAfter).optional(),
+  /** Whose those are, where they don't count for the computer that made these. */
+  over: computerKey.optional(),
+  /**
+   * Whoever made these takes back the ones of its own among those. It had put them on top of others
+   * before it heard that those don't count.
+   */
+  takesBack: z.literal(true).optional(),
 });
 export type Shared = z.infer<typeof shared>;
 export const signedShared = z.strictObject({

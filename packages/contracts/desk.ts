@@ -41,14 +41,16 @@ export const news = z.strictObject({
   /** By the server's clock. */
   now: moment,
   projects: listed.array().max(5_000),
-  /** What is only on one computer now, with nothing of it on the server. */
-  left: z.strictObject({ id: projectId, home }).array().max(5_000),
+  /** What is only on one computer now, with nothing of it on the server, and which copy that was. */
+  left: z.strictObject({ id: projectId, home, copy: z.uuid() }).array().max(5_000),
   /** The number of the shared settings, or 0 before anybody sent some. */
   settings: count,
   /** Their signature, since a server that was put back can have others with the same number. */
   settled: signature.optional(),
   /** Moves with everything that a computer says of the others. */
   says: count,
+  /** It didn't keep the mark, since it doesn't have what the computer went by. */
+  unmarked: z.literal(true).optional(),
   rules: rulesFrom.optional(),
   /** Every key in force, and every agent on one of the other computers. */
   agents: z
@@ -64,9 +66,12 @@ export const settingsAnswer = z.strictObject({
 });
 export const saysAnswer = z.strictObject({
   ok: z.literal(true),
-  lists: saying.array().max(500),
-  marks: mark.array().max(500),
+  lists: saying.array().max(100_000),
+  marks: mark.array().max(100_000),
+  /** Those that said more than fitted, with how much that is, the shortest first. */
+  rest: z.strictObject({ key: computerKey, size: count }).array().max(100_000).optional(),
 });
+export type SaysAnswer = z.infer<typeof saysAnswer>;
 
 /**
  * The owner's rules and documents as agents in the cloud get them: the newest version of each that

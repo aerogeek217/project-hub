@@ -11,7 +11,7 @@ import { nothing } from "../../packages/core/synced";
 import type { Settled } from "../../packages/core/trust";
 import { newComputerKey } from "../../packages/platform/signing";
 import { type Cloud, cloud, good } from "./fixtures/cloud";
-import { type Copy, computer, onTop, shared } from "./fixtures/computer";
+import { type Copy, computer, limitOf, onTop, shared } from "./fixtures/computer";
 import { type Original, original, packed } from "./fixtures/original";
 import { parts } from "./fixtures/parts";
 
@@ -76,12 +76,12 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     const get = async () =>
       settingsAnswer.parse(without(await server.signed("GET", "/v1/settings")));
     expect(await get()).toEqual({ ok: true });
-    const first = server.me.shares(server.address, shared({ returns: { one: { v: 1, to: 2 } } }));
+    const first = server.me.shares(server.address, shared({ returns: { one: limitOf(2) } }));
     const put = (by: typeof laptop, n: number, returns: number, on = first) =>
       server.signed(
         "PUT",
         "/v1/settings",
-        by.shares(server.address, shared({ n, returns: { one: { v: 1, to: returns } } }), on),
+        by.shares(server.address, shared({ n, returns: { one: limitOf(returns) } }), on),
         by,
       );
     const send = () => server.signed("PUT", "/v1/settings", first);
@@ -92,7 +92,7 @@ describe.each(parts)("two computers, over %s", (_, make) => {
       ...{
         status: 409,
         reason: "moved",
-        settings: { settings: { n: 1, returns: { one: { v: 1, to: 2 } } } },
+        settings: { settings: { n: 1, returns: { one: limitOf(2) } } },
       },
     });
     expect(await put(laptop, 3, 3)).toMatchObject({ status: 409, reason: "moved" });
@@ -103,7 +103,7 @@ describe.each(parts)("two computers, over %s", (_, make) => {
       reason: "unsigned",
     });
     // The next number alone says nothing. It has to name the ones that are there.
-    const other = server.me.shares(server.address, shared({ returns: { one: { v: 1, to: 5 } } }));
+    const other = server.me.shares(server.address, shared({ returns: { one: limitOf(5) } }));
     expect(await put(laptop, 2, 3, other)).toMatchObject({ reason: "moved" });
     const elsewhere = laptop.shares("https://other.example", shared({ n: 2 }), first);
     expect(await server.signed("PUT", "/v1/settings", elsewhere, laptop)).toMatchObject({
@@ -113,13 +113,13 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     // Along with what came before, so that a computer sees that they follow on from its own.
     const second = laptop.shares(
       server.address,
-      shared({ n: 2, returns: { one: { v: 1, to: 3 } } }),
+      shared({ n: 2, returns: { one: limitOf(3) } }),
       first,
     );
     expect(await get()).toMatchObject({
       settings: {
         key: laptop.key,
-        settings: { returns: { one: { v: 1, to: 3 } } },
+        settings: { returns: { one: limitOf(3) } },
         before: second.settings.before,
       },
       passed: second.passed,
@@ -140,12 +140,9 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     const first = server.me.shares(server.address, shared());
     expect(await put(first)).toMatchObject({ ok: true });
     // The first number once more, and one on top of others than those that are there.
-    const other = laptop.shares(
-      server.address,
-      shared({ n: 1, returns: { one: { v: 1, to: 9 } } }),
-    );
+    const other = laptop.shares(server.address, shared({ n: 1, returns: { one: limitOf(9) } }));
     expect(await put(other, laptop)).toMatchObject({ reason: "moved" });
-    const third = shared({ n: 3, returns: { one: { v: 1, to: 9 } } });
+    const third = shared({ n: 3, returns: { one: limitOf(9) } });
     const on = (n: number, had: Settled) => laptop.shares(server.address, shared({ n }), had);
     expect(await put(laptop.shares(server.address, third, on(2, other)), laptop)).toMatchObject({
       reason: "moved",
@@ -232,6 +229,79 @@ describe.each(parts)("two computers, over %s", (_, make) => {
     expect(await marks()).toMatchObject([
       { at: 1_100, projects: { [from.id]: { n: 1, at: { revision: 4 } } } },
     ]);
+  });
+
+  test("what the computers say comes in parts that can be read, however much one of them says", async () => {
+    const counts = Object.fromEntries(
+      Array.from({ length: 4_000 }, (_, i) => [`p${i}`.padEnd(170, "x"), nothing]),
+    );
+    const all = [server.desk, laptop];
+    for (let i = 0; i < 4; i++) all.push(newComputerKey());
+    for (const [i, me] of all.entries()) {
+      if (i > 1) {
+        await server.joins(me, `Made up ${i}`);
+        const next = { key: me.key, name: `Made up ${i}` };
+        good(await server.signed("POST", "/v1/computers/approve", next, laptop));
+      }
+      const one = { kind: "removes", about: laptop.key, name: "Laptop" } as const;
+      const says = computer(me).says(server.address, 1, { ...one, ...(i > 0 ? { counts } : {}) });
+      good(await server.signed("POST", "/v1/says", says, me));
+    }
+    const get = async (of = "") => {
+      const reply = await server.signed("GET", `/v1/says${of && `?of=${of}`}`);
+      return saysAnswer.parse(without(reply));
+    };
+    const first = await get();
+    expect(first.lists[0]?.by).toBe(server.desk.key);
+    expect(JSON.stringify(first).length).toBeLessThan(5_000_000);
+    const rest = first.rest?.map(({ key }) => key) ?? [];
+    expect(rest).toHaveLength(all.length - first.lists.length);
+    expect(rest.length).toBeGreaterThan(0);
+    for (const key of rest) expect((await get(key)).lists.map(({ by }) => by)).toEqual([key]);
+    expect(await get("nobody")).toMatchObject({ lists: [], marks: [] });
+  });
+
+  test("a pause always fits, so the lists alone can't take all the room there is", async () => {
+    const tags = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `t${i}`.padEnd(80, "x"),
+        name: `T${i}`,
+        color: "#336699",
+      }));
+    const lists = (n: number) => ({ ...shared().lists, tags: tags(n), categories: tags(n) });
+    const send = (one: Settled) => server.signed("PUT", "/v1/settings", one);
+    const first = server.me.shares(server.address, shared({ lists: lists(2_000) }));
+    good(await send(first));
+    const large = shared({ n: 2, lists: lists(3_500) });
+    const more = server.me.shares(server.address, large, first);
+    expect(JSON.stringify(more).length).toBeLessThan(1_000_000);
+    expect(await send(more)).toMatchObject({ status: 413, reason: "large" });
+    const pause = { on: [crypto.randomUUID()], off: [] };
+    good(
+      await send(
+        server.me.shares(server.address, shared({ ...large, lists: lists(2_000), pause }), first),
+      ),
+    );
+  });
+
+  test("the list of projects ends before it's too long for a computer to read", async () => {
+    const at = server.storage("access");
+    from.issue("Door", { stage: "To do" });
+    await server.copies(from);
+    for (let i = 0; i < 999; i++)
+      at.run("INSERT INTO project VALUES(?,1,'{}',NULL,NULL)", `made-up-${i}`);
+    const other = await original();
+    other.issue("Roof", { stage: "To do" });
+    await expect(server.copies(other)).rejects.toThrow(/as many projects as it takes/);
+    // It has room for another one once one of them isn't there any more.
+    const home = (key: string, at: number) => JSON.stringify({ key, name: "Made up", at });
+    const gone = "UPDATE project SET what=NULL,home=?,copy=? WHERE id=?";
+    at.run(gone, home("one", 1), crypto.randomUUID(), "made-up-0");
+    await server.copies(other);
+    // One that is there goes on.
+    from.issue("Window", { stage: "To do" });
+    good(await server.sends(from));
+    other.close();
   });
 
   test("agents here and there know of each other by name, and never by the ID of an access", async () => {

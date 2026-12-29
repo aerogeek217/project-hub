@@ -76,6 +76,7 @@ for (const format of [40, 42, 47, 48])
           .map((row) => row.name),
       );
     expect(key("discussion")).toEqual(["projectId", "requestId"]);
+    expect([key("sync_pending"), key("sync_unsaved")]).toEqual([["projectId"], ["id"]]);
     expect(raw(path, (db) => db.prepare("PRAGMA foreign_key_check").all())).toEqual([]);
     expect(raw(path, (db) => db.prepare("PRAGMA integrity_check").get())).toEqual({
       integrity_check: "ok",

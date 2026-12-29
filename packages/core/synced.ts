@@ -56,7 +56,7 @@ export const sayingText = (address: string, { by, n, at, all }: Omit<Saying, "si
     all.map((one) => [
       ...[one.kind, one.about, one.name, one.at],
       one.counts ? byId(one.counts, (at) => [...point(at), at.decided ?? null]) : null,
-      ...[one.counted ?? null, number(one.settings)],
+      ...[one.counted ?? null, one.taken ?? null, number(one.settings)],
     ]),
   );
 export const markText = (

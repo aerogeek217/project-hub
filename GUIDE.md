@@ -626,7 +626,7 @@ The server isn't on the internet yet, and the steps to set one up come here with
 2. On each other computer, do the same. Enter the code that it shows on a computer that has joined, under **Add a computer**.
 3. The new computer then asks which other computer is yours. Enter the code that the other one shows under **This computer's code**. From then on, what you do on one of them counts on both.
 
-If you no longer have one of them, press **Remove…** beside its name. Its copies stay on it, but nothing it does counts after that. If a computer that counts hasn't been heard from for two days, Hub says since when.
+If you no longer have one of them, press **Remove…** beside its name. Its copies stay on it, but nothing it does counts after that. If it still changed something and another of your computers had already gone on from there, Hub pauses your agents once and says so on every page. Check your lists in Settings and **Escalate to me after** in your projects, and then press **Resume agents**. If a computer that counts hasn't been heard from for two days, Hub says since when.
 
 **To sync a project,** turn on **Sync** at the top of its page. The switch is there once this computer is connected to a server. Nothing is sent yet: a window shows what gets sent, what stays here, and in how many texts something looks like a folder or an address. Choose which of your computers get a copy, and whether agents here may do work that comes from the cloud. Then press **Start syncing** and confirm it.
 
@@ -636,6 +636,10 @@ If you no longer have one of them, press **Remove…** beside its name. Its copi
 - **To get it on another computer,** you don't have to do anything if you selected that one. Otherwise it's on the page Projects there, under **On your other computers**, with **Get a copy**. If that computer has it by itself already and it was changed there, Hub asks first, and makes a backup before it replaces anything.
 
 **When you have no connection,** you can read a synced project but not change it. The words beside the switch say how it stands. If Cloudflare's free limit for a day is used up, a line says when syncing goes on. Nothing is lost.
+
+**If the connection breaks while something is being saved,** Hub says that it can't tell yet whether that was saved, and finds out by itself later. If it wasn't saved and another computer has changed the project since, Hub doesn't do it again by itself. A line at the top of the project then shows what it was, with its text. Copy the text to enter it again, or remove it.
+
+**If your server is gone for good,** press **Leave the server…** in **Settings → Sync**. Then turn off Sync on the page of each project, and it goes on here by itself. That also helps with a project that is said to be on a computer you no longer have.
 
 **Work from the cloud.** Agents on this computer leave alone what agents in the cloud hand out, change or ask for until you allow it. Such an issue says so above its description. **Allow it here…** allows what you had before you just then, and what is changed in the cloud later waits again. To allow all of a project, choose it in the project's Details.
 

@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { SyncStatus } from "../contracts/syncing";
 import type { Item } from "../contracts/work";
 import { handedAt, shutAt } from "./fromCloud";
+import { listed, quoted } from "./requests";
 import { workspace } from "./work";
 
 /*
@@ -55,7 +56,7 @@ export function syncNote({ out, differs }: SyncStatus): string | undefined {
     : undefined;
 }
 /** What the owner changes for all computers counts here at once, and elsewhere through the server. */
-export function unsentNote({ unsent }: SyncStatus): string | undefined {
+export function unsentNote({ unsent, held }: SyncStatus): string | undefined {
   const later = "Hub tells your server as soon as it can.";
   switch (unsent) {
     case "paused":
@@ -69,8 +70,21 @@ export function unsentNote({ unsent }: SyncStatus): string | undefined {
     case "large":
       return "Your lists have become too long for your server, so your other computers still have the older ones. Remove some entries that you don't need, such as old tags.";
     default:
-      return undefined;
+      return held === undefined
+        ? undefined
+        : `Your agents are paused because ${quoted(held)} changed something that all your computers share after you removed it. Check your lists in Settings and Escalate to me after in your projects. Then press Resume agents on the Agents page.`;
   }
+}
+/** In which projects something wasn't saved, whose texts are at the top of each. */
+export function unsavedNote({ unsaved = [] }: SyncStatus): string | undefined {
+  const titles = [...new Set(unsaved.map(({ title }) => title))];
+  if (!titles.length) return undefined;
+  const more = titles.length - 3;
+  const names = [
+    ...titles.slice(0, 3).map((one) => quoted(one)),
+    ...(more > 0 ? [`${more} more`] : []),
+  ];
+  return `Something in ${listed(names)} wasn't saved, because it never got to your server. You'll see what it was at the top of ${titles.length === 1 ? "that project" : "each project"}.`;
 }
 export type Elsewhere = SyncStatus["others"][number];
 /** Beside a project that is on the owner's other computers and doesn't go on with them here. */

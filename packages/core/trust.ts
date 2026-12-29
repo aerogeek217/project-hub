@@ -24,10 +24,20 @@ export type Trusted = {
   name?: string;
   until?: Readonly<Record<string, UpTo>>;
   /** The last settings that counted when it was removed. */
-  settings?: Numbered | undefined;
+  settings?: Statement["settings"];
   /** Those whose word put it out. */
   by?: readonly string[];
 };
+/** The same ones together, in the order in which they are. */
+export function groups<T>(all: Iterable<T>, by: (one: T) => string): ReadonlyMap<string, T[]> {
+  const each = new Map<string, T[]>();
+  for (const one of all) {
+    const had = each.get(by(one));
+    if (had) had.push(one);
+    else each.set(by(one), [one]);
+  }
+  return each;
+}
 export const saidIn = (lists: readonly Saying[]): Statement[] =>
   lists.flatMap(({ by, all }) => all.map((one) => ({ ...one, by })));
 
@@ -69,30 +79,35 @@ function least(
  * counts on which of the two settings are the last ones, or on what the owner decided. And none can
  * say of itself up to where it counts. It's the same in whatever order the server gives what they said.
  */
-export function trustedBy(
+export const trustedBy = (
   me: string,
   statements: readonly Statement[],
-): ReadonlyMap<string, Trusted> {
+): ReadonlyMap<string, Trusted> => whoCounts(me, statements).all;
+/** Those, and `may`: whoever would count if it weren't for a removal that's in dispute. */
+function whoCounts(me: string, statements: readonly Statement[]) {
   const inOrder = [...statements].sort((a, b) =>
-    `${a.by === me ? "" : a.by} ${a.about}` < `${b.by === me ? "" : b.by} ${b.about}` ? -1 : 1,
+    a.by === b.by ? (a.about < b.about ? -1 : 1) : a.by < b.by ? -1 : 1,
   );
-  const lets = inOrder.filter(({ kind }) => kind === "trusts");
   const removals = inOrder.filter(
     ({ kind, about, by }) => kind === "removes" && about !== me && about !== by,
   );
+  const lets = groups(
+    inOrder.filter(({ kind }) => kind === "trusts"),
+    ({ by }) => by,
+  );
   // Whoever removed one that counted had let it in, or somebody else had that they went by.
-  const letsOrLet = inOrder.filter(({ kind, counted }) => kind === "trusts" || counted);
-  /** Those that one after the other let in, beginning here. */
+  const letsOrLet = groups(
+    inOrder.filter(({ kind, counted }) => kind === "trusts" || counted),
+    ({ by }) => by,
+  );
+  const removers = groups(removals, ({ about }) => about);
+  /** Those that one after the other let in, beginning here, so the nearest come first. */
   const reached = (isOut: (key: string) => boolean, by = lets) => {
     const all = new Map<string, Trusted>([[me, {}]]);
-    for (let more = true; more; ) {
-      more = false;
-      for (const { by: from, about, name } of by) {
-        if (!all.has(from) || all.has(about) || isOut(about)) continue;
-        all.set(about, { name });
-        more = true;
-      }
-    }
+    // What is added while this goes on comes at the end of it.
+    for (const from of all.keys())
+      for (const { about, name } of by.get(from) ?? [])
+        if (!all.has(about) && !isOut(about)) all.set(about, { name });
     return all;
   };
   const out = new Set<string>();
@@ -106,7 +121,7 @@ export function trustedBy(
     if (out.size > had) continue;
     const certain = new Set(all.keys());
     for (const about of new Set([...out, ...byThose])) {
-      const each = removals.filter((one) => one.about === about && may.has(one.by));
+      const each = (removers.get(about) ?? []).filter((one) => may.has(one.by));
       const best = each.filter(({ by }) => certain.has(by));
       const said = best.length ? best : each;
       const until = least(
@@ -116,13 +131,14 @@ export function trustedBy(
       const [settings] = best.flatMap((one) => one.settings ?? []).sort((a, b) => a.n - b.n);
       all.set(about, { name: said[0]?.name ?? "", until, settings, by: said.map(({ by }) => by) });
     }
-    return all;
+    return { all, may: new Set(may.keys()) };
   }
 }
 /**
  * All that this computer says of the others once the owner removed one here. What that one had
- * removed this one now removes itself, or it would count again. Those that `stays` names the owner
- * confirmed, also where only the removed one had let them in.
+ * removed this one now removes itself, or it would count again. Which settings counted last is what
+ * this computer knows of that, since the removed one can have named any. Those that `stays` names the
+ * owner confirmed, also where only the removed one had let them in.
  */
 export function removing(
   me: string,
@@ -133,14 +149,70 @@ export function removing(
   const mine = known.find(({ by }) => by === me)?.all ?? [];
   const said: Said[] = stays.map((one) => ({ ...one, kind: "trusts" }));
   const named = new Set([gone.about, ...stays.map(({ about }) => about)]);
-  for (const [about, { name = "", until, settings }] of trustedBy(me, saidIn(known)))
+  const its = new Map(
+    mine.filter(({ kind }) => kind === "removes").map((one) => [one.about, one] as const),
+  );
+  const { n = 0, hash = "" } = gone.settings ?? {};
+  const settings = gone.settings ? { settings: { n, hash } } : {};
+  for (const [about, { name = "", until }] of trustedBy(me, saidIn(known)))
     if (until && !named.has(about)) {
       named.add(about);
-      const had = mine.find((one) => one.about === about && one.kind === "removes");
-      const one = { about, name, at: gone.at, counts: until, ...(settings ? { settings } : {}) };
-      said.push(had ?? { kind: "removes", ...one, counted: true });
+      const one = { about, name, at: gone.at, counts: until, ...settings };
+      const taken = { counted: true, taken: true } as const;
+      said.push(its.get(about) ?? { kind: "removes", ...one, ...taken });
     }
   return [...mine.filter(({ about }) => !named.has(about)), { ...gone, kind: "removes" }, ...said];
+}
+/**
+ * How much one computer says of the others: so many of them, and so many bytes. The server takes a
+ * little more, so the next word of the owner's always has room.
+ */
+export const mostSaid = { computers: 900, bytes: 800_000 } as const;
+const bytesOf = (one: unknown) => new TextEncoder().encode(JSON.stringify(one)).length;
+/** The projects here in which each computer signed something. */
+export type Wrote = () => ReadonlyMap<string, ReadonlySet<string>>;
+/**
+ * What this computer says of the others, as far as that has room. A stolen computer can have said
+ * that it removed a thousand which never were, and whoever removes it takes that over (`removing`).
+ * What the owner says just now goes first (`named`), then all else that they said here. Of what was
+ * taken over, whom others would count again without this word goes before those that wrote something
+ * here, and at last comes the rest. What was taken over earlier goes before what is new.
+ */
+export function fitting(
+  me: string,
+  known: readonly Saying[],
+  all: readonly Said[],
+  named: readonly string[],
+  wrote: Wrote,
+): Said[] {
+  const { computers, bytes } = mostSaid;
+  if (all.length <= computers && bytesOf(all) <= bytes) return [...all];
+  const parts = wrote();
+  const isNamed = ({ about }: Said) => named.includes(about);
+  const sure = all.filter((one) => isNamed(one) || !one.taken);
+  const others = saidIn(known.filter(({ by }) => by !== me));
+  const left = trustedBy(me, [...others, ...sure.map((one) => ({ ...one, by: me }))]);
+  const before = new Set(known.find(({ by }) => by === me)?.all.map(({ about }) => about));
+  const isBack = ({ about }: Said) => left.has(about) && !left.get(about)?.until;
+  const rank = (one: Said) => {
+    if (isNamed(one)) return 0;
+    if (!one.taken) return one.kind === "trusts" ? 1 : 2;
+    return (isBack(one) ? 3 : parts.has(one.about) ? 5 : 7) + (before.has(one.about) ? 0 : 1);
+  };
+  const next: Said[] = [];
+  let size = 0;
+  for (const one of [...all].sort((a, b) => rank(a) - rank(b))) {
+    if (next.length >= computers) break;
+    const its = parts.get(one.about);
+    // Of one that is too long, only how far the projects were in which it wrote something here.
+    const counts = Object.entries(one.counts ?? {}).filter(([id]) => its?.has(id));
+    const shorter = { ...one, ...(one.counts ? { counts: Object.fromEntries(counts) } : {}) };
+    const fit = [one, shorter].find((it) => size + bytesOf(it) < bytes);
+    if (!fit) continue;
+    size += bytesOf(fit) + 1;
+    next.push(fit);
+  }
+  return next;
 }
 /**
  * What this computer says of the others where the server has another list with its signature: it lost
@@ -180,7 +252,8 @@ export function heard(
 
 /**
  * The same without what anybody could fill them with: the lists of computers that count here for
- * something, and of those that did before.
+ * something, and of those that did before. Also of the ones that don't as long as a removal is in
+ * dispute. Without them it would look as if nobody had removed anybody, until they come again.
  */
 export function counted(
   me: string,
@@ -188,8 +261,9 @@ export function counted(
   all: readonly Saying[],
   former: readonly Statement[] = [],
 ): Saying[] {
-  const trusted = trustedBy(me, [...saidIn(all), ...former]);
-  return all.filter(({ by }) => trusted.has(by) || known.some((one) => one.by === by));
+  const { all: trusted, may } = whoCounts(me, [...saidIn(all), ...former]);
+  const isKept = (key: string) => trusted.has(key) || may.has(key);
+  return all.filter(({ by }) => isKept(by) || known.some((one) => one.by === by));
 }
 
 /** Why what a computer wrote doesn't count as the owner's. */
@@ -269,9 +343,45 @@ function inside(all: Settled, by: SettingsChain): (one: Numbered) => boolean | u
     return at.get(n) === hash && !skips.some(([from, to]) => n >= from && n <= to);
   };
 }
-/** Whether these came after that one, and the ones that this computer went by don't have it in them. */
-export const passedOver = (all: Settled, ours: Settled, one: Numbered, by: SettingsChain) =>
-  pointsOf(all, by).get(one.n) === one.hash && inside(ours, by)(one) === false;
+/**
+ * Whether these came after that one, and the ones that this computer went by don't have it in them.
+ * One that those passed over themselves is nothing new to it.
+ */
+export const isMoreThan = (all: Settled, ours: Settled, one: Numbered, by: SettingsChain) =>
+  pointsOf(all, by).get(one.n) === one.hash &&
+  pointsOf(ours, by).get(one.n) !== one.hash &&
+  inside(ours, by)(one) === false;
+/** Whether these have that one in them, as far as anybody can tell. */
+export const hasIn = (all: Settled, one: Numbered, by: SettingsChain) =>
+  inside(all, by)(one) === true;
+/** Whether those came before these on the same server, also where somebody passed over them since. */
+export const isAmong = (all: Settled, { n, hash }: Numbered, by: SettingsChain) =>
+  pointsOf(all, by).get(n) === hash;
+/**
+ * Those of these that are part of `all`, the latest ones last. Of the ones before them on the same
+ * server only the last of each computer: it has the others in it. Of the rest, that came in from
+ * other ones, nobody can tell, so all of them.
+ */
+export function latestOf<T extends Numbered & { by: string }>(
+  all: Settled,
+  each: readonly T[],
+  by: SettingsChain,
+): T[] {
+  const at = pointsOf(all, by);
+  const has = inside(all, by);
+  const parts = each.filter((one) => has(one) === true).sort((a, b) => a.n - b.n);
+  const isHere = ({ n, hash }: Numbered) => at.get(n) === hash;
+  const last = new Map(parts.filter(isHere).map((one) => [one.by, one]));
+  const once = new Map(parts.map((one) => [`${one.n} ${one.hash}`, one]));
+  const [others, here] = [[...once.values()].filter((one) => !isHere(one)), [...last.values()]];
+  return [...others, ...here.sort((a, b) => a.n - b.n)];
+}
+/** The latest of these settings and the ones before them, but for those that they pass over. */
+export function pointsIn(all: Settled, by: SettingsChain, most: number): Numbered[] {
+  const has = inside(all, by);
+  const each = [...pointsOf(all, by)].map(([n, hash]) => ({ n, hash }));
+  return each.filter((one) => one.n > 0 && has(one) !== false).slice(-most);
+}
 /** What new settings on top of the ones that the server has say of those before them. */
 export function onTop(
   /** The ones that the server has. */
@@ -434,30 +544,52 @@ export const canBegin = (
  * neither has the other in it, so what the owner did last is in both.
  */
 export type SettingsCame = "same" | "newer" | "older" | "apart" | "unknown";
+/** Whether settings came before the last ones that count of the same computer. */
+type Before = (one: Numbered, last: Numbered) => boolean;
 /**
  * Whether settings count by who signed them: a computer that does, or one that was removed, where the
  * removal names just these as the last that count. What that one signs later says nothing, whoever
  * else goes by it. The same for one that only a removed computer had let in. `isHad`: this computer
- * went by them already, so they count as well where the removal names later ones, or none.
+ * went by them already, so they count as well where they came before the ones that the removal of
+ * whoever signed them names, or where that names none.
  */
 export function settingsCount(
   { settings: one }: Settled,
   trusted: ReadonlyMap<string, Trusted>,
   by: SettingsChain,
-  isHad = false,
+  isHad?: Before,
 ): boolean {
-  const signer = trusted.get(one.key);
-  if (signer && !signer.until) return true;
   const { n } = one.settings;
-  const last = signer?.settings;
-  const named = last ? [last] : [...trusted.values()].flatMap(({ settings }) => settings ?? []);
-  if (named.some((it) => it.n === n && it.hash === chainOf(one, by))) return true;
-  return isHad && (!named.length || named.some((it) => it.n > n));
+  return signedCounts({ n, hash: chainOf(one, by), by: one.key }, trusted, isHad);
 }
-/** Whether whoever made these had others before them, and said that they pass over those. */
-export const passesOver = (all: Settled, { settings: one }: Settled, by: SettingsChain) => {
-  const at = { n: one.settings.n, hash: chainOf(one, by) };
-  return pointsOf(all, by).get(at.n) === at.hash && inside(all, by)(at) === false;
+/** The same by their number, their hash and who signed them. */
+export function signedCounts(
+  { n, hash, by }: Numbered & { by: string },
+  trusted: ReadonlyMap<string, Trusted>,
+  isHad?: Before,
+): boolean {
+  const signer = trusted.get(by);
+  if (signer && !signer.until) return true;
+  const last = signer?.settings;
+  // Whoever let that one in is gone too, so nothing says of it itself up to where it counts. All that
+  // came before the settings that the owner went by at a removal had counted until then.
+  const named = last ? [last] : [...trusted.values()].flatMap(({ settings }) => settings ?? []);
+  const isIt = (it: Numbered) => it.n === n && it.hash === hash;
+  if (named.some((it) => isIt(it) || it.with?.some(isIt))) return true;
+  if (!isHad) return false;
+  const isBefore = named.some((it) => it.n > n && isHad({ n, hash }, it));
+  return isBefore || (!last && (!!signer || !named.length));
+}
+/** Whether whoever made these had that one before them, and said that they pass over it. */
+export const passesOver = (all: Settled, one: Numbered, by: SettingsChain) =>
+  pointsOf(all, by).get(one.n) === one.hash && inside(all, by)(one) === false;
+/** Those before them that these pass over, the latest ones. */
+export const passedBy = (all: Settled, by: SettingsChain, most: number): Numbered[] => {
+  const { skips = [] } = all.settings.settings;
+  const isOver = (n: number) => skips.some(([from, to]) => n >= from && n <= to);
+  return [...pointsOf(all, by)]
+    .flatMap(([n, hash]) => (isOver(n) ? [{ n, hash }] : []))
+    .slice(-most);
 };
 /**
  * Whether a computer takes settings from the server: only newer ones that have its own in them, also

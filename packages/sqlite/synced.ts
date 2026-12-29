@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { constants, type DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { Project } from "../contracts";
@@ -25,6 +25,7 @@ import { readDiscussion } from "../core/discussions";
 import { openedWith } from "../core/fromCloud";
 import { PrefixTaken } from "../core/keys";
 import type { Entry } from "../core/light";
+import { askedIn, didNotGo, typedIn } from "../core/notSaved";
 import { inside, type Keeps, type Known, partOutside, talkInside } from "../core/outside";
 import { nothing } from "../core/synced";
 import { Apart, type Mode, modes, others, SyncClosed, Waiting } from "../core/syncing";
@@ -42,6 +43,7 @@ import { tells, tries } from "./transaction";
  * - `synced_range`: which computer signed what of it, with the signatures.
  * - `sync_alias` and `sync_path`: what stands for an access or a path of this computer (outside.ts).
  * - `sync_pending`: a change that the server hasn't answered yet, with all it takes to finish it.
+ * - `sync_unsaved`: what a change was that never got there, once nobody waited for it any more.
  * - `cloud_work`: which work from the cloud the owner opened to the agents here.
  * - `sync_own`: a secret for `sync_path`, and which of the owner's lists on the server these are.
  *
@@ -67,6 +69,9 @@ CREATE TABLE IF NOT EXISTS sync_path(token TEXT PRIMARY KEY NOT NULL,text TEXT N
 CREATE TABLE IF NOT EXISTS sync_pending(
  projectId TEXT PRIMARY KEY NOT NULL REFERENCES project(id),record TEXT NOT NULL,changes BLOB
 ) STRICT;
+CREATE TABLE IF NOT EXISTS sync_unsaved(
+ id INTEGER PRIMARY KEY,projectId TEXT NOT NULL REFERENCES project(id),record TEXT NOT NULL
+) STRICT;
 CREATE TABLE IF NOT EXISTS cloud_work(
  projectId TEXT PRIMARY KEY NOT NULL REFERENCES project(id),record TEXT NOT NULL
 ) STRICT;
@@ -79,6 +84,7 @@ export const syncColumns = [
   "SELECT access,alias FROM sync_alias",
   "SELECT token,text FROM sync_path",
   "SELECT projectId,record,changes FROM sync_pending",
+  "SELECT id,projectId,record FROM sync_unsaved",
   "SELECT projectId,record FROM cloud_work",
   "SELECT id,record FROM sync_own",
 ];
@@ -111,6 +117,11 @@ const standing = z.strictObject({
   back: z.literal(true).optional(),
   /** The owner said that the server keeps nothing of it, and that isn't done yet. */
   emptying: z.literal(true).optional(),
+  /**
+   * The server was asked to give it to this computer alone, and may have done that. Without this,
+   * nothing here knows of it, and the owner is asked.
+   */
+  moving: z.literal(true).optional(),
   /** What the first copy takes the place of, where the owner said so. */
   instead: z
     .strictObject({
@@ -187,6 +198,21 @@ const pending = z.strictObject({
   at: z.string(),
 });
 type Pending = z.infer<typeof pending>;
+/** A change that isn't there, with what it takes to know it again. */
+const unsaved = z.strictObject({
+  at: z.string(),
+  /** Who did what, and all that they typed. */
+  ...{ says: z.string(), text: z.string() },
+  /** Nobody can say whether it got there, since the server has nothing of the project any more. */
+  unsure: z.literal(true).optional(),
+  signature,
+  /** The requests in it, and what they asked for, so that it's over once one of them is saved. */
+  ...{ requests: z.string().array(), asked: z.string().array() },
+});
+export type Unsaved = Pick<z.infer<typeof unsaved>, "at" | "says" | "text" | "unsure"> & {
+  id: number;
+  projectId: string;
+};
 /** A change that was tried, for the server to take or not. */
 export type Draft = Omit<Pending, "key" | "signature"> & {
   id: string;
@@ -211,7 +237,7 @@ export type OwnLists = Omit<z.infer<typeof own>, "secret">;
 const settles = new Set([
   ...["project", "project_key", "label", "membership", "history", "computer_entry", "discussion"],
   ...["state", "state_block", "project_location", "synced_project", "synced_text", "synced_range"],
-  ...["sync_alias", "sync_path", "sync_pending", "cloud_work"],
+  ...["sync_alias", "sync_path", "sync_pending", "sync_unsaved", "cloud_work"],
 ]);
 
 export type Persists = (
@@ -269,6 +295,8 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
   const heldRow = db.prepare("SELECT record,changes FROM sync_pending WHERE projectId=?");
   const heldIds = db.prepare("SELECT projectId FROM sync_pending ORDER BY projectId");
   const unhold = db.prepare("DELETE FROM sync_pending WHERE projectId=?");
+  const unsavedOf = db.prepare("SELECT id,record FROM sync_unsaved WHERE projectId=? ORDER BY id");
+  const forget = db.prepare("DELETE FROM sync_unsaved WHERE id=?");
   const aliasOf = db.prepare("SELECT alias FROM sync_alias WHERE access=?");
   const accessOf = db.prepare("SELECT access FROM sync_alias WHERE alias=?");
   const pathOf = db.prepare("SELECT text FROM sync_path WHERE token=?");
@@ -335,6 +363,55 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
     return one && pending.parse(JSON.parse(String(one.record)));
   };
   const waits = (id: string) => heldRow.get(id) !== undefined;
+
+  const asks = (command: string) => createHash("sha256").update(askedIn(command)).digest("hex");
+  /**
+   * The change that waits is given up. Unless whoever made it hears of that (`isTold`), what they
+   * wrote is kept for the owner, since it's nowhere else.
+   */
+  function givesUp(id: string, how: { isTold?: boolean; isUnsure?: boolean } = {}) {
+    const one = held(id);
+    unhold.run(id);
+    if (!one || how.isTold) return;
+    const p = isHere.get(id) ? get(id) : undefined;
+    const commands = [
+      ...one.wrote.flatMap(({ command }) => (command ? [command] : [])),
+      ...one.said.map(({ command }) => command),
+    ].filter((command, i, all) => all.indexOf(command) === i);
+    const messages = one.said.map(({ home, topic, record }) => {
+      const entry: DiscussionEntry = JSON.parse(record);
+      const first = entry.type === "start" ? entry : said(home, topic)[0];
+      return { entry, subject: first?.type === "start" ? first.subject : undefined };
+    });
+    const entries = one.wrote.flatMap(({ entries }) => entries);
+    const record = unsaved.parse({
+      ...{ at: one.at, signature: one.signature, requests: one.requests },
+      says: didNotGo(entries, p ? workspace(p).items : new Map(), messages),
+      ...{ text: typedIn(commands), asked: commands.map(asks) },
+      ...(how.isUnsure ? { unsure: true } : {}),
+    });
+    // Whoever sent the same request once more and heard as little has this in one line.
+    found(id, ({ requests }) => requests.some((one) => record.requests.includes(one)));
+    // An ID is never used again, since the owner can be looking at the one that had it.
+    db.prepare(
+      "INSERT INTO sync_unsaved(id,projectId,record) SELECT max(?,ifnull(max(id),0)+1),?,? FROM sync_unsaved",
+    ).run(Date.parse(shelf.now()), id, JSON.stringify(record));
+  }
+  /** Something of a project was saved: whatever was the same isn't missing any more. */
+  function found(id: string, is: (one: z.infer<typeof unsaved>) => boolean) {
+    for (const one of unsavedOf.all(id))
+      if (is(unsaved.parse(JSON.parse(String(one.record))))) forget.run(Number(one.id));
+  }
+  /** What a project got since the owner's lists were changed. Nobody asked for it in that project. */
+  const isList = ({ requests, asked }: { requests: string[]; asked: string[] }) =>
+    !requests.length && !asked.length;
+  const done = (id: string, requestId: string | null, command: string | null) =>
+    found(
+      id,
+      ({ requests, asked }) =>
+        (requestId !== null && requests.includes(requestId)) ||
+        (command ? asked.includes(asks(command)) : isList({ requests, asked })),
+    );
 
   /** The issue prefixes that these entries gave their project. */
   const prefixesIn = (entries: readonly Entry[]) =>
@@ -642,6 +719,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
           const by = hasPrefix(prefix, what.id);
           if (by !== undefined) throw waitFor(by);
         }
+        done(what.id, what.requestId, what.command);
         tell({ kind: "wrote", ...what }, what.id);
       },
       placed: (id: string, locations: Location[]) => tell({ kind: "placed", id, locations }, id),
@@ -649,6 +727,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         allows(what.home);
         const entry: DiscussionEntry = JSON.parse(what.record);
         if (entry.type === "share" && row.get(what.home)) throw new SyncClosed(what.home, "shared");
+        done(what.home, what.request, what.command);
         tell({ kind: "said", ...what }, what.home);
       },
       /** One that goes on with a list, which a change that waits may go on with too. */
@@ -763,8 +842,24 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
       const { copy, from, to, signature, format, entries, messages, key } = one;
       return { adding: { copy, from, to, signature, format, entries, messages }, key };
     },
-    /** The server didn't take it, so it never was. */
-    drop: (id: string) => transaction(db, () => void unhold.run(id)),
+    /**
+     * The server didn't take it, so it never was. `isTold`: whoever made it hears that. `isUnsure`:
+     * it can have got there, and nothing says so.
+     */
+    drop: (id: string, how?: { isTold?: boolean; isUnsure?: boolean }) =>
+      transaction(db, () => givesUp(id, how)),
+    /** What changes were that never got there, latest first, and at most so many. */
+    unsaved: (most: number): Unsaved[] =>
+      db
+        .prepare("SELECT id,projectId,record FROM sync_unsaved ORDER BY id DESC LIMIT ?")
+        .all(most)
+        .map(({ id, projectId, record }) => {
+          const { at, says, text, unsure } = unsaved.parse(JSON.parse(String(record)));
+          const one = { id: Number(id), projectId: String(projectId), at, says, text };
+          return unsure ? { ...one, unsure } : one;
+        }),
+    /** The owner has seen one of them and doesn't need it any more. */
+    forgets: (id: number) => transaction(db, () => void forget.run(id)),
     /** The server has it, so it's written here too, with everything that was written with it. */
     settle: (id: string) =>
       writes(id, () => {
@@ -783,6 +878,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         if (p) shelf.placeAt({ ...p, locations });
         for (const { request, topic, home, revision, record, command } of said) {
           insertMessage.run(request, topic, home, revision, record, command);
+          done(home, request, command);
           shelf.talked(home);
         }
         const changes = heldRow.get(id)?.changes;
@@ -846,9 +942,12 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
         hears(id, messages.slice(skip.said), from.said);
         const at = list.add(id, now?.at ?? nothing, came.entries, came.messages);
         signs(id, came.written, came.copy.of);
+        const signed = new Set(came.written.map(({ signature }) => signature));
+        found(id, ({ signature }) => signed.has(signature));
         const { mode, copy, home } = came;
-        const { emptying, decided } = now ?? {};
-        const more = { home, emptying, decided, seen: shelf.now() };
+        const { emptying, decided, back, moving } = now ?? {};
+        const goes = { ...(mode === "here" ? { back } : {}), ...(mode === "on" ? { moving } : {}) };
+        const more = { home, emptying, decided, ...goes, seen: shelf.now() };
         save({ id, mode, at, of: copy.of, copied: copy, ...more });
         return get(id) ?? next;
       }),
@@ -975,7 +1074,7 @@ export function syncShelf(db: DatabaseSync, shelf: Shelf, format: number) {
           const upTo = Object.entries(items).map(([one, at]) => [one, Math.min(at, to.revision)]);
           opens(id, { ...p.cloudWork, items: Object.fromEntries(upTo) });
         }
-        unhold.run(id);
+        givesUp(id);
         const gone = JSON.stringify(
           going.all(id, to.said, -1).map(({ requestId }) => String(requestId)),
         );

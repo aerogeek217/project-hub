@@ -39,6 +39,7 @@ import { type Colleague, thereOf } from "../../packages/core/elsewhere";
 import { HowOften } from "../../packages/core/howOften";
 import { agentsWrote, waitsForOwner } from "../../packages/core/issueTalk";
 import { prefixesOf } from "../../packages/core/keys";
+import { limitIn } from "../../packages/core/latest";
 import { spotEvery } from "../../packages/core/levels";
 import { isPaused } from "../../packages/core/pauses";
 import { checkItem } from "../../packages/core/preferences";
@@ -439,7 +440,7 @@ export class ProjectStore {
     const now = new Date();
     const next = writeWork(p, cmd, {
       ...{ client, agent, full, now, lists, there, wrote: this.#wrote },
-      returns: returns?.[this.#id]?.to ?? undefined,
+      returns: limitIn(returns?.[this.#id]) ?? undefined,
       pick: agent !== undefined && randomInt(spotEvery) === 0,
       coordinator: there.some((one) => !("limited" in one)),
     });
