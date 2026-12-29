@@ -9,8 +9,10 @@ import { directory, publish, readCover } from "./covers";
 
 /**
  * Images the owner kept (ADR 0044, B61), in the covers' `artifacts/<sha256>`
- * folder, so backups copy and check them alike. Unlike a cover they are the
- * original bytes. Only `keep` in index.ts writes them, beside the entry.
+ * folder, so backups copy and check them alike. Unlike a cover they aren't saved
+ * anew: they have the pixels of the original, without its hidden data where Hub
+ * took that out (packages/platform/barePicture.ts), and one that an earlier Hub
+ * kept is the original. Only `keep` in index.ts writes them, beside the entry.
  */
 
 /** Files in `artifacts/` past which none is kept: a backup can list 10,000, and covers need room too. */

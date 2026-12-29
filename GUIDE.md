@@ -74,7 +74,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **A permission request** waits for ten minutes. If you cancel the last prompt, it keeps waiting. If nobody decides, the agent hears that it expired.
 
-**Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good. After your answer they are still in the issue's **Details**, under **Pictures**.
+**Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good, without hidden data such as where a photo was taken. After your answer they are still in the issue's **Details**, under **Pictures**.
 
 **What doesn't wait for you.** An agent can ask another agent to review its work. That reads **In review by Scout**, or whoever it is, and isn't counted. It is at the end of the Inbox, under **Worth a look**, and you can answer there yourself. If Hub hasn't heard from that agent for four hours, or its access has ended, the work goes to another agent that may finish it. If there's none, it comes to you, is counted and says why: the agent isn't connected, which means that it has no access, or it hasn't been heard from since a certain time. The four hours also go on while Hub is closed.
 
@@ -618,7 +618,7 @@ If you no longer have one of them, press **Remove…** beside its name. Its copi
 
 **To sync a project,** turn on **Sync** at the top of its page. The switch is there once this computer is connected to a server. Nothing is sent yet: a window shows what gets sent, what stays here, and in how many texts something looks like a folder or an address. Choose which of your computers get a copy, and whether agents here may do work that comes from the cloud. Then press **Start syncing** and confirm it.
 
-- **What gets sent:** the issues, their history, notes, messages, attachments and pictures. Whoever runs the server can read all of it, so keep passwords and keys out of your projects.
+- **What gets sent:** the issues, their history, notes, messages, attachments and pictures. Earlier versions of your texts go too, and so do all your lists in Settings. Pictures that you kept with an older version of Hub can still have hidden data in them, such as where a photo was taken. Whoever runs the server can read all of it, so keep passwords and keys out of your projects.
 - **What stays here:** folders, shortcuts, ideas without a project, and every other project. Where a synced text had the whole path of a folder, the other computers read that it's on this one.
 - **The lists in Settings,** such as statuses and types, are the same on all your computers. If two of them differ, Hub shows how, and you choose. When a change hasn't reached your server yet, a line on every page says so.
 - **To get it on another computer,** you don't have to do anything if you selected that one. Otherwise it's on the page Projects there, under **On your other computers**, with **Get a copy**. If that computer has it by itself already and it was changed there, Hub asks first, and makes a backup before it replaces anything.

@@ -902,6 +902,16 @@ test("the questions say who gets it and what agents here may do then", () => {
   expect(asks([], false)).toContain("1 issue and the whole history to https://hub.example");
   expect(asks(["Laptop", "Tower"], false)).toContain("“Laptop” and “Tower” get a copy.");
   expect(asks([], false)).toContain("until you allow it");
+  // What nobody would think of is said before the first copy, in the window and in the question.
+  const along = "Earlier versions of your texts go too, and so do all your lists in Settings";
+  const older = " and anything hidden in older pictures, such as where a photo was taken";
+  expect(asks([], false)).toContain(`\n\n${along}.\n\n`);
+  const at = { address: "https://hub.example", cloudWork: false };
+  for (const ask of [
+    startPrompt("Garden shed", { ...at, others: [], offer: { ...offer, pictures: 2 } }),
+    therePrompt("Garden shed", { ...at, offer: { ...offer, pictures: 2 } }),
+  ])
+    expect(ask.detail).toContain(`${along}${older}.`);
   expect(asks([], true)).toContain("will also do what agents in the cloud hand out");
   const { answers, detail } = settlePrompt("Garden shed", "Something is off.");
   expect(answers).toHaveLength(settleAnswers.length);

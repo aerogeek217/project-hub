@@ -4,7 +4,7 @@ import { named, quoted } from "./joined";
 import { plainLine } from "./plainLine";
 import { listed } from "./requests";
 import { type Closed, closedWords, type Stopped } from "./syncing";
-import { goneForGood, placesWords, sentWords, staysWords } from "./syncShown";
+import { alongWords, goneForGood, placesWords, sentWords, staysWords } from "./syncShown";
 
 /*
  * What Hub asks the owner in the system's own window before a project syncs, moves or takes work
@@ -26,6 +26,7 @@ export const startPrompt = (
   message: `Send ${quoted(title)} to your server?`,
   detail: [
     `Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here.`,
+    alongWords(o.offer),
     ...(placesWords(o.offer) ? [placesWords(o.offer) ?? ""] : []),
     o.others.length
       ? `${listed(o.others.map(named))} ${o.others.length === 1 ? "gets" : "get"} a copy.`
@@ -47,7 +48,7 @@ export const therePrompt = (
   detail: [
     "It got there from another of your computers, or from this one before you put back a backup. That version can be different from the one here.",
     "Use the server's version: Hub sends nothing. What was changed only here is replaced, after Hub has made a backup.",
-    `Use this computer's version: it replaces what the server has, for your other computers too, even if one of them has the project to itself now. Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here.`,
+    `Use this computer's version: it replaces what the server has, for your other computers too, even if one of them has the project to itself now. Hub sends ${sentWords(o.offer)} to ${o.address}. ${upper(staysWords)} stay here. ${alongWords(o.offer)}`,
     ...(placesWords(o.offer) ? [placesWords(o.offer) ?? ""] : []),
     "Whoever runs the server can read all of it.",
     workWords(o.cloudWork),

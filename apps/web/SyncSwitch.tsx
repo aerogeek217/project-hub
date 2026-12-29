@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Unsaved } from "../../packages/contracts/syncing";
 import {
+  alongWords,
   moreUnsaved,
   placesWords,
   type SyncActions,
@@ -259,6 +260,7 @@ function SyncDialog({
               <dt>Stays here</dt>
               <dd>{staysWords}</dd>
             </dl>
+            <p>{alongWords(offer)}</p>
             {places && <p className="sync-places">{places}</p>}
             <fieldset>
               <legend>Computers that get a copy</legend>

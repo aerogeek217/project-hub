@@ -139,6 +139,7 @@ Agents leave screenshots for the owner in `_hub`, and the owner can keep one (H4
 - Only the owner keeps an image, on the window's channel. `work` refuses `keep` from everyone. Main reads the image again and stores it only when its bytes are the ones shown and at most 4 MiB. It goes into `artifacts/` in the same write as its history entry.
 - The file is written and flushed outside `artifacts/` first, since one odd file in there fails every backup. After a power cut an entry can still lack its file, and then every backup fails. Keeping the same image again mends that, as long as the original is unchanged in `_hub`.
 - Hub keeps no more images once `artifacts/` holds 9,000 files, because a backup lists at most 10,000. Covers share that folder and have no such limit. The total size has no limit either.
+- **What doesn't show in an image goes when Hub keeps it** (B212): where and when a photo was taken, with which camera, comments, names, and small pictures beside the large one. Hub decodes nothing and saves nothing anew. It takes the file apart by its own parser and puts together the parts on a list: the pixels, their colours without the names in a colour profile, and which way up a photo is. A part that isn't on the list goes. An image that had more in it says in a comment of Hub's which digest its file had, so Hub can still say whether it changed after it was sent. The history has that digest already. An image that an earlier version of Hub kept stays as it is, with what it holds.
 - A kept image is in the profile and in every backup, and can't be removed yet. An export names it and doesn't hold it.
 
 ### Pictures the owner adds to a bug
@@ -1010,7 +1011,7 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 
 **What goes, and what stays**
 
-Before anything is sent, Hub shows what will go, and in how many texts something looks like a folder path or an address. People and agents write freely, and Hub takes nothing out of what they wrote. The owner confirms in a native prompt with cancel as the default. An idea without a project says before it goes into one that syncs that it leaves this computer.
+Before anything is sent, Hub shows what will go, and in how many texts something looks like a folder path or an address. It says there too that earlier versions of texts go along, that the lists in Settings go whole, and, where the project has pictures, that older ones can hold hidden data (B212). People and agents write freely, and Hub takes nothing out of what they wrote. The owner confirms in a native prompt with cancel as the default. An idea without a project says before it goes into one that syncs that it leaves this computer.
 
 | Goes to the server | Stays on the computer |
 |---|---|

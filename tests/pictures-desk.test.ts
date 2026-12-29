@@ -17,6 +17,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { agentName, Sessions, workFailure } from "../apps/desktop/agents";
 import {
   answerMs,
@@ -32,6 +33,7 @@ import { evaluationLimits } from "../packages/contracts/evaluation";
 import { type PictureResult, pictureResult } from "../packages/contracts/pictures";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { dispatch, refusalWords } from "../packages/core/clients";
+import { imageHeader } from "../packages/core/evaluation";
 import { folderWords } from "../packages/core/images";
 import { requests } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
@@ -40,7 +42,7 @@ import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { NotKept } from "../packages/sqlite/pictures";
 import { saveBackup } from "../packages/sqlite/recovery";
-import { png } from "./fixtures/pictures";
+import { photo, png, secrets } from "./fixtures/pictures";
 
 /* B61, steps 4 and 5: a synthetic home folder and catalog under the system temp folder only. */
 const day = 86_400_000;
@@ -928,9 +930,8 @@ test("the folder's path goes nowhere but to the agent that may use it (B61)", as
 });
 
 /** A Verify naming before.png and after.png, and the window's requests about them. */
-async function checked(h: Hub) {
+async function checked(h: Hub, bytes = { before: png(1), after: png(2) }) {
   const { id, builder } = await held(h);
-  const bytes = { before: png(1), after: png(2) };
   h.save("DE-1-before.png", bytes.before);
   h.save("DE-1-after.png", bytes.after);
   const reply = await builder.review(id, [
@@ -1091,6 +1092,82 @@ test("a changed picture is kept as the owner saw it, and still says it changed (
   expect(await c.shown()).toMatchObject({ digest: seen.digest, changed: true, kept: "yes" });
   // A page that still shows another one isn't told that it was kept.
   expect(await c.keep("b".repeat(64))).toEqual({ type: "keep", problem: "changed" });
+});
+
+test.each(["png", "jpeg", "webp"] as const)(
+  "a %s is kept without what doesn't show in it, and is still the one that was sent (B212)",
+  async (type) => {
+    const h = await hub();
+    const c = await checked(h);
+    const hides = (bytes: Uint8Array) =>
+      secrets.filter((word) => Buffer.from(bytes).toString("latin1").includes(word));
+    const { files, pixels } = photo();
+    const [sent, other] = [files[type], photo(3).files[type]];
+    // An agent writes a photo over the picture that it sent.
+    writeFileSync(c.file, sent);
+    const { digest } = await c.shown();
+    expect(hides(sent)).toEqual(expect.arrayContaining(["52.5200 N", "PocketCam 9"]));
+    const writeId = crypto.randomUUID();
+    expect(c.kept(await c.keep(digest, writeId))).toBe(true);
+    const at = h.get().revision;
+    const { kept } = z
+      .looseObject({ kept: z.looseObject({ artifact: z.string(), type: z.string() }) })
+      .parse(h.get().history.at(-1)?.work);
+    expect(kept.type).toBe(type);
+    const stored = readFileSync(join(h.profile, "artifacts", kept.artifact));
+    expect(hides(stored)).toEqual([]);
+    for (const part of pixels[type]) expect(stored.includes(part)).toBe(true);
+    // A photo that was on its side still says so, and nothing else about it.
+    expect(imageHeader(stored)).toEqual(imageHeader(sent));
+    expect(stored.toString("latin1")).toContain("\x01\x12\0\x03\0\0\0\x01\0\x06");
+    expect(await c.shown()).toMatchObject({ digest: kept.artifact, kept: "yes", changed: true });
+    // The same again is the same, also from a page that still shows the file.
+    for (const again of [await c.keep(digest, writeId), await c.keep(digest), await c.keep()])
+      expect(again).toEqual({ type: "keep", project: h.get() });
+    // The file it came from mends it, and another one doesn't.
+    const file = join(h.profile, "artifacts", kept.artifact);
+    writeFileSync(file, "damaged");
+    expect(await c.shown()).toMatchObject({ digest, kept: "damaged" });
+    expect(c.kept(await c.keep(digest))).toBe(true);
+    expect(readFileSync(file).equals(stored)).toBe(true);
+    rmSync(file);
+    writeFileSync(c.file, other);
+    expect(await c.shown()).toMatchObject({ kept: "lost" });
+    expect(await c.keep()).toEqual({ type: "keep", problem: "lost" });
+    expect(h.get().revision).toBe(at);
+  },
+);
+
+test("a kept photo that nobody changed doesn't say it was, and one that an earlier Hub kept stays (B212)", async () => {
+  const h = await hub();
+  const { jpeg, webp } = photo().files;
+  const c = await checked(h, { after: jpeg, before: webp });
+  const { digest } = await c.shown();
+  expect(c.kept(await c.keep(digest))).toBe(true);
+  rmSync(c.file);
+  const shown = await c.shown();
+  expect(shown).toMatchObject({ kept: "yes", changed: false, type: "jpeg" });
+  expect(shown.digest).not.toBe(digest);
+  // Kept as it was, before Hub took anything out.
+  const old = await c.shown({ image: 0 });
+  const project = h.get();
+  const kept = { request: c.at.request, folder: "DE", name: "DE-1-before.png" };
+  h.store.keep(
+    {
+      ...{ projectId: project.id, requestId: crypto.randomUUID() },
+      ...{ expectedRevision: project.revision },
+      action: { type: "keep", id: c.id, kept: { ...kept, artifact: old.digest, type: "webp" } },
+    },
+    webp,
+  );
+  const file = join(h.profile, "artifacts", old.digest);
+  expect(readFileSync(file).equals(webp)).toBe(true);
+  expect(await c.shown({ image: 0 })).toMatchObject({ digest: old.digest, changed: false });
+  writeFileSync(file, "damaged");
+  expect(await c.shown({ image: 0 })).toMatchObject({ kept: "damaged" });
+  const mended = await c.keep(old.digest, crypto.randomUUID(), { image: 0 });
+  expect(c.kept(mended)).toBe(true);
+  expect(readFileSync(file).equals(webp)).toBe(true);
 });
 
 test("a damaged kept picture is mended from the original, or said to be lost (B61)", async () => {
