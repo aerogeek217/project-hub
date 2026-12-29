@@ -1018,7 +1018,7 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
   const last = d.issue("Master it", { dependencies: [hiss] });
   d.change(mix, { dependencies: [last] });
   expect((await page(d, hiss)({ outcome: "merge", into: mix })).text).toContain(
-    `${nameOf(d.p, last)} and ${nameOf(d.p, mix)} now will block each other.`,
+    `${nameOf(d.p, last)} and ${nameOf(d.p, mix)} now block each other.`,
   );
   // By way of something nobody has planned yet, they will once someone does.
   const buzz = d.bug("Buzz at night");
@@ -1376,7 +1376,7 @@ test("taking an answer back takes back that one, and no newer one", async () => 
     "Neither of them could be undone. SY-1 stays. SY-2 stays.",
   );
   expect(undoneWords([waits, waits], 6, stays)).toBe(
-    "Undone. 2 of 6 are waiting for you again. SY-1 stays. SY-2 stays. SY-3 stays. And 1 more stay as they are.",
+    "Undone. 2 of 6 are waiting for you again. SY-1 stays. SY-2 stays. SY-3 stays. And 1 more couldn't be undone.",
   );
 });
 
@@ -1659,7 +1659,7 @@ test("putting something back says what waits for it, before and after, and on th
     -3,
   );
   expect(waitsForWords(d.p, d.item(record))).toEqual([
-    `This is blocked by ${h}, which is now a requirement. Nobody can work on this until you remove that link.`,
+    `This is blocked by ${h}, which is a requirement now. Nobody can work on this until you remove that link.`,
   ]);
   d.change(record, { dependencies: [] });
   expect(waitsForWords(d.p, d.item(record))).toEqual([]);

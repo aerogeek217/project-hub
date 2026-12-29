@@ -162,7 +162,7 @@ test("one project or several can be chosen, and each page says what it leaves ou
   await expect(view(page).locator("tbody tr")).toHaveCount(0);
   await goTo(page, "Projects");
   await expect(leftOut(page)).toContainText(
-    "5 other projects aren't shown. 2 things there are waiting for you.",
+    "5 other projects aren't shown. 2 things are waiting for you there.",
   );
   await expect(projects(page).locator(".project-card")).toHaveCount(1);
   await goTo(page, "Messages");

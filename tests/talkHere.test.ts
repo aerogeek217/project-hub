@@ -177,7 +177,7 @@ test("the line below the box says who will see it (B150)", async () => {
   );
   write(p, { type: "release", id });
   write(p, { type: "claim", id, worker: { kind: "Human", name: "Sam" } });
-  expect(words()?.text).toMatch(/^This is assigned to Sam .*but Hub can't notify people\./);
+  expect(words()?.text).toMatch(/^This is assigned to Sam.*but Hub can't notify people\./);
   write(p, { type: "release", id });
   write(p, { type: "claim", id, worker: owner });
   expect(words()?.text).toBe("This is assigned to you. Agents can read what you write here.");

@@ -670,7 +670,7 @@ test("an accept is refused when the text moved, and shows the new text (B62)", a
   const change = await proposal(page, "Stay in tune for an hour");
   d.rewrite(tune, { title: "Stay in tune for two hours" });
   await press(change, "Approve the change");
-  await expect(change.getByRole("alert")).toContainText("SY-R1 has changed in the meantime.");
+  await expect(change.getByRole("alert")).toContainText("SY-R1 has changed since you read it.");
   await press(change, "Show it");
   await expect(change.locator(".req-change")).toHaveText([
     /you changed this since.*Stay in tune for two hours.*Stay in tune all evening/s,
@@ -847,7 +847,7 @@ test("what the owner did to a change goes on once that is accepted in the Inbox 
   await press(panel(page, "SY-R1"), "Edit");
   const edit = form(page, "Edit SY-R1");
   await expect(edit.getByRole("alert")).toHaveText(
-    "The change to SY-R1 was answered while you had it open. What you typed is still here. Criterion 4, which you removed here, is in SY-R1 now. It stays removed in this form, so saving removes it there too.",
+    "The change to SY-R1 was answered while you had it open. What you typed is still here. Criterion 4, which you removed here, is now in SY-R1. It's still removed in this form, so saving will remove it there too.",
   );
   await shot(page, "took-out");
   await press(edit, "Continue editing");
@@ -916,7 +916,7 @@ test("a save refused after the owner has left is told in the bar, which opens it
   await expect(bar(page)).toHaveCount(0);
   answer();
   await expect(bar(page).getByRole("alert")).toHaveText(
-    "SY-R1 Nothing was saved. What you typed is still here.Open",
+    "SY-R1 Nothing was saved. What you typed is still there.Open",
   );
   await fits(page, 1280);
   await shot(page, "not-saved-elsewhere");
@@ -943,7 +943,7 @@ test("a save refused after the owner has left is told in the bar, which opens it
   await goTo(page, "Inbox");
   answer();
   await expect(bar(page).getByRole("alert")).toContainText(
-    "New requirement “Fit in a coat pocket” Hub couldn't confirm that this was saved. What you typed is still here.",
+    "New requirement “Fit in a coat pocket” Hub couldn't confirm that this was saved. What you typed is still there.",
   );
   await press(bar(page), "Open");
   await expect(box(fresh, "Title")).toHaveValue("Fit in a coat pocket");

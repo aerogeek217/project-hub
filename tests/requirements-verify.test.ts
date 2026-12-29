@@ -358,12 +358,12 @@ test("a check that doesn't hold is refused, and changes nothing at all (B62)", (
   b.change(tune, { title: "Holds its pitch" });
   refused(
     () => b.verify([{ id: tune, wording }], checks),
-    "PS-R1 has changed in the meantime. Read it again before you review it.",
+    "PS-R1 has changed since you read it. Read it again before you review it.",
   );
   // Nor is one nobody has written yet the wording that was read.
   refused(
     () => b.verify([{ id: tune, wording: b.view(tune).wording + 1 }], checks),
-    "PS-R1 has changed in the meantime. Read it again before you review it.",
+    "PS-R1 has changed since you read it. Read it again before you review it.",
   );
   // Someone settled one of the checks first, or the work went back to an agent.
   b.act({ type: "close", id: oscillator, request: checks[0] });

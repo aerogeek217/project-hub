@@ -1119,7 +1119,7 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
     if (outcome === "accept")
       return `${who} added this to ${under ? nameOf(p, under) : "the plan"}${turned}`;
     const at = landed(id, items);
-    const on = into && at !== into.id && at !== id ? `, which went into ${nameOf(p, at)}` : "";
+    const on = into && at !== into.id && at !== id ? `, which was merged into ${nameOf(p, at)}` : "";
     return `${who} merged this${into ? ` into ${nameOf(p, into.id)}` : ""}${on}`;
   };
   const helper = reportedByWords(doneBy, who);

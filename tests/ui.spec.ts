@@ -3637,7 +3637,7 @@ test("the Inbox shows what needs you, and Agents who works on what and who is st
   // Projects counts the same, on its cards and for those it doesn't show (B88).
   await goTo(page, "Projects");
   await expect(projects(page)).toContainText(
-    "Not shown: 1 Paused. 3 things there are waiting for you.",
+    "Not shown: 1 Paused. 3 things are waiting for you there.",
   );
   await projects(page).getByRole("button", { name: "Show all" }).click();
   const card = (title: string) => page.locator(".project-card", { hasText: title });

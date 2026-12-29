@@ -329,7 +329,7 @@ test("only the chosen projects have a card, and what is left out is said (W21, B
   await choose(page, "Radio");
   await expect(names(page)).toHaveText(["Radio"]);
   await expect(projects(page)).toContainText(
-    "1 other project and 1 idea without a project aren't shown. 1 thing there is waiting for you.",
+    "1 other project and 1 idea without a project aren't shown. 1 thing is waiting for you there.",
   );
   await expect(free(page)).toHaveCount(0);
   await button(projects(page), "Show all projects").click();

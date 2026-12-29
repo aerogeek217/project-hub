@@ -1135,7 +1135,7 @@ test("the owner adds a link an agent made, which makes it the owner's (B62)", ()
   expect(b.view(other).byAgent).toEqual([late]);
   expect(refusal(() => b.cite(late, [id]))).toEqual({
     reason: "invalid",
-    why: "That doesn't change anything in its links.",
+    why: "That changes nothing about its links.",
   });
   // One that is new comes along in the same write, and one taken off too.
   b.cite(late, [other, third]);
@@ -1302,7 +1302,7 @@ test("accepting a change undoes nothing the owner changed since (B62)", () => {
   const stale = { proposal: before.proposal?.revision, outcome: "accept" };
   const moved = {
     reason: "invalid",
-    why: "PS-R1 has changed in the meantime. Read it again before you approve it.",
+    why: "PS-R1 has changed since you read it. Read it again before you approve it.",
   };
   const settle = (more: object) => b.act({ type: "settle", id, ...stale, ...more } as WorkInput);
   expect(refusal(() => settle({ read: before.record.revision }))).toEqual(moved);
@@ -1595,7 +1595,7 @@ test("an agent proposes only a real change to an accepted requirement, one at a 
   const invalid = (write: () => unknown, why: string) =>
     expect(refusal(write)).toEqual({ reason: "invalid", why });
   for (const fields of [{}, { title: "Stay in tune" }, { criteria: [{ n: 1 }] }, { for: "user" }])
-    invalid(() => b.propose(fields, id), "That doesn't change anything in PS-R1.");
+    invalid(() => b.propose(fields, id), "That changes nothing about PS-R1.");
   invalid(
     () => b.propose({ criteria: [{ n: 2, text: "All day" }] }, id),
     "PS-R1 has no criterion 2. Leave the number out for a new one.",
@@ -1658,7 +1658,7 @@ test("criterion numbers are never used twice (B62)", () => {
   for (const more of [{}, { title: "Stay in tune", criteria: [{ n: 1 }, { n: 6 }, { n: 7 }] }])
     expect(refusal(() => b.change(id, more))).toEqual({
       reason: "invalid",
-      why: "That doesn't change anything in PS-R1.",
+      why: "That changes nothing about PS-R1.",
     });
   expect(() => b.act({ type: "requirement", id })).toThrow();
   // The same number twice, and a criterion that says nothing.

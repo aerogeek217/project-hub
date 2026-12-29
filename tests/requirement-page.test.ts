@@ -107,7 +107,7 @@ describe("where a requirement stands", () => {
     b.verify([user, technical]);
     for (const id of [user, technical]) {
       expect(stands(b, id)).toEqual({ text: "Met", wait: false, state: "folded" });
-      expect(says(b, id)).toEqual(["You marked this on 2026-12-22 as met."]);
+      expect(says(b, id)).toEqual(["You reviewed this on 2026-12-22, and it's met."]);
     }
   });
 
@@ -805,7 +805,7 @@ describe("the form", () => {
       const now = reading(b.view(id), asked);
       // The form says what became of what was taken out, and leaves it out all the same.
       const is = (which: string) =>
-        `${which}, which you removed here, ${how === "both" ? "are" : "is"} in H33 now. `;
+        `${which}, which you removed here, ${how === "both" ? "are" : "is"} now in H33. `;
       expect(tookOut("H33", typed, was, now)).toBe(
         {
           out: `${is("Criterion 4")}It's still removed in this form, so saving will remove it there too.`,
@@ -914,7 +914,7 @@ describe("the form", () => {
     const was = reading(b.view(own), b.view(own).proposal?.revision);
     b.settle(own, "accept");
     expect(stateMoved("H34", was, reading(b.view(own)))).toBe(
-      "H34 was accepted while you had it open.",
+      "H34 was approved while you had it open.",
     );
     // An entry that leaves all of it as it was is nothing to read again.
     const before = reading(b.view(id));
@@ -991,13 +991,13 @@ test("a save that failed out of sight names its requirement and says what is kep
   const view = b.view(b.need("Stay in tune"));
   const words = (form: object) =>
     Object.values(unsavedWords(b.state.p, { title: "", typed: true, unsure: false, ...form }));
-  expect(words({ view })).toEqual(["PS-R1", "Nothing was saved. What you typed is still here."]);
+  expect(words({ view })).toEqual(["PS-R1", "Nothing was saved. What you typed is still there."]);
   // Nothing was typed over a proposal, so nothing is said to be kept.
   expect(words({ view, typed: false })).toEqual(["PS-R1", "Nothing was saved."]);
   // A new one has no key yet. Its title may come from a note, so it stands apart from Hub's words.
   expect(words({ title: "Fit in a “coat” pocket", unsure: true })).toEqual([
     'New requirement “Fit in a "coat" pocket”',
-    "Hub couldn't confirm that this was saved. What you typed is still here.",
+    "Hub couldn't confirm that this was saved. What you typed is still there.",
   ]);
 });
 
